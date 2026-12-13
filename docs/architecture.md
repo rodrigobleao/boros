@@ -41,7 +41,7 @@ looks for it:
 | Procedures | `.claude/skills/<name>/SKILL.md` |
 | Decisions | `docs/adr/` (or the project's existing decision log) |
 | Contracts | In the code that owns them (OpenAPI, schemas, shared types) |
-| Lessons learned | `.claude/rules/lessons.md`, added by a periodic lessons PR (`LESSONS-N`) |
+| Lessons learned | `.claude/rules/lessons/<area>.md` (loaded for the area's `paths:`) and `general.md` (always), added by a periodic lessons PR (`LESSONS-N`, ADR 0085) |
 | Card reports and handoffs | Comments on the card's GitHub issue |
 | Related repositories | A section in each repository's `AGENTS.md` |
 
@@ -140,10 +140,16 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   dependency's branch is integrated at its merge instead.
 - **Lessons** (`project/lessons.ts`): card branches carry no lessons. The heart keeps each repository's project
   lessons in `state.db`, deduplicated. When 10 wait, or the oldest has waited a day, and the economy allows the
-  project to start a card, it appends them to `.claude/rules/lessons.md` on a branch of its own, as a `LESSONS-N`
-  card (concurrent appends merge as a union). It merges like any card: chew review, approval where its risk needs
-  one, green CI, merge queue. If it does not merge, the card is cancelled and the lessons wait at least a day for
-  another; a lesson refused 3 times (by the review, or by cancelling the card) is dropped.
+  project to start a card, it writes them on a branch of its own, as a `LESSONS-N` card, into the lesson files by
+  area (`project/lesson-areas.ts`, ADR 0085): `.claude/rules/lessons/<area>.md`, whose `paths:` frontmatter makes
+  Claude Code load it only for files under those paths, or the always-loaded `general.md`. The area rules are the
+  `lessons` setting (per project: areas with `paths` and `words`, and `general` words); a branch still holding the
+  old single `.claude/rules/lessons.md` has it moved into the area files and deleted. When the default branch moved
+  meanwhile, the branch is written again on it rather than rebased. It merges like any card: chew review, approval
+  where its risk needs one, green CI, merge queue. If it does not merge, the card is cancelled and the lessons wait
+  at least a day for another; a lesson refused 3 times (by the review, or by cancelling the card) is dropped. After a
+  merge, each lesson file that got `lessons.consolidateAfter` lines since its last consolidation, or holds more than
+  `lessons.maxLines`, gets a consolidation card of its own (`DOCS-N`, scoped to that file), unless one is open.
 - **Economy** (`feast/economy.ts`): pure policy over reported quota — eat stop and resume, Always Feasting, fair
   share of agent slots. It never starts an agent; the heart loop does.
 - **Provisioning** (`provisioning/`): creating repositories (hatch), registering existing ones (coil), reference
@@ -405,7 +411,7 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
    (`sweep.docPatterns`) that mention the identifiers the card's text names join its write scope, and after each of
    its turns those that mention what its diff changes (setting keys, declared names, flags, environment variables,
    as they are or as they were on the default branch). The issue records it as "scope widened for docs". Protected
-   paths, `.claude/rules/lessons.md`, changelogs, fixtures and docs past `scheduler.scopeCap` are not added, and an
+   paths, the lesson files (`.claude/rules/lessons.md`, `.claude/rules/lessons/**`), changelogs, fixtures and docs past `scheduler.scopeCap` are not added, and an
    identifier more than 8 docs mention is ignored. An accepted ADR is never added, nor granted to a widening request:
    a new ADR that supersedes it joins the scope instead. The reviewer's brief lists the docs to check against the
    diff, and a finding the fang reports about one of them gets no follow-up card: the fang is told to fix it here.

@@ -1,6 +1,7 @@
 /** Which docs of a repository mention the identifiers a change touches (BRAIN-6). */
 import picomatch from "picomatch";
 import { Git } from "../git";
+import { LESSONS_DIR } from "../project/lesson-areas";
 import { LESSONS_FILE } from "../project/lessons";
 import { isAdr, isFrozenAdr } from "./adr";
 import { identifiersOfDiff } from "./identifiers";
@@ -9,9 +10,12 @@ import { identifiersOfDiff } from "./identifiers";
 export const MAX_DOCS_PER_IDENTIFIER = 8;
 
 /** History and test data describe no current behaviour, and lessons are the heart's to write. */
-const NEVER = picomatch([LESSONS_FILE, "**/CHANGELOG*.md", "**/changelog.d/**", "**/fixtures/**"], {
-  dot: true,
-});
+const NEVER = picomatch(
+  [LESSONS_FILE, `${LESSONS_DIR}/**`, "**/CHANGELOG*.md", "**/changelog.d/**", "**/fixtures/**"],
+  {
+    dot: true,
+  },
+);
 
 export interface DocReference {
   path: string;

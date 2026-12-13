@@ -19,7 +19,8 @@ description: Use to close an interview (feature spec, architecture decision, bug
   wait for any card on it, so boros narrows a Ready card's folder glob that other Ready or running cards also write
   to concrete files (by the card's text, or by the judge) before it may start.
 - A card that changes a setting or a behaviour updates the docs that describe it, in the same pull request: put the
-  docs that mention the changed identifiers in its write scope (search for them), never `.claude/rules/lessons.md`.
+  docs that mention the changed identifiers in its write scope (search for them), never the lesson files
+  (`.claude/rules/lessons/**`).
   Do not plan a separate docs card for it.
 - An accepted ADR is never edited: a change that contradicts one carries a new ADR that supersedes it.
 - Order inside a version: contracts and data → walking skeleton (thinnest end-to-end flow with CI) → features →

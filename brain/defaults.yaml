@@ -544,3 +544,206 @@ scope:
       - apps/heart/src/update/**
       # The kill switch and the circuit breakers (HEART-36)
       - apps/heart/src/safety/**
+
+# Where a project's lessons go (HEART-178, ADR 0085). The lessons pull request writes each lesson into the area file
+# whose rule it matches best, `.claude/rules/lessons/<area>.md` with the area's `paths:` frontmatter (Claude Code loads
+# it only while an agent works on files under them), or into the always-loaded `general.md` when it names one of the
+# `general` words or matches no area. A lesson scores 2 for each path it names under an area's paths and 1 for each of
+# the area's words it holds; a tie goes to the first area. An area file gets a consolidation card once
+# consolidateAfter lessons were added to it since its last one, or once it holds more than maxLines lessons.
+lessons:
+  consolidateAfter: 10
+  maxLines: 80
+  # The rules of a project that has none of its own under `projects`.
+  defaults:
+    general: []
+    areas:
+      tests:
+        paths:
+          - "**/*.test.*"
+          - "**/*.spec.*"
+          - "**/test/**"
+          - "**/tests/**"
+        words:
+          - test
+          - tests
+          - fixture
+          - fixtures
+      ci:
+        paths:
+          - ".github/**"
+        words:
+          - CI
+          - workflow
+          - GitHub Actions
+  # A project's own rules, by project slug: they replace `defaults` for that project.
+  projects:
+    boros:
+      general:
+        - pnpm
+        - npx
+        - biome
+        - the sandbox
+        - agent sandbox
+        - fang sandbox
+        - fang's sandbox
+        - node_modules
+        - mktemp
+        - zsh
+        - wip commit
+        - boros restart
+        - boros restarts
+        - git diff
+        - git status
+        - git log
+        - uptime
+        - curl
+      areas:
+        heart-tests:
+          paths:
+            - apps/heart/src/**/*.test.ts
+            - apps/heart/test/**
+          words:
+            - heart.test.ts
+            - heart test
+            - heart tests
+            - heart-setup
+            - heart-setup.ts
+            - FakeScript
+            - FakeAdapter
+            - FakeIssues
+            - fake runtime
+            - fake head
+            - fake fang
+            - fake judge
+            - fake reviewers
+            - fake investigators
+            - until()
+            - setup()
+            - injected clock
+            - crash suite
+            - crash tests
+            - e2e
+            - MemoryBackend
+        scheduler:
+          paths:
+            - apps/heart/src/scheduler/**
+            - apps/heart/src/heart/scheduling.ts
+          words:
+            - scheduler
+            - planBatch
+            - pick()
+            - pickBatch
+            - lease
+            - leases
+            - sharedFileConcurrency
+            - decideParallelism
+            - tick
+            - bite
+            - eat
+            - freshScope
+        runner:
+          paths:
+            - apps/heart/src/pipeline/**
+          words:
+            - CardRunner
+            - runner
+            - retry
+            - retried
+            - rebase
+            - merge lock
+            - mergeLock
+            - review round
+            - reviewRound
+            - waitForChecks
+        sessions:
+          paths:
+            - apps/heart/src/sessions/**
+            - apps/heart/src/supervision/**
+            - apps/heart/src/runtimes/**
+          words:
+            - SessionManager
+            - session
+            - sessions
+            - supervisor
+            - supervision
+            - adapter
+            - runtime
+            - quota
+            - head
+            - heads
+            - judge
+            - inspector
+        github:
+          paths:
+            - apps/heart/src/github/**
+            - apps/heart/src/reconcile/**
+            - apps/heart/src/ci/**
+            - apps/heart/src/core/backend.ts
+            - .github/**
+          words:
+            - GitHub
+            - GitHubBackend
+            - CachedBackend
+            - CardsBackend
+            - CI
+        heart:
+          paths:
+            - apps/heart/src/**
+          words:
+            - Heart
+            - heart.ts
+            - recover()
+            - Updater
+            - janitor
+            - HeadAction
+            - head action
+            - mixin
+            - release
+            - digest
+            - event log
+            - events
+        ui:
+          paths:
+            - apps/ui/**
+          words:
+            - apps/ui
+            - UI
+            - DOM
+        settings:
+          paths:
+            - packages/shared/src/settings.ts
+            - packages/shared/src/settings/**
+            - brain/defaults.yaml
+            - brain/defaults.d/**
+            - apps/heart/src/settings/**
+          words:
+            - settings
+            - SettingsSchema
+            - defaults.yaml
+        shared:
+          paths:
+            - packages/shared/**
+          words:
+            - packages/shared
+            - CARD_STATUSES
+            - AUDITED_ACTIONS
+            - EventName
+        db:
+          paths:
+            - apps/heart/src/db/**
+          words:
+            - migration
+            - migrations
+        watchdog:
+          paths:
+            - apps/watchdog/**
+          words:
+            - watchdog
+        docs:
+          paths:
+            - docs/**
+            - brain/**
+          words:
+            - ADR
+            - changelog

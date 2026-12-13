@@ -843,6 +843,7 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
       cardStatus: (project, card) => this.cachedCard(project, card)?.status ?? null,
       approvalRisks: () => d.settings.get().quality.approvalRisks,
       scope: () => d.settings.get().scope,
+      lessons: () => d.settings.get().lessons,
       notify: (e, t, b, u) => this.notify(e, t, b, u),
       mergeLock: (fn) => this.mergeLock(fn),
       merged: (project) => this.updater.merged(project),

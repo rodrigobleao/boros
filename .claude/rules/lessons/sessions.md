@@ -1,0 +1,43 @@
+---
+paths:
+  - "apps/heart/src/sessions/**"
+  - "apps/heart/src/supervision/**"
+  - "apps/heart/src/runtimes/**"
+---
+
+# Lessons learned: sessions
+
+Short rules learned while working on this area of the project. Keep each one specific and actionable; remove it
+when it is no longer true.
+
+- SessionManager.send(…, "heart") stores text as a system message; a user's message that is passed to an agent indirectly must be stored with SessionManager.recordReply (FIX-8)
+- In heart.test.ts, a scripted research session is the fake session with allowWebSearch whose level is not planner: heads also have web search (HEART-34)
+- In heart.test.ts a judge session is told apart by its instructions (`You are the boros judge`): it is an investigator without web tools, like chew (HEART-26)
+- Sessions' temp folders live under SessionManager.tempRoot (~/.boros/tmp/<session-id>); heart tests can assert on fake.sessions[i].sandbox.env.TMPDIR, which is the realpath of that folder (HEART-42)
+- heart.test.ts asserts research and judge sessions have sandbox.writable equal to []: never add writable paths for investigator-level sessions in buildPolicy (HEART-42)
+- To test which model and effort a role's session gets without a real runtime, register a FakeAdapter under the `codex` key in SessionManager's adapters and assert on adapter.sessions[i].model/effort (HEART-105)
+- A separate process (e.g. the boros CLI) that runs sessions must not use tempIn(paths.home) as its SessionManager tempRoot: the heart's janitor deletes every folder there that is not one of its own live sessions (HEART-30)
+- Janitor runningCards must include cards of live sessions (sessions.liveCards()), not only heart.running: after a restart under the supervisor a reattached fang works in its card's folders while the card is not running in this process (HEART-102)
+- SessionManager writes its routing note as the session's first system message right after start(); assert it with sessions.messages(id) filtered to role 'system' (UI-44)
+- Sessions with inspector tools (inspects(kind): heads, judge, rescue) carry in-process functions in StartOptions: anything that sends StartOptions to another process must leave them out or keep those sessions local (HEART-102)
+- Inspector tools (ADR 0049) are heart-side functions: a session hosted outside the heart (the supervisor) gets them by name and its calls are forwarded to the attached heart over tool_call/tool_result (HEART-102)
+- Which update replaces the session supervisor is decided by following the imports of apps/heart/src/runtimes/supervisor-process.ts (update/supervisor-change.ts), so a new import there automatically counts as supervisor code (HEART-102)
+- On the boros Mac (8 cores, 8 GB, often swapping) a test's wall time under parallel sessions can be many times its time alone: measure it under three concurrent runs before choosing a timeout (FIX-112)
+- Never delete by glob in $TMPDIR (such as boros-run-* or check.*): it can be the /tmp/claude-<uid> root shared with running sessions; remove only the exact paths your own commands created (FIX-79)
+- Code that saves a card after a long await (git reads, judge) must re-read the cached card and apply only its own field: saving the copy it started with writes back a stale status and reopens closed issues (FIX-131)
+- Changing what recover() does to interrupted cards breaks tests in cache-and-update, quota-wakeups, update-drain, lifecycle and supervisor tests: ask for those test files in the card's scope up front (HEART-22)
+- The judge's irreducible-action net scans a question's text and options: put quoted logs or stop reasons in JudgeQuestion.context, or words like 'force push' send the question to the user (FIX-61)
+- Changing how SessionManager.send behaves for fang sessions is exercised by src/heart/turns.test.ts (HEART-66 stall tests use cards.stallMinutes: 0.002 and FakeScript hang): run it after any change to supervision or sessions (HEART-122)
+- Runtime events can arrive before a session's first turn (the pump starts in SessionManager.start): state a turn-scoped consumer needs from them must be kept per session, not per turn (HEART-122)
+- Interviews are head sessions whose head_chats kind is 'card' (sessions.chats.get(id)?.info.kind); in supervision/sessions.test.ts register one with sessions.chats.register(info.id, 'app', 'card', 'APP-1') after start (HEART-123)
+- The supervision sets every supervised session to waiting-user when a turn ends, so a fang between turns reads waiting-user: anything that shows it to the user must tell interviews and rescues (really waiting for the user) apart from fangs, chews and judges (waiting for boros) (HEART-124)
+- ScriptedRuntime in supervision/sessions.test.ts does not end its stream on an error: call close() to imitate Claude Code refusing a resume, or the dead session stays live and the bug does not reproduce (FIX-202)
+- A chat message with role 'user' is not always the user's (SessionManager.send defaults to from 'user', e.g. a head's message to a fang in heart/actions.ts): act on user input at Heart.chat (HEART-138)
+- Adding an await before sessions.send delays recording the user's message and breaks tests that settle right after a background chat (interview-end.test.ts): skip the await when there is nothing to wait for (FIX-212)
+- Head actions that name a card must keep findCard's second read of the card list (GitHub's list once left a card out): head-cards.test.ts 'promotes a card that one listing from GitHub left out' pins it (HEART-152)
+- A thrown head action error reaches the head chat as '<action> failed: <reason>': in heart tests assert the reason with chatSays on the head's session (HEART-156)
+- A head chat's turn source can be read from sessions.messages: the message before the head's latest assistant reply is role 'user' for the user's turn and 'system' for one the heart started (FIX-232)
+- Per-session tools for heads are built in Heart.sessionTools (heart/heads.ts) from SessionManager's deps.inspector(project, {id, kind}); the supervisor relays them by name, so a new tool group must also be listed in runtimes/supervisor-process.ts relayedInspector (HEART-133)
+- Never derive who started a head's turn from sessions.messages: heart-started turns and noteForHead notes are both role 'system'; read SessionManager.turnSource(session, 'running' | 'ended') or the batch's stored 'asked' (HEART-133)
+- The CLI's `boros resume` (server/app.ts) calls Heart.resumeQuota directly, past Heart.command's eatStateHold: a rule for resume must live in runResume (heart/quota.ts) (FIX-235)
+- SessionManager inserts the session row before StartLimiter.admit but after tryNow: a limiter rule that needs the session's card or role can only decide in admit/release, so tryNow must queue every start it might hold (FIX-255)

@@ -11,6 +11,7 @@ import { feastSection } from "./settings/feast";
 import { githubSection } from "./settings/github";
 import { incidentsSection } from "./settings/incidents";
 import { interviewSection } from "./settings/interview";
+import { lessonsSection } from "./settings/lessons";
 import { notificationsSection } from "./settings/notifications";
 import { projectsSection } from "./settings/projects";
 import { qualitySection } from "./settings/quality";
@@ -31,6 +32,7 @@ import { webSection } from "./settings/web";
 
 export * from "./settings/ais";
 export * from "./settings/common";
+export * from "./settings/lessons";
 export * from "./settings/notifications";
 export * from "./settings/routing";
 export * from "./settings/runtimes";
@@ -72,6 +74,7 @@ export const SETTINGS_SECTIONS = {
   sessions: sessionsSection,
   spend: spendSection,
   scope: scopeSection,
+  lessons: lessonsSection,
 };
 
 export const SettingsSchema = z.object(SETTINGS_SECTIONS);
