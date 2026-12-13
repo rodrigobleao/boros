@@ -167,6 +167,11 @@ alwaysFeasting:
   weeklyReserve: 0.2
   eligibleRisks: [low, medium]
 
+selfConsumption:
+  # Start dispatchable cards without anyone typing eat (on) or only through eat and bite (off).
+  mode: "on"
+  eligibleRisks: [low, medium, high]
+
 scheduler:
   maxAgents: 6
   cpuLimit: 0.85

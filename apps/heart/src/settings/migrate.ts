@@ -33,3 +33,28 @@ export function migrateStall(raw: unknown): unknown {
   const moved = "stallMinutes" in supervision ? supervision : { ...supervision, stallMinutes };
   return { ...raw, cards, supervision: moved };
 }
+
+/** Keys of the retired feast economy (Today we are feasting, boosts, reserves) that an older `feast` section may hold. */
+const RETIRED_FEAST_KEYS = ["today", "boost", "boostUntil", "interactiveReserve", "weeklyReserve"];
+
+/**
+ * Self-consumption replaces Always Feasting (boros#78): an older settings file, or a patch of the old shape, with
+ * `alwaysFeasting.enabled` keeps its choice as `selfConsumption.mode` (true → on, false → off). A mode already set
+ * under `selfConsumption` wins. The retired `feast` keys (`today`, `boost`, `boostUntil`, `interactiveReserve`,
+ * `weeklyReserve`) are dropped, so they load without error.
+ */
+export function migrateSelfConsumption(raw: unknown): unknown {
+  if (!isObject(raw)) return raw;
+  let out = raw;
+  if (isObject(raw.feast) && RETIRED_FEAST_KEYS.some((k) => k in (raw.feast as object))) {
+    const feast = Object.fromEntries(
+      Object.entries(raw.feast).filter(([k]) => !RETIRED_FEAST_KEYS.includes(k)),
+    );
+    out = { ...out, feast };
+  }
+  const enabled = isObject(raw.alwaysFeasting) ? raw.alwaysFeasting.enabled : undefined;
+  if (typeof enabled !== "boolean") return out;
+  const selfConsumption = isObject(raw.selfConsumption) ? raw.selfConsumption : {};
+  if ("mode" in selfConsumption) return out;
+  return { ...out, selfConsumption: { ...selfConsumption, mode: enabled ? "on" : "off" } };
+}

@@ -5,7 +5,7 @@ import YAML from "yaml";
 import { readDefaults } from "./defaults-loader";
 import { migrateRouting, ROW_RISKS } from "./matrix";
 import { deepMerge, diffOverride, flatten } from "./merge";
-import { migrateOverride, migrateStall } from "./migrate";
+import { migrateOverride, migrateSelfConsumption, migrateStall } from "./migrate";
 
 export interface SettingsChange {
   at: string;
@@ -57,8 +57,9 @@ export class SettingsStore {
 
   /**
    * Apply a partial update. Validates the whole result before writing anything. A patch of an older shape (the AI
-   * list's entries with roles, or the `roles` matrix) is converted to the routing matrix (ADR 0056), and
-   * `cards.stallMinutes` to `supervision.stallMinutes` (HEART-122).
+   * list's entries with roles, or the `roles` matrix) is converted to the routing matrix (ADR 0056),
+   * `cards.stallMinutes` to `supervision.stallMinutes` (HEART-122), and `alwaysFeasting.enabled` to
+   * `selfConsumption.mode` (boros#78).
    */
   update(patch: unknown): Settings {
     const next = this.preview(patch);
@@ -84,7 +85,7 @@ export class SettingsStore {
    */
   preview(patch: unknown): Settings {
     const next = SettingsSchema.parse(
-      deepMerge(this.current, migrateRouting(migrateStall(patch), this.current)),
+      deepMerge(this.current, migrateRouting(migrateStall(migrateSelfConsumption(patch)), this.current)),
     );
     this.assertInvariants(next);
     return next;
@@ -102,7 +103,9 @@ export class SettingsStore {
   private load(): Settings {
     if (!existsSync(this.opts.userFile)) return this.defaultsCache;
     const raw = migrateRouting(
-      migrateStall(migrateOverride(YAML.parse(readFileSync(this.opts.userFile, "utf8")) ?? {})),
+      migrateStall(
+        migrateSelfConsumption(migrateOverride(YAML.parse(readFileSync(this.opts.userFile, "utf8")) ?? {})),
+      ),
       this.defaultsCache,
     );
     const merged = SettingsSchema.parse(deepMerge(this.defaultsCache, raw));
