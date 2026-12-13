@@ -14,6 +14,8 @@ import {
   EventSubject,
   EventsQuery,
   InboxQuery,
+  MemoryName,
+  MemoryType,
   type QueueEntry,
   RenameChatRequest,
   RuntimeId,
@@ -726,6 +728,50 @@ export function createApp(d: AppDeps) {
       return cliFailed(c, e);
     }
   });
+
+  // Head memory: items the head keeps (global and per project), edited from the app and the CLI.
+  const MemoryScopeParam = z.string().regex(/^(global|project:[A-Za-z0-9][A-Za-z0-9._-]*)$/);
+  const MemoryPut = z.strictObject({
+    description: z.string().trim().min(1).max(300),
+    type: MemoryType,
+    body: z.string().trim().min(1).max(4_000),
+  });
+  const memoryRoutes = (
+    prefix: string,
+    origin: string,
+    fail: (c: Context, e: unknown) => ReturnType<Context["json"]>,
+  ) => {
+    app.get(prefix, (c) => c.json(h.memoryList()));
+    app.put(`${prefix}/:scope/:name`, async (c) => {
+      const scope = MemoryScopeParam.safeParse(c.req.param("scope"));
+      const name = MemoryName.safeParse(c.req.param("name"));
+      const body = MemoryPut.safeParse(await c.req.json().catch(() => null));
+      if (!scope.success || !name.success || !body.success)
+        return c.json(
+          { error: "usage: scope global or project:<slug>, a lower-case name, description, type, body" },
+          400,
+        );
+      try {
+        return c.json({ reply: h.memoryPut(scope.data, { name: name.data, ...body.data }, origin) });
+      } catch (e) {
+        return fail(c, e);
+      }
+    });
+    app.delete(`${prefix}/:scope/:name`, (c) => {
+      const scope = MemoryScopeParam.safeParse(c.req.param("scope"));
+      const name = MemoryName.safeParse(c.req.param("name"));
+      if (!scope.success || !name.success) return c.json({ error: "invalid scope or name" }, 400);
+      try {
+        return c.json({ reply: h.memoryDelete(scope.data, name.data, origin) });
+      } catch (e) {
+        return fail(c, e);
+      }
+    });
+  };
+  memoryRoutes("/api/cli/memory", "the CLI", cliFailed);
+  memoryRoutes("/api/memory", "the app", (c, e) =>
+    c.json({ error: e instanceof Error ? e.message : String(e) }, 400),
+  );
 
   // Digest in the app: auditing is a card action, a passkey session's tap is enough (ADR 0026).
   app.get("/api/projects/:slug/digest", async (c) => {
