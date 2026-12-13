@@ -852,6 +852,25 @@ describe("backlog cards (ADR 0020)", () => {
     expect(t.backend.comments.at(-1)?.body).toMatch(/Changed: .*priorityCritical, lane/);
   });
 
+  it("sets and removes a card's model override with update_card, audited like the UI's pin", async () => {
+    const t = backlogHead();
+    await t.create(newCard("APP-1"));
+    const pin = { runtime: "fake", model: "fake" };
+    await t.say(
+      block({ action: "update_card", card: "APP-1", reason: "needs it", changes: { modelOverride: pin } }),
+    );
+    expect(t.card("APP-1")?.modelOverride).toEqual(pin);
+    await t.say(
+      block({ action: "update_card", card: "APP-1", reason: "no longer", changes: { modelOverride: null } }),
+    );
+    expect(t.card("APP-1")?.modelOverride).toBeUndefined();
+    expect(t.heart.undoLog.list("app").map((e) => e.action)).toEqual([
+      "create_cards",
+      "update_card",
+      "update_card",
+    ]);
+  });
+
   it("shows the head what it may replace on a backlog card: criteria, dependencies and priority", async () => {
     const t = backlogHead();
     await t.create(newCard("APP-1"), idea("APP-2", "near-term"));
