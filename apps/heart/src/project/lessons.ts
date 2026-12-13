@@ -14,6 +14,7 @@ import type { CardIds } from "../db/card-ids";
 import type { Db } from "../db/database";
 import { Git } from "../git";
 import type { CardRunner } from "../pipeline/runner";
+import { worktreeFolder } from "../provisioning/worktrees";
 import { effectiveRisk, needsApproval } from "../scheduler/risk";
 import { parseScope } from "../scheduler/scope";
 import {
@@ -484,7 +485,7 @@ export class LessonsService {
 
     const card = await this.createCard(project, repo);
     opened(card.id);
-    const worktree = join(this.d.worktreesDir, project.slug, card.id);
+    const worktree = join(this.d.worktreesDir, project.slug, worktreeFolder(card.id));
     const branch = `docs/${card.id}-lessons`;
     this.d.db.run(
       "INSERT OR REPLACE INTO leases (project, card_id, scopes, started_at) VALUES (?, ?, ?, ?)",

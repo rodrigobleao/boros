@@ -6,6 +6,7 @@ import { Git } from "../git";
 import type { Heart } from "../heart";
 import { type CheckpointReason, checkpointReasonText } from "../pipeline/resume";
 import { CRASH_REASON } from "../pipeline/runner/resume";
+import { worktreeFolder } from "../provisioning/worktrees";
 import { healthReport } from "../server/health";
 import type { Reattached } from "../sessions/manager";
 import { parseFangReport } from "../sessions/protocol";
@@ -197,7 +198,7 @@ export class HeartLifecycle {
     ))
       ids.add(row.alias);
     for (const id of ids) {
-      const path = join(this.d.paths.worktrees, project.slug, id);
+      const path = join(this.d.paths.worktrees, project.slug, worktreeFolder(id));
       if (existsSync(path)) return path;
     }
     return null;
@@ -311,7 +312,10 @@ export class HeartLifecycle {
       }
       if (isRescueCard(card)) {
         // A rescue is a conversation: it cannot resume by itself. Its work is kept on its branch.
-        await new Git(this.keptWorktree(project, card) ?? join(this.d.paths.worktrees, project.slug, card.id))
+        await new Git(
+          this.keptWorktree(project, card) ??
+            join(this.d.paths.worktrees, project.slug, worktreeFolder(card.id)),
+        )
           .commitAll(`wip(${card.id}): kept at restart`)
           .catch(() => false);
         await this.setCardStatus(project, card, "cancelled");

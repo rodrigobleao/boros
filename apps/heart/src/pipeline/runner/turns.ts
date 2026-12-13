@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Card, CardPhase, Project } from "@boros/shared";
 import { Connectivity } from "../../connectivity/connectivity";
+import { worktreeFolder } from "../../provisioning/worktrees";
 import type { Unavailable } from "../../sessions/availability";
 import type { FailOver, TurnResult } from "../../sessions/manager";
 import { parseFangReport } from "../../sessions/protocol";
@@ -162,7 +163,7 @@ export class RunnerTurns {
     for (const [key, run] of this.active) {
       if (run.fang !== sessionId) continue;
       const slug = key.slice(0, key.indexOf("/"));
-      const worktree = join(this.d.worktreesDir, slug, run.card.id);
+      const worktree = join(this.d.worktreesDir, slug, worktreeFolder(run.card.id));
       if (existsSync(worktree))
         await this.keepWork(worktree, `wip(${run.card.id}): checkpoint before the attempt cap's wrap-up`);
     }

@@ -12,6 +12,7 @@ import type { CardsBackend } from "../core/backend";
 import type { CardIds } from "../db/card-ids";
 import type { Db } from "../db/database";
 import { Git, keptRef } from "../git";
+import { worktreeFolder } from "../provisioning/worktrees";
 import { parseScope } from "../scheduler/scope";
 import type { Instructions } from "../sessions/instructions";
 import type { SessionManager } from "../sessions/manager";
@@ -112,7 +113,7 @@ export class RescueService {
     const defaultBranch = await git.defaultBranch();
     const base = hasRemote ? `origin/${defaultBranch}` : defaultBranch;
     const branch = `fix/${card.id}-rescue`;
-    const worktree = join(this.d.worktreesDir, project.slug, card.id);
+    const worktree = join(this.d.worktreesDir, project.slug, worktreeFolder(card.id));
     await git.addWorktree(worktree, branch, base);
     // The whole repository may change: no card of it starts while the rescue is open.
     this.d.db.run(

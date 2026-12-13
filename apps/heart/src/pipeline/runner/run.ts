@@ -8,6 +8,7 @@ import { fangDocs } from "../../docscope/messages";
 import { Git } from "../../git";
 import { cardBrief } from "../../project/brief";
 import { LESSONS_FILE } from "../../project/lessons";
+import { worktreeFolder } from "../../provisioning/worktrees";
 import { effectiveRisk, needsApproval } from "../../scheduler/risk";
 import { parseScope } from "../../scheduler/scope";
 import type { StartSession } from "../../sessions/manager";
@@ -203,7 +204,7 @@ export class RunnerRun {
       const cards = await this.d.backend.listCards(project).catch(() => [this.current(project, card)]);
       const now = cards.find((c) => c.id === card.id);
       if (now && (now.status === "done" || now.status === "cancelled")) return;
-      const worktree = join(this.d.worktreesDir, project.slug, card.id);
+      const worktree = join(this.d.worktreesDir, project.slug, worktreeFolder(card.id));
       const kept = await this.keepStopped(project, card, worktree, `wip(${card.id}): crashed`).catch(
         () => "",
       );
@@ -232,7 +233,9 @@ export class RunnerRun {
     } catch {
       // No worktrees folder left to resolve: the path as configured is the one sessions ran in.
     }
-    const names = new Set(worktrees.map((w) => cwdFolderName(join(w, project.slug, card.id))));
+    const names = new Set(
+      worktrees.map((w) => cwdFolderName(join(w, project.slug, worktreeFolder(card.id)))),
+    );
     for (const root of this.d.agentTempDirs ?? [])
       for (const name of names) rmSync(join(root, name), { recursive: true, force: true, maxRetries: 3 });
   }
@@ -249,7 +252,7 @@ export class RunnerRun {
     }
     const risk = effectiveRisk(card, project.slug, s);
     const git = new Git(repo.path);
-    const worktree = join(this.d.worktreesDir, project.slug, card.id);
+    const worktree = join(this.d.worktreesDir, project.slug, worktreeFolder(card.id));
     const hasRemote = (await git.tryRun("remote", "get-url", "origin")).ok;
     // Pruned: a branch deleted on the remote (its pull request closed) must not count as the card's.
     if (hasRemote) await git.tryRun("fetch", "--prune", "origin");
@@ -830,7 +833,7 @@ export class RunnerRun {
   async aborted(this: CardRunner, project: Project, card: Card, sessionId: string | null): Promise<Outcome> {
     const why = this.abortedWhy(project.slug, card.id) ?? "kill switch engaged";
     // Kept on its branch, where its next run continues; the worktree stays too.
-    const worktree = join(this.d.worktreesDir, project.slug, card.id);
+    const worktree = join(this.d.worktreesDir, project.slug, worktreeFolder(card.id));
     const kept = await this.keepStopped(
       project,
       card,
