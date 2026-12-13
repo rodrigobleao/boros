@@ -1,7 +1,8 @@
 import { join } from "node:path";
 import { Card, CardTimeline } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
-import { approve, newCard, report, setup, stopHeart } from "../../test/heart-setup";
+import { approve, newCard, replaceHeart, report, setup, stopHeart } from "../../test/heart-setup";
+import { Heart } from "../heart";
 import { createApp } from "../server/app";
 
 afterEach(stopHeart);
@@ -56,8 +57,11 @@ describe("the card timeline endpoint (ADR 0072)", () => {
     await t.seed("APP-1");
     t.heart.d.db.run(
       `INSERT INTO sessions (id, project, kind, state, title, card_id, runtime, tier, role, started_at, ended_at)
-       VALUES ('h1', 'app', 'head', 'ended', 't', 'APP-1', 'claude', 'reasoning', 'head',
+       VALUES ('h1', 'app', 'head', 'ended', 't', NULL, 'claude', 'reasoning', 'head',
                '2026-12-08T01:00:00.000Z', '2026-12-08T01:10:00.000Z')`,
+    );
+    t.heart.d.db.run(
+      "INSERT INTO head_chats (session_id, project, kind, card_id, created_at) VALUES ('h1', 'app', 'card', 'APP-1', '2026-12-08T01:00:00.000Z')",
     );
     t.heart.d.db.run(
       `INSERT INTO llm_calls (semconv_version, at, provider, runtime, request_model, input_tokens, output_tokens,
@@ -80,22 +84,35 @@ describe("the card timeline endpoint (ADR 0072)", () => {
   it("keeps an open phase across a restart and ends it with the next recorded event", async () => {
     const t = board();
     await t.seed("APP-1");
-    const status = (from: "ready" | "in_progress", to: "in_progress" | "review") =>
-      t.heart.events.append({
+    const status = (h: Heart, from: "ready" | "in_progress", to: "in_progress" | "review") =>
+      h.events.append({
         kind: "card.status_changed",
         project: "app",
         card: "APP-1",
         actor: "heart",
         data: { from, to },
       });
-    status("ready", "in_progress");
-    const open = CardTimeline.parse((await t.get("/api/cards/app/APP-1/timeline")).body);
+    status(t.heart, "ready", "in_progress");
+
+    // A heart started again over the same database reads the open phase.
+    stopHeart();
+    const restarted = new Heart({ ...t.heart.d });
+    replaceHeart(restarted);
+    const { app } = createApp({
+      heart: restarted,
+      settings: t.settings,
+      passkeys: {} as never,
+      uiDist: join(t.code, "no-ui"),
+      settingsRepo: t.code,
+      authDisabled: true,
+    });
+    const read = async () =>
+      CardTimeline.parse(await (await app.request("/api/cards/app/APP-1/timeline")).json());
+    const open = await read();
     expect(open.attempts[0]?.phases.at(-1)).toMatchObject({ status: "in_progress", end: null });
 
-    // The log is the only store: a heart started again reads the same open phase until the next event closes it.
-    status("in_progress", "review");
-    const closed = CardTimeline.parse((await t.get("/api/cards/app/APP-1/timeline")).body);
-    const phases = closed.attempts.flatMap((a) => a.phases);
+    status(restarted, "in_progress", "review");
+    const phases = (await read()).attempts.flatMap((a) => a.phases);
     expect(phases.find((p) => p.status === "in_progress")?.end).not.toBeNull();
     expect(phases.at(-1)).toMatchObject({ status: "review", end: null });
   });

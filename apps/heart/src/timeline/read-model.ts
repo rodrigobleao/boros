@@ -98,9 +98,14 @@ function fill(
  * session: the head's calls need not carry the card.
  */
 function interviewPhases(db: Db, project: string, card: string, now: Date): TimelinePhase[] {
+  // A card chat's head session carries no card of its own: head_chats names it (its ledger rows carry the card).
   const heads = db.all<{ id: string; runtime: string; started_at: string; ended_at: string | null }>(
-    `SELECT id, runtime, started_at, ended_at FROM sessions
-     WHERE project = ? AND card_id = ? AND kind = 'head' ORDER BY started_at, rowid`,
+    `SELECT s.id, s.runtime, s.started_at, s.ended_at FROM sessions s
+     WHERE s.kind = 'head' AND s.project = ?
+       AND (s.card_id = ? OR s.id IN (SELECT session_id FROM head_chats WHERE project = ? AND kind = 'card' AND card_id = ?))
+     ORDER BY s.started_at, s.rowid`,
+    project,
+    card,
     project,
     card,
   );
