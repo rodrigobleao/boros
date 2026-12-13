@@ -80,11 +80,17 @@ batched by `release.patchBatchMinutes` unless urgent) applies at the next safe p
 - the restart waits for running cards expected to end before the deadline (from their start and the p80 duration of
   the project's past runs of the same type and risk, falling back to the same type, the whole project, then 60
   minutes); the others are checkpointed at once;
-- a card in review or merging is never checkpointed: the restart waits for it, even past the deadline;
+- a card merging, or in the middle of a review round, is never checkpointed: the restart waits for it, even past the
+  deadline. A card in review that waits at the turn gate between rounds runs nothing, so it is checkpointed like any
+  other and resumes after the restart (ADR 0084);
 - that wait holds new cards for at most `scheduler.updateDrainMinutes`: past the deadline Ready cards start again
   while the update stays pending (the same for a heart-only update, and while a rescue or an adoption runs). When what
   it waited for ends, the update applies as usual and its notification says how long it waited and for what. If other
   cards reached review meanwhile, new starts are held again for one more window (at least a minute);
+- that goes on at most `scheduler.updateMaxWaitMinutes` (default 60, FIX-256) from the moment the update was due: past
+  it no new card and no new review round or fix turn starts until the update applies: the turn gate stays closed, so
+  a card in review stops at it after its round, is checkpointed, and resumes after the restart. Cards entering
+  review one after another can no longer keep boros on old code;
 - free slots take small Ready cards whose p80 fits before the deadline, never one whose write scope overlaps a running
   card's; each says `backfill: fits before the update at HH:MM` on its issue;
 - after the restart, the checkpointed cards start again on the first tick, whether or not the project is eating.

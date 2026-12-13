@@ -746,6 +746,8 @@ describe("a review that outlives the drain deadline (FIX-160)", () => {
       build: async () => ({ ok: true, output: "" }),
       checkEveryMs: Number.POSITIVE_INFINITY,
     });
+    // These pin the window below the limit of FIX-256, which has its own tests.
+    u.limitWait(1_000_000 * MINUTE);
     u.merged(boros(c.repo), "FIX-9 is a critical fix");
     return { u, s, notes };
   }
@@ -803,6 +805,89 @@ describe("a review that outlives the drain deadline (FIX-160)", () => {
     t.s.reviews = [];
     expect(await t.u.maybeUpdate()).toBe("restarting");
     expect(t.notes.at(-1)).not.toContain("It waited");
+  });
+});
+
+describe("a pending update while cards keep entering review (FIX-256)", () => {
+  const MINUTE = 60_000;
+
+  /** Every new card that starts reaches review 20 minutes later and stays there 25 minutes; the clock is injected. */
+  function churning(c: ReturnType<typeof checkout>) {
+    const s = {
+      now: 0,
+      reviews: [] as Array<{ id: string; from: number; to: number }>,
+      restarts: 0,
+      gate: [] as Array<number | null>,
+    };
+    let next = 0;
+    const live = () => s.reviews.filter((r) => r.from <= s.now && s.now < r.to);
+    const u = new Updater({
+      repoDir: c.repo,
+      home: c.home,
+      busy: () => live().length > 0,
+      unsafe: () => live().length > 0,
+      blockers: () => live().map((r) => r.id),
+      parkTurns: (maxMs) => s.gate.push(maxMs),
+      checkpoint: async () => {},
+      replacesSupervisor: async () => false,
+      drainMs: () => 10 * MINUTE,
+      now: () => s.now,
+      notify: () => {},
+      kvGet: () => null,
+      kvSet: () => {},
+      restart: () => {
+        s.restarts++;
+      },
+      smoke: async () => ({ ok: true, output: "" }),
+      install: async () => ({ ok: true, output: "" }),
+      build: async () => ({ ok: true, output: "" }),
+      checkEveryMs: Number.POSITIVE_INFINITY,
+    });
+    u.merged(boros(c.repo), "FIX-9 is a critical fix");
+    /** One tick: the heart starts a card while the update does not hold, and the update gets its look. */
+    const tick = async () => {
+      if (!u.holding()) {
+        s.reviews.push({ id: `boros/BOR-${next++}`, from: s.now + 20 * MINUTE, to: s.now + 45 * MINUTE });
+      }
+      return u.maybeUpdate();
+    };
+    return { u, s, tick };
+  }
+
+  it("applies a due update within scheduler.updateMaxWaitMinutes although a card is always in review", async () => {
+    const t = churning(checkout());
+    t.u.limitWait(60 * MINUTE);
+    let outcome = "";
+    for (; t.s.now <= 120 * MINUTE && !t.s.restarts; t.s.now += 5 * MINUTE) outcome = await t.tick();
+    expect(outcome).toBe("restarting");
+    // The last card started before the limit has left review at most 45 minutes after it.
+    expect(t.s.now - 5 * MINUTE).toBeLessThanOrEqual(60 * MINUTE + 45 * MINUTE);
+  });
+
+  it("holds new cards past the limit and keeps the turn gate closed, so no review round starts", async () => {
+    const t = churning(checkout());
+    t.u.limitWait(60 * MINUTE);
+    t.s.reviews.push({ id: "boros/BOR-X", from: 0, to: 1000 * MINUTE });
+    await t.tick();
+    t.s.now = 30 * MINUTE;
+    expect(t.u.holding()).toBe(false);
+    await t.u.maybeUpdate();
+    t.s.gate.length = 0;
+    t.s.now = 60 * MINUTE;
+    expect(t.u.holding()).toBe(true);
+    expect(await t.u.maybeUpdate()).toBe("waiting");
+    expect(t.s.gate.at(-1)).toBeGreaterThan(0);
+  });
+
+  it("waits no longer than the drain deadline when the limit is shorter", async () => {
+    const t = churning(checkout());
+    t.u.limitWait(1 * MINUTE);
+    t.s.reviews.push({ id: "boros/BOR-X", from: 0, to: 1000 * MINUTE });
+    await t.tick();
+    t.s.now = 10 * MINUTE - 1;
+    expect(t.u.holding()).toBe(true);
+    t.s.now = 10 * MINUTE;
+    expect(t.u.holding()).toBe(true);
   });
 });
 
