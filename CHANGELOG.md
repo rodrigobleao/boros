@@ -6,6 +6,13 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.46] - 2026-12-13
+
+### Added
+
+- Head action and CLI to set or remove a card's model override (boros#1075)
+- Self-update safety net, part 2: alarm when the heart falls behind the newest release, and failed installs never touch the running release (boros#925)
+
 ## [0.4.45] - 2026-12-13
 
 ### Added
