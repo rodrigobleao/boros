@@ -19,7 +19,8 @@ A port keeps the behaviour of the reference and adopts the conventions of this p
    reference uses Zod and this project uses Yup: port the schemas to Yup?", "version 4 of the library vs version 5
    here". Each question with options and your recommendation.
 5. **Summary.** What will be ported, what will be adapted and how, new dependencies, risks.
-6. **Plan cards** with the `plan-cards` skill, sending its `create_cards` action in the same message as the summary:
-   the user's tap on it is the approval. Each card that ports code carries
-   `"references": [{"github": "owner/repo", "sha": "<pinned sha>", "paths": ["src/store"]}]`. Add a `docs` card for
-   an ADR recording the origin (`owner/repo@sha`) when the implementation is architectural.
+6. **Plan the spec** with the `plan-cards` skill, sending its `create_spec` action in the same message as the summary.
+   Put the references in `plan.md` (`plan.references`):
+   `[{"github": "owner/repo", "sha": "<pinned sha>", "paths": ["src/store"]}]`, and let the phases that port code
+   name the files they write. Add a task for an ADR recording the origin (`owner/repo@sha`) when the implementation
+   is architectural.

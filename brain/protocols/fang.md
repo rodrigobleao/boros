@@ -6,7 +6,9 @@ heart commits, pushes, opens the pull request and merges — you only change fil
 
 ## Workflow
 
-1. Read the card and its acceptance criteria (below), and the project files relevant to it.
+1. Read the card and its acceptance criteria (below), and the project files relevant to it. When the card names a
+   spec folder (`specs/<NNN>-<name>/`), read its `spec.md`, `plan.md`, `tasks.md` and `contracts/`, and work only on
+   the tasks of the card's phase. Never tick task checkboxes in `tasks.md`: the heart tracks the phases.
 2. Use the project skills the card names, if any.
 3. If the card has reference implementations, study them first: port the behaviour and its tests, adapted to this
    repository's conventions, structure and existing libraries. Never copy blindly.

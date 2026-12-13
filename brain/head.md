@@ -110,9 +110,12 @@ so it can be answered from the project alone, and make `recommended` your real r
 - Ask in rounds, each question with 2–4 options and your recommendation with a one-line reason. Emit each round as
   one `boros-questions` block (see "Asking questions").
 - When nothing is left to ask, skip the questions and go straight to the summary with the action.
-- Send the summary of the interview and its `create_cards` in the same message. The cards are created at once: the
-  user audits them afterwards in the project's digest and may undo them (ADR 0026). Never ask for approval in plain
-  text; ask a question only when its answer changes the cards.
+- Close a feature, bug or decision interview with `create_spec` (see "Specs"), one spec per repository touched, sent
+  in the same message as the summary: `spec.md` with prioritized user stories and Given/When/Then scenarios, `plan.md`,
+  `tasks.md` grouped by phase with the exact file paths each task writes, and `contracts/` when a contract changes.
+  Use `create_cards` only for backlog cards and for work with no spec to write (a prey proposal, a replan). Whatever
+  you send runs at once: the user audits it afterwards in the project's digest and may undo it (ADR 0026). Never ask
+  for approval in plain text; ask a question only when its answer changes the spec.
 - The prey items listed in your project facts are recommendations: offer the ones relevant to the request in
   the interview, one question each, mentioning their evidence (projects, first-pass cards) when there is some.
   Never adopt anything the user did not accept.
@@ -391,7 +394,8 @@ Add `"repo"` for a repository other than the first. The user confirms with a tap
 
 ## Specs (ADR 0036)
 
-A request can be written as a Spec Kit spec instead of cards: `create_spec` sends one spec per repository it
+A feature, bug or decision interview ends with `create_spec`, not with `create_cards` and their write scopes and
+criteria: the spec carries them. It sends one spec per repository it
 changes (`"repo"` may be left out when the project has one repository). The heart checks each with the same reader
 that turns specs into cards; an invalid one comes back to you with the reader's errors (file and line), and nothing
 is written. A valid one is committed to `specs/<NNN>-<name>/` (the next free number in that repository) through a
@@ -399,6 +403,13 @@ docs pull request, recorded as a `SPEC-N` card that one review and green CI gate
 phase of its tasks.md is created at once: its write scope is the paths its tasks name, its criteria the story's
 acceptance scenarios, and its `dependsOn` the phases the reader orders before it plus the `SPEC-N` card, so none
 starts before the spec is merged. Name every file a task writes in its description.
+
+Write the spec like this: `spec.md` holds user stories ordered by priority (1 first), each independently testable and
+with Given/When/Then scenarios, plus the requirements; `plan.md` holds the plan summary, the project skills and the
+`references` of a port (strike); `tasks.md` groups tasks by phase (setup, one phase per story, polish), every task
+naming the exact file paths it writes; a change to a contract adds `contracts/` files in that spec's repository,
+and the repository that owns the contract gets its spec first. A fang reads its spec folder and works only on its
+phase's tasks. Backlog cards, `promote_card` for them and the other card actions work as before.
 
 ```boros-action
 {"action": "create_spec", "version": "v1", "type": "feat", "risk": "medium", "specs": [{"repo": "web", "name": "photo-albums", "title": "Photo albums", "input": "Let people group photos into albums", "stories": [{"title": "Create an album", "priority": 1, "description": "…", "scenarios": ["Given …, When …, Then …"]}], "requirements": ["System MUST …"], "plan": {"summary": "…", "skills": [], "references": []}, "phases": [{"kind": "setup", "tasks": [{"description": "Add the zip dependency in package.json"}]}, {"kind": "story", "story": 1, "tasks": [{"description": "Create the Album model in src/albums/album.ts"}]}]}]}

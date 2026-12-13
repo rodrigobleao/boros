@@ -222,7 +222,9 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   committed on its own branch and merged through a docs pull request recorded as a `SPEC-N` card: one review, green
   CI, the merge lock, no tap (ADR 0026); a failure blocks that card, whose retry continues on the same branch. One
   spec-backed card per phase is created at once, each naming its spec folder and phase; its `dependsOn` holds the
-  phases the reader orders before it and the `SPEC-N` card, so no phase starts before its spec is merged.
+  phases the reader orders before it and the `SPEC-N` card, so no phase starts before its spec is merged. A feature,
+  bug or decision interview closes with `create_spec`; a fang reads its spec folder and works only on its phase's
+  tasks, never ticking `tasks.md` checkboxes.
 - **Dependency references** (`heart/card-refs.ts`, `scheduler/dependencies.ts`, `resolveCardRef` in
   `packages/shared`, ADR 0035): `dependsOn` names a card by `#12`, `repo#12` or its old `AREA-N` id. The heart stores
   the card's own id when a head action writes it, reads a stored reference as the card it names when it caches the
@@ -447,7 +449,8 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
 
 ## A card from start to merge
 
-1. The head finishes the interview and emits a `create_cards` action. The heart creates the issues at once and records
+1. The head finishes the interview and emits a `create_spec` action (one spec per repository; `create_cards` stays for
+   backlog cards and work with no spec). The heart creates the issues at once and records
    each Ready card in the undo log; you audit them in the project's digest and may undo them
    ([ADR 0026](adr/0026-audit-instead-of-approval.md)).
 2. `bite`, `eat` or Feast picks a ready card and takes a **lease** on its write scope.
