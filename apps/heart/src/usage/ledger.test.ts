@@ -5,8 +5,8 @@ import { tempDir } from "../../test/temp";
 import { Db } from "../db/database";
 import { MIGRATIONS } from "../db/migrations";
 import type { LlmCall, ModelTurnUsage, TokenUsage } from "../runtimes/types";
-import { type CallContext, UsageLedger } from "./ledger";
-import { PRICE_TABLE_VERSION, PRICES, tableCost } from "./prices";
+import { type CallContext, catalogueModelFor, modelQuotaCosts, QUOTA_RATE_DAYS, UsageLedger } from "./ledger";
+import { estimatedUsdPer1kTokens, PRICE_TABLE_VERSION, PRICES, tableCost } from "./prices";
 import { OTEL_GENAI_SEMCONV_VERSION } from "./semconv";
 
 const used = (u: Partial<TokenUsage> = {}): TokenUsage => ({
@@ -289,5 +289,103 @@ describe("llm_calls roles (FIX-231)", () => {
       { session_id: "s-global", role: "head" },
     ]);
     db.close();
+  });
+});
+
+describe("relative quota cost per model (UI-45)", () => {
+  const at = (iso: string) => {
+    const db = new Db(":memory:");
+    let now = new Date(iso);
+    const ledger = new UsageLedger({ db, now: () => now });
+    const spend = (c: Partial<CallContext>, x: LlmCall, when: string) => {
+      now = new Date(when);
+      ledger.settle(context(c), [ledger.record(context(c), x)], "ok");
+    };
+    return { ledger, spend, setNow: (when: string) => (now = new Date(when)) };
+  };
+
+  it("measures each model's cost per 1k tokens over the last days, snapshots merged", () => {
+    const { ledger, spend, setNow } = at("2026-12-01T00:00:00Z");
+    spend({ requestModel: "opus" }, call(), "2026-12-01T00:00:00Z");
+    spend(
+      { requestModel: "opus" },
+      call({ responseModel: "claude-opus-5-5-20261101" }),
+      "2026-12-02T00:00:00Z",
+    );
+    spend({ requestModel: "haiku" }, call({ responseModel: "claude-haiku-5-5" }), "2026-10-01T00:00:00Z");
+    setNow("2026-12-12T00:00:00Z");
+    // $6 for 1.1M tokens, twice: the haiku call is older than the window.
+    expect(ledger.modelRates(QUOTA_RATE_DAYS)).toEqual([
+      { runtime: "claude", model: "claude-opus-5-5", usdPer1k: expect.closeTo((6 / 1_100_000) * 1000, 10) },
+    ]);
+  });
+
+  it("leaves out calls of unknown cost and turns still running", () => {
+    const { ledger, spend } = at("2026-12-01T00:00:00Z");
+    spend({}, call({ responseModel: "mystery" }), "2026-12-01T00:00:00Z");
+    ledger.record(context(), call());
+    expect(ledger.modelRates(QUOTA_RATE_DAYS)).toEqual([]);
+  });
+
+  it("resolves an alias to the model that answered it", () => {
+    const { ledger, spend } = at("2026-12-01T00:00:00Z");
+    spend({ requestModel: "opus" }, call(), "2026-12-01T00:00:00Z");
+    expect(ledger.answeredAs("claude", "opus", QUOTA_RATE_DAYS)).toBe("claude-opus-5-5");
+    expect(ledger.answeredAs("claude", "sonnet", QUOTA_RATE_DAYS)).toBeNull();
+  });
+
+  const claude = {
+    runtime: "claude" as const,
+    models: [
+      { id: "claude-opus-5-5", label: "Opus 5.5" },
+      { id: "claude-haiku-5-5", label: "Haiku 5.5" },
+      { id: "unlisted", label: "Unlisted" },
+    ],
+    efforts: [],
+  };
+
+  it("finds the catalogue model a matrix pick names: by id, by the ledger, by a part of its id", () => {
+    expect(catalogueModelFor(claude, "claude-haiku-5-5", () => null)).toBe("claude-haiku-5-5");
+    expect(catalogueModelFor(claude, "fast", () => "claude-haiku-5-5")).toBe("claude-haiku-5-5");
+    expect(catalogueModelFor(claude, "opus", () => null)).toBe("claude-opus-5-5");
+    expect(catalogueModelFor(claude, "default", () => null)).toBeNull();
+    expect(catalogueModelFor(undefined, "opus", () => null)).toBeNull();
+  });
+
+  it("gives every catalogue model its measured rate, or none, and its list-price estimate", () => {
+    const reference = { runtime: "claude" as const, model: "claude-opus-5-5" };
+    const costs = modelQuotaCosts(
+      [claude],
+      [{ runtime: "claude", model: "claude-opus-5-5", usdPer1k: 0.02 }],
+      reference,
+    );
+    expect(costs).toEqual({
+      reference,
+      days: QUOTA_RATE_DAYS,
+      models: [
+        {
+          runtime: "claude",
+          model: "claude-opus-5-5",
+          ledgerUsdPer1k: 0.02,
+          estimateUsdPer1k: estimatedUsdPer1kTokens("claude-opus-5-5"),
+        },
+        {
+          runtime: "claude",
+          model: "claude-haiku-5-5",
+          ledgerUsdPer1k: null,
+          estimateUsdPer1k: estimatedUsdPer1kTokens("claude-haiku-5-5"),
+        },
+        { runtime: "claude", model: "unlisted", ledgerUsdPer1k: null, estimateUsdPer1k: null },
+      ],
+    });
+  });
+
+  it("estimates a model's cost per 1k tokens from list prices for a typical mix", () => {
+    const opus = estimatedUsdPer1kTokens("claude-opus-5-5");
+    const haiku = estimatedUsdPer1kTokens("claude-haiku-5-5");
+    // Per million of the mix: 5% input, 85% cache reads, 5% 5-minute cache writes, 5% output.
+    expect(opus).toBeCloseTo((0.05 * 4 + 0.85 * 0.2 + 0.05 * 5 + 0.05 * 20) / 1000, 10);
+    expect(haiku).toBeCloseTo((0.05 * 0.5 + 0.85 * 0.05 + 0.05 * 0.625 + 0.05 * 2.5) / 1000, 10);
+    expect(estimatedUsdPer1kTokens("gpt-unlisted")).toBeNull();
   });
 });

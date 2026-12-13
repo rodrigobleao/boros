@@ -380,7 +380,13 @@ routing, and the card's `tokenBudget` is unchanged. The pin is set or removed fr
 /api/cards/:project/:id/model`), by a head (`update_card` with `modelOverride`, an object or `null`, audited and undone
 like its other changes) and by `boros model <project> <card> <runtime/model[:effort]|default>`
 (`POST /api/cli/model`); all end in `Heart.setModelOverride`, which accepts only backlog and Ready cards and a model
-the runtime's catalogue offers. When the pinned runtime is off, not installed, not isolated or the
+the runtime's catalogue offers. Each entry of the Bite dropdown shows its relative quota cost against the card's default
+(the matrix's configured fang pick for its risk), e.g. "about 2x the window use of Opus 5.5" (UI-45):
+`GET /api/cards/:project/:id/model/costs` gives every catalogue model's API-equivalent cost per 1k tokens measured from
+`llm_calls` over 30 days (`UsageLedger.modelRates`, by the model that answered) and an estimate from the price table's
+list prices for a typical token mix (`estimatedUsdPer1kTokens`), and the UI compares the ledger's rates when both models
+have one, else the estimates, labelled `estimate:`. Cost per token is the vendor-neutral stand-in for window use: no
+vendor's limits are read, and choosing a model never changes the card's `tokenBudget`. When the pinned runtime is off, not installed, not isolated or the
 model rests, the matrix decides and the session's log says why. Every row of `llm_calls` records the model and effort the session asked for
 (`request_model`, `request_effort`) and the routing role of the session (`role`, never empty: the ledger refuses a call without one, and migration 38 filled the rows written before it from `sessions.role`, or from the session's kind). The last call of
 a turn that failed for availability also records why (`unavailable`).

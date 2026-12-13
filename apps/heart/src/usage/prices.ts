@@ -93,7 +93,12 @@ export function tableCost(model: string | null, usage: TokenUsage): number | nul
  * estimate a model's cost per 1k tokens where the ledger has no data for it. Only ratios between models are read from
  * it, so the mix need not be exact.
  */
-export const TYPICAL_TOKEN_MIX = { uncachedInput: 0.05, cacheRead: 0.85, cacheWrite5m: 0.05, output: 0.05 } as const;
+export const TYPICAL_TOKEN_MIX = {
+  uncachedInput: 0.05,
+  cacheRead: 0.85,
+  cacheWrite5m: 0.05,
+  output: 0.05,
+} as const;
 
 /** A model's API-equivalent cost per 1k tokens of the typical mix, or null when the table does not list it. */
 export function estimatedUsdPer1kTokens(model: string): number | null {
@@ -101,6 +106,9 @@ export function estimatedUsdPer1kTokens(model: string): number | null {
   if (!p) return null;
   const m = TYPICAL_TOKEN_MIX;
   const perMillion =
-    m.uncachedInput * p.input + m.cacheRead * p.cacheRead + m.cacheWrite5m * p.cacheWrite5m + m.output * p.output;
+    m.uncachedInput * p.input +
+    m.cacheRead * p.cacheRead +
+    m.cacheWrite5m * p.cacheWrite5m +
+    m.output * p.output;
   return perMillion / 1000;
 }

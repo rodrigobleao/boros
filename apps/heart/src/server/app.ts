@@ -40,13 +40,14 @@ import { windowLabel } from "../feast/usage";
 import type { Heart } from "../heart";
 import { idleReason } from "../heart/idle-reason";
 import type { UserTap } from "../metrics/flow";
+import { resolveCell } from "../routing/resolve";
 import type { RuntimeStatus } from "../runtimes/types";
 import { safetyRoutes } from "../safety/routes";
 import { RetryReason } from "../sessions/protocol";
 import type { SettingsStore } from "../settings/store";
 import { cardAttempts } from "../supervision/cards";
 import { maskSecrets } from "../transcripts/mask";
-import { PHASES } from "../usage/ledger";
+import { catalogueModelFor, modelQuotaCosts, PHASES, QUOTA_RATE_DAYS } from "../usage/ledger";
 import { bearerMatches } from "./cli-token";
 import { projectStatus } from "./projectStatus";
 import { releaseRoutes } from "./release";
@@ -937,6 +938,34 @@ export function createApp(d: AppDeps) {
     } catch (e) {
       return c.json({ error: e instanceof Error ? e.message : String(e) }, 404);
     }
+  });
+  // Each model's relative quota cost for the Bite dropdown (UI-45): measured or estimated cost per 1k tokens, and the
+  // model the card runs on without an override (the matrix's configured fang pick for its risk) to compare with.
+  app.get("/api/cards/:project/:id/model/costs", async (c) => {
+    const { project, id } = c.req.param();
+    let details: Awaited<ReturnType<typeof h.cardDetails>>;
+    try {
+      details = await h.cardDetails(project, id);
+    } catch (e) {
+      return c.json(
+        { error: `cannot read ${project}/${id}: ${e instanceof Error ? e.message : String(e)}` },
+        500,
+      );
+    }
+    if (!details) return c.json({ error: `${project} has no card ${id}` }, 404);
+    const settings = d.settings.get();
+    const ais = h.modelCatalogue().ais;
+    const ledger = h.sessions.ledger;
+    const pick = settings.ais.find((e) => e.id === resolveCell(settings, "fang", details.card.risk).pick);
+    const model = pick
+      ? catalogueModelFor(
+          ais.find((a) => a.runtime === pick.runtime),
+          pick.model,
+          (requested) => ledger.answeredAs(pick.runtime, requested, QUOTA_RATE_DAYS),
+        )
+      : null;
+    const reference = pick && model ? { runtime: pick.runtime, model } : null;
+    return c.json(modelQuotaCosts(ais, ledger.modelRates(QUOTA_RATE_DAYS), reference));
   });
   app.put("/api/cards/:project/:id/model", async (c) => {
     const { project, id } = c.req.param();

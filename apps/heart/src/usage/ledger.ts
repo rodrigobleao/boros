@@ -1,8 +1,8 @@
-import type { Effort, Role, RuntimeId } from "@boros/shared";
+import type { CardModelCostsResponse, Effort, ModelCatalogueAi, Role, RuntimeId } from "@boros/shared";
 import { z } from "zod";
 import type { Db } from "../db/database";
 import type { AvailabilityCause, LlmCall, ModelTurnUsage, TokenUsage } from "../runtimes/types";
-import { normalizeModel, PRICE_TABLE_VERSION, tableCost } from "./prices";
+import { estimatedUsdPer1kTokens, normalizeModel, PRICE_TABLE_VERSION, tableCost } from "./prices";
 import { OTEL_GENAI_SEMCONV_VERSION } from "./semconv";
 
 export const PHASES = ["interview", "plan", "implement", "review", "fix", "research", "judge"] as const;
@@ -43,6 +43,16 @@ export interface PriceMismatch {
   providerUsd: number;
   tableUsd: number;
 }
+
+/** A model's measured API-equivalent cost per 1k tokens (input and output, cache included). */
+export interface LedgerModelRate {
+  runtime: RuntimeId;
+  model: string;
+  usdPer1k: number;
+}
+
+/** How many days of the ledger a model's relative quota cost is measured over (UI-45). */
+export const QUOTA_RATE_DAYS = 30;
 
 const MISMATCH_TOLERANCE = 0.05;
 
@@ -169,6 +179,52 @@ export class UsageLedger {
       medianUsd: upper === undefined || lower === undefined ? null : (lower + upper) / 2,
       samples: costs.length,
     };
+  }
+
+  /**
+   * Each model's API-equivalent cost per 1k tokens over the last `days`, from settled calls of known cost (UI-45): how
+   * fast it uses a plan's quota windows, in the vendor-neutral unit. A model is the one that answered (snapshot date
+   * dropped), or the one asked for when the call recorded none. Effort changes how many tokens a turn uses, not
+   * what each costs, so it is not a key.
+   */
+  modelRates(days: number): LedgerModelRate[] {
+    const since = new Date((this.d.now ?? (() => new Date()))().getTime() - days * 86_400_000).toISOString();
+    const found = this.d.db.all<{ runtime: RuntimeId; model: string; cost: number; tokens: number }>(
+      `SELECT runtime, COALESCE(response_model, request_model) AS model, SUM(cost_usd) AS cost,
+         SUM(input_tokens + output_tokens) AS tokens
+       FROM llm_calls WHERE at >= ? AND cost_usd IS NOT NULL AND outcome IS NOT NULL
+       GROUP BY runtime, COALESCE(response_model, request_model)`,
+      since,
+    );
+    const merged = new Map<string, { runtime: RuntimeId; model: string; cost: number; tokens: number }>();
+    for (const r of found) {
+      const model = normalizeModel(r.model);
+      const key = `${r.runtime}\u0000${model}`;
+      const into = merged.get(key) ?? { runtime: r.runtime, model, cost: 0, tokens: 0 };
+      into.cost += r.cost;
+      into.tokens += r.tokens;
+      merged.set(key, into);
+    }
+    return [...merged.values()]
+      .filter((r) => r.tokens > 0)
+      .map((r) => ({ runtime: r.runtime, model: r.model, usdPer1k: (r.cost / r.tokens) * 1000 }));
+  }
+
+  /**
+   * The model that most often answered calls asked for as `requested` on a runtime over the last `days` (an alias
+   * such as a tier name resolves to a catalogue id this way); null when no call was.
+   */
+  answeredAs(runtime: RuntimeId, requested: string, days: number): string | null {
+    const since = new Date((this.d.now ?? (() => new Date()))().getTime() - days * 86_400_000).toISOString();
+    const row = this.d.db.get<{ model: string }>(
+      `SELECT response_model AS model FROM llm_calls
+       WHERE runtime = ? AND request_model = ? AND response_model IS NOT NULL AND at >= ?
+       GROUP BY response_model ORDER BY COUNT(*) DESC, MAX(seq) DESC LIMIT 1`,
+      runtime,
+      requested,
+      since,
+    );
+    return row ? normalizeModel(row.model) : null;
   }
 
   private insert(context: CallContext, call: LlmCall, source: "call" | "turn_remainder"): number {
@@ -303,4 +359,46 @@ function remainder(total: TokenUsage, seen: TurnRow[]): TokenUsage {
 /** Reasoning alone is no extra usage: it is already inside the output tokens. */
 function hasUsage(u: TokenUsage): boolean {
   return u.inputTokens > 0 || u.outputTokens > 0 || u.webSearchRequests > 0;
+}
+
+/**
+ * The catalogue model a matrix pick stands for: its own id when the catalogue lists it, else the model the ledger saw
+ * answer calls asked for under that name (an alias), else the catalogue model whose id holds the name as one of its
+ * dash-separated parts. Null when none does.
+ */
+export function catalogueModelFor(
+  ai: ModelCatalogueAi | undefined,
+  model: string,
+  answeredAs: (requested: string) => string | null,
+): string | null {
+  if (!ai) return null;
+  const ids = ai.models.map((m) => m.id);
+  if (ids.includes(model)) return model;
+  const answered = answeredAs(model);
+  if (answered !== null && ids.includes(answered)) return answered;
+  return ids.find((id) => id.split("-").includes(model)) ?? null;
+}
+
+/**
+ * The response of `GET /api/cards/:project/:id/model/costs`: every catalogue model's measured and estimated cost per
+ * 1k tokens, and the card's default model to compare them with. Only costs are compared, never a vendor's limits.
+ */
+export function modelQuotaCosts(
+  ais: ModelCatalogueAi[],
+  rates: LedgerModelRate[],
+  reference: { runtime: RuntimeId; model: string } | null,
+): CardModelCostsResponse {
+  const measured = new Map(rates.map((r) => [`${r.runtime}\u0000${r.model}`, r.usdPer1k]));
+  return {
+    reference,
+    days: QUOTA_RATE_DAYS,
+    models: ais.flatMap((ai) =>
+      ai.models.map((m) => ({
+        runtime: ai.runtime,
+        model: m.id,
+        ledgerUsdPer1k: measured.get(`${ai.runtime}\u0000${normalizeModel(m.id)}`) ?? null,
+        estimateUsdPer1k: estimatedUsdPer1kTokens(m.id),
+      })),
+    ),
+  };
 }
