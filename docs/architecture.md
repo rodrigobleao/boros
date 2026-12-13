@@ -328,6 +328,15 @@ One open problem is one incident (HEART-98, `apps/heart/src/incidents/`). After 
 - States are `open`, `mitigating`, `mitigated` and `resolved` (`INCIDENT_STATES`); `Incidents.mark` moves one to
   `mitigating` or `mitigated`. Every state change is an `incident.changed` event, appended in the same transaction.
 
+### boros's own agents
+
+Agents boros runs for itself, apart from a card's fang (the operator, nightly grooming, analysis sessions, the learning
+loop, the watchdog's repair agent), share one shape (ADR 0087): a **runbook** in `brain/runbooks/`, a **trigger**
+(incident, schedule or user), a **budget** (a settings section with `enabled` and caps per period and per run), a
+**routing role**, **actions as tools** that run in the same turn (ADR 0077), **audit** (audited actions, undo, the
+run's events) and **gating** (reversible acts run at once; shadow mode before a new agent acts; what ADR 0026 gates
+stays gated). The ADR maps HEART-130, HEART-33, HEART-83, HEART-132 and HEART-92 onto it.
+
 ### Roles and runtimes
 
 Sessions have a role; the routing matrix in **Settings > AI > Routing** decides which AI of the catalogue
