@@ -12,6 +12,7 @@ import {
   displayCardRefs,
   type FlowMetrics,
   type Settings,
+  type SloReportView,
   type UndoEntry,
 } from "@boros/shared";
 import type { Db } from "../db/database";
@@ -42,6 +43,8 @@ export interface DigestSources {
   sweep?: DigestSweep;
   /** The project has one repository: card ids read `#12` instead of `repo#12` (boros#848); absent: false. */
   singleRepo?: boolean;
+  /** boros's SLOs over their window (boros#1200): only the boros project's digest has them; absent: no SLO section. */
+  slo?: SloReportView;
 }
 
 export interface DigestDeps {
@@ -106,6 +109,9 @@ const STAT_DAYS = 7;
 const WEEK_DAYS = 7;
 /** kv key of a project's last weekly summary: when it was sent and the digest (seq) that carried it. */
 const weeklyKey = (project: string) => `digest.weekly:${project}`;
+
+/** A digest as the user reads it: its items with the week's flow metrics and, for boros itself, its SLOs. */
+export type DigestView = Digest & { flow: FlowMetrics; slo?: SloReportView };
 
 /** The weekly summary of old provisional decisions a digest carries (HEART-147). */
 export type OldProvisional = NonNullable<Digest["oldProvisional"]>;
@@ -370,14 +376,12 @@ export class DigestService {
    * The project's digest as it stands: its open items in order, why Ready cards wait, quota, the daily rates and the
    * week's flow metrics.
    */
-  async view(project: string): Promise<Digest & { flow: FlowMetrics }> {
+  async view(project: string): Promise<DigestView> {
     return (await this.compose(project)).digest;
   }
 
   /** The digest as it stands, with the decisions it was built from. */
-  private async compose(
-    project: string,
-  ): Promise<{ digest: Digest & { flow: FlowMetrics }; decisions: Map<string, Decision> }> {
+  private async compose(project: string): Promise<{ digest: DigestView; decisions: Map<string, Decision> }> {
     const sources = await this.sync(project);
     const decisions = new Map(sources.decisions.map((x) => [x.id, x]));
     const actions = new Map(sources.actions.map((x) => [x.id, x]));
@@ -407,6 +411,7 @@ export class DigestService {
       unopened: this.latest(project)?.opened_at === null,
       flow: this.flow(project),
       ...(sources.sweep ? { sweep: sources.sweep } : {}),
+      ...(sources.slo ? { slo: sources.slo } : {}),
       ...(single ? { singleRepo: true } : {}),
     };
     return { digest, decisions };
@@ -671,12 +676,30 @@ export function sweepText(sweep: DigestSweep): string[] {
   return lines;
 }
 
+const percent = (share: number): string => `${Math.round(share * 1000) / 10}%`;
+
+/**
+ * boros's SLOs as text (boros#1200): one line each over its window, with its target, the bad outcomes and the error
+ * budget left; a burned SLO says so, and that the error budget policy holds features (boros#1199).
+ */
+export function sloText(report: SloReportView): string[] {
+  const first = report.slos[0];
+  if (!first) return [];
+  const days = Math.round((Date.parse(first.window.to) - Date.parse(first.window.from)) / DAY_MS);
+  const lines = [`SLOs (${days}-day window)${report.burned ? ": error budget burned, features wait" : ""}:`];
+  for (const s of report.slos)
+    lines.push(
+      `  ${s.id} ${percent(s.value)} (target ${percent(s.target)}), ${s.bad}/${s.total} bad, ${percent(s.budgetLeft)} budget left${s.burned ? " — BURNED" : ""}`,
+    );
+  return lines;
+}
+
 /**
  * A digest as text, in its order: decisions to audit, actions to undo, failures and parked cards, notes, why Ready cards did
- * not run, merged cards in one line, quota, then the week's flow metrics (last, so a notification cut short keeps
+ * not run, merged cards in one line, quota, boros's SLOs, then the week's flow metrics (last, so a notification cut short keeps
  * what waits for the user).
  */
-export function digestText(digest: Digest & { flow?: FlowMetrics }): string {
+export function digestText(digest: Digest & { flow?: FlowMetrics; slo?: SloReportView }): string {
   const lines: string[] = [];
   const section = (heading: string, items: Digest["items"]) => {
     if (items.length === 0) return;
@@ -707,6 +730,7 @@ export function digestText(digest: Digest & { flow?: FlowMetrics }): string {
   if (digest.sweep) lines.push(...sweepText(digest.sweep));
   if (digest.quota.length > 0) lines.push(`Quota: ${digest.quota.join("; ")}`);
   if (lines.length === 0) lines.push("Nothing waits for you.");
+  if (digest.slo) lines.push(...sloText(digest.slo));
   const flow = digest.flow ? flowText(digest.flow) : [];
   if (flow.length > 0) lines.push("Last 7 days:", ...flow.map((l) => `  ${l}`));
   return lines.join("\n");

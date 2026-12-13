@@ -1,5 +1,12 @@
-import { type Card, type Digest, isSingleRepo, type MemoryItem, type UndoEntry } from "@boros/shared";
-import { type DigestSources, RELEASE_REF } from "../digest/digest";
+import {
+  BOROS_SLUG,
+  type Card,
+  isSingleRepo,
+  type MemoryItem,
+  type SloReportView,
+  type UndoEntry,
+} from "@boros/shared";
+import { type DigestSources, type DigestView, RELEASE_REF } from "../digest/digest";
 import { windowText } from "../feast/usage";
 import type { Heart } from "../heart";
 import { type MemoryAction, memoryStore, runMemoryAction } from "../memory/actions";
@@ -68,7 +75,7 @@ export class HeartDigest {
   }
 
   /** A project's digest as it stands; `opened` counts it as opened by the user. */
-  async digestOf(this: Heart, projectSlug: string, opened = false): Promise<Digest> {
+  async digestOf(this: Heart, projectSlug: string, opened = false): Promise<DigestView> {
     const project = this.projects.get(projectSlug);
     if (opened) this.digest.open(project.slug);
     return this.digest.view(project.slug);
@@ -277,6 +284,8 @@ export class HeartDigest {
     const quarantine = this.runner.ci.quarantined(projectSlug, this.now());
     const sweep = digestSweep(this.d.db, this.sweep, projectSlug, this.now());
     const singleRepo = isSingleRepo(this.projects.get(projectSlug));
+    // boros's SLOs (boros#1200) measure boros itself: only its own project's digest shows them.
+    const slo = projectSlug === BOROS_SLUG ? await this.sloReport() : null;
     return {
       decisions,
       actions,
@@ -286,7 +295,19 @@ export class HeartDigest {
       quarantine,
       sweep,
       singleRepo,
+      ...(slo ? { slo } : {}),
     };
+  }
+
+  /**
+   * boros's SLO report (boros#1200): the error budget's last one (boros#1199), or the first one computed when there is
+   * none yet; null when it cannot be computed.
+   */
+  async sloReport(this: Heart): Promise<SloReportView | null> {
+    const last = this.errorBudget.current();
+    if (last) return last;
+    await this.errorBudget.settled();
+    return this.errorBudget.current();
   }
 
   /**
