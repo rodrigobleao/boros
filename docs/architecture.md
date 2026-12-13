@@ -266,7 +266,8 @@ current-state tables stay the source of truth: nothing is rebuilt by replaying.
   to the analysis archive (`~/.boros/archive`, HEART-162).
 - **Named consumers** (`events/consumers.ts`): each reads in `seq` order from its own cursor in `event_consumers`, at
   least once, so handlers are idempotent; a failing one is retried and reported without holding the others. A new
-  feature that reacts to events registers one on `heart.eventConsumers`; none is registered yet.
+  feature that reacts to events registers one on `heart.eventConsumers`, as `card-story` does (the card story, below) and the problem watch
+  (`heart.problem` notifications).
 - **Readers.** `GET /api/projects/:slug/events` and `GET /api/cards/:project/:id/events` page by `seq`
   (`?after=<seq>&limit=<1..500>`, answering `{events, next, more}`). The live socket's `events.subscribe`
   (`{project, after}`) sends a project's events past `after`, then each new one (`events/stream.ts`); a client that
@@ -297,6 +298,15 @@ A card's interview (lick) is a `working` phase of status `backlog` per card-chat
 head's runtime, model and tokens summed from the ledger by session. `GET /api/cards/:project/:id/timeline` answers the
 `CardTimeline` (404 naming the project or the card when unknown); the log is the only store, so an open phase survives a
 restart and ends with the next recorded event.
+
+### Card story
+
+A card's whole story has one read model (ADR 0088): `GET /api/cards/:project/:id/story` answers the `CardStory` of
+`packages/shared/src/card-story.ts` (404 naming the project or the card when unknown) with the attempts, phases, status
+changes, stops with how each ended (`card_stops`), review findings in full (`review_findings`), the merge outcome
+(`merge_outcomes`) and the follow-ups. The `card-story` consumer of the event log (`card-story/projection.ts`) rebuilds
+a card's story at each of its events and keeps it in `kv`; its cursor in `event_consumers` carries it over a restart,
+and `CardStories.rebuild` regenerates every story from the log.
 
 A status change the card cache sees that boros did not make itself (a move on GitHub, a reconcile) appends its own
 `card.status_changed` event (`recordStatusChange`), ending one status interval and starting the next at the same time.

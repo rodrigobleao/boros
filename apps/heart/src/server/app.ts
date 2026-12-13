@@ -33,6 +33,7 @@ import { type Context, Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import type { Passkeys } from "../auth/passkeys";
+import { buildStory, watchCardStories } from "../card-story/projection";
 import { decisionLines } from "../decisions/format";
 import { digestText } from "../digest/digest";
 import { followEvents } from "../events/stream";
@@ -871,6 +872,22 @@ export function createApp(d: AppDeps) {
     if (!h.cachedCard(project, card)) await h.boardCards(found);
     if (!h.cachedCard(project, card)) return c.json({ error: `${project} has no card ${id}` }, 404);
     return c.json(cardTimeline(h.d.db, project, card));
+  });
+
+  // A card's story (ADR 0088): the one read model of its attempts, phases, stops, findings, merge and follow-ups,
+  // projected from the event log by a consumer; the CardStory schema.
+  app.get("/api/cards/:project/:id/story", async (c) => {
+    const { project, id } = c.req.param();
+    const found = h.projects.list().find((p) => p.slug === project);
+    if (!found) return c.json({ error: `there is no project ${project}, so no card ${id}` }, 404);
+    const card = await cardIdOr404(c, project, id);
+    if (typeof card !== "string") return card;
+    if (!h.cachedCard(project, card)) await h.boardCards(found);
+    if (!h.cachedCard(project, card)) return c.json({ error: `${project} has no card ${id}` }, 404);
+    // Registered on first use: it reads from its cursor, so it catches up on every event stored before.
+    const stories = watchCardStories(h.eventConsumers, h.d.db);
+    await h.eventConsumers.idle();
+    return c.json(stories.read(project, card) ?? buildStory(h.d.db, project, card, new Date(), 0));
   });
 
   // The event log (ADR 0072), paged by seq. A card's events outlive it, so the card itself is not looked up.
