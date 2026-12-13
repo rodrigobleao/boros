@@ -1048,3 +1048,72 @@ describe("a card's run history (HEART-146)", () => {
     });
   });
 });
+
+describe("spec-backed cards wait for their spec (ADR 0036)", () => {
+  const DIR = "specs/001-albums";
+
+  it("does not start a phase card before its spec is on the default branch, and starts it once it is", async () => {
+    let now = new Date("2026-12-13T12:00:00Z");
+    const t = setup(
+      {
+        respond: (opts) => {
+          if (opts.level === "planner") return "ok";
+          if (opts.level === "investigator") return approve;
+          mkdirSync(join(opts.cwd, "src"), { recursive: true });
+          writeFileSync(join(opts.cwd, "src/albums.ts"), "albums\n");
+          return report("done");
+        },
+      },
+      undefined,
+      { now: () => now },
+    );
+    const project = t.heart.projects.get("app");
+    await t.backend.createCard(
+      project,
+      Card.parse({
+        ...newCard("APP-1"),
+        project: "app",
+        status: "ready",
+        createdAt: now.toISOString(),
+        spec: { dir: DIR, phase: "US1" },
+      }),
+    );
+    const card = () => t.backend.cards.get("app/APP-1");
+    const executors = () => t.fake.sessions.filter((o) => o.level === "executor");
+
+    await t.heart.command("app", "eat");
+    await t.heart.idle();
+    await t.heart.specGate.idle();
+    await t.heart.tick();
+    await t.heart.idle();
+    expect(executors()).toHaveLength(0);
+    expect(card()?.status).toBe("ready");
+    expect(t.heart.cardHold("app", card() as Card)).toBe(
+      `its spec ${DIR} is not on web's default branch yet: it starts once the spec's docs pull request merges`,
+    );
+    // A bite cannot start it either.
+    await t.heart.command("app", "bite", "APP-1");
+    await t.heart.idle();
+    expect(executors()).toHaveLength(0);
+
+    // The docs pull request merges: the spec is on main.
+    mkdirSync(join(t.code, DIR), { recursive: true });
+    writeFileSync(join(t.code, DIR, "spec.md"), "# Albums\n");
+    git(t.code, "add", "-A");
+    git(t.code, "commit", "-qm", "docs: add the spec");
+    now = new Date(now.getTime() + 61_000);
+    expect(t.heart.specHold(card() as Card)).not.toBeNull();
+    await t.heart.specGate.idle();
+    expect(t.heart.specHold(card() as Card)).toBeNull();
+    // The project kept eating while the card waited for its spec: the next tick starts it.
+    await t.heart.tick();
+    await until(() => card()?.status === "done");
+    expect(executors()).toHaveLength(1);
+  });
+
+  it("starts a card without a spec as before", async () => {
+    const t = setup({ respond: () => report("done") });
+    const plain = Card.parse({ ...newCard("APP-2"), project: "app", status: "ready", createdAt: "x" });
+    expect(t.heart.specHold(plain)).toBeNull();
+  });
+});

@@ -91,6 +91,20 @@ export function unproducedReason(contracts: string[]): string {
   return `it consumes ${contracts.join(", ")}, which no unfinished or done card produces: fix its consumes with update_card`;
 }
 
+/** Where a spec folder stands for the start gate, as the heart's SpecGate reads it (scheduler/spec-gate.ts). */
+export type SpecPresence = "merged" | "missing" | "unknown";
+
+/**
+ * Why a spec-backed card may not start yet (ADR 0036): its spec folder is not on its repository's default branch (its
+ * docs pull request is not merged), or that is not known yet. Null for a card without a spec, or once its spec is there.
+ */
+export function specHoldReason(card: Pick<Card, "repo" | "spec">, presence: SpecPresence): string | null {
+  if (!card.spec || presence === "merged") return null;
+  if (presence === "unknown")
+    return `boros is checking whether its spec ${card.spec.dir} is on ${card.repo}'s default branch`;
+  return `its spec ${card.spec.dir} is not on ${card.repo}'s default branch yet: it starts once the spec's docs pull request merges`;
+}
+
 /**
  * Checks the consumes of cards a head creates, promotes or updates, like an unknown dependsOn: each must be produced
  * by an unfinished or done card, or by a card of the same action. Returns the reason to reject the action, or null.

@@ -67,6 +67,7 @@ import { BiteQueue } from "./scheduler/bite-queue";
 import { ConflictFeedback } from "./scheduler/feedback";
 import { RepoFiles } from "./scheduler/repo-files";
 import { parseScope } from "./scheduler/scope";
+import { SpecGate, specOnDefaultBranch } from "./scheduler/spec-gate";
 import { ScopeWaits } from "./scheduler/waits";
 import { MemoryKeyStore } from "./secrets/keys";
 import { KeyProxy } from "./secrets/proxy";
@@ -222,6 +223,8 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
   readonly adopt: AdoptService;
   /** The docs pull requests of the specs heads write (ADR 0036). */
   readonly specDocs: SpecDocsService;
+  /** Whether each spec-backed card's spec is on its repository's default branch: none starts before (ADR 0036). */
+  readonly specGate: SpecGate;
   readonly cardIds: CardIds;
   /** Old `AREA-N` ids of cards read under their issue reference, and the state moved to it (ADR 0035). */
   readonly cardAliases: CardAliases;
@@ -843,6 +846,12 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
       merged: (project) => this.updater.merged(project),
       now: this.now,
       scope: () => d.settings.get().scope,
+    });
+    this.specGate = new SpecGate({
+      check: specOnDefaultBranch,
+      settled: () => this.tickSoon(),
+      now: () => this.now().getTime(),
+      problem: (e, where) => this.problem(e, where),
     });
     this.specDocs = new SpecDocsService({
       cardIds: this.cardIds,

@@ -16,12 +16,13 @@ import { type BlockCause, FREE_RETRY } from "../pipeline/recovery";
 import { type Combined, testCombined } from "../queue/combined";
 import { diagnoseBreakers } from "../safety/breaker-diagnosis-heart";
 import { concurrencyRules, exclusiveFilesIn, exclusiveGlobs } from "../scheduler/concurrency";
+import { dependencyIds, dependencyResolver } from "../scheduler/dependencies";
 import { freeDiskGb } from "../scheduler/environment";
 import type { RunSample } from "../scheduler/estimate";
 import { isCriticalFix, pickPreemptable } from "../scheduler/express";
 import { memoryInUse } from "../scheduler/machine";
 import { decideParallelism, diskLimit, type LoadSignals } from "../scheduler/parallel";
-import { unproducedContracts } from "../scheduler/preflight";
+import { specHoldReason, unproducedContracts } from "../scheduler/preflight";
 import { type Promotion, planPromotions } from "../scheduler/promotion";
 import { type QueueLine, queueEntries } from "../scheduler/ready-queue";
 import { parseScope, type Scope } from "../scheduler/scope";
@@ -338,6 +339,8 @@ export class HeartScheduling {
       // (HEART-36, FIX-249).
       this.safetyHoldCard(c, resuming.has(`${c.project}/${c.id}`), readyIn(c.project)) === null &&
       !unproduced.has(c.id) &&
+      // A spec-backed card waits for its spec on the default branch (ADR 0036).
+      this.specHold(c) === null &&
       !this.editing.has(`${c.project}/${c.id}`) &&
       // The judge decides its refreshed write scope first (FIX-107).
       !this.scopePending(c.project, c.id) &&
@@ -369,6 +372,21 @@ export class HeartScheduling {
     const killed = this.safety.killReason(card.project);
     if (killed) return killed;
     return resuming ? null : this.safety.cardHold(card.project, card, ready);
+  }
+
+  /**
+   * Why a spec-backed card may not start yet: its spec folder is not on its repository's default branch, or that is not
+   * known yet (ADR 0036). Null for any other card, and once the spec is there. Never waits: an unknown answer starts a
+   * check in the background, which wakes the loop when it settles.
+   */
+  specHold(this: Heart, card: Card): string | null {
+    if (!card.spec) return null;
+    const repo = this.projects
+      .list()
+      .find((p) => p.slug === card.project)
+      ?.repos.find((r) => r.name === card.repo);
+    if (!repo) return specHoldReason(card, "missing");
+    return specHoldReason(card, this.specGate.presence(repo.path, card.spec.dir));
   }
 
   /** The project's Ready cards as the heart last stored them: the candidates for a half-open breaker's one try. */
@@ -553,6 +571,8 @@ export class HeartScheduling {
     // Every way a card starts passes here: a kill switch or an open breaker refuses it (HEART-36).
     const ready = picked.status === "ready" ? this.readyCached(project.slug) : [];
     if (this.safetyHoldCard(picked, picked.status !== "ready", ready) !== null) return;
+    // Nor does a spec-backed card before its spec is on the default branch, whichever path picked it (ADR 0036).
+    if (picked.status === "ready" && this.specHold(picked) !== null) return;
     if (picked.status === "ready") this.safety.started(project.slug, picked.id, picked, ready);
     // Started, by whatever path: it no longer waits in the bite queue (FIX-69).
     this.biteQueue.drop(project.slug, picked.id);
@@ -980,6 +1000,7 @@ export class HeartScheduling {
       return (c: Card) =>
         !isHeartCard(c) &&
         !unproduced.has(c.id) &&
+        this.specHold(c) === null &&
         !this.scopePending(c.project, c.id) &&
         !this.splitHeld(c.project, c) &&
         eligible(c);
@@ -1133,10 +1154,26 @@ export class HeartScheduling {
       retries.ended !== retriesEnded ||
       [...retries.preparing].some((key) => key.startsWith(`${p}/`)) ||
       (cardsBy.get(p) ?? []).some((c) => c.status === "blocked" && this.recovery.pending(p, c.id));
+    // And one with a Ready phase card whose dependencies are done but whose spec the clone does not show yet (ADR 0036):
+    // the gate checks again, and nothing else would start it once it is there.
+    const specPendingIn = (p: string) => {
+      const cards = cardsBy.get(p) ?? [];
+      const resolve = dependencyResolver(cards);
+      return cards.some(
+        (c) =>
+          c.status === "ready" &&
+          this.specHold(c) !== null &&
+          dependencyIds(resolve, c).every((id) => cards.find((d) => d.id === id)?.status === "done"),
+      );
+    };
     this.economy.finish(
       slugs,
       (p) =>
-        this.runningIn(p).length > 0 || this.safety.holdsEat(p) || scopePendingIn(p) || retryPendingIn(p),
+        this.runningIn(p).length > 0 ||
+        this.safety.holdsEat(p) ||
+        scopePendingIn(p) ||
+        retryPendingIn(p) ||
+        specPendingIn(p),
       states,
     );
     at("interviews");
