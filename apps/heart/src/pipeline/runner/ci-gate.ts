@@ -26,7 +26,8 @@ export class RunnerCiGate {
     card: Card,
     branch: string,
   ): Promise<"success" | "failure" | "cancelled" | "none"> {
-    const deadline = Date.now() + (this.d.checksTimeoutMs ?? 60 * 60_000);
+    const now = (): number => (this.d.now?.() ?? new Date()).getTime();
+    const deadline = now() + (this.d.checksTimeoutMs ?? 60 * 60_000);
     const poll = this.d.checksPollMs ?? 20_000;
     const key = `${project.slug}/${card.id}`;
     let runs = 1;
@@ -77,7 +78,7 @@ export class RunnerCiGate {
         } else if (state === "cancelled" && runs < CI_RUNS) await again();
         else return state;
       }
-      if (Date.now() > deadline) return "failure";
+      if (now() > deadline) return "failure";
       await new Promise((r) => setTimeout(r, poll));
     }
   }

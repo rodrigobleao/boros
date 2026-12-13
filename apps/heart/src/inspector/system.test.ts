@@ -217,6 +217,20 @@ describe("inspect_machine", () => {
     expect(out).toContain("Memory in use: 60%");
   });
 
+  it("shows the archive's size, kept outside the total, when the janitor measured it", async () => {
+    const { paths, tools } = setup();
+    const footprint = {
+      bytes: { worktrees: 0, stores: 0, temp: 0, transcripts: 0, logs: 0 },
+      total: 0,
+      at: "2026-12-09T11:00:00.000Z",
+      archive: 3 * 1024 ** 3,
+    };
+    const out = await tool(tools(null, { footprint: () => footprint }), "inspect_machine").handler({});
+    expect(out).toContain(
+      `- archive: 3.0 GB (${join(paths.home, "archive")}), kept outside the total and the budget`,
+    );
+  });
+
   it("says when the disk or the footprint cannot be read yet", async () => {
     const { tools } = setup();
     const out = await tool(tools(null, { footprint: () => null }), "inspect_machine").handler({});

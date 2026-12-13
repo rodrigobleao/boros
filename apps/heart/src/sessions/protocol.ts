@@ -48,8 +48,9 @@ function lastBlock(text: string, fence: string): unknown | null {
 
 /**
  * A lesson learned while working on a card (decision: two levels). "project" lessons are kept by the heart and
- * added to the project's `.claude/rules/lessons.md` by a periodic lessons pull request (FIX-64), never by the
- * card's own PR; "general" lessons become a proposal for the boros prey, tagged with the stacks they apply to.
+ * added to the project's `.claude/rules/lessons/<area>.md` (or `general.md`) by a periodic lessons pull request
+ * (FIX-64, HEART-178), never by the card's own PR; "general" lessons become a proposal for the boros prey, tagged
+ * with the stacks they apply to.
  * A plain string is a project lesson.
  */
 export const Lesson = z.union([

@@ -1,6 +1,12 @@
 import type { Card } from "@boros/shared";
 import type { CiVerdict } from "../ci/classify";
-import { type Breakers, type StoredDiagnosis, type StoredFailure, testFile } from "./breakers";
+import {
+  type Breakers,
+  type StoredDiagnosis,
+  type StoredFailure,
+  TEST_FIX_TITLE,
+  testFile,
+} from "./breakers";
 
 /**
  * The diagnosis of an open circuit breaker (FIX-249): its failures grouped by signature, main read at its current
@@ -202,8 +208,6 @@ export async function runDiagnosis(project: string, d: DiagnosisDeps): Promise<S
   }
 }
 
-const TITLE = "Breaker: a test fails on several cards: ";
-
 /** Where a printed test file lives in the repository. */
 export type TestLocation =
   /** The file, from the repository root (several when the printed path is ambiguous). */
@@ -267,7 +271,7 @@ export function testFixDraft(m: {
         ]
       : [];
   return {
-    title: `${TITLE}${m.test}`.slice(0, 200),
+    title: `${TEST_FIX_TITLE}${m.test}`.slice(0, 200),
     project: m.project,
     repo: m.repo,
     type: "fix",
@@ -284,7 +288,6 @@ export function testFixDraft(m: {
     acceptance: [
       `\`${m.test}\` passes reliably: it no longer fails on cards that do not touch it.`,
       "The cause is fixed, never hidden: no test is weakened, skipped or deleted to make CI pass.",
-      "The project's checks pass.",
     ],
     description: [
       `The circuit breaker opened: the test \`${m.test}\` failed on ${m.cards.length} cards (${m.cards.join(", ")}) while CI on main was green at ${m.sha.slice(0, 12)}.`,
