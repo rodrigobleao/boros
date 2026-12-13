@@ -22,7 +22,9 @@ While GitHub is unreachable boros keeps working up to the merge, and nothing is 
   locally (`merge-tree`) and never pushed. A new card that depends on a queued card, or writes its files, starts from it;
   a queued dependency does not hold its dependents.
 - New cards start from the card cache for `github.offlineStartHours` (default 4) after the outage began; past that the
-  cached priorities are too old and only cards under way continue.
+  cached priorities are too old and only cards under way continue. While GitHub is reachable but answers board writes
+  with server errors, a starting card is still held until a write succeeds (FIX-171): the window covers lost
+  connections only.
 - Every queued GitHub write has an **idempotency key**; one already applied is never sent again after a restart.
 - On return a **field-level resync** runs before the queued writes are applied (`connectivity/resync.ts`), merging
   GitHub's card with the heart's against the version the heart last read: a card closed, deleted or cancelled on GitHub

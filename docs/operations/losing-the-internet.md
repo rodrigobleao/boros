@@ -40,7 +40,8 @@ goes on.
 While GitHub cannot be reached (ADR 0089):
 
 - cards keep running; new ones start from the card cache for `github.offlineStartHours` hours (default 4) after the
-  outage began, then only the cards under way continue;
+  outage began, then only the cards under way continue (while GitHub answers board writes with server errors, a
+  starting card is held until a write succeeds instead);
 - a card that finishes joins the **local merge queue** (its run ends held, its branch kept) and pushes nothing; a card
   that depends on a queued card, or writes its files, starts from the local `boros/integration` branch (the default
   branch plus the queued cards, never pushed);
