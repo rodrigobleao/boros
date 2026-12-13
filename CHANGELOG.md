@@ -6,6 +6,23 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.44] - 2026-12-13
+
+### Added
+
+- The board shows when a card in progress or review is not moving, and what it waits for (UI-54)
+- Lessons load by area instead of all in every session (HEART-178)
+
+### Fixed
+
+- Breaker: a test fails on several cards: src/heart/quota-reset-boundary.test.ts > a quota refusal at the moment the window resets (FIX-253) > retries a refusal right after a usage.reset a minute later, (FIX-263)
+- Turn on reading cards by issue reference (FIX-211)
+- A head's batch stalls on one failure: set_priority is all-or-nothing, unrelated actions are chained to it, and nobody re-sends (FIX-242)
+- Quota reset notifications show the quoted work's source: drop it from every phrase (FIX-262)
+- A pending self-update never applies while some card is always in review (FIX-256)
+- A card blocked for quota_loop is never retried by itself: someone must retry it after the window resets (FIX-261)
+- The heart's recheck of a card runs on a half-installed node_modules and sends 'Cannot find module' to the fang as a code failure (FIX-260)
+
 ## [0.4.43] - 2026-12-12
 
 ### Added
