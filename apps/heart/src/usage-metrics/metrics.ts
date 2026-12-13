@@ -1,16 +1,17 @@
-import type {
-  CardStatus,
-  RuntimeId,
-  UsageCardTime,
-  UsageCostGroup,
-  UsageForecast,
-  UsageMetrics,
-  UsagePhaseMedian,
-  UsageQuotaUtilization,
-  UsageRange,
+import {
+  type CardStatus,
+  EVENT_DATA,
+  type RuntimeId,
+  type UsageCardTime,
+  type UsageCostGroup,
+  type UsageForecast,
+  type UsageMetrics,
+  type UsagePhaseMedian,
+  type UsageQuotaUtilization,
+  type UsageRange,
 } from "@boros/shared";
 import type { Db } from "../db/database";
-import { cardTimeline } from "../timeline/read-model";
+import { backfillPhases, kindOf, type PhaseDraft, type SessionSpan } from "../timeline/backfill";
 import { normalizeModel } from "../usage/prices";
 
 export const DAY = 86_400_000;
@@ -18,6 +19,33 @@ const RANGE_DAYS: Record<UsageRange, number> = { "24h": 1, "7d": 7, "30d": 30 };
 /** Readings of one window whose reset times differ by less than this are the same window. */
 const RESET_DRIFT_MS = 5 * 60_000;
 const WINDOWS = ["session", "weekly"] as const;
+
+interface Change {
+  at: string;
+  from: CardStatus | null;
+  to: CardStatus;
+}
+
+/** Statuses that are not a stretch of the card's run: it has not started, or it is over. */
+const OUTSIDE: readonly CardStatus[] = ["backlog", "done", "cancelled"];
+
+/** One phase per status the card stayed in; a change that does not follow the one before marks a gap in the log. */
+function recordedPhases(changes: readonly Change[]): PhaseDraft[] {
+  const phases: PhaseDraft[] = [];
+  changes.forEach((change, i) => {
+    if (OUTSIDE.includes(change.to)) return;
+    const prev = changes[i - 1];
+    const gap = prev !== undefined && change.from !== null && prev.to !== change.from;
+    phases.push({
+      status: change.to,
+      kind: kindOf(change.to),
+      start: change.at,
+      end: changes[i + 1]?.at ?? null,
+      backfilled: gap,
+    });
+  });
+  return phases;
+}
 
 interface CallRow {
   at: string;
@@ -139,7 +167,10 @@ export class UsageMetricsReader {
   }
 
   /** Cards that may have a phase in the period: a status change in it, a phase still open, or a session in it. */
-  private candidateCards(since: Date, until: Date): Array<{ project: string; card: string }> {
+  private candidateCards(
+    since: Date,
+    until: Date,
+  ): { cards: Array<{ project: string; card: string }>; current: (project: string, card: string) => string } {
     const found = new Map<string, { project: string; card: string }>();
     const db = this.d.db;
     // The event log keeps the id a card had when an event was logged (ADR 0035): follow renames to the current id,
@@ -169,26 +200,91 @@ export class UsageMetricsReader {
       until.toISOString(),
     ))
       add(r);
-    const outside = ["backlog", "done", "cancelled"];
     for (const r of db.all<{ project: string; card: string | null; data: string }>(
       `SELECT project, card, data FROM events WHERE seq IN
          (SELECT MAX(seq) FROM events WHERE kind = 'card.status_changed' AND card IS NOT NULL GROUP BY project, card)`,
     )) {
       try {
-        if (!outside.includes((JSON.parse(r.data) as { to: string }).to)) add(r);
+        if (!OUTSIDE.includes((JSON.parse(r.data) as { to: CardStatus }).to)) add(r);
       } catch {
         // An unreadable event says nothing about the card.
       }
     }
     for (const r of db.all<{ project: string; card: string }>(
       `SELECT DISTINCT project, card_id AS card FROM sessions
-       WHERE card_id IS NOT NULL AND project IS NOT NULL AND kind IN ('fang', 'chew', 'rescue', 'head')
+       WHERE card_id IS NOT NULL AND project IS NOT NULL AND kind IN ('fang', 'chew')
          AND started_at <= ? AND (ended_at IS NULL OR ended_at >= ?)`,
       until.toISOString(),
       since.toISOString(),
     ))
       add(r);
-    return [...found.values()];
+    return { cards: [...found.values()], current };
+  }
+
+  /**
+   * The phases of the candidate cards, read in a handful of statements however many cards there are (the heart's
+   * statement budget): one per status the card stayed in, as the card timeline derives them (HEART-71), plus the
+   * fang and chew sessions no recorded working phase covers, backfilled. The interview phases (head chats) are not
+   * counted: they are not a stretch of the card's run.
+   */
+  private phasesOf(
+    cards: Array<{ project: string; card: string }>,
+    current: (project: string, card: string) => string,
+  ): Map<string, PhaseDraft[]> {
+    const db = this.d.db;
+    const wanted = new Set(cards.map((c) => `${c.project}/${c.card}`));
+    // The ids a card was logged under (ADR 0035) are read with it.
+    const ids = new Set(cards.map((c) => JSON.stringify([c.project, c.card])));
+    for (const a of db.all<{ project: string; alias: string; id: string }>(
+      "SELECT project, alias, id FROM card_aliases",
+    ))
+      if (wanted.has(`${a.project}/${current(a.project, a.alias)}`))
+        ids.add(JSON.stringify([a.project, a.alias]));
+    const list = `[${[...ids].join(",")}]`;
+    const changes = new Map<string, Change[]>();
+    for (const row of db.all<{ project: string; card: string; at: string; data: string }>(
+      `SELECT project, card, at, data FROM ${FOR_CARDS} events
+         ON project = ${OF_CARD} AND card = ${CARD_ID} AND kind = 'card.status_changed' ORDER BY seq`,
+      list,
+    )) {
+      const data = EVENT_DATA["card.status_changed"].safeParse(JSON.parse(row.data));
+      if (!data.success) continue;
+      const key = `${row.project}/${current(row.project, row.card)}`;
+      changes.set(key, [...(changes.get(key) ?? []), { at: row.at, ...data.data }]);
+    }
+    const spans = new Map<string, SessionSpan[]>();
+    for (const row of db.all<{
+      project: string;
+      id: string;
+      kind: string;
+      runtime: string;
+      card_id: string;
+      started_at: string;
+      ended_at: string | null;
+    }>(
+      `SELECT project, sessions.id, kind, runtime, card_id, started_at, ended_at
+       FROM ${FOR_CARDS} sessions ON project = ${OF_CARD} AND card_id = ${CARD_ID} AND kind IN ('fang', 'chew')
+       ORDER BY started_at, sessions.rowid`,
+      JSON.stringify(cards.map((c) => [c.project, c.card])),
+    )) {
+      const key = `${row.project}/${row.card_id}`;
+      spans.set(key, [
+        ...(spans.get(key) ?? []),
+        {
+          id: row.id,
+          kind: row.kind,
+          runtime: row.runtime,
+          startedAt: row.started_at,
+          endedAt: row.ended_at,
+        },
+      ]);
+    }
+    return new Map(
+      [...wanted].map((key) => {
+        const recorded = recordedPhases(changes.get(key) ?? []);
+        return [key, [...recorded, ...backfillPhases(spans.get(key) ?? [], recorded)]];
+      }),
+    );
   }
 
   /**
@@ -198,23 +294,26 @@ export class UsageMetricsReader {
   private timeSpent(since: Date, until: Date): Pick<UsageMetrics, "cardTime" | "phaseMedians"> {
     const from = since.getTime();
     const to = until.getTime();
+    const { cards, current } = this.candidateCards(since, until);
+    const phasesByCard = this.phasesOf(cards, current);
     const types = new Map(
       this.d.db
         .all<{ project: string; id: string; type: string | null }>(
-          "SELECT project, id, json_extract(json, '$.type') AS type FROM cards",
+          `SELECT project, cards.id AS id, json_extract(cards.json, '$.type') AS type
+           FROM ${FOR_CARDS} cards ON project = ${OF_CARD} AND cards.id = ${CARD_ID}`,
+          JSON.stringify(cards.map((c) => [c.project, c.card])),
         )
         .map((c) => [`${c.project}/${c.id}`, c.type ?? "unknown"]),
     );
     const cardTime: UsageCardTime[] = [];
     const samples = new Map<string, { type: string; phase: string; ms: number[]; backfilled: number }>();
-    for (const { project, card } of this.candidateCards(since, until)) {
+    for (const { project, card } of cards) {
       const type = types.get(`${project}/${card}`) ?? "unknown";
       let working = 0;
       let waiting = 0;
       let seen = false;
       let running = false;
-      const phases = cardTimeline(this.d.db, project, card, until).attempts.flatMap((a) => a.phases);
-      for (const p of phases) {
+      for (const p of phasesByCard.get(`${project}/${card}`) ?? []) {
         const start = Date.parse(p.start);
         const end = p.end === null ? to : Date.parse(p.end);
         if (end < from || start > to) continue;
@@ -226,7 +325,7 @@ export class UsageMetricsReader {
         if (p.end !== null) {
           const key = `${type}/${p.status}`;
           const entry = samples.get(key) ?? { type, phase: p.status, ms: [], backfilled: 0 };
-          entry.ms.push(p.durationMs);
+          entry.ms.push(end - start);
           if (p.backfilled) entry.backfilled += 1;
           samples.set(key, entry);
         } else if (!samples.has(`${type}/${p.status}`)) {
