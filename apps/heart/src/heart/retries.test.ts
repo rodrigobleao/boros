@@ -535,6 +535,27 @@ describe("blocked-card recovery (ADR 0040)", () => {
     expect(brief).toContain("**Why it was blocked:** the build tool is missing");
   });
 
+  it("starts an automatic retry and the user's retry by self-consumption, without an eat or a bite (boros#1203)", async () => {
+    const t = await recovering(blockedFang("the build tool is missing"));
+    await t.bite();
+    expect(t.status()).toBe("blocked");
+    t.settings.update({ selfConsumption: { mode: "on", eligibleRisks: ["low"] } });
+    // The automatic retry moves the card to Ready; the next tick starts it by itself.
+    await t.later(10_000);
+    expect(t.status()).not.toBe("blocked");
+    await t.heart.idle();
+    await t.later(0);
+    await t.heart.idle();
+    expect(t.fangs()).toHaveLength(2);
+    expect(t.status()).toBe("blocked");
+    // Its retries used, the user retries it: the tick starts it again by itself.
+    await t.heart.retryCard("app", "APP-1", "the tool is installed now");
+    await t.later(0);
+    await t.heart.idle();
+    expect(t.fangs()).toHaveLength(3);
+    expect(t.heart.economy.eatState("app").state).toBe("idle");
+  });
+
   it("stores repeated agent failures as a crash, not as the fang reporting blocked", async () => {
     // Every turn repeats one tool call past quality.loopDetection (3), so the session stops it as a failed turn.
     const t = await recovering({

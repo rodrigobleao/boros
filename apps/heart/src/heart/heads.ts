@@ -84,7 +84,7 @@ export class HeartHeads {
           resuming: this.resumeList().length,
           signals: this.signals(),
         }),
-        allows: (slug, card) => this.economy.hungry(slug) && this.economy.eligible(slug)(card),
+        allows: (slug, card) => this.economy.hungry(slug) && this.dispatchable(slug)(card),
         hold: (slug, card) => this.cardHold(slug, card),
         queue: (slug, cards) => this.queuePicture(slug, cards),
       },
@@ -132,6 +132,8 @@ export class HeartHeads {
     if (safety) return safety;
     const wake = this.wakeups.holding(project, card.id, this.now());
     if (wake) return `quota: paused for the ${wake.window} window until ${wake.wakeAt}`;
+    const runtime = this.runtimeQuotaHold(project, card);
+    if (runtime) return runtime;
     const main = this.mainHold(project, card);
     if (main) return main;
     const budget = budgetHold(card, this.budgetOf(project));

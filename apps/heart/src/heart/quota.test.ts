@@ -718,3 +718,198 @@ describe("a judge refused for quota in a head chat outside lick all", () => {
     expect(t.headHeard).toHaveLength(2);
   });
 });
+
+describe("self-consumption dispatch (boros#1203)", () => {
+  const later = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
+
+  /**
+   * A heart with self-consumption on (low risk only) and the given cards, each with its own write scope. Fangs end
+   * their card done; `started` lists the cards whose fang ran, in order; `refuse` makes a card's first turn refused
+   * for quota with a reset hours away.
+   */
+  async function dispatchSetup(cards: Array<Partial<Card> & { id: string }>, refuse: string[] = []) {
+    const started: string[] = [];
+    const refused = new Set<string>();
+    const idOf = (cwd: string | undefined) =>
+      [...cards.map((c) => c.id), ...extra].find((c) => cwd?.endsWith(c));
+    const extra: string[] = [];
+    const t = setup({
+      respond: (opts) => {
+        if (opts.level === "investigator") return approve;
+        if (opts.level !== "executor") return "ok";
+        const id = idOf(opts.cwd);
+        if (id && !started.includes(id)) started.push(id);
+        return report("done", { lessons: [] });
+      },
+      quota: (opts) => {
+        const id = idOf(opts.cwd);
+        if (opts.level !== "executor" || !id || !refuse.includes(id) || refused.has(id)) return undefined;
+        refused.add(id);
+        return { resetsAt: later(3.5) };
+      },
+      writes: (opts) => {
+        const id = idOf(opts.cwd);
+        return id ? { [`src/${id}/a.ts`]: `${id}\n` } : {};
+      },
+    });
+    t.settings.update({
+      selfConsumption: { mode: "on", eligibleRisks: ["low"] },
+      feast: { quotaRetryMinutes: 60 },
+    });
+    const project = t.heart.projects.get("app");
+    const add = async (c: Partial<Card> & { id: string }, i = 0) => {
+      if (!cards.some((x) => x.id === c.id)) extra.push(c.id);
+      await t.backend.createCard(
+        project,
+        Card.parse({
+          ...newCard(c.id),
+          writeScope: [`src/${c.id}/**`],
+          project: "app",
+          status: "ready",
+          createdAt: `2026-12-0${i + 1}T00:00:00Z`,
+          ...c,
+        }),
+      );
+    };
+    for (const [i, c] of cards.entries()) await add(c, i);
+    const status = (id: string) => t.backend.cards.get(`app/${id}`)?.status;
+    const run = async () => {
+      await t.heart.tick();
+      await t.heart.idle();
+    };
+    return { ...t, project, started, add, status, run };
+  }
+
+  /** A provider reading of the fake runtime's session and weekly windows at `pct` (0..1). */
+  const read = (t: ReturnType<typeof setup>, pct: number, resets: string) => {
+    for (const window of ["session", "weekly"] as const)
+      t.heart.usage.onRateLimit("fake", {
+        type: "rate_limit",
+        window,
+        windowMinutes: window === "session" ? 300 : 10_080,
+        utilization: pct,
+        resetsAt: resets,
+        rejected: false,
+        source: "test",
+      });
+  };
+
+  it("starts a Ready card on the tick without an eat, while usage is unknown", async () => {
+    const t = await dispatchSetup([{ id: "APP-1" }]);
+    expect(t.heart.usage.get("fake").session.usedPct).toBeNull();
+    await t.run();
+    expect(t.started).toEqual(["APP-1"]);
+    expect(t.status("APP-1")).toBe("done");
+    expect(t.heart.economy.eatState("app").state).toBe("idle");
+  });
+
+  it("starts a Ready card on the tick without an eat, while both windows read nearly full", async () => {
+    const t = await dispatchSetup([{ id: "APP-1" }]);
+    read(t, 0.99, later(2));
+    expect(t.heart.usage.get("fake").weekly.usedPct).toBe(99);
+    await t.run();
+    expect(t.started).toEqual(["APP-1"]);
+  });
+
+  it("starts only dispatchable cards, in the scheduler's order", async () => {
+    const t = await dispatchSetup([
+      { id: "APP-1", createdAt: "2026-12-02T00:00:00Z" },
+      { id: "APP-2", risk: "high" },
+      { id: "APP-3", status: "backlog" },
+      { id: "APP-4", dependsOn: ["APP-7"] },
+      { id: "APP-7", status: "blocked" },
+      { id: "APP-5" },
+      { id: "APP-6", createdAt: "2026-12-01T00:00:00Z" },
+    ]);
+    // APP-5 waits for a quota wake-up of its own, on a runtime no other card uses.
+    t.heart.wakeups.schedule({
+      project: "app",
+      card: "APP-5",
+      runtime: "claude",
+      window: "session",
+      wakeAt: later(1),
+      parked: true,
+      attempts: 0,
+      loops: 0,
+    });
+    t.settings.update({ scheduler: { maxAgents: 1 } });
+    await t.run();
+    await t.run();
+    await t.run();
+    // The oldest dispatchable card first; high risk, backlog, a dependency not merged and a pending wake-up never start.
+    expect(t.started).toEqual(["APP-6", "APP-1"]);
+    expect(t.status("APP-2")).toBe("ready");
+    expect(t.status("APP-3")).toBe("backlog");
+    expect(t.status("APP-4")).toBe("ready");
+    expect(t.status("APP-5")).toBe("ready");
+  });
+
+  it("starts nothing during an update drain", async () => {
+    const t = await dispatchSetup([{ id: "APP-1" }]);
+    const since = Date.now();
+    Object.assign(t.heart.updater, {
+      holding: () => true,
+      drain: () => ({ since, deadline: since + 3_600_000 }),
+    });
+    await t.run();
+    expect(t.started).toEqual([]);
+    expect(t.status("APP-1")).toBe("ready");
+  });
+
+  it("pauses its runtime after a quota refusal until a reading shows the window reset", async () => {
+    const t = await dispatchSetup([{ id: "APP-1" }], ["APP-1"]);
+    await t.heart.tick();
+    await until(() => t.heart.notifier.list().some((n) => n.title.includes("APP-1 paused")));
+    expect(t.heart.wakeups.get("app", "APP-1")).toMatchObject({ runtime: "fake", consumedAt: null });
+    // A card that became Ready after the refusal waits: its runtime refused a turn.
+    await t.add({ id: "APP-2" });
+    await t.heart.tick();
+    expect(t.heart.running.has("app/APP-1")).toBe(true);
+    expect(t.started).toEqual([]);
+    expect(t.status("APP-2")).toBe("ready");
+    const card = t.backend.cards.get("app/APP-2") as Card;
+    expect(t.heart.cardHold("app", card)).toContain("self-consumption starts no card of fake");
+    // The provider shows the window reset: the paused card resumes and the waiting one starts.
+    t.heart.quotaReset("fake", "session");
+    await t.heart.tick();
+    await t.heart.idle();
+    await t.run();
+    expect(t.status("APP-1")).toBe("done");
+    expect(t.status("APP-2")).toBe("done");
+    expect(t.started).toEqual(["APP-1", "APP-2"]);
+  });
+
+  it("keeps starting cards routed to another runtime while one runtime waits for its quota", async () => {
+    const t = await dispatchSetup([{ id: "APP-1" }]);
+    t.heart.wakeups.schedule({
+      project: "app",
+      card: "APP-9",
+      runtime: "claude",
+      window: "session",
+      wakeAt: later(1),
+      parked: true,
+      attempts: 0,
+      loops: 0,
+    });
+    await t.run();
+    expect(t.started).toEqual(["APP-1"]);
+  });
+
+  it("starts nothing by itself in a basked project", async () => {
+    const t = await dispatchSetup([{ id: "APP-1" }]);
+    t.heart.economy.setEat("app", "paused", "bask");
+    await t.run();
+    expect(t.started).toEqual([]);
+    expect(t.status("APP-1")).toBe("ready");
+  });
+
+  it("lets an eat start every Ready card of the project whatever its risk", async () => {
+    const t = await dispatchSetup([{ id: "APP-1", risk: "high" }]);
+    t.settings.update({ quality: { approvalRisks: [] } });
+    await t.run();
+    expect(t.started).toEqual([]);
+    t.heart.economy.setEat("app", "eating", null);
+    await t.run();
+    expect(t.started).toEqual(["APP-1"]);
+  });
+});
