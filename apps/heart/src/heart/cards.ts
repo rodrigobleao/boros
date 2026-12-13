@@ -25,6 +25,7 @@ import { blockedWhy } from "../pipeline/recovery";
 import type { CardVersions } from "../reconcile/cached-backend";
 import { parseScope } from "../scheduler/scope";
 import { maskSecrets } from "../transcripts/mask";
+import { cardWaiting } from "./card-waiting";
 import { LESSONS, listedKey } from "./support";
 
 /** The card cache and card status changes: what the tick reads and every write goes through. */
@@ -104,6 +105,12 @@ export class HeartCards {
     const doneAt = this.doneTimes(project.slug);
     const ran = this.cardsThatRan(project.slug);
     const attempts = this.latestAttempts(project.slug);
+    const lastMessages = this.lastMessageTimes(project.slug);
+    const diagnosis = this.safety.breakers.diagnosis(project.slug);
+    const breaker =
+      diagnosis && (diagnosis.kind === "same_test" || diagnosis.kind === "main_red")
+        ? { ...diagnosis, cards: this.safety.breakers.counted(project.slug) }
+        : null;
     return cards.map((c) => {
       const place = c.status === "ready" ? places.get(c.id) : undefined;
       const done = c.status === "done" || c.status === "cancelled" ? doneAt.get(c.id) : undefined;
@@ -113,8 +120,19 @@ export class HeartCards {
           ? this.attemptNote(project.slug, c, attempt)
           : null;
       const running = c.status === "in_progress" || c.status === "review";
+      const lastAt = lastMessages.get(c.id) ?? attempt?.startedAt;
+      const waiting = running
+        ? cardWaiting({
+            card: c,
+            now: this.now().getTime(),
+            progressAt: lastAt ? Date.parse(lastAt) : null,
+            wait: this.cardWait(project.slug, c),
+            breaker,
+          })
+        : null;
       return {
         ...c,
+        ...(waiting ? { waiting } : {}),
         ...(place ? { startQueue: place } : {}),
         ...(hold && c.status === "ready" ? { startHold: hold } : {}),
         ...(done ? { doneAt: done } : {}),
@@ -170,6 +188,16 @@ export class HeartCards {
         { n: r.n, startedAt: r.started_at, open: r.ended_at === null, reason: r.reason },
       ]),
     );
+  }
+
+  /** When each card's sessions last said something, in one read (UI-54). */
+  lastMessageTimes(this: Heart, project: string): Map<string, string> {
+    const rows = this.d.db.all<{ card_id: string; at: string }>(
+      `SELECT s.card_id, MAX(m.at) AS at FROM sessions s JOIN messages m ON m.session_id = s.id
+       WHERE s.project = ? AND s.card_id IS NOT NULL GROUP BY s.card_id`,
+      project,
+    );
+    return new Map(rows.map((r) => [r.card_id, r.at]));
   }
 
   /** The last attempt's error, or why a blocked card is blocked; null when there is nothing to say. */
