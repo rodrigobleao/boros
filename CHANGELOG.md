@@ -6,6 +6,27 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.47] - 2026-12-13
+
+### Added
+
+- Bite split button with model dropdown in the UI (boros#1076)
+- Card timeline: record runner phases and quota pauses (boros#1124)
+- Resolve card references in the CLI and server endpoints (boros#891)
+- Bite override, part 2: relative quota cost per model in the dropdown (boros#587)
+- Card timeline: endpoint, heart wiring and heart tests (boros#955)
+- Branches and pull requests named by issue number (boros#845)
+- One read model per card: a single projection of the event log behind one endpoint (boros#987)
+- Show cards as #number in status files, chats, digest and UI (boros#848)
+
+### Fixed
+
+- A card's run crashes when its branch is still checked out in the card's worktree under an older folder name (boros#1151)
+- isCardBranch does not match issue-numbered branches (boros#1155)
+- Splitting a card over the scope cap fails with a UNIQUE constraint on card_ids (boros#1152)
+- the lessons pull request still builds its Closes line by hand (`Closes #?` without an issue, wrong form for an issue in (boros#1157)
+- Worktree folder names contain '#', which breaks Vitest in every such worktree (boros#1148)
+
 ## [0.4.46] - 2026-12-13
 
 ### Added
