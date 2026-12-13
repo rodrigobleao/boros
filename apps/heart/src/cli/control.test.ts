@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { tempDir } from "../../test/temp";
 import {
+  CONTROL_USAGE,
   controlRequest,
   HeartAnswerError,
   noTokenMessage,
@@ -468,5 +469,11 @@ describe("readHeartRuns", () => {
     await expect(readHeartRuns({ token: "t", port: 1, fetch: refuse })).rejects.toThrow("401");
     const junk = async () => Response.json({ hello: "world" });
     await expect(readHeartRuns({ token: "t", port: 1, fetch: junk })).rejects.toThrow();
+  });
+});
+
+describe("CONTROL_USAGE", () => {
+  it("lists boros inspect", () => {
+    expect(CONTROL_USAGE).toContain("boros inspect");
   });
 });

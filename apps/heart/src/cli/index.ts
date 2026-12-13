@@ -48,12 +48,14 @@ import {
   type ControlDeps,
   controlRequest,
   noTokenMessage,
+  postControl,
   readHeartRuns,
   runControl,
   sendControl,
 } from "./control";
 import { expectedHomeId, homeChecks, homeProblem, installedHeartHome, stateVolumeChecks } from "./doctor";
 import { EVAL_CASES_USAGE, type EvalCasesCommand, parseEvalCaseArgs, runEvalCases } from "./eval-cases";
+import { runInspect } from "./inspect";
 import { INSTALL_USAGE, install, HEART_LABEL as LABEL, migrateInstall, plistPath } from "./install";
 import { type IsolatedRuntime, runIsolationTest } from "./isolation";
 import { KEY_USAGE, readHidden, runKeyCommand } from "./keys";
@@ -628,6 +630,16 @@ async function main() {
         homeProblem: target.homeProblem,
         waiting: () => readWaitStatus(waitStatusFile()),
         send: async () => sendControl(target.deps(), { path: "/api/cli/release/major", body: {} }),
+      });
+    }
+    case "inspect": {
+      // Read-only inspector tools (boros#1180): the heart lists them, so the CLI hard-codes none.
+      const target = controlTarget(paths);
+      return control("inspect", {
+        homeProblem: target.homeProblem,
+        waiting: () => readWaitStatus(waitStatusFile()),
+        send: async () =>
+          runInspect(rest, async (body) => postControl(target.deps(), "/api/cli/inspect", body)),
       });
     }
     case "watchdog":

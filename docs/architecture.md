@@ -250,6 +250,11 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   an id (card details and history, chat, model, decisions, interviews, `boros reply`); an unknown or ambiguous one
   answers an error with the reason, which `boros` prints. The event and usage reads keep the id as written (a card's
   events outlive it), and approvals are by id.
+  `boros inspect [tool] [--key value …]` (boros#1180) runs the head inspector's read-only tools from the CLI through
+  `POST /api/cli/inspect`: without a tool it prints every registered tool with its description as the heart returns
+  them (nothing is hard-coded in the CLI), `--help` prints a tool's arguments from its zod input schema, and a long
+  output ends with the exact command for its next page (`--cursor <c>`). An unknown tool or invalid arguments print
+  the heart's 400 reason.
   A head's batch does not stall on one failure (FIX-242): `set_priority` changes the backlog or Ready cards it can and
   lists the skipped ones with their status; a `cancel_card` depends on a failed action only through its own card, not
   through a card its reason mentions; a batch that ends with a failed or not-run action gives the head one
