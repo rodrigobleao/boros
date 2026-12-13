@@ -29,6 +29,27 @@ describe("boros control commands", () => {
     });
   });
 
+  it("sends a card named by #<number>, repo#<number> or an old id as written, and a bare number as #<number>", () => {
+    expect(controlRequest(["retry", "boros", "#12"])?.body).toEqual({ project: "boros", card: "#12" });
+    expect(controlRequest(["retry", "boros", "12"])?.body).toEqual({ project: "boros", card: "#12" });
+    expect(controlRequest(["reply", "boros", "web#12", "go"])?.body).toEqual({
+      project: "boros",
+      card: "web#12",
+      text: "go",
+    });
+    expect(controlRequest(["model", "boros", "WEB-3", "default"])?.body).toEqual({
+      project: "boros",
+      card: "WEB-3",
+      model: null,
+    });
+    expect(controlRequest(["bite", "boros", "12"])?.body).toEqual({
+      project: "boros",
+      command: "bite",
+      arg: "#12",
+    });
+    expect(controlRequest(["decisions", "boros", "12"])?.body).toEqual({ project: "boros", card: "#12" });
+  });
+
   it("turns kill and revive into the global or a project's kill switch", () => {
     expect(controlRequest(["kill"])).toEqual({ path: "/api/cli/kill", body: {} });
     expect(controlRequest(["kill", "boros"])).toEqual({ path: "/api/cli/kill", body: { project: "boros" } });

@@ -699,9 +699,10 @@ export class HeartCardChanges {
 
   // ---------- edits by the user ----------
 
-  /** The user edits a card nobody is working on: a backlog or Ready one. */
-  async editCard(this: Heart, projectSlug: string, cardId: string, changes: EditCardRequest): Promise<void> {
+  /** The user edits a card nobody is working on: a backlog or Ready one, named by its id or any reference (boros#891). */
+  async editCard(this: Heart, projectSlug: string, ref: string, changes: EditCardRequest): Promise<void> {
     const project = this.projects.get(projectSlug);
+    const cardId = await this.cardRefId(project.slug, ref);
     const key = `${project.slug}/${cardId}`;
     if (this.editing.has(key)) throw new Error(`another edit of ${cardId} is being saved: try again`);
     this.editing.add(key);
@@ -862,16 +863,11 @@ export class HeartCardChanges {
   }
 
   /**
-   * A card by id, read from the backend. GitHub's issue list has once left out a card that existed: before saying a
-   * card is missing, read the list once more.
+   * A card by id or by any card reference (`#12`, `repo#12`, an old `AREA-N` id; boros#891), read from the backend
+   * (cardOf: a missing card is read once more, an ambiguous `#12` is refused with the reason).
    */
   async findCard(this: Heart, project: Project, id: string): Promise<Card> {
-    const first = (await this.cards(project)).find((c) => c.id === id);
-    if (first) return first;
-    const again = (await this.cards(project)).find((c) => c.id === id);
-    if (!again) throw new Error(`${project.slug} has no card ${id}`);
-    this.d.log?.warn(`${project.slug}: the card list left out ${id}; it was there on a second read`);
-    return again;
+    return this.cardOf(project, id);
   }
 
   async unfinishedCard(this: Heart, project: Project, id: string): Promise<Card> {

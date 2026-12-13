@@ -32,9 +32,19 @@ export const CONTROL_USAGE = [
   "boros digest <project> accept|swap <item> [option]  accept or swap a digest's decision",
   "boros digest <project> undo <item> take back a digest's action",
   "boros digest <project> ack <item…|all>  acknowledge items",
+  "",
+  "<card> is a card's id, #12 (or 12), repo#12, or its old AREA-N id; quote #12 in bash, where # starts a comment",
 ].join("\n");
 
 const DECISION_ID = /^D-\d+$/;
+
+/**
+ * A card as the user named it (boros#891): the heart resolves `#12`, `repo#12` and old `AREA-N` ids. A bare `12`
+ * is `#12`, since bash reads an unquoted `#12` as a comment.
+ */
+function cardArg(text: string): string {
+  return /^\d+$/.test(text) ? `#${text}` : text;
+}
 
 /** `boros decisions …` (ADR 0025): accept and swap name a decision id; anything else names a project. */
 function decisionsRequest(args: string[]): ControlRequest | null {
@@ -45,7 +55,10 @@ function decisionsRequest(args: string[]): ControlRequest | null {
     const option = rest.join(" ").trim();
     return { path: "/api/cli/decisions/swap", body: { id: second, ...(option ? { option } : {}) } };
   }
-  return { path: "/api/cli/decisions", body: { project: first, ...(second ? { card: second } : {}) } };
+  return {
+    path: "/api/cli/decisions",
+    body: { project: first, ...(second ? { card: cardArg(second) } : {}) },
+  };
 }
 
 const ITEM = /^#?(\d+)$/;
@@ -109,7 +122,7 @@ export function controlRequest(argv: string[]): ControlRequest | null {
   if (cmd === "resume") return rest.length === 0 ? { path: "/api/cli/resume", body: { project } } : null;
   const command = COMMANDS[cmd];
   if (command) {
-    const arg = rest[0];
+    const arg = rest[0] !== undefined && command === "bite" ? cardArg(rest[0]) : rest[0];
     return { path: "/api/cli/command", body: { project, command, ...(arg ? { arg } : {}) } };
   }
   if (cmd === "say") {
@@ -118,8 +131,9 @@ export function controlRequest(argv: string[]): ControlRequest | null {
       ? { path: "/api/cli/say", body: { project: project === "global" ? null : project, text } }
       : null;
   }
-  const [card, ...words] = rest;
-  if (!card) return null;
+  const [named, ...words] = rest;
+  if (!named) return null;
+  const card = cardArg(named);
   const text = words.join(" ").trim();
   if (cmd === "reply") return text ? { path: "/api/cli/reply", body: { project, card, text } } : null;
   if (cmd === "retry")
