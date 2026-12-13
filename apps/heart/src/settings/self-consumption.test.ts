@@ -9,9 +9,11 @@ import { SettingsStore } from "./store";
 
 const brain = join(import.meta.dirname, "../../../../brain");
 
-/** A store over the brain defaults whose user settings file holds `userYaml` (none when undefined). */
-function store(userYaml?: string) {
-  const dir = tempDir("self-consumption");
+/**
+ * A store over the brain defaults whose user settings file holds `userYaml` (none when undefined), in `dir` (a new
+ * folder when not given: pass the same folder to read what an earlier store persisted, as a restart does).
+ */
+function store(userYaml?: string, dir = tempDir("self-consumption")) {
   if (userYaml !== undefined) writeFileSync(join(dir, "settings.yaml"), userYaml);
   return new SettingsStore({
     defaultsFile: join(brain, "defaults.yaml"),
@@ -57,6 +59,20 @@ describe("legacy alwaysFeasting loading", () => {
   it("keeps a mode already set under selfConsumption over alwaysFeasting.enabled", () => {
     const yaml = 'alwaysFeasting:\n  enabled: false\nselfConsumption:\n  mode: "on"\n';
     expect(store(yaml).get().selfConsumption.mode).toBe("on");
+  });
+
+  it("keeps a mode turned back on after a legacy alwaysFeasting.enabled false across a restart", () => {
+    const dir = tempDir("self-consumption");
+    const first = store("alwaysFeasting:\n  enabled: false\n", dir);
+    expect(first.get().selfConsumption.mode).toBe("off");
+    first.update({ selfConsumption: { mode: "on" } });
+    expect(store(undefined, dir).get().selfConsumption.mode).toBe("on");
+  });
+
+  it("keeps a mode turned off across a restart", () => {
+    const dir = tempDir("self-consumption");
+    store(undefined, dir).update({ selfConsumption: { mode: "off" } });
+    expect(store(undefined, dir).get().selfConsumption.mode).toBe("off");
   });
 });
 

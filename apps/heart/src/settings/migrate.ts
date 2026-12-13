@@ -39,9 +39,11 @@ const RETIRED_FEAST_KEYS = ["today", "boost", "boostUntil", "interactiveReserve"
 
 /**
  * Self-consumption replaces Always Feasting (boros#78): an older settings file, or a patch of the old shape, with
- * `alwaysFeasting.enabled` keeps its choice as `selfConsumption.mode` (true → on, false → off). A mode already set
- * under `selfConsumption` wins. The retired `feast` keys (`today`, `boost`, `boostUntil`, `interactiveReserve`,
- * `weeklyReserve`) are dropped, so they load without error.
+ * `alwaysFeasting.enabled` keeps its choice as `selfConsumption.mode` (true → on, false → off). A mode set under
+ * `selfConsumption` wins and is copied back to `alwaysFeasting.enabled`, so the two stay in step while both exist:
+ * only the difference from the defaults is persisted, and a stale `enabled: false` left beside a mode turned back on
+ * would otherwise bring the mode back to off at the next load. The retired `feast` keys (`today`, `boost`,
+ * `boostUntil`, `interactiveReserve`, `weeklyReserve`) are dropped, so they load without error.
  */
 export function migrateSelfConsumption(raw: unknown): unknown {
   if (!isObject(raw)) return raw;
@@ -52,9 +54,12 @@ export function migrateSelfConsumption(raw: unknown): unknown {
     );
     out = { ...out, feast };
   }
-  const enabled = isObject(raw.alwaysFeasting) ? raw.alwaysFeasting.enabled : undefined;
+  const alwaysFeasting = isObject(raw.alwaysFeasting) ? raw.alwaysFeasting : undefined;
+  const selfConsumption = isObject(raw.selfConsumption) ? raw.selfConsumption : undefined;
+  const mode = selfConsumption?.mode;
+  if (mode === "on" || mode === "off")
+    return { ...out, alwaysFeasting: { ...alwaysFeasting, enabled: mode === "on" } };
+  const enabled = alwaysFeasting?.enabled;
   if (typeof enabled !== "boolean") return out;
-  const selfConsumption = isObject(raw.selfConsumption) ? raw.selfConsumption : {};
-  if ("mode" in selfConsumption) return out;
   return { ...out, selfConsumption: { ...selfConsumption, mode: enabled ? "on" : "off" } };
 }
