@@ -876,7 +876,6 @@ export function createApp(d: AppDeps) {
 
   // A card's story (ADR 0088): the one read model of its attempts, phases, stops, findings, merge and follow-ups,
   // projected from the event log by a consumer; the CardStory schema.
-  const stories = watchCardStories(h.eventConsumers, h.d.db);
   app.get("/api/cards/:project/:id/story", async (c) => {
     const { project, id } = c.req.param();
     const found = h.projects.list().find((p) => p.slug === project);
@@ -885,6 +884,8 @@ export function createApp(d: AppDeps) {
     if (typeof card !== "string") return card;
     if (!h.cachedCard(project, card)) await h.boardCards(found);
     if (!h.cachedCard(project, card)) return c.json({ error: `${project} has no card ${id}` }, 404);
+    // Registered on first use: it reads from its cursor, so it catches up on every event stored before.
+    const stories = watchCardStories(h.eventConsumers, h.d.db);
     await h.eventConsumers.idle();
     return c.json(stories.read(project, card) ?? buildStory(h.d.db, project, card, new Date(), 0));
   });
