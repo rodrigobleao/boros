@@ -15,6 +15,7 @@ import {
 } from "../../test/heart-setup";
 import { Git } from "../git";
 import { createApp } from "../server/app";
+import { HeadAction } from "../sessions/protocol";
 
 afterEach(stopHeart);
 
@@ -551,6 +552,65 @@ describe("card ids", () => {
     );
     expect(chatSays(t.heart, t.head.id, "APP-1 depends on APP-?9 (no such card)")).toBe(true);
     expect(t.backend.cards.size).toBe(0);
+  });
+
+  /** Cards become their issues, `web#<number>`, as on GitHub (boros#850). */
+  const issueIds = (env: ReturnType<typeof setup>) => {
+    env.backend.issueIds = true;
+  };
+
+  it("creates each card of create_cards as its issue, web#<number>, never under the id the heart reserved", async () => {
+    const t = await headSays(block({ action: "create_cards", cards: [newCard("APP-?1")] }), issueIds);
+    expect([...t.backend.cards.values()].map((c) => [c.id, c.title, c.alias])).toEqual([
+      ["web#1", "Card web#1", undefined],
+    ]);
+    expect(t.heart.cachedCard("app", "web#1")?.issueIdentity).toBeUndefined();
+  });
+
+  it("resolves placeholders to the issue references, in dependsOn too, and gives the head those references", async () => {
+    const t = await headSays(
+      block({
+        action: "create_cards",
+        cards: [
+          // The first card names one created after it: it is pointed at that card's issue once it exists.
+          newCard("APP-?1", { dependsOn: ["APP-?2"], acceptance: ["Works with APP-?2"] }),
+          newCard("APP-?2"),
+          newCard("APP-?3", { dependsOn: ["APP-?1"], acceptance: ["Works once APP-?1 is merged"] }),
+        ],
+      }),
+      issueIds,
+    );
+    const card = (id: string) => t.backend.cards.get(`app/${id}`);
+    expect(card("web#1")).toMatchObject({ dependsOn: ["web#2"], acceptance: ["Works with web#2"] });
+    expect(card("web#3")).toMatchObject({
+      dependsOn: ["web#1"],
+      acceptance: ["Works once web#1 is merged"],
+    });
+    expect(t.heart.cachedCard("app", "web#1")?.dependsOn).toEqual(["web#2"]);
+    // The head reads them as `#n` in its single-repo project (boros#848).
+    expect(await t.nextTurn()).toMatch(
+      /Created 3 card\(s\): #1 \(you sent APP-\?1\), #2 \(you sent APP-\?2\), #3 \(you sent APP-\?3\)/,
+    );
+  });
+
+  it("never gives one identity to two cards: two concurrent batches with the same placeholder create two cards", async () => {
+    const t = setup({ respond: () => "ok" });
+    issueIds(t);
+    const head = t.heart.head("app");
+    const create = (title: string) =>
+      t.heart.toolAction(
+        "app",
+        head.id,
+        HeadAction.parse({
+          action: "create_cards",
+          cards: [{ ...newCard("APP-?1"), title, writeScope: [`src/${title}/**`] }],
+        }),
+      );
+    const [one, two] = await Promise.all([create("one"), create("two")]);
+    const made = [...t.backend.cards.values()];
+    expect(made.map((c) => c.id).sort()).toEqual(["web#1", "web#2"]);
+    expect(made.map((c) => c.title).sort()).toEqual(["one", "two"]);
+    expect([one, two].map((r) => /APP-\?1 → (web#\d+)/.exec(r)?.[1]).sort()).toEqual(["web#1", "web#2"]);
   });
 });
 

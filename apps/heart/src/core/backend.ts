@@ -2,7 +2,14 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Card, type CardStatus, issueNumberOf, type Project, type RepoRef } from "@boros/shared";
+import {
+  type Card,
+  type CardStatus,
+  issueCardId,
+  issueNumberOf,
+  type Project,
+  type RepoRef,
+} from "@boros/shared";
 import { type CiInspection, inspectionFrom } from "../ci/classify";
 import { GitHubUnavailableError, isNetworkError } from "../connectivity/connectivity";
 import type { ReadOptions } from "../github/cards";
@@ -373,10 +380,19 @@ export class MemoryBackend implements CardsBackend {
     return [...this.cards.values()].filter((c) => c.project === project.slug);
   }
 
+  /**
+   * Whether a card created with `issueIdentity` becomes its issue, `<repo>#<number>`, as on GitHub (boros#850). Off by
+   * default: most tests name new cards by the id the heart passes.
+   */
+  issueIds = false;
+
   async createCard(_project: Project, card: Card): Promise<Card> {
     assertRemoteWrite("createCard", card.project);
-    const withIssue = { ...card, issue: { number: this.cards.size + 1, url: `memory://${card.id}` } };
-    this.cards.set(this.key(card.project, card.id), withIssue);
+    const { issueIdentity, ...rest } = card;
+    const number = this.cards.size + 1;
+    const id = issueIdentity && this.issueIds ? issueCardId(card.repo, number) : card.id;
+    const withIssue = { ...rest, id, issue: { number, url: `memory://${id}` } };
+    this.cards.set(this.key(card.project, id), withIssue);
     return withIssue;
   }
 

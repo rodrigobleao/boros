@@ -8,6 +8,7 @@ import {
   EditCardRequest,
   type HeartAction,
   type HeartUpdateResult,
+  isIssueCardId,
   lockedSetting,
   needsRestart,
   type Project,
@@ -70,6 +71,24 @@ function settingAt(settings: Settings, path: string): unknown {
     value = (value as Record<string, unknown>)[part];
   }
   return value;
+}
+
+/**
+ * A new card naming other new cards by their issue references (boros#850): `ids` maps each provisional id the heart
+ * gave a card of the action to its issue reference, in dependencies and in the title, description and criteria.
+ */
+export function withFinalRefs(card: Card, ids: ReadonlyMap<string, string>): Card {
+  if (ids.size === 0) return card;
+  const names = [...ids.keys()].map((id) => id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const mention = new RegExp(`(?<![\\w#-])(?:${names.join("|")})(?![\\w#-])`, "g");
+  const prose = (text: string): string => text.replace(mention, (id) => ids.get(id) ?? id);
+  return {
+    ...card,
+    title: prose(card.title),
+    ...(card.description !== undefined ? { description: prose(card.description) } : {}),
+    acceptance: card.acceptance.map(prose),
+    dependsOn: card.dependsOn.map((d) => ids.get(d) ?? d),
+  };
 }
 
 /** The card's description with `text` added after a blank line, under the same rules as a replaced one. */
@@ -660,9 +679,17 @@ export class HeartActions {
       }
       const created: string[] = [];
       const audited: string[] = [];
+      // Each card is its new issue (boros#850): the heart's id is only a handle until the issue exists, and the cards
+      // created after it name it by its issue reference.
+      const final = new Map<string, string>();
+      const made: Card[] = [];
       for (const [i, c] of cards.entries()) {
-        const card = this.newCard(target, c);
-        const withRisk = { ...card, risk: effectiveRisk(card, target, this.d.settings.get()) };
+        const card = withFinalRefs(this.newCard(target, c), final);
+        const withRisk: Card = {
+          ...card,
+          risk: effectiveRisk(card, target, this.d.settings.get()),
+          issueIdentity: true,
+        };
         const saved = await this.backend.createCard(project, withRisk).catch((e) => {
           // The failed card may have left an issue behind, so its id stays reserved; the rest are free.
           this.cardIds.release(target, ids.slice(i + 1));
@@ -671,13 +698,15 @@ export class HeartActions {
             cause: e,
           });
         });
+        if (saved.id !== c.id) final.set(c.id, saved.id);
+        made.push(saved);
         const asked = sent[i] ?? saved.id;
         assigned.set(asked, saved.id);
         const related = matches.get(asked)?.related;
         if (related) await this.relateCard(project, saved, related);
         const tags = [
           asked !== saved.id ? `you sent ${asked}` : "",
-          saved.issue ? `#${saved.issue.number}` : "",
+          saved.issue && !isIssueCardId(saved.id) ? `#${saved.issue.number}` : "",
           saved.backlog ? `backlog ${saved.backlog}` : "",
           related ? `related: ${related.ref}` : "",
         ]
@@ -687,14 +716,42 @@ export class HeartActions {
         if (saved.status === "ready")
           audited.push(this.audit(target, saved.id, "create_cards", describeNewCard(c), null).id);
       }
+      await this.pointAtNewCards(project, made, final, created);
       const where = target !== projectSlug ? ` in ${target}` : "";
-      const made =
+      const summary =
         created.length > 0
           ? `Created ${created.length} card(s)${where}: ${created.join(", ")}`
           : `Created no card${where}`;
       const same = joined.length > 0 ? `; already tracked, so ${joined.join(", ")}` : "";
-      note(projectSlug, `${made}${same}${auditNote(audited)}`);
+      note(projectSlug, `${summary}${same}${auditNote(audited)}`);
     });
+  }
+
+  /**
+   * The cards of one create_cards that name a card created after them (in a dependency or in prose) still hold its
+   * provisional id: each is rewritten to name it by its issue reference (boros#850). `created` lists what the action
+   * made, for the head when a rewrite fails.
+   */
+  async pointAtNewCards(
+    this: Heart,
+    project: Project,
+    made: Card[],
+    final: ReadonlyMap<string, string>,
+    created: string[],
+  ): Promise<void> {
+    for (const card of made) {
+      const fixed = withFinalRefs(card, final);
+      if (JSON.stringify(fixed) === JSON.stringify(card)) continue;
+      try {
+        await this.backend.updateCard(project, fixed);
+      } catch (e) {
+        throw new Error(
+          `naming the new cards by their issues in ${card.id}: ${e instanceof Error ? e.message : String(e)}. Created: ${created.join(", ")}.`,
+          { cause: e },
+        );
+      }
+      this.cacheCard(project.slug, fixed);
+    }
   }
 
   /**

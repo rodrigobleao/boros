@@ -288,6 +288,35 @@ describe("cards read by issue reference (HEART-140)", () => {
     expect(created).toMatchObject({ id: "web#1", alias: "WEB-5", issue: { number: 1 } });
   });
 
+  it("creates a new card as its issue, with no card id in the issue's title or body (boros#850)", async () => {
+    const { gh, store } = issueStore();
+    const created = await store.createCard(project, card({ id: "WEB-5", issueIdentity: true }));
+    expect(created.id).toBe("web#1");
+    expect(created.alias).toBeUndefined();
+    expect(created.issueIdentity).toBeUndefined();
+    const issue = gh.issue("acme/web", 1);
+    expect(issue.title).toBe("Login");
+    expect(issue.body).not.toMatch(/WEB-5|web#1|\nid:/);
+    const [listed] = await store.listCards(project);
+    expect(listed).toMatchObject({ id: "web#1", title: "Login" });
+    expect(listed?.alias).toBeUndefined();
+  });
+
+  it("keeps a card that is its issue free of ids when it is written again, and finds it as a dependency", async () => {
+    const { gh, store } = issueStore();
+    const first = await store.createCard(project, card({ id: "WEB-5", issueIdentity: true }));
+    const second = await store.createCard(
+      project,
+      card({ id: "WEB-6", issueIdentity: true, dependsOn: [first.id] }),
+    );
+    await store.updateCard(project, { ...first, title: "Sign in" });
+    expect(gh.issue("acme/web", 1).title).toBe("Sign in");
+    expect(gh.issue("acme/web", 1).body).not.toMatch(/\nid:/);
+    expect(gh.issue("acme/web", 2).body).not.toMatch(/web#1|\nid:/);
+    const again = new GitHubCards(gh, {}, () => 0, undefined, { issueIds: true });
+    expect(byId(await again.listCards(project), second.id)?.dependsOn).toEqual(["web#1"]);
+  });
+
   it("keeps reading old ids while issue ids are off", async () => {
     const { old } = issueStore();
     const created = await old.createCard(project, card({ id: "WEB-5" }));
