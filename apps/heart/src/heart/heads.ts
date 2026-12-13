@@ -122,6 +122,8 @@ export class HeartHeads {
     if (this.running.has(key)) return "it is starting now";
     if (this.editing.has(key)) return "it is being edited";
     if (this.scopePending(project, card.id)) return "the judge is deciding its refreshed write scope";
+    const spec = this.specHold(card);
+    if (spec) return spec;
     if (this.splitHeld(project, card))
       return "its write scope is above scheduler.scopeCap and its split failed: split it with update_card";
     const safety = this.safetyHoldCard(card, this.resumeList().includes(key), this.readyCached(project));
@@ -153,6 +155,7 @@ export class HeartHeads {
       (c) =>
         !HEART_CARD.test(c.id) &&
         !unproduced.has(c.id) &&
+        this.specHold(c) === null &&
         !this.scopePending(slug, c.id) &&
         !this.splitHeld(slug, c),
     );
