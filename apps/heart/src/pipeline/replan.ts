@@ -1,4 +1,4 @@
-import { Acceptance, Card, LEGACY_CARD_ID, type Project, WriteScope } from "@boros/shared";
+import { Acceptance, Card, fileSafeCardRef, LEGACY_CARD_ID, type Project, WriteScope } from "@boros/shared";
 import picomatch from "picomatch";
 import { z } from "zod";
 import type { CardsBackend } from "../core/backend";
@@ -149,7 +149,8 @@ export function checkPieces(card: Card, pieces: ReplanPiece[], cap: number): str
     if (overCap(p.writeScope, cap))
       problems.push(`piece ${i + 1} has ${new Set(p.writeScope).size} write scope entries, above ${cap}`);
     for (const entry of p.writeScope) {
-      const { repo, glob } = parseScope(entry, card.repo);
+      // A piece placeholder (`FIX-?2`) is an id to come, not a pattern: the path it names is checked.
+      const { repo, glob } = parseScope(entry.replace(PIECE_PLACEHOLDER, "PIECE-0"), card.repo);
       const ok = isGlob(glob)
         ? card.writeScope.includes(entry)
         : covers.some((c) => c.repo === repo && c.match(glob));
@@ -166,6 +167,7 @@ function prompt(card: Card, cap: number, reason: string): string {
     cardFacts(card),
     "",
     `Finish with the boros-replan block: {"pieces": [{"title", "description", "acceptance", "writeScope"}, …]}, in the order they must run.`,
+    `Name a piece by \`${pieceArea(card)}-?<n>\` (n its place in the list, from 1) anywhere in a piece, write scope included: boros replaces it with that piece's id.`,
   ].join("\n");
 }
 
@@ -249,12 +251,15 @@ export async function replanCard(
     all.map((c) => c.id),
     rest.map(() => `${area}-?`),
   );
+  const pieceIds = [card.id, ...rest.map((_, i) => ids[i] ?? `${area}-?`)];
+  const named = (p: ReplanPiece, i: number): ReplanPiece => withPieceIds(p, pieceIds, i);
   const pieces: Card[] = [];
   const created: Card[] = [];
   try {
     let previous = card.id;
-    for (const [i, p] of rest.entries()) {
-      const id = ids[i] ?? `${area}-?`;
+    for (const [i, raw] of rest.entries()) {
+      const p = named(raw, i + 1);
+      const id = pieceIds[i + 1] ?? `${area}-?`;
       const last = i === rest.length - 1;
       const draft = Card.parse({
         ...card,
@@ -288,12 +293,13 @@ export async function replanCard(
     });
   }
   const lastId = created.at(-1)?.id ?? card.id;
+  const kept = named(first, 0);
   const head = Card.parse({
     ...card,
-    title: first.title,
-    description: first.description ?? card.description,
-    acceptance: first.acceptance,
-    writeScope: first.writeScope,
+    title: kept.title,
+    description: kept.description ?? card.description,
+    acceptance: kept.acceptance,
+    writeScope: kept.writeScope,
     produces: [],
   });
   await d.backend.updateCard(project, head);
@@ -364,4 +370,30 @@ export async function replanCard(
     dependents.push(other.id);
   }
   return { ok: true, pieces, dependents };
+}
+
+/** A placeholder in a piece (`FIX-?2`, or `FIX-?` for the piece itself), with what follows its `?`. */
+const PIECE_PLACEHOLDER = /(?<![\w-])[A-Z][A-Z0-9]*-\?([A-Za-z0-9]*)/g;
+
+/**
+ * A piece with its placeholders replaced everywhere, write scope included (FIX-258): `AREA-?n` names the n-th piece
+ * (from 1), a bare `AREA-?` the piece itself. `ids` are the pieces' ids in order; in the write scope an id is written
+ * as a file may name it (`boros-12` for `boros#12`). A placeholder that names no piece stays as written.
+ */
+export function withPieceIds(piece: ReplanPiece, ids: readonly string[], index: number): ReplanPiece {
+  const idOf = (suffix: string): string | undefined =>
+    suffix === "" ? ids[index] : /^\d+$/.test(suffix) ? ids[Number(suffix) - 1] : undefined;
+  const prose = (text: string): string => text.replace(PIECE_PLACEHOLDER, (p, s: string) => idOf(s) ?? p);
+  const path = (entry: string): string =>
+    entry.replace(PIECE_PLACEHOLDER, (p, s: string) => {
+      const id = idOf(s);
+      return id === undefined ? p : fileSafeCardRef(id);
+    });
+  return {
+    ...piece,
+    title: prose(piece.title),
+    ...(piece.description !== undefined && { description: prose(piece.description) }),
+    acceptance: piece.acceptance.map(prose),
+    writeScope: piece.writeScope.map(path),
+  };
 }

@@ -6,6 +6,7 @@ import {
   type DoctorResult,
   displayCardRefs,
   EditCardRequest,
+  fileSafeCardRef,
   type HeartAction,
   type HeartUpdateResult,
   isIssueCardId,
@@ -27,6 +28,7 @@ import type { Heart } from "../heart";
 import { type Candidate, type Match, ProblemMatcher } from "../pipeline/duplicates";
 import { PREY_SLUG } from "../projects";
 import { replicaChecks, replicaDir } from "../replica/replica";
+import { resolveScopeIds } from "../scheduler/implied-scope";
 import { effectiveRisk } from "../scheduler/risk";
 import { refuseOverCap } from "../scheduler/scope-cap";
 import {
@@ -75,19 +77,22 @@ function settingAt(settings: Settings, path: string): unknown {
 
 /**
  * A new card naming other new cards by their issue references (boros#850): `ids` maps each provisional id the heart
- * gave a card of the action to its issue reference, in dependencies and in the title, description and criteria.
+ * gave a card of the action to its issue reference, in dependencies, in the title, description and criteria, and in
+ * the write scope, where a path names it as a file may (`brain/changelog.d/boros-12.md` for `boros#12`; FIX-258).
  */
 export function withFinalRefs(card: Card, ids: ReadonlyMap<string, string>): Card {
   if (ids.size === 0) return card;
   const names = [...ids.keys()].map((id) => id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const mention = new RegExp(`(?<![\\w#-])(?:${names.join("|")})(?![\\w#-])`, "g");
   const prose = (text: string): string => text.replace(mention, (id) => ids.get(id) ?? id);
+  const path = (entry: string): string => entry.replace(mention, (id) => fileSafeCardRef(ids.get(id) ?? id));
   return {
     ...card,
     title: prose(card.title),
     ...(card.description !== undefined ? { description: prose(card.description) } : {}),
     acceptance: card.acceptance.map(prose),
     dependsOn: card.dependsOn.map((d) => ids.get(d) ?? d),
+    writeScope: card.writeScope.map(path),
   };
 }
 
@@ -639,16 +644,21 @@ export class HeartActions {
       const renamed = new Map(sent.map((id, i) => [id, ids[i] ?? id]));
       for (const [id, { same }] of matches) if (same?.kind === "card") renamed.set(id, same.ref);
       const refs = new Map([...assigned, ...renamed]);
-      const cards = fresh.map((c) => ({
-        ...resolveCardRefs(c, refs),
-        id: renamed.get(c.id) ?? c.id,
-      }));
+      // Placeholders are replaced everywhere in a card, its write scope included (FIX-258): a scope naming
+      // `brain/changelog.d/WEB-?1.md` names the card's own fragment once it has its id, as a file may (`web-12`).
+      const files = new Map([...refs].map(([from, to]) => [from, fileSafeCardRef(to)]));
+      const cards = fresh.map((c) => {
+        const resolved = resolveCardRefs(c, refs);
+        return {
+          ...resolved,
+          ...("writeScope" in resolved && { writeScope: resolveScopeIds(resolved.writeScope, files) }),
+          id: renamed.get(c.id) ?? c.id,
+        };
+      });
       try {
-        this.refuseDeadDependencies(
-          existing,
-          new Map(ids.map((id) => [id, "ready" as const])),
-          cards.map((c) => ({ id: c.id, dependsOn: "dependsOn" in c ? c.dependsOn : [] })),
-        );
+        const deps = cards.map((c) => ({ id: c.id, dependsOn: "dependsOn" in c ? c.dependsOn : [] }));
+        this.refuseDeadDependencies(existing, new Map(ids.map((id) => [id, "ready" as const])), deps);
+        this.refuseDependencyCycles(existing, deps);
         this.refuseUnknownContracts(
           existing,
           cards.map((c) => ({

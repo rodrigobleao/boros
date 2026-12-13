@@ -902,6 +902,23 @@ export class HeartCardChanges {
       throw new Error(`${dead.join("; ")}. Depend only on cards that exist and are not cancelled.`);
   }
 
+  /**
+   * New cards may not close a dependency cycle (FIX-258): through unfinished cards, existing or new, none may come to
+   * depend on itself, or every card of the cycle waits forever. Refused with the cycle, so the head can break it.
+   */
+  refuseDependencyCycles(
+    this: Heart,
+    existing: ReadonlyArray<Pick<Card, "id" | "status" | "dependsOn">>,
+    cards: ReadonlyArray<{ id: string; dependsOn: readonly string[] }>,
+  ): void {
+    const cycles = newDependencyCycles(existing, cards);
+    if (cycles.length === 0) return;
+    const told = cycles.map((c) => c.join(" → ")).join("; ");
+    throw new Error(
+      `dependency cycle: ${told}. Each card waits for the next, so none could start: drop one of these dependencies.`,
+    );
+  }
+
   /** A card may only consume a contract that a card produces, like a dependency must exist (FIX-13). */
   refuseUnknownContracts(
     this: Heart,
@@ -926,4 +943,41 @@ export class HeartCardChanges {
       throw new Error(`${id} is already ${card.status}`);
     return card;
   }
+}
+
+/**
+ * The dependency cycles new cards would close (FIX-258), each once, as the ids along it from a new card back to it.
+ * Done and cancelled cards wait for nothing, so a way through them is no cycle; a new card replaces an existing one
+ * with its id.
+ */
+export function newDependencyCycles(
+  existing: ReadonlyArray<Pick<Card, "id" | "status" | "dependsOn">>,
+  cards: ReadonlyArray<{ id: string; dependsOn: readonly string[] }>,
+): string[][] {
+  const deps = new Map<string, readonly string[]>();
+  for (const c of existing) if (c.status !== "done" && c.status !== "cancelled") deps.set(c.id, c.dependsOn);
+  for (const c of cards) deps.set(c.id, c.dependsOn);
+  const cycles: string[][] = [];
+  const seen = new Set<string>();
+  for (const start of cards) {
+    const visited = new Set<string>();
+    /** The way from `id` back to `start`, when it has one. */
+    const back = (id: string): string[] | null => {
+      if (visited.has(id)) return null;
+      visited.add(id);
+      for (const dep of deps.get(id) ?? []) {
+        if (dep === start.id) return [id, dep];
+        const rest = back(dep);
+        if (rest) return [id, ...rest];
+      }
+      return null;
+    };
+    const way = back(start.id);
+    if (!way) continue;
+    const key = [...new Set(way)].sort().join(",");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    cycles.push(way);
+  }
+  return cycles;
 }

@@ -29,8 +29,9 @@ description: Use to close an interview (feature spec, architecture decision, bug
   Name it in the write scope as `docs/adr/*-what.md`, and in other cards by its title until it merges.
 - Versions: `v0` walking skeleton, `v1` MVP, then increments.
 - Ids: a card is its GitHub issue and the heart assigns its number. The `id` of a new card is only a batch
-  placeholder (written `NEW-?1`, `NEW-?2`, unique in the message), also used in `dependsOn` between new cards; take the
-  final references (`#12`) from the action's result. In `dependsOn`, name an existing card by `#12`, `repo#12`
+  placeholder (written `NEW-?1`, `NEW-?2`, unique in the message), also used in `dependsOn` between new cards and in
+  write scopes (`brain/changelog.d/NEW-?1.md` becomes `web-12.md`); take the final references (`#12`) from the
+  action's result. The heart refuses new cards whose dependencies would form a cycle. In `dependsOn`, name an existing card by `#12`, `repo#12`
   or its old `AREA-N` id; write `repo#12` when two repositories of the project have an issue 12, or the heart rejects
   the bare `#12` as ambiguous. The `card` of `update_card` and `promote_card` takes the same references.
 - `priority`: `critical`, `high`, `normal` (the default, leave it out) or `low`, and an optional `rank` (1 first)

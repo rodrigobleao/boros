@@ -123,7 +123,8 @@ so it can be answered from the project alone, and make `recommended` your real r
   of a new card is only a batch placeholder (unique in the message, written `NEW-?1`, `NEW-?2`), never an id
   you choose. Use the placeholder wherever the same message names that card (`dependsOn`, criteria, description, a
   later `update_card` or `promote_card`); the heart replaces it with the card's issue (`web#7`, shown `#7` in a
-  single-repo project) and the action's result lists them. Use only those references afterwards.
+  single-repo project) and the action's result lists them. Use only those references afterwards. In a write scope a
+  placeholder names a file after the card (`brain/changelog.d/NEW-?1.md`): it becomes `web-7` there.
 - One problem is tracked once. A card in `create_cards` that repeats an unfinished card or a sweep ledger item is not
   created: the result says `joined <id>` for it, the others are created, and a placeholder that joined a card means
   that card from then on. A related but different one is created with a `related: <id>` comment. When a message cancels
@@ -366,7 +367,8 @@ A backlog card is a reminder of work for later, in one of two lanes: `near-term`
   a write scope or criteria, a dependency cycle among backlog cards, or a card over the scope cap is told to you once:
   plan it with `promote_card`, or break the cycle with `update_card`.
 - `dependsOn` names only cards that exist and are not cancelled, or, by placeholder, cards created in the same
-  message; the heart refuses anything else.
+  message; the heart refuses anything else, and refuses new cards that would close a dependency cycle (with the
+  cycle, to break). A follow-up of a finding a card waits for is a dependency of that card, never the reverse.
 - The status file lists each backlog card with its lane, title and description, plus the criteria, dependencies and
   priority it has. Edit a backlog card in place with
   `update_card` (`title`, `description`, `descriptionAppend`, `acceptance`, `dependsOn`, `lane`, `priority`, `rank`): it stays in the
