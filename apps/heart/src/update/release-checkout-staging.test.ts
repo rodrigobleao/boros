@@ -74,26 +74,30 @@ function updater(w: Awaited<ReturnType<typeof world>>, fails: "install" | "smoke
   return { u, kv, steps };
 }
 
+/** A release whose `fails` step fails in the staging checkout, tried until it is blocked: the running checkout stays. */
+async function failingRelease(fails: "install" | "smoke"): Promise<void> {
+  const w = await world();
+  let now = 0;
+  const t = updater(w, fails, () => now);
+  expect(await t.u.maybeUpdate()).toBe("idle");
+  w.commit("package.json", '{"x":1}\n', "v0.3.0");
+  for (let i = 0; i < RELEASE_TRIES; i++) {
+    expect(await t.u.maybeUpdate()).toBe("failed");
+    now += 3_600_000;
+  }
+  expect(git(w.release, "rev-parse", "HEAD")).toBe(w.v2);
+  expect(git(w.release, "status", "--porcelain")).toBe("");
+  expect(t.steps.filter((s) => s.endsWith(w.release))).toEqual([]);
+  expect(t.steps.some((s) => s.endsWith(w.staging))).toBe(true);
+  expect(t.steps).not.toContain("restart");
+  expect(blockedReleases(w.home)).toEqual(["v0.3.0"]);
+  expect(t.u.blockedUpdate()).toMatchObject({ name: "v0.3.0", running: "v0.2.0" });
+}
+
 describe("a newer release is proven in the staging checkout (HEART-159)", () => {
-  for (const fails of ["install", "smoke"] as const)
-    it(`never touches the running release checkout when its ${fails} fails`, async () => {
-      const w = await world();
-      let now = 0;
-      const t = updater(w, fails, () => now);
-      expect(await t.u.maybeUpdate()).toBe("idle");
-      w.commit("package.json", '{"x":1}\n', "v0.3.0");
-      for (let i = 0; i < RELEASE_TRIES; i++) {
-        expect(await t.u.maybeUpdate()).toBe("failed");
-        now += 3_600_000;
-      }
-      expect(git(w.release, "rev-parse", "HEAD")).toBe(w.v2);
-      expect(git(w.release, "status", "--porcelain")).toBe("");
-      expect(t.steps.filter((s) => s.endsWith(w.release))).toEqual([]);
-      expect(t.steps.some((s) => s.endsWith(w.staging))).toBe(true);
-      expect(t.steps).not.toContain("restart");
-      expect(blockedReleases(w.home)).toEqual(["v0.3.0"]);
-      expect(t.u.blockedUpdate()).toMatchObject({ name: "v0.3.0", running: "v0.2.0" });
-    });
+  it("never touches the running release checkout when its install fails", () => failingRelease("install"));
+
+  it("never touches the running release checkout when its load check fails", () => failingRelease("smoke"));
 
   it("moves the running checkout only after the release installed and loaded in the staging checkout", async () => {
     const w = await world();

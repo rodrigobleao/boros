@@ -107,8 +107,10 @@ its UI built and the heart restarted. A version boros refused or rolled back (kv
 update until a newer version runs: `boros status` says `Update blocked: <tag> was refused (<why>); boros keeps running
 <tag> …`, and `/api/health` has it as `update.blocked` (name, commit, running, why, since). A heart that still runs
 an older release than the newest tag (blocked or not) more than an hour after it appeared, with no drain under way,
-opens one incident for that tag (`release-lag`) and alerts once; the incident goes quiet once the heart runs it or a
-newer one. To correct a release that runs
+opens one incident for that tag (`release-lag`) and alerts once, in Needs you. The incident gets its one issue on
+boros's repository (HEART-158's incident issues), and that issue becomes the incident's FIX card: no second issue is
+opened for the problem, and a FIX card a restart cut short is filed at the next check. The incident goes quiet once the
+heart runs the tag or a newer one. To correct a release that runs
 but misbehaves, ship a rescue or merge a `priority:critical` card: it is released at once. A plain `FIX` card is
 released with the next patch batch, `release.patchBatchMinutes` (default 60) after the first unreleased fix (ADR 0078).
 

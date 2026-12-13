@@ -1,9 +1,18 @@
 import { join } from "node:path";
+import { NOTIFICATION_KIND_OF, type Project } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { report, setup, stopHeart } from "../../test/heart-setup";
+import { tempDir } from "../../test/temp";
+import { MemoryIncidentIssues } from "../incidents";
 import { createApp } from "../server/app";
 import { type ReleaseLag, recordBlocked } from "../update/updater";
-import { checkReleaseLag, lagAlarmDue, RELEASE_LAG_DETECTOR, RELEASE_LAG_MS } from "./release-lag";
+import {
+  checkReleaseLag,
+  lagAlarmDue,
+  RELEASE_LAG_DETECTOR,
+  RELEASE_LAG_MS,
+  useLagIssues,
+} from "./release-lag";
 
 afterEach(stopHeart);
 
@@ -20,10 +29,21 @@ function lagging(start: number) {
     releaseLag: async () => state.lag,
     holding: () => state.draining,
   });
+  // boros's own project, whose incident issues live in memory: the issue a FIX card becomes is the card on the board.
+  const project: Project = {
+    slug: "boros",
+    name: "boros",
+    repos: [{ name: "boros", path: tempDir("release-lag"), github: "me/boros" }],
+  };
+  t.heart.projects.upsert(project);
+  const issues = new MemoryIncidentIssues((_issue, card) => void t.backend.createCard(project, card));
+  useLagIssues(t.heart, () => issues);
   const incidents = () => t.heart.incidents.open().filter((i) => i.detector === RELEASE_LAG_DETECTOR);
   const alerts = () => t.heart.notifier.list().filter((n) => n.title.startsWith("boros is behind release"));
   return {
     t,
+    project,
+    issues,
     state,
     incidents,
     alerts,
@@ -34,7 +54,7 @@ function lagging(start: number) {
 }
 
 describe("a heart left behind the newest release (HEART-159)", () => {
-  it("opens one incident and one alert for the tag once it lags for more than an hour outside a drain", async () => {
+  it("opens one incident for the tag, whose issue becomes the FIX card, and alerts in Needs you once, after an hour outside a drain", async () => {
     const start = Date.parse("2026-12-12T10:00:00Z");
     const h = lagging(start);
     h.state.lag = { running: "v0.4.1", newest: "v0.4.2", since: start };
@@ -46,18 +66,32 @@ describe("a heart left behind the newest release (HEART-159)", () => {
     await checkReleaseLag(h.t.heart);
     expect(h.incidents()).toHaveLength(1);
     expect(h.incidents()[0]).toMatchObject({ key: "v0.4.2", project: "boros", state: "open", count: 1 });
+    await h.t.heart.idle();
     await new Promise((r) => setTimeout(r, 50));
     expect(h.alerts()).toHaveLength(1);
+    expect(NOTIFICATION_KIND_OF[h.alerts()[0]?.event ?? "heart.problem"]).toBe("needs_you");
+    // One issue on boros's repository, and it is the FIX card.
+    expect(h.issues.issues).toHaveLength(1);
+    expect(h.issues.issues[0]).toMatchObject({ repo: "me/boros", number: 1, closed: false });
+    expect(h.issues.cards).toHaveLength(1);
+    const fix = h.issues.cards[0];
+    expect(fix?.issue).toEqual({ repo: "me/boros", number: 1, url: "https://github.com/me/boros/issues/1" });
+    expect(fix?.card).toMatchObject({ type: "fix", project: "boros", issue: { number: 1 } });
+    expect(fix?.card.title).toContain("v0.4.2");
+    expect((await h.t.backend.listCards(h.project)).filter((c) => c.type === "fix")).toHaveLength(1);
 
     // Later checks, and a heart that restarted meanwhile (the kv remembers), never open or alert again.
     for (let i = 0; i < 3; i++) {
       h.advance(10 * 60_000);
       await checkReleaseLag(h.t.heart);
     }
+    await h.t.heart.idle();
     await new Promise((r) => setTimeout(r, 50));
     expect(h.t.heart.incidents.open().filter((i) => i.detector === RELEASE_LAG_DETECTOR)).toHaveLength(1);
     expect(h.incidents()[0]?.count).toBe(1);
     expect(h.alerts()).toHaveLength(1);
+    expect(h.issues.issues).toHaveLength(1);
+    expect(h.issues.cards).toHaveLength(1);
   });
 
   it("never alarms while a drain is under way", async () => {
