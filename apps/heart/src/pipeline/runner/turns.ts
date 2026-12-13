@@ -1,10 +1,11 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import type { Card, Project } from "@boros/shared";
+import type { Card, CardPhase, Project } from "@boros/shared";
 import { Connectivity } from "../../connectivity/connectivity";
 import type { Unavailable } from "../../sessions/availability";
 import type { FailOver, TurnResult } from "../../sessions/manager";
 import { parseFangReport } from "../../sessions/protocol";
+import type { PhaseWho } from "../../timeline/record";
 import { RESTART_CALLED_OFF } from "../resume";
 import type { CardRunner } from "../runner";
 import { switchedComment } from "./failover";
@@ -24,6 +25,37 @@ export interface TurnGate {
  * the switch to the next AI after an availability failure (ADR 0031). Stalls are the session supervision's (HEART-122).
  */
 export class RunnerTurns {
+  /** Who does a phase's work: the session, and the runtime and model it runs on (HEART-165). */
+  phaseWho(this: CardRunner, sessionId: string | null): PhaseWho {
+    if (!sessionId) return {};
+    const route = this.d.sessions.route(sessionId);
+    return {
+      session: sessionId,
+      runtime: route?.runtime ?? this.d.sessions.get(sessionId)?.runtime ?? null,
+      model: route?.model ?? null,
+    };
+  }
+
+  /**
+   * Run `go` as one phase of the card's timeline (HEART-165). The phases open now end first and open again after, so
+   * a merge that waits for CI or a fix does not count the wait twice.
+   */
+  async inPhase<T>(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    phase: CardPhase,
+    sessionId: string | null,
+    go: () => Promise<T>,
+  ): Promise<T> {
+    const back = this.phases.pause(project.slug, card.id);
+    try {
+      return await this.phases.track(project.slug, card.id, phase, this.phaseWho(sessionId), go);
+    } finally {
+      back();
+    }
+  }
+
   /**
    * A fang's turn, supervised (HEART-122: the session supervision nudges, kills and resumes, wraps up or escalates it;
    * an escalated turn carries `escalated`). A session started fresh after a failed resume (HEART-22) that completes a

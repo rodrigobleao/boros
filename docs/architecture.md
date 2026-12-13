@@ -284,8 +284,9 @@ and closes a `started` and an `ended` event per stretch, for `fang` (an implemen
 session), `fix` (the fang addressing review findings), `ci` (a wait for checks), `merge` and `quota` (a pause until the
 runtime's quota resets). Each event carries the attempt (from `attempts/`), the session, its runtime and model. A wait
 inside a phase (CI, quota) ends it and starts it again after (`pause`), so no stretch of time is two phases and waiting
-never inflates working time, and `closeOpen` ends the phases a restart or a quota park left open. The card runner's
-calls to it are a separate piece of work (HEART-186); until it lands nothing writes phase events.
+never inflates working time, and `closeOpen` ends the phases a restart or a quota park left open. The card runner
+calls it (`pipeline/runner/`): each fang turn, chew review, wait for CI, merge and quota pause is recorded through the
+heart's event log, and a run's start ends the phases a stopped heart left open.
 
 A status change the card cache sees that boros did not make itself (a move on GitHub, a reconcile) appends its own
 `card.status_changed` event (`recordStatusChange`), ending one status interval and starting the next at the same time.
