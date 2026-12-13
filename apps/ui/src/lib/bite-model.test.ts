@@ -12,12 +12,16 @@ vi.mock("./api", () => ({
 const {
   aiChoices,
   clearModel,
+  costText,
   inUseText,
   isInUse,
   loadCardModel,
   loadCatalogue,
+  loadModelCosts,
   modelChip,
   pinModel,
+  referenceLabel,
+  relativeCost,
   sameChoice,
 } = await import("./bite-model");
 
@@ -98,5 +102,71 @@ describe("the card's model override", () => {
     expect(modelChip({ modelOverride: { runtime: "claude", model: "opus", effort: "high" } })).toBe(
       "claude · opus · high",
     );
+  });
+});
+
+describe("each entry's relative quota cost", () => {
+  const rate = (model: string, ledger: number | null, estimate: number | null) => ({
+    runtime: "claude" as const,
+    model,
+    ledgerUsdPer1k: ledger,
+    estimateUsdPer1k: estimate,
+  });
+  const costs = {
+    reference: { runtime: "claude" as const, model: "opus" },
+    days: 30,
+    models: [
+      rate("opus", 0.5, 0.4),
+      rate("fable", 1, 0.8),
+      rate("haiku", null, 0.1),
+      rate("mystery", null, null),
+    ],
+  };
+  const catalogue = {
+    ais: [
+      {
+        runtime: "claude" as const,
+        models: [
+          { id: "opus", label: "Opus" },
+          { id: "fable", label: "Fable" },
+        ],
+        efforts: [],
+      },
+    ],
+  };
+  const text = (model: string, effort?: "high") =>
+    costText(
+      relativeCost(costs, { runtime: "claude", model, ...(effort ? { effort } : {}) }),
+      referenceLabel(costs, catalogue),
+    );
+
+  it("loads the card's model costs from the heart", async () => {
+    replies.set("GET /api/cards/boros/UI-1/model/costs", costs);
+    expect(await loadModelCosts("boros", "UI-1")).toEqual(costs);
+  });
+
+  it("shows the ledger's cost against the card's default when both models have data", () => {
+    expect(relativeCost(costs, { runtime: "claude", model: "fable" })).toEqual({
+      ratio: 2,
+      source: "ledger",
+    });
+    expect(text("fable")).toBe("about 2x the window use of Opus");
+    expect(text("fable", "high")).toBe("about 2x the window use of Opus");
+    expect(text("opus")).toBe("about the window use of Opus");
+  });
+
+  it("labels the list-price ratio as an estimate when the ledger has no data for the model", () => {
+    expect(relativeCost(costs, { runtime: "claude", model: "haiku" })).toEqual({
+      ratio: 0.25,
+      source: "estimate",
+    });
+    expect(text("haiku")).toBe("estimate: about 0.3x the window use of Opus");
+  });
+
+  it("shows no cost when neither the ledger nor the price table knows the model, or the card has no default", () => {
+    expect(text("mystery")).toBeNull();
+    expect(text("unlisted")).toBeNull();
+    expect(relativeCost({ ...costs, reference: null }, { runtime: "claude", model: "fable" })).toBeNull();
+    expect(relativeCost(undefined, { runtime: "claude", model: "fable" })).toBeNull();
   });
 });

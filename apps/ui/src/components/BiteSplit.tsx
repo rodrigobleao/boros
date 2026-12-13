@@ -4,13 +4,17 @@ import { useState } from "react";
 import {
   aiChoices,
   clearModel,
+  costText,
   inUseText,
   isInUse,
   loadCardModel,
   loadCatalogue,
+  loadModelCosts,
   type ModelChoice,
   modelChip,
   pinModel,
+  referenceLabel,
+  relativeCost,
 } from "../lib/bite-model";
 
 /** The model pinned on a card, as a chip; nothing when the card runs on the default. */
@@ -52,6 +56,12 @@ export function BiteSplit({
     queryFn: () => loadCardModel(project, cardId),
     enabled: open,
   });
+  const costs = useQuery({
+    queryKey: ["card-model-costs", project, cardId],
+    queryFn: () => loadModelCosts(project, cardId),
+    enabled: open,
+  });
+  const reference = referenceLabel(costs.data, catalogue.data);
   const change = useMutation({
     mutationFn: (m: ModelChoice["value"] | null) =>
       m ? pinModel(project, cardId, m) : clearModel(project, cardId),
@@ -102,6 +112,11 @@ export function BiteSplit({
                 Could not load the models.
               </p>
             )}
+            {costs.error && (
+              <p role="alert" className="px-3 py-1 text-muted">
+                Could not load the quota costs: {costs.error.message}
+              </p>
+            )}
             {change.error && (
               <p role="alert" className="px-3 py-1 text-danger">
                 Could not save: {change.error.message}
@@ -112,6 +127,7 @@ export function BiteSplit({
                 <p className="px-3 pt-2 font-semibold">{ai.runtime}</p>
                 {aiChoices(ai).map((c) => {
                   const used = isInUse(current, c.value);
+                  const cost = costText(relativeCost(costs.data, c.value), reference);
                   return (
                     <button
                       key={c.label}
@@ -122,7 +138,10 @@ export function BiteSplit({
                       onClick={() => change.mutate(c.value)}
                       className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left hover:text-hover"
                     >
-                      <span>{c.label}</span>
+                      <span className="flex flex-col">
+                        <span>{c.label}</span>
+                        {cost && <span className="text-xs text-muted">{cost}</span>}
+                      </span>
                       {used && <span aria-hidden="true">✓</span>}
                     </button>
                   );
