@@ -1,4 +1,4 @@
-import type { Card, Digest, UndoEntry } from "@boros/shared";
+import { type Card, type Digest, isSingleRepo, type UndoEntry } from "@boros/shared";
 import { type DigestSources, RELEASE_REF } from "../digest/digest";
 import { windowText } from "../feast/usage";
 import type { Heart } from "../heart";
@@ -222,7 +222,17 @@ export class HeartDigest {
     // Flaky tests in quarantine (FIX-139): each one a note until it leaves quarantine.
     const quarantine = this.runner.ci.quarantined(projectSlug, this.now());
     const sweep = digestSweep(this.d.db, this.sweep, projectSlug, this.now());
-    return { decisions, actions, stuck, idle, quota: [...quota, this.diskStatus()], quarantine, sweep };
+    const singleRepo = isSingleRepo(this.projects.get(projectSlug));
+    return {
+      decisions,
+      actions,
+      stuck,
+      idle,
+      quota: [...quota, this.diskStatus()],
+      quarantine,
+      sweep,
+      singleRepo,
+    };
   }
 
   /**

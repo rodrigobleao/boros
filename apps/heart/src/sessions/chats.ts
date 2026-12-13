@@ -1,6 +1,7 @@
 import {
   type ChatTitleSource,
   DEFAULT_CHAT_TITLE,
+  displayCardRef,
   type HeadChatInfo,
   type HeadChatKind,
 } from "@boros/shared";
@@ -32,9 +33,9 @@ export function titleFromMessage(text: string): string {
   return line.length > MAX_TITLE ? `${line.slice(0, MAX_TITLE - 1).trimEnd()}…` : line;
 }
 
-/** The title of a card's chat: "<ID> · <card title>". */
-export function cardChatTitle(card: { id: string; title: string }): string {
-  return `${card.id} · ${card.title}`;
+/** The title of a card's chat: "<ID> · <card title>", the id as `#12` in a single-repo project (boros#848). */
+export function cardChatTitle(card: { id: string; title: string }, singleRepo = false): string {
+  return `${displayCardRef(card.id, singleRepo)} · ${card.title}`;
 }
 
 /**

@@ -56,6 +56,18 @@ export function displayCardRef(id: string, singleRepo: boolean): string {
   return id.slice(id.indexOf("#"));
 }
 
+/**
+ * A text with every canonical card id in it (`web#12`) shown as displayCardRef shows it: `#12` in a single-repo
+ * project, unchanged otherwise. Old `WEB-3` ids and `owner/repo#12` references stay as written.
+ */
+export function displayCardRefs(text: string, singleRepo: boolean): string {
+  if (!singleRepo) return text;
+  return text.replace(ISSUE_MENTION, (id) => displayCardRef(id, true));
+}
+
+/** Canonical card ids inside prose, never part of `owner/repo#12` or a longer word. */
+const ISSUE_MENTION = /(?<![\w/#-])[a-z0-9][a-z0-9-]*#\d+(?![\w#])/g;
+
 /** A card id as a file or folder name: `web-12` for `web#12` (repositories are lower case, old ids upper case). */
 export function fileSafeCardRef(id: string): string {
   return ISSUE_CARD_ID.test(id) ? id.replace("#", "-") : id;

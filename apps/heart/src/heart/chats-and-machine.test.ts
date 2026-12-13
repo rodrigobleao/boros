@@ -220,6 +220,16 @@ describe("several head chats per project (ADR 0027)", () => {
     expect(file).toContain(`Pricing ideas (free chat ${free.id}) — shaping subject: Pricing ideas`);
   });
 
+  it("titles a card's chat and lists it in chats.md as #number in a single-repo project (boros#848)", async () => {
+    const t = heads();
+    t.backlogCard("web#7");
+    const { session } = await t.heart.openCardChat("app", "web#7");
+    expect(session.title).toBe("#7 · Card web#7");
+    await t.heart.status.write(t.heart.projects.get("app"));
+    const file = readFileSync(join(t.heart.status.dir("app"), "chats.md"), "utf8");
+    expect(file).toContain(`#7 · Card #7 (card chat ${session.id}) — shaping card #7`);
+  });
+
   it("links a card's chat and review in its details", async () => {
     const t = heads();
     t.backlogCard("APP-1");

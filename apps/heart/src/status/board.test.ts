@@ -7,7 +7,7 @@ import { tempDir } from "../../test/temp";
 import { Db } from "../db/database";
 import type { CardRunner } from "../pipeline/runner";
 import type { SessionManager } from "../sessions/manager";
-import { StatusBoard } from "./board";
+import { StatusBoard, transcriptFile } from "./board";
 
 const card = (id: string, extra: Partial<Card> = {}): Card => ({
   id,
@@ -31,9 +31,11 @@ const card = (id: string, extra: Partial<Card> = {}): Card => ({
   ...extra,
 });
 
-const project = { slug: "app", name: "App" } as Project;
+const repo = (name: string) => ({ name, path: `/r/${name}`, github: `acme/${name}` });
+const project: Project = { slug: "app", name: "App", repos: [repo("web")] };
+const twoRepos: Project = { ...project, repos: [repo("web"), repo("api")] };
 
-function board(cards: Card[]) {
+function board(cards: Card[], extra: Partial<ConstructorParameters<typeof StatusBoard>[0]> = {}) {
   const root = tempDir("board");
   const db = new Db(":memory:");
   for (const c of cards)
@@ -53,6 +55,7 @@ function board(cards: Card[]) {
     statusDir: join(root, "status"),
     worktreesDir: join(root, "worktrees"),
     now: () => new Date("2026-12-09T00:00:00Z"),
+    ...extra,
   });
 }
 
@@ -77,6 +80,59 @@ describe("critical priority in the status file", () => {
     const file = await cardsFile([card("APP-1", { type: "fix" })]);
     expect(file).toContain("- status: ready\n");
     expect(file).not.toContain("priority: critical");
+  });
+});
+
+describe("card references in the status files (boros#848)", () => {
+  const cards = [
+    card("web#1", { status: "done" }),
+    card("web#2"),
+    card("web#3", { title: "Login", dependsOn: ["web#2"], status: "blocked" }),
+  ];
+  const chats = () => [{ id: "s1", kind: "card" as const, cardId: "web#3", title: "web#3 · Login" }];
+
+  async function files(p: Project) {
+    const b = board(cards, { chats });
+    await b.write(p);
+    const read = (f: string) => readFileSync(join(b.dir("app"), f), "utf8");
+    return { cards: read("cards.md"), chats: read("chats.md"), summary: b.summary("app", p === project) };
+  }
+
+  it("shows cards as #number in a single-repo project", async () => {
+    const f = await files(project);
+    expect(f.cards).toContain("## #3 Login");
+    expect(f.cards).toContain("depends on: #2");
+    expect(f.cards).toContain("Ids of done and cancelled cards (never reuse them): #1");
+    expect(f.cards).not.toContain("## web#");
+    expect(f.chats).toContain("- #3 · Login (card chat s1) — shaping card #3");
+    expect(f.summary).toBe("- #3 (blocked): no reason recorded");
+  });
+
+  it("shows cards as repo#number in a project of several repositories", async () => {
+    const f = await files(twoRepos);
+    expect(f.cards).toContain("## web#3 Login");
+    expect(f.cards).toContain("depends on: web#2");
+    expect(f.cards).toContain("Ids of done and cancelled cards (never reuse them): web#1");
+    expect(f.chats).toContain("- web#3 · Login (card chat s1) — shaping card web#3");
+    expect(f.summary).toBe("- web#3 (blocked): no reason recorded");
+  });
+
+  it("names a running card's transcript file with a filesystem-safe form of its reference", async () => {
+    const b = board([card("web#5", { status: "in_progress" })], {
+      runner: { fangOf: () => "f1", question: () => null } as unknown as CardRunner,
+      sessions: {
+        tokens: () => 0,
+        lastMessageMark: () => null,
+        recentMessages: () => [],
+      } as unknown as SessionManager,
+    });
+    await b.write(project);
+    expect(transcriptFile("web#5")).toBe("web-5.transcript.md");
+    const transcript = readFileSync(join(b.dir("app"), "web-5.transcript.md"), "utf8");
+    expect(transcript).toMatch(/^# #5 transcript/);
+    expect(readFileSync(join(b.dir("app"), "cards.md"), "utf8")).toContain(
+      "- transcript: web-5.transcript.md",
+    );
   });
 });
 

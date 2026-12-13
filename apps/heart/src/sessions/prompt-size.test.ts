@@ -1,6 +1,5 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Project } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { tempDir } from "../../test/temp";
@@ -216,7 +215,11 @@ describe("session prompt sizes (HEART-179)", () => {
       promptSizes: (project) => prefixLines(sizes.byRole(7, project)),
       now: () => now,
     });
-    await board.write({ slug: "app", name: "App" } as Project);
+    await board.write({
+      slug: "app",
+      name: "App",
+      repos: [{ name: "web", path: "/r/web", github: "acme/web" }],
+    });
     const file = readFileSync(join(board.dir("app"), "cards.md"), "utf8");
     expect(file).toContain("Fixed prompt by role (last 7 days");
     expect(file).toContain("- fang: ~5000 tokens over 2 session(s)");

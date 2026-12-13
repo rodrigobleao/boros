@@ -4,6 +4,7 @@ import {
   type Card,
   type ChatMode,
   DEFAULT_CHAT_TITLE,
+  isSingleRepo,
   type RuntimeId,
   type SessionInfo,
   type SessionKind,
@@ -350,7 +351,10 @@ export class HeartHeads {
     if (raced) return { session: raced, created: false };
     const id = randomUUID();
     this.sessions.chats.register(id, projectSlug, "card", cardId);
-    const spawned = this.spawnProjectHead(projectSlug, { id, title: cardChatTitle(card) });
+    const spawned = this.spawnProjectHead(projectSlug, {
+      id,
+      title: cardChatTitle(card, isSingleRepo(project)),
+    });
     // Set before the opening message, so the head's first questions already follow it.
     const session = mode ? this.sessions.setChatMode(id, mode) : spawned;
     if (message)
@@ -463,7 +467,7 @@ export class HeartHeads {
   /** Where a project's status files are, for the head's instructions. */
   statusFacts(this: Heart, projectSlug: string): string {
     const dir = this.status.dir(projectSlug);
-    return `Card status (ADR 0012), refreshed by the heart on every card or session event and masked: ${join(dir, "cards.md")} (every unfinished card: status, question, last error, tokens, changed files, report); ${join(dir, transcriptFile("<CARD>"))} (last entries of each active card); ${join(dir, "chats.md")} (the project's open chats and the card or subject each is shaping: another chat may be working on the same card).`;
+    return `Card status (ADR 0012), refreshed by the heart on every card or session event and masked: ${join(dir, "cards.md")} (every unfinished card: status, question, last error, tokens, changed files, report); ${join(dir, transcriptFile("<CARD>"))} (last entries of each active card, the file cards.md names: the card's id with "-" for "#"); ${join(dir, "chats.md")} (the project's open chats and the card or subject each is shaping: another chat may be working on the same card).`;
   }
 
   /**
@@ -501,7 +505,9 @@ export class HeartHeads {
     ];
     this.headNotes.delete(info.id);
     if (current) this.headNotes.delete(orphan);
-    const stuck = info.project ? this.status.summary(info.project) : "";
+    const stuck = info.project
+      ? this.status.summary(info.project, singleRepoProject(this, info.project))
+      : "";
     const offline = this.connectivity.statusLine();
     const running = this.unfinishedActions(info.project, info.id, current);
     const stale = headCheckouts(this).take(info.id);
@@ -598,4 +604,13 @@ export class HeartHeads {
       "A running card switches model through a handoff: pause it (bask), then resume with another model.",
     );
   }
+}
+
+/**
+ * Whether the registered project `slug` has one repository, so its cards read `#12` (boros#848); false for a project
+ * no longer registered.
+ */
+export function singleRepoProject(heart: Pick<Heart, "projects">, slug: string): boolean {
+  const project = heart.projects.list().find((p) => p.slug === slug);
+  return project ? isSingleRepo(project) : false;
 }
