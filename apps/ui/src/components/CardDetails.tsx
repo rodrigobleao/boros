@@ -30,6 +30,7 @@ import { cardChatLinks } from "../lib/chats";
 import { DIALOG_BODY, DIALOG_COLUMN, WIDE_DIALOG } from "../lib/dialog-layout";
 import { useLive } from "../lib/hooks";
 import { askHeadToEdit, lickCard } from "../lib/lick";
+import { useCardRef, useSingleRepo } from "../lib/project";
 import { BiteSplit, ModelChip } from "./BiteSplit";
 import { CardHistory } from "./CardHistory";
 import { CardTimeline } from "./CardTimeline";
@@ -110,15 +111,21 @@ export function CardActions({
   const navigate = useNavigate();
   const optimistic = useOptimisticBoard();
   const pending = useIsPending(project, card.id);
+  const single = useSingleRepo(project);
   const lick = useMutation({
     mutationFn: () =>
-      lickCard(project, card, {
-        request: api,
-        openChat: () => {
-          onLeave?.();
-          return navigate({ to: "/p/$project", params: { project } });
+      lickCard(
+        project,
+        card,
+        {
+          request: api,
+          openChat: () => {
+            onLeave?.();
+            return navigate({ to: "/p/$project", params: { project } });
+          },
         },
-      }),
+        single,
+      ),
   });
   return (
     <>
@@ -445,6 +452,8 @@ export function CardDetailsModal({
     if (!dialog?.open) dialog?.showModal();
     return () => dialog?.close();
   }, []);
+  const shown = useCardRef(project);
+  const singleRepo = useSingleRepo(project);
   const titleId = `card-${card.id}-title`;
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: the keyboard closes a modal dialog with Esc (onClose)
@@ -463,9 +472,9 @@ export function CardDetailsModal({
       <div className={DIALOG_COLUMN}>
         <header className="flex items-start gap-3 border-b border-border p-4">
           <h2 id={titleId} className="min-w-0 flex-1 text-lg font-semibold break-words">
-            {card.id} · {card.title}
+            {shown(card.id)} · {card.title}
           </h2>
-          {pending && <Loader label={`Waiting for the heart on ${card.id}`} />}
+          {pending && <Loader label={`Waiting for the heart on ${shown(card.id)}`} />}
           <button
             type="button"
             onClick={onClose}
@@ -549,7 +558,7 @@ export function CardDetailsModal({
                       </nav>
                     )}
                   </section>
-                  {cardSections(card).map((s) => (
+                  {cardSections(card, singleRepo).map((s) => (
                     <section key={s.title} className="mb-4 last:mb-0">
                       <h3 className="mb-2 font-semibold">{s.title}</h3>
                       <Fields fields={s.fields} />

@@ -1,4 +1,4 @@
-import type { SessionInfo } from "@boros/shared";
+import { displayCardRefs, type SessionInfo } from "@boros/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
@@ -6,6 +6,7 @@ import { useState } from "react";
 import { api } from "../lib/api";
 import { sidebarChats } from "../lib/chats";
 import { useUnread } from "../lib/hooks";
+import { useSingleRepo } from "../lib/project";
 
 const ITEM =
   "flex min-w-0 flex-1 items-center gap-2 rounded-lg px-3 py-2 transition-colors hover:bg-highlight hover:text-hover [&.active]:bg-selected [&.active]:font-semibold";
@@ -20,6 +21,8 @@ export function ChatList({ project, sessions }: { project: string; sessions: Ses
   const qc = useQueryClient();
   const navigate = useNavigate();
   const unread = useUnread();
+  const single = useSingleRepo(project);
+  const shown = (title: string) => displayCardRefs(title, single);
   const [menu, setMenu] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { boros, open } = sidebarChats(sessions);
@@ -96,9 +99,9 @@ export function ChatList({ project, sessions }: { project: string; sessions: Ses
             to="/p/$project/chat/$session"
             params={{ project, session: s.id }}
             className={clsx(ITEM, "text-sm")}
-            title={s.title}
+            title={shown(s.title)}
           >
-            <span className="truncate">{s.title}</span>
+            <span className="truncate">{shown(s.title)}</span>
             {unread.has(s.id) && <UnreadDot />}
           </Link>
           <button
@@ -118,7 +121,7 @@ export function ChatList({ project, sessions }: { project: string; sessions: Ses
           <button
             type="button"
             className={SMALL}
-            aria-label={`Archive ${s.title}`}
+            aria-label={`Archive ${shown(s.title)}`}
             title="Archive: it moves to History"
             onClick={(e) => {
               e.stopPropagation();

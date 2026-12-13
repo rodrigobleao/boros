@@ -1,3 +1,4 @@
+import { displayCardRef, resolveCardRef } from "@boros/shared";
 import { useLocation } from "@tanstack/react-router";
 import {
   createContext,
@@ -19,11 +20,17 @@ import {
   splitCardIds,
 } from "../lib/card-link";
 import { useCards } from "../lib/hooks";
+import { useSingleRepo } from "../lib/project";
 import { CardDetailsModal } from "./CardDetails";
 
 export interface CardLinking {
   project: string;
-  exists: (id: string) => boolean;
+  /** Whether `ref` (as written: `#12`, `repo#12`, an old id) names a card of the project. */
+  exists: (ref: string) => boolean;
+  /** The card's id for a reference as written; the reference itself when it names no card. */
+  idOf: (ref: string) => string;
+  /** How the project shows the card: `#12` or `repo#12`. */
+  show: (id: string) => string;
   open: (id: string, opener: Opener | null) => void;
 }
 
@@ -33,17 +40,18 @@ const CardLinkingContext = createContext<CardLinking | null>(null);
 export const useCardLinking = (): CardLinking | null => useContext(CardLinkingContext);
 
 export function CardAnchor({ linking, id }: { linking: CardLinking; id: string }) {
+  const card = linking.idOf(id);
   return (
     <a
-      href={cardHref(linking.project, id)}
+      href={cardHref(linking.project, card)}
       aria-haspopup="dialog"
       className="card-link"
       onClick={(e) => {
         const opener = e.currentTarget;
-        followCardLink(e, () => linking.open(id, opener));
+        followCardLink(e, () => linking.open(card, opener));
       }}
     >
-      {id}
+      {linking.show(card)}
     </a>
   );
 }
@@ -112,15 +120,22 @@ export function CardLinks({
   const selected = useSyncExternalStore(selection.subscribe, selection.snapshot, selection.snapshot);
   const { pathname } = useLocation();
   const cards = useCards(project ?? "");
+  const single = useSingleRepo(project ?? undefined);
   const linking = useMemo<CardLinking | null>(() => {
     if (!project) return null;
-    const ids = new Set(cards.data?.map((c) => c.id));
+    const all = cards.data ?? [];
+    const found = (ref: string) => {
+      const r = resolveCardRef(all, ref);
+      return r.ok ? r.card.id : null;
+    };
     return {
       project,
-      exists: (id) => ids.has(id),
+      exists: (ref) => found(ref) !== null,
+      idOf: (ref) => found(ref) ?? ref,
+      show: (id) => displayCardRef(id, single),
       open: (id, opener) => selection.open(id, pathname, opener),
     };
-  }, [project, cards.data, pathname, selection]);
+  }, [project, cards.data, pathname, selection, single]);
   // A card does not follow the user to another page, nor come back with them.
   useEffect(() => {
     if (selected && selected.path !== pathname) selection.close();
@@ -137,5 +152,20 @@ export function CardLinks({
         />
       )}
     </CardLinkingContext.Provider>
+  );
+}
+
+/** A card's reference on the board: a link to its issue when it has one, plain text otherwise. */
+export function CardRefLink({ reference, url }: { reference: string; url: string | undefined }) {
+  if (!url) return <>{reference}</>;
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noreferrer"
+      className="relative text-link underline hover:text-hover transition-colors"
+    >
+      {reference}
+    </a>
   );
 }

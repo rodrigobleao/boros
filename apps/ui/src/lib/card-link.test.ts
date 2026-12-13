@@ -125,3 +125,17 @@ describe("the open card", () => {
     expect(listener).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("issue card references in a message", () => {
+  const known = (id: string) => id === "#12" || id === "api#7";
+
+  it("links #number and repo#number references to cards that exist", () => {
+    expect(splitCardIds("See #12 and api#7, not #99.", known)).toEqual([
+      { type: "text", text: "See " },
+      { type: "card", id: "#12" },
+      { type: "text", text: " and " },
+      { type: "card", id: "api#7" },
+      { type: "text", text: ", not #99." },
+    ]);
+  });
+});
