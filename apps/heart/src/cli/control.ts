@@ -32,6 +32,7 @@ export const CONTROL_USAGE = [
   "boros digest <project> accept|swap <item> [option]  accept or swap a digest's decision",
   "boros digest <project> undo <item> take back a digest's action",
   "boros digest <project> ack <item…|all>  acknowledge items",
+  "boros inspect [tool] [--key value …]  run a read-only inspector tool; without a tool, list them; --help lists its arguments",
   "",
   "<card> is a card's id, #12 (or 12), repo#12, or its old AREA-N id; quote #12 in bash, where # starts a comment",
 ].join("\n");
@@ -165,20 +166,38 @@ export class HeartRestartingError extends Error {
 
 const RESTARTING_STATUS = new Set([502, 503]);
 
-/** Send a control request to the heart on this Mac; resolves to its reply, rejects with its error. */
-export async function sendControl(deps: ControlDeps, request: ControlRequest): Promise<string> {
-  const res = await deps.fetch(`http://127.0.0.1:${deps.port}${request.path}`, {
+/**
+ * POST a body to a control endpoint and return its parsed JSON answer (null when it is not JSON). Rejects with
+ * HeartRestartingError on 502/503 and with HeartAnswerError, carrying the heart's reason, on any other failure.
+ */
+export async function postControl(
+  deps: ControlDeps,
+  path: string,
+  body: Record<string, unknown>,
+): Promise<unknown> {
+  const res = await deps.fetch(`http://127.0.0.1:${deps.port}${path}`, {
     method: "POST",
     headers: { authorization: `Bearer ${deps.token}`, "content-type": "application/json" },
-    body: JSON.stringify(request.body),
+    body: JSON.stringify(body),
   });
   const data: unknown = await res.json().catch(() => null);
+  if (RESTARTING_STATUS.has(res.status)) throw new HeartRestartingError(`the heart answered ${res.status}`);
+  if (!res.ok) {
+    const error: unknown = typeof data === "object" && data !== null ? Reflect.get(data, "error") : undefined;
+    throw new HeartAnswerError(
+      (typeof error === "string" ? error : "") || `the heart answered ${res.status}`,
+    );
+  }
+  return data;
+}
+
+/** Send a control request to the heart on this Mac; resolves to its reply, rejects with its error. */
+export async function sendControl(deps: ControlDeps, request: ControlRequest): Promise<string> {
+  const data = await postControl(deps, request.path, request.body);
   const field = (key: string): string => {
     const value: unknown = typeof data === "object" && data !== null ? Reflect.get(data, key) : undefined;
     return typeof value === "string" ? value : "";
   };
-  if (RESTARTING_STATUS.has(res.status)) throw new HeartRestartingError(`the heart answered ${res.status}`);
-  if (!res.ok) throw new HeartAnswerError(field("error") || `the heart answered ${res.status}`);
   // A head turn cut short (the heart restarting under it) leaves no answer: never print an empty one (FIX-228).
   if (request.path === "/api/cli/say" && !field("reply").trim())
     throw new HeartAnswerError(
