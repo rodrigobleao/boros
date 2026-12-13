@@ -39,6 +39,7 @@ import {
   resolveCardRefs,
 } from "../sessions/protocol";
 import { impliedScopeOf } from "./card-changes";
+import { selfConsumptionHold } from "./commands";
 import { singleRepoProject } from "./heads";
 import { auditNote, BACKLOG_CHANGES, describeAction, describeHeartAction, describeNewCard } from "./support";
 
@@ -258,6 +259,11 @@ export class HeartActions {
       case "update_heart":
       case "run_doctor":
       case "set_setting": {
+        // Switching self-consumption is the user's, like the eat state (boros#1204, FIX-232).
+        if (action.action === "set_setting") {
+          const held = selfConsumptionHold(action.path, action.value, asked ?? this.userAskedIn(origin));
+          if (held) throw new Error(`set_setting refused: ${held}`);
+        }
         note(projectSlug, await this.heartAction(projectSlug, action, origin));
         return;
       }
@@ -1088,7 +1094,12 @@ export class HeartActions {
             needsRestart: false,
           });
         store.update(patch);
-        const line = `Set ${path} from ${JSON.stringify(from)} to ${JSON.stringify(to)}.${result.needsRestart ? " It applies after a restart: the heart reads it only when it starts (restart_heart)." : " It applies at once."}`;
+        const applies = result.needsRestart
+          ? " It applies after a restart: the heart reads it only when it starts (restart_heart)."
+          : path.startsWith("selfConsumption")
+            ? " It applies at the next tick."
+            : " It applies at once.";
+        const line = `Set ${path} from ${JSON.stringify(from)} to ${JSON.stringify(to)}.${applies}`;
         const entry = audit(`${describeHeartAction(action)}\n${line}`);
         return withResult(`${line}${auditNote([entry.id])}`, result);
       }

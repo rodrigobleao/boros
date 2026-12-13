@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { BiteAnswer, Effort, HeartRuns, RuntimeId } from "@boros/shared";
+import { BiteAnswer, Effort, HeartRuns, RuntimeId, SelfConsumptionMode } from "@boros/shared";
 import type { HomeSource } from "../paths";
 import { type WaitStatus, waitingMessage } from "../volume/wait";
 import { heartLogsText } from "./doctor";
@@ -19,6 +19,7 @@ export const CONTROL_USAGE = [
   "boros lick-all <project> [--long-term]  interview the backlog, a few chats at a time",
   "boros lick-stop <project>          open no new interview; lick all ends with the open ones",
   "boros resume <project>             end every quota pause now: paused cards and a paused eat resume",
+  "boros self-consumption on|off [reason]  start ready cards by themselves, or stop; applies at the next tick",
   "boros say <project|global> <text>  write to the boros chat; prints its answer",
   "boros reply <project> <card> <text>  answer a card's fang",
   "boros retry <project> <card> [reason]  run a blocked card again",
@@ -109,6 +110,13 @@ export function controlRequest(argv: string[]): ControlRequest | null {
   if (cmd === "kill" || cmd === "revive")
     return rest.length === 0 ? { path: `/api/cli/${cmd}`, body: project ? { project } : {} } : null;
   if (!cmd || !project) return null;
+  // Self-consumption (boros#1204) is the heart's, not a project's: its first word is the mode.
+  if (cmd === "self-consumption") {
+    const mode = SelfConsumptionMode.safeParse(project);
+    if (!mode.success) return null;
+    const reason = rest.join(" ").trim();
+    return { path: "/api/cli/self-consumption", body: { mode: mode.data, ...(reason ? { reason } : {}) } };
+  }
   if (cmd === "decisions") return decisionsRequest([project, ...rest]);
   if (cmd === "digest") return digestRequest(project, rest);
   if (cmd === "lick-all") {

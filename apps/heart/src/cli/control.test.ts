@@ -71,6 +71,19 @@ describe("boros control commands", () => {
     expect(controlRequest(["resume", "boros", "extra"])).toBeNull();
   });
 
+  it("turns self-consumption on or off, with an optional reason, into the heart's switch", () => {
+    expect(controlRequest(["self-consumption", "off", "watching", "the", "quota"])).toEqual({
+      path: "/api/cli/self-consumption",
+      body: { mode: "off", reason: "watching the quota" },
+    });
+    expect(controlRequest(["self-consumption", "on"])).toEqual({
+      path: "/api/cli/self-consumption",
+      body: { mode: "on" },
+    });
+    expect(controlRequest(["self-consumption"])).toBeNull();
+    expect(controlRequest(["self-consumption", "sometimes"])).toBeNull();
+  });
+
   it("turns lick-all and lick-stop into the lick command of a project", () => {
     expect(controlRequest(["lick-all", "boros"])).toEqual({
       path: "/api/cli/command",

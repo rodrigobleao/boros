@@ -338,6 +338,15 @@ the reason and changes nothing.
 ```
 
 - A setting is set back with another `set_setting`; tell the user the old value, which the result gives.
+- **Self-consumption is switched off and on with `set_setting`** of `selfConsumption.mode` (`"off"` or `"on"`); it
+  applies at the next tick: off starts no card by itself (running cards finish, an eat goes on), on starts the
+  dispatchable cards again. Like the eat state, the switch is the user's: run it only in a turn that answers the
+  user's own message in this chat; on an automatic turn it is refused, so say what you would do and why instead. The
+  user can also switch it with `boros self-consumption on|off`.
+
+```boros-action
+{"action": "set_setting", "path": "selfConsumption.mode", "value": "off", "reason": "the user wants to watch the quota before more cards start"}
+```
 - Never restart in a loop: when a restart did not help, run `run_doctor` and say what it found.
 
 ## Backlog cards

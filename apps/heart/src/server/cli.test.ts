@@ -52,6 +52,7 @@ function fakeHeart() {
       },
     ]),
     resumeQuota: vi.fn(async (project: string) => `resumed ${project}`),
+    switchSelfConsumption: vi.fn(async (mode: string) => `self-consumption ${mode}`),
     sessions: {
       list: () => sessions,
       messages: (id: string) =>
@@ -194,6 +195,18 @@ describe("local CLI control", () => {
     expect(await r.json()).toEqual({ reply: "resumed app" });
     expect(t.heart.resumeQuota).toHaveBeenCalledWith("app");
     expect((await t.call("/api/cli/resume", {})).status).toBe(400);
+  });
+});
+
+describe("POST /api/cli/self-consumption", () => {
+  it("switches self-consumption through the heart, and refuses a mode that is neither on nor off", async () => {
+    const t = setup();
+    const r = await t.call("/api/cli/self-consumption", { mode: "off", reason: "watching the quota" });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ reply: "self-consumption off" });
+    expect(t.heart.switchSelfConsumption).toHaveBeenCalledWith("off", "watching the quota");
+    expect((await t.call("/api/cli/self-consumption", { mode: "sometimes" })).status).toBe(400);
+    expect(t.heart.switchSelfConsumption).toHaveBeenCalledTimes(1);
   });
 });
 
