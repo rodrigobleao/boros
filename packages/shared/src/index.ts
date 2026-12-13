@@ -5,6 +5,7 @@ export * from "./card-timeline";
 export * from "./domain";
 export * from "./events";
 export * from "./health";
+export * from "./memory";
 export * from "./protocol";
 export * from "./queue";
 export * from "./routing";
