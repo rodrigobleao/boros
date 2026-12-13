@@ -1,11 +1,13 @@
-import { type CardStatus, EVENT_DATA } from "@boros/shared";
+import { Card, type CardStatus, EVENT_DATA } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
+import { approve, setup as heartSetup, newCard, report, stopHeart } from "../../test/heart-setup";
 import { Db } from "../db/database";
 import { EventLog } from "../events/log";
 import { CardPhases, recordStatusChange } from "./record";
 
 const opened: Db[] = [];
 afterEach(() => {
+  void stopHeart();
   for (const db of opened.splice(0)) db.close();
 });
 
@@ -151,5 +153,38 @@ describe("runner phases", () => {
     const t = setup();
     t.phases.open("app", "not a card", "ci");
     expect(t.errors).toHaveLength(1);
+  });
+});
+
+describe("status intervals through the card cache", () => {
+  it("records a move made on GitHub once, with the status it left and the one it reached", async () => {
+    let now = new Date("2026-12-08T10:00:00Z");
+    const env = heartSetup(
+      { respond: (opts) => (opts.level === "investigator" ? approve : report("done")) },
+      undefined,
+      { now: () => now },
+    );
+    env.settings.update({ github: { reconcileSeconds: 60 } });
+    const project = env.heart.projects.get("app");
+    const card = Card.parse({
+      ...newCard("APP-1"),
+      project: "app",
+      status: "ready",
+      createdAt: "2026-12-08T00:00:00Z",
+    });
+    await env.backend.createCard(project, card);
+    await env.heart.cards(project);
+
+    await env.backend.setStatus(project, card, "blocked");
+    now = new Date(now.getTime() + 61_000);
+    await env.heart.cards(project);
+    await env.heart.cards(project);
+
+    const rows = env.heart.d.db
+      .all<{ at: string; data: string }>(
+        "SELECT at, data FROM events WHERE card = 'APP-1' AND kind = 'card.status_changed' ORDER BY seq",
+      )
+      .map((r) => ({ at: r.at, ...EVENT_DATA["card.status_changed"].parse(JSON.parse(r.data)) }));
+    expect(rows).toEqual([{ at: now.toISOString(), from: "ready", to: "blocked" }]);
   });
 });
