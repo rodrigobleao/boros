@@ -1,3 +1,5 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { Card } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { approve, createCards, newCard, report, setup, stopHeart, until } from "../../../test/heart-setup";
@@ -139,6 +141,83 @@ describe("the runner's phases on the card timeline (HEART-165)", () => {
     expect(fang?.attempt).toBe(1);
     expect(fang?.session).toMatch(/\S/);
     expect(fang?.runtime).toMatch(/\S/);
+  });
+
+  it("records a fang session, a review, a fix, a wait for CI, a merge and a quota pause, each with who did it and the attempt", async () => {
+    const clock = { at: Date.now() };
+    let refusals = 1;
+    let reviews = 0;
+    const t = setup(
+      {
+        respond: (opts, text) => {
+          if (opts.level === "planner") return PLAN;
+          if (opts.level === "investigator") {
+            if (!text.startsWith("Review the change now")) return "no verification";
+            return reviews++ === 0
+              ? '```boros-verdict\n{"verdict":"request_changes","findings":["src/a.ts: say more"]}\n```'
+              : approve;
+          }
+          const fixing = text.includes("The review requested changes");
+          mkdirSync(join(opts.cwd, "src"), { recursive: true });
+          writeFileSync(join(opts.cwd, "src/a.ts"), fixing ? "a, more\n" : "a\n");
+          return report("done", { lessons: [] });
+        },
+        quota: (opts) =>
+          opts.level !== "planner" && opts.level !== "investigator" && refusals-- > 0
+            ? { resetsAt: new Date(clock.at + 3_600_000).toISOString() }
+            : undefined,
+      },
+      undefined,
+      { now: () => new Date(clock.at) },
+    );
+    t.settings.update({ feast: { quotaRetryMinutes: 15 } });
+    // CI is still running when the merge first looks: the runner waits for it.
+    t.backend.checkStates = ["pending", "pending", "success"];
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite", "APP-1");
+    await until(() => t.heart.wakeups.get("app", "APP-1")?.consumedAt === null);
+    clock.at += 32 * 60_000;
+    await t.heart.tick();
+    await t.heart.idle();
+
+    expect((await t.heart.cards(t.heart.projects.get("app")))[0]?.status).toBe("done");
+    const seen = phases(t.db);
+    // No stretch of time is two phases: a phase starts only once the one before it has ended.
+    let open: string | null = null;
+    for (const p of seen) {
+      if (p.state === "started") {
+        expect(open).toBeNull();
+        open = p.phase;
+      } else {
+        expect(open).toBe(p.phase);
+        open = null;
+      }
+    }
+    expect(open).toBeNull();
+    expect([...new Set(seen.map((p) => p.phase))].sort()).toEqual([
+      "ci",
+      "fang",
+      "fix",
+      "merge",
+      "quota",
+      "review",
+    ]);
+    expect(seen.map((p) => p.attempt)).toEqual(seen.map(() => 1));
+    // An agent's phase names its session and what it ran on; the heart's own waits and merge name none.
+    for (const p of seen.filter((p) => ["fang", "fix", "review"].includes(p.phase))) {
+      expect(p.session).toMatch(/\S/);
+      expect(p.runtime).toBe("fake");
+      expect(p.model).toMatch(/\S/);
+    }
+    const first = (phase: string) => seen.find((p) => p.phase === phase);
+    expect(first("fix")?.session).toBe(first("fang")?.session);
+    expect(first("review")?.session).not.toBe(first("fang")?.session);
+    expect(first("quota")?.session).toBe(first("fang")?.session);
+    expect(first("ci")?.session).toBeNull();
+    // The fix is the turn between the two reviews.
+    const order = seen.filter((p) => p.state === "started").map((p) => p.phase);
+    expect(order.indexOf("fix")).toBeGreaterThan(order.indexOf("review"));
+    expect(order.lastIndexOf("review")).toBeGreaterThan(order.indexOf("fix"));
   });
 
   it("ends a fang phase for a quota pause, which is a phase of its own, and starts it again after", async () => {
