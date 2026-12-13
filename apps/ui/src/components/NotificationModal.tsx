@@ -14,6 +14,7 @@ import {
   notificationPath,
   readNotification,
 } from "../lib/notification";
+import { useSingleRepo } from "../lib/project";
 import { BoardNotices } from "./CardDetails";
 import { CardLinks, CardText } from "./CardLink";
 import { INBOX_HEADING, inboxItemId } from "./Inbox";
@@ -89,7 +90,8 @@ function Actions({ n }: { n: InboxNotification }) {
   const cards = useCards(n.project ?? "");
   const optimistic = useOptimisticBoard();
   const view = useBoardView(optimistic.board, n.project ?? "", cards.data);
-  const actions = notificationActions(n, view.cards);
+  const single = useSingleRepo(n.project ?? undefined);
+  const actions = notificationActions(n, view.cards, single);
   return (
     <>
       {n.project && <BoardNotices project={n.project} />}

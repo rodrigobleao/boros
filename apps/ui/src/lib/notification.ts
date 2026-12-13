@@ -1,4 +1,4 @@
-import type { Card, InboxNotification } from "@boros/shared";
+import { type Card, displayCardRef, type InboxNotification } from "@boros/shared";
 
 /** A place a notification leads to. */
 export type NotificationLink =
@@ -25,6 +25,7 @@ export function notificationCard(n: Pick<InboxNotification, "title" | "url">): s
 export function notificationActions(
   n: Pick<InboxNotification, "kind" | "title" | "url" | "project">,
   cards: ReadonlyArray<Pick<Card, "id" | "status"> & { alias?: string | undefined }> = [],
+  singleRepo = false,
 ): NotificationAction[] {
   const { project } = n;
   if (!project) {
@@ -44,7 +45,13 @@ export function notificationActions(
       ? { to: "fang", label: "Open chat", project, session }
       : { to: "chat", label: "Open chat", project },
   ];
-  if (card) actions.push({ to: "card", label: `Open card ${card.id}`, project, card: card.id });
+  if (card)
+    actions.push({
+      to: "card",
+      label: `Open card ${displayCardRef(card.id, singleRepo)}`,
+      project,
+      card: card.id,
+    });
   if (card?.status === "blocked") actions.push({ to: "retry", project, card: card.id });
   return actions;
 }

@@ -86,6 +86,14 @@ describe("a notification about an issue card", () => {
     ]);
   });
 
+  it("labels the card #number in a single-repo project", () => {
+    const note = n({ title: "#12 blocked" });
+    const names = notificationActions(note, [{ id: "web#12", status: "ready" }], true).map((a) =>
+      a.to === "card" ? a.label : a.to,
+    );
+    expect(names).toContain("Open card #12");
+  });
+
   it("finds the card named as repo#number", () => {
     expect(notificationCard(n({ title: "web#12 blocked" }))).toBe("web#12");
   });

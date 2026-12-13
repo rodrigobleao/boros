@@ -18,7 +18,7 @@ export type LinkedInline =
  */
 const SKIP =
   /^[ \t]*(```|~~~)[\s\S]*?(?:^[ \t]*\1|(?![\s\S]))|(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\2(?!`)|https?:\/\/\S+/gm;
-// An old `AREA-N` id, `repo#12`, or a bare `#12` (how a single-repo project's cards read, boros#265).
+// An old `AREA-N` id, `repo#12`, or a bare `#12` (how a single-repo project's cards read).
 const CARD_ID =
   /(?<![\p{L}\p{N}_/.#-])(?:[A-Z][A-Z0-9]*-\d+|[a-z0-9][a-z0-9-]*#\d+|#\d+)(?![\p{L}\p{N}_]|[-./][\p{L}\p{N}_])/gu;
 

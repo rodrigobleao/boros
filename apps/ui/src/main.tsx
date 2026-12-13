@@ -86,7 +86,7 @@ const board = createRoute({
   validateSearch: parseBoardSearch,
   component: BoardPage,
 });
-// An old card link: the board with the card open, whichever way the link names it (boros#265).
+// An old card link: the board with the card open, whichever way the link names it.
 const cardLink = createRoute({
   getParentRoute: () => shell,
   path: "/cards/$project/$card",

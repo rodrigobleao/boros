@@ -141,3 +141,20 @@ describe("the card block on a phone", () => {
     expect(html).not.toContain("<button");
   });
 });
+
+describe("the card block's reference", () => {
+  const issueCard = { ...card, id: "web#12" };
+  const block = (singleRepo: boolean) =>
+    renderToStaticMarkup(
+      <CardIntroBlock card={issueCard} expanded={false} onToggle={() => {}} singleRepo={singleRepo} />,
+    );
+
+  it("reads #number in a single-repo project", () => {
+    expect(block(true)).toContain("#12 · ");
+    expect(block(true)).toContain('aria-label="Card #12"');
+  });
+
+  it("reads repo#number in a multi-repo project", () => {
+    expect(block(false)).toContain("web#12 · ");
+  });
+});

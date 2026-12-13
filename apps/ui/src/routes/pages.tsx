@@ -20,6 +20,7 @@ import {
   Loader,
   useCardAttempts,
 } from "../components/CardDetails";
+import { CardRefLink } from "../components/CardLink";
 import { ElapsedTimer, InfoTip } from "../components/CardReason";
 import { Chat } from "../components/Chat";
 import { DigestBody, HomeDigest } from "../components/DigestViews";
@@ -399,20 +400,8 @@ export function CardItem({
           </span>
         )}
         <p className="min-w-0 flex-1 text-muted">
-          {/* Above the covering button: the reference opens the card's issue (boros#265). */}
-          {card.issue?.url ? (
-            <a
-              href={card.issue.url}
-              target="_blank"
-              rel="noreferrer"
-              className="relative text-link underline hover:text-hover transition-colors"
-            >
-              {shown(card.id)}
-            </a>
-          ) : (
-            shown(card.id)
-          )}{" "}
-          · {card.type}
+          {/* Above the covering button: the reference opens the card's issue. */}
+          <CardRefLink reference={shown(card.id)} url={card.issue?.url} /> · {card.type}
         </p>
         {/* Above the covering button, so the tooltips show; a tap on the chips still opens the details. */}
         {card.issue?.url && (

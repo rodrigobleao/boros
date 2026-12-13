@@ -154,3 +154,18 @@ export function CardLinks({
     </CardLinkingContext.Provider>
   );
 }
+
+/** A card's reference on the board: a link to its issue when it has one, plain text otherwise. */
+export function CardRefLink({ reference, url }: { reference: string; url: string | undefined }) {
+  if (!url) return <>{reference}</>;
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noreferrer"
+      className="relative text-link underline hover:text-hover transition-colors"
+    >
+      {reference}
+    </a>
+  );
+}

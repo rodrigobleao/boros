@@ -38,7 +38,7 @@ export function lickCard(
   deps: LickDeps,
   singleRepo = false,
 ): Promise<void> {
-  // The message names the card as the project shows it: `#12`, or `repo#12` (boros#265).
+  // The message names the card as the project shows it: `#12`, or `repo#12`.
   return openCardChat(
     project,
     card.id,

@@ -16,7 +16,7 @@ export function CardIntroBlock({
   card: Card;
   expanded: boolean;
   onToggle: () => void;
-  /** The project has one repository: the card reads `#12` rather than `repo#12` (boros#265). */
+  /** The project has one repository: the card reads `#12` rather than `repo#12`. */
   singleRepo?: boolean;
 }) {
   const shown = displayCardRef(card.id, singleRepo);
