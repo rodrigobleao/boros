@@ -1,0 +1,55 @@
+import type { Card } from "@boros/shared";
+import type { CardWait } from "../autopilot/stall";
+
+/** A card in progress or in review with no progress for this long shows a waiting state on the board (UI-54). */
+export const WAITING_MINUTES = 10;
+
+/** The open circuit breaker's diagnosis, and the cards whose failures it groups. */
+export interface BreakerWaiting {
+  summary: string;
+  action: string;
+  cards: readonly string[];
+}
+
+export interface WaitingInput {
+  card: Pick<Card, "id" | "status">;
+  now: number;
+  /** When the card last showed progress (ms), or null when unknown. */
+  progressAt: number | null;
+  /** Why the card shows no progress without being stalled (the stall watch's reading), or null. */
+  wait: CardWait | null;
+  /** The project's open breaker once diagnosed, or null. */
+  breaker: BreakerWaiting | null;
+}
+
+const WAIT_TEXT: Record<Exclude<CardWait, "owned">, string> = {
+  quota: "waiting for the usage window to reset",
+  network: "waiting for the network to come back",
+  user: "waiting for an answer",
+};
+
+/** The id of a card named in a text (`FIX-12` or `repo#12`), or undefined. */
+function cardIn(text: string): string | undefined {
+  return /\b(?:[A-Z][A-Z0-9]*-\d+|[\w.-]+#\d+)\b/.exec(text)?.[0];
+}
+
+/**
+ * The board's waiting state of a card (UI-54), or null for a card that moves: one that is not in progress or in
+ * review, that progressed within WAITING_MINUTES, or that another watcher owns (a running turn, the merge queue).
+ * A card whose CI fails on a test that also fails on other cards names the breaker's diagnosis and its fixing card.
+ */
+export function cardWaiting(i: WaitingInput): NonNullable<Card["waiting"]> | null {
+  if (i.card.status !== "in_progress" && i.card.status !== "review") return null;
+  if (i.progressAt === null || i.now - i.progressAt < WAITING_MINUTES * 60_000) return null;
+  const since = new Date(i.progressAt).toISOString();
+  if (i.breaker?.cards.includes(i.card.id)) {
+    const fixedBy = cardIn(i.breaker.action);
+    return {
+      reason: i.breaker.summary.replace(/^Diagnosis:\s*/, ""),
+      since,
+      ...(fixedBy ? { fixedBy } : {}),
+    };
+  }
+  if (i.wait === "owned") return null;
+  return { reason: i.wait ? WAIT_TEXT[i.wait] : "no progress recorded", since };
+}

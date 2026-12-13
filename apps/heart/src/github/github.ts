@@ -304,7 +304,16 @@ export class GitHub {
   async checkRuns(
     fullName: string,
     ref: string,
-  ): Promise<Array<{ id: number; name: string; sha: string; conclusion: string | null }>> {
+  ): Promise<
+    Array<{
+      id: number;
+      name: string;
+      sha: string;
+      conclusion: string | null;
+      startedAt: string | null;
+      completedAt: string | null;
+    }>
+  > {
     const { owner, repo } = this.split(fullName);
     const runs = await this.octokit.paginate(this.octokit.rest.checks.listForRef, {
       owner,
@@ -313,7 +322,14 @@ export class GitHub {
       filter: "latest",
       per_page: 100,
     });
-    return runs.map((r) => ({ id: Number(r.id), name: r.name, sha: r.head_sha, conclusion: r.conclusion }));
+    return runs.map((r) => ({
+      id: Number(r.id),
+      name: r.name,
+      sha: r.head_sha,
+      conclusion: r.conclusion,
+      startedAt: r.started_at ?? null,
+      completedAt: r.completed_at ?? null,
+    }));
   }
 
   /**

@@ -62,7 +62,7 @@ when it starts with a command word.
 | Procedures | `.claude/skills/<name>/SKILL.md` |
 | Architecture decisions | `docs/adr/NNNN-title.md` (or the project's existing decision log) |
 | Contracts | In the code that owns them (OpenAPI, schemas, shared types) |
-| Lessons learned | `.claude/rules/lessons.md`, added by the heart in a periodic lessons pull request (`LESSONS-N`) |
+| Lessons learned | `.claude/rules/lessons/<area>.md` (loaded for the area's `paths:`) and `general.md` (always), added by the heart in a periodic lessons pull request (`LESSONS-N`, ADR 0085) |
 | Card reports and handoffs | Comments on the card's GitHub issue |
 | Related repositories | A "Related repositories" section in each repository's `AGENTS.md` |
 
@@ -139,8 +139,8 @@ so it can be answered from the project alone, and make `recommended` your real r
 - Cards that may run in parallel must have non-overlapping write scopes. A card that consumes a contract waits until
   the card producing it is done.
 - A card that changes a setting or a behaviour names in its write scope the docs that mention what it changes (search
-  for the identifiers), never `.claude/rules/lessons.md` or an accepted ADR. boros adds the ones it finds when the
-  card runs, and no separate card is planned to document another card's change.
+  for the identifiers), never the lesson files (`.claude/rules/lessons/**`) or an accepted ADR. boros adds the ones it
+  finds when the card runs, and no separate card is planned to document another card's change.
 - A card that adds a numbered migration names only the new file in its write scope (`<dir>/migrations/*-what.ts`, or
   the exact new number, with the extension the project uses) plus the registry (`<dir>/migrations.ts`), so such cards
   can run in parallel: boros renumbers them at merge. A scope of `<dir>/migrations/**` stays exclusive; keep it, or
@@ -187,8 +187,14 @@ message), also across a restart of boros. Do not send them again and do not take
 
 When an action fails or is rejected, the heart does not run the actions of the same message that depend on it: those
 that name a card it was to create or change, and the cancellation of a card it names. Cancellations run after the
-message's other card actions, and `run_command` after them. So when one card takes over another's work, name the new owner in the `cancel_card` reason.
+message's other card actions, and `run_command` after them. A card named only in a `cancel_card` reason is no
+dependency: that cancel runs even when the action it mentions failed. After a batch that ends with a failed or
+not-run action, the heart gives you a turn of its own with the failures: fix the cause and send what is still needed.
 Tell the user what was not run and why.
+
+`set_priority` changes the cards it can: an unknown, finished or running card is skipped and listed in the result with
+its status; only when none can change does it fail. A message you send while the runtime refuses it for quota is kept
+and sent to you again by the heart after the window resets: you answer it once, and the user need not write again.
 
 ```boros-action
 {"action": "create_cards", "cards": [{"id": "WEB-?1", "title": "…", "repo": "web", "type": "feat", "risk": "low", "version": "v1", "priority": "normal", "skills": [], "dependsOn": [], "consumes": [], "produces": [], "references": [], "writeScope": ["src/modules/x/**"], "tokenBudget": 300000, "acceptance": ["Given …, when …, then …"]}]}

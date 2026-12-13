@@ -1,7 +1,14 @@
 import type { EventName } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import type { CiVerdict } from "../ci/classify";
-import { type DiagnosisDeps, groupFailures, type MainReading, runDiagnosis } from "./breaker-diagnosis";
+import {
+  type DiagnosisDeps,
+  groupFailures,
+  type MainReading,
+  runDiagnosis,
+  testFixDraft,
+} from "./breaker-diagnosis";
+import { TEST_FIX_TITLE } from "./breakers";
 import { Safety } from "./safety";
 
 const MIN = 60_000;
@@ -99,6 +106,34 @@ describe("groupFailures", () => {
   });
 });
 
+describe("the FIX card of a test failing on several cards (FIX-264)", () => {
+  const files = [
+    "package.json",
+    "apps/heart/package.json",
+    "apps/heart/src/heart/x.test.ts",
+    "apps/heart/src/heart/x.ts",
+    "apps/ui/src/main.tsx",
+  ];
+  const draft = (test: string) =>
+    testFixDraft({ project: "app", repo: "web", test, cards: ["A-1", "A-2"], sha: SHA, files });
+
+  it("scopes the card to the test's path from the repository root when the job ran in a package folder", () => {
+    const card = draft("src/heart/x.test.ts > x > works");
+    expect(card.writeScope).toEqual(["apps/heart/src/heart/x.test.ts"]);
+    expect(card.description).not.toContain("was not found");
+  });
+
+  it("files the card with the closest existing folder and says so when no file matches the path", () => {
+    const card = draft("src/heart/gone.test.ts > gone");
+    expect(card.writeScope).toEqual(["apps/heart/src/heart/**"]);
+    expect(card.description).toContain("`src/heart/gone.test.ts` was not found in the repository");
+    expect(card.description).toContain("apps/heart/src/heart/**");
+    const nowhere = draft("lib/none/y.test.ts > y");
+    expect(nowhere.writeScope).toEqual(["lib/none/y.test.ts"]);
+    expect(nowhere.description).toContain("`lib/none/y.test.ts` was not found in the repository");
+  });
+});
+
 describe("an open circuit breaker's diagnosis (FIX-249)", () => {
   it("opens main's incident with its fix card when main fails the same test, and notifies the diagnosis and the action", async () => {
     const t = setup(read(code("src/shared.test.ts > works")));
@@ -179,5 +214,17 @@ describe("an open circuit breaker's diagnosis (FIX-249)", () => {
     expect(t.safety.breakers.dueDiagnosis("app")).toBeNull();
     t.later(10 * MIN);
     expect(t.safety.breakers.dueDiagnosis("app")).not.toBeNull();
+  });
+});
+
+describe("the FIX card filed for a test failing on several cards (sweep #21, #30)", () => {
+  const draft = testFixDraft({ project: "app", repo: "app", test: "a > b", cards: ["X-1", "X-2"], sha: SHA });
+
+  it("is titled with the prefix the breakers recognise it by", () => {
+    expect(draft.title).toBe(`${TEST_FIX_TITLE}a > b`);
+  });
+
+  it("never writes 'the checks pass' as an acceptance criterion", () => {
+    for (const criterion of draft.acceptance) expect(criterion).not.toMatch(/CI is green|checks pass/i);
   });
 });

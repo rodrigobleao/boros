@@ -19,6 +19,12 @@ footprint; over **`disk.budgetGb`** (default 10 GB) it deletes the oldest remova
 leftovers older than an hour, transcripts of ended sessions, rotated logs, package stores of projects with no running
 card) until boros is under the budget, and sends one `disk.cleaned` notification listing what it removed.
 
+**A half-installed `node_modules`.** The heart's quick re-run of a card (lint and typecheck) reads TS2307 "Cannot find
+module" for package specifiers (`vitest`) as a broken install, not a code failure: it is never sent to the fang as a
+finding, a repair runs at most once per re-run, and the fang is warned to reinstall with
+`CI=true npx -y pnpm@10.28.0 install --frozen-lockfile --force`. A relative import that is missing is still a code
+failure.
+
 **How worktrees and stores are measured.** pnpm does not copy packages into a worktree's `node_modules`: on APFS it
 clones them from the project's store, elsewhere it hard-links them. Neither takes new space, but a clone has its own
 inode and reports its full size (also to `du`). So the stores are measured first, and each file counts once:

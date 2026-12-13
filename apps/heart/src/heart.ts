@@ -72,6 +72,7 @@ import { KeyProxy } from "./secrets/proxy";
 import { type Build, readBuild } from "./server/health";
 import { Instructions } from "./sessions/instructions";
 import { SessionManager, tempIn } from "./sessions/manager";
+import { prefixLines } from "./sessions/prompt-size";
 import { StatusBoard } from "./status/board";
 import { DbStepJournal } from "./supervision/journal";
 import { PsProcessTable } from "./supervision/processes";
@@ -570,6 +571,7 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
     });
     this.sweep = new SweepLedger(d.db, this.now);
     this.recovery = new RecoveryStore(d.db, this.now);
+    this.recovery.quotaRetryMinutes = () => this.d.settings.get().feast.quotaRetryMinutes;
     this.autopilot = new Autopilot({
       db: d.db,
       now: this.now,
@@ -660,6 +662,14 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
           wake: (project, brief) => wakeHeadWith(this, project, brief),
           log: (m) => d.log?.warn(m),
         }).deps(),
+        // A role's fixed prompt growing past its 7-day average (HEART-179).
+        promptGrowth: {
+          limits: () => d.settings.get().detectors.promptGrowth,
+          growth: (limits) => this.sessions.promptSizes.growth(limits),
+          raised: () => this.sessions.promptSizes.raised(),
+          setRaised: (roles) => this.sessions.promptSizes.setRaised(roles),
+          problem: (title, body) => this.notify("heart.problem", title, body),
+        },
       },
       () => d.settings.get().detectors,
       (e, where) => this.problem(e, where),
@@ -843,6 +853,7 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
       cardStatus: (project, card) => this.cachedCard(project, card)?.status ?? null,
       approvalRisks: () => d.settings.get().quality.approvalRisks,
       scope: () => d.settings.get().scope,
+      lessons: () => d.settings.get().lessons,
       notify: (e, t, b, u) => this.notify(e, t, b, u),
       mergeLock: (fn) => this.mergeLock(fn),
       merged: (project) => this.updater.merged(project),
@@ -859,7 +870,7 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
         this.rescue.isActive() ||
         this.adopt.isActive() ||
         this.lessons.isBusy(),
-      // A card in review or merging is never checkpointed (FIX-75): the restart waits for it.
+      // A review round under way or a merge is never checkpointed (FIX-75, FIX-256): the restart waits for it.
       unsafe: () => this.restartBlockers().length > 0,
       blockers: () => this.restartBlockers(),
       // The drain waits only for the agent turns under way (HEART-118), never for cards to finish: between turns
@@ -948,6 +959,7 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
         })),
       machine: () => this.machineStatus(),
       queue: (project) => this.queueStatusLines(project),
+      promptSizes: (project) => prefixLines(this.sessions.promptSizes.byRole(7, project)),
       now: this.now,
     });
     // A provider reading from a later window (an early reset): everything paused on it resumes (principle 5).

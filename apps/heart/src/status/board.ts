@@ -74,6 +74,8 @@ export class StatusBoard {
       machine?: () => string | null;
       /** The project's agent slots against scheduler.maxAgents and the files holding its queue (HEART-161). */
       queue?: (project: string) => string[];
+      /** Each role's average fixed prompt prefix of the last 7 days and its top parts, one line each (HEART-179). */
+      promptSizes?: (project: string) => string[];
       now: () => Date;
     },
   ) {}
@@ -141,6 +143,7 @@ export class StatusBoard {
       this.d.machine?.() ?? "",
       queueSection(this.d.queue?.(project.slug) ?? []),
       this.startsSection(project.slug),
+      promptSection(this.d.promptSizes?.(project.slug) ?? []),
       finished.length > 0 ? `Ids of done and cancelled cards (never reuse them): ${finished.join(", ")}` : "",
       // Verbatim, one per line: a consumes must copy one of them exactly (FIX-13).
       produced.length > 0
@@ -420,4 +423,13 @@ function oneLine(text: string, max: number): string {
 /** Every criterion: update_card replaces the whole list. */
 function acceptanceLines(card: Card): string {
   return `- acceptance:\n${card.acceptance.map((a) => `  - ${oneLine(a, MAX_ENTRY)}`).join("\n")}`;
+}
+
+/** The project's fixed prompt prefix by role (HEART-179), or nothing before its first measured session. */
+export function promptSection(lines: string[]): string {
+  if (lines.length === 0) return "";
+  return [
+    "Fixed prompt by role (last 7 days, approximate tokens of what boros controls, with the heaviest parts):",
+    ...lines,
+  ].join("\n");
 }

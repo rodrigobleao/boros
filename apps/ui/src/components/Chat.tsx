@@ -11,6 +11,7 @@ import { useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "../lib/api";
+import { autogrow } from "../lib/autogrow";
 import { introCardId } from "../lib/card-intro";
 import { ChatDrafts } from "../lib/chat-draft";
 import { groupTools } from "../lib/chat-groups";
@@ -398,6 +399,11 @@ function ChatView({ session, project, commands, starter, onStarted }: ChatProps)
   const option = activeOption(composer);
 
   const input = useRef<HTMLTextAreaElement>(null);
+  // Grows with the text up to three lines; an emptied composer (after a send) measures one line again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the text is what changes the height
+  useEffect(() => {
+    if (input.current) autogrow(input.current);
+  }, [composer.text]);
   const writable = session !== undefined && !ended;
   useEffect(() => {
     if (!starter || !writable) return;

@@ -37,6 +37,11 @@ const Stored = z.object({
   diagnoseAt: z.string().nullable().default(null),
   /** What the diagnosis found and did, once diagnosed. */
   diagnosis: z.object({ kind: z.string(), summary: z.string(), action: z.string() }).nullable().default(null),
+  /**
+   * When the half-open try's CI first failed on the breaker's failing signature (FIX-265), with the test it failed, or
+   * null: a try that stays red on it for the cool-down counts as failed, since it cannot pass until that test is fixed.
+   */
+  trialRed: z.object({ at: z.string(), test: z.string() }).nullable().default(null),
 });
 type Stored = z.infer<typeof Stored>;
 export type StoredFailure = z.infer<typeof Failure>;
@@ -53,7 +58,11 @@ const CLOSED: Stored = {
   area: [],
   diagnoseAt: null,
   diagnosis: null,
+  trialRed: null,
 };
+
+/** The title the diagnosis gives the FIX card it files for a test failing on several cards (breaker-diagnosis.ts). */
+export const TEST_FIX_TITLE = "Breaker: a test fails on several cards: ";
 
 /** A red run the CI classifier called a code failure, of failures not all known flaky (FIX-248). */
 export interface CodeFailure {
@@ -64,8 +73,12 @@ export interface CodeFailure {
   scope?: string[];
 }
 
-/** What a card-level hold reads of a card (FIX-249). */
-export type HeldCard = Pick<Card, "id" | "repo" | "writeScope" | "risk" | "tokenBudget" | "createdAt">;
+/**
+ * What a card-level hold reads of a card (FIX-249); its title and type, when given, tell the FIX card the diagnosis
+ * filed for the failing test (FIX-265).
+ */
+export type HeldCard = Pick<Card, "id" | "repo" | "writeScope" | "risk" | "tokenBudget" | "createdAt"> &
+  Partial<Pick<Card, "title" | "type">>;
 
 /** What the diagnosis of an open breaker reads (FIX-249). */
 export interface DueDiagnosis {
@@ -125,6 +138,7 @@ export class Breakers {
   }
 
   view(project: string): BreakerView {
+    this.settleTrial(project);
     const s = this.read(project);
     const state =
       s.openedAt === null
@@ -141,7 +155,12 @@ export class Breakers {
     if (v.state === "closed") return null;
     if (v.state === "open")
       return `its circuit breaker is open until ${v.halfOpenAt ?? "it is closed"}: ${v.cause ?? ""}`;
-    return v.trial ? `its circuit breaker is half-open: ${v.trial} is its one try` : null;
+    if (!v.trial) return null;
+    const red = this.read(project).trialRed;
+    const failing = red
+      ? `, red on ${red.test} since ${red.at} (it counts as failed at ${this.trialFailsAt(red.at)})`
+      : "";
+    return `its circuit breaker is half-open: ${v.trial} is its one try${failing}`;
   }
 
   /**
@@ -154,6 +173,8 @@ export class Breakers {
     const v = this.view(project);
     if (v.state === "closed") return null;
     const s = this.read(project);
+    // The FIX card filed for the failing test fixes what holds every other card: it starts, open or half-open (FIX-265).
+    if (this.isTestFix(s, card)) return null;
     if (!this.touches(s, card)) return null;
     const area = this.scoped(s)
       ? ` (${card.id}'s write scope can touch the failing area: ${s.area.join(", ")})`
@@ -204,6 +225,35 @@ export class Breakers {
     );
   }
 
+  /** Whether a card is the FIX card the diagnosis filed for one of the opening's failing tests (FIX-265). */
+  private isTestFix(s: Stored, card: HeldCard): boolean {
+    if (card.title === undefined || (card.type !== undefined && card.type !== "fix")) return false;
+    const title = card.title;
+    return s.opening.some((f) => f.tests.some((t) => `${TEST_FIX_TITLE}${t}`.slice(0, 200) === title));
+  }
+
+  /** When a half-open try red on the failing signature since `at` counts as failed: after the cool-down (FIX-265). */
+  private trialFailsAt(at: string): string {
+    return new Date(Date.parse(at) + this.d.settings().coolDownMinutes * 60_000).toISOString();
+  }
+
+  /**
+   * A half-open try whose CI has failed the breaker's failing test for the cool-down cannot pass until that test is
+   * fixed (FIX-265, 2026-12-12: FIX-211 stayed in review red on it): it counts as failed, and the breaker opens again
+   * for twice as long with no try, so the slot frees for another card.
+   */
+  private settleTrial(project: string): void {
+    const s = this.read(project);
+    if (s.openedAt === null || s.trial === null || s.trialRed === null) return;
+    const due = this.trialFailsAt(s.trialRed.at);
+    if (Date.parse(due) > this.d.now().getTime()) return;
+    this.open(
+      project,
+      `${s.trial}, its half-open try, failed ${s.trialRed.test} since ${s.trialRed.at}, as the cards that opened it did`,
+      true,
+    );
+  }
+
   /** Whether the breaker is not closed: the project's eat waits for it rather than ending. */
   isOpen(project: string): boolean {
     return this.read(project).openedAt !== null;
@@ -230,15 +280,27 @@ export class Breakers {
   /** A card's CI is green again: its earlier failures were its own and are fixed, so they count no more. */
   passed(project: string, card: string): void {
     const s = this.read(project);
-    if (!s.failures.some((f) => f.card === card)) return;
-    this.save(project, { ...s, failures: s.failures.filter((f) => f.card !== card) });
+    const red = s.trial === card && s.trialRed !== null;
+    if (!red && !s.failures.some((f) => f.card === card)) return;
+    this.save(project, {
+      ...s,
+      failures: s.failures.filter((f) => f.card !== card),
+      trialRed: red ? null : s.trialRed,
+    });
   }
 
   /** A red run of a card that the classifier called a code failure (FIX-248): counted once per card. */
   codeFailure(project: string, card: string, failure: CodeFailure): void {
     const s = this.read(project);
-    // An open breaker holds new cards already; its half-open try's failure is told by blocked().
-    if (s.openedAt !== null) return;
+    // An open breaker holds new cards already; its half-open try's failure is told by blocked(), or by staying red on
+    // the failing signature (FIX-265), which is remembered here.
+    if (s.openedAt !== null) {
+      const failing = new Set(s.opening.flatMap((f) => f.tests));
+      const test = failure.tests.find((t) => failing.has(t));
+      if (s.trial === card && s.trialRed === null && test)
+        this.save(project, { ...s, trialRed: { at: this.d.now().toISOString(), test } });
+      return;
+    }
     const at = this.d.now().toISOString();
     const recent = this.recent(s);
     const own = recent.find((f) => f.card === card);
@@ -294,7 +356,7 @@ export class Breakers {
   /** A card left its run without a verdict (back to Ready, cancelled): if it was the half-open try, another may try. */
   left(project: string, card: string): void {
     const s = this.read(project);
-    if (s.trial === card) this.save(project, { ...s, trial: null });
+    if (s.trial === card) this.save(project, { ...s, trial: null, trialRed: null });
   }
 
   /** The diagnosis due now of an open breaker (FIX-249), or null. */

@@ -8,13 +8,17 @@ instructions are loaded for you: they are the standard you review against.
 1. Every acceptance criterion is implemented **and** covered by a test. When the brief maps criteria to tests
    ("Acceptance criteria and their tests"), check the map: each named test must really exercise its criterion, and a
    criterion marked "no test" must be one no test can cover. A wrong entry is a finding.
-2. Nothing outside the card's write scope changed (except `.claude/rules/lessons.md`, which the heart maintains).
+2. Nothing outside the card's write scope changed (except the lesson files, `.claude/rules/lessons.md` and
+   `.claude/rules/lessons/**`, which the heart maintains).
    When the brief lists **files outside the card's original write scope** (its scope was widened while it ran),
    comment on each one in your review: why the card had to change it, and whether the change belongs in this card
    or in a card of its own. A listed file you do not comment on is an incomplete review; a change that does not
    belong in the card is a finding.
 3. The Constitution's "Never" list.
-4. The project's rules (`AGENTS.md`, `.claude/rules/`) and its recorded decisions (ADRs).
+4. The project's rules (`AGENTS.md`, `.claude/rules/`) and its recorded decisions (ADRs). The project's lessons are
+   split by area (ADR 0085): an area's file, `.claude/rules/lessons/<area>.md`, loads only while you read files under
+   its `paths:`. For an area the change concerns without you reading its files (a setting, a protocol, a test
+   helper), read its lesson file yourself.
 5. For ported implementations: the behaviour and tests of the reference are preserved, adapted to this project.
 6. Clarity: names, size, single responsibility, no dead code.
 7. Docs: when the brief lists **docs that mention what this change touches**, read each against the diff. One that

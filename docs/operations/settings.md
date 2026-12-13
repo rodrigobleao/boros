@@ -45,6 +45,14 @@ notification. The window's level alone never fires it, and the spend that fired 
 `spend.alarm.coolMinutes` (default 30); `spend.alarm.keep: true` keeps it until it is turned off again.
 `inspect_scheduler` and the project's status file show the current spend rate and the pause. The header also says why nothing runs while a card is Ready (quota window used up, offline, update draining, eat stopped), from `GET /api/state`'s `idleReasons`.
 
+Each session records the size of its fixed prompt at its start (HEART-179): the approximate tokens of every part boros
+controls (its instruction pieces, the project's rule files loaded in every session, the skill and plugin listings, the
+inspector tool definitions) and, once known, the real input tokens of its first model call. `inspect_prompt_sizes` and
+the project's status file show each role's average over the last 7 days with its heaviest parts. When a role's
+sessions of the last `detectors.promptGrowth.recentHours` (default 24) average more than `detectors.promptGrowth.pct`
+percent (default 20) over its sessions of the `detectors.promptGrowth.days` before (default 7, at least three
+sessions), boros sends one heart.problem for that role; it is sent again only after the growth stopped holding.
+
 An eating project promotes backlog cards by itself (ADR 0073): a backlog card a Ready card depends on, and the next
 milestone's near-term backlog once the lowest milestone with open work has fewer open cards than
 `scheduler.wavePromoteAt` (default 3; 0 never promotes a wave). Each promotion comments on the issue why and is in the
@@ -168,5 +176,9 @@ time and its source.
   reset: it is not stored as a reading (nothing pauses on it), and a minute later everything waiting on that window
   tries again; a second refusal after that pauses as usual. Work paused for quota tries again every `feast.quotaRetryMinutes` (15) whatever the reset
   time says, and continues as soon as a try is accepted.
+  A card blocked with cause `quota_loop` (refused again within a minute of each of its last three resumes) is
+  retried by itself: it goes back to Ready on its branch when the window resets (plus a minute), or after
+  `feast.quotaRetryMinutes` when no reset ahead is known. A retry refused again waits for the next reset the same way,
+  so it is retried at most once per reset, and the Waiting on a human detector leaves it alone while that retry is pending.
 - A review the runtime refused for quota waits like the card's fang and is then run again; a review that failed for
   any other runtime error is run again too. Neither is ever sent to the fang as review findings.

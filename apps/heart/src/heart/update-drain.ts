@@ -1,6 +1,7 @@
 import type { Card, FeastUpdate, Project } from "@boros/shared";
 import { clock } from "../connectivity/connectivity";
 import type { Heart } from "../heart";
+import { reviewsAtGate } from "../pipeline/runner/reviewing";
 import type { RunSample } from "../scheduler/estimate";
 import { anyOverlap, parseScope, type Scope } from "../scheduler/scope";
 
@@ -9,9 +10,15 @@ import { anyOverlap, parseScope, type Scope } from "../scheduler/scope";
  * meanwhile. The drain waits only for agent turns under way, never for cards to end (HEART-118).
  */
 export class HeartUpdateDrain {
-  /** Running cards in review: a restart cannot checkpoint them, so it waits for them. */
+  /**
+   * Running cards in review: a restart cannot checkpoint them, so it waits for them. Not those waiting at the turn
+   * gate between rounds: nothing of theirs runs, so they are checkpointed and resume after the restart (FIX-256,
+   * ADR 0084).
+   */
   inReview(this: Heart): string[] {
+    const waiting = reviewsAtGate(this.runner);
     return this.busyCards().filter((key) => {
+      if (waiting.has(key)) return false;
       const slash = key.indexOf("/");
       return this.cachedCard(key.slice(0, slash), key.slice(slash + 1))?.status === "review";
     });

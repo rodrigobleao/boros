@@ -254,6 +254,7 @@ export class HeartScheduling {
    * move the shared-file limit when due (FIX-87).
    */
   mergeOutcome(this: Heart, project: string, card: string): void {
+    this.recordCardMerged(project, card);
     // The merge may have added a migration.
     this.repoFiles.invalidate();
     // Main moved: the next tick reads its CI again (FIX-110).
@@ -280,6 +281,31 @@ export class HeartScheduling {
       detail: change.detail,
     });
     this.hub.publish({ type: "digest.updated", project }, project);
+  }
+
+  /**
+   * Append the one `card.merged` event of a merged card, with the number of its pull request (HEART-185). A merge
+   * recorded twice for the same pull request (a restart replaying it) appends nothing more; a card whose pull request
+   * is unknown records none.
+   */
+  recordCardMerged(this: Heart, project: string, card: string): void {
+    const saved = this.d.db.kvGet(`pr:${project}/${card}`);
+    let number: unknown;
+    try {
+      number = saved ? (JSON.parse(saved) as { number?: unknown }).number : undefined;
+    } catch {
+      // A value written by hand: the merge stays unrecorded, never a failed card.
+      return;
+    }
+    if (typeof number !== "number" || !Number.isInteger(number) || number <= 0) return;
+    const known = this.d.db.get<{ n: number }>(
+      "SELECT 1 AS n FROM events WHERE project = ? AND card = ? AND kind = 'card.merged' AND json_extract(data, '$.pr') = ?",
+      project,
+      card,
+      number,
+    );
+    if (known) return;
+    this.events.append({ kind: "card.merged", project, card, actor: "heart", data: { pr: number } });
   }
 
   /**
@@ -984,6 +1010,7 @@ export class HeartScheduling {
     this.diskLow = diskLow;
 
     // A self-update is due: nothing new starts, so the running work drains and the heart restarts on the new code.
+    this.updater.limitWait(s.scheduler.updateMaxWaitMinutes * 60_000);
     const holding = offline || reserve !== null || this.updater.holding();
     // Free slots still take eating projects' cards expected to end before the drain's deadline and writing no file a
     // running card writes (backfill, FIX-75).
@@ -1108,6 +1135,7 @@ export class HeartScheduling {
     );
     at("interviews");
     this.continuePausedInterviews();
+    this.continuePausedHeads();
     // lick all opens the next interviews once a slot is free and the session window allows it (ADR 0030).
     if (!holding) await this.interviews.pumpAll();
     at("digest");

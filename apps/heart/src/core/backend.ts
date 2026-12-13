@@ -24,6 +24,9 @@ export interface CheckRun {
   name: string;
   sha: string;
   conclusion: string | null;
+  /** When the job started and finished, as GitHub reports it; absent or null when it did not say. */
+  startedAt?: string | null;
+  completedAt?: string | null;
 }
 /** `closed` is closed without a merge. */
 export type PullRequestState = "open" | "closed" | "merged";

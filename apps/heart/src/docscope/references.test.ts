@@ -23,6 +23,7 @@ function repo(): string {
   const root = tempDir("docscope");
   cpSync(FIXTURE, root, { recursive: true });
   write(root, ".claude/rules/lessons.md", "- Keep retryLimit low\n");
+  write(root, ".claude/rules/lessons/jobs.md", "---\npaths:\n  - src/**\n---\n\n- Keep retryLimit lower\n");
   git(root, "init", "-q", "-b", "main");
   git(root, "add", "-A");
   git(root, "commit", "-qm", "init");
@@ -64,7 +65,7 @@ describe("the identifiers a change touches", () => {
 });
 
 describe("the docs that mention them", () => {
-  it("finds the docs naming an identifier, never lessons.md or a changelog", async () => {
+  it("finds the docs naming an identifier, never a lesson file or a changelog", async () => {
     const found = await docReferences(repo(), "main", ["retryLimit"], PATTERNS);
     expect(found.docs).toEqual([{ path: "docs/guide.md", identifiers: ["retryLimit"] }]);
   });

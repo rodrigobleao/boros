@@ -33,7 +33,9 @@ export type CheckedOutReferences = Awaited<ReturnType<References["checkoutAll"]>
 /** CI as read once it finished: each job on the branch's latest commit, failed ones with their log and tests. */
 export interface CiRead {
   sha: string;
-  runs: Array<FailedJob & { sha: string; conclusion: string }>;
+  runs: Array<
+    FailedJob & { sha: string; conclusion: string; startedAt?: string | null; completedAt?: string | null }
+  >;
   /** Jobs that ran until their `timeout-minutes` stopped them (FIX-254), with the limit. */
   timeouts?: Array<{ job: string; minutes: number; step: string | null }>;
 }
@@ -410,6 +412,8 @@ export class RunnerCi {
         sha: r.sha,
         conclusion: r.conclusion,
         failedTests: log ? failedTests(log) : [],
+        startedAt: r.startedAt ?? null,
+        completedAt: r.completedAt ?? null,
         log,
       });
     }

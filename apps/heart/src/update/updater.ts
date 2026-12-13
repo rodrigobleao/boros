@@ -123,6 +123,8 @@ const RETRY_MS = 3_600_000;
  * and a gate that outlives a restart that never comes would hold every card (HEART-118).
  */
 const PARK_MARGIN_MS = 5 * 60_000;
+/** How long a due update waits for work a restart cannot checkpoint before the heart stops feeding it (FIX-256). */
+const DEFAULT_MAX_WAIT_MS = 60 * 60_000;
 /** A boot that stays up this long is healthy. */
 export const HEALTHY_AFTER_MS = 120_000;
 /** How long the heart waits for the relaunch to stop it before it exits by itself. */
@@ -296,6 +298,8 @@ export class Updater {
   /** What the pending update waited for past a deadline, and since when it was due: told with the restart. */
   private waited: { since: number; work: Set<string> } | null = null;
   private offline: () => boolean = () => false;
+  /** How long a due update waits for unsafe work before new work is held for good, in ms (FIX-256). */
+  private maxWaitMs = DEFAULT_MAX_WAIT_MS;
   /** One sentence on the tick step under way, for the stuck-update alert; empty until the heart says. */
   private tickNote: () => string = () => "";
   /** Takes a release refused for good; when it does, it tells the user instead of the updater (HEART-96). */
@@ -380,6 +384,21 @@ export class Updater {
     return this.due() && !this.stalled() && !this.yielding();
   }
 
+  /**
+   * How long a due update may wait for work a restart cannot checkpoint (a card in review, a merge) while new work
+   * keeps starting: past it the heart holds new cards and review rounds until the update applies (FIX-256).
+   */
+  limitWait(ms: number): void {
+    this.maxWaitMs = ms;
+  }
+
+  /** Whether the update has waited past its limit: nothing new starts, and review rounds wait at the turn gate. */
+  private pastLimit(): boolean {
+    return (
+      this.drainSince !== null && this.now() - this.drainSince >= Math.max(this.maxWaitMs, this.drainMs())
+    );
+  }
+
   /** What a pending update waits for past its deadline while new work starts, or null while it does not. */
   waitingPastDeadline(): string[] | null {
     return this.yielding() && this.gaveWayTo ? [...this.gaveWayTo] : null;
@@ -391,6 +410,12 @@ export class Updater {
    */
   private yielding(): boolean {
     if (this.drainSince === null || this.restarting) return false;
+    if (this.pastLimit()) {
+      // Cards that started meanwhile must not keep the update away for ever (FIX-256): hold, and let the work
+      // under way end.
+      this.gaveWayTo = null;
+      return false;
+    }
     const blocking = this.blocking();
     if (this.gaveWayTo !== null) {
       if (blocking.some((work) => this.gaveWayTo?.has(work))) return true;
@@ -565,7 +590,8 @@ export class Updater {
     const deadline = this.drainSince + this.drainMs();
     const busy = this.d.busy();
     if (busy && this.unsafe()) {
-      this.d.parkTurns?.(null);
+      // Past its limit the gate stays closed: reviews wait at it, and so are checkpointed instead of held for ever.
+      this.d.parkTurns?.(this.pastLimit() ? PARK_MARGIN_MS : null);
       // Records what it waits for past the deadline, even if nothing else asks whether the heart holds.
       this.yielding();
       return "waiting";

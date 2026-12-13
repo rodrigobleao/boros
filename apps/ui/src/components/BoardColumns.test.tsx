@@ -131,9 +131,23 @@ describe("board columns' header", () => {
 
   it("starts lick all over the lane of the button's column", () => {
     const start = vi.fn();
-    const button = LickAllButton({ lane: "long-term", start, busy: false });
+    const button = LickAllButton({ lane: "long-term", start, busy: false, confirm: () => true });
     button.props.onClick();
     expect(start).toHaveBeenCalledWith("long-term");
+  });
+
+  it("asks before the near-term lane's Lick all starts", () => {
+    const start = vi.fn();
+    const confirm = vi.fn(() => true);
+    LickAllButton({ lane: "near-term", start, busy: false, confirm }).props.onClick();
+    expect(confirm).toHaveBeenCalledWith("Are you sure you want to lick all cards in the near-term lane?");
+    expect(start).toHaveBeenCalledWith("near-term");
+  });
+
+  it("does not start lick all when the user cancels the question", () => {
+    const start = vi.fn();
+    LickAllButton({ lane: "near-term", start, busy: false, confirm: () => false }).props.onClick();
+    expect(start).not.toHaveBeenCalled();
   });
 });
 
@@ -215,6 +229,17 @@ describe("a card on the board", () => {
     expect(renderItem(fullCard({ status: "in_progress", attemptStartedAt: started }))).toContain("1 h 05");
     expect(renderItem(fullCard({ status: "review", attemptStartedAt: started }))).toContain("1 h 05");
     expect(renderItem(fullCard({ status: "ready", attemptStartedAt: started }))).not.toContain("1 h 05");
+  });
+});
+
+describe("a card's waiting state on the board", () => {
+  it("shows the reason and the time waited, and nothing for a moving card", () => {
+    const since = new Date(Date.now() - 25 * 60_000 - 5_000).toISOString();
+    const html = renderItem(
+      fullCard({ status: "review", waiting: { reason: "a.test fails on 2 cards", since, fixedBy: "FIX-9" } }),
+    );
+    expect(html).toContain("Waiting 25 min: a.test fails on 2 cards; FIX-9 fixes it");
+    expect(renderItem(fullCard({ status: "review" }))).not.toContain("Waiting");
   });
 });
 
