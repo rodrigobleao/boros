@@ -38,6 +38,8 @@ export interface UndoDeps {
    * operator actions cannot be undone.
    */
   operate?: (action: OperatorAction) => Promise<OperatorResult>;
+  /** Take back a memory action: resolves with what it did, in one line. Absent: memory actions cannot be undone. */
+  memory?: (entry: UndoEntry) => string;
 }
 
 /** Operator actions undone by another one: eat and bask, and the interview queue's pairs (HEART-77). */
@@ -97,6 +99,10 @@ export async function undoAction(d: UndoDeps, id: string): Promise<UndoEntry> {
   };
   // A dropped sweep item has no card to change: it only goes back to the ledger.
   if (entry.action === "drop_sweep_item") return d.log.markUndone(id, reopen());
+  if (entry.action === "remember" || entry.action === "update" || entry.action === "forget") {
+    if (!d.memory) throw new Error(`${id} (${entry.action}) cannot be undone here`);
+    return d.log.markUndone(id, d.memory(entry));
+  }
   if (entry.action === "set_priority") return d.log.markUndone(id, await undoPriorities(d, record));
   const project = d.project(entry.project);
   const card = await d.findCard(project, entry.card);
