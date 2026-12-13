@@ -186,6 +186,12 @@ function Sidebar({ project, onNavigate }: { project: string | undefined; onNavig
             <Link to="/p/$project/trail" params={{ project }} className={item}>
               Trail
             </Link>
+            <Link to="/p/$project/activity" params={{ project }} className={item}>
+              Activity
+            </Link>
+            <Link to="/p/$project/incidents" params={{ project }} className={item}>
+              Incidents
+            </Link>
             <DigestNavLink project={project} className={item} />
             <Link to="/p/$project/board" params={{ project }} className={item}>
               Board
