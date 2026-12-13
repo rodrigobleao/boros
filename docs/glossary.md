@@ -44,6 +44,7 @@ words come from the snake.
 | **attempt** | One run of an agent session under supervision, from its first supervised turn until it ends or is given up; a wrap-up resumes the same attempt |
 | **attempt state** | What an attempt does now, shown on the board and in the card modal: working, running a tool, waiting for the model, for quota, for the network or for the user, or stalled |
 | **stalled** | An attempt with no progress for `supervision.stallMinutes` (a tool: no CPU and no output for `supervision.toolStallMinutes`); waits never count |
+| **waiting state** | Board only: a card in progress or review with no progress for 10 minutes shows why (quota, network, an answer, or its CI failing on a test that fails on other cards), since when, and the card fixing it; a moving card shows none |
 | **ladder** | What the supervision does with a stalled attempt, step by step: nudge, kill and resume, escalate; at the attempt cap, resume with a wrap-up, then escalate |
 | **attempt cap** | The most active time one attempt may take (`supervision.attemptCapMinutes`) before it must wrap up |
 | **handoff** | The pack that lets another model or a later session continue a card |

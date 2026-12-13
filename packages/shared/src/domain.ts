@@ -160,6 +160,11 @@ export const Card = z.object({
   attemptStartedAt: z.string().optional(),
   /** Board only, never stored (UI-47): why the Ready cards are not starting now, from the heart's scheduler decision. */
   startHold: z.string().optional(),
+  /**
+   * Board only, never stored (UI-54): set on a card in progress or in review that has not moved for a while: why, since
+   * when (its last progress), and the card that fixes the cause when there is one.
+   */
+  waiting: z.object({ reason: z.string(), since: z.string(), fixedBy: z.string().optional() }).optional(),
 });
 export type Card = z.infer<typeof Card>;
 
