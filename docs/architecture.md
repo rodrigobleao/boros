@@ -211,6 +211,12 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   says to leave their files alone, and files a piece's branch changed that a sibling owns (an earlier run did the whole
   card) are restored to the merge base's version and committed by the heart, which goes on instead of stopping
   `out_of_scope`.
+  Implied write scope (FIX-229, `scheduler/implied-scope.ts`): the rules of `scheduler.impliedScope` name the files
+  every card of a kind needs (a changelog fragment for `brain/`, the migrations registry, any free number for an ADR
+  path, sibling tests, the wiring files of a new heart or runner module). The cap check can leave implied entries out
+  (`explicitEntries`, passed to `scope-cap.ts` as `countable`); `create_cards`, `promote_card` and the replan do not
+  apply the rules yet (FIX-258, FIX-259), so today they still count every entry. The wiring files are
+  `scheduler.mergeablePaths`, so implied files make no card wait.
   Backlog cards are promoted by the scheduler itself (ADR 0073, `scheduler/promotion.ts`): each tick of an eating
   project promotes the backlog cards Ready cards depend on (transitively; cancelled or done ones never, a cycle is told
   once) and, when the lowest milestone with open work has fewer than `scheduler.wavePromoteAt` open cards, the next
