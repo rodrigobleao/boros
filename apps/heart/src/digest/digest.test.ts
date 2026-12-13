@@ -319,6 +319,39 @@ describe("the digest", () => {
   });
 });
 
+describe("card references in the digest (boros#848)", () => {
+  async function digestOf(singleRepo: boolean) {
+    const t = setup();
+    t.sources.singleRepo = singleRepo;
+    t.sources.stuck.push({
+      card: { id: "web#3", title: "Login", status: "blocked" } as Card,
+      why: "waits for web#2",
+    });
+    t.sources.idle.push("web#5 waits for web#4");
+    t.digest.recordMerged("app", { id: "web#6", title: "Logout" });
+    const view = await t.digest.view("app");
+    return { view, text: digestText(view) };
+  }
+
+  it("shows cards as #number in a single-repo project", async () => {
+    const { view, text } = await digestOf(true);
+    expect(view.items.map((i) => [i.ref, i.title, i.detail])).toEqual([
+      ["web#3", "#3 Login (blocked)", "waits for #2"],
+      ["web#6", "Logout", ""],
+    ]);
+    expect(text).toMatch(/ {2}#\d+ #3 Login \(blocked\)\n {5}waits for #2/);
+    expect(text).toContain("  #5 waits for #4");
+    expect(text).toContain("Merged (1): #6");
+  });
+
+  it("shows cards as repo#number in a project of several repositories", async () => {
+    const { text } = await digestOf(false);
+    expect(text).toMatch(/ {2}#\d+ web#3 Login \(blocked\)\n {5}waits for web#2/);
+    expect(text).toContain("  web#5 waits for web#4");
+    expect(text).toContain("Merged (1): web#6");
+  });
+});
+
 describe("pinned one-way decisions (HEART-147)", () => {
   const hard = (id: string, door: Decision["door"], reversalCost: Decision["reversalCost"]): Decision => ({
     ...decision(id),

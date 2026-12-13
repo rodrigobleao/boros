@@ -1,6 +1,16 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Card, CardDetails, CardStatus, ChatMessage, Project } from "@boros/shared";
+import {
+  type Card,
+  type CardDetails,
+  type CardStatus,
+  type ChatMessage,
+  displayCardRef,
+  displayCardRefs,
+  fileSafeCardRef,
+  isSingleRepo,
+  type Project,
+} from "@boros/shared";
 import type { Db } from "../db/database";
 import { Git } from "../git";
 import type { CardRunner } from "../pipeline/runner";
@@ -129,14 +139,17 @@ export class StatusBoard {
       .map((r) => JSON.parse(r.json) as Card);
     const produced = producedContracts(all);
     const unproduced = unproducedContracts(all);
+    // Cards read `#12` in a single-repo project, `repo#12` otherwise (boros#848).
+    const single = isSingleRepo(project);
     const sections: string[] = [];
-    for (const s of states) sections.push(await this.section(project, s, unproduced.get(s.card.id)));
+    for (const s of states)
+      sections.push(displayCardRefs(await this.section(project, s, unproduced.get(s.card.id)), single));
     const finished = this.d.db
       .all<{ id: string }>(
         "SELECT id FROM cards WHERE project = ? AND status IN ('done', 'cancelled') ORDER BY id",
         project.slug,
       )
-      .map((r) => r.id);
+      .map((r) => displayCardRef(r.id, single));
     const head = [
       `# Cards of ${project.name} (${project.slug})`,
       `Updated ${this.d.now().toISOString()}. Unfinished cards only; done and cancelled cards are on the board.`,
@@ -163,7 +176,7 @@ export class StatusBoard {
       if (!s.fang || !ACTIVE.includes(s.card.status)) continue;
       const file = transcriptFile(s.card.id);
       keep.add(file);
-      this.save(join(dir, file), this.transcript(s.card, s.fang));
+      this.save(join(dir, file), this.transcript(s.card, s.fang, single));
     }
     // Only the files the board writes are cleaned up: anything else here (a tool's folder, a note) is not ours.
     for (const f of readdirSync(dir, { withFileTypes: true }))
@@ -186,7 +199,7 @@ export class StatusBoard {
       [
         `# Open chats of ${project.name} (${project.slug})`,
         "Each chat is a conversation with the user; another chat may be shaping the same card, so check before you change one.",
-        ...(lines.length ? lines : ["No open chats."]),
+        ...(lines.length ? lines.map((l) => displayCardRefs(l, isSingleRepo(project))) : ["No open chats."]),
       ].join("\n\n"),
     );
   }
@@ -219,8 +232,11 @@ export class StatusBoard {
     });
   }
 
-  /** One line per stuck card, for the head's facts on every message. Empty when nothing is stuck. */
-  summary(project: string): string {
+  /**
+   * One line per stuck card, for the head's facts on every message. Empty when nothing is stuck. Cards read `#12` when
+   * `singleRepo` (boros#848).
+   */
+  summary(project: string, singleRepo = false): string {
     const lines = this.states(project)
       .filter((s) => STUCK.includes(s.card.status))
       .map((s) => {
@@ -228,7 +244,7 @@ export class StatusBoard {
           s.card.status === "awaiting_approval"
             ? "waiting for the user's Face ID to merge"
             : (s.question ?? s.error ?? "no reason recorded");
-        return `- ${s.card.id} (${s.card.status}): ${oneLine(why, 300)}`;
+        return displayCardRefs(`- ${s.card.id} (${s.card.status}): ${oneLine(why, 300)}`, singleRepo);
       });
     return lines.length === 0 ? "" : maskSecrets(lines.join("\n"));
   }
@@ -361,10 +377,13 @@ export class StatusBoard {
     return [...files].sort();
   }
 
-  private transcript(card: Card, fang: string): string {
+  private transcript(card: Card, fang: string, singleRepo: boolean): string {
     const entries = this.d.sessions.recentMessages(fang, TRANSCRIPT_ENTRIES).map((m) => entry(m));
     return maskSecrets(
-      [`# ${card.id} transcript (last ${TRANSCRIPT_ENTRIES} entries, masked)`, ...entries].join("\n\n"),
+      [
+        `# ${displayCardRef(card.id, singleRepo)} transcript (last ${TRANSCRIPT_ENTRIES} entries, masked)`,
+        ...entries,
+      ].join("\n\n"),
     );
   }
 
@@ -398,8 +417,9 @@ function isBoardFile(name: string): boolean {
   return name === CARDS_FILE || name.endsWith(".transcript.md");
 }
 
+/** A running card's transcript file: its id in a filesystem-safe form (`web-12.transcript.md` for `web#12`). */
 export function transcriptFile(cardId: string): string {
-  return `${cardId}.transcript.md`;
+  return `${fileSafeCardRef(cardId)}.transcript.md`;
 }
 
 /** Masks every string of a JSON value, one by one: masking the serialised text could break it. */

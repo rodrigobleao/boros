@@ -18,6 +18,11 @@ export const Project = z.object({
 });
 export type Project = z.infer<typeof Project>;
 
+/** Whether a project has one repository: its cards are then shown as `#12` rather than `repo#12` (boros#848). */
+export function isSingleRepo(project: Pick<Project, "repos">): boolean {
+  return project.repos.length === 1;
+}
+
 export const ProjectRegistry = z.object({ projects: z.array(Project) });
 export type ProjectRegistry = z.infer<typeof ProjectRegistry>;
 
@@ -564,6 +569,8 @@ export const Digest = z.object({
     .object({ count: z.number().int().positive(), items: z.array(z.number().int().positive()) })
     .nullable()
     .optional(),
+  /** The project has one repository: its card ids read `#12` in the digest's text (boros#848); absent: `repo#12`. */
+  singleRepo: z.boolean().optional(),
 });
 export type Digest = z.infer<typeof Digest>;
 

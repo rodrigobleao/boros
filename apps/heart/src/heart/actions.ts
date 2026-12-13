@@ -1,6 +1,7 @@
 import {
   Card,
   cardPriority,
+  displayCardRefs,
   EditCardRequest,
   type Project,
   type Settings,
@@ -20,6 +21,7 @@ import {
   type ReadyNewCard,
   resolveCardRefs,
 } from "../sessions/protocol";
+import { singleRepoProject } from "./heads";
 import { auditNote, BACKLOG_CHANGES, describeAction, describeNewCard } from "./support";
 
 /** The card's description with `text` added after a blank line, under the same rules as a replaced one. */
@@ -125,7 +127,13 @@ export class HeartActions {
     /** Whether the user asked for it (FIX-232), as its batch recorded; without, read from the chat's last turn. */
     asked?: boolean,
   ): Promise<void> {
-    const note = (project: string | null, text: string): void => this.noteForHead(project, text, origin);
+    // Cards read `#12` in a single-repo project's chats (boros#848).
+    const note = (project: string | null, text: string): void =>
+      this.noteForHead(
+        project,
+        project ? displayCardRefs(text, singleRepoProject(this, project)) : text,
+        origin,
+      );
     // A dependsOn naming `#12`, `repo#12` or an old id: every step below sees the card's own id (HEART-141).
     const action = await this.resolveActionCards(projectSlug, sent);
     if (

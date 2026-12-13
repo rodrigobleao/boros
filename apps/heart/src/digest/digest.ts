@@ -8,6 +8,8 @@ import {
   type DigestKind,
   type DigestSweep,
   type DigestVerb,
+  displayCardRef,
+  displayCardRefs,
   type FlowMetrics,
   type Settings,
   type UndoEntry,
@@ -38,6 +40,8 @@ export interface DigestSources {
   }>;
   /** The sweep ledger's open items and metrics (HEART-126); absent: no sweep section. */
   sweep?: DigestSweep;
+  /** The project has one repository: card ids read `#12` instead of `repo#12` (boros#848); absent: false. */
+  singleRepo?: boolean;
 }
 
 export interface DigestDeps {
@@ -377,8 +381,12 @@ export class DigestService {
     const sources = await this.sync(project);
     const decisions = new Map(sources.decisions.map((x) => [x.id, x]));
     const actions = new Map(sources.actions.map((x) => [x.id, x]));
+    // Items keep canonical ids in storage; what the user reads shows `#12` in a single-repo project (boros#848).
+    const single = sources.singleRepo === true;
+    const show = (text: string) => displayCardRefs(text, single);
     const items = this.openRows(project)
       .map((r) => this.itemOf(r, decisions, actions))
+      .map((i) => ({ ...i, title: show(i.title), detail: show(i.detail) }))
       .sort(
         (a, b) =>
           Number(b.pinned) - Number(a.pinned) ||
@@ -393,12 +401,13 @@ export class DigestService {
       // The latest digest sent carried the weekly summary: it still shows, with what is still old and open.
       oldProvisional:
         weekly && latest && weekly.seq === latest.seq ? this.oldProvisional(items, decisions) : null,
-      idle: sources.idle,
+      idle: sources.idle.map(show),
       quota: sources.quota,
       stats: this.stats(project),
       unopened: this.latest(project)?.opened_at === null,
       flow: this.flow(project),
       ...(sources.sweep ? { sweep: sources.sweep } : {}),
+      ...(single ? { singleRepo: true } : {}),
     };
     return { digest, decisions };
   }
@@ -691,7 +700,10 @@ export function digestText(digest: Digest & { flow?: FlowMetrics }): string {
     );
   if (digest.idle.length > 0) lines.push("Did not run:", ...digest.idle.map((l) => `  ${l}`));
   const merged = digest.items.filter((i) => i.kind === "merged");
-  if (merged.length > 0) lines.push(`Merged (${merged.length}): ${merged.map((i) => i.ref).join(", ")}`);
+  if (merged.length > 0)
+    lines.push(
+      `Merged (${merged.length}): ${merged.map((i) => displayCardRef(i.ref, digest.singleRepo === true)).join(", ")}`,
+    );
   if (digest.sweep) lines.push(...sweepText(digest.sweep));
   if (digest.quota.length > 0) lines.push(`Quota: ${digest.quota.join("; ")}`);
   if (lines.length === 0) lines.push("Nothing waits for you.");
