@@ -16,4 +16,9 @@ export const githubSection = z.object({
   rateLimitRetries: z.number().int().min(0).max(10).default(3),
   /** Requests of a rate budget kept for writes: below it, reads fail at once until the budget resets. */
   readReserve: z.number().int().min(0).max(5_000).default(100),
+  /**
+   * Hours after GitHub became unreachable during which new cards still start from the card cache (boros#695): past
+   * them the cached priorities are too old to trust, and only the cards already under way continue.
+   */
+  offlineStartHours: z.number().min(0).max(168).default(4),
 });

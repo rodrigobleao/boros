@@ -254,6 +254,8 @@ describe("losing the internet (FIX-77)", () => {
 
   it("holds a running card while offline, starts nothing new and notifies once", async () => {
     const t = offlineHeart({ cutOnFirstTurn: "executor" });
+    // Past the offline start window (boros#695): nothing new starts.
+    t.settings.update({ github: { offlineStartHours: 0 } });
     await t.add("APP-1");
     await t.add("APP-2", { writeScope: ["lib/**"] });
     await t.heart.command("app", "bite", "APP-1");

@@ -185,9 +185,91 @@ describe("Connectivity", () => {
     expect(again.isOffline()).toBe(true);
     expect(again.held()).toEqual([{ project: "app", card: "APP-1" }]);
     expect(again.queued()).toEqual(["w"]);
-    expect(again.statusLine()).toMatch(/^Offline since \d\d:\d\d: running cards are held \(1\)/);
+    expect(again.statusLine()).toMatch(
+      /^Offline since \d\d:\d\d, working without GitHub: 0 card\(s\) queued for merge, 1 held/,
+    );
     again.release("app", "APP-1");
     expect(again.held()).toEqual([]);
+  });
+});
+
+describe("working without GitHub (boros#695)", () => {
+  it("lets new cards start for offlineStartHours after the outage began, then stops them", async () => {
+    const t = harness();
+    expect(t.c.startsAllowed(4)).toBe(true);
+    await t.c.failed(offlineError());
+    expect(t.c.startsAllowed(4)).toBe(true);
+    t.state.now = new Date(t.state.now.getTime() + 3.9 * 3_600_000);
+    expect(t.c.startsAllowed(4)).toBe(true);
+    t.state.now = new Date(t.state.now.getTime() + 0.2 * 3_600_000);
+    expect(t.c.startsAllowed(4)).toBe(false);
+  });
+
+  it("reconciles the queued writes with GitHub before applying them on return", async () => {
+    const applied: string[] = [];
+    const t = harness({
+      apply: async (w) => {
+        applied.push(w);
+      },
+    });
+    t.c.resyncWith(async (entries) => ({
+      entries: entries.filter((e) => e.write !== "drop-me"),
+      report: ["APP-1 was closed on GitHub: 1 queued write(s) dropped"],
+    }));
+    await t.c.failed(offlineError());
+    t.c.enqueue("keep");
+    t.c.enqueue("drop-me");
+    t.state.up = true;
+    expect(await t.c.check()).toBe(true);
+    expect(applied).toEqual(["keep"]);
+    expect(t.sent.at(-1)?.body).toContain("Resync: APP-1 was closed on GitHub");
+  });
+
+  it("applies the queued writes as they are when the resync fails", async () => {
+    const applied: string[] = [];
+    const t = harness({
+      apply: async (w) => {
+        applied.push(w);
+      },
+    });
+    t.c.resyncWith(async () => {
+      throw new Error("GitHub gave up");
+    });
+    await t.c.failed(offlineError());
+    t.c.enqueue("w");
+    t.state.up = true;
+    await t.c.check();
+    expect(applied).toEqual(["w"]);
+  });
+
+  it("never sends a queued write twice when the heart stopped after applying it", async () => {
+    const applied: string[] = [];
+    const t = harness({
+      apply: async (w) => {
+        applied.push(w);
+      },
+    });
+    await t.c.failed(offlineError());
+    t.c.enqueue("once");
+    const [entry] = t.c.entries();
+    t.state.up = true;
+    await t.c.check();
+    expect(applied).toEqual(["once"]);
+    // The heart stopped before the write left the queue: the same entry is found again on the next start.
+    t.kv.set("connectivity.outbox", JSON.stringify([entry]));
+    const again = t.make();
+    again.start();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    again.stop();
+    expect(applied).toEqual(["once"]);
+    expect(again.queued()).toEqual([]);
+  });
+
+  it("counts the local merge queue in the status line", async () => {
+    const t = harness();
+    t.c.followMergeQueue(() => 3);
+    await t.c.failed(offlineError());
+    expect(t.c.statusLine()).toMatch(/working without GitHub: 3 card\(s\) queued for merge/);
   });
 });
 
