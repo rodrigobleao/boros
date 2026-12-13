@@ -1,4 +1,4 @@
-import { Acceptance, Card, type Project, WriteScope } from "@boros/shared";
+import { Acceptance, Card, LEGACY_CARD_ID, type Project, WriteScope } from "@boros/shared";
 import picomatch from "picomatch";
 import { z } from "zod";
 import type { CardsBackend } from "../core/backend";
@@ -216,6 +216,15 @@ async function askPieces(
 }
 
 /**
+ * The area of a split card's new pieces (`AREA` of their `AREA-?` placeholders): the card's own when its id is an old
+ * `AREA-N`, else its alias's, else its type's. A card named by its issue (`repo#12`, ADR 0035) has no area in its id.
+ */
+export function pieceArea(card: Pick<Card, "id" | "alias" | "type">): string {
+  const legacy = [card.id, card.alias].find((id) => id !== undefined && LEGACY_CARD_ID.test(id));
+  return legacy ? legacy.slice(0, legacy.indexOf("-")) : card.type.toUpperCase();
+}
+
+/**
  * Split `card` into chained cards under `cap` (HEART-114). The card's issue keeps the first piece (its id, its
  * dependencies and what it consumes); each next piece is a new card depending on the one before; the last one
  * produces what the card produced, and the cards that depended on the card depend on it instead. So the pieces start
@@ -234,7 +243,7 @@ export async function replanCard(
   const [first, ...rest] = asked.pieces;
   if (!first) return { ok: false, reason: "no piece" };
   const all = await d.backend.listCards(project);
-  const area = card.id.slice(0, card.id.indexOf("-"));
+  const area = pieceArea(card);
   const ids = d.cardIds.assign(
     project.slug,
     all.map((c) => c.id),

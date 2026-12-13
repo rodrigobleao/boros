@@ -341,6 +341,8 @@ export class HeartScheduling {
       !this.editing.has(`${c.project}/${c.id}`) &&
       // The judge decides its refreshed write scope first (FIX-107).
       !this.scopePending(c.project, c.id) &&
+      // Its split failed: it never starts above scheduler.scopeCap (FIX-1152).
+      !this.splitHeld(c.project, c) &&
       // Paused for quota: it stays in Ready, held until its stored wake-up is due (HEART-23).
       !this.wakeups.holding(c.project, c.id, now) &&
       // Main is red: only the incident's fix starts (FIX-110).
@@ -976,7 +978,11 @@ export class HeartScheduling {
       const eligible = this.economy.eligible(slug);
       const unproduced = unproducedContracts(cards);
       return (c: Card) =>
-        !isHeartCard(c) && !unproduced.has(c.id) && !this.scopePending(c.project, c.id) && eligible(c);
+        !isHeartCard(c) &&
+        !unproduced.has(c.id) &&
+        !this.scopePending(c.project, c.id) &&
+        !this.splitHeld(c.project, c) &&
+        eligible(c);
     };
     const startable = states
       .filter((x) => x.eating)
