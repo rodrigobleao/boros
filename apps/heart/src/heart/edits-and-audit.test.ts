@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import type { Card } from "@boros/shared";
+import { Card } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   approve,
@@ -688,5 +688,141 @@ describe("head memory actions", () => {
     await t.say(remember);
     await t.heart.undo("U-1");
     expect(t.items()).toEqual([]);
+  });
+});
+
+describe("switching self-consumption off and on (boros#1204)", () => {
+  const block = (action: unknown) => `\`\`\`boros-action\n${JSON.stringify(action)}\n\`\`\``;
+  const IDS = ["APP-1", "APP-2"];
+  const TOKEN = "a".repeat(64);
+
+  /**
+   * Self-consumption on, two Ready low-risk cards with their own write scopes. The head answers "do it" with the
+   * action set by `say`; `started` lists the cards whose fang ran, in order; `cli` posts to the CLI's endpoint.
+   */
+  async function switchable() {
+    const started: string[] = [];
+    let next = "ok";
+    const idOf = (cwd: string | undefined) => IDS.find((id) => cwd?.endsWith(id));
+    const t = setup({
+      respond: (opts) => {
+        if (opts.level === "planner") {
+          const answer = next;
+          next = "ok";
+          return answer;
+        }
+        if (opts.level === "investigator") return approve;
+        if (opts.level !== "executor") return "ok";
+        const id = idOf(opts.cwd);
+        if (id && !started.includes(id)) started.push(id);
+        return report("done", { lessons: [] });
+      },
+      writes: (opts) => {
+        const id = idOf(opts.cwd);
+        return id ? { [`src/${id}/a.ts`]: `${id}\n` } : {};
+      },
+    });
+    t.settings.update({ selfConsumption: { mode: "on", eligibleRisks: ["low"] } });
+    const project = t.heart.projects.get("app");
+    for (const [i, id] of IDS.entries())
+      await t.backend.createCard(
+        project,
+        Card.parse({
+          ...newCard(id),
+          writeScope: [`src/${id}/**`],
+          project: "app",
+          status: "ready",
+          createdAt: `2026-12-0${i + 1}T00:00:00Z`,
+        }),
+      );
+    const head = t.heart.head("app");
+    const say = async (action: unknown) => {
+      next = block(action);
+      await t.heart.chat(head.id, "do it");
+    };
+    const tick = async () => {
+      await t.heart.tick();
+      await t.heart.idle();
+    };
+    const { app } = createApp({
+      heart: t.heart,
+      settings: t.settings,
+      passkeys: { valid: () => true, elevated: () => false } as never,
+      uiDist: join(t.root, "no-ui"),
+      settingsRepo: t.paths.settingsRepo,
+      cliToken: TOKEN,
+    });
+    const cli = async (body: unknown) => {
+      const res = await app.request("/api/cli/self-consumption", {
+        method: "POST",
+        headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      return { status: res.status, body: (await res.json()) as { reply?: string; error?: string } };
+    };
+    const mode = () => t.settings.get().selfConsumption.mode;
+    return { ...t, head, say, tick, cli, mode, started };
+  }
+
+  const setMode = (value: "on" | "off") => ({
+    action: "set_setting",
+    path: "selfConsumption.mode",
+    value,
+    reason: "the user asked",
+  });
+
+  it("lets the head switch self-consumption off and on, and the next tick follows it", async () => {
+    const t = await switchable();
+    await t.say(setMode("off"));
+    expect(t.mode()).toBe("off");
+    expect(
+      chatSays(
+        t.heart,
+        t.head.id,
+        'Set selfConsumption.mode from "on" to "off". It applies at the next tick.',
+      ),
+    ).toBe(true);
+    await t.tick();
+    expect(t.started).toEqual([]);
+
+    await t.say(setMode("on"));
+    expect(t.mode()).toBe("on");
+    await t.tick();
+    expect(t.started).toContain("APP-1");
+  });
+
+  it("refuses a head's switch of self-consumption on an automatic turn, and changes nothing", async () => {
+    const t = await switchable();
+    await expect(
+      t.heart.executeNow("app", { ...setMode("off"), action: "set_setting" }, t.head.id, new Map(), false),
+    ).rejects.toThrow(/a head may switch self-consumption only when the user asks for it/);
+    expect(t.mode()).toBe("on");
+  });
+
+  it("lets the CLI switch self-consumption off and on through the heart, and the next tick follows it", async () => {
+    const t = await switchable();
+    const off = await t.cli({ mode: "off", reason: "watching the quota" });
+    expect(off).toEqual({
+      status: 200,
+      body: {
+        reply:
+          "Self-consumption is off: from the next tick, no card starts by itself; running cards finish and eats go on.",
+      },
+    });
+    expect(t.mode()).toBe("off");
+    expect((await t.cli({ mode: "off" })).body.reply).toBe(
+      "Self-consumption is already off: nothing changed.",
+    );
+    await t.tick();
+    expect(t.started).toEqual([]);
+
+    const on = await t.cli({ mode: "on" });
+    expect(on.body.reply).toBe(
+      "Self-consumption is on: from the next tick, boros starts the dispatchable cards by itself.",
+    );
+    expect(t.mode()).toBe("on");
+    await t.tick();
+    expect(t.started).toContain("APP-1");
+    expect((await t.cli({ mode: "sometimes" })).status).toBe(400);
   });
 });

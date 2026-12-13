@@ -19,6 +19,7 @@ import {
   type QueueEntry,
   RenameChatRequest,
   RuntimeId,
+  SelfConsumptionMode,
   type ServerMessage,
   SetChatModeRequest,
   SetModelOverrideRequest,
@@ -529,6 +530,18 @@ export function createApp(d: AppDeps) {
     if (!body.success) return c.json({ error: "resume needs a project" }, 400);
     try {
       return c.json({ reply: await h.resumeQuota(body.data.project) });
+    } catch (e) {
+      return cliFailed(c, e);
+    }
+  });
+  // Switches self-consumption off or on (boros#1204): the heart reads the mode again at its next tick.
+  app.post("/api/cli/self-consumption", async (c) => {
+    const body = z
+      .object({ mode: SelfConsumptionMode, reason: z.string().trim().min(1).max(2_000).optional() })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "self-consumption takes { mode: on | off, reason? }" }, 400);
+    try {
+      return c.json({ reply: await h.switchSelfConsumption(body.data.mode, body.data.reason) });
     } catch (e) {
       return cliFailed(c, e);
     }

@@ -627,6 +627,11 @@ is cleared when the card's run ends.
   or a reading shows the window reset; cards routed to other runtimes keep starting (`dispatchable`,
   `heart/scheduling.ts`). An eat still starts every Ready card of its project whatever its risk; bask stops
   self-consumption in that project until the next eat.
+- Self-consumption is switched off and on from the Feast screen, by a head's `set_setting` of
+  `selfConsumption.mode` (only in a turn that answers the user's message, like the eat state; boros#1204) or by
+  `boros self-consumption on|off [reason]` (`POST /api/cli/self-consumption`), which makes the same audited change
+  under boros's own project. The tick reads the mode each time, so the switch applies at the next tick: off starts no
+  card by itself (running cards finish, an eat goes on), on starts the dispatchable cards again.
 - Parallelism is the number of independent ready cards, reduced on CPU or memory pressure, recent rate limits or a
   long merge queue, with a safety ceiling of 6. A long merge queue holds only new cards: cards a restart interrupted
   resume through it (they are often the queue's own entries, and only resuming them drains it).

@@ -8,6 +8,7 @@ import {
   type OperatorResult,
   type Project,
   type Resolution,
+  type SelfConsumptionMode,
 } from "@boros/shared";
 import type { Refuse } from "../events/system";
 import { eatLockedReason } from "../feast/economy";
@@ -36,6 +37,24 @@ function notReadyNext(id: string, status: CardStatus): string {
 
 /** The commands that set a project's eat state: the user's, never changed by an automatic action (FIX-232). */
 const EAT_COMMANDS = new Set<string>(["eat", "bask", "resume"]);
+
+/** The setting that switches self-consumption off and on (boros#1204). */
+export const SELF_CONSUMPTION_MODE = "selfConsumption.mode";
+
+/**
+ * Why a head's set_setting may not switch self-consumption now, or null (boros#1204). Like the eat state (FIX-232),
+ * the switch is the user's: a head turns it off or on only when the user asked for it in that chat, never on an
+ * automatic turn. Any other setting, and a change that leaves the mode alone, passes.
+ */
+export function selfConsumptionHold(path: string, value: unknown, asked: boolean): string | null {
+  if (asked) return null;
+  const switches =
+    path === SELF_CONSUMPTION_MODE ||
+    (path === "selfConsumption" && typeof value === "object" && value !== null && "mode" in value);
+  return switches
+    ? "a head may switch self-consumption only when the user asks for it in that chat: the switch is the user's, and an automatic turn never changes it. Tell the user what you would do and why instead"
+    : null;
+}
 
 /** Commands the user and the heads send: eat, bite, bask, rattle and the rest. */
 export class HeartCommands {
@@ -190,6 +209,30 @@ export class HeartCommands {
             this.runCommand(project.slug, command, undefined, mark(refuse), about),
           );
     return said.refused !== null ? { refused: said.refused } : of(text);
+  }
+
+  /**
+   * Switch self-consumption off or on for the CLI (boros#1204): the same validated, audited change as a head's
+   * set_setting of `selfConsumption.mode`, under boros's own project. The tick reads the mode each time, so the
+   * switch applies at the next tick: off starts no card by itself (running cards finish, an eat goes on), on starts
+   * the dispatchable cards again.
+   */
+  async switchSelfConsumption(this: Heart, mode: SelfConsumptionMode, reason?: string): Promise<string> {
+    if (this.d.settings.get().selfConsumption.mode === mode)
+      return `Self-consumption is already ${mode}: nothing changed.`;
+    await this.heartAction(
+      null,
+      {
+        action: "set_setting",
+        path: SELF_CONSUMPTION_MODE,
+        value: mode,
+        reason: reason ?? `boros self-consumption ${mode}`,
+      },
+      undefined,
+    );
+    return mode === "on"
+      ? "Self-consumption is on: from the next tick, boros starts the dispatchable cards by itself."
+      : "Self-consumption is off: from the next tick, no card starts by itself; running cards finish and eats go on.";
   }
 
   /**
