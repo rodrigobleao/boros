@@ -4,6 +4,7 @@ import {
   type Card,
   type CardStatus,
   type CreateSpecHeadAction,
+  closesCardIssue,
   type EventName,
   NO_TOKEN_BUDGET,
   type Project,
@@ -340,6 +341,7 @@ export class SpecDocsService {
       const title = `docs(${card.id}): add the spec ${dir}`;
       await wt.commitAll(title);
       if (hasRemote) await wt.push(branch);
+      const closes = closesCardIssue(project, card);
       const pr = await this.d.backend.openPullRequest(
         project,
         card,
@@ -347,8 +349,7 @@ export class SpecDocsService {
         defaultBranch,
         title,
         [
-          `Closes #${card.issue?.number ?? "?"}`,
-          "",
+          ...(closes ? [closes, ""] : []),
           `The spec in \`${dir}\` (Spec Kit format, ADR 0036), written by the heart from the head's request. The cards of its phases start once it is merged.`,
           "",
           ...files.map((f) => `- \`${f.path}\``),
