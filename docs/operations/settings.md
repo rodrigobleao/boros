@@ -106,8 +106,9 @@ each other's files only one waits.
   entry's folder, `{base}` its name without extension, `{ext}` its extension and `{unnumbered}` its name without its
   leading number; with `onlyNew`, only an entry naming a file the repository lacks (or a pattern) implies. The
   defaults give a `brain/` card its changelog fragment, a migration the registry, an ADR path any free number, a
-  source file its sibling test and a new heart or runner module its wiring files. Implied entries never count toward
-  `scheduler.scopeCap`.
+  source file its sibling test and a new heart or runner module its wiring files. The rules are read by
+  `scheduler/implied-scope.ts`, whose cap check leaves implied entries out of `scheduler.scopeCap`; `create_cards`,
+  `promote_card` and the replan do not apply them yet (FIX-258, FIX-259) and still count every entry.
 - `scheduler.exclusivePaths`: globs two cards never write at once, besides existing migrations (`migrations/`,
   `migrations.*`). Adding a numbered migration never waits (ADR 0057): a scope naming a file that does not exist yet
   (`db/migrations/0020-what.ts`, or `db/migrations/*-what.ts` for whichever number is free) and the registry next to
