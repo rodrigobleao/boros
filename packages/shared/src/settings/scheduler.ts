@@ -1,6 +1,20 @@
 import { z } from "zod";
 import { ratio } from "./fields";
 
+/**
+ * A rule of implied write scope (FIX-229): a scope entry `when` matches, and no `except` glob does, also writes the
+ * files of `add`. Their templates take `{card}` (the card's id), `{dir}` (the entry's folder), `{base}` (its name
+ * without extension), `{ext}` (its extension) and `{unnumbered}` (its name without a leading `NNNN-` or `*-`). With
+ * `onlyNew`, only an entry naming a file the repository does not have yet (or a pattern, which may add one) implies.
+ */
+export const ImpliedScopeRule = z.object({
+  when: z.string().min(1),
+  except: z.array(z.string().min(1)).default([]),
+  onlyNew: z.boolean().default(false),
+  add: z.array(z.string().min(1)).min(1),
+});
+export type ImpliedScopeRule = z.infer<typeof ImpliedScopeRule>;
+
 /** `scheduler`: how many cards run at once and which of them may share files. */
 export const schedulerSection = z.object({
   maxAgents: z.number().int().min(1).max(32),
@@ -54,6 +68,11 @@ export const schedulerSection = z.object({
    * once (FIX-234). Only cards about to start are narrowed; the others wait their turn.
    */
   scopeNarrowings: z.number().int().min(1).default(2),
+  /**
+   * Implied write scope (FIX-229): files every card of a kind needs, keyed by a name of the rule (a record, so the
+   * Settings page shows each field). Implied entries never count toward scopeCap.
+   */
+  impliedScope: z.record(z.string().min(1), ImpliedScopeRule).default({}),
   /**
    * When the lowest milestone with open work has fewer open cards than this, the next milestone's near-term
    * backlog cards are promoted to Ready (HEART-148, delivery waves of ADR 0066). 0 never promotes a wave.

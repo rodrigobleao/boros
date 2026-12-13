@@ -99,7 +99,15 @@ each other's files only one waits.
   (HEART-176: built in, one import line per module, so two cards that add different heart modules never wait; the
   setting cannot remove it). `<repo>:<glob>` applies in that repository only. boros's defaults list its two
   settings registries, `boros:packages/shared/src/settings.ts` and `boros:brain/defaults.yaml` (ADR 0080): each
-  settings section has its own schema and defaults files, so two cards that add different sections never wait.
+  settings section has its own schema and defaults files, so two cards that add different sections never wait, and its wiring files `boros:apps/heart/src/heart.ts`,
+  `boros:apps/heart/src/heart/support.ts` and `boros:apps/heart/src/pipeline/runner.ts` (implied by a new module, below).
+- `scheduler.impliedScope` (FIX-229): rules, keyed by name, of files every card of a kind needs. A scope entry that
+  matches `when` (and no `except` glob) also writes each file of `add`, where `{card}` is the card's id, `{dir}` the
+  entry's folder, `{base}` its name without extension, `{ext}` its extension and `{unnumbered}` its name without its
+  leading number; with `onlyNew`, only an entry naming a file the repository lacks (or a pattern) implies. The
+  defaults give a `brain/` card its changelog fragment, a migration the registry, an ADR path any free number, a
+  source file its sibling test and a new heart or runner module its wiring files. Implied entries never count toward
+  `scheduler.scopeCap`.
 - `scheduler.exclusivePaths`: globs two cards never write at once, besides existing migrations (`migrations/`,
   `migrations.*`). Adding a numbered migration never waits (ADR 0057): a scope naming a file that does not exist yet
   (`db/migrations/0020-what.ts`, or `db/migrations/*-what.ts` for whichever number is free) and the registry next to

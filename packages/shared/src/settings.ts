@@ -38,6 +38,7 @@ export * from "./settings/notifications";
 export * from "./settings/routing";
 export * from "./settings/runtimes";
 export * from "./settings/sandbox";
+export * from "./settings/scheduler";
 
 /**
  * The settings schema, assembled from one file per section (HEART-175, ADR 0080): section `x` is the schema

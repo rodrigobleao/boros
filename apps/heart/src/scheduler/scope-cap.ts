@@ -11,6 +11,12 @@ import { parseScope } from "./scope";
 /** How many files a folder glob of a write scope matches, or null when unknown (it then counts once). */
 export type GlobFiles = (entry: string) => number | null;
 
+/**
+ * The entries of a card's write scope the cap counts: its implied ones (FIX-229, scheduler/implied-scope.ts) never
+ * count. Without it, every entry counts.
+ */
+export type Countable = (card: { id: string; writeScope: readonly string[] }) => readonly string[];
+
 /** Whether a scope entry is a folder glob: a pattern with `**`, which may write a whole folder. */
 export function isFolderGlob(glob: string): boolean {
   return glob.includes("**");
@@ -46,15 +52,26 @@ export function overCap(writeScope: readonly string[], cap: number, files?: Glob
   return scopeSize(writeScope, files) > cap;
 }
 
+/** Whether a card's write scope is above the cap, its implied entries left out when `countable` says which. */
+export function cardOverCap(
+  card: { id: string; writeScope: readonly string[] },
+  cap: number,
+  files?: GlobFiles,
+  countable?: Countable,
+): boolean {
+  return overCap(countable ? countable(card) : card.writeScope, cap, files);
+}
+
 /** Why a card above the cap is refused: names the card, its count and the cap. */
 export function capReason(
   card: { id: string; writeScope: readonly string[] },
   cap: number,
   files?: GlobFiles,
+  countable?: Countable,
 ): string {
-  const size = scopeSize(card.writeScope, files);
-  const folders =
-    size > new Set(card.writeScope).size ? " (a folder glob counts as the files it matches)" : "";
+  const counted = countable ? countable(card) : card.writeScope;
+  const size = scopeSize(counted, files);
+  const folders = size > new Set(counted).size ? " (a folder glob counts as the files it matches)" : "";
   return `${card.id}'s write scope has ${size} entries${folders}, above scheduler.scopeCap (${cap}): split it into cards of at most ${cap} entries each, chained by dependsOn`;
 }
 
@@ -66,11 +83,12 @@ export function refuseOverCap(
   cards: ReadonlyArray<{ id: string; writeScope?: readonly string[] }>,
   cap: number,
   files?: GlobFiles,
+  countable?: Countable,
 ): string | null {
-  const over = cards.flatMap((c) =>
-    c.writeScope && overCap(c.writeScope, cap, files)
-      ? [capReason({ id: c.id, writeScope: c.writeScope }, cap, files)]
-      : [],
-  );
+  const over = cards.flatMap((c) => {
+    if (!c.writeScope) return [];
+    const card = { id: c.id, writeScope: c.writeScope };
+    return cardOverCap(card, cap, files, countable) ? [capReason(card, cap, files, countable)] : [];
+  });
   return over.length > 0 ? `${over.join("; ")}.` : null;
 }
