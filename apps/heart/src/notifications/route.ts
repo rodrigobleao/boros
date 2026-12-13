@@ -70,7 +70,7 @@ export function route(
 }
 
 /**
- * How loud an incident's notification is (HEART-183, ADR 0089): a critical incident holds work, so it pushes in every
+ * How loud an incident's notification is (HEART-183, ADR 0090): a critical incident holds work, so it pushes in every
  * period; any other is passive, never pushed, and reaches the user through the project's digest instead.
  */
 export function incidentLevel(severity: SignalSeverity): NotificationLevel {

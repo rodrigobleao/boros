@@ -39,7 +39,7 @@ export class HeartIncidents {
   }
 
   /**
-   * Notify incidents from the event log (HEART-183, ADR 0089): a consumer of `incident.changed`, so every change is
+   * Notify incidents from the event log (HEART-183, ADR 0090): a consumer of `incident.changed`, so every change is
    * told once whoever made it (a tick, an operator, the culprit service). Registered once per heart; the first time
    * it ever runs it starts at the log's end, so the changes made before it existed are never told.
    */

@@ -1,4 +1,4 @@
-# 0089. Notifications follow the incident
+# 0090. Notifications follow the incident
 
 - Status: accepted
 - Date: 2026-12-12

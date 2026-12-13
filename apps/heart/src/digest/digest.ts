@@ -98,7 +98,7 @@ export const RELEASE_REF = "release:";
 /** Refs of quarantined flaky tests (FIX-139): notes synced from the CI record, resolved when the test leaves it. */
 export const QUARANTINE_REF = "quarantine:";
 /**
- * Refs of incident notifications that did not push (HEART-183, ADR 0089): notes, one per state change, recorded when it
+ * Refs of incident notifications that did not push (HEART-183, ADR 0090): notes, one per state change, recorded when it
  * happens (`incident:<id>:<event seq>`), so a replayed change is never a second item.
  */
 export const INCIDENT_REF = "incident:";
