@@ -5,6 +5,7 @@ import {
   dependsOnFailed,
   Finding,
   findingText,
+  type HeadAction,
   needsTap,
   parseActions,
   parseFangReport,
@@ -259,7 +260,17 @@ describe("actions that depend on a failed one", () => {
   const depends = (action: ReturnType<typeof cancel>) => dependsOnFailed(action, actionCards(action), failed);
 
   it("holds back an action that names a card the failed one was to change", () => {
-    expect(depends(cancel("APP-2", "folded into\nAPP-77"))).toBe(true);
+    const update: HeadAction = {
+      action: "update_card",
+      card: "APP-2",
+      reason: "x",
+      changes: { dependsOn: ["APP-77"] },
+    };
+    expect(dependsOnFailed(update, actionCards(update), failed)).toBe(true);
+  });
+
+  it("runs a cancel whose reason mentions a card the failed one changes, when its own card is untouched", () => {
+    expect(depends(cancel("APP-2", "folded into\nAPP-77"))).toBe(false);
   });
 
   it("holds back the cancellation of a card the failed one names", () => {
@@ -271,7 +282,13 @@ describe("actions that depend on a failed one", () => {
   });
 
   it("names placeholders like ids", () => {
-    expect(actionCards(cancel("APP-2", "replaced by APP-?1")).names).toEqual(["APP-2", "APP-?1"]);
+    const update: HeadAction = {
+      action: "update_card",
+      card: "APP-2",
+      reason: "x",
+      changes: { dependsOn: ["APP-?1"] },
+    };
+    expect(actionCards(update).names).toEqual(["APP-2", "APP-?1"]);
   });
 
   it("writes the assigned id in a cancellation's reason", () => {
