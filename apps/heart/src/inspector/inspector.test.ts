@@ -251,6 +251,30 @@ describe("inspector tools", () => {
     expect(lines[2]).toMatch(/^s-chew-1 kind=chew /);
   });
 
+  it("shows the average fixed prefix per role, the first call's input tokens and the top parts", async () => {
+    const { heart } = setup();
+    const sizes = heart.sessions.promptSizes;
+    sizes.record({ id: "p1", project: "app", kind: "chew", role: "chew" }, [
+      { kind: "boros", part: "You are a boros chew", tokens: 2000 },
+      { kind: "rules", part: "AGENTS.md", tokens: 6000 },
+      { kind: "tools", part: "inspector tool definitions", tokens: 1000 },
+    ]);
+    sizes.firstCall("p1", 15_000);
+    sizes.record({ id: "p2", project: "other", kind: "fang", role: "fang" }, [
+      { kind: "rules", part: "AGENTS.md", tokens: 500 },
+    ]);
+    const out = await tool(heart.inspectorTools("app"), "inspect_prompt_sizes").handler({});
+    expect(out).toBe(
+      [
+        "Fixed prompt by role, last 7 day(s):",
+        "- chew: ~9000 tokens over 1 session(s), first call 15000 input tokens; top: AGENTS.md (rules) ~6000, You are a boros chew (boros) ~2000, inspector tool definitions (tools) ~1000",
+      ].join("\n"),
+    );
+    expect(await tool(heart.inspectorTools(null), "inspect_prompt_sizes").handler({})).toContain(
+      "- fang: ~500 tokens",
+    );
+  });
+
   it("lists notifications and digest entries since a time, newest first, by event or card", async () => {
     const { heart, db } = setup();
     seed(db);
@@ -314,6 +338,7 @@ describe("inspector tools", () => {
       inspect_card: [{ id: "APP-1" }, { id: "APP-99" }],
       inspect_session_messages: [{ sessionId: "s-fang-1" }, { sessionId: "nope" }],
       inspect_card_sessions: [{ cardId: "APP-1" }],
+      inspect_prompt_sizes: [{}, { project: "app", days: 30 }],
       inspect_notifications: [{ since: "2026-01-01T00:00:00Z" }, { since: "2026-01-01", card: "APP-1" }],
       inspect_scheduler: [{}],
       inspect_interviews: [{}],

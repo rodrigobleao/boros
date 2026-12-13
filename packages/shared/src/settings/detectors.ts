@@ -33,6 +33,18 @@ export const detectorsSection = z
      * Defaulted on its own, so a settings file with the older section still loads.
      */
     waitingOnHuman: z.object({ minutes: z.number().positive() }).default({ minutes: 15 }),
+    /**
+     * A role's fixed prompt prefix (HEART-179): its sessions of the last `recentHours` average more than `pct` percent
+     * over its sessions of the `days` before. Defaulted on its own, so a settings file with the older section still
+     * loads.
+     */
+    promptGrowth: z
+      .object({
+        pct: z.number().positive(),
+        days: z.number().positive(),
+        recentHours: z.number().positive(),
+      })
+      .default({ pct: 20, days: 7, recentHours: 24 }),
   })
   .default({
     throughput: { windowMinutes: 180, minStarts: 3 },
@@ -40,4 +52,5 @@ export const detectorsSection = z
     sharedCauses: { windowMinutes: 30, cards: 3 },
     flapping: { windowMinutes: 60, repeats: 3, connectivityChanges: 6 },
     waitingOnHuman: { minutes: 15 },
+    promptGrowth: { pct: 20, days: 7, recentHours: 24 },
   });

@@ -115,6 +115,11 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   way needs to finish (its reviews, verifications, rescues, judge answers), fangs or chats; it holds scope questions,
   research and sessions for no card or a card not under way. Spend still rising during the pause escalates it once:
   new card starts (a card's first fang) wait too.
+  Each session's fixed prompt is measured at its start (HEART-179, `sessions/prompt-size.ts`): the approximate tokens
+  of every part boros controls go to `session_prompts` and `session_prompt_parts`, never pruned, and the first
+  `llm_calls` row's input tokens join them once the session's first call is recorded. The `prompt-growth` detector
+  (`detectors/prompt-growth.ts`) reads them every ten minutes and sends one heart.problem per role whose recent
+  sessions average more than `detectors.promptGrowth.pct` over the days before.
 - **Supervision** (`supervision/`, HEART-107, HEART-122, HEART-123): a heartbeat per agent attempt of fangs, chews,
   judges, rescues and interviews. `attempt.ts` hears the session's events and samples its agent's and tool's processes
   (`processes.ts`, a pid told apart from a reused one by its start time) and classifies the attempt into an **attempt
