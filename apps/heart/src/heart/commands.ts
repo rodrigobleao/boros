@@ -474,9 +474,9 @@ export class HeartCommands {
         drain ? new Date(drain.deadline) : null,
       );
     }
-    // Offline, nothing new starts (FIX-77).
+    // Offline, new cards still start for `github.offlineStartHours` (boros#695); past it, none (FIX-77).
     const offline = this.connectivity.statusLine();
-    if (offline)
+    if (offline && !this.connectivity.startsAllowed(this.d.settings.get().github.offlineStartHours))
       return deferred(
         `${id} waits: ${offline} It starts by itself once boros is back online.`,
         "once boros is back online",

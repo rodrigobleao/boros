@@ -8,7 +8,8 @@ heart probe the internet (`HEAD https://api.github.com`); only when that fails t
 
 - running cards are **held**, never blocked: a fang waits in its turn with its session open, or its run stops with
   its worktree and session kept; the card stays In progress;
-- nothing new starts (the scheduler, `bite`, automatic retries, lessons, interviews and self-updates wait);
+- nothing new starts (the scheduler, `bite`, automatic retries, lessons, interviews and self-updates wait), except
+  cards started from the card cache during `github.offlineStartHours` (see below);
 - GitHub card writes (status, edits, comments) go to an ordered outbox in the state database; the card cache takes
   them at once and reconciles with GitHub stop until they are applied;
 - one `machine.problem` notification says `boros is offline since HH:MM`; failed reconciles notify nothing more;
