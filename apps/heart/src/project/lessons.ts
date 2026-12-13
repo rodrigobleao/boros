@@ -1,6 +1,14 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Card, CardStatus, EventName, Project, Risk, Settings } from "@boros/shared";
+import {
+  type Card,
+  type CardStatus,
+  closesCardIssue,
+  type EventName,
+  type Project,
+  type Risk,
+  type Settings,
+} from "@boros/shared";
 import type { CardsBackend } from "../core/backend";
 import type { CardIds } from "../db/card-ids";
 import type { Db } from "../db/database";
@@ -499,7 +507,7 @@ export class LessonsService {
         branch,
         defaultBranch,
         title,
-        [`Closes #${card.issue?.number ?? "?"}`, "", ...describeLayout(layout, covered)].join("\n"),
+        [closesCardIssue(project, card), "", ...describeLayout(layout, covered)].join("\n"),
       );
       await this.d.setCardStatus(project, card, "review");
 
