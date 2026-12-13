@@ -530,6 +530,44 @@ export function createApp(d: AppDeps) {
       return cliFailed(c, e);
     }
   });
+  // Runs the head inspector's read-only tools for the CLI (ADR 0049): the same handlers heads use, nothing written.
+  // Without a tool it lists every registered tool with the arguments its input schema takes.
+  app.post("/api/cli/inspect", async (c) => {
+    const body = z
+      .object({
+        tool: z.string().min(1).optional(),
+        args: z.unknown().optional(),
+        project: z.string().min(1).nullable().optional(),
+      })
+      .safeParse(await c.req.json().catch(() => ({})));
+    if (!body.success) return c.json({ error: "inspect takes { tool?, args?, project? }" }, 400);
+    const tools = h.inspectorTools(body.data.project ?? null);
+    if (body.data.tool === undefined)
+      return c.json({
+        tools: tools.map((t) => ({
+          name: t.name,
+          description: t.description,
+          arguments: z.toJSONSchema(t.input, { io: "input", unrepresentable: "any" }).properties ?? {},
+        })),
+      });
+    const tool = tools.find((t) => t.name === body.data.tool);
+    if (!tool) return c.json({ error: `unknown inspector tool: ${maskSecrets(body.data.tool)}` }, 400);
+    const args = tool.input.safeParse(body.data.args ?? {});
+    if (!args.success)
+      return c.json(
+        {
+          error: maskSecrets(
+            `invalid arguments for ${tool.name}: ${args.error.issues.map((i) => `${i.path.join(".") || "args"}: ${i.message}`).join("; ")}`,
+          ),
+        },
+        400,
+      );
+    try {
+      return c.json({ output: await tool.handler(args.data) });
+    } catch (e) {
+      return cliFailed(c, e);
+    }
+  });
   app.post("/api/cli/say", async (c) => {
     const body = z
       .object({ project: z.string().min(1).nullable(), text: z.string().min(1).max(20_000) })

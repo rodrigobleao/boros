@@ -2,8 +2,12 @@ import { readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { tempDir } from "../../test/temp";
 import type { Heart } from "../heart";
+import { page } from "../inspector/page";
+import { inspectorToolNames, inspectorTools } from "../inspector/registry";
+import type { InspectorContext, InspectorTool } from "../inspector/types";
 import { createApp } from "./app";
 import { ensureCliToken } from "./cli-token";
 
@@ -29,6 +33,18 @@ function fakeHeart() {
         throw new Error("app: #12 is ambiguous: web#12 and api#12; name the repository (repo#12)");
       return ref === "#1" ? "APP-1" : ref;
     }),
+    inspectorTools: vi.fn((_project: string | null): InspectorTool[] => [
+      ...inspectorTools({} as InspectorContext),
+      {
+        name: "fake_long",
+        description: "A long answer",
+        input: z.object({ n: z.number().int(), cursor: z.string().optional() }),
+        handler: async (raw) => {
+          const { n, cursor } = z.object({ n: z.number(), cursor: z.string().optional() }).parse(raw);
+          return page(`${"x".repeat(n)} token sk-ant-api03-${"a".repeat(40)}`, cursor);
+        },
+      },
+    ]),
     resumeQuota: vi.fn(async (project: string) => `resumed ${project}`),
     sessions: {
       list: () => sessions,
@@ -172,6 +188,72 @@ describe("local CLI control", () => {
     expect(await r.json()).toEqual({ reply: "resumed app" });
     expect(t.heart.resumeQuota).toHaveBeenCalledWith("app");
     expect((await t.call("/api/cli/resume", {})).status).toBe(400);
+  });
+});
+
+describe("POST /api/cli/inspect", () => {
+  it("lists every registered tool with arguments from its input schema", async () => {
+    const t = setup();
+    const r = await t.call("/api/cli/inspect", {});
+    expect(r.status).toBe(200);
+    const { tools } = (await r.json()) as {
+      tools: Array<{ name: string; description: string; arguments: Record<string, unknown> }>;
+    };
+    expect(tools.map((x) => x.name)).toEqual([...inspectorToolNames(), "fake_long"]);
+    const long = tools.find((x) => x.name === "fake_long");
+    expect(long?.description).toBe("A long answer");
+    expect(Object.keys(long?.arguments ?? {})).toEqual(["n", "cursor"]);
+  });
+
+  it("runs a tool with valid args and refuses an unknown tool or invalid args with a 400", async () => {
+    const t = setup();
+    const ok = await t.call("/api/cli/inspect", { tool: "fake_long", args: { n: 5 } });
+    expect(ok.status).toBe(200);
+    expect(((await ok.json()) as { output: string }).output).toContain("xxxxx");
+    const unknown = await t.call("/api/cli/inspect", { tool: "nope" });
+    expect(unknown.status).toBe(400);
+    expect(((await unknown.json()) as { error: string }).error).toContain("nope");
+    const bad = await t.call("/api/cli/inspect", { tool: "fake_long", args: { n: "many" } });
+    expect(bad.status).toBe(400);
+    expect(((await bad.json()) as { error: string }).error).toContain("n:");
+  });
+
+  it("returns a page with the tool's cursor and the next page for it", async () => {
+    const t = setup();
+    const first = (
+      (await (await t.call("/api/cli/inspect", { tool: "fake_long", args: { n: 45_000 } })).json()) as {
+        output: string;
+      }
+    ).output;
+    const cursor = /cursor "(\d+)"/.exec(first)?.[1];
+    expect(cursor).toBeDefined();
+    const next = (
+      (await (
+        await t.call("/api/cli/inspect", { tool: "fake_long", args: { n: 45_000, cursor } })
+      ).json()) as { output: string }
+    ).output;
+    expect(next).not.toBe(first);
+    expect(next.startsWith("x")).toBe(true);
+  });
+
+  it("requires the CLI token, refuses a proxied request and masks secrets in the output", async () => {
+    const t = setup();
+    const none = await t.app.request("/api/cli/inspect", { method: "POST", body: "{}" });
+    expect(none.status).toBe(401);
+    const proxied = await t.call("/api/cli/inspect", {}, { "x-forwarded-for": "1.2.3.4" });
+    expect(proxied.status).toBe(401);
+    const r = await t.call("/api/cli/inspect", { tool: "fake_long", args: { n: 3 } });
+    const out = ((await r.json()) as { output: string }).output;
+    expect(out).not.toContain("sk-ant-api03-aaaa");
+  });
+
+  it("changes no state", async () => {
+    const t = setup();
+    await t.call("/api/cli/inspect", { tool: "fake_long", args: { n: 3 } });
+    expect(t.said).toEqual([]);
+    expect(t.heart.chat).not.toHaveBeenCalled();
+    expect(t.heart.command).not.toHaveBeenCalled();
+    expect(t.heart.retryCard).not.toHaveBeenCalled();
   });
 });
 
