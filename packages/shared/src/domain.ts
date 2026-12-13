@@ -105,6 +105,12 @@ export const Card = z.object({
   id: z.string().refine((id) => ISSUE_CARD_ID.test(id) || LEGACY_CARD_ID.test(id), "repo#number or AREA-N"),
   /** The `AREA-N` id the card had before ADR 0035: it still names the card. */
   alias: z.string().regex(LEGACY_CARD_ID).optional(),
+  /**
+   * Set only on a card being created whose `id` is a provisional handle (boros#850): the backend keeps no other id for
+   * it, so its identity is its new issue, `<repo>#<number>`, with no old id in the issue's title or body. Backends
+   * never return it.
+   */
+  issueIdentity: z.literal(true).optional(),
   title: z.string(),
   project: z.string(),
   repo: z.string(),

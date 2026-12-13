@@ -12,6 +12,7 @@ import {
   cardToIssue,
   closedBoardDrift,
   isBorosLabel,
+  isIssueBlock,
   issueProblems,
   issueStateFor,
   issueToCard,
@@ -351,11 +352,7 @@ export class GitHubCards {
       const issue = cardToIssue(card);
       for (const l of issue.labels) await this.gh.ensureLabel(repo, l);
       const created = await this.gh.createIssue(repo, { ...issue, milestone: null, type: null });
-      return normalizeCardPriority({
-        ...card,
-        ...this.createdIds(card, created.number),
-        issue: { number: created.number, url: created.url },
-      });
+      return newIssueCard(card, this.createdIds(card, created.number), created);
     }
     const board = await this.board(project);
     const { resolved, unresolved } = await this.resolveDeps(project, board, card.dependsOn);
@@ -377,18 +374,22 @@ export class GitHubCards {
     };
     const ids = this.createdIds(card, created.number);
     const index = this.projectIndex(project);
-    index.set(card.id, located);
+    // A provisional id (issueIdentity) names nothing once the issue exists: only the card's ids find it.
+    if (!card.issueIdentity) index.set(card.id, located);
     index.set(ids.id, located);
     await this.setBoard(board, located.nodeId, boardValuesFor(card));
     await this.setDeps(project, located, resolved);
     const state = issueStateFor(card.status);
     if (state.state === "closed") await this.gh.updateIssue(repo, created.number, state);
-    return normalizeCardPriority({ ...card, ...ids, issue: { number: created.number, url: created.url } });
+    return newIssueCard(card, ids, created);
   }
 
-  /** A new card's ids: a spec-backed card is its issue from the start (it has no block to hold another id). */
+  /**
+   * A new card's ids: a spec-backed card is its issue from the start (it has no block to hold another id), and so is
+   * one created with `issueIdentity` (boros#850).
+   */
   private createdIds(card: Card, number: number): { id: string; alias?: string } {
-    if (card.spec) return { id: issueCardId(card.repo, number) };
+    if (card.spec || card.issueIdentity) return { id: issueCardId(card.repo, number) };
     return readIds(storedId(card), card.repo, number, this.options);
   }
 
@@ -631,6 +632,8 @@ export class GitHubCards {
       if (!name) continue;
       if (stored && issue.body.includes(FENCE))
         ids.set(`${repo}#${issue.number}`, readIds(stored, name, issue.number, options));
+      else if (issue.body.includes(FENCE) && isIssueBlock(issue.body))
+        ids.set(`${repo}#${issue.number}`, { id: issueCardId(name, issue.number) });
       else if (!issue.body.includes(FENCE) && specOfBody(issue.body))
         ids.set(`${repo}#${issue.number}`, { id: issueCardId(name, issue.number) });
     }
@@ -945,6 +948,16 @@ export class GitHubCards {
       }
     });
   }
+}
+
+/** The card a new issue holds: under its ids, with its issue, without the create-only `issueIdentity`. */
+function newIssueCard(
+  card: Card,
+  ids: { id: string; alias?: string },
+  issue: { number: number; url: string },
+): Card {
+  const { issueIdentity: _, ...rest } = card;
+  return normalizeCardPriority({ ...rest, ...ids, issue: { number: issue.number, url: issue.url } });
 }
 
 /** Dependencies named by an old id (in the issue block) point to the card that id is now the alias of. */

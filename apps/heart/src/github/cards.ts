@@ -66,10 +66,11 @@ export function cardToIssue(
   if (card.spec) return specIssue(card, card.spec, native);
   const { priority, rank } = normalizeCardPriority(card);
   // A card read under its issue reference keeps its old id in the block and the title (HEART-140): a release before
-  // ADR 0035 still finds it there after a rollback, and the next read finds its alias.
-  const stored = storedId(card);
+  // ADR 0035 still finds it there after a rollback, and the next read finds its alias. A card that is its issue has
+  // no other id, so neither holds one (boros#850).
+  const old = oldIdOf(card);
   const meta = {
-    id: stored,
+    ...(old !== null ? { id: old } : {}),
     project: card.project,
     repo: card.repo,
     type: card.type,
@@ -98,7 +99,7 @@ export function cardToIssue(
     ...(card.description ? [DESCRIPTION, card.description.trim(), ""] : []),
     ...(card.acceptance.length > 0 ? [ACCEPTANCE, ...card.acceptance.map((a) => `- ${a}`)] : []),
   ].join("\n");
-  const title = isLegacyCardId(stored) ? `${stored} ${card.title}` : card.title;
+  const title = old !== null ? `${old} ${card.title}` : card.title;
   return { title, body, labels: native ? [] : labelsFor(card) };
 }
 
@@ -139,6 +140,37 @@ export function specOfBody(body: string): CardSpec | null {
 /** The id a card's issue block holds: its old `AREA-N` id when it has one, its own id otherwise. */
 export function storedId(card: Pick<Card, "id" | "alias">): string {
   return card.alias ?? card.id;
+}
+
+/**
+ * The old `AREA-N` id a card's issue keeps in its title and block; null for a card that is its issue (its id is
+ * `<repo>#<number>`, or it is being created with `issueIdentity`, boros#850).
+ */
+export function oldIdOf(card: Pick<Card, "id" | "alias" | "issueIdentity">): string | null {
+  if (card.issueIdentity) return null;
+  const stored = storedId(card);
+  return isLegacyCardId(stored) ? stored : null;
+}
+
+/**
+ * Whether an issue body holds a `boros-card` block without an id: the card is its issue, `<repo>#<number>`
+ * (boros#850). A block that is not valid YAML holds no card.
+ */
+export function isIssueBlock(body: string): boolean {
+  const block = blockOf(body);
+  if (block === null) return false;
+  try {
+    const meta: unknown = YAML.parse(block);
+    return typeof meta === "object" && meta !== null && !("id" in meta);
+  } catch {
+    // Not a card: legacyCard reports why when the issue is listed.
+    return false;
+  }
+}
+
+/** The YAML inside an issue body's `boros-card` block, or null. */
+function blockOf(body: string): string | null {
+  return new RegExp(`\`\`\`${FENCE}\\n([\\s\\S]*?)\\n\`\`\``).exec(body)?.[1] ?? null;
 }
 
 export function labelsFor(
@@ -288,8 +320,8 @@ interface Read {
 }
 
 function readIssue(issue: IssueInput, options: ReadOptions): Read | null {
-  const match = new RegExp(`\`\`\`${FENCE}\\n([\\s\\S]*?)\\n\`\`\``).exec(issue.body ?? "");
-  if (match?.[1]) return legacyCard(issue, match[1], options);
+  const block = blockOf(issue.body ?? "");
+  if (block) return legacyCard(issue, block, options);
   const spec = specOfBody(issue.body ?? "");
   return spec ? specCard(issue, spec, options) : null;
 }
@@ -387,18 +419,24 @@ function legacyCard(issue: IssueInput, block: string, options: ReadOptions): Rea
   const meta = parsedMeta as Record<string, unknown>;
   const c = commonFields(issue, meta);
   const id = String(meta.id ?? "");
+  const repo = String(meta.repo ?? "");
+  // A block without an id is a card that is its issue (boros#850).
+  const ids =
+    meta.id === undefined
+      ? { id: issueCardId(repo, issue.number) }
+      : readIds(id, repo, issue.number, options);
   const rank = CardRank.safeParse(meta.rank ?? null);
   const metaDeps = Array.isArray(meta.dependsOn) ? meta.dependsOn.map(String) : [];
   const dependsOn = [...new Set([...(issue.blockedBy ?? []), ...metaDeps])];
   const parsed = Card.safeParse({
     ...meta,
-    ...readIds(id, String(meta.repo ?? ""), issue.number, options),
+    ...ids,
     version: issue.milestone ?? c.label("version:") ?? meta.version,
     priority: c.priority,
     rank: rank.success ? rank.data : null,
     priorityCritical: c.priorityCritical,
     dependsOn,
-    title: issue.title.startsWith(`${id} `) ? issue.title.slice(id.length + 1) : issue.title,
+    title: id && issue.title.startsWith(`${id} `) ? issue.title.slice(id.length + 1) : issue.title,
     status: c.status,
     acceptance: acceptanceOf(c.acceptance, !c.inBacklog && !c.closed),
     ...(c.description ? { description: c.description } : {}),
