@@ -1,6 +1,7 @@
 import { Card } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
-import { approve, newCard, report, setup, stopHeart } from "../../../test/heart-setup";
+import { approve, createCards, newCard, report, setup, stopHeart, until } from "../../../test/heart-setup";
+import type { Db } from "../../db/database";
 
 afterEach(stopHeart);
 
@@ -89,5 +90,115 @@ describe("a run that changes nothing", () => {
     expect(await t.status()).toBe("blocked");
     expect(t.checked).toEqual([]);
     expect(t.heart.recovery.get("app", "APP-1")?.cause).toBe("no_changes");
+  });
+});
+
+interface Phase {
+  phase: string;
+  state: string;
+  attempt: number;
+  session: string | null;
+  runtime: string | null;
+  model: string | null;
+}
+
+/** What the fake head answers: one card, APP-1. */
+const PLAN = `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-1")] })}\n\`\`\``;
+
+/** The card's phase events, oldest first. */
+function phases(db: Db): Phase[] {
+  return db
+    .all<{ data: string }>(
+      "SELECT data FROM events WHERE project = 'app' AND card = 'APP-1' AND kind = 'card.phase_changed' ORDER BY seq",
+    )
+    .map((row) => JSON.parse(row.data) as Phase);
+}
+
+describe("the runner's phases on the card timeline (HEART-165)", () => {
+  it("records a fang session, a review and a merge as intervals of their own", async () => {
+    const t = setup({
+      respond: (opts) => {
+        if (opts.level === "planner") return PLAN;
+        if (opts.level === "investigator") return approve;
+        return report("done", { lessons: [] });
+      },
+      writes: { "src/a.ts": "a\n" },
+    });
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite", "APP-1");
+    await t.heart.idle();
+
+    const seen = phases(t.db);
+    for (const phase of ["fang", "review", "merge"]) {
+      // A wait for CI inside the merge ends it and starts it again, so a phase may have several stretches.
+      const started = seen.filter((p) => p.phase === phase && p.state === "started").length;
+      expect(started).toBeGreaterThan(0);
+      expect(seen.filter((p) => p.phase === phase && p.state === "ended")).toHaveLength(started);
+    }
+    const fang = seen.find((p) => p.phase === "fang");
+    expect(fang?.attempt).toBe(1);
+    expect(fang?.session).toMatch(/\S/);
+    expect(fang?.runtime).toMatch(/\S/);
+  });
+
+  it("ends a fang phase for a quota pause, which is a phase of its own, and starts it again after", async () => {
+    const clock = { at: Date.now() };
+    let refusals = 1;
+    const t = setup(
+      {
+        respond: (opts) => {
+          if (opts.level === "planner") return PLAN;
+          if (opts.level === "investigator") return approve;
+          return report("done", { lessons: [] });
+        },
+        quota: (opts) =>
+          opts.level !== "planner" && opts.level !== "investigator" && refusals-- > 0
+            ? { resetsAt: new Date(clock.at + 3_600_000).toISOString() }
+            : undefined,
+        writes: { "src/a.ts": "a\n" },
+      },
+      undefined,
+      { now: () => new Date(clock.at) },
+    );
+    t.settings.update({ feast: { quotaRetryMinutes: 15 } });
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite", "APP-1");
+    await until(() => t.heart.wakeups.get("app", "APP-1")?.consumedAt === null);
+    clock.at += 32 * 60_000;
+    await t.heart.tick();
+    await t.heart.idle();
+
+    const order = phases(t.db).map((p) => `${p.phase}:${p.state}`);
+    const pause = order.indexOf("quota:started");
+    expect(pause).toBeGreaterThan(-1);
+    // The refused turn is over before the pause starts, and the pause is over before the next turn starts.
+    expect(order[pause - 1]).toBe("fang:ended");
+    expect(order[pause + 1]).toBe("quota:ended");
+    expect(order[pause + 2]).toBe("fang:started");
+  });
+
+  it("ends the phases a stopped heart left open when the card runs again", async () => {
+    const t = setup({
+      respond: (opts) =>
+        opts.level === "planner"
+          ? PLAN
+          : opts.level === "investigator"
+            ? approve
+            : report("done", { lessons: [] }),
+      writes: { "src/a.ts": "a\n" },
+    });
+    await createCards(t.heart, []);
+    t.heart.events.append({
+      kind: "card.phase_changed",
+      project: "app",
+      card: "APP-1",
+      actor: "fang",
+      data: { phase: "fang", state: "started", attempt: 1, session: "s-old", runtime: "claude", model: null },
+    });
+    await t.heart.command("app", "bite", "APP-1");
+    await t.heart.idle();
+
+    const old = phases(t.db).filter((p) => p.session === "s-old");
+    expect(old.map((p) => p.state)).toEqual(["started", "ended"]);
   });
 });

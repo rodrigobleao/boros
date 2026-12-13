@@ -95,6 +95,8 @@ export class RunnerRun {
     card: Card,
     go: () => Promise<Outcome>,
   ): Promise<Outcome> {
+    // Phases a stopped heart left open end now, before this run opens its own (HEART-165).
+    this.phases.closeOpen(project.slug, card.id);
     this.attempts.begin(project.slug, card.id);
     let result: Outcome | null = null;
     try {

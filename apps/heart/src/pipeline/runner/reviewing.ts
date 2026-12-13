@@ -112,6 +112,8 @@ export class RunnerReviewing {
       previous ? { ...spec, id: previous.session, resume: previous.runtimeSessionId } : spec,
     );
     this.resumable.remember("chew", project.slug, card.id, chew.id, worktree);
+    // The review is a phase of its own (HEART-165): a quota wait inside it is another, and it ends however it ends.
+    const endReview = this.phases.open(project.slug, card.id, "review", this.phaseWho(chew.id));
     try {
       const ask = `Review the change now. Finish with the boros-verdict block.\n\n${REVIEWER_QUESTION_NOTE}`;
       const reason = this.restarts.get(`${project.slug}/${card.id}`) ?? CRASH_REASON;
@@ -148,8 +150,12 @@ export class RunnerReviewing {
       for (let asked = 0; ; asked++) {
         const question = parseReviewerQuestion(turn.text);
         if (!question) break;
-        const answer =
-          asked < MAX_REVIEWER_QUESTIONS ? await this.reviewerAnswer(project, card, chew.id, question) : null;
+        // The wait for an answer is no review time (HEART-165): the review's phase ends and starts again after it.
+        const resume = this.phases.pause(project.slug, card.id);
+        const answer = await (asked < MAX_REVIEWER_QUESTIONS
+          ? this.reviewerAnswer(project, card, chew.id, question)
+          : Promise.resolve(null)
+        ).finally(resume);
         if (this.cancelledWhy(project, card)) return CANCELLED_REVIEW;
         const next =
           answer === null
@@ -192,6 +198,7 @@ export class RunnerReviewing {
           : "The reviewer did not produce a verdict.",
       };
     } finally {
+      endReview();
       this.d.sessions.end(chew.id);
       this.resumable.forget("chew", project.slug, card.id);
     }
@@ -441,6 +448,7 @@ export class RunnerReviewing {
           `The review requested changes. Address every finding, then finish with the boros-report block:\n${findings.map((f, i) => `${i + 1}. ${f}`).join("\n")}`,
           await this.relatedFacts(project, card, worktree),
         ),
+        "fix",
       );
       if (!report || this.cancelledWhy(project, card))
         return stopped(await this.cancelled(project, card, fang, worktree));

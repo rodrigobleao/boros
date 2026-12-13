@@ -63,11 +63,12 @@ export class RunnerConversation {
     sessionId: string,
     worktree: string,
     prompt: string,
+    phase: "fang" | "fix" = "fang",
   ): Promise<FangReport | null> {
     const entry = this.active.get(`${project.slug}/${card.id}`);
     if (entry) entry.conversing = true;
     try {
-      return await this.conversation(project, card, sessionId, worktree, prompt);
+      return await this.conversation(project, card, sessionId, worktree, prompt, phase);
     } finally {
       if (entry) {
         entry.conversing = false;
@@ -83,6 +84,7 @@ export class RunnerConversation {
     sessionId: string,
     worktree: string,
     prompt: string,
+    phase: "fang" | "fix" = "fang",
   ): Promise<FangReport | null> {
     const s = this.d.settings.get();
     let message = prompt;
@@ -113,7 +115,9 @@ export class RunnerConversation {
         });
       }
       const sentAt = this.clock().getTime();
-      const turn = await this.watchedTurn(project, card, sessionId, message);
+      const turn = await this.inPhase(project, card, phase, sessionId, () =>
+        this.watchedTurn(project, card, sessionId, message),
+      );
       if (this.cancelledWhy(project, card)) return null;
       if (turn.escalated) {
         this.freshStarts.delete(sessionId);
