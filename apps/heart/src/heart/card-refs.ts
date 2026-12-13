@@ -82,6 +82,39 @@ export class HeartCardRefs {
   }
 
   /**
+   * The card `ref` names in a project, for the CLI, the server's endpoints and every heart method that looks a card up
+   * (boros#891): its own id, `#12`, `repo#12` or an old `AREA-N` id. GitHub's issue list has once left out a card that
+   * existed: before saying a card is missing, the list is read once more. A bare `#12` two repositories have is refused
+   * at once with the reason, since a new read cannot tell them apart.
+   */
+  async cardOf(this: Heart, project: Project, ref: string): Promise<Card> {
+    const named = (cards: readonly Card[]): Resolution<Card> => {
+      const exact = cards.find((c) => c.id === ref);
+      return exact ? { ok: true, card: exact } : this.cardByRef(project.slug, cards, ref);
+    };
+    const first = await this.cards(project);
+    const found = named(first);
+    if (found.ok) return found.card;
+    if (isAmbiguousCardRef(first, ref)) throw new Error(`${project.slug}: ${found.reason}`);
+    const again = named(await this.cards(project));
+    if (!again.ok) throw new Error(`${project.slug} has no card ${ref}`);
+    this.d.log?.warn(`${project.slug}: the card list left out ${ref}; it was there on a second read`);
+    return again.card;
+  }
+
+  /**
+   * The id of the card `ref` names in project `projectSlug` (cardOf). A card the cache holds under that id (or that
+   * old id) is answered without reading the board, so the app's frequent reads stay local. Throws with the reason for
+   * an unknown project, an unknown reference or an ambiguous `#12`.
+   */
+  async cardRefId(this: Heart, projectSlug: string, ref: string): Promise<string> {
+    const project = this.projects.get(projectSlug);
+    const cached = this.cachedCard(project.slug, ref);
+    if (cached) return cached.id;
+    return (await this.cardOf(project, ref)).id;
+  }
+
+  /**
    * The card a head action names, with the cards it was found among. GitHub's issue list has once left out a card
    * that existed (findCard): before saying a card is missing, the list is read once more. A bare `#12` two
    * repositories have is refused at once, since a new read cannot tell them apart.

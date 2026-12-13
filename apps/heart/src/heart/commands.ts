@@ -1,10 +1,13 @@
-import type {
-  BiteAnswer,
-  CardStatus,
-  FeastState,
-  OperatorAction,
-  OperatorResult,
-  Project,
+import {
+  type BiteAnswer,
+  type Card,
+  type CardStatus,
+  type FeastState,
+  isAmbiguousCardRef,
+  type OperatorAction,
+  type OperatorResult,
+  type Project,
+  type Resolution,
 } from "@boros/shared";
 import type { Refuse } from "../events/system";
 import { eatLockedReason } from "../feast/economy";
@@ -355,14 +358,21 @@ export class HeartCommands {
     const cards = await this.cards(project);
     // With main red, its fix is the next card (FIX-110).
     const fix = cards.find((c) => c.status === "ready" && this.mainFixes(project.slug).includes(c.id));
-    const target = arg
-      ? cards.find((c) => c.id === arg.replace(/^#/, ""))
-      : (fix ?? this.pick(cards, () => true));
-    if (!target && arg)
+    // The card may be named by its id, `#12`, `repo#12` or an old `AREA-N` id (boros#891); `#APP-1` still works.
+    const exact = arg ? cards.find((c) => c.id === arg.replace(/^#/, "")) : undefined;
+    const named: Resolution<Card> | null = exact
+      ? { ok: true, card: exact }
+      : arg
+        ? this.cardByRef(project.slug, cards, arg)
+        : null;
+    if (named && !named.ok)
       return refused(
         null,
-        `${arg} is not a card of ${project.slug}. Check the id on the board or with rattle, then bite it again.`,
+        arg && isAmbiguousCardRef(cards, arg)
+          ? `${named.reason}, then bite it again.`
+          : `${arg} is not a card of ${project.slug}. Check the id on the board or with rattle, then bite it again.`,
       );
+    const target = named ? named.card : (fix ?? this.pick(cards, () => true));
     if (!target) {
       const safety = this.safetyHold(project.slug, false);
       if (safety) return refused(null, `No card can start: ${safety}.`);

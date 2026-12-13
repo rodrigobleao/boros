@@ -223,6 +223,11 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   `promote_card`, `reply_fang`, `reply_reviewer`) is resolved the same way before the action runs (HEART-152,
   HEART-156). An unknown reference, or
   a bare `#12` that two repositories of the project have, is rejected with the reason, which the head is told.
+  The CLI and the server's card endpoints resolve the card they name the same way (`cardOf`/`cardRefId`, boros#891):
+  `findCard`, `editCard` and `bite` take any reference, and the routes resolve one before calling a method that takes
+  an id (card details and history, chat, model, decisions, interviews, `boros reply`); an unknown or ambiguous one
+  answers an error with the reason, which `boros` prints. The event and usage reads keep the id as written (a card's
+  events outlive it), and approvals are by id.
   A head's batch does not stall on one failure (FIX-242): `set_priority` changes the backlog or Ready cards it can and
   lists the skipped ones with their status; a `cancel_card` depends on a failed action only through its own card, not
   through a card its reason mentions; a batch that ends with a failed or not-run action gives the head one

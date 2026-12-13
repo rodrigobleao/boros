@@ -24,6 +24,11 @@ function fakeHeart() {
       said.push({ sessionId, text });
     }),
     retryCard: vi.fn(async () => ({ branch: "b", found: true })),
+    cardRefId: vi.fn(async (_project: string, ref: string) => {
+      if (ref === "#12")
+        throw new Error("app: #12 is ambiguous: web#12 and api#12; name the repository (repo#12)");
+      return ref === "#1" ? "APP-1" : ref;
+    }),
     resumeQuota: vi.fn(async (project: string) => `resumed ${project}`),
     sessions: {
       list: () => sessions,
@@ -136,6 +141,22 @@ describe("local CLI control", () => {
     );
     expect(t.said).toEqual([{ sessionId: "fang-1", text: "continue" }]);
     expect((await t.call("/api/cli/reply", { project: "app", card: "APP-9", text: "x" })).status).toBe(404);
+  });
+
+  it("answers the fang of a card named by #<number>", async () => {
+    const t = setup();
+    expect((await t.call("/api/cli/reply", { project: "app", card: "#1", text: "go on" })).status).toBe(200);
+    expect(t.said).toEqual([{ sessionId: "fang-1", text: "go on" }]);
+  });
+
+  it("refuses to answer a fang named by an ambiguous #<number>, with the reason", async () => {
+    const t = setup();
+    const r = await t.call("/api/cli/reply", { project: "app", card: "#12", text: "x" });
+    expect(r.status).toBe(404);
+    expect(await r.json()).toEqual({
+      error: "app: #12 is ambiguous: web#12 and api#12; name the repository (repo#12)",
+    });
+    expect(t.said).toEqual([]);
   });
 
   it("retries a blocked card", async () => {
