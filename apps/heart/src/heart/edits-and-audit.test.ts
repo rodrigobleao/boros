@@ -13,6 +13,7 @@ import {
   until,
 } from "../../test/heart-setup";
 import { Heart } from "../heart";
+import { memoryStore } from "../memory/actions";
 import { createApp } from "../server/app";
 
 afterEach(stopHeart);
@@ -613,5 +614,79 @@ describe("audit instead of approval (ADR 0026)", () => {
       ["release", "biometric"],
       ["start_rescue", "biometric"],
     ]);
+  });
+});
+
+describe("head memory actions", () => {
+  const block = (action: unknown) => `\`\`\`boros-action\n${JSON.stringify(action)}\n\`\`\``;
+  const remember = {
+    action: "remember",
+    name: "no-semicolons",
+    description: "The user wants no semicolons",
+    type: "preference",
+    body: "Write code without semicolons.",
+  };
+
+  function memoryHead() {
+    let next = "ok";
+    const env = setup({
+      respond: () => {
+        const answer = next;
+        next = "ok";
+        return answer;
+      },
+    });
+    const head = env.heart.head("app");
+    const say = async (action: unknown) => {
+      next = block(action);
+      await env.heart.chat(head.id, "do it");
+    };
+    const items = () => memoryStore(env.heart).list({ project: "app" }).items;
+    return { ...env, head, say, items };
+  }
+
+  it("remembers at once, records the source chat and lists it in the digest", async () => {
+    const t = memoryHead();
+    await t.say(remember);
+    const [item] = t.items();
+    expect(item?.name).toBe("no-semicolons");
+    expect(item?.body).toBe("Write code without semicolons.");
+    expect(item?.source).toContain(t.head.id);
+    const [entry] = t.heart.undoLog.list("app");
+    expect([entry?.card, entry?.action, entry?.undoable]).toEqual(["no-semicolons", "remember", true]);
+  });
+
+  it("rejects a remember with an existing name and tells the head to use update", async () => {
+    const t = memoryHead();
+    await t.say(remember);
+    await t.say({ ...remember, body: "Another body." });
+    expect(chatSays(t.heart, t.head.id, "already exists")).toBe(true);
+    expect(chatSays(t.heart, t.head.id, "use update")).toBe(true);
+    expect(t.items()[0]?.body).toBe("Write code without semicolons.");
+  });
+
+  it("updates an item and undo restores its previous content", async () => {
+    const t = memoryHead();
+    await t.say(remember);
+    await t.say({ action: "update", name: "no-semicolons", body: "Semicolons only where required." });
+    expect(t.items()[0]?.body).toBe("Semicolons only where required.");
+    await t.heart.undo("U-2");
+    expect(t.items()[0]?.body).toBe("Write code without semicolons.");
+  });
+
+  it("forgets an item and undo brings it back", async () => {
+    const t = memoryHead();
+    await t.say(remember);
+    await t.say({ action: "forget", name: "no-semicolons" });
+    expect(t.items()).toEqual([]);
+    await t.heart.undo("U-2");
+    expect(t.items()[0]?.body).toBe("Write code without semicolons.");
+  });
+
+  it("removes a remembered item when its remember is undone", async () => {
+    const t = memoryHead();
+    await t.say(remember);
+    await t.heart.undo("U-1");
+    expect(t.items()).toEqual([]);
   });
 });

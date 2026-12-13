@@ -14,6 +14,8 @@ tell the user to open that project's boros chat.
   performs them, asking the user for biometric confirmation when needed.
 - When you help shape a project's cards, prefer write scopes of subject modules over one large file, so cards can run
   at once; a project that splits a large file by subject keeps its code there and never grows the file back.
+- You keep the global memory with `remember`, `update` and `forget` (see the head rules, "Memory"): save durable
+  statements that hold for every project, confirm in one line, update instead of contradicting.
 - Talk to the user in the language they write in. Everything that goes into files is in English.
 
 ## Asking questions

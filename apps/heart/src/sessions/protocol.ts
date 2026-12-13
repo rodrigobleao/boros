@@ -12,6 +12,8 @@ import {
   EditCardRequest,
   HEART_ACTION_SCHEMAS,
   InterviewQuestions,
+  MemoryName,
+  MemoryType,
   ModelOverride,
   OPERATOR_ACTION_SCHEMAS,
   type QuestionGroup,
@@ -610,6 +612,31 @@ export const HeadAction = z.discriminatedUnion("action", [
    * once and without Face ID; each is audited in the digest with its reason.
    */
   ...HEART_ACTION_SCHEMAS,
+  /**
+   * Head memory: remember a durable statement, update an item or forget one. Each runs at once, is audited in the
+   * digest and undone from there. `scope` defaults to this chat's project (the global chat's own is global).
+   */
+  z.strictObject({
+    action: z.literal("remember"),
+    name: MemoryName,
+    description: z.string().trim().min(1).max(300),
+    type: MemoryType,
+    body: z.string().trim().min(1).max(4_000),
+    scope: z.enum(["global", "project"]).optional(),
+  }),
+  z.strictObject({
+    action: z.literal("update"),
+    name: MemoryName,
+    description: z.string().trim().min(1).max(300).optional(),
+    type: MemoryType.optional(),
+    body: z.string().trim().min(1).max(4_000).optional(),
+    scope: z.enum(["global", "project"]).optional(),
+  }),
+  z.strictObject({
+    action: z.literal("forget"),
+    name: MemoryName,
+    scope: z.enum(["global", "project"]).optional(),
+  }),
 ]);
 export type HeadAction = z.infer<typeof HeadAction>;
 

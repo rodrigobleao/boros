@@ -427,6 +427,10 @@ export const AUDITED_ACTIONS = [
   "update_heart",
   "run_doctor",
   "set_setting",
+  // Head memory: `card` names the item, `project` the chat's project (or "global"). Undone from the digest.
+  "remember",
+  "update",
+  "forget",
 ] as const;
 export const AuditedAction = z.enum(AUDITED_ACTIONS);
 export type AuditedAction = z.infer<typeof AuditedAction>;

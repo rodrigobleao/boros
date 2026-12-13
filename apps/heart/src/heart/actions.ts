@@ -25,6 +25,7 @@ import { type IsolatedRuntime, runIsolationTest } from "../cli/isolation";
 import { undoAction } from "../digest/undo";
 import { Git } from "../git";
 import type { Heart } from "../heart";
+import { runMemoryAction, undoMemoryAction } from "../memory/actions";
 import { type Candidate, type Match, ProblemMatcher } from "../pipeline/duplicates";
 import { PREY_SLUG } from "../projects";
 import { replicaChecks, replicaDir } from "../replica/replica";
@@ -257,6 +258,13 @@ export class HeartActions {
       case "run_doctor":
       case "set_setting": {
         note(projectSlug, await this.heartAction(projectSlug, action, origin));
+        return;
+      }
+      // Head memory: written at once, audited, undone from the digest.
+      case "remember":
+      case "update":
+      case "forget": {
+        note(projectSlug, runMemoryAction(this, projectSlug, action, origin));
         return;
       }
       case "create_cards": {
@@ -1173,6 +1181,7 @@ export class HeartActions {
             .catch((e) => this.problem(e, `commenting on ${card.id}'s undo`)),
         reopenSweepItem: (undone) => this.reopenSweepItem(undone),
         operate: (action) => this.operate(null, action, "user", false),
+        memory: (undone) => undoMemoryAction(this, undone),
       },
       id,
     );

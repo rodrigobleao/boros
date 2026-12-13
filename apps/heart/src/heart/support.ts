@@ -379,6 +379,24 @@ export function describeAction(action: HeadAction): string {
     case "run_doctor":
     case "set_setting":
       return describeHeartAction(action);
+    case "remember":
+    case "update":
+    case "forget":
+      return describeMemoryAction(action);
+  }
+}
+
+/** A memory action in one line: the undo log keeps it as the entry's summary. */
+export function describeMemoryAction(
+  action: Extract<HeadAction, { action: "remember" | "update" | "forget" }>,
+): string {
+  switch (action.action) {
+    case "remember":
+      return `Remember ${action.name}: ${action.description}`;
+    case "update":
+      return `Update the memory item ${action.name}${action.description ? `: ${action.description}` : ""}`;
+    case "forget":
+      return `Forget ${action.name}`;
   }
 }
 
