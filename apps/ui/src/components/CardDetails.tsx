@@ -5,6 +5,7 @@ import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { type AttemptView, cardAttemptView } from "../lib/attempt-state";
+import { modelChip } from "../lib/bite-model";
 import { retryBlocked, saveEdit } from "../lib/board-actions";
 import { useOptimisticBoard } from "../lib/board-react";
 import {
@@ -28,6 +29,7 @@ import { cardChatLinks } from "../lib/chats";
 import { DIALOG_BODY, DIALOG_COLUMN, WIDE_DIALOG } from "../lib/dialog-layout";
 import { useLive } from "../lib/hooks";
 import { askHeadToEdit, lickCard } from "../lib/lick";
+import { BiteSplit, ModelChip } from "./BiteSplit";
 import { RiskChip } from "./RiskChip";
 
 const PRIMARY =
@@ -131,9 +133,14 @@ export function CardActions({
               );
             case "bite":
               return (
-                <button key={action} type="button" disabled={pending} onClick={onBite} className={PRIMARY}>
-                  Bite this
-                </button>
+                <BiteSplit
+                  key={action}
+                  project={project}
+                  cardId={card.id}
+                  pending={pending}
+                  onBite={onBite}
+                  className={PRIMARY}
+                />
               );
             case "approve":
               return (
@@ -471,6 +478,12 @@ export function CardDetailsModal({
                   <p className="mb-2">
                     <span className="text-muted">Agent: </span>
                     <AttemptChip view={attempt} />
+                  </p>
+                )}
+                {modelChip(card) && (
+                  <p className="mb-2">
+                    <span className="text-muted">Model: </span>
+                    <ModelChip card={card} />
                   </p>
                 )}
                 {details.isPending && (
