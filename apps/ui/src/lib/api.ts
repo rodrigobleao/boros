@@ -87,7 +87,7 @@ export async function enablePush(): Promise<boolean> {
 }
 
 /**
- * boros's SLOs over their window (GET /api/slo, boros#1200), checked against the shared schema; null while the heart
+ * boros's SLOs over their window (GET /api/slo, card 1200), checked against the shared schema; null while the heart
  * has not computed them yet (503).
  */
 export async function fetchSloReport(): Promise<SloReportView | null> {

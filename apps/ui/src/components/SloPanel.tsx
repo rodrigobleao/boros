@@ -9,7 +9,7 @@ const STATE_CLASS: Record<SloBurnState, string> = {
 };
 
 /**
- * boros's SLOs over their window with their burn state (boros#1201): collapsed to its headline on the home, open on
+ * boros's SLOs over their window with their burn state (card 1201): collapsed to its headline on the home, open on
  * the digest page. Reads GET /api/slo; says so while the heart has not computed them yet.
  */
 export function SloPanel({ open = false, className = "" }: { open?: boolean; className?: string }) {

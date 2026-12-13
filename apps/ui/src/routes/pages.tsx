@@ -168,7 +168,7 @@ export function ProjectChatPage() {
   return (
     <>
       {showSlo(project) ? (
-        // boros's SLOs (boros#1201) above its own chat, collapsed to their headline.
+        // boros's SLOs (card 1201) above its own chat, collapsed to their headline.
         <div className="flex h-full flex-col">
           <SloPanel className="mx-4 mt-3" />
           <div className="min-h-0 flex-1">{chat}</div>

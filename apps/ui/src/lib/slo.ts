@@ -68,7 +68,7 @@ export function sloHeadline(report: SloReportView): string {
 
 /**
  * Whether a page shows boros's SLOs: they measure boros itself, so the general home (no project) and the boros
- * project's home and digest show them, like the boros project's digest does (boros#1200).
+ * project's home and digest show them, like the boros project's digest does (card 1200).
  */
 export function showSlo(project: string | null): boolean {
   return project === null || project === BOROS_SLUG;
