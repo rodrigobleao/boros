@@ -112,6 +112,23 @@ describe("SLO sources", () => {
     expect(quotaOut(db, NOW)).toEqual([{ from: NOW - HOUR, to: NOW - 30 * MIN }]);
   });
 
+  it("closes an open refusal when a new one for the same runtime and window replaces it", () => {
+    const refused = (when: number, resetsAt: string | null) =>
+      at(when, {
+        kind: "quota.refused",
+        project: "",
+        card: null,
+        actor: "heart",
+        data: { runtime: "claude", window: "session", resetsAt },
+      });
+    refused(NOW - 2 * HOUR, null);
+    refused(NOW - HOUR, new Date(NOW - 30 * MIN).toISOString());
+    expect(quotaOut(db, NOW)).toEqual([
+      { from: NOW - 2 * HOUR, to: NOW - HOUR },
+      { from: NOW - HOUR, to: NOW - 30 * MIN },
+    ]);
+  });
+
   it("burns the ready SLO when a card waits Ready while boros eats and nothing runs", () => {
     eating(NOW - 3 * HOUR, "eating");
     status(NOW - 2 * HOUR, "p#1", "backlog", "ready");

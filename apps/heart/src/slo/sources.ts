@@ -146,7 +146,7 @@ export function offline(db: Pick<Db, "all">, now: number): Interval[] {
 
 /**
  * When a runtime had no quota: from a quota.refused until the quota.reset of the same runtime and window, or until the
- * refusal's resetsAt when no reset was recorded.
+ * refusal's resetsAt when no reset was recorded, or until the next refusal of the same runtime and window.
  */
 export function quotaOut(db: Pick<Db, "all">, now: number): Interval[] {
   const out: Interval[] = [];
@@ -157,6 +157,9 @@ export function quotaOut(db: Pick<Db, "all">, now: number): Interval[] {
       if (!data.success) continue;
       const key = `${data.data.runtime}/${data.data.window}`;
       const resetsAt = data.data.resetsAt ? Date.parse(data.data.resetsAt) : null;
+      // A new refusal for the same runtime and window (its reset time changed) replaces the open one: that one ends here.
+      const previous = open.get(key);
+      if (previous && (previous.to === null || previous.to > e.at)) previous.to = e.at;
       const interval: Interval = { from: e.at, to: resetsAt !== null && resetsAt > e.at ? resetsAt : null };
       open.set(key, interval);
       out.push(interval);
