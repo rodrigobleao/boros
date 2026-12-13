@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Card, CardStatus } from "@boros/shared";
+import { z } from "zod";
 import type { QueuedWrite } from "../reconcile/cached-backend";
 import type { OutboxEntry, Resynced } from "./connectivity";
 
@@ -43,16 +44,24 @@ export type CardResync =
 /**
  * Merge one card. `base` is the version the heart last read from GitHub (null when it never did: the heart's own copy
  * is the base then, so GitHub's changes win field by field), `ours` the heart's copy, `theirs` GitHub's (null: deleted).
+ * `statusBase` is the status GitHub held before the heart's first queued status write: a GitHub status still equal to
+ * it is the heart's write not applied yet, never a status the user set.
  */
-export function resyncCard(base: Card | null, ours: Card, theirs: Card | null): CardResync {
+export function resyncCard(
+  base: Card | null,
+  ours: Card,
+  theirs: Card | null,
+  statusBase: CardStatus | null = null,
+): CardResync {
   if (!theirs) return { kind: "gone", why: `${ours.id} was deleted on GitHub` };
   const from = base ?? ours;
+  const fromStatus = statusBase ?? from.status;
   if (CLOSED.has(theirs.status) && theirs.status !== ours.status)
     return {
       kind: "gone",
       why: `${ours.id} was ${theirs.status === "done" ? "closed" : "cancelled"} on GitHub`,
     };
-  if (theirs.status !== from.status && theirs.status !== ours.status)
+  if (theirs.status !== fromStatus && theirs.status !== ours.status)
     return {
       kind: "status",
       status: theirs.status,
@@ -134,7 +143,11 @@ export async function resyncWrites(
       entries.find((e) => `${e.write.project}/${e.write.card.id}` === key)?.write.card;
     if (!ours) continue;
     const theirs = lists.get(project)?.find((c) => c.id === card) ?? null;
-    let verdict = resyncCard(ports.base(project, card), ours, theirs);
+    // The status GitHub held before the heart's first queued status write (the write records the card as it was).
+    const firstStatus = entries.find(
+      (e) => `${e.write.project}/${e.write.card.id}` === key && e.write.kind === "setStatus",
+    );
+    let verdict = resyncCard(ports.base(project, card), ours, theirs, firstStatus?.write.card.status ?? null);
     if (verdict.kind === "merged") {
       const gone = await ports.pullRequestGone(project, ours);
       if (gone) verdict = { kind: "gone", why: `${card}: ${gone}` };
@@ -176,4 +189,21 @@ export async function resyncWrites(
     return [e];
   });
   return { entries: kept, report };
+}
+
+/** The part of a saved pull request record (pipeline/runner/support.ts SavedPullRequest) the resync reads. */
+const SavedNumber = z.object({ number: z.number().int().positive() });
+
+/** The number of a card's pull request from its saved record (`pr:<project>/<card>`); null when there is none. */
+export function savedPullRequestNumber(raw: string | null): number | null {
+  if (!raw) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    // Not a saved pull request: no number to look up.
+    return null;
+  }
+  const saved = SavedNumber.safeParse(parsed);
+  return saved.success ? saved.data.number : null;
 }

@@ -2,7 +2,7 @@ import { Card } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import type { QueuedWrite } from "../reconcile/cached-backend";
 import type { OutboxEntry } from "./connectivity";
-import { type ResyncPorts, resyncCard, resyncWrites } from "./resync";
+import { type ResyncPorts, resyncCard, resyncWrites, savedPullRequestNumber } from "./resync";
 
 const card = (extra: Record<string, unknown> = {}): Card =>
   Card.parse({
@@ -136,5 +136,34 @@ describe("resyncWrites", () => {
     const r = await resyncWrites([status("k1")], p);
     expect(r.entries).toEqual([]);
     expect(calls[0]).toMatch(/pull request #4 was closed/);
+  });
+
+  it("keeps a card started offline running, with its status writes, when GitHub still holds the status before them", async () => {
+    // The card was Ready on GitHub; offline, the heart started it and queued the move to In progress.
+    const started = entry("k1", {
+      kind: "setStatus",
+      project: "app",
+      card: card({ status: "ready" }),
+      status: "in_progress",
+    });
+    const { p, calls } = ports([card({ status: "ready" })], { ours: () => card({ status: "in_progress" }) });
+    const r = await resyncWrites([started], p);
+    expect(calls).toEqual([]);
+    expect(r.entries.map((e) => e.key)).toEqual(["k1"]);
+    expect(r.report).toEqual([]);
+  });
+});
+
+describe("savedPullRequestNumber", () => {
+  it("reads the number from the saved pull request record", () => {
+    expect(
+      savedPullRequestNumber(JSON.stringify({ branch: "feat/x", number: 42, url: "https://x/42" })),
+    ).toBe(42);
+  });
+
+  it("finds no number in a missing or unreadable record", () => {
+    expect(savedPullRequestNumber(null)).toBeNull();
+    expect(savedPullRequestNumber("42")).toBeNull();
+    expect(savedPullRequestNumber("{oops")).toBeNull();
   });
 });

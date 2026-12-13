@@ -107,6 +107,17 @@ export class LocalMergeQueue {
     if (next.some((e, i) => e.waitFor.length !== all[i]?.waitFor.length)) this.save(next);
   }
 
+  /**
+   * Release the waits on dependencies that are over: done or cancelled in the project's cards (the card cache), so a
+   * queued card that waited for a dependency added on GitHub opens its pull request once it is.
+   */
+  settleOnCards(cardsOf: (project: string) => Card[]): void {
+    const over = new Set(["done", "cancelled"]);
+    this.settleWaits((project, ref) =>
+      cardsOf(project).some((c) => over.has(c.status) && namesCard(ref, c.id)),
+    );
+  }
+
   /** The card left the queue (merged, failed, stopped); null when it was not queued. */
   leave(project: string, card: string): LocalQueueEntry | null {
     const all = this.list();

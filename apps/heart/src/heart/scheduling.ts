@@ -10,7 +10,7 @@ import {
   RUNTIMES,
 } from "@boros/shared";
 import { LocalMergeQueue } from "../connectivity/integration";
-import { resyncWrites } from "../connectivity/resync";
+import { resyncWrites, savedPullRequestNumber } from "../connectivity/resync";
 import type { ProjectFeastState } from "../feast/allocate";
 import type { Heart } from "../heart";
 import { footprintLine } from "../janitor/footprint";
@@ -706,7 +706,8 @@ export class HeartScheduling {
 
   /**
    * Work without GitHub up to the merge (boros#695, ADR 0089): the status line counts the local merge queue, and on
-   * return the queued writes are reconciled with GitHub's cards before they are applied. Set once.
+   * return the queued writes are reconciled with GitHub's cards before they are applied (set once); every tick, queued
+   * cards stop waiting for dependencies that are over.
    */
   workWithoutGitHub(this: Heart): void {
     const queue = new LocalMergeQueue({
@@ -714,6 +715,8 @@ export class HeartScheduling {
       set: (k, v) => this.d.db.kvSet(k, v),
     });
     this.connectivity.followMergeQueue(() => queue.count());
+    // A queued card waiting for a dependency added on GitHub opens its pull request once that card is over.
+    queue.settleOnCards((slug) => this.cachedCards(slug));
     if (this.connectivity.resyncs()) return;
     const project = (slug: string) => this.projects.get(slug);
     this.connectivity.resyncWith((entries) =>
@@ -734,8 +737,8 @@ export class HeartScheduling {
         ours: (slug, card) => this.cachedCard(slug, card) ?? null,
         theirs: async (slug) => this.d.backend.listCards(project(slug)),
         pullRequestGone: async (slug, card) => {
-          const n = Number(this.d.db.kvGet(`pr:${slug}/${card.id}`) ?? "");
-          if (!Number.isInteger(n) || n <= 0) return null;
+          const n = savedPullRequestNumber(this.d.db.kvGet(`pr:${slug}/${card.id}`));
+          if (n === null) return null;
           const state = await this.d.backend.pullRequestState(project(slug), card, n).catch(() => "open");
           return state === "closed" ? `its pull request #${n} was closed on GitHub` : null;
         },

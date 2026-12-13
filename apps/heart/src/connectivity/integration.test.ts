@@ -71,6 +71,16 @@ describe("LocalMergeQueue", () => {
     expect(q.turn("app", "APP-1")).toEqual({ open: true });
   });
 
+  it("releases a wait on a dependency added on GitHub once that card is done in the cards", () => {
+    const q = queue();
+    q.enqueue(card("APP-1"), "b1", new Date());
+    q.waitFor("app", "APP-1", ["#9"]);
+    q.settleOnCards(() => [card("web#9", { status: "in_progress" })]);
+    expect(q.turn("app", "APP-1")).toMatchObject({ open: false });
+    q.settleOnCards(() => [card("web#9", { status: "done" })]);
+    expect(q.turn("app", "APP-1")).toEqual({ open: true });
+  });
+
   it("starts a card that depends on a queued card on top of it and the cards before it", () => {
     const q = queue();
     q.enqueue(card("APP-1", { writeScope: ["a/**"] }), "b1", new Date());
