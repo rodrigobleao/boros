@@ -72,6 +72,7 @@ import { KeyProxy } from "./secrets/proxy";
 import { type Build, readBuild } from "./server/health";
 import { Instructions } from "./sessions/instructions";
 import { SessionManager, tempIn } from "./sessions/manager";
+import { prefixLines } from "./sessions/prompt-size";
 import { StatusBoard } from "./status/board";
 import { DbStepJournal } from "./supervision/journal";
 import { PsProcessTable } from "./supervision/processes";
@@ -661,6 +662,14 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
           wake: (project, brief) => wakeHeadWith(this, project, brief),
           log: (m) => d.log?.warn(m),
         }).deps(),
+        // A role's fixed prompt growing past its 7-day average (HEART-179).
+        promptGrowth: {
+          limits: () => d.settings.get().detectors.promptGrowth,
+          growth: (limits) => this.sessions.promptSizes.growth(limits),
+          raised: () => this.sessions.promptSizes.raised(),
+          setRaised: (roles) => this.sessions.promptSizes.setRaised(roles),
+          problem: (title, body) => this.notify("heart.problem", title, body),
+        },
       },
       () => d.settings.get().detectors,
       (e, where) => this.problem(e, where),
@@ -950,6 +959,7 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
         })),
       machine: () => this.machineStatus(),
       queue: (project) => this.queueStatusLines(project),
+      promptSizes: (project) => prefixLines(this.sessions.promptSizes.byRole(7, project)),
       now: this.now,
     });
     // A provider reading from a later window (an early reset): everything paused on it resumes (principle 5).

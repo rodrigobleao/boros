@@ -45,6 +45,14 @@ notification. The window's level alone never fires it, and the spend that fired 
 `spend.alarm.coolMinutes` (default 30); `spend.alarm.keep: true` keeps it until it is turned off again.
 `inspect_scheduler` and the project's status file show the current spend rate and the pause. The header also says why nothing runs while a card is Ready (quota window used up, offline, update draining, eat stopped), from `GET /api/state`'s `idleReasons`.
 
+Each session records the size of its fixed prompt at its start (HEART-179): the approximate tokens of every part boros
+controls (its instruction pieces, the project's rule files loaded in every session, the skill and plugin listings, the
+inspector tool definitions) and, once known, the real input tokens of its first model call. `inspect_prompt_sizes` and
+the project's status file show each role's average over the last 7 days with its heaviest parts. When a role's
+sessions of the last `detectors.promptGrowth.recentHours` (default 24) average more than `detectors.promptGrowth.pct`
+percent (default 20) over its sessions of the `detectors.promptGrowth.days` before (default 7, at least three
+sessions), boros sends one heart.problem for that role; it is sent again only after the growth stopped holding.
+
 An eating project promotes backlog cards by itself (ADR 0073): a backlog card a Ready card depends on, and the next
 milestone's near-term backlog once the lowest milestone with open work has fewer open cards than
 `scheduler.wavePromoteAt` (default 3; 0 never promotes a wave). Each promotion comments on the issue why and is in the

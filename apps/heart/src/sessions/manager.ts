@@ -50,6 +50,7 @@ import { type CallContext, type CallOutcome, type Phase, UsageLedger } from "../
 import { type ModelPerformance, modelPerformance } from "../usage-metrics";
 import { availabilityCause, Cooldowns, type Unavailable } from "./availability";
 import { ChatStore } from "./chats";
+import { PromptSizes, promptParts } from "./prompt-size";
 import { withQuestions } from "./protocol";
 import { DeferredAgent, StartLimiter } from "./start-limiter";
 
@@ -145,6 +146,8 @@ interface Live {
   waiters: Array<(r: TurnResult) => void>;
   buffer: string;
   tokens: number;
+  /** Whether the session's first model call was seen in this process (its input tokens are kept once, HEART-179). */
+  firstCallSeen?: boolean;
   /** Loop detection: the last tool call and how many times in a row it repeated. */
   lastTool: string;
   repeats: number;
@@ -273,6 +276,8 @@ export class SessionManager {
   readonly limiter: StartLimiter;
   /** Where transcripts and messages past the retention go before they are deleted (HEART-162). */
   readonly archive: Archive;
+  /** The size of each session's fixed prompt, part by part (HEART-179). */
+  readonly promptSizes: PromptSizes;
 
   constructor(
     private readonly deps: {
@@ -328,6 +333,7 @@ export class SessionManager {
         now: deps.now,
       });
     this.chats = new ChatStore(deps.db, () => this.now());
+    this.promptSizes = new PromptSizes(deps.db, () => this.clock());
     this.cooldowns = new Cooldowns(deps.db, () => this.clock());
     this.ledger = new UsageLedger({
       db: deps.db,
@@ -668,6 +674,7 @@ export class SessionManager {
         info.startedAt,
       );
     }
+    if (!readmit && !previous) this.measurePrompt(info, spec, options.inspector ?? []);
     // A supervised session the supervisor runs: kept once its runtime starts, so a restart attaches to it again.
     const supervise = () => {
       if (!live.supervised) return;
@@ -700,6 +707,29 @@ export class SessionManager {
     }
     void this.pump(live);
     return info;
+  }
+
+  /**
+   * Record the approximate size of each part of the session's fixed prompt the heart controls (HEART-179). Measuring
+   * never stops a session: a failure is reported and the session goes on.
+   */
+  private measurePrompt(info: SessionInfo, spec: StartSession, tools: InspectorTool[]): void {
+    try {
+      const parts = promptParts({
+        instructions: spec.instructions,
+        cwd: spec.cwd,
+        skillDirs: spec.skillDirs,
+        tools,
+      });
+      this.promptSizes.record(
+        { id: info.id, project: info.project, kind: info.kind, role: info.role },
+        parts,
+      );
+    } catch (e) {
+      this.deps.warn?.(
+        `could not measure the prompt of session ${info.id}: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
   }
 
   /**
@@ -1434,6 +1464,10 @@ export class SessionManager {
           this.account(live, () => {
             live.calls.push(this.ledger.record(this.callContext(live), e.call));
           });
+          if (!live.firstCallSeen) {
+            live.firstCallSeen = true;
+            this.account(live, () => this.promptSizes.firstCall(live.info.id, e.call.inputTokens));
+          }
           break;
         case "rate_limit":
           this.deps.usage.onRateLimit(live.info.runtime, e);
