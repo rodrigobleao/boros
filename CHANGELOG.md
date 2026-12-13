@@ -6,6 +6,17 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.48] - 2026-12-13
+
+### Added
+
+- A card that moves, splits or deletes a file others write takes that file exclusively (boros#968)
+
+### Fixed
+
+- Implied write-scope rules in settings, not counted by the scope cap (boros#920)
+- Card creation replaces id placeholders in write scopes and refuses dependency cycles (boros#1102)
+
 ## [0.4.47] - 2026-12-13
 
 ### Added
