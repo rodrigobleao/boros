@@ -6,6 +6,23 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.49] - 2026-12-13
+
+### Added
+
+- Head memory: store and schema in the settings repository (boros#317)
+- POST /api/cli/inspect runs the head inspector's tools for the CLI (boros#328)
+- Head memory: remember, update and forget head actions with digest and undo (boros#1182)
+- Activity and Incidents tabs; head chats without heart log lines, with streaming, stop and queued messages (boros#799)
+- SLO module: compute boros's five SLOs over 7-day windows with an error budget (boros#372)
+- `boros inspect <tool> [args]` in the CLI (boros#1180)
+
+### Fixed
+
+- waitInstead compares waitFor names with card ids literally, so an issue reference never frees or adds a dependency (boros#1196)
+- create_cards, promote_card and the replan add implied files to a card's scope (boros#1103)
+- promote_card and update_card leave id placeholders in write scopes (boros#1197)
+
 ## [0.4.48] - 2026-12-13
 
 ### Added
