@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import { ApprovalBatch, useTrain } from "../components/ApprovalBatch";
+import { ModelChip } from "../components/BiteSplit";
 import { BoardBody } from "../components/BoardBody";
 import { LickAll } from "../components/BoardColumns";
 import {
@@ -399,6 +400,7 @@ export function CardItem({
         >
           <RiskChip risk={card.risk} />
           <PriorityChip card={card} />
+          <ModelChip card={card} />
         </button>
         {isEditable(card) && !pending && (
           <button

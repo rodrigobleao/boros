@@ -280,3 +280,42 @@ a.card-link:hover {
     overflow: hidden;
   }
 }
+
+/* The Bite split button's model menu: a dropdown, and a bottom sheet on a phone. */
+.bite-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: transparent;
+  cursor: default;
+}
+.bite-menu {
+  position: absolute;
+  z-index: 50;
+  bottom: 100%;
+  left: 0;
+  margin-bottom: 0.25rem;
+  min-width: 16rem;
+  max-height: 60vh;
+  overflow-y: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 0.5rem;
+  background: var(--color-surface);
+  color: var(--color-text);
+  padding: 0.25rem 0;
+}
+@media (width < 40rem) {
+  .bite-scrim {
+    background: color-mix(in oklab, var(--color-shadow) 50%, transparent);
+  }
+  .bite-menu {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    margin: 0;
+    max-height: 70vh;
+    border-radius: 0.75rem 0.75rem 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
