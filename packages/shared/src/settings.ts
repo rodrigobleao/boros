@@ -23,6 +23,7 @@ import { safetySection } from "./settings/safety";
 import { sandboxSection } from "./settings/sandbox";
 import { schedulerSection } from "./settings/scheduler";
 import { scopeSection } from "./settings/scope";
+import { selfConsumptionSection } from "./settings/selfConsumption";
 import { sessionsSection } from "./settings/sessions";
 import { sloSection } from "./settings/slo";
 import { spendSection } from "./settings/spend";
@@ -40,6 +41,7 @@ export * from "./settings/routing";
 export * from "./settings/runtimes";
 export * from "./settings/sandbox";
 export * from "./settings/scheduler";
+export * from "./settings/selfConsumption";
 
 /**
  * The settings schema, assembled from one file per section (HEART-175, ADR 0080): section `x` is the schema
@@ -53,6 +55,7 @@ export const SETTINGS_SECTIONS = {
   routing: routingSection,
   feast: feastSection,
   alwaysFeasting: alwaysFeastingSection,
+  selfConsumption: selfConsumptionSection,
   scheduler: schedulerSection,
   quality: qualitySection,
   cards: cardsSection,

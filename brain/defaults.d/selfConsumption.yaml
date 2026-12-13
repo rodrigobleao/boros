@@ -1,0 +1,3 @@
+# Start dispatchable cards without anyone typing eat (on) or only through eat and bite (off).
+mode: "on"
+eligibleRisks: [low, medium, high]
