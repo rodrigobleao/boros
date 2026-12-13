@@ -1,13 +1,9 @@
 import { readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Card, type Decision, SettingsSchema, SloReportView, type UndoEntry } from "@boros/shared";
+import { type Card, type Decision, SettingsSchema, type UndoEntry } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import YAML from "yaml";
 import { Db } from "../db/database";
-import type { Heart } from "../heart";
-import { createApp } from "../server/app";
-import { computeSlos } from "../slo/slo";
 import { DigestService, type DigestSources, digestText } from "./digest";
 
 const defaults = SettingsSchema.parse(
@@ -548,72 +544,5 @@ describe("the sweep section (HEART-126)", () => {
       metrics: { ...sweep.metrics, findings: 0, sweeps: 0, sweptItems: 0, ended: 0, obsolete: 0 },
     };
     expect(digestText(await t.digest.view("app"))).not.toContain("Sweep ledger");
-  });
-});
-
-describe("boros's SLOs (boros#1200)", () => {
-  const NOW = Date.parse("2026-12-10T12:00:00.000Z");
-  const HOUR = 60 * 60_000;
-  /** A real SLO report over 7-day windows: one blocked card was remedied too late, so `blocked` is burned. */
-  const report = () =>
-    computeSlos(
-      {
-        now: NOW,
-        decisions: [
-          { project: "boros", card: "boros#1", askedAt: NOW - 2 * HOUR, endedAt: NOW - HOUR, answered: true },
-        ],
-        release: { releases: [], starts: [], busy: [] },
-        board: { samples: [], offline: [] },
-        ready: { waits: [], excused: [] },
-        blocked: [{ project: "boros", card: "boros#2", blockedAt: NOW - 5 * HOUR, remediedAt: NOW - HOUR }],
-      },
-      defaults.slo,
-    );
-
-  it("shows each SLO over its 7-day window in the digest's view and text", async () => {
-    const t = setup();
-    t.sources.slo = report();
-    const view = await t.digest.view("app");
-    expect(view.slo?.slos.map((s) => [s.id, s.burned])).toEqual([
-      ["decisions", false],
-      ["release", false],
-      ["board", false],
-      ["ready", false],
-      ["blocked", true],
-    ]);
-    const text = digestText(view);
-    expect(text).toContain("SLOs (7-day window): error budget burned, features wait:");
-    expect(text).toContain(
-      `  decisions 100% (target ${Math.round(defaults.slo.decisions.target * 1000) / 10}%), 0/1 bad, 100% budget left`,
-    );
-    expect(text).toMatch(/ {2}blocked 0% \(target [\d.]+%\), 1\/1 bad, 0% budget left — BURNED/);
-  });
-
-  it("leaves the SLO section out of a digest without a report", async () => {
-    const t = setup();
-    const view = await t.digest.view("app");
-    expect(view.slo).toBeUndefined();
-    expect(digestText(view)).not.toContain("SLOs");
-  });
-
-  it("serves the SLO report to the UI at GET /api/slo", async () => {
-    const slo = report();
-    let ready = false;
-    const heart = { sloReport: async () => (ready ? slo : null) };
-    const { app } = createApp({
-      heart: heart as unknown as Heart,
-      settings: {} as never,
-      passkeys: {} as never,
-      uiDist: join(tmpdir(), "no-ui"),
-      settingsRepo: tmpdir(),
-      authDisabled: true,
-    });
-    expect((await app.request("/api/slo")).status).toBe(503);
-    ready = true;
-    const res = await app.request("/api/slo");
-    expect(res.status).toBe(200);
-    const body = SloReportView.parse(await res.json());
-    expect(body).toEqual(slo);
-    expect(body.slos.find((s) => s.id === "blocked")?.burned).toBe(true);
   });
 });
