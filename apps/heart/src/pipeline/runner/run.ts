@@ -275,7 +275,7 @@ export class RunnerRun {
       this.holdWhileGitHubFails();
       this.d.db.kvSet(`branch:${project.slug}/${card.id}`, branch);
       // A card whose dependency waits in the merge queue starts from that card's branch (FIX-57).
-      const from = await this.queueStart(project, card, git, hasRemote);
+      const from = await this.queueStart(project, card, git, hasRemote, base);
       const start = await this.openWorktree(project, card, git, worktree, branch, from?.ref ?? base);
       if (from && !start.resumed) this.recordQueueBase(project.slug, card.id, from);
       // What the card itself changed is read against where it started: its queued dependency's work is not its own.
@@ -609,6 +609,9 @@ export class RunnerRun {
         await wt.run("commit", "--allow-empty", "-m", `chore(${card.id}): retry`);
 
       // A fang may rebase the card's branch on the default branch (e.g. to resolve a conflict on a retry).
+      // GitHub unreachable (boros#695): the finished card waits in the local merge queue, nothing is pushed.
+      if (hasRemote && this.offline()) this.queueLocally(card, branch);
+      if (hasRemote) await this.awaitQueueTurn(project, card);
       if (hasRemote) await wt.push(branch, { rewritten: true });
       const pr = await this.pullRequest(project, card, git, start, {
         branch,
@@ -628,6 +631,7 @@ export class RunnerRun {
           .filter((x) => x !== "")
           .join("\n\n"),
       });
+      this.localQueue().opened(project.slug, card.id);
       this.d.notify("card.pr_opened", `${card.id}: PR opened`, pr.url, `/p/${project.slug}`);
       await this.d.setCardStatus(project, card, "review");
 
@@ -701,6 +705,8 @@ export class RunnerRun {
       // A held card's worktree holds its work in progress: its next run continues in it. Any other unfinished card
       // keeps its worktree too, with its dependencies, for its next run.
       if (!this.heldRuns.has(`${project.slug}/${card.id}`)) {
+        // Its run is over (merged, failed or stopped): it leaves the local merge queue (boros#695).
+        this.localQueue().leave(project.slug, card.id);
         // Merged work is on the default branch; anything else is kept before the worktree goes.
         const message = `wip(${card.id}): kept at the end of its run`;
         await (merged

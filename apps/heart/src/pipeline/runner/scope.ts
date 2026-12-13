@@ -165,9 +165,22 @@ export class RunnerScope {
     const owned = outside.filter((f) => owner(f) !== null);
     if (owned.length === 0) return [];
     const git = new Git(worktree);
-    const base = await git.run("merge-base", "HEAD", work);
+    // `work` is the queue base of a card that waited on a queued dependency: older than the branch's real merge base
+    // once that dependency merged. Files main changed since are not the card's work, so restoring them would revert
+    // merged work: compare against the merge base with the default branch whenever it is newer than `work`.
+    let base = await git.run("merge-base", "HEAD", work);
+    const defaultBranch = await git.defaultBranch().catch(() => null);
+    const mainBase = defaultBranch ? await git.tryRun("merge-base", "HEAD", `origin/${defaultBranch}`) : null;
+    if (
+      mainBase?.ok &&
+      mainBase.out &&
+      (await git.tryRun("merge-base", "--is-ancestor", mainBase.out, work)).ok === false
+    )
+      base = mainBase.out;
     for (const file of owned) {
       const spec = `:(literal)${file}`;
+      // The branch holds main's version of it: nothing of the card's to restore.
+      if ((await git.run("diff", "--name-only", base, "HEAD", "--", spec)).trim() === "") continue;
       if ((await git.tryRun("cat-file", "-e", `${base}:${file}`)).ok)
         await git.run("checkout", base, "--", spec);
       else await git.run("rm", "-q", "-f", "--ignore-unmatch", "--", spec);

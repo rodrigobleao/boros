@@ -476,8 +476,9 @@ You see the cards without asking the user: the status files named in your projec
 and the last transcript entries of each active one. When cards are stuck, a short summary comes before the user's
 message, with the results of your earlier actions.
 
-When boros is offline, the facts start with `Offline since HH:MM`: running cards are held (still In progress, never
-blocked), nothing new starts and GitHub writes wait in order. Everything resumes by itself when the connection
+When boros is offline, the facts start with `Offline since HH:MM`: cards keep working up to their merge (new ones
+start for a few hours), finished cards wait in a local merge queue, nothing merges and GitHub writes wait in order.
+A card whose `dependsOn` card waits in that queue starts from it. Everything resumes by itself when the connection
 returns: do not retry, cancel or re-bite held cards, and tell the user that nothing is needed from them.
 
 A `Quota:` line at the top of the status file means a runtime's last quota reading expired (its window reset, or it

@@ -661,3 +661,10 @@ into projects.
 - Everything tunable is a setting of a section, with its schema in `packages/shared/src/settings/<section>.ts` and its
   default in `brain/defaults.d/<section>.yaml` (ADR 0080); `brain/defaults.yaml` is the same defaults in one file,
   kept for the code that still reads it whole.
+
+## Working without GitHub
+
+While GitHub is unreachable (boros#695, ADR 0089) a finished card joins the local merge queue (`connectivity/integration.ts`)
+and a card that depends on a queued card (`dependsOn`) or writes its files starts from `boros/integration`, the default
+branch with the queued cards merged on top, never pushed. On return `connectivity/resync.ts` merges GitHub's cards with
+the heart's per field before the outbox is applied, each write once (idempotency keys).
