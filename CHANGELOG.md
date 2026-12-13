@@ -6,6 +6,24 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.50] - 2026-12-13
+
+### Added
+
+- Head memory: inject memory into head, global, operator and judge sessions (boros#1184)
+- Error budget policy: when an SLO is burned, boros fix cards go first and features wait (boros#1199)
+- Head memory: memory API for the UI and CLI, and items proposed by the daily review (boros#1186)
+- Show the SLOs in the digest and serve them to the UI (boros#1200)
+- UI: SLO panel on the home and the digest page (boros#1201)
+- Work without GitHub up to the merge: local merge queue, integration branch, field-level resync on return (boros#695)
+- Error budget policy: a burned SLO puts boros fix cards first and makes features wait (boros#1191)
+
+### Fixed
+
+- bite refuses to start a card during the offline start window (boros#1221)
+- cardHold still says nothing new starts offline (boros#1226)
+- restoreSiblingFiles reverts main's merged work when a card started from a stale queue base (boros#1230)
+
 ## [0.4.49] - 2026-12-13
 
 ### Added
