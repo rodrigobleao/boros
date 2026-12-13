@@ -343,6 +343,12 @@ One open problem is one incident (HEART-98, `apps/heart/src/incidents/`). After 
   and that was not quiet before the restart, is never taken as quiet: it waits for its detector to raise and clear it.
 - States are `open`, `mitigating`, `mitigated` and `resolved` (`INCIDENT_STATES`); `Incidents.mark` moves one to
   `mitigating` or `mitigated`. Every state change is an `incident.changed` event, appended in the same transaction.
+- `IncidentFollowUp` (HEART-158, `incidents/follow-up.ts`) keeps one GitHub issue per incident (`IncidentIssues`,
+  `incidents/issues.ts`), titled `[<severity>] <title>`: a rise of the count gets at most one comment an hour, a state
+  change a comment, and resolving closes the issue. When the incident needs a fix, `fixCard` writes the FIX card's
+  block onto that same issue, so the problem never has a second issue; a fix card owns the issue from then on (it is
+  not closed on resolve). Without GitHub, incidents have no issue and the FIX card is created as usual. The heart's
+  wiring of it comes with HEART-184.
 
 ### boros's own agents
 
