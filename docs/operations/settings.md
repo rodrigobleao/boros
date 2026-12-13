@@ -150,7 +150,8 @@ a model is asked only for a card the scheduler picks to start, at most `schedule
 time with as many waiting their turn; a card picked while those are taken is held out of planning until one ends.
 Folders of migrations, changelogs and lockfiles stay whole; each folder glob is narrowed once, and a folder the model
 keeps stays. Before a card starts, a folder glob counts toward `scheduler.scopeCap` as the files it matches on the
-default branch, so a card whose folders hold more files than the cap is split by a replan session first.
+default branch, so a card whose folders hold more files than the cap is split by a replan session first. A card
+whose split fails does not start above the cap: it waits, and the head is told once, until its write scope changes.
 
 A refresh changes only the write scope of the card as boros knows it when it saves, never its status: a card that
 was closed (done or cancelled) while the refresh read git or waited for the judge is left untouched, issue and board

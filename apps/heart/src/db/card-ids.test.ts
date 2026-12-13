@@ -33,6 +33,13 @@ describe("card ids", () => {
     expect(ids.assign("other", [], ["WEB-?1"])).toEqual(["WEB-1"]);
   });
 
+  it("never gives a placeholder an id card_ids already holds, whatever its area looks like", () => {
+    const db = new Db(":memory:");
+    db.run("INSERT INTO card_ids (project, id) VALUES ('app', 'app#-1'), ('app', 'app#-2')");
+    const ids = new CardIds(db);
+    expect(ids.assign("app", [], ["app#-?", "app#-?"])).toEqual(["app#-3", "app#-4"]);
+  });
+
   it("gives a released id again", () => {
     const ids = registry();
     ids.release("app", ids.assign("app", [], ["WEB-?1"]));

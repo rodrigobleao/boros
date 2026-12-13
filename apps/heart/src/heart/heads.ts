@@ -121,6 +121,8 @@ export class HeartHeads {
     if (this.running.has(key)) return "it is starting now";
     if (this.editing.has(key)) return "it is being edited";
     if (this.scopePending(project, card.id)) return "the judge is deciding its refreshed write scope";
+    if (this.splitHeld(project, card))
+      return "its write scope is above scheduler.scopeCap and its split failed: split it with update_card";
     const safety = this.safetyHoldCard(card, this.resumeList().includes(key), this.readyCached(project));
     if (safety) return safety;
     const wake = this.wakeups.holding(project, card.id, this.now());
@@ -147,7 +149,11 @@ export class HeartHeads {
     const plan = planBatch(
       input,
       maxAgents,
-      (c) => !HEART_CARD.test(c.id) && !unproduced.has(c.id) && !this.scopePending(slug, c.id),
+      (c) =>
+        !HEART_CARD.test(c.id) &&
+        !unproduced.has(c.id) &&
+        !this.scopePending(slug, c.id) &&
+        !this.splitHeld(slug, c),
     );
     return queuePicture(plan, input, {
       used: this.runningIn(slug).length,

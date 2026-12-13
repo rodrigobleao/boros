@@ -39,8 +39,44 @@ const refreshers = new WeakMap<Heart, ScopeRefresher>();
 const passes = new WeakMap<Heart, Map<string, Promise<unknown>>>();
 /** Each heart's replans under way, by project/card (HEART-114): the card does not start meanwhile. */
 const replans = new WeakMap<Heart, Map<string, Promise<ReplanResult>>>();
-/** The kv key of a card whose replan failed for its current write scope: it starts as it is. */
-const replanFailedKey = (project: string, card: string): string => `replan-failed:${project}/${card}`;
+/** The kv key of a card whose replan failed for its current write scope: it does not start with that scope. */
+const REPLAN_FAILED = "replan-failed:";
+const replanFailedKey = (project: string, card: string): string => `${REPLAN_FAILED}${project}/${card}`;
+/**
+ * Each heart's cards held because their split failed (FIX-1152), by project/card: the write scopes (as JSON) they may
+ * not start with. Read from the kv keys once, so the scheduler checks a card without a statement.
+ */
+const splitHolds = new WeakMap<Heart, Map<string, Set<string>>>();
+
+function splitHoldsOf(heart: Heart): Map<string, Set<string>> {
+  let map = splitHolds.get(heart);
+  if (!map) {
+    map = new Map();
+    // A range on the primary key: every key starting with `replan-failed:` (`;` follows `:`).
+    const rows = heart.d.db.all<{ key: string; value: string }>(
+      "SELECT key, value FROM kv WHERE key >= ? AND key < ?",
+      REPLAN_FAILED,
+      "replan-failed;",
+    );
+    for (const { key, value } of rows) map.set(key.slice(REPLAN_FAILED.length), new Set([value]));
+    splitHolds.set(heart, map);
+  }
+  return map;
+}
+
+/** Hold a card whose split failed for these write scopes: it starts again once its scope changes. */
+function holdSplit(
+  heart: Heart,
+  project: string,
+  card: string,
+  scopes: ReadonlyArray<readonly string[]>,
+): void {
+  const holds = splitHoldsOf(heart);
+  const key = `${project}/${card}`;
+  const held = holds.get(key) ?? new Set<string>();
+  for (const scope of scopes) held.add(JSON.stringify(scope));
+  holds.set(key, held);
+}
 
 function replansOf(heart: Heart): Map<string, Promise<ReplanResult>> {
   let map = replans.get(heart);
@@ -258,7 +294,8 @@ export class HeartCardChanges {
     }
     // A card above the cap is split before it starts (HEART-114), while it still counts as running: the eat stays
     // busy, and the first piece starts at once with its own scope (its lease follows through cacheCard). The next
-    // pieces wait on dependsOn. A card whose split failed starts as it is (principle 1).
+    // pieces wait on dependsOn. A card whose split failed never starts above the cap (FIX-1152): it is held
+    // (splitHeld) until its write scope changes, and the head is told once.
     const cap = this.d.settings.get().scheduler.scopeCap;
     const failed = this.d.db.kvGet(replanFailedKey(project.slug, card.id));
     // A folder glob counts as the files it matches (HEART-160), but a piece of a split, whose entries the replan
@@ -269,19 +306,24 @@ export class HeartCardChanges {
           const path = project.repos.find((r) => r.name === repo)?.path;
           return path ? this.repoFiles.files(path) : null;
         });
-    if (overCap(narrowed.writeScope, cap, files) && failed !== JSON.stringify(narrowed.writeScope)) {
-      const why = capReason(narrowed, cap, files);
-      this.noteForHead(project.slug, `${card.id} waits: ${why}. A replan session splits it.`);
-      const r = await this.replan(project, narrowed, why);
-      if (r.ok && r.pieces[0]) return r.pieces[0];
-      this.d.db.kvSet(replanFailedKey(project.slug, card.id), JSON.stringify(narrowed.writeScope));
-      this.noteForHead(
-        project.slug,
-        `${card.id} could not be split (${r.ok ? "no piece" : r.reason}): it starts as it is.`,
-      );
-      return narrowed;
-    }
-    return narrowed;
+    if (!overCap(narrowed.writeScope, cap, files)) return narrowed;
+    const hold = (): null => {
+      holdSplit(this, project.slug, card.id, [card.writeScope, narrowed.writeScope]);
+      this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
+      return null;
+    };
+    // Its split already failed for this scope: held, and the head was told then.
+    if (failed === JSON.stringify(narrowed.writeScope)) return hold();
+    const why = capReason(narrowed, cap, files);
+    this.noteForHead(project.slug, `${card.id} waits: ${why}. A replan session splits it.`);
+    const r = await this.replan(project, narrowed, why);
+    if (r.ok && r.pieces[0]) return r.pieces[0];
+    this.d.db.kvSet(replanFailedKey(project.slug, card.id), JSON.stringify(narrowed.writeScope));
+    this.noteForHead(
+      project.slug,
+      `${card.id} could not be split (${r.ok ? "no piece" : r.reason}): it does not start while its write scope is above scheduler.scopeCap. Split it with update_card or narrow its write scope.`,
+    );
+    return hold();
   }
 
   /**
@@ -343,6 +385,14 @@ export class HeartCardChanges {
       .finally(() => running.delete(key));
     running.set(key, run);
     return run;
+  }
+
+  /**
+   * Whether a Ready card is held because its split failed for its current write scope (FIX-1152): it does not start
+   * above the cap. A changed scope (split by the head, or narrowed) frees it.
+   */
+  splitHeld(this: Heart, project: string, card: Pick<Card, "id" | "writeScope">): boolean {
+    return splitHoldsOf(this).get(`${project}/${card.id}`)?.has(JSON.stringify(card.writeScope)) ?? false;
   }
 
   /** Whether the judge is deciding a card's write scope, or a replan splits it: it does not start meanwhile. */

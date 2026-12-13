@@ -47,8 +47,13 @@ export class CardIds {
       return wanted.map((wish, i) => {
         let id = kept[i];
         if (!id) {
+          // Never an id already taken (FIX-1152): `highest` only counts `AREA-N` ids, so an area it cannot read
+          // (`repo#12-?` from an issue reference) would otherwise give every placeholder the same number.
           const area = areaOf(wish);
-          id = `${area}-${(highest.get(area) ?? 0) + 1}`;
+          let n = (highest.get(area) ?? 0) + 1;
+          while (taken.has(`${area}-${n}`)) n++;
+          id = `${area}-${n}`;
+          taken.add(id);
           count(id);
         }
         this.db.run("INSERT INTO card_ids (project, id) VALUES (?, ?)", project, id);
