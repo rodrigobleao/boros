@@ -176,7 +176,12 @@ describe("a backlog dependency above the scope cap (FIX-225)", () => {
     const all = [...t.backend.cards.values()];
     const second = all.find((c) => c.title === "Two");
     expect(second?.dependsOn).toEqual(["APP-2"]);
-    expect(t.backend.cards.get("app/APP-2")?.writeScope).toEqual(wide.slice(0, 2));
+    // Promotion adds each file's sibling test (implied scope, boros#1103).
+    expect(t.backend.cards.get("app/APP-2")?.writeScope).toEqual([
+      ...wide.slice(0, 2),
+      "src/wide/f0.test.ts",
+      "src/wide/f1.test.ts",
+    ]);
     expect(t.backend.cards.get("app/APP-1")?.dependsOn).toEqual([second?.id]);
   });
 
