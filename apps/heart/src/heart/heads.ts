@@ -136,8 +136,10 @@ export class HeartHeads {
     if (main) return main;
     const budget = budgetHold(card, this.budgetOf(project));
     if (budget) return budget;
-    if (this.connectivity.isOffline()) return "offline: nothing new starts until the connection is back";
-    const reserve = this.connectivity.readReserve(this.d.settings.get().github.readReserve);
+    const github = this.d.settings.get().github;
+    if (this.connectivity.isOffline() && !this.connectivity.startsAllowed(github.offlineStartHours))
+      return "offline: nothing new starts until the connection is back";
+    const reserve = this.connectivity.readReserve(github.readReserve);
     if (reserve) return `GitHub's read budget is low: nothing new starts until ${reserve.toISOString()}`;
     if (this.updater.holding()) return "a self-update is due: new cards wait for the restart";
     return null;
