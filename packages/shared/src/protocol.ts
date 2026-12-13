@@ -156,6 +156,80 @@ export const OperatorResult = z.discriminatedUnion("ok", [
 ]);
 export type OperatorResult = z.infer<typeof OperatorResult>;
 
+/** A settings value's dotted path, as the Settings page and `changelog.jsonl` name it (`scheduler.maxAgents`). */
+const SettingPath = z
+  .string()
+  .trim()
+  .regex(/^[a-zA-Z][a-zA-Z0-9]*(\.[a-zA-Z0-9_-]+)+$/, "a dotted settings path such as scheduler.maxAgents");
+
+/**
+ * Heart actions (HEART-157): what a head or the operator may do to the heart itself, without Face ID. Each one is
+ * refused with its reason when a precondition fails (and then changes nothing), and is written to the undo log with
+ * its reason (listed without undo: a restart, an update and a doctor run cannot be taken back, and a setting is set
+ * back with another set_setting). The digest shows them under boros's own project.
+ */
+export const HEART_ACTION_SCHEMAS = [
+  /**
+   * Restart the heart through its service controller (launchd): running sessions are reattached, the result is
+   * posted to the chat that asked. Refused within `operator.restartMinIntervalMinutes` of the last one.
+   */
+  z.strictObject({ action: z.literal("restart_heart"), reason: OperatorReason }),
+  /** Move the heart to the newest release now, through the self-updater; the result says which release, or why not. */
+  z.strictObject({ action: z.literal("update_heart"), reason: OperatorReason }),
+  /** Run `boros doctor` and the runtimes' isolation test (`--isolation`); their findings come back as the result. */
+  z.strictObject({ action: z.literal("run_doctor"), reason: OperatorReason }),
+  /** Change one settings value, validated like a change in Settings; the result says whether it needs a restart. */
+  z.strictObject({
+    action: z.literal("set_setting"),
+    path: SettingPath,
+    /** The new value, as JSON: a number, a string, a boolean, a list or an object. */
+    value: z.unknown(),
+    reason: OperatorReason,
+  }),
+] as const;
+
+export const HeartAction = z.discriminatedUnion("action", HEART_ACTION_SCHEMAS);
+export type HeartAction = z.infer<typeof HeartAction>;
+export const HEART_ACTIONS = HEART_ACTION_SCHEMAS.map((s) => s.shape.action.value);
+
+/** Whether a head action is a heart action. */
+export function isHeartAction(action: { action: string }): action is HeartAction {
+  return (HEART_ACTIONS as readonly string[]).includes(action.action);
+}
+
+/** What update_heart did: moved to `release` (restarting), found it already running, waits for work, or failed. */
+export const HeartUpdateResult = z.object({
+  outcome: z.enum(["restarting", "current", "waiting", "failed"]),
+  /** The version the heart restarts on (`restarting`), or the one it keeps running when known. */
+  release: z.string().nullable(),
+  /** Why it did not move, in words; null when it restarts. */
+  why: z.string().nullable(),
+});
+export type HeartUpdateResult = z.infer<typeof HeartUpdateResult>;
+
+/** One finding of `boros doctor`. */
+export const DoctorFinding = z.object({ status: z.enum(["ok", "warn", "fail"]), text: z.string() });
+export type DoctorFinding = z.infer<typeof DoctorFinding>;
+
+/** What run_doctor found: doctor's checks, each runtime's isolation test, and how many problems (fails) in all. */
+export const DoctorResult = z.object({
+  checks: z.array(DoctorFinding),
+  isolation: z.array(
+    z.object({ runtime: z.string(), passed: z.boolean(), reasons: z.array(z.string()), log: z.string() }),
+  ),
+  problems: z.number().int().min(0),
+});
+export type DoctorResult = z.infer<typeof DoctorResult>;
+
+/** What set_setting changed: the value before and after, and whether it applies only after a restart. */
+export const SettingResult = z.object({
+  path: z.string(),
+  from: z.unknown(),
+  to: z.unknown(),
+  needsRestart: z.boolean(),
+});
+export type SettingResult = z.infer<typeof SettingResult>;
+
 export const SESSION_KINDS = ["head", "global", "fang", "chew", "rescue", "research", "judge"] as const;
 export const SessionKind = z.enum(SESSION_KINDS);
 export type SessionKind = z.infer<typeof SessionKind>;

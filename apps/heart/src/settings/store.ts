@@ -61,10 +61,7 @@ export class SettingsStore {
    * `cards.stallMinutes` to `supervision.stallMinutes` (HEART-122).
    */
   update(patch: unknown): Settings {
-    const next = SettingsSchema.parse(
-      deepMerge(this.current, migrateRouting(migrateStall(patch), this.current)),
-    );
-    this.assertInvariants(next);
+    const next = this.preview(patch);
     const before = flatten(this.current);
     const after = flatten(next);
     const at = (this.opts.now ?? (() => new Date()))().toISOString();
@@ -78,6 +75,18 @@ export class SettingsStore {
     mkdirSync(dirname(this.opts.changelogFile), { recursive: true });
     appendFileSync(this.opts.changelogFile, changes.map((c) => `${JSON.stringify(c)}\n`).join(""));
     this.opts.onChange?.(changes);
+    return next;
+  }
+
+  /**
+   * The settings a partial update would give, validated like `update` (the schema and the invariants), without
+   * writing anything: throws when the update would be refused (set_setting, HEART-157).
+   */
+  preview(patch: unknown): Settings {
+    const next = SettingsSchema.parse(
+      deepMerge(this.current, migrateRouting(migrateStall(patch), this.current)),
+    );
+    this.assertInvariants(next);
     return next;
   }
 

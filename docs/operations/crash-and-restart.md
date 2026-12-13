@@ -25,6 +25,13 @@ supervisor update (see [releases](releases-and-rollback.md)): its sessions end c
 starts the new supervisor. When the heart attaches, both agree on a protocol version: a heart one version ahead speaks
 the older supervisor's, and a heart that cannot speak it refuses it with the reason in its log.
 
+**A restart on purpose.** A head or the operator restarts the heart with `restart_heart` (HEART-157), without Face
+ID: the heart restarts through its launchd agent on the code it runs, the sessions keep running in the supervisor and
+the new heart reattaches them (without a supervisor, running cards are checkpointed first and resume after it), and
+the new heart posts the result in the chat that asked. It is refused, changing nothing, while a merge, a review, a
+rescue or an adoption would be cut, and within `operator.restartMinIntervalMinutes` (default 60) of the last one, with
+the next allowed time. Each restart is in the digest with its reason.
+
 **The crash-only suite** (`pnpm test:crash`, part of `pnpm check` and a CI job on every pull request) proves this:
 each test of `apps/heart/test/crash` runs a heart in a process of its own, on the fake agents and a local GitHub,
 sends it SIGKILL in one of these states and starts another on the same folders.

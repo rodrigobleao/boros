@@ -177,6 +177,11 @@ export async function undoAction(d: UndoDeps, id: string): Promise<UndoEntry> {
     case "reply_reviewer":
     case "bite":
     case "resume_quota":
+    // Heart actions (HEART-157): listed without undo.
+    case "restart_heart":
+    case "update_heart":
+    case "run_doctor":
+    case "set_setting":
     // Taken back by their inverse above.
     case "eat":
     case "bask":

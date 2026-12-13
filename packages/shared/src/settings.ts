@@ -13,6 +13,7 @@ import { incidentsSection } from "./settings/incidents";
 import { interviewSection } from "./settings/interview";
 import { lessonsSection } from "./settings/lessons";
 import { notificationsSection } from "./settings/notifications";
+import { operatorSection } from "./settings/operator";
 import { projectsSection } from "./settings/projects";
 import { qualitySection } from "./settings/quality";
 import { releaseSection } from "./settings/release";
@@ -75,6 +76,7 @@ export const SETTINGS_SECTIONS = {
   spend: spendSection,
   scope: scopeSection,
   lessons: lessonsSection,
+  operator: operatorSection,
 };
 
 export const SettingsSchema = z.object(SETTINGS_SECTIONS);
@@ -82,6 +84,35 @@ export type Settings = z.infer<typeof SettingsSchema>;
 
 /** The settings sections, in the order of the registry above. */
 export const SETTINGS_SECTION_NAMES = Object.keys(SETTINGS_SECTIONS) as (keyof Settings)[];
+
+/** Whether `entry` (a path, or a section as `section.`) covers the dotted path `path`, or a value inside it. */
+function coversSetting(entry: string, path: string): boolean {
+  const base = entry.endsWith(".") ? entry.slice(0, -1) : entry;
+  return path === base || path.startsWith(`${base}.`);
+}
+
+/**
+ * Settings the heart reads only when it starts (HEART-157): a change to one applies after a restart. A path ending in
+ * `.` names a whole section. Every other value applies at once.
+ */
+export const RESTART_SETTINGS: readonly string[] = ["web.port", "state."];
+
+/** Whether a change to the dotted settings path `path` applies only after a restart. */
+export function needsRestart(path: string): boolean {
+  return RESTART_SETTINGS.some((p) => coversSetting(p, path));
+}
+
+/**
+ * Settings a head or the operator may never change with set_setting (HEART-157): the sandbox, the safety breakers and
+ * the risks that wait for the user's approval guard boros against its own agents. A path ending in `.` names a whole
+ * section. The user changes them in Settings.
+ */
+export const LOCKED_SETTINGS: readonly string[] = ["sandbox.", "safety.", "quality.approvalRisks"];
+
+/** Whether the dotted settings path `path` is one set_setting may not change. */
+export function lockedSetting(path: string): boolean {
+  return LOCKED_SETTINGS.some((p) => coversSetting(p, path));
+}
 
 /** A deep-partial override as stored in boros-settings/settings.yaml. */
 export type SettingsOverride = { [K in keyof Settings]?: unknown };
