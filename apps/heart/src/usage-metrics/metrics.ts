@@ -1,13 +1,16 @@
 import type {
   CardStatus,
   RuntimeId,
+  UsageCardTime,
   UsageCostGroup,
   UsageForecast,
   UsageMetrics,
+  UsagePhaseMedian,
   UsageQuotaUtilization,
   UsageRange,
 } from "@boros/shared";
 import type { Db } from "../db/database";
+import { cardTimeline } from "../timeline/read-model";
 import { normalizeModel } from "../usage/prices";
 
 export const DAY = 86_400_000;
@@ -131,7 +134,113 @@ export class UsageMetricsReader {
       cacheHitRatio: inputs > 0 ? cached / inputs : null,
       throughput: { merged: merged.length, perDay: merged.length / RANGE_DAYS[range] },
       leadTime: { medianMs: median(lead), samples: lead.length },
+      ...this.timeSpent(since, until),
     };
+  }
+
+  /** Cards that may have a phase in the period: a status change in it, a phase still open, or a session in it. */
+  private candidateCards(since: Date, until: Date): Array<{ project: string; card: string }> {
+    const found = new Map<string, { project: string; card: string }>();
+    const add = (r: { project: string; card: string | null }) => {
+      if (r.card !== null) found.set(`${r.project}/${r.card}`, { project: r.project, card: r.card });
+    };
+    const db = this.d.db;
+    for (const r of db.all<{ project: string; card: string | null }>(
+      "SELECT DISTINCT project, card FROM events WHERE kind = 'card.status_changed' AND at >= ? AND at <= ?",
+      since.toISOString(),
+      until.toISOString(),
+    ))
+      add(r);
+    const outside = ["backlog", "done", "cancelled"];
+    for (const r of db.all<{ project: string; card: string | null; data: string }>(
+      `SELECT project, card, data FROM events WHERE seq IN
+         (SELECT MAX(seq) FROM events WHERE kind = 'card.status_changed' AND card IS NOT NULL GROUP BY project, card)`,
+    )) {
+      try {
+        if (!outside.includes((JSON.parse(r.data) as { to: string }).to)) add(r);
+      } catch {
+        // An unreadable event says nothing about the card.
+      }
+    }
+    for (const r of db.all<{ project: string; card: string }>(
+      `SELECT DISTINCT project, card_id AS card FROM sessions
+       WHERE card_id IS NOT NULL AND project IS NOT NULL AND kind IN ('fang', 'chew', 'rescue', 'head')
+         AND started_at <= ? AND (ended_at IS NULL OR ended_at >= ?)`,
+      until.toISOString(),
+      since.toISOString(),
+    ))
+      add(r);
+    return [...found.values()];
+  }
+
+  /**
+   * Working and waiting time per card (phases clipped to the period; an open phase counts up to now) and the median
+   * duration of the phases that finished in the period per card type (open phases never enter a median).
+   */
+  private timeSpent(since: Date, until: Date): Pick<UsageMetrics, "cardTime" | "phaseMedians"> {
+    const from = since.getTime();
+    const to = until.getTime();
+    const types = new Map(
+      this.d.db
+        .all<{ project: string; id: string; type: string | null }>(
+          "SELECT project, id, json_extract(json, '$.type') AS type FROM cards",
+        )
+        .map((c) => [`${c.project}/${c.id}`, c.type ?? "unknown"]),
+    );
+    const cardTime: UsageCardTime[] = [];
+    const samples = new Map<string, { type: string; phase: string; ms: number[]; backfilled: number }>();
+    for (const { project, card } of this.candidateCards(since, until)) {
+      const type = types.get(`${project}/${card}`) ?? "unknown";
+      let working = 0;
+      let waiting = 0;
+      let seen = false;
+      let running = false;
+      const phases = cardTimeline(this.d.db, project, card, until).attempts.flatMap((a) => a.phases);
+      for (const p of phases) {
+        const start = Date.parse(p.start);
+        const end = p.end === null ? to : Date.parse(p.end);
+        if (end < from || start > to) continue;
+        seen = true;
+        if (p.end === null) running = true;
+        const clipped = Math.max(0, Math.min(end, to) - Math.max(start, from));
+        if (p.kind === "working") working += clipped;
+        else waiting += clipped;
+        if (p.end !== null) {
+          const key = `${type}/${p.status}`;
+          const entry = samples.get(key) ?? { type, phase: p.status, ms: [], backfilled: 0 };
+          entry.ms.push(p.durationMs);
+          if (p.backfilled) entry.backfilled += 1;
+          samples.set(key, entry);
+        } else if (!samples.has(`${type}/${p.status}`)) {
+          samples.set(`${type}/${p.status}`, { type, phase: p.status, ms: [], backfilled: 0 });
+        }
+      }
+      if (!seen) continue;
+      const total = working + waiting;
+      cardTime.push({
+        project,
+        card,
+        type,
+        workingMs: working,
+        waitingMs: waiting,
+        totalMs: total,
+        waitingShare: total > 0 ? waiting / total : null,
+        running,
+      });
+    }
+    cardTime.sort(
+      (a, b) => b.totalMs - a.totalMs || `${a.project}/${a.card}`.localeCompare(`${b.project}/${b.card}`),
+    );
+    const phaseMedians: UsagePhaseMedian[] = [...samples.values()]
+      .map((s) => ({
+        type: s.type,
+        phase: s.phase,
+        medianMs: median(s.ms),
+        n: s.ms.length,
+        backfilled: s.backfilled,
+      }))
+      .sort((a, b) => a.type.localeCompare(b.type) || a.phase.localeCompare(b.phase));
+    return { cardTime, phaseMedians };
   }
 
   private calls(from: string, params: string[]): CallRow[] {

@@ -553,6 +553,35 @@ export const UsageQuotaUtilization = z.object({
 });
 export type UsageQuotaUtilization = z.infer<typeof UsageQuotaUtilization>;
 
+/** How long one card worked and waited in a period (from its timeline phases, clipped to the period). */
+export const UsageCardTime = z.object({
+  project: z.string(),
+  card: z.string(),
+  /** The card's type; "unknown" when the cache no longer holds the card. */
+  type: z.string(),
+  workingMs: z.number(),
+  waitingMs: z.number(),
+  totalMs: z.number(),
+  /** Waiting time over total time; null when the card has no time in the period. */
+  waitingShare: z.number().nullable(),
+  /** A phase of the card is still open: it counts up to now. */
+  running: z.boolean(),
+});
+export type UsageCardTime = z.infer<typeof UsageCardTime>;
+
+/** The median duration of one phase (a card status) for one card type, over the phases that finished in the period. */
+export const UsagePhaseMedian = z.object({
+  type: z.string(),
+  phase: z.string(),
+  /** Null without a finished sample: never zero. */
+  medianMs: z.number().nullable(),
+  /** Finished phases the median rests on. */
+  n: z.number(),
+  /** How many of those were rebuilt best effort (backfilled), not read from events. */
+  backfilled: z.number(),
+});
+export type UsagePhaseMedian = z.infer<typeof UsagePhaseMedian>;
+
 /** GET /api/usage: the usage ledger and the quota readings over a period. Everything unknown is null, never zero. */
 export const UsageMetrics = z.object({
   range: UsageRange,
@@ -581,6 +610,10 @@ export const UsageMetrics = z.object({
   cacheHitRatio: z.number().nullable(),
   throughput: z.object({ merged: z.number(), perDay: z.number() }),
   leadTime: z.object({ medianMs: z.number().nullable(), samples: z.number() }),
+  /** Cards with a phase in the period, longest total time first. */
+  cardTime: z.array(UsageCardTime),
+  /** Median time per phase and card type. */
+  phaseMedians: z.array(UsagePhaseMedian),
 });
 export type UsageMetrics = z.infer<typeof UsageMetrics>;
 

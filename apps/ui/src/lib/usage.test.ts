@@ -1,12 +1,16 @@
-import type { UsageWindow } from "@boros/shared";
+import type { UsageCardTime, UsagePhaseMedian, UsageWindow } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import {
   cardCostLines,
+  cardTimeRows,
   costText,
   durationText,
   parseRange,
   pctText,
+  phaseMedianRows,
   ratioText,
+  shareText,
+  timeText,
   usageShort,
   usageText,
   whenText,
@@ -73,5 +77,67 @@ describe("usage screen values", () => {
   it("lists a card's cost per phase", () => {
     expect(cardCostLines(undefined)).toEqual(["unknown"]);
     expect(cardCostLines({ project: "a", card: "A-1", phases: [] })).toEqual(["no model call yet"]);
+  });
+});
+
+describe("where cards spend their time", () => {
+  const card = (over: Partial<UsageCardTime>): UsageCardTime => ({
+    project: "app",
+    card: "APP-1",
+    type: "feat",
+    workingMs: 0,
+    waitingMs: 0,
+    totalMs: 0,
+    waitingShare: null,
+    running: false,
+    ...over,
+  });
+
+  it("sorts cards by total time, longest first, and shows the API's values", () => {
+    const rows = cardTimeRows([
+      card({ card: "APP-1", totalMs: 3_600_000, workingMs: 3_600_000, waitingShare: 0 }),
+      card({
+        card: "APP-2",
+        totalMs: 36_000_000,
+        workingMs: 18_000_000,
+        waitingMs: 18_000_000,
+        waitingShare: 0.5,
+        running: true,
+      }),
+    ]);
+    expect(rows.map((r) => r.card)).toEqual(["app APP-2", "app APP-1"]);
+    expect(rows[0]).toMatchObject({
+      working: "5.0 h",
+      waiting: "5.0 h",
+      total: "10.0 h",
+      share: "50%",
+      running: true,
+    });
+    expect(rows[1]?.share).toBe("0%");
+  });
+
+  it("shows no data, never zero, for a card with no time", () => {
+    expect(cardTimeRows([card({})])[0]?.share).toBe("no data");
+    expect(shareText(null)).toBe("no data");
+    expect(timeText(null)).toBe("no data");
+  });
+
+  it("lists medians by type then phase with n and backfilled samples", () => {
+    const median = (over: Partial<UsagePhaseMedian>): UsagePhaseMedian => ({
+      type: "feat",
+      phase: "review",
+      medianMs: 5_400_000,
+      n: 4,
+      backfilled: 1,
+      ...over,
+    });
+    const rows = phaseMedianRows([
+      median({ type: "fix" }),
+      median({ phase: "in_progress", medianMs: null, n: 0, backfilled: 0 }),
+      median({}),
+    ]);
+    expect(rows.map((r) => r.key)).toEqual(["feat/in_progress", "feat/review", "fix/review"]);
+    expect(rows[0]).toMatchObject({ median: "no data", n: 0, backfilled: "no data" });
+    expect(rows[1]).toMatchObject({ median: "1.5 h", n: 4, backfilled: "1 of 4" });
   });
 });

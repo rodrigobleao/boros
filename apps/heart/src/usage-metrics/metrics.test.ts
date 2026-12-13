@@ -301,3 +301,121 @@ describe("GET /api/usage/cards/:project/:card", () => {
     ]);
   });
 });
+
+/** Phases fixed by hand (NOW = 2026-12-10T12:00): APP-9 crosses the 24h start and is open, APP-11 is done, APP-12 is backfilled. */
+function timeFixture() {
+  const db = new Db(":memory:");
+  const card = (id: string, type: string) =>
+    db.run(
+      "INSERT INTO cards (project, id, status, risk, json, updated_at) VALUES ('app', ?, 'ready', 'low', ?, ?)",
+      id,
+      JSON.stringify({ type }),
+      NOW.toISOString(),
+    );
+  const change = (id: string, at: string, from: string, to: string) =>
+    db.run(
+      "INSERT INTO events (at, project, card, kind, actor, data) VALUES (?, 'app', ?, 'card.status_changed', 'heart', ?)",
+      at,
+      id,
+      JSON.stringify({ from, to }),
+    );
+  card("APP-9", "feat");
+  change("APP-9", "2026-12-08T00:00:00Z", "ready", "in_progress");
+  change("APP-9", "2026-12-08T10:00:00Z", "in_progress", "review");
+  change("APP-9", "2026-12-08T12:00:00Z", "review", "blocked");
+  change("APP-9", "2026-12-10T06:00:00Z", "blocked", "in_progress");
+  card("APP-11", "feat");
+  change("APP-11", "2026-12-10T08:00:00Z", "ready", "in_progress");
+  change("APP-11", "2026-12-10T10:00:00Z", "in_progress", "review");
+  change("APP-11", "2026-12-10T11:00:00Z", "review", "done");
+  card("APP-12", "chore");
+  db.run(
+    `INSERT INTO sessions (id, project, kind, state, title, card_id, runtime, tier, role, started_at, ended_at)
+     VALUES ('s1', 'app', 'fang', 'ended', 't', 'APP-12', 'claude', 'standard', 'fang', '2026-12-10T09:00:00Z', '2026-12-10T10:00:00Z')`,
+  );
+  return new UsageMetricsReader({ db, forecasts: () => [], now: () => NOW });
+}
+
+describe("time cards spend, from their phases", () => {
+  const row = (m: ReturnType<UsageMetricsReader["read"]>, id: string) =>
+    m.cardTime.find((c) => c.card === id);
+  const median = (m: ReturnType<UsageMetricsReader["read"]>, type: string, phase: string) =>
+    m.phaseMedians.find((p) => p.type === type && p.phase === phase);
+
+  it("equals the values computed by hand for 24h, clipping a phase that crosses the period start", () => {
+    const m = timeFixture().read("24h");
+    expect(row(m, "APP-9")).toEqual({
+      project: "app",
+      card: "APP-9",
+      type: "feat",
+      workingMs: 6 * HOUR,
+      waitingMs: 18 * HOUR,
+      totalMs: 24 * HOUR,
+      waitingShare: 0.75,
+      running: true,
+    });
+    expect(row(m, "APP-11")).toMatchObject({
+      workingMs: 3 * HOUR,
+      waitingMs: 0,
+      waitingShare: 0,
+      running: false,
+    });
+    expect(row(m, "APP-12")).toMatchObject({ workingMs: HOUR, running: false });
+    expect(m.cardTime.map((c) => c.card)).toEqual(["APP-9", "APP-11", "APP-12"]);
+  });
+
+  it("excludes an open phase from the medians but reports the phase with no data", () => {
+    const m = timeFixture().read("24h");
+    expect(median(m, "feat", "in_progress")).toEqual({
+      type: "feat",
+      phase: "in_progress",
+      medianMs: 2 * HOUR,
+      n: 1,
+      backfilled: 0,
+    });
+    // The whole blocked phase counts, not its clipped part.
+    expect(median(m, "feat", "blocked")).toMatchObject({ medianMs: 42 * HOUR, n: 1 });
+    expect(median(m, "feat", "review")).toMatchObject({ medianMs: HOUR, n: 1 });
+  });
+
+  it("counts the backfilled samples", () => {
+    const m = timeFixture().read("24h");
+    expect(median(m, "chore", "in_progress")).toMatchObject({ medianMs: HOUR, n: 1, backfilled: 1 });
+  });
+
+  it("equals the values computed by hand for 7d and 30d", () => {
+    for (const range of ["7d", "30d"] as const) {
+      const m = timeFixture().read(range);
+      expect(row(m, "APP-9")).toMatchObject({
+        workingMs: 18 * HOUR,
+        waitingMs: 42 * HOUR,
+        totalMs: 60 * HOUR,
+        waitingShare: 0.7,
+        running: true,
+      });
+      expect(median(m, "feat", "in_progress")).toMatchObject({ medianMs: 6 * HOUR, n: 2 });
+      expect(median(m, "feat", "review")).toMatchObject({ medianMs: 1.5 * HOUR, n: 2 });
+    }
+  });
+
+  it("is empty, never zero, for a period with no phases", () => {
+    const m = new UsageMetricsReader({ db: new Db(":memory:"), forecasts: () => [], now: () => NOW }).read(
+      "30d",
+    );
+    expect(m.cardTime).toEqual([]);
+    expect(m.phaseMedians).toEqual([]);
+  });
+
+  it("has no median for a phase that only has an open sample", () => {
+    const db = new Db(":memory:");
+    db.run(
+      "INSERT INTO events (at, project, card, kind, actor, data) VALUES ('2026-12-10T06:00:00Z', 'app', 'APP-1', 'card.status_changed', 'heart', ?)",
+      JSON.stringify({ from: "ready", to: "in_progress" }),
+    );
+    const m = new UsageMetricsReader({ db, forecasts: () => [], now: () => NOW }).read("24h");
+    expect(m.phaseMedians).toEqual([
+      { type: "unknown", phase: "in_progress", medianMs: null, n: 0, backfilled: 0 },
+    ]);
+    expect(m.cardTime[0]).toMatchObject({ workingMs: 6 * HOUR, running: true });
+  });
+});
