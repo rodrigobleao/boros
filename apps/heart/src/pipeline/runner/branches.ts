@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { branchName, type Card, type Project } from "@boros/shared";
 import { brokenWorktree, Git, keptRef, restedWorktree, setWorktreeAside } from "../../git";
 import type { FangReport } from "../../sessions/protocol";
@@ -258,6 +258,7 @@ export class RunnerBranches {
     if (!kept) throw new Error(`The work in ${worktree} could not be kept, so it is not removed`);
     // An interrupted run keeps a branch that was never pushed, like a retry.
     // Nor is a branch holding the work of a run that ended blocked ever started over, however the card came back.
+    await this.freeBranch(project, card, git, worktree, branch);
     const holds = retry !== null || interrupted || this.holdsWork(project.slug, card.id, branch);
     const start = await cardStart(git, branch, { retry: holds, fresh: scratch });
     if (start.kind === "resume") {
@@ -285,6 +286,50 @@ export class RunnerBranches {
     // The new branch exists now: a later restart continues on it.
     if (retry && scratch) this.saveRetry(project.slug, card.id, { ...retry, scratch: false });
     return { resumed: false, remote: null, scratch, interrupted };
+  }
+
+  /**
+   * Free `branch` from any other worktree that has it checked out, since git lets one worktree hold a branch. A
+   * worktree of this card left under an older folder name (an alias) is kept and removed; the work in it is not lost.
+   * One a running card, a live session or anything else uses is left untouched and the start fails naming it.
+   */
+  async freeBranch(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    git: Git,
+    worktree: string,
+    branch: string,
+  ): Promise<void> {
+    // Git reports real paths; the folders boros made may be named through a link.
+    const real = (path: string): string => {
+      try {
+        return realpathSync(path);
+      } catch {
+        return resolve(path);
+      }
+    };
+    const mine = join(real(dirname(worktree)), basename(worktree));
+    const root = real(join(this.d.worktreesDir, project.slug));
+    for (const holder of await git.worktreesHolding(branch)) {
+      if (resolve(holder) === mine) continue;
+      const name = basename(holder);
+      const older =
+        real(dirname(holder)) === root &&
+        !this.active.has(`${project.slug}/${name}`) &&
+        this.d.db.get<{ id: string }>(
+          "SELECT id FROM card_aliases WHERE project = ? AND alias = ? AND id = ?",
+          project.slug,
+          name,
+          card.id,
+        ) !== undefined;
+      if (!older)
+        throw new Error(`Branch ${branch} is checked out in ${holder}, which is in use: it is left as it is`);
+      const message = `wip(${card.id}): kept before moving to its new worktree`;
+      if (!(await this.keepOrReport(project, card, holder, message)))
+        throw new Error(`The work in ${holder} could not be kept, so it is not removed`);
+      await git.removeWorktree(holder);
+    }
   }
 
   /**
