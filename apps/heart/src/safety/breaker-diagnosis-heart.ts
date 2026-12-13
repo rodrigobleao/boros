@@ -59,6 +59,7 @@ export function heartDiagnosisDeps(heart: Heart, project: Project): DiagnosisDep
         test: finding.test,
         cards: finding.cards,
         sha: finding.sha,
+        files: await repoFiles(heart, repoOf(finding.repo).path),
       });
       const all = await heart.backend.listCards(project);
       const open = all.filter((c) => c.status !== "done" && c.status !== "cancelled");
@@ -86,6 +87,20 @@ export function heartDiagnosisDeps(heart: Heart, project: Project): DiagnosisDep
     },
     wakeHead: (slug, brief) => wakeHeadWith(heart, slug, brief),
   };
+}
+
+/**
+ * The files of a repository's checkout, from its root: a CI job prints test paths relative to the folder it ran in,
+ * and these turn them into paths from the root (FIX-264). Undefined when git cannot list them (the printed path is
+ * used as it is).
+ */
+async function repoFiles(heart: Heart, path: string): Promise<string[] | undefined> {
+  const listed = await new Git(path).tryRun("ls-files", "-z");
+  if (!listed.ok) {
+    heart.d.log?.warn(`could not list the files of ${path}: ${listed.out.slice(0, 200)}`);
+    return undefined;
+  }
+  return listed.out.split("\0").filter((f) => f !== "");
 }
 
 /** Main's CI at its current commit: the classifier's verdict, or the check state when CI cannot be inspected. */

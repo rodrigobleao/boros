@@ -204,15 +204,66 @@ export async function runDiagnosis(project: string, d: DiagnosisDeps): Promise<S
 
 const TITLE = "Breaker: a test fails on several cards: ";
 
-/** The FIX card naming a test that fails on several cards while main is green: everything but id, time and risk. */
+/** Where a printed test file lives in the repository. */
+export type TestLocation =
+  /** The file, from the repository root (several when the printed path is ambiguous). */
+  | { kind: "found"; paths: string[] }
+  /** No file matches: the closest existing folders (`<dir>/**`), or `**` when no folder of the path exists. */
+  | { kind: "missing"; printed: string; scope: string[] };
+
+/**
+ * Resolve a test path as a CI job printed it (relative to the folder the job ran in, such as `apps/heart`) to the
+ * repository's files: a file that is the path, or ends with `/<path>`. When none does, the deepest folder of the
+ * path that exists in the repository, found the same way.
+ */
+export function locateTestFile(printed: string, files: readonly string[]): TestLocation {
+  const clean = printed.replace(/^\.\//, "");
+  const under = (p: string, tail: string) => p === tail || p.endsWith(`/${tail}`);
+  const paths = files.filter((f) => under(f, clean));
+  if (paths.length > 0) return { kind: "found", paths: [...paths].sort() };
+  const dirs = new Set<string>();
+  for (const f of files) {
+    const parts = f.split("/");
+    for (let i = 1; i < parts.length; i++) dirs.add(parts.slice(0, i).join("/"));
+  }
+  const segments = clean.split("/").slice(0, -1);
+  for (let n = segments.length; n > 0; n--) {
+    const tail = segments.slice(0, n).join("/");
+    const found = [...dirs].filter((d) => under(d, tail)).sort();
+    if (found.length > 0) return { kind: "missing", printed: clean, scope: found.map((d) => `${d}/**`) };
+  }
+  return { kind: "missing", printed: clean, scope: ["**"] };
+}
+
+/**
+ * The FIX card naming a test that fails on several cards while main is green: everything but id, time and risk.
+ * `files` lists the repository's files, to turn the printed test path into a path from the repository root (FIX-264);
+ * without it the printed path is used as it is.
+ */
 export function testFixDraft(m: {
   project: string;
   repo: string;
   test: string;
   cards: readonly string[];
   sha: string;
+  files?: readonly string[];
 }): Omit<Card, "id" | "createdAt"> {
   const file = testFile(m.test);
+  const location: TestLocation | null = file && m.files ? locateTestFile(file, m.files) : null;
+  const writeScope =
+    location?.kind === "found"
+      ? location.paths
+      : location?.kind === "missing"
+        ? location.scope
+        : file
+          ? [file]
+          : ["**"];
+  const notFound =
+    location?.kind === "missing"
+      ? [
+          `The test file \`${location.printed}\` was not found in the repository at the time of filing: the write scope is the closest existing folder (${location.scope.join(", ")}). Find where the test lives first.`,
+        ]
+      : [];
   return {
     title: `${TITLE}${m.test}`.slice(0, 200),
     project: m.project,
@@ -226,7 +277,7 @@ export function testFixDraft(m: {
     dependsOn: [],
     consumes: [],
     produces: [],
-    writeScope: file ? [file] : ["**"],
+    writeScope,
     tokenBudget: 150_000,
     acceptance: [
       `\`${m.test}\` passes reliably: it no longer fails on cards that do not touch it.`,
@@ -236,6 +287,7 @@ export function testFixDraft(m: {
     description: [
       `The circuit breaker opened: the test \`${m.test}\` failed on ${m.cards.length} cards (${m.cards.join(", ")}) while CI on main was green at ${m.sha.slice(0, 12)}.`,
       "It is flaky or depends on something the cards share (order, time, the environment): find the cause and make it pass reliably.",
+      ...notFound,
     ].join("\n\n"),
     references: [],
   };

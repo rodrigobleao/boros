@@ -1,7 +1,13 @@
 import type { EventName } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import type { CiVerdict } from "../ci/classify";
-import { type DiagnosisDeps, groupFailures, type MainReading, runDiagnosis } from "./breaker-diagnosis";
+import {
+  type DiagnosisDeps,
+  groupFailures,
+  type MainReading,
+  runDiagnosis,
+  testFixDraft,
+} from "./breaker-diagnosis";
 import { Safety } from "./safety";
 
 const MIN = 60_000;
@@ -96,6 +102,34 @@ describe("groupFailures", () => {
       ["src/y.test.ts > y", ["A-2"]],
       ["jobs and steps (no test named)", ["A-3"]],
     ]);
+  });
+});
+
+describe("the FIX card of a test failing on several cards (FIX-264)", () => {
+  const files = [
+    "package.json",
+    "apps/heart/package.json",
+    "apps/heart/src/heart/x.test.ts",
+    "apps/heart/src/heart/x.ts",
+    "apps/ui/src/main.tsx",
+  ];
+  const draft = (test: string) =>
+    testFixDraft({ project: "app", repo: "web", test, cards: ["A-1", "A-2"], sha: SHA, files });
+
+  it("scopes the card to the test's path from the repository root when the job ran in a package folder", () => {
+    const card = draft("src/heart/x.test.ts > x > works");
+    expect(card.writeScope).toEqual(["apps/heart/src/heart/x.test.ts"]);
+    expect(card.description).not.toContain("was not found");
+  });
+
+  it("files the card with the closest existing folder and says so when no file matches the path", () => {
+    const card = draft("src/heart/gone.test.ts > gone");
+    expect(card.writeScope).toEqual(["apps/heart/src/heart/**"]);
+    expect(card.description).toContain("`src/heart/gone.test.ts` was not found in the repository");
+    expect(card.description).toContain("apps/heart/src/heart/**");
+    const nowhere = draft("lib/none/y.test.ts > y");
+    expect(nowhere.writeScope).toEqual(["**"]);
+    expect(nowhere.description).toContain("`lib/none/y.test.ts` was not found in the repository");
   });
 });
 
