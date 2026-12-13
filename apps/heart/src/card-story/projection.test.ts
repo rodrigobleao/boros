@@ -144,4 +144,26 @@ describe("the card story projection (ADR 0088)", () => {
     await t.consumers.idle();
     expect(stories.read("app", "APP-1")).toEqual(before);
   });
+
+  it("measures an open phase to the time of the reading and shows a follow-up's current status", async () => {
+    const t = boot(":memory:");
+    const stories = watchCardStories(t.consumers, t.db);
+    t.move(1, null, "ready");
+    t.move(2, "ready", "in_progress");
+    t.db.kvSet("finding-of:app/APP-2", "APP-1");
+    await t.consumers.idle();
+
+    const open = (now: Date) => stories.read("app", "APP-1", now)?.phases.find((p) => p.end === null);
+    expect(open(new Date(at(12)))?.durationMs).toBe(10 * 60_000);
+    expect(open(new Date(at(22)))?.durationMs).toBe(20 * 60_000);
+
+    expect(stories.read("app", "APP-1")?.followUps).toMatchObject([{ ref: "APP-2", status: null }]);
+    t.db.run(
+      "INSERT INTO cards (project, id, status, risk, json, updated_at) VALUES ('app', 'APP-2', 'done', 'low', '{\"title\":\"t\"}', ?)",
+      at(50),
+    );
+    expect(stories.read("app", "APP-1")?.followUps).toMatchObject([
+      { ref: "APP-2", status: "done", title: "t" },
+    ]);
+  });
 });

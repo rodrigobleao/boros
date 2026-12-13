@@ -26,6 +26,9 @@ cursor, and the log produces them again. Nothing else is a source of truth: the 
 ## Consequences
 
 - One request and one schema for a card's whole story; a new fact about a card is added to this projection.
-- A fact changes the story only when an event of the card follows it (stops, findings and merges are always followed by
+- What depends on the moment of reading is never taken from the stored story: the endpoint measures open phases
+  (duration, tokens, cost) up to the time of the reading, as the timeline does, and reads each follow-up's current
+  status, which no event of this card announces.
+- Any other fact changes the story only when an event of the card follows it (stops, findings and merges are always followed by
   a status change or `card.merged`); a card with no event yet is built on read.
 - Storing in `kv` needs no migration; if stories grow large a table of their own is an additive follow-up.

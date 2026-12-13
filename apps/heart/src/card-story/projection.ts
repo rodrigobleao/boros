@@ -169,15 +169,20 @@ function followUpsOf(db: Db, project: string, card: string): StoryFollowUp[] {
   return [...cards, ...sweeps];
 }
 
+function phasesOf(db: Db, project: string, card: string, now: Date) {
+  return cardTimeline(db, project, card, now).attempts.flatMap((a) =>
+    a.phases.map((p) => ({ ...p, attempt: a.attempt })),
+  );
+}
+
 /** Builds a card's whole story from the log and what the heart recorded beside it; `now` closes open phases. */
 export function buildStory(db: Db, project: string, card: string, now: Date, seq: number): CardStory {
-  const timeline = cardTimeline(db, project, card, now);
   return CardStory.parse({
     project,
     card,
     seq,
     attempts: cardHistory(db, project, card).attempts,
-    phases: timeline.attempts.flatMap((a) => a.phases.map((p) => ({ ...p, attempt: a.attempt }))),
+    phases: phasesOf(db, project, card, now),
     statusChanges: statusChanges(db, project, card),
     stops: stopsOf(db, project, card),
     reviewFindings: findingsOf(db, project, card),
@@ -209,12 +214,21 @@ export class CardStories {
     );
   };
 
-  /** The stored story, or null when no event of the card has been projected. */
-  read(project: string, card: string): CardStory | null {
+  /**
+   * The stored story with what depends on the moment of reading made current: open phases are measured (and their
+   * tokens summed) up to `now`, and follow-ups show the status they have now, which no event of this card announces.
+   * Null when no event of the card has been projected.
+   */
+  read(project: string, card: string, now: Date = new Date()): CardStory | null {
     const raw = this.db.kvGet(keyOf(project, card));
     if (raw === null) return null;
     const story = CardStory.safeParse(JSON.parse(raw));
-    return story.success ? story.data : null;
+    if (!story.success) return null;
+    return CardStory.parse({
+      ...story.data,
+      phases: phasesOf(this.db, project, card, now),
+      followUps: followUpsOf(this.db, project, card),
+    });
   }
 
   /** Forgets every story and reads the log again from its oldest event. */
