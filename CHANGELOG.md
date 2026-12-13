@@ -6,6 +6,24 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.45] - 2026-12-13
+
+### Added
+
+- Record each CI job's start, end and duration, and write card.merged on every merge (HEART-185)
+- Card timeline: record status intervals from the card cache (HEART-165)
+- Each session records the size of its fixed prompt, part by part (HEART-179)
+- Lick all on the board asks for confirmation (UI-56)
+- Chat inputs grow with the text up to three lines (UI-55)
+- Incidents, part 2a: one GitHub issue per incident, its count and hourly comments, and the FIX card on the same issue (HEART-158)
+
+### Fixed
+
+- A half-open circuit breaker waits forever on a trial card that cannot pass, and holds the card that fixes it (FIX-265)
+- A card filed by the circuit breaker names the failing test's path without its package folder (FIX-264)
+- Biting a card the breaker lets through still answers that the breaker holds it (FIX-266)
+- No permission level without file tools for tool-less sessions (FIX-267)
+
 ## [0.4.44] - 2026-12-13
 
 ### Added
