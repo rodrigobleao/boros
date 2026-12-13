@@ -85,10 +85,14 @@ export function inspectorDefinitions(tools: InspectorTool[]): Array<SdkMcpToolDe
 /** How long Claude keeps boros sessions' transcripts (days): about ten years, so a resume never finds them gone. */
 export const TRANSCRIPT_DAYS = 3650;
 
+/** Every built-in tool a tool-less session (StartOptions.noTools) is denied. */
+const ALL_BUILTIN_TOOLS = [...new Set(Object.values(TOOLS).flat()), "WebSearch", "WebFetch"];
+
 export function claudeOptions(opts: StartOptions, pluginPath: string | null): Options {
-  const allowed: string[] = [...TOOLS[opts.level]];
-  if (opts.allowWebSearch) allowed.push("WebSearch", "WebFetch");
-  const inspector = opts.inspector ?? [];
+  const noTools = opts.noTools === true;
+  const allowed: string[] = noTools ? [] : [...TOOLS[opts.level]];
+  if (opts.allowWebSearch && !noTools) allowed.push("WebSearch", "WebFetch");
+  const inspector = noTools ? [] : (opts.inspector ?? []);
   allowed.push(...inspector.map((t) => inspectorToolName(t.name)));
   return {
     cwd: opts.cwd,
@@ -103,7 +107,7 @@ export function claudeOptions(opts: StartOptions, pluginPath: string | null): Op
     settings: { cleanupPeriodDays: TRANSCRIPT_DAYS },
     systemPrompt: { type: "preset", preset: "claude_code", append: opts.instructions },
     allowedTools: allowed,
-    disallowedTools: opts.allowWebSearch ? [] : ["WebSearch", "WebFetch"],
+    disallowedTools: noTools ? ALL_BUILTIN_TOOLS : opts.allowWebSearch ? [] : ["WebSearch", "WebFetch"],
     permissionMode: "dontAsk",
     plugins: pluginPath ? [{ type: "local", path: pluginPath }] : [],
     ...(inspector.length > 0
