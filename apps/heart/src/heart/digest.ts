@@ -1,7 +1,15 @@
-import { type Card, type Digest, isSingleRepo, type UndoEntry } from "@boros/shared";
-import { type DigestSources, RELEASE_REF } from "../digest/digest";
+import {
+  BOROS_SLUG,
+  type Card,
+  isSingleRepo,
+  type MemoryItem,
+  type SloReportView,
+  type UndoEntry,
+} from "@boros/shared";
+import { type DigestSources, type DigestView, RELEASE_REF } from "../digest/digest";
 import { windowText } from "../feast/usage";
 import type { Heart } from "../heart";
+import { type MemoryAction, memoryStore, runMemoryAction } from "../memory/actions";
 import { blockedWhy, digestWhy } from "../pipeline/recovery";
 import { NO_TOKENS, type RunFacts, runSummaryLine } from "../runs/summary";
 import { unproducedContracts, unproducedReason } from "../scheduler/preflight";
@@ -13,8 +21,61 @@ import { DIGEST_STUCK, HEART_CARD } from "./support";
 
 /** The digest the user audits and the summaries of eat and lick all runs. */
 export class HeartDigest {
+  /** Every memory item: the global ones and each project's, with the files that could not be read. */
+  memoryList(this: Heart): {
+    global: MemoryItem[];
+    projects: Array<{ project: string; items: MemoryItem[] }>;
+    problems: Array<{ file: string; reason: string }>;
+  } {
+    const store = memoryStore(this);
+    const global = store.list("global");
+    const projects = store.projects().map((project) => ({ project, ...store.list({ project }) }));
+    return {
+      global: global.items,
+      projects: projects.map((p) => ({ project: p.project, items: p.items })),
+      problems: [...global.problems, ...projects.flatMap((p) => p.problems)],
+    };
+  }
+
+  /**
+   * Create or replace a memory item for the UI, the CLI or the daily review (`origin` names the source: the app, the
+   * CLI, or the user message a review proposal came from). Audited, so the digest lists it and offers an undo.
+   * Throws when the scope or the item is invalid.
+   */
+  memoryPut(
+    this: Heart,
+    scope: string,
+    input: { name: string; description: string; type: MemoryItem["type"]; body: string },
+    origin: string,
+  ): string {
+    const { chatProject, memScope } = parseMemoryScope(scope);
+    const exists = memoryStore(this)
+      .list(chatProject ? { project: chatProject } : "global")
+      .items.some((i) => i.name === input.name);
+    const action: MemoryAction = exists
+      ? { action: "update", ...input, scope: memScope }
+      : { action: "remember", ...input, scope: memScope };
+    return runMemoryAction(this, chatProject, action, origin);
+  }
+
+  /** Remove a memory item for the UI or the CLI; audited and undoable like a head's forget. */
+  memoryDelete(this: Heart, scope: string, name: string, origin: string): string {
+    const { chatProject, memScope } = parseMemoryScope(scope);
+    return runMemoryAction(this, chatProject, { action: "forget", name, scope: memScope }, origin);
+  }
+
+  /** An item the daily review proposes: saved with the message it came from as its source, and listed in the digest. */
+  proposeMemory(
+    this: Heart,
+    scope: string,
+    input: { name: string; description: string; type: MemoryItem["type"]; body: string },
+    sourceMessage: string,
+  ): string {
+    return this.memoryPut(scope, input, `review of ${sourceMessage}`);
+  }
+
   /** A project's digest as it stands; `opened` counts it as opened by the user. */
-  async digestOf(this: Heart, projectSlug: string, opened = false): Promise<Digest> {
+  async digestOf(this: Heart, projectSlug: string, opened = false): Promise<DigestView> {
     const project = this.projects.get(projectSlug);
     if (opened) this.digest.open(project.slug);
     return this.digest.view(project.slug);
@@ -223,6 +284,8 @@ export class HeartDigest {
     const quarantine = this.runner.ci.quarantined(projectSlug, this.now());
     const sweep = digestSweep(this.d.db, this.sweep, projectSlug, this.now());
     const singleRepo = isSingleRepo(this.projects.get(projectSlug));
+    // boros's SLOs (boros#1200) measure boros itself: only its own project's digest shows them.
+    const slo = projectSlug === BOROS_SLUG ? await this.sloReport() : null;
     return {
       decisions,
       actions,
@@ -232,7 +295,19 @@ export class HeartDigest {
       quarantine,
       sweep,
       singleRepo,
+      ...(slo ? { slo } : {}),
     };
+  }
+
+  /**
+   * boros's SLO report (boros#1200): the error budget's last one (boros#1199), or the first one computed when there is
+   * none yet; null when it cannot be computed.
+   */
+  async sloReport(this: Heart): Promise<SloReportView | null> {
+    const last = this.errorBudget.current();
+    if (last) return last;
+    await this.errorBudget.settled();
+    return this.errorBudget.current();
   }
 
   /**
@@ -317,4 +392,12 @@ export class HeartDigest {
       idle: sources.idle,
     };
   }
+}
+
+/** `global` or `project:<slug>` into the project a memory action runs for and the scope it names. */
+function parseMemoryScope(scope: string): { chatProject: string | null; memScope: "global" | "project" } {
+  if (scope === "global") return { chatProject: null, memScope: "global" };
+  const m = /^project:([A-Za-z0-9][A-Za-z0-9._-]*)$/.exec(scope);
+  if (!m?.[1]) throw new Error(`invalid memory scope ${scope}: use global or project:<slug>`);
+  return { chatProject: m[1], memScope: "project" };
 }
