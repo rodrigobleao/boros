@@ -208,7 +208,7 @@ const TITLE = "Breaker: a test fails on several cards: ";
 export type TestLocation =
   /** The file, from the repository root (several when the printed path is ambiguous). */
   | { kind: "found"; paths: string[] }
-  /** No file matches: the closest existing folders (`<dir>/**`), or `**` when no folder of the path exists. */
+  /** No file matches: the closest existing folders (`<dir>/**`), or the printed path when no folder of it exists. */
   | { kind: "missing"; printed: string; scope: string[] };
 
 /**
@@ -232,7 +232,9 @@ export function locateTestFile(printed: string, files: readonly string[]): TestL
     const found = [...dirs].filter((d) => under(d, tail)).sort();
     if (found.length > 0) return { kind: "missing", printed: clean, scope: found.map((d) => `${d}/**`) };
   }
-  return { kind: "missing", printed: clean, scope: ["**"] };
+  // No folder of the path exists either (a checkout that lags, a path the job printed from the root): the printed
+  // path is the best guess left, and narrower than the whole repository.
+  return { kind: "missing", printed: clean, scope: [clean] };
 }
 
 /**
@@ -261,7 +263,7 @@ export function testFixDraft(m: {
   const notFound =
     location?.kind === "missing"
       ? [
-          `The test file \`${location.printed}\` was not found in the repository at the time of filing: the write scope is the closest existing folder (${location.scope.join(", ")}). Find where the test lives first.`,
+          `The test file \`${location.printed}\` was not found in the repository at the time of filing: the write scope is the closest existing match (${location.scope.join(", ")}). Find where the test lives first.`,
         ]
       : [];
   return {

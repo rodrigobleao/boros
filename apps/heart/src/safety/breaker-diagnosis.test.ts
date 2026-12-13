@@ -128,7 +128,7 @@ describe("the FIX card of a test failing on several cards (FIX-264)", () => {
     expect(card.description).toContain("`src/heart/gone.test.ts` was not found in the repository");
     expect(card.description).toContain("apps/heart/src/heart/**");
     const nowhere = draft("lib/none/y.test.ts > y");
-    expect(nowhere.writeScope).toEqual(["**"]);
+    expect(nowhere.writeScope).toEqual(["lib/none/y.test.ts"]);
     expect(nowhere.description).toContain("`lib/none/y.test.ts` was not found in the repository");
   });
 });
