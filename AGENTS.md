@@ -13,8 +13,8 @@ on it like on any other project (it is registered as the `boros` project).
 
 ## Map
 
-- `apps/heart` — the daemon. Orchestration (sessions, runner, scheduler, merge), economy (`feast/`: Feast, Always
-  Feasting, quota), provisioning (`provisioning/`: new projects, coil, references, prey proposals), prey
+- `apps/heart` — the daemon. Orchestration (sessions, runner, scheduler, merge), economy (`feast/`: Feast,
+  self-consumption, quota), provisioning (`provisioning/`: new projects, coil, references, prey proposals), prey
   service, sandbox policy, GitHub, server, CLI.
 - `apps/ui` — the PWA. Colours: the scheme in `apps/ui/src/themes/` (the file to edit) and the roles components
   use in `apps/ui/src/tokens.css`; never a raw colour in a component.

@@ -11,7 +11,14 @@ import { useEffect, useId, useState } from "react";
 import { ReleaseMajor } from "../components/ReleaseMajor";
 import { SettingsAi } from "../components/SettingsAi";
 import { api } from "../lib/api";
-import { AI_SECTION, loadOpenSections, sectionFromHash, toggleSection } from "../lib/settings-sections";
+import {
+  AI_SECTION,
+  loadOpenSections,
+  SETTING_CHOICES,
+  SETTINGS_SECTIONS,
+  sectionFromHash,
+  toggleSection,
+} from "../lib/settings-sections";
 
 interface SettingsResponse {
   values: Settings;
@@ -19,34 +26,7 @@ interface SettingsResponse {
   overrides: Record<string, unknown>;
 }
 
-const SECTIONS: Array<{ key: keyof Settings; title: string; help: string }> = [
-  { key: "feast", title: "Feast", help: "When eating stops and resumes." },
-  { key: "alwaysFeasting", title: "Always Feasting", help: "Using leftover quota before each reset." },
-  {
-    key: "scheduler",
-    title: "Agents",
-    help: "Parallel agents adapt to your Mac and the queue; the ceiling is a safety stop.",
-  },
-  { key: "quality", title: "Quality", help: "Review rounds, failures, and which risks need your approval." },
-  { key: "cards", title: "Cards", help: "How long a card's agent may go without progress." },
-  {
-    key: "interview",
-    title: "Interview",
-    help: "How the boros chat asks questions, and how many interview chats lick all keeps open at once when the judge answers (autonomous) or you do (manual).",
-  },
-  { key: "commands", title: "Commands", help: "Confirmations for command buttons." },
-  { key: "transcripts", title: "Transcripts", help: "How long full agent transcripts are kept." },
-  { key: "projects", title: "Projects", help: "Where new projects are created." },
-  { key: "sandbox", title: "Sandbox", help: "What agents may reach. Changes ask for Face ID." },
-  {
-    key: "scope",
-    title: "Write scope",
-    help: "Protected paths: a fang's request to widen its write scope with one of them goes to the judge instead of being granted at once. Projects add their own patterns.",
-  },
-  { key: "web", title: "Web", help: "Port of the local server (restart needed)." },
-];
-
-const RATIO_KEYS = new Set(["stopAtUsage", "weeklyReserve", "cpuLimit", "memoryLimit", "budgetAlert"]);
+const RATIO_KEYS = new Set(["stopAtUsage", "cpuLimit", "memoryLimit", "budgetAlert"]);
 
 /** Settings of a card that are token budgets: kept in the settings schema, never shown. */
 const HIDDEN_CARD_KEYS = new Set(["defaultTokenBudget", "budgetAlert"]);
@@ -75,8 +55,23 @@ function Leaf({
     Array.isArray(value) ? (value as unknown[]).join(", ") : String(value),
   );
   const label = key.replace(/([A-Z])/g, " $1").toLowerCase();
+  const choices = SETTING_CHOICES[path.join(".")];
   let input: React.ReactNode;
-  if (typeof value === "boolean") {
+  if (choices && typeof value === "string") {
+    input = (
+      <select
+        value={value}
+        onChange={(e) => onSave(e.target.value)}
+        className="rounded-lg border border-border bg-input px-2 py-1"
+      >
+        {choices.map((c) => (
+          <option key={c} value={c}>
+            {c}
+          </option>
+        ))}
+      </select>
+    );
+  } else if (typeof value === "boolean") {
     input = (
       <input
         type="checkbox"
@@ -464,7 +459,7 @@ export function SettingsPage() {
         </div>
       </CollapsibleSection>
 
-      {SECTIONS.map((s) => (
+      {SETTINGS_SECTIONS.map((s) => (
         <CollapsibleSection key={s.key} title={s.title} help={s.help} {...collapsible(s.key)}>
           <div className="divide-y divide-border">
             {leaves(

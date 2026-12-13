@@ -32,8 +32,7 @@ words come from the snake.
 | **Trail** | The history of agents whose card ended |
 | **Board** | The project's cards (GitHub Projects) |
 | **Feast** | The screen that shares the usage window between projects |
-| **Always Feasting** | Using quota that would be lost before each reset, while you are away |
-| **Today we are feasting** | Lets Always Feasting run even while you are active |
+| **self-consumption** | boros starting ready cards of eligible risk by itself, using the whole quota window (`selfConsumption.mode`, ADR 0090) |
 | **spec** | A request written in the Spec Kit format in its repository (`specs/<NNN>-<name>/`): `spec.md`, `plan.md` and `tasks.md` |
 | **phase** | A group of tasks in a spec's `tasks.md` (Setup, Foundational, one user story, or Polish); each becomes one card |
 | **card** | One unit of work: one repository, a write scope, dependencies, acceptance criteria, risk and budget |
