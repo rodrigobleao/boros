@@ -10,6 +10,7 @@ import {
   CreateSpecHeadAction,
   DoorType,
   EditCardRequest,
+  fileSafeCardRef,
   HEART_ACTION_SCHEMAS,
   InterviewQuestions,
   MemoryName,
@@ -25,6 +26,7 @@ import {
   WriteScope,
 } from "@boros/shared";
 import { z } from "zod";
+import { resolveScopeIds } from "../scheduler/implied-scope";
 
 /**
  * Agents talk back to the heart with fenced JSON blocks at the end of a message. Executors report their
@@ -647,15 +649,16 @@ interface CardRefs {
   descriptionAppend?: string;
   acceptance?: string[];
   dependsOn?: string[];
+  writeScope?: string[];
 }
 
 /**
  * The same fields with the ids the heart assigned: `ids` maps what the head wrote to the final id. Dependencies
- * follow every entry; prose only placeholders, since a number in a text may mean the card that already has it.
+ * follow every entry; the write scope the file-safe form of each id; prose only placeholders, since a number in a text may mean the card that already has it.
  */
 export function resolveCardRefs<T extends CardRefs>(fields: T, ids: ReadonlyMap<string, string>): T {
   const prose = (text: string): string => resolveProse(text, ids);
-  const { title, description, descriptionAppend, acceptance, dependsOn } = fields;
+  const { title, description, descriptionAppend, acceptance, dependsOn, writeScope } = fields;
   return {
     ...fields,
     ...(title !== undefined && { title: prose(title) }),
@@ -663,7 +666,12 @@ export function resolveCardRefs<T extends CardRefs>(fields: T, ids: ReadonlyMap<
     ...(descriptionAppend !== undefined && { descriptionAppend: prose(descriptionAppend) }),
     ...(acceptance && { acceptance: acceptance.map(prose) }),
     ...(dependsOn && { dependsOn: dependsOn.map((d) => ids.get(d) ?? d) }),
+    ...(writeScope && { writeScope: resolveScopeIds(writeScope, fileSafeIds(ids)) }),
   };
+}
+
+function fileSafeIds(ids: ReadonlyMap<string, string>): Map<string, string> {
+  return new Map([...ids].map(([from, to]) => [from, fileSafeCardRef(to)]));
 }
 
 function resolveProse(text: string, ids: ReadonlyMap<string, string>): string {
