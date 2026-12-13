@@ -38,6 +38,7 @@ import {
   type ReadyNewCard,
   resolveCardRefs,
 } from "../sessions/protocol";
+import { impliedScopeOf } from "./card-changes";
 import { singleRepoProject } from "./heads";
 import { auditNote, BACKLOG_CHANGES, describeAction, describeHeartAction, describeNewCard } from "./support";
 
@@ -450,14 +451,19 @@ export class HeartActions {
         if (card.status !== "backlog")
           throw new Error(`${card.id} is ${card.status}, not in the backlog: change it with update_card`);
         const { priority, rank, priorityCritical, ...fields } = action.fields;
-        const promoted = withPriorityChange(
+        const asked = withPriorityChange(
           Card.parse({ ...card, ...fields, status: "ready", backlog: undefined }),
           { priority, rank, priorityCritical },
         );
+        // The files its scope implies (FIX-229) join it, and never count toward the cap.
+        const implied = impliedScopeOf(this, project);
+        const promoted: Card = { ...asked, writeScope: implied.add(asked) };
         const all = await this.cards(project);
         this.refuseDeadDependencies(all, new Map(), [promoted]);
         this.refuseUnknownContracts(all, [promoted]);
-        const over = refuseOverCap([promoted], this.d.settings.get().scheduler.scopeCap);
+        const over = refuseOverCap([promoted], this.d.settings.get().scheduler.scopeCap, undefined, (c) =>
+          implied.countable({ ...c, repo: promoted.repo }),
+        );
         if (over) throw new Error(over);
         const ready = { ...promoted, risk: effectiveRisk(promoted, project.slug, this.d.settings.get()) };
         // The fields first, still in the backlog: the move to Ready is a status change, with its event.
@@ -655,12 +661,21 @@ export class HeartActions {
       // Placeholders are replaced everywhere in a card, its write scope included (FIX-258): a scope naming
       // `brain/changelog.d/WEB-?1.md` names the card's own fragment once it has its id, as a file may (`web-12`).
       const files = new Map([...refs].map(([from, to]) => [from, fileSafeCardRef(to)]));
+      // A Ready card's scope also holds the files it implies (FIX-229), which never count toward the cap.
+      const implied = impliedScopeOf(this, project);
       const cards = fresh.map((c) => {
         const resolved = resolveCardRefs(c, refs);
+        const id = renamed.get(c.id) ?? c.id;
         return {
           ...resolved,
-          ...("writeScope" in resolved && { writeScope: resolveScopeIds(resolved.writeScope, files) }),
-          id: renamed.get(c.id) ?? c.id,
+          ...("writeScope" in resolved && {
+            writeScope: implied.add({
+              id,
+              repo: resolved.repo,
+              writeScope: resolveScopeIds(resolved.writeScope, files),
+            }),
+          }),
+          id,
         };
       });
       try {
@@ -676,9 +691,12 @@ export class HeartActions {
           })),
         );
         // No Ready card wider than the cap (HEART-114): the head splits it before creating it.
+        const repoOf = new Map(cards.map((c) => [c.id, c.repo]));
         const over = refuseOverCap(
           cards.map((c) => ({ id: c.id, writeScope: "writeScope" in c ? c.writeScope : undefined })),
           this.d.settings.get().scheduler.scopeCap,
+          undefined,
+          (c) => implied.countable({ ...c, repo: repoOf.get(c.id) ?? project.repos[0]?.name ?? "" }),
         );
         if (over) throw new Error(over);
       } catch (e) {

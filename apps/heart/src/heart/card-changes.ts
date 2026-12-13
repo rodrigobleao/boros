@@ -1,6 +1,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Card, type CardStatus, type EditCardRequest, type Project, withPriorityChange } from "@boros/shared";
+import {
+  Card,
+  type CardStatus,
+  type EditCardRequest,
+  fileSafeCardRef,
+  type Project,
+  withPriorityChange,
+} from "@boros/shared";
 import type { Heart } from "../heart";
 import {
   type Candidate,
@@ -15,9 +22,10 @@ import { findingOfKey } from "../pipeline/recovery";
 import { type ReplanResult, readSplit, replanCard } from "../pipeline/replan";
 import type { RetryFrom } from "../pipeline/runner";
 import { scopeMatcher } from "../pipeline/write-request";
+import { explicitEntries, impliedRules, withImpliedScope } from "../scheduler/implied-scope";
 import { unknownContracts } from "../scheduler/preflight";
 import { effectiveRisk } from "../scheduler/risk";
-import { capReason, globFiles, overCap } from "../scheduler/scope-cap";
+import { capReason, cardOverCap, globFiles } from "../scheduler/scope-cap";
 import type { ScopeHistory } from "../scheduler/scope-refresh";
 import type { HistoryRange } from "../scheduler/scope-refresh-git";
 import { ScopeRefresher } from "../scheduler/scope-refresh-service";
@@ -62,6 +70,39 @@ function splitHoldsOf(heart: Heart): Map<string, Set<string>> {
     splitHolds.set(heart, map);
   }
   return map;
+}
+
+/** A card as the implied write scope rules read it (FIX-229). */
+export interface ScopedCard {
+  id: string;
+  repo: string;
+  writeScope: readonly string[];
+}
+
+/** The implied write scope (FIX-229) of a project's cards: what each needs, and what scheduler.scopeCap counts. */
+export interface ImpliedScope {
+  /** The card's write scope with what its entries imply appended (each once). */
+  add: (card: ScopedCard) => string[];
+  /** The entries of the card's write scope its planner chose: the cap counts only these. */
+  countable: (card: ScopedCard) => string[];
+}
+
+/**
+ * The implied write scope rules of `scheduler.impliedScope` for `project`'s cards (FIX-229): create_cards,
+ * promote_card and the replan add what they imply, and the cap never counts it. A rule for new files only (a new heart
+ * or runner module's wiring) reads the repository's tracked files.
+ */
+export function impliedScopeOf(heart: Heart, project: Project): ImpliedScope {
+  const rules = impliedRules(heart.d.settings.get().scheduler);
+  const files = (repo: string): readonly string[] | null => {
+    const path = project.repos.find((r) => r.name === repo)?.path;
+    return path ? heart.repoFiles.files(path) : null;
+  };
+  const ctx = (card: ScopedCard) => ({ card: fileSafeCardRef(card.id), repo: card.repo, files });
+  return {
+    add: (card) => withImpliedScope(card.writeScope, rules, ctx(card)),
+    countable: (card) => explicitEntries(card.writeScope, rules, ctx(card)),
+  };
 }
 
 /** Hold a card whose split failed for these write scopes: it starts again once its scope changes. */
@@ -306,7 +347,9 @@ export class HeartCardChanges {
           const path = project.repos.find((r) => r.name === repo)?.path;
           return path ? this.repoFiles.files(path) : null;
         });
-    if (!overCap(narrowed.writeScope, cap, files)) return narrowed;
+    // Implied entries (FIX-229) never count: a piece is never split again for the tests and fragments it implies.
+    const countable = impliedScopeOf(this, project).countable;
+    if (!cardOverCap(narrowed, cap, files, () => countable(narrowed))) return narrowed;
     const hold = (): null => {
       holdSplit(this, project.slug, card.id, [card.writeScope, narrowed.writeScope]);
       this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
@@ -314,7 +357,7 @@ export class HeartCardChanges {
     };
     // Its split already failed for this scope: held, and the head was told then.
     if (failed === JSON.stringify(narrowed.writeScope)) return hold();
-    const why = capReason(narrowed, cap, files);
+    const why = capReason(narrowed, cap, files, () => countable(narrowed));
     this.noteForHead(project.slug, `${card.id} waits: ${why}. A replan session splits it.`);
     const r = await this.replan(project, narrowed, why);
     if (r.ok && r.pieces[0]) return r.pieces[0];
@@ -364,6 +407,7 @@ export class HeartCardChanges {
         db: this.d.db,
         now: () => this.now(),
         warn: (message) => this.d.log?.warn(message),
+        implied: impliedScopeOf(this, project),
       },
       project,
       card,

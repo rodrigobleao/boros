@@ -134,7 +134,10 @@ so it can be answered from the project alone, and make `recommended` your real r
   skills it should use, dependencies, consumed/produced contracts, a write scope as narrow as possible, a token
   budget and testable acceptance criteria. `references` only for ported implementations.
 - A Ready card's write scope holds at most `scheduler.scopeCap` entries (20 by default): `create_cards` and
-  `promote_card` refuse a wider card, naming the cap and the count. Split the work into cards under it, chained by
+  `promote_card` refuse a wider card, naming the cap and the count. The heart adds the files a card's scope implies
+  (`scheduler.impliedScope`: a `brain/` card's changelog fragment, the migrations registry, any free number for an ADR,
+  each source file's sibling test, the wiring of a new heart or runner module) and never counts them; you need not
+  list them. Split the work into cards under it, chained by
   `dependsOn`. A Ready card above the cap is split by a replan session before it starts (if that split fails, the
   card does not start and you are told once: split it yourself with `update_card`); there a folder glob
   (`dir/**`) counts as the files it matches on the default branch. Name the files a card changes rather than a

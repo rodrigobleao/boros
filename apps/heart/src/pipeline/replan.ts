@@ -51,6 +51,26 @@ export interface ReplanDeps {
   db: Pick<Db, "kvGet" | "kvSet">;
   now: () => Date;
   warn: (message: string) => void;
+  /**
+   * The implied write scope (FIX-229, heart/card-changes.ts impliedScopeOf): what a piece's entries imply, and the
+   * entries the cap counts. Without it, a piece gets nothing added and every entry counts.
+   */
+  implied?: PieceImplied;
+}
+
+/** A card as the implied write scope rules read it. */
+interface ScopedCard {
+  id: string;
+  repo: string;
+  writeScope: readonly string[];
+}
+
+/** What the replan needs of the implied write scope rules. */
+export interface PieceImplied {
+  /** The write scope with what its entries imply appended. */
+  add: (card: ScopedCard) => string[];
+  /** The entries scheduler.scopeCap counts. */
+  countable: (card: ScopedCard) => string[];
 }
 
 /**
@@ -140,24 +160,64 @@ function lastReplanBlock(text: string): unknown {
  * Why a split may not be saved, or null: every piece within the cap, and no piece writes a path the card could not
  * (a glob only when the card had it, a path only when the card's scope covers it).
  */
-export function checkPieces(card: Card, pieces: ReplanPiece[], cap: number): string | null {
-  const covers = card.writeScope
-    .map((w) => parseScope(w, card.repo))
-    .map((s) => ({ repo: s.repo, match: picomatch(s.glob, { dot: true }) }));
+export function checkPieces(
+  card: Card,
+  pieces: ReplanPiece[],
+  cap: number,
+  implied?: Pick<PieceImplied, "countable">,
+): string | null {
+  const inScope = withinScope(card);
   const problems: string[] = [];
   for (const [i, p] of pieces.entries()) {
-    if (overCap(p.writeScope, cap))
-      problems.push(`piece ${i + 1} has ${new Set(p.writeScope).size} write scope entries, above ${cap}`);
+    // Implied entries (FIX-229) never count toward the cap, even when the piece lists them.
+    const counted = implied
+      ? implied.countable({ id: `${pieceArea(card)}-?${i + 1}`, repo: card.repo, writeScope: p.writeScope })
+      : p.writeScope;
+    if (overCap(counted, cap))
+      problems.push(`piece ${i + 1} has ${new Set(counted).size} write scope entries, above ${cap}`);
     for (const entry of p.writeScope) {
       // A piece placeholder (`FIX-?2`) is an id to come, not a pattern: the path it names is checked.
-      const { repo, glob } = parseScope(entry.replace(PIECE_PLACEHOLDER, "PIECE-0"), card.repo);
-      const ok = isGlob(glob)
-        ? card.writeScope.includes(entry)
-        : covers.some((c) => c.repo === repo && c.match(glob));
-      if (!ok) problems.push(`piece ${i + 1} writes ${entry}, outside ${card.id}'s write scope`);
+      if (!inScope(entry.replace(PIECE_PLACEHOLDER, "PIECE-0")))
+        problems.push(`piece ${i + 1} writes ${entry}, outside ${card.id}'s write scope`);
     }
   }
   return problems.length > 0 ? problems.join("; ") : null;
+}
+
+/** Whether the card could write a scope entry: a glob only when its scope holds it, a path when its scope covers it. */
+function withinScope(card: Card): (entry: string) => boolean {
+  const covers = card.writeScope
+    .map((w) => parseScope(w, card.repo))
+    .map((s) => ({ repo: s.repo, match: picomatch(s.glob, { dot: true }) }));
+  return (entry) => {
+    const { repo, glob } = parseScope(entry, card.repo);
+    return isGlob(glob)
+      ? card.writeScope.includes(entry)
+      : covers.some((c) => c.repo === repo && c.match(glob));
+  };
+}
+
+/**
+ * A piece's write scope with what its entries imply (FIX-229) appended, kept within the split card's scope: an implied
+ * entry naming the piece's own id (its changelog fragment) is in scope when the card's scope holds the card's own.
+ */
+export function withPieceImplied(
+  card: Card,
+  piece: ReplanPiece,
+  id: string,
+  implied?: PieceImplied,
+): string[] {
+  if (!implied) return piece.writeScope;
+  const added = implied
+    .add({ id, repo: card.repo, writeScope: piece.writeScope })
+    .slice(piece.writeScope.length);
+  const inScope = withinScope(card);
+  const own = new RegExp(
+    `(?<![\\w-])${fileSafeCardRef(id).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`,
+    "g",
+  );
+  const asCard = (entry: string): string => entry.replace(own, fileSafeCardRef(card.id));
+  return [...piece.writeScope, ...added.filter((e) => inScope(e) || inScope(asCard(e)))];
 }
 
 function prompt(card: Card, cap: number, reason: string): string {
@@ -204,7 +264,7 @@ async function askPieces(
         return { reason: `the replan session failed: ${turn.text.slice(0, 200)}` };
       const parsed = ReplanAnswer.safeParse(lastReplanBlock(turn.text));
       if (parsed.success) {
-        const problem = checkPieces(card, parsed.data.pieces, cap);
+        const problem = checkPieces(card, parsed.data.pieces, cap, d.implied);
         if (!problem) return { pieces: parsed.data.pieces };
         why = problem;
       } else if (lastReplanBlock(turn.text) !== null)
@@ -267,7 +327,7 @@ export async function replanCard(
         title: p.title,
         description: p.description,
         acceptance: p.acceptance,
-        writeScope: p.writeScope,
+        writeScope: withPieceImplied(card, p, id, d.implied),
         status: "ready",
         dependsOn: [previous],
         consumes: [],
@@ -299,7 +359,7 @@ export async function replanCard(
     title: kept.title,
     description: kept.description ?? card.description,
     acceptance: kept.acceptance,
-    writeScope: kept.writeScope,
+    writeScope: withPieceImplied(card, kept, card.id, d.implied),
     produces: [],
   });
   await d.backend.updateCard(project, head);
