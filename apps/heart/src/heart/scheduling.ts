@@ -13,6 +13,7 @@ import type { Heart } from "../heart";
 import { footprintLine } from "../janitor/footprint";
 import { mergeHistory } from "../pipeline/card-stops";
 import { type BlockCause, FREE_RETRY } from "../pipeline/recovery";
+import { readRestructures } from "../pipeline/runner/scope";
 import { type Combined, testCombined } from "../queue/combined";
 import { diagnoseBreakers } from "../safety/breaker-diagnosis-heart";
 import { concurrencyRules, exclusiveFilesIn, exclusiveGlobs } from "../scheduler/concurrency";
@@ -183,6 +184,8 @@ export class HeartScheduling {
       waited: this.scopeWaits.waited(slug),
       released,
       waitsOn: this.runningWaits(),
+      // Files cards' branches were seen to move or delete: each card holds them alone until it merges (HEART-169).
+      restructures: readRestructures(this.d.db, slug),
       queued: new Set(
         this.queue
           .view(slug)
