@@ -1,6 +1,6 @@
 import { realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import type { Card, Project } from "@boros/shared";
+import { type Card, type Project, pullRequestTitle } from "@boros/shared";
 import { z } from "zod";
 import { stopOutcome } from "../../attempts/record";
 import { isBudgetRefusal } from "../../connectivity/connectivity";
@@ -610,9 +610,15 @@ export class RunnerRun {
       const pr = await this.pullRequest(project, card, git, start, {
         branch,
         base: defaultBranch,
-        title: `${card.type}(${card.id}): ${card.title}`,
+        title: pullRequestTitle(card),
         body: [
-          prBody(card, report, references, this.d.decisions?.assumptions(project.slug, card.id) ?? []),
+          prBody(
+            project,
+            card,
+            report,
+            references,
+            this.d.decisions?.assumptions(project.slug, card.id) ?? [],
+          ),
           this.sweeps?.checklist(project.slug, card, await branchCommits(wt, work)) ?? "",
           proof,
         ]

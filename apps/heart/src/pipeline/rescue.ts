@@ -1,6 +1,13 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import type { Card, CardStatus, EventName, Project } from "@boros/shared";
+import {
+  type Card,
+  type CardStatus,
+  closesCardIssue,
+  type EventName,
+  type Project,
+  pullRequestTitle,
+} from "@boros/shared";
 import type { CardsBackend } from "../core/backend";
 import type { CardIds } from "../db/card-ids";
 import type { Db } from "../db/database";
@@ -171,8 +178,14 @@ export class RescueService {
           r.card,
           r.branch,
           r.defaultBranch,
-          `fix(${r.card.id}): ${r.card.title}`,
-          `Closes #${r.card.issue?.number ?? "?"}\n\nRescue session started and shipped by the user (ADR 0014).\n\nChanged: ${changed.join(", ")}`,
+          pullRequestTitle({ type: "fix", title: r.card.title }),
+          [
+            closesCardIssue(project, r.card),
+            "Rescue session started and shipped by the user (ADR 0014).",
+            `Changed: ${changed.join(", ")}`,
+          ]
+            .filter((x) => x !== null)
+            .join("\n\n"),
         );
       }
       this.d.tell(r.project, r.sessionId, `Shipping: pull request ${r.pr.url}. The review is running.`);
