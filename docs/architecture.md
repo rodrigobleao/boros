@@ -612,7 +612,7 @@ is cleared when the card's run ends.
   project furthest below its share; a project with nothing to start lends its share.
 - Eating uses the whole window: it pauses only when the window is full and resumes automatically after the reset
   (`feast.stopAtUsage` no longer stops it, boros#1202).
-- **Self-consumption** (`selfConsumption.mode`, on or off) replaces Always Feasting: while on, every project not
+- **Self-consumption** (`selfConsumption.mode`, on or off, [ADR 0090](adr/0090-self-consumption-without-reserve.md)): while on, every project not
   eat-locked takes the ready cards whose risk is in `selfConsumption.eligibleRisks`, with no planned start, no
   reserve of the session or weekly window and no stop threshold: known, unknown, stale or high usage never holds it
   back (a refused window pauses the cards that hit it, as for any card). The Feast screen shows the mode with a switch

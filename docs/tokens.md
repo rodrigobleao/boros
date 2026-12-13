@@ -25,7 +25,7 @@ tokens of a chat; a multi-agent system about 15×. Multi-agent work only pays wh
 7. **Brakes.** A token budget per card (alert at 80%, stop at 100%), loop detection (the same tool call 3 times in a
    row stops the turn), at most 2 failures before the card goes back to the head, at most 2 review rounds.
 8. **Measured, not guessed.** Cost and tokens per run are stored for every session; the 5-hour and weekly usage come
-   from the runtime itself. Feast uses them to share the window and to plan Always Feasting.
+   from the runtime itself. Feast uses them to share the window.
 
 ## Where to look
 

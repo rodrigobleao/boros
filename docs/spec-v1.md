@@ -25,7 +25,7 @@ boros is a personal, local-first system that plans, builds and evolves software 
 | Commands | *(free text)* = **lick**, **hatch**, **coil**, **bite**, **eat**, **shed**, **evolve**, **strike**, **milk**, **rattle**, **bask** |
 | Internal stages | flick (triage), chew (review), swallow (merge), digest (lessons) |
 | Roles | head (orchestrator), fang (executor), chew (reviewer), heart (daemon) |
-| UI | **boros** tab, **Fangs**, **Trail** (history), **Board**, **Feast**, **Always Feasting**, toggle **Today we are feasting** |
+| UI | **boros** tab, **Fangs**, **Trail** (history), **Board**, **Feast** with the **self-consumption** switch |
 | Repositories | `boros` (tool and brain), `boros-prey` (validated solutions), `boros-settings` (global settings and project registry), project repos (unchanged by adoption) |
 
 ### Brain and versions
@@ -76,9 +76,9 @@ boros is a personal, local-first system that plans, builds and evolves software 
 | --- | --- |
 | 26 | **Feast** window: all running eats across projects, with linked sliders (sum = 100%) setting each project's share. |
 | 27 | Shares are measured in **cost-equivalent** (tokens weighted by price) over the **current usage window**. When an agent slot frees, it goes to the project furthest below its share. Idle shares are lent to others. Manual `bite` counts. |
-| 28 | Eat pauses at **90%** of the window and **resumes automatically** after reset, with a notification. |
-| 29 | **Always Feasting**: start time = reset − **1 h margin** − (remaining quota ÷ measured burn rate), recomputed every 10 min; runs only cards with no open questions and low/medium risk; respects Feast shares; starts only after **60 min** without your activity; keeps a **20% weekly reserve**. Conservative estimate until 10 measurements exist. |
-| 30 | Toggle **Today we are feasting** ignores the inactivity rule for the day (the weekly reserve still applies). |
+| 28 | Eat uses the whole window: it pauses only when the provider refuses for quota and **resumes automatically** after reset, with a notification (ADR 0090). |
+| 29 | **Self-consumption** (ADR 0090, which supersedes ADR 0033): while on, boros starts every dispatchable card whose risk is eligible (default low, medium and high) by itself, with no planned start, no reserve and no stop threshold; unknown usage does not stop it. Respects Feast shares; `eat` and `bask` override it per project. |
+| 30 | Self-consumption is one switch, on or off (default on), set from the Feast screen, Settings, the head or the CLI. |
 
 ### Models
 
@@ -113,7 +113,7 @@ boros is a personal, local-first system that plans, builds and evolves software 
 | # | Decision |
 | --- | --- |
 | 44 | Three periods with configurable hours per weekday: **Work** (high, medium, low push), **Awake** (high, medium), **Sleep** (high). |
-| 45 | Event list with a priority dropdown per event (card finished, needs decision, high-risk approval, blocked, heart problem, eat/feast events, usage thresholds, weekly reserve, shed ready, new brain version…). Non-pushed events go to the in-app notification center and a summary push when Sleep ends. |
+| 45 | Event list with a priority dropdown per event (card finished, needs decision, high-risk approval, blocked, heart problem, eat/feast events, usage thresholds, shed ready, new brain version…). Non-pushed events go to the in-app notification center and a summary push when Sleep ends. |
 
 ### Data
 
@@ -169,7 +169,7 @@ The first commit contains everything below. Built and tested here with a **fake 
 3. Heart core: state.db, event bus, WebSocket, runtime adapters (Claude Agent SDK, Codex, fake), sandbox profile generator.
 4. Project files and prey: native loading of project settings, card brief, prey loader, stack detection, reference checkouts, lessons file.
 5. Scheduler: dependency graph, write-scope leases, adaptive parallelism, merge queue, risk rules, escalation.
-6. Feast and Always Feasting: usage reader, cost accounting, share allocation, start-time estimator.
+6. Feast and self-consumption: usage reader, cost accounting, share allocation.
 7. GitHub: board sync, issues, PRs, labels.
 8. Brain and prey: Constitution, head rules, control skills (interview, plan-cards, shed, evolve, hatch, coil, strike, milk), fang and chew protocols, seed prey. `bite` and `eat` are heart commands, not skills.
 9. UI: routes, sidebar, chats with streaming, model selector + usage, Board, Feast, Settings, notifications center, PWA, passkey.

@@ -1,6 +1,7 @@
 # 0033. Self-consumption replaces Always Feasting
 
 - Status: accepted
+- Superseded by: [0090](0090-self-consumption-without-reserve.md)
 - Date: 2026-12-07
 - Supersedes: Always Feasting and Today we are feasting, decisions 29 and 30 of the specification
   ([0001](0001-specification-v1.md))

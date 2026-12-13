@@ -198,7 +198,8 @@ time and its source.
 
 - A window's reading expires at its reset time, or once it is older than the window. With no newer reading, the
   window shows "unknown since <time>" in the app, the digest and the head's status file. Eats then resume as after
-  a reset, and Always Feasting does not run while the weekly window is unknown that way.
+  a reset, and self-consumption keeps starting cards: unknown usage never stops dispatch
+  ([ADR 0090](../adr/0090-self-consumption-without-reserve.md)).
 - `runtimes.<runtime>.plan`: your subscription plan, e.g. `max-20x`. Change it when you switch plans: boros
   clears that runtime's readings and notes "plan or limits changed" in every project's digest. boros does the same
   when the runtime's use drops without a reset, or when it accepts work while its window is stored as used up.

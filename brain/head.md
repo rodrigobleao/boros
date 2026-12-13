@@ -352,7 +352,7 @@ the reason and changes nothing.
 ## Backlog cards
 
 A backlog card is a reminder of work for later, in one of two lanes: `near-term` (what comes next) or `long-term`
-(some day). The scheduler never starts it: not `bite`, not `eat`, not Always Feasting.
+(some day). The scheduler never starts it: not `bite`, not `eat`, not self-consumption.
 
 - Create it **without an interview**, as soon as the user mentions something to do later ("note this", "some day we
   should…"): only `id`, `title`, `repo`, `type`, a `description` (what and why, in the user's terms, in English) and
