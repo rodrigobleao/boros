@@ -18,6 +18,13 @@ says whether the value needs a restart: `web.port` and the `state` section are r
 refuses them: only you change them. `operator.restartMinIntervalMinutes` (default 60) is how long after a
 `restart_heart` another one is refused.
 
+The `slo` section (boros#372) holds boros's own service level objectives, each measured over a rolling window of
+`slo.windowDays` (default 7) by `apps/heart/src/slo/`: no lost approval or user decision (`decisions`); while idle, the
+running heart at most `release.maxLagMinutes` (60) behind the newest release; the board at most
+`board.maxStaleSeconds` (60) behind GitHub; no Ready card waiting more than `ready.maxWaitMinutes` (2) with quota while
+boros eats; a blocked card remedied within `blocked.remedyMinutes` (15). Each `target` is the share of good outcomes
+asked for; the rest is the SLO's error budget, and an SLO whose bad outcomes exceed it is burned.
+
 `scheduler.maxAgents` caps the cards that eat starts; `boros bite <project> <card>` starts a card beside that cap
 (never past a reserved or overlapping write scope, which it reports instead). Each fang runs its own checks, so on an
 8 GB machine every card above the cap costs about a gigabyte of memory and fills swap quickly: bite a few cards past

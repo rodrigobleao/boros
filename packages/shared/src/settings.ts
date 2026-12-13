@@ -24,6 +24,7 @@ import { sandboxSection } from "./settings/sandbox";
 import { schedulerSection } from "./settings/scheduler";
 import { scopeSection } from "./settings/scope";
 import { sessionsSection } from "./settings/sessions";
+import { sloSection } from "./settings/slo";
 import { spendSection } from "./settings/spend";
 import { stateSection } from "./settings/state";
 import { supervisionSection } from "./settings/supervision";
@@ -78,6 +79,7 @@ export const SETTINGS_SECTIONS = {
   scope: scopeSection,
   lessons: lessonsSection,
   operator: operatorSection,
+  slo: sloSection,
 };
 
 export const SettingsSchema = z.object(SETTINGS_SECTIONS);

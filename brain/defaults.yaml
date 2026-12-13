@@ -809,3 +809,27 @@ lessons:
 # A restart_heart within restartMinIntervalMinutes of the last one is refused with the next allowed time (0: never).
 operator:
   restartMinIntervalMinutes: 60
+
+# boros's own SLOs (boros#372), each over a rolling window of windowDays. A target is the share of good outcomes asked
+# for (0..1); the rest is the error budget, and an SLO whose bad outcomes exceed it is burned.
+slo:
+  windowDays: 7
+  # (1) No approval or user decision is lost.
+  decisions:
+    target: 1
+  # (2) While idle, the running heart is at most maxLagMinutes behind the newest release.
+  release:
+    target: 0.99
+    maxLagMinutes: 60
+  # (3) The board is at most maxStaleSeconds behind GitHub.
+  board:
+    target: 0.99
+    maxStaleSeconds: 60
+  # (4) No Ready card waits more than maxWaitMinutes with quota available while boros eats.
+  ready:
+    target: 0.95
+    maxWaitMinutes: 2
+  # (5) A blocked card gets a remedy within remedyMinutes.
+  blocked:
+    target: 0.95
+    remedyMinutes: 15
