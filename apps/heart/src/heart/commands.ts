@@ -426,8 +426,9 @@ export class HeartCommands {
       );
     if (this.editing.has(`${project.slug}/${id}`))
       return deferred(`${id} is being edited: it starts once the edit is saved.`, "once its edit is saved");
-    // An open circuit breaker holds new cards until its half-open try (HEART-36).
-    const safety = this.safetyHold(project.slug, false);
+    // An open circuit breaker holds the cards it concerns until its half-open try (HEART-36); the card-level hold
+    // lets through the cards its scoped hold and its own fix card do not cover (FIX-249, FIX-265, FIX-266).
+    const safety = this.safetyHoldCard(target, false, this.readyCached(project.slug));
     if (safety)
       return deferred(
         `${id} cannot start: ${safety}. It starts once the breaker lets cards through again (or close it: POST /api/safety/breakers/${project.slug}/close).`,
