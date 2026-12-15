@@ -7,12 +7,12 @@ import {
   WEEKDAYS,
 } from "@boros/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useState } from "react";
 import { ReleaseMajor } from "../components/ReleaseMajor";
-import { SettingsAi } from "../components/SettingsAi";
+import { hashOpensAiPage } from "../lib/ai-links";
 import { api } from "../lib/api";
 import {
-  AI_SECTION,
   loadOpenSections,
   SETTING_CHOICES,
   SETTINGS_SECTIONS,
@@ -359,16 +359,21 @@ export function SettingsPage() {
   });
   const [error, setError] = useState<string | null>(null);
   const [openSections, setOpenSections] = useState(() => loadOpenSections());
-  // A link to a section (#ai, or one of the sections the AI tab replaced: #ais, #roles, #runtimes) opens it.
+  const navigate = useNavigate();
+  // A link to a section opens it; one to what the AI page now holds (#ai, #ais, #roles, #runtimes) goes there.
   useEffect(() => {
     const open = () => {
+      if (hashOpensAiPage(window.location.hash)) {
+        void navigate({ to: "/ai", replace: true });
+        return;
+      }
       const id = sectionFromHash(window.location.hash);
       if (id) setOpenSections((current) => (current.has(id) ? current : toggleSection(current, id)));
     };
     open();
     window.addEventListener("hashchange", open);
     return () => window.removeEventListener("hashchange", open);
-  }, []);
+  }, [navigate]);
   const collapsible = (id: string) => ({
     open: openSections.has(id),
     onToggle: () => setOpenSections(toggleSection(openSections, id)),
@@ -444,20 +449,15 @@ export function SettingsPage() {
         <Notifications n={values.notifications} onSave={(p) => void save(p)} />
       </CollapsibleSection>
 
-      <CollapsibleSection
-        title="AI"
-        help="Tools: each AI runtime, whether it is installed, logged in and isolated, and the AIs it offers. Routing: who plays each role at each card risk, in order, and why a cell's first choice is passed over. Changes ask for Face ID."
-        {...collapsible(AI_SECTION)}
-      >
-        <SettingsAi save={save} />
-        <div className="mt-4 divide-y divide-border">
-          {leaves(
-            { routing: { cooldownMinutes: values.routing.cooldownMinutes } },
-            { routing: { cooldownMinutes: defaults.routing.cooldownMinutes } },
-            [],
-          )}
-        </div>
-      </CollapsibleSection>
+      <section className="mb-4 rounded-2xl bg-surface p-4">
+        <h2 className="text-lg font-semibold">AI</h2>
+        <p className="text-sm text-muted">
+          The runtimes, the AIs, the routing matrix and who takes a card have their own page.{" "}
+          <Link to="/ai" className="underline hover:text-hover transition-colors">
+            Open the AI page
+          </Link>
+        </p>
+      </section>
 
       {SETTINGS_SECTIONS.map((s) => (
         <CollapsibleSection key={s.key} title={s.title} help={s.help} {...collapsible(s.key)}>

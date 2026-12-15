@@ -150,7 +150,7 @@ function SessionLink({
   );
 }
 
-function Sidebar({ project, onNavigate }: { project: string | undefined; onNavigate?: () => void }) {
+export function Sidebar({ project, onNavigate }: { project: string | undefined; onNavigate?: () => void }) {
   const sessions = useSessions(project ?? null);
   const cards = useCards(project ?? "");
   const active = (sessions.data ?? []).filter(
@@ -214,6 +214,9 @@ function Sidebar({ project, onNavigate }: { project: string | undefined; onNavig
         </Link>
         <Link to="/inbox" className={item}>
           Notifications
+        </Link>
+        <Link to="/ai" className={item}>
+          AI
         </Link>
         <Link to="/settings" className={item}>
           Settings

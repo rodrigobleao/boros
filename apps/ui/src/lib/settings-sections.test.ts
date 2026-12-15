@@ -28,16 +28,16 @@ describe("settings sections", () => {
     expect([...loadOpenSections(fakeStorage())]).toEqual([]);
   });
 
-  it("opens the AI tab for links to the old Models, Roles and AI list sections", () => {
+  it("resolves links to the old AI sections to the AI id", () => {
     for (const hash of ["#runtimes", "#models", "#roles", "#ais", "#routing", "#ai"])
       expect(sectionFromHash(hash)).toBe("ai");
     expect(sectionFromHash("#feast")).toBe("feast");
     expect(sectionFromHash("")).toBeNull();
   });
 
-  it("keeps the AI tab open on a device that had an old AI section open", () => {
+  it("drops an old AI section from the saved open sections", () => {
     const storage = fakeStorage({ "boros:settings-open-sections": JSON.stringify(["ais", "feast"]) });
-    expect([...loadOpenSections(storage)]).toEqual(["ai", "feast"]);
+    expect([...loadOpenSections(storage)]).toEqual(["feast"]);
   });
 
   it("expands a collapsed section", () => {

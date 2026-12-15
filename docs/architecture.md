@@ -410,7 +410,7 @@ stays gated). The ADR maps HEART-130, HEART-33, HEART-83, HEART-132 and HEART-92
 
 ### Roles and runtimes
 
-Sessions have a role; the routing matrix in **Settings > AI > Routing** decides which AI of the catalogue
+Sessions have a role; the routing matrix in **AI page > Routing** (`/ai`, ADR 0091) decides which AI of the catalogue
 (`settings.ais`: runtime, model, family, capabilities, effort) plays it (ADR 0056). Each role has a row: a default chain
 and a chain per card risk (empty: the row default), plus a family-alternation toggle. `routing/resolve.ts` takes the
 first link of the cell's chain that is on an enabled runtime, has what the role needs, is isolated (executor roles),

@@ -9,10 +9,10 @@ export type SectionStorage = Pick<Storage, "getItem" | "setItem">;
 // A getter, because merely reading `window.localStorage` throws when the browser blocks storage.
 const deviceStorage = (): SectionStorage => window.localStorage;
 
-/** The AI tab (ADR 0056): it replaced the Models, Roles, AI list and Routing sections. */
+/** The AI id: ADR 0056 merged the Models, Roles, AI list and Routing sections into it, ADR 0091 moved it to /ai. */
 export const AI_SECTION = "ai";
 
-/** Ids of the sections the AI tab replaced: a link or a saved state that names one opens the AI tab. */
+/** Ids of the sections the AI page replaced: a link or a saved state that names one resolves to the AI page. */
 const MERGED_INTO_AI = new Set(["runtimes", "models", "roles", "ais", "ai-list", "routing"]);
 
 /** Sections renamed since: a link or a saved state that names the old id opens the new one. */
@@ -79,7 +79,13 @@ export function loadOpenSections(storage: () => SectionStorage = deviceStorage):
       console.warn("Ignoring the saved open settings sections: not a list");
       return new Set();
     }
-    return new Set(saved.filter((id): id is string => typeof id === "string").map(currentSection));
+    return new Set(
+      saved
+        .filter((id): id is string => typeof id === "string")
+        .map(currentSection)
+        // The AI page is no longer a section: an old saved state that had it open drops it.
+        .filter((id) => id !== AI_SECTION),
+    );
   } catch (e) {
     console.warn("Could not read the open settings sections", e);
     return new Set();
