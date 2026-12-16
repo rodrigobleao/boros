@@ -220,6 +220,11 @@ time and its source.
 - `runtimes.<runtime>.plan`: your subscription plan, e.g. `max-20x`. Change it when you switch plans: boros
   clears that runtime's readings and notes "plan or limits changed" in every project's digest. boros does the same
   when the runtime's use drops without a reset, or when it accepts work while its window is stored as used up.
+- A Codex usage-limit error pauses work for quota without spending crash retries. The adapter checks the
+  account windows over the local app-server. Concurrent cards and models share that refusal until the reset
+  or an earlier reading shows capacity. If the window is unknown, the adapter suppresses duplicate launches
+  for one minute and the normal quota retry schedule applies. A nonzero exit alone is still a failure.
+  While a card waits, the heart checks stale quota readings even when no eat is active.
 - A refusal for quota names when the window resets. Claude names only a clock time ("resets 1:30pm"), so boros reads
   it as the reset happening now when that time passed less than `feast.quotaResetGraceMinutes` (15) ago, or lies
   within a window's length of the last reset the runtime reported: the work tries again a minute later, never the

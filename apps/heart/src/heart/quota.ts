@@ -210,20 +210,21 @@ export class HeartQuota {
   }
 
   /**
-   * Read the quota of every runtime that has a read-only reader (ADR 0055). At boot all of them; later, only when an
-   * eat is paused for quota and the stored reading is older than five minutes. Never starts a model turn; failures
+   * Read the quota of every runtime that has a read-only reader (ADR 0055). At boot read all of them. Later,
+   * refresh stale readings while an eat or a card is paused for quota. Never starts a model turn; failures
    * are logged and the tick goes on.
    */
   async readQuotas(this: Heart, boot: boolean): Promise<void> {
-    if (!boot) {
-      const paused = this.projects.list().some((p) => {
+    const waiting = new Set(this.wakeups.pending().map((w) => w.runtime));
+    const paused =
+      !boot &&
+      this.projects.list().some((p) => {
         const e = this.economy.eatState(p.slug);
         return e.state === "paused" && e.reason === "usage";
       });
-      if (!paused) return;
-    }
+
     for (const [runtime, adapter] of Object.entries(this.d.adapters) as Array<[RuntimeId, RuntimeAdapter]>) {
-      if (!adapter.readQuota) continue;
+      if (!adapter.readQuota || (!boot && !paused && !waiting.has(runtime))) continue;
       await this.usage
         .refresh(
           runtime,

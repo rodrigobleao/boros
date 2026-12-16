@@ -540,7 +540,27 @@ describe("quota without probes (HEART-14)", () => {
     expect(t.fake.quotaReads).toBe(0);
   });
 
-  it("does not read when no eat is paused for quota", async () => {
+  it("checks for early resets while a bitten card waits without an eat", async () => {
+    const t = readerSetup(laterWindow);
+    t.heart.economy.setEat("app", "idle", null);
+    t.heart.wakeups.schedule({
+      project: "app",
+      card: "APP-9",
+      runtime: "fake",
+      window: "session",
+      wakeAt: iso(T0 + 3600000),
+      parked: true,
+      attempts: 0,
+      loops: 0,
+    });
+    t.advance(6 * 60000);
+    await t.heart.readQuotas(false);
+    expect(t.fake.quotaReads).toBe(1);
+    expect(t.heart.usage.get("fake").session.usedPct).toBe(5);
+    expect(t.fake.sessions).toHaveLength(0);
+  });
+
+  it("does not read when no eat or card is paused for quota", async () => {
     const t = readerSetup(laterWindow);
     t.heart.economy.setEat("app", "idle", null);
     t.advance(10 * 60_000);
