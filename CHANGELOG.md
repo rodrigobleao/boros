@@ -6,6 +6,12 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.55] - 2026-12-16
+
+### Fixed
+
+- improve AI setup, guard routing saves and recover sandboxed Sweep commits (#1270)
+
 ## [0.4.54] - 2026-12-16
 
 ### Fixed
