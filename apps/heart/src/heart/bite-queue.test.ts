@@ -37,6 +37,22 @@ async function queueSetup(cards: Array<Partial<Card> & { id: string }>) {
 }
 
 describe("a bite answers started, refused or deferred (FIX-69)", () => {
+  it("resumes interrupted features and honors a deferred named bite during an SLO hold", async () => {
+    const t = await queueSetup(["APP-1", "APP-2", "APP-3"].map((id) => ({ id, type: "feat" as const })));
+    t.heart.budgetOf = () => ({ burned: ["board"] });
+    t.heart.updater.holding = () => true;
+    expect((await t.heart.bite("app", "APP-2")).outcome).toBe("deferred");
+    t.heart.updater.holding = () => false;
+    const cards = await t.heart.cards(t.project);
+    const by = new Map([["app", cards]]);
+    expect(t.heart.pick(cards, () => true)).toBeUndefined();
+    t.heart.saveResumeList(["app/APP-1"]);
+    await t.heart.resumeRecovered([t.project], by, 2);
+    await t.heart.startQueued([t.project], by, 2);
+    await t.heart.idle();
+    expect(t.started.sort()).toEqual(["APP-1", "APP-2"]);
+  });
+
   it("starts a card that can start", async () => {
     const t = await queueSetup([{ id: "APP-1" }]);
     const answer = await t.heart.bite("app", "APP-1");

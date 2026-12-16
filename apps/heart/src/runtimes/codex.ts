@@ -1,5 +1,6 @@
 import { execa } from "execa";
 import { z } from "zod";
+import { codexInspector } from "./codex-inspector";
 import { readCodexLimits } from "./codex-limits";
 import {
   type AgentEvent,
@@ -31,8 +32,7 @@ export function codexArgs(opts: StartOptions, session: string | null, prompt: st
  * Codex CLI adapter (spike S4). Each user message runs one non-interactive `codex exec` turn with JSON
  * events, resuming the same Codex session afterwards. Codex enforces the boros policy through its own
  * OS sandbox in `workspace-write` (executor) or `read-only` (planner/investigator) mode; `boros doctor`
- * must prove isolation before Codex may execute cards. Codex does not expose plan usage: its usage is
- * reported as unknown, never invented.
+ * must prove isolation before Codex may execute cards. Plan usage comes from the local app-server.
  */
 export class CodexAdapter implements RuntimeAdapter {
   readonly id = "codex" as const;
@@ -81,8 +81,27 @@ export class CodexAdapter implements RuntimeAdapter {
       first = false;
       const args = codexArgs(opts, codexSession, prompt);
       const started = Date.now();
+      let bridge: Awaited<ReturnType<typeof codexInspector>> | undefined;
       try {
-        running = execa("codex", args, { reject: false, timeout: 3_600_000, env: opts.sandbox.env });
+        if (!opts.noTools && opts.inspector?.length) {
+          bridge = await codexInspector(opts.inspector);
+          args.splice(
+            7,
+            0,
+            "-c",
+            `mcp_servers.inspector.command=${JSON.stringify(bridge.command)}`,
+            "-c",
+            `mcp_servers.inspector.args=${JSON.stringify(bridge.args)}`,
+            "-c",
+            "mcp_servers.inspector.required=true",
+          );
+        }
+        running = execa("codex", args, {
+          reject: false,
+          stdin: "ignore",
+          timeout: 3_600_000,
+          env: opts.sandbox.env,
+        });
         let last = "";
         for await (const line of running.iterable()) {
           const evt = safeJson(String(line));
@@ -96,6 +115,12 @@ export class CodexAdapter implements RuntimeAdapter {
           model = findString(evt, ["model"]) ?? model;
           const call = tokens.read(evt);
           if (call) report(call);
+          // Modern exec emits final text as a completed item, alongside shell and reasoning items.
+          const item = evt.type === "item.completed" ? findObject(evt, "item") : null;
+          if (item?.type === "agent_message" && typeof item.text === "string") {
+            last = item.text;
+            events.push({ type: "text", text: last });
+          }
           const msg = findString(evt, ["text", "message", "last_agent_message"]);
           if (msg && /agent_message|message/.test(JSON.stringify(evt.type ?? evt.msg ?? ""))) {
             last = msg;
@@ -119,6 +144,7 @@ export class CodexAdapter implements RuntimeAdapter {
         events.push({ type: "error", message: err instanceof Error ? err.message : String(err) });
       } finally {
         running = null;
+        await bridge?.close();
       }
     };
 

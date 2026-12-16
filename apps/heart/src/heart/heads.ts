@@ -137,7 +137,12 @@ export class HeartHeads {
     const main = this.mainHold(project, card);
     if (main) return main;
     const budget = budgetHold(card, this.budgetOf(project));
-    if (budget) return budget;
+    if (
+      budget &&
+      !this.resumeList().includes(key) &&
+      !this.biteQueue.list(project).some((e) => e.source === "bite" && e.card === card.id)
+    )
+      return budget;
     const github = this.d.settings.get().github;
     if (this.connectivity.isOffline() && !this.connectivity.startsAllowed(github.offlineStartHours))
       return "offline: nothing new starts until the connection is back";

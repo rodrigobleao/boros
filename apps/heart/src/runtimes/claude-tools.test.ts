@@ -1,8 +1,10 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import type { InspectorTool } from "../inspector/types";
 import { claudeOptions, INSPECTOR_SERVER, inspectorDefinitions, inspectorToolName } from "./claude";
-import { codexArgs } from "./codex";
+import { codexInspector } from "./codex-inspector";
 import type { StartOptions } from "./types";
 
 function options(inspector?: InspectorTool[]): StartOptions {
@@ -63,7 +65,18 @@ describe("Claude adapter inspector tools", () => {
 });
 
 describe("Codex adapter inspector tools", () => {
-  it("starts unchanged: it ignores them", () => {
-    expect(codexArgs(options([echo]), null, "go")).toEqual(codexArgs(options(), null, "go"));
+  it("exposes only the tools supplied for the current turn", async () => {
+    const bridge = await codexInspector([echo]);
+    const client = new Client({ name: "test", version: "1" });
+    try {
+      await client.connect(new StdioClientTransport({ command: bridge.command, args: bridge.args }));
+      expect((await client.listTools()).tools.map((t) => t.name)).toEqual(["inspect_echo"]);
+      expect(await client.callTool({ name: "inspect_echo", arguments: { text: "hi" } })).toMatchObject({
+        content: [{ type: "text", text: "echo hi" }],
+      });
+    } finally {
+      await client.close();
+      await bridge.close();
+    }
   });
 });

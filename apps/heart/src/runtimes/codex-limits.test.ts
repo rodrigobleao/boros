@@ -25,18 +25,21 @@ function server(answer: (sent: Array<Record<string, unknown>>) => string[]): {
 
 describe("readCodexLimits", () => {
   it("maps primary and secondary to the session and weekly windows", async () => {
-    const s = server(() => [
-      JSON.stringify({ id: 1, result: {} }),
-      JSON.stringify({
-        id: 2,
-        result: {
-          rateLimits: {
-            primary: { usedPercent: 40, windowDurationMins: 300, resetsAt: 1_800_000_000 },
-            secondary: { usedPercent: 10, windowDurationMins: 10080, resetsAt: 1_800_500_000 },
+    const s = server((sent) => {
+      expect(sent.map((m) => m.method)).toEqual(["initialize"]);
+      return [
+        JSON.stringify({ id: 1, result: {} }),
+        JSON.stringify({
+          id: 2,
+          result: {
+            rateLimits: {
+              primary: { usedPercent: 40, windowDurationMins: 300, resetsAt: 1_800_000_000 },
+              secondary: { usedPercent: 10, windowDurationMins: 10080, resetsAt: 1_800_500_000 },
+            },
           },
-        },
-      }),
-    ]);
+        }),
+      ];
+    });
     const r = await readCodexLimits(s.connect, 1000);
     expect(r.session).toEqual({
       usedPct: 40,
@@ -49,7 +52,10 @@ describe("readCodexLimits", () => {
   });
 
   it("rejects an unknown shape", async () => {
-    const s = server(() => [JSON.stringify({ id: 2, result: { other: 1 } })]);
+    const s = server(() => [
+      JSON.stringify({ id: 1, result: {} }),
+      JSON.stringify({ id: 2, result: { other: 1 } }),
+    ]);
     await expect(readCodexLimits(s.connect, 1000)).rejects.toThrow(/unknown rate-limit shape/);
     expect(s.closed()).toBe(true);
   });

@@ -1,4 +1,5 @@
-import { execa } from "execa";
+import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
 import { z } from "zod";
 import type { QuotaReading, QuotaWindowReading } from "./types";
 
@@ -39,21 +40,27 @@ function reading(w: z.infer<typeof Window>): QuotaWindowReading | null {
 
 /** Spawns `codex app-server` (JSON lines over stdio). */
 export const spawnAppServer: AppServerConnect = () => {
-  const child = execa("codex", ["app-server"], {
-    reject: false,
-    stdin: "pipe",
-    stdout: "pipe",
-    stderr: "ignore",
-  });
-  // A missing binary makes the child's promise settle with an error: the read then times out or ends, both reported.
-  child.catch(() => {});
+  const child = spawn("codex", ["app-server", "--listen", "stdio://"], { stdio: ["pipe", "pipe", "ignore"] });
+  const lines = createInterface({ input: child.stdout });
+  // A missing binary or a broken pipe ends the exchange even before the first line.
+  let failure: Error | undefined;
+  const fail = (error: Error) => {
+    failure = error;
+    lines.close();
+  };
+  child.on("error", fail);
+  child.stdin.on("error", fail);
   return {
-    send: (m) => {
-      child.stdin?.write(`${JSON.stringify(m)}\n`);
+    send: (message) => {
+      child.stdin.write(`${JSON.stringify(message)}\n`);
     },
-    lines: child.iterable({ from: "stdout" }) as AsyncIterable<string>,
+    lines: (async function* () {
+      yield* lines;
+      if (failure) throw failure;
+    })(),
     close: () => {
-      child.stdin?.end();
+      lines.close();
+      child.stdin.end();
       child.kill("SIGTERM");
     },
   };
@@ -83,8 +90,7 @@ export async function readCodexLimits(
         method: "initialize",
         params: { clientInfo: { name: "boros", title: "boros", version: "0" } },
       });
-      conn.send({ method: "initialized", params: {} });
-      conn.send({ id: 2, method: "account/rateLimits/read" });
+      let initialized = false;
       for await (const line of conn.lines) {
         let raw: unknown;
         try {
@@ -93,7 +99,15 @@ export async function readCodexLimits(
           continue;
         }
         const id = (raw as { id?: unknown } | null)?.id;
-        if (id !== 2) continue;
+        if (!initialized && id === 1) {
+          const init = z.object({ result: z.object({}) }).safeParse(raw);
+          if (!init.success) throw new Error("codex app-server refused initialization");
+          initialized = true;
+          conn.send({ method: "initialized" });
+          conn.send({ id: 2, method: "account/rateLimits/read" });
+          continue;
+        }
+        if (!initialized || id !== 2) continue;
         const parsed = Response.safeParse(raw);
         if (!parsed.success) throw new Error("codex app-server returned an unknown rate-limit shape");
         if (parsed.data.error || !parsed.data.result)

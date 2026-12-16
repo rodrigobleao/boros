@@ -26,7 +26,9 @@ boros eats; a blocked card remedied within `blocked.remedyMinutes` (15). Each `t
 asked for; the rest is the SLO's error budget, and an SLO whose bad outcomes exceed it is burned.
 While any SLO is burned, the error budget policy (`apps/heart/src/scheduler/budget-policy.ts`, boros#1199) changes the
 boros project's scheduling: its fix cards go ahead of every other card, whatever their priority, and its feature cards
-wait until every SLO recovers (other types still start, after the fixes). `inspect_scheduler` says why a feature waits
+wait until every SLO recovers (other types still start, after the fixes). Interrupted cards and cards the user
+names with `bite <project> <card>` can still start, including named bites waiting for dependencies. The exception
+applies only to the error budget. File reservations, dependency checks and safety holds still apply. `inspect_scheduler` says why a feature waits
 (`error budget burned (SLO …)`). The heart recomputes the SLOs in the background at most every five minutes; other
 projects are never affected, and the kill switch and circuit breakers stay separate.
 
@@ -76,6 +78,10 @@ An eating project promotes backlog cards by itself (ADR 0073): a backlog card a 
 milestone's near-term backlog once the lowest milestone with open work has fewer open cards than
 `scheduler.wavePromoteAt` (default 3; 0 never promotes a wave). Each promotion comments on the issue why and is in the
 digest's undo log. To hold a card back from its wave, move it to the `long-term` lane or a later milestone.
+
+Codex is a fallback in every default role once enabled. Custom chains keep their own choices. The Head uses a
+private, per-turn MCP connection for its assigned tools. Quota comes from the authenticated Codex app-server.
+A missing reading stays unknown.
 
 **AI** has two tabs. **Tools** lists each runtime (enabled, installed, logged in, isolated, the models it offers) and
 the AIs of the catalogue with their health and quota; **Add AI** offers installed subscription or local runtimes only,

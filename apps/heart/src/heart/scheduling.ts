@@ -22,7 +22,7 @@ import { readRestructures } from "../pipeline/runner/scope";
 import { type Combined, testCombined } from "../queue/combined";
 import { resolveCell } from "../routing/resolve";
 import { diagnoseBreakers } from "../safety/breaker-diagnosis-heart";
-import { type BudgetPolicy, budgetHold, budgetPolicy } from "../scheduler/budget-policy";
+import { type BudgetPolicy, budgetPolicy } from "../scheduler/budget-policy";
 import { concurrencyRules, exclusiveFilesIn, exclusiveGlobs } from "../scheduler/concurrency";
 import { dependencyIds, dependencyResolver } from "../scheduler/dependencies";
 import { freeDiskGb } from "../scheduler/environment";
@@ -149,7 +149,7 @@ export class HeartScheduling {
    * What the scheduler plans a project's cards from: the running cards' leases (every project's: repositories may be
    * shared), the overlap rules with the project's shared-file limit, and how long each card waited (FIX-87).
    */
-  schedulingInput(this: Heart, cards: Card[]): SchedulingInput {
+  schedulingInput(this: Heart, cards: Card[], requestedCard?: string): SchedulingInput {
     const slug = cards[0]?.project ?? "";
     const byKey = new Map(cards.map((c) => [`${c.project}/${c.id}`, c]));
     const leased = this.d.db
@@ -195,7 +195,7 @@ export class HeartScheduling {
       waitsOn: this.runningWaits(),
       // Files cards' branches were seen to move or delete: each card holds them alone until it merges (HEART-169).
       restructures: readRestructures(this.d.db, slug),
-      ...(budget ? { budget } : {}),
+      ...(budget ? { budget: requestedCard ? { ...budget, requestedCard } : budget } : {}),
       queued: new Set(
         this.queue
           .view(slug)
@@ -344,9 +344,15 @@ export class HeartScheduling {
    * respects the files reserved for the aged cards ahead of it (FIX-99). A card whose start is in flight is never
    * picked again (launch would start nothing and the slot would be spent), though its lease still holds its files.
    */
-  pick(this: Heart, cards: Card[], filter: (c: Card) => boolean, want: Want = () => true): Card | undefined {
+  pick(
+    this: Heart,
+    cards: Card[],
+    filter: (c: Card) => boolean,
+    want: Want = () => true,
+    requestedCard?: string,
+  ): Card | undefined {
     const idle = (c: Card) => !this.running.has(`${c.project}/${c.id}`) && want(c);
-    return pickBatch(this.schedulingInput(cards), 1, this.startable(cards, filter), idle)[0];
+    return pickBatch(this.schedulingInput(cards, requestedCard), 1, this.startable(cards, filter), idle)[0];
   }
 
   /** The cards the heart may start, among those passing `filter`. */
@@ -379,8 +385,7 @@ export class HeartScheduling {
       !this.wakeups.holding(c.project, c.id, now) &&
       // Main is red: only the incident's fix starts (FIX-110).
       this.mainHold(c.project, c) === null &&
-      // A burned error budget holds the boros project's features until its SLOs recover (boros#1199).
-      budgetHold(c, this.budgetOf(c.project)) === null &&
+      // planBatch applies the error budget to all competing cards, including reservations.
       filter(c);
   }
 
@@ -472,7 +477,12 @@ export class HeartScheduling {
 
   /** Why a card cannot take its files now because they are reserved for an aged card ahead of it, or null (FIX-99). */
   reservedReason(this: Heart, cards: Card[], id: string, filter: (c: Card) => boolean): string | null {
-    const plan = planBatch(this.schedulingInput(cards), 1, this.startable(cards, filter), (c) => c.id === id);
+    const plan = planBatch(
+      this.schedulingInput(cards, id),
+      1,
+      this.startable(cards, filter),
+      (c) => c.id === id,
+    );
     return plan.reserved.has(id) ? (plan.waiting.get(id) ?? null) : null;
   }
 
@@ -539,6 +549,7 @@ export class HeartScheduling {
         this.asPlanned(slug, cards),
         (c) => c.id === id || eligible(c),
         (c) => c.id === id,
+        id,
       );
       if (!picked) {
         left.push(key);
@@ -596,6 +607,7 @@ export class HeartScheduling {
         this.asPlanned(entry.project, cards),
         (c) => c.id === entry.card || eligible(c),
         (c) => c.id === entry.card,
+        entry.source === "bite" ? entry.card : undefined,
       );
       if (!picked) continue;
       this.launch(project, picked);
