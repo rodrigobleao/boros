@@ -451,6 +451,7 @@ export class HeartScheduling {
     const s = this.d.settings.get();
     const cell = resolveCell(s, "fang", effectiveRisk(card, project, s), {
       installed: (runtime) => this.d.adapters[runtime] !== undefined,
+      cooling: (entry) => this.sessions.cooldowns.cooling(entry.id),
     });
     return s.ais.find((e) => e.id === cell.pick)?.runtime ?? this.economy.runtime();
   }
