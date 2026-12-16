@@ -6,13 +6,13 @@ import {
   type Settings,
   WEEKDAYS,
 } from "@boros/shared";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useState } from "react";
 import { ReleaseMajor } from "../components/ReleaseMajor";
-import { SettingsAi } from "../components/SettingsAi";
+import { AI_PATH, consumeSavedAiPage, hashOpensAiPage } from "../lib/ai-links";
 import { api } from "../lib/api";
 import {
-  AI_SECTION,
   loadOpenSections,
   SETTING_CHOICES,
   SETTINGS_SECTIONS,
@@ -35,7 +35,7 @@ function setAt(path: string[], value: unknown): Record<string, unknown> {
   return path.reduceRight<unknown>((acc, k) => ({ [k]: acc }), value) as Record<string, unknown>;
 }
 
-function Leaf({
+export function Leaf({
   path,
   value,
   fallback,
@@ -49,7 +49,7 @@ function Leaf({
   overridden: boolean;
   onSave: (v: unknown) => void;
   onReset: () => void;
-}) {
+}): React.JSX.Element {
   const key = path[path.length - 1] ?? "";
   const [draft, setDraft] = useState<string>(
     Array.isArray(value) ? (value as unknown[]).join(", ") : String(value),
@@ -346,34 +346,18 @@ function CollapsibleSection({
   );
 }
 
-export function SettingsPage() {
+export function useSettingsEditor(): {
+  q: UseQueryResult<SettingsResponse>;
+  error: string | null;
+  save: (patch: unknown) => Promise<boolean>;
+  reset: (path: string) => Promise<void>;
+} {
   const qc = useQueryClient();
   const q = useQuery({
     queryKey: ["settings"],
     queryFn: () => api<SettingsResponse>("GET", "/api/settings"),
   });
-  const log = useQuery({
-    queryKey: ["settings-log"],
-    queryFn: () =>
-      api<Array<{ at: string; path: string; from: unknown; to: unknown }>>("GET", "/api/settings/changelog"),
-  });
   const [error, setError] = useState<string | null>(null);
-  const [openSections, setOpenSections] = useState(() => loadOpenSections());
-  // A link to a section (#ai, or one of the sections the AI tab replaced: #ais, #roles, #runtimes) opens it.
-  useEffect(() => {
-    const open = () => {
-      const id = sectionFromHash(window.location.hash);
-      if (id) setOpenSections((current) => (current.has(id) ? current : toggleSection(current, id)));
-    };
-    open();
-    window.addEventListener("hashchange", open);
-    return () => window.removeEventListener("hashchange", open);
-  }, []);
-  const collapsible = (id: string) => ({
-    open: openSections.has(id),
-    onToggle: () => setOpenSections(toggleSection(openSections, id)),
-  });
-
   /** Saves a change; false when the heart refused it (the error shows at the top). */
   async function save(patch: unknown): Promise<boolean> {
     let ok = true;
@@ -394,6 +378,39 @@ export function SettingsPage() {
     await qc.invalidateQueries({ queryKey: ["settings"] });
     await qc.invalidateQueries({ queryKey: ["settings-log"] });
   }
+
+  return { q, error, save, reset };
+}
+
+export function SettingsPage() {
+  const { q, error, save, reset } = useSettingsEditor();
+  const log = useQuery({
+    queryKey: ["settings-log"],
+    queryFn: () =>
+      api<Array<{ at: string; path: string; from: unknown; to: unknown }>>("GET", "/api/settings/changelog"),
+  });
+  const [openSections, setOpenSections] = useState(() => loadOpenSections());
+  const navigate = useNavigate();
+  // A link to a section opens it; one to what the AI page now holds (#ai, #ais, #roles, #runtimes) goes there.
+  useEffect(() => {
+    const open = () => {
+      if (hashOpensAiPage(window.location.hash)) {
+        void navigate({ to: AI_PATH, replace: true });
+        return;
+      }
+      const id = sectionFromHash(window.location.hash);
+      if (id) setOpenSections((current) => (current.has(id) ? current : toggleSection(current, id)));
+    };
+    const saved = consumeSavedAiPage();
+    if (saved && !window.location.hash) void navigate({ to: saved, replace: true });
+    else open();
+    window.addEventListener("hashchange", open);
+    return () => window.removeEventListener("hashchange", open);
+  }, [navigate]);
+  const collapsible = (id: string) => ({
+    open: openSections.has(id),
+    onToggle: () => setOpenSections(toggleSection(openSections, id)),
+  });
 
   if (!q.data) return <p className="p-6 text-muted">Loading…</p>;
   const { values, defaults, overrides } = q.data;
@@ -444,20 +461,15 @@ export function SettingsPage() {
         <Notifications n={values.notifications} onSave={(p) => void save(p)} />
       </CollapsibleSection>
 
-      <CollapsibleSection
-        title="AI"
-        help="Tools: each AI runtime, whether it is installed, logged in and isolated, and the AIs it offers. Routing: who plays each role at each card risk, in order, and why a cell's first choice is passed over. Changes ask for Face ID."
-        {...collapsible(AI_SECTION)}
-      >
-        <SettingsAi save={save} />
-        <div className="mt-4 divide-y divide-border">
-          {leaves(
-            { routing: { cooldownMinutes: values.routing.cooldownMinutes } },
-            { routing: { cooldownMinutes: defaults.routing.cooldownMinutes } },
-            [],
-          )}
-        </div>
-      </CollapsibleSection>
+      <section className="mb-4 rounded-2xl bg-surface p-4">
+        <h2 className="text-lg font-semibold">AI</h2>
+        <p className="text-sm text-muted">
+          The runtimes, the AIs, the routing matrix and who takes a card have their own page.{" "}
+          <Link to="/ai" className="underline hover:text-hover transition-colors">
+            Open the AI page
+          </Link>
+        </p>
+      </section>
 
       {SETTINGS_SECTIONS.map((s) => (
         <CollapsibleSection key={s.key} title={s.title} help={s.help} {...collapsible(s.key)}>

@@ -39,7 +39,7 @@ sends it SIGKILL in one of these states and starts another on the same folders.
 ## The rescue round
 
 When the review still requests changes after `quality.maxReviewRounds` rounds, a stronger AI takes **one** third round
-(ADR 0053): the `rescue` role of Settings > AI (by default Fable, then Opus), briefed with every review's findings. A
+(ADR 0053): the `rescue` role of the AI page (by default Fable, then Opus), briefed with every review's findings. A
 normal review follows. If it still requests changes the card is blocked for `review_exhausted` and the digest lists it
 with the three rounds summed up; there is never a fourth round, also after a restart or a retry. Cards already blocked
 for `review_exhausted` when this arrived are retried once automatically to get their rescue round. Reorder the rescue

@@ -9,10 +9,10 @@ export type SectionStorage = Pick<Storage, "getItem" | "setItem">;
 // A getter, because merely reading `window.localStorage` throws when the browser blocks storage.
 const deviceStorage = (): SectionStorage => window.localStorage;
 
-/** The AI tab (ADR 0056): it replaced the Models, Roles, AI list and Routing sections. */
+/** The AI id: ADR 0056 merged the Models, Roles, AI list and Routing sections into it, ADR 0091 moved it to /ai. */
 export const AI_SECTION = "ai";
 
-/** Ids of the sections the AI tab replaced: a link or a saved state that names one opens the AI tab. */
+/** Ids of the sections the AI page replaced: a link or a saved state that names one resolves to the AI page. */
 const MERGED_INTO_AI = new Set(["runtimes", "models", "roles", "ais", "ai-list", "routing"]);
 
 /** Sections renamed since: a link or a saved state that names the old id opens the new one. */
@@ -68,11 +68,17 @@ export const SETTING_CHOICES: Record<string, readonly string[]> = {
 
 /** The section a link's hash (`#ais`, `#roles`, `#ai`) opens; null when it names none. */
 export function sectionFromHash(hash: string): string | null {
-  const id = decodeURIComponent(hash.replace(/^#/, "")).trim();
+  let id: string;
+  try {
+    id = decodeURIComponent(hash.replace(/^#/, "")).trim();
+  } catch (error) {
+    if (error instanceof URIError) return null;
+    throw error;
+  }
   return id === "" ? null : currentSection(id);
 }
 
-export function loadOpenSections(storage: () => SectionStorage = deviceStorage): Set<string> {
+export function readSections(storage: () => SectionStorage = deviceStorage): Set<string> {
   try {
     const saved: unknown = JSON.parse(storage().getItem(STORAGE_KEY) ?? "[]");
     if (!Array.isArray(saved)) {
@@ -84,6 +90,12 @@ export function loadOpenSections(storage: () => SectionStorage = deviceStorage):
     console.warn("Could not read the open settings sections", e);
     return new Set();
   }
+}
+
+export function loadOpenSections(storage?: () => SectionStorage): Set<string> {
+  const sections = readSections(storage);
+  sections.delete(AI_SECTION);
+  return sections;
 }
 
 /** Returns the open sections after opening or closing `id`, and saves them. */
