@@ -3,6 +3,7 @@ import { z } from "zod";
 import { codexInspector } from "./codex-inspector";
 import { type AppServerConnect, readCodexLimits, spawnAppServer } from "./codex-limits";
 import { readCodexModels } from "./codex-models";
+import { CodexQuota, usageRefusal } from "./codex-quota";
 import {
   type AgentEvent,
   type AgentSession,
@@ -72,6 +73,7 @@ export function codexArgs(
  */
 export class CodexAdapter implements RuntimeAdapter {
   readonly id = "codex" as const;
+  private readonly quota = new CodexQuota();
 
   /** `command` and `connect` are the Codex launcher and its app-server transport; tests pass stand-ins. */
   constructor(private readonly launch: { command?: string; connect?: AppServerConnect } = {}) {}
@@ -119,8 +121,10 @@ export class CodexAdapter implements RuntimeAdapter {
   }
 
   /** The plan's windows from `codex app-server` (account/rateLimits/read): no model turn runs. */
-  readQuota(): Promise<QuotaReading> {
-    return readCodexLimits(this.launch.connect);
+  async readQuota(): Promise<QuotaReading> {
+    const reading = await readCodexLimits(this.launch.connect);
+    this.quota.observe(reading);
+    return reading;
   }
 
   start(opts: StartOptions): AgentSession {
@@ -141,6 +145,19 @@ export class CodexAdapter implements RuntimeAdapter {
     };
 
     const runTurn = async (text: string) => {
+      const held = this.quota.current();
+      if (held) {
+        events.push(held);
+        events.push({
+          type: "result",
+          isError: true,
+          text: "Codex usage limit reached",
+          costUsd: 0,
+          durationMs: 0,
+          usage: { ...used },
+        });
+        return;
+      }
       const prompt = first ? `${opts.instructions}\n\n---\n\n${text}` : text;
       first = false;
       const started = Date.now();
@@ -157,9 +174,11 @@ export class CodexAdapter implements RuntimeAdapter {
           env: opts.sandbox.env,
         });
         let last = "";
+        let refused = false;
         for await (const line of running.iterable()) {
           const evt = safeJson(String(line));
           if (!evt) continue;
+          refused ||= usageRefusal(evt);
           const id = findString(evt, ["session_id", "thread_id", "conversation_id"]);
           if (id && !codexSession) {
             codexSession = id;
@@ -182,13 +201,18 @@ export class CodexAdapter implements RuntimeAdapter {
           }
         }
         const result = await running;
+        const quota =
+          result.exitCode !== 0 && (refused || usageRefusal({ type: "error", message: result.stderr }));
+        if (quota) events.push(await this.quota.refused(() => this.readQuota()));
         const rest = tokens.endTurn();
         if (rest) report(rest);
         totalMs += Date.now() - started;
         events.push({
           type: "result",
           isError: result.exitCode !== 0,
-          text: last || (result.exitCode === 0 ? "" : `codex exited with ${result.exitCode}`),
+          text: quota
+            ? "Codex usage limit reached"
+            : last || (result.exitCode === 0 ? "" : `codex exited with ${result.exitCode}`),
           costUsd: 0,
           durationMs: totalMs,
           usage: { ...used },
