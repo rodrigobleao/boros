@@ -4,21 +4,20 @@ import {
   type AiPerformance,
   type CellResolution,
   EFFORTS,
-  type Effort,
+  Effort,
   RISK_LEVELS,
   type Risk,
   ROLES,
   type Role,
   type RoutingExplanation,
   type RoutingMatrix,
-  type RoutingPreview,
   type RoutingState,
   type RuntimeTool,
 } from "@boros/shared";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../lib/api";
-import { ACTION_LABELS, describeEntry, effortNote, withEffort } from "../lib/models";
+import { ACTION_LABELS, describeEntry, effortNote } from "../lib/models";
 import {
   addChoices,
   COLUMNS,
@@ -30,14 +29,12 @@ import {
   linkFigures,
   moveLink,
   RULE_LABELS,
-  removalQuestion,
-  removeAi,
   routingPatch,
   setCell,
   sourceLabel,
   toggleAlternation,
-  unusableWarning,
 } from "../lib/routing";
+import { type AiEdit, fetchRouting, previewRouting } from "./ai/edits";
 import { Modal } from "./Modal";
 import { LinkFigures } from "./routing/LinkFigures";
 
@@ -46,24 +43,17 @@ const small =
   "text-muted underline hover:text-hover transition-colors disabled:no-underline disabled:opacity-50";
 const chip = "rounded-md bg-warning-soft px-1.5 py-0.5 text-xs text-warning";
 
-/** Saves a settings patch; false when the heart refused it. */
-type Save = (patch: unknown) => Promise<boolean>;
-type AddModel = (choice: AddableAi) => void;
+/** False when the user cancels or the heart refuses the edit. */
+type Save = (edit: AiEdit) => Promise<boolean>;
 const modelKey = (choice: AddableAi) => `${choice.runtime}/${choice.model}`;
 
 /**
  * The AI page (ADR 0056, 0091): Tools (each runtime and the AIs of the catalogue) and Routing (the role × risk matrix).
  * Every change goes through `save`, which asks for Face ID like any routing setting.
  */
-export function SettingsAi({ save, addModel }: { save: Save; addModel?: AddModel }) {
+export function SettingsAi({ save }: { save: Save }): React.JSX.Element {
   const [tab, setTab] = useState<"tools" | "routing">("routing");
-  const q = useQuery({ queryKey: ["routing"], queryFn: () => api<RoutingState>("GET", "/api/routing") });
-  const qc = useQueryClient();
-  const saveAndReload: Save = async (patch) => {
-    const ok = await save(patch);
-    await qc.invalidateQueries({ queryKey: ["routing"] });
-    return ok;
-  };
+  const q = useQuery({ queryKey: ["routing"], queryFn: fetchRouting });
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <div role="tablist" aria-label="AI" className="flex gap-2">
@@ -87,9 +77,9 @@ export function SettingsAi({ save, addModel }: { save: Save; addModel?: AddModel
       {!q.data ? (
         <p className="text-muted">{q.error ? `Could not load: ${String(q.error)}` : "Loading…"}</p>
       ) : tab === "tools" ? (
-        <Tools state={q.data} save={saveAndReload} addModel={addModel} />
+        <Tools state={q.data} save={save} />
       ) : (
-        <Routing state={q.data} save={saveAndReload} />
+        <Routing state={q.data} save={save} />
       )}
     </div>
   );
@@ -97,23 +87,11 @@ export function SettingsAi({ save, addModel }: { save: Save; addModel?: AddModel
 
 // ---------- Tools ----------
 
-function Tools({ state, save, addModel }: { state: RoutingState; save: Save; addModel?: AddModel }) {
+function Tools({ state, save }: { state: RoutingState; save: Save }) {
   const ais = state.catalogue.map((c) => c.ai);
   const choices = addChoices(state.addable, ais);
   const [adding, setAdding] = useState("");
   const selected = choices.find((choice) => modelKey(choice) === adding) ?? choices[0];
-  const [error, setError] = useState<string | null>(null);
-  const remove = (id: string) => {
-    const r = removeAi(ais, state.matrix, id);
-    if (!r.ok) {
-      setError(r.reason);
-      return;
-    }
-    setError(null);
-    if (window.confirm(removalQuestion(id, r.cells)))
-      void save({ ais: r.ais, routing: { matrix: routingPatch(state.matrix, r.matrix) } });
-  };
-  const replace = (next: AiEntry) => void save({ ais: ais.map((e) => (e.id === next.id ? next : e)) });
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <section>
@@ -130,7 +108,6 @@ function Tools({ state, save, addModel }: { state: RoutingState; save: Save; add
           Every AI the matrix may use. Health and quota are as of now; an AI that fails for availability rests
           and its cells go on with the next in their chain.
         </p>
-        {error && <p className="mb-2 rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning">{error}</p>}
         <ul className="flex flex-col divide-y divide-border">
           {state.catalogue.map(({ ai, health, quota }) => {
             const note = ai.effort ? effortNote(ai.runtime) : null;
@@ -150,14 +127,25 @@ function Tools({ state, save, addModel }: { state: RoutingState; save: Save; add
                     </span>
                   )}
                   <span className="flex-1" />
-                  <button type="button" onClick={() => remove(ai.id)} className={small}>
+                  <button
+                    type="button"
+                    onClick={() => void save({ kind: "remove", id: ai.id })}
+                    className={small}
+                  >
                     Remove
                   </button>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <select
                     value={ai.effort ?? ""}
-                    onChange={(ev) => replace(withEffort(ai, ev.target.value as Effort | ""))}
+                    onChange={(ev) => {
+                      const value = ev.target.value;
+                      void save({
+                        kind: "effort",
+                        id: ai.id,
+                        effort: value === "" ? "" : Effort.parse(value),
+                      });
+                    }}
                     className={field}
                     aria-label={`${ai.id} effort`}
                   >
@@ -179,37 +167,35 @@ function Tools({ state, save, addModel }: { state: RoutingState; save: Save; add
             );
           })}
         </ul>
-        {addModel && (
-          <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-            {!selected ? (
-              <span className="text-muted">
-                No installed subscription or local runtime offers a model that is not in the list.
-              </span>
-            ) : (
-              <>
-                <select
-                  value={modelKey(selected)}
-                  onChange={(ev) => setAdding(ev.target.value)}
-                  className={field}
-                  aria-label="AI to add"
-                >
-                  {choices.map((c) => (
-                    <option key={modelKey(c)} value={modelKey(c)}>
-                      {c.runtime} {c.model}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={() => addModel(selected)}
-                  className="text-link underline hover:text-hover transition-colors"
-                >
-                  Add AI
-                </button>
-              </>
-            )}
-          </div>
-        )}
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+          {!selected ? (
+            <span className="text-muted">
+              No installed subscription or local runtime offers a model that is not in the list.
+            </span>
+          ) : (
+            <>
+              <select
+                value={modelKey(selected)}
+                onChange={(ev) => setAdding(ev.target.value)}
+                className={field}
+                aria-label="AI to add"
+              >
+                {choices.map((c) => (
+                  <option key={modelKey(c)} value={modelKey(c)}>
+                    {c.runtime} {c.model}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => void save({ kind: "add", choice: selected })}
+                className="text-link underline hover:text-hover transition-colors"
+              >
+                Add AI
+              </button>
+            </>
+          )}
+        </div>
       </section>
     </div>
   );
@@ -227,7 +213,9 @@ function RuntimeRow({ tool: t, save }: { tool: RuntimeTool; save: Save }) {
             type="checkbox"
             className="h-5 w-5 accent-accent"
             checked={t.enabled}
-            onChange={(e) => void save({ runtimes: { [t.runtime]: { enabled: e.target.checked } } })}
+            onChange={(e) =>
+              void save({ kind: "runtime", runtime: t.runtime, change: { enabled: e.target.checked } })
+            }
           />
           {t.runtime}
         </label>
@@ -251,7 +239,7 @@ function RuntimeRow({ tool: t, save }: { tool: RuntimeTool; save: Save }) {
               .map((m) => m.trim())
               .filter(Boolean);
             if (list.join(",") !== t.models.join(","))
-              void save({ runtimes: { [t.runtime]: { models: list } } });
+              void save({ kind: "runtime", runtime: t.runtime, change: { models: list } });
           }}
           className={`${field} flex-1`}
           aria-label={`${t.runtime} models`}
@@ -272,7 +260,7 @@ function Routing({ state, save }: { state: RoutingState; save: Save }) {
   const preview = useQuery({
     queryKey: ["routing-preview", draft?.matrix],
     enabled: draft !== null,
-    queryFn: () => api<RoutingPreview>("POST", "/api/routing/preview", { matrix }),
+    queryFn: () => previewRouting({ matrix }),
   });
   const cells = draft ? preview.data?.cells : state.cells;
   // A draft may name an AI no saved cell does: its figures come with the preview.
@@ -290,11 +278,8 @@ function Routing({ state, save }: { state: RoutingState; save: Save }) {
       setDraft(null);
       return;
     }
-    const checked = preview.data ?? (await api<RoutingPreview>("POST", "/api/routing/preview", { matrix }));
-    const warning = unusableWarning(checked.unusable);
-    if (warning && !window.confirm(warning)) return;
     // A refused save keeps the draft, so nothing the user set is lost.
-    if (await save({ routing: { matrix: patch } })) setDraft(null);
+    if (await save({ kind: "matrix", patch })) setDraft(null);
   }
 
   return (

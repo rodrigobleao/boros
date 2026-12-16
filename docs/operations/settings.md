@@ -91,13 +91,17 @@ to a role.
 
 Expand **Advanced** to edit routing, effort, models offered and cooldown. **Tools** lists the status of each runtime
 and the health and quota of each AI. **Add AI** offers models from installed subscription or local runtimes.
-Removing an AI names the cells that use it. **Routing** is the role × risk matrix. Tap a cell to edit its chain. A
-cell says whether it is set here or inherited from the row default, and shows every rule that passed over its first
-choice (resting, not installed, not isolated, a missing capability, a runtime that is off, the author's family).
-Saving applies only the edits made in the draft, so changes to other chains from another tab remain in place.
-Saving asks for Face ID and warns when a role is left with no usable AI. **Who takes this?** shows each role's chain
-for a card (`project/CARD-1`) or a risk. Settings files of the AI list or the older roles matrix still load: they are
-converted to the matrix with the same picks.
+The page saves additions, effort changes and removals in order. Each uses the latest catalogue. Before removing
+an AI, the page names the cells that use it.
+
+**Routing** is the role × risk matrix. Tap a cell to edit its chain. Each cell says whether it has its own chain
+or inherits the row default. It shows why the first choice was skipped (resting, not installed, not isolated,
+a missing capability, a runtime that is off, the author's family). **Save** checks your edits against the latest
+matrix, including any row defaults changed in another tab. If a role would have no usable AI, you can cancel
+and keep editing. Saving asks for Face ID and sends only the fields you changed.
+
+**Who takes this?** shows each role's chain for a card (`project/CARD-1`) or a risk. Settings files that use
+the AI list or the older roles matrix still load with the same picks.
 
 A review costs about as much as the fang it reviews, so the default matrix routes it by the card's risk (HEART-171):
 a low-risk card's review goes to the cheaper `claude-sonnet`, a medium-risk one to `claude-opus` and a high-risk one to

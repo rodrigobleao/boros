@@ -3,6 +3,7 @@ import { RoutingMatrix, SCOPE_ROW_DEFAULT } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import {
   addChoices,
+  applyRoutingPatch,
   cellChain,
   cellName,
   cellRules,
@@ -251,7 +252,10 @@ it("saves only edited chains from a draft even after another tab changes the sam
   const latest = setCell(matrix, "fang", null, ["opus", "sonnet"]);
   const patch = routingPatch(matrix, draft);
   expect(patch).toEqual({ fang: { high: ["codex"] } });
-  expect({ ...latest.fang, ...patch.fang }).toEqual({ ...latest.fang, high: ["codex"] });
+  expect(applyRoutingPatch(latest, patch)).toEqual({
+    ...latest,
+    fang: { ...latest.fang, high: ["codex"] },
+  });
 });
 
 it("saves explicit inheritance and family changes while omitting reverted edits", () => {
@@ -259,4 +263,12 @@ it("saves explicit inheritance and family changes while omitting reverted edits"
   const toggled = toggleAlternation(inherited, "chew");
   const reverted = setCell(setCell(toggled, "fang", "high", ["codex"]), "fang", "high", ["sonnet"]);
   expect(routingPatch(matrix, reverted)).toEqual({ chew: { high: null, alternateFamily: false } });
+});
+
+it("previews inheritance against the current default while keeping other edits to the row", () => {
+  const latest = setCell(matrix, "chew", null, ["haiku"]);
+  const merged = applyRoutingPatch(latest, { chew: { high: null, alternateFamily: false } });
+  expect(cellChain(merged, "chew", "high")).toEqual({ chain: ["haiku"], source: "row" });
+  expect(merged.chew).toEqual({ ...latest.chew, high: null, alternateFamily: false });
+  expect(latest.chew.high).toEqual(["fable"]);
 });
