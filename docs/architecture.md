@@ -416,8 +416,11 @@ and a chain per card risk (empty: the row default), plus a family-alternation to
 first link of the cell's chain that is on an enabled runtime, has what the role needs, is isolated (executor roles),
 installed and not resting; every link it skips carries the rule that skipped it, shown in the routing cell, in "Who
 takes this?" (`POST /api/routing/explain`) and in the session's log. An AI may set an `effort` (low, medium, high,
-xhigh, max); it reaches runtimes that support it (`EFFORT_RUNTIMES` in `packages/shared`: Claude, as the SDK's `effort`
-option) and the others ignore it. A card may pin its fang's model (`modelOverride`: runtime, model, optional effort,
+xhigh, max). `EFFORT_RUNTIMES` in `packages/shared` lists Claude, Codex and the fake runtime. Claude passes the level
+through the SDK's `effort` option. Codex passes low, medium, high and xhigh through `model_reasoning_effort` and
+omits the option for max. Other runtimes ignore effort.
+
+A card may pin its fang's model (`modelOverride`: runtime, model, optional effort,
 UI-41): the fang starts on it instead of the matrix's pick, at bite and eat alike; reviews and the judge keep their own
 routing, and the card's `tokenBudget` is unchanged. The pin is set or removed from the UI (`PUT`/`DELETE
 /api/cards/:project/:id/model`), by a head (`update_card` with `modelOverride`, an object or `null`, audited and undone
