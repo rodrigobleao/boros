@@ -6,6 +6,12 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.54] - 2026-12-16
+
+### Fixed
+
+- pause Codex cards on usage limits and share quota recovery across models (#1267)
+
 ## [0.4.53] - 2026-12-16
 
 ### Added
