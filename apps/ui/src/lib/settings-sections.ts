@@ -68,7 +68,13 @@ export const SETTING_CHOICES: Record<string, readonly string[]> = {
 
 /** The section a link's hash (`#ais`, `#roles`, `#ai`) opens; null when it names none. */
 export function sectionFromHash(hash: string): string | null {
-  const id = decodeURIComponent(hash.replace(/^#/, "")).trim();
+  let id: string;
+  try {
+    id = decodeURIComponent(hash.replace(/^#/, "")).trim();
+  } catch (error) {
+    if (error instanceof URIError) return null;
+    throw error;
+  }
   return id === "" ? null : currentSection(id);
 }
 

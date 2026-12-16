@@ -5,6 +5,7 @@ import {
   currentSection,
   readSections,
   type SectionStorage,
+  sectionFromHash,
   toggleSection,
 } from "./settings-sections";
 
@@ -17,8 +18,7 @@ export function isAiSection(id: string): boolean {
 
 /** True when a Settings link's hash (`#ais`, `#routing`, `#ai`) names what the AI page now holds. */
 export function hashOpensAiPage(hash: string): boolean {
-  const id = decodeURIComponent(hash.replace(/^#/, "")).trim();
-  return id !== "" && isAiSection(id);
+  return sectionFromHash(hash) === AI_SECTION;
 }
 
 export function consumeSavedAiPage(storage?: () => SectionStorage): typeof AI_PATH | null {

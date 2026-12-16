@@ -2,6 +2,11 @@ import { describe, expect, it } from "vitest";
 import { AI_PATH, consumeSavedAiPage, hashOpensAiPage, isAiSection } from "./ai-links";
 
 describe("AI page links", () => {
+  it("ignores malformed fragments and accepts encoded AI links", () => {
+    for (const hash of ["#%", "#%GG", "#%E0%A4"]) expect(hashOpensAiPage(hash)).toBe(false);
+    expect(hashOpensAiPage("#%61i")).toBe(true);
+  });
+
   it("lives at /ai", () => {
     expect(AI_PATH).toBe("/ai");
   });

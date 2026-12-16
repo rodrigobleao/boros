@@ -6,7 +6,7 @@ import {
   type Settings,
   WEEKDAYS,
 } from "@boros/shared";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useState } from "react";
 import { ReleaseMajor } from "../components/ReleaseMajor";
@@ -49,7 +49,7 @@ export function Leaf({
   overridden: boolean;
   onSave: (v: unknown) => void;
   onReset: () => void;
-}) {
+}): React.JSX.Element {
   const key = path[path.length - 1] ?? "";
   const [draft, setDraft] = useState<string>(
     Array.isArray(value) ? (value as unknown[]).join(", ") : String(value),
@@ -346,7 +346,12 @@ function CollapsibleSection({
   );
 }
 
-export function useSettingsEditor() {
+export function useSettingsEditor(): {
+  q: UseQueryResult<SettingsResponse>;
+  error: string | null;
+  save: (patch: unknown) => Promise<boolean>;
+  reset: (path: string) => Promise<void>;
+} {
   const qc = useQueryClient();
   const q = useQuery({
     queryKey: ["settings"],

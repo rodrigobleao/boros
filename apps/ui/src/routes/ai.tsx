@@ -2,7 +2,7 @@ import { SettingsAi } from "../components/SettingsAi";
 import { Leaf, useSettingsEditor } from "./settings";
 
 /** The AI page (ADR 0091): the runtimes, the AIs, the routing matrix and 'Who takes this?' that Settings showed. */
-export function AiPage() {
+export function AiPage(): React.JSX.Element {
   const { q, error, save, reset } = useSettingsEditor();
   const data = q.data;
   return (

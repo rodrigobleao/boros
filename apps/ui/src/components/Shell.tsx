@@ -150,7 +150,13 @@ function SessionLink({
   );
 }
 
-export function Sidebar({ project, onNavigate }: { project: string | undefined; onNavigate?: () => void }) {
+export function Sidebar({
+  project,
+  onNavigate,
+}: {
+  project: string | undefined;
+  onNavigate?: () => void;
+}): React.JSX.Element {
   const sessions = useSessions(project ?? null);
   const cards = useCards(project ?? "");
   const active = (sessions.data ?? []).filter(

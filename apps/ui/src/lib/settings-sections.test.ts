@@ -24,6 +24,11 @@ const unavailable = (): SectionStorage => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("settings sections", () => {
+  it("ignores malformed fragments and accepts encoded AI links", () => {
+    for (const hash of ["#%", "#%GG", "#%E0%A4"]) expect(sectionFromHash(hash)).toBe(null);
+    expect(sectionFromHash("#%61i")).toBe("ai");
+  });
+
   it("starts with every section collapsed on a device with no saved state", () => {
     expect([...loadOpenSections(fakeStorage())]).toEqual([]);
   });
