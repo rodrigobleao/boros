@@ -10,6 +10,7 @@ const request = vi.fn();
 vi.mock("../lib/api", () => ({ api: (...args: unknown[]) => request(...args) }));
 
 const state = RoutingState.parse({
+  revision: "current",
   matrix: Object.fromEntries(
     ROLES.map((role) => [
       role,
@@ -281,7 +282,7 @@ it("saves only the edited chain through the routing Save button after another ta
   click("Save");
   await vi.waitFor(() => expect(client.isMutating()).toBe(0));
   expect(request.mock.calls.filter(([method]) => method === "PUT")).toEqual([
-    ["PUT", "/api/settings", { routing: { matrix: { chew: { high: null } } } }],
+    ["PUT", "/api/settings", { routingRevision: "current", routing: { matrix: { chew: { high: null } } } }],
   ]);
   expect(renderPage()).not.toContain("Unsaved changes to the matrix.");
 });
@@ -340,6 +341,7 @@ it("removes an AI from the latest chains without reverting a new fallback or ano
   click("Remove");
   await vi.waitFor(() =>
     expect(request).toHaveBeenCalledWith("PUT", "/api/settings", {
+      routingRevision: "current",
       ais: [added, ...state.catalogue.map(({ ai }) => ai)],
       routing: { matrix: { chew: { high: [added.id, "example"] } } },
     }),
@@ -349,4 +351,17 @@ it("removes an AI from the latest chains without reverting a new fallback or ano
     matrix: setCell(latest, "chew", "high", [added.id, "example"]),
     ais: [added, ...state.catalogue.map(({ ai }) => ai)],
   });
+});
+
+it("keeps the matrix draft when another tab changes routing after preview", async () => {
+  inheritReviewDefault();
+  request
+    .mockResolvedValueOnce(state)
+    .mockResolvedValueOnce({ cells: [], unusable: [] })
+    .mockRejectedValueOnce(new Error("AI settings changed in another tab."));
+  click("Save");
+  await vi.waitFor(() => expect(client.isMutating()).toBe(0));
+  const html = renderPage();
+  expect(html).toContain("AI settings changed in another tab.");
+  expect(html).toContain("Unsaved changes to the matrix.");
 });

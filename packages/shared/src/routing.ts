@@ -139,6 +139,7 @@ export type AiPerformance = z.infer<typeof AiPerformance>;
 
 /** GET /api/routing */
 export const RoutingState = z.object({
+  revision: z.string().optional(),
   matrix: RoutingMatrix,
   catalogue: z.array(CatalogueAi),
   runtimes: z.array(RuntimeTool),

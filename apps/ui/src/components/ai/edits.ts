@@ -53,32 +53,40 @@ export async function saveAiEdit(edit: AiEdit, save: (patch: unknown) => Promise
   }
 
   const latest = await fetchRouting();
+  const routingRevision = latest.revision;
   const ais = latest.catalogue.map(({ ai }) => ai);
   switch (edit.kind) {
     case "matrix": {
       // The on-screen preview can predate a change to another cell, including a newly inherited default.
       const matrix = applyRoutingPatch(latest.matrix, edit.patch);
       if (!(await confirmRouting({ matrix }))) return false;
-      return save({ routing: { matrix: edit.patch } });
+      return save({ routingRevision, routing: { matrix: edit.patch } });
     }
     case "add": {
       const offer = addChoices(latest.addable, ais).find(
         ({ runtime, model }) => runtime === edit.choice.runtime && model === edit.choice.model,
       );
       if (!offer) return false;
-      return save({ ais: [...ais, newAi(ais, offer)] });
+      return save({ routingRevision, ais: [...ais, newAi(ais, offer)] });
     }
     case "effort":
       if (!ais.some((ai) => ai.id === edit.id)) return false;
-      return save({ ais: ais.map((ai) => (ai.id === edit.id ? withEffort(ai, edit.effort) : ai)) });
+      return save({
+        routingRevision,
+        ais: ais.map((ai) => (ai.id === edit.id ? withEffort(ai, edit.effort) : ai)),
+      });
     case "remove": {
       if (!ais.some((ai) => ai.id === edit.id)) return false;
       const removed = removeAi(ais, latest.matrix, edit.id);
       if (!removed.ok) throw new Error(removed.reason);
       if (!window.confirm(removalQuestion(edit.id, removed.cells))) return false;
-      if (removed.cells.length === 0) return save({ ais: removed.ais });
+      if (removed.cells.length === 0) return save({ routingRevision, ais: removed.ais });
       if (!(await confirmRouting({ matrix: removed.matrix, ais: removed.ais }))) return false;
-      return save({ ais: removed.ais, routing: { matrix: routingPatch(latest.matrix, removed.matrix) } });
+      return save({
+        routingRevision,
+        ais: removed.ais,
+        routing: { matrix: routingPatch(latest.matrix, removed.matrix) },
+      });
     }
   }
 }

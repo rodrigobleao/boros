@@ -98,7 +98,8 @@ an AI, the page names the cells that use it.
 or inherits the row default. It shows why the first choice was skipped (resting, not installed, not isolated,
 a missing capability, a runtime that is off, the author's family). **Save** checks your edits against the latest
 matrix, including any row defaults changed in another tab. If a role would have no usable AI, you can cancel
-and keep editing. Saving asks for Face ID and sends only the fields you changed.
+and keep editing. Saving asks for Face ID and sends only the fields you changed plus a revision.
+If AI settings change after the preview, the heart refuses the stale save. Review the draft and save again.
 
 **Who takes this?** shows each role's chain for a card (`project/CARD-1`) or a risk. Settings files that use
 the AI list or the older roles matrix still load with the same picks.
