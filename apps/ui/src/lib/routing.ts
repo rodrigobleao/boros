@@ -70,6 +70,37 @@ export function setCell(
   return { ...matrix, [role]: { ...matrix[role], [risk]: value } };
 }
 
+function sameChain(before: RoutingChain | null, after: RoutingChain | null): boolean {
+  return (
+    before === after ||
+    (before !== null &&
+      after !== null &&
+      before.length === after.length &&
+      before.every((id, index) => id === after[index]))
+  );
+}
+
+/** Send only changed fields so the settings merge can keep other tabs' edits. */
+export function routingPatch(
+  base: RoutingMatrix,
+  draft: RoutingMatrix,
+): Partial<Record<Role, Partial<RoutingMatrix[Role]>>> {
+  const patch: Partial<Record<Role, Partial<RoutingMatrix[Role]>>> = {};
+  for (const role of ROLES) {
+    const before = base[role];
+    const after = draft[role];
+    if (before === after) continue;
+    const row: Partial<RoutingMatrix[Role]> = {};
+    if (!sameChain(before.default, after.default)) row.default = after.default;
+    for (const risk of RISK_LEVELS) {
+      if (!sameChain(before[risk], after[risk])) row[risk] = after[risk];
+    }
+    if (before.alternateFamily !== after.alternateFamily) row.alternateFamily = after.alternateFamily;
+    if (Object.keys(row).length > 0) patch[role] = row;
+  }
+  return patch;
+}
+
 /** Switch a row's family alternation (a review avoids the author's model family). */
 export function toggleAlternation(matrix: RoutingMatrix, role: Role): RoutingMatrix {
   return { ...matrix, [role]: { ...matrix[role], alternateFamily: !matrix[role].alternateFamily } };

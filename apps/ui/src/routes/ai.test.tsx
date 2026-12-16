@@ -1,4 +1,5 @@
-import { ROLES, RoutingState } from "@boros/shared";
+import { type AddableAi, type AiEntry, ROLES, RoutingState } from "@boros/shared";
+import { MutationObserver, QueryClient, type UseMutationOptions } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { newAi } from "../lib/routing";
@@ -7,6 +8,7 @@ import { AiPage } from "./ai";
 const put = vi.fn();
 vi.mock("../lib/api", () => ({ api: (...args: unknown[]) => put(...args) }));
 let submit: (patch: unknown) => Promise<boolean>;
+let addModel: (choice: AddableAi) => Promise<void>;
 let toolsTab = false;
 const invalidate = vi.fn();
 const state = RoutingState.parse({
@@ -40,7 +42,10 @@ const state = RoutingState.parse({
       quota: null,
     },
   ],
-  addable: [{ runtime: "codex", model: "gpt-second", authKind: "subscription" }],
+  addable: [
+    { runtime: "codex", model: "gpt-second", authKind: "subscription" },
+    { runtime: "codex", model: "gpt-third", authKind: "subscription" },
+  ],
 });
 vi.mock("react", async (original) => {
   const react = await original<typeof import("react")>();
@@ -49,7 +54,13 @@ vi.mock("react", async (original) => {
     useState: (value: unknown) => react.useState(toolsTab && value === "routing" ? "tools" : value),
   };
 });
-vi.mock("@tanstack/react-query", () => ({
+vi.mock("@tanstack/react-query", async (original) => ({
+  ...(await original<typeof import("@tanstack/react-query")>()),
+  useMutation: (options: UseMutationOptions<void, Error, AddableAi>) => {
+    const observer = new MutationObserver(new QueryClient(), options);
+    addModel = observer.mutate;
+    return { mutate: observer.mutate };
+  },
   useQuery: ({ queryKey }: { queryKey: string[] }) =>
     queryKey[0] === "routing"
       ? { data: state }
@@ -65,9 +76,9 @@ vi.mock("@tanstack/react-query", () => ({
 vi.mock("../components/SettingsAi", async (original) => {
   const { SettingsAi } = await original<typeof import("../components/SettingsAi")>();
   return {
-    SettingsAi: ({ save }: { save: typeof submit }) => {
-      submit = save;
-      return <SettingsAi save={save} />;
+    SettingsAi: (props: Parameters<typeof SettingsAi>[0]) => {
+      submit = props.save;
+      return <SettingsAi {...props} />;
     },
   };
 });
@@ -129,5 +140,40 @@ it("confirms enabling by name and sends only the runtime change", async () => {
     expect(put).toHaveBeenCalledWith("PUT", "/api/settings", patch);
   } finally {
     vi.unstubAllGlobals();
+  }
+});
+
+it("keeps both exact Codex models when Add AI saves overlap", async () => {
+  renderToStaticMarkup(<AiPage />);
+  let catalogue = state.catalogue;
+  let releaseSave: (() => void) | undefined;
+  const firstSave = new Promise<void>((resolve) => {
+    releaseSave = resolve;
+  });
+  put.mockImplementation(async (method: string, path: string, patch?: { ais: AiEntry[] }) => {
+    if (method === "GET" && path === "/api/routing") return { ...state, catalogue };
+    if (method !== "PUT" || path !== "/api/settings" || !patch) throw new Error("Unexpected API request");
+    await firstSave;
+    catalogue = patch.ais.map((ai) => ({
+      ai,
+      health: { state: "disabled", restingUntil: null },
+      quota: null,
+    }));
+  });
+  const first = addModel({ runtime: "codex", model: "gpt-second", authKind: "subscription" });
+  const second = addModel({ runtime: "codex", model: "gpt-third", authKind: "subscription" });
+  try {
+    await vi.waitFor(() => expect(put).toHaveBeenCalledWith("PUT", "/api/settings", expect.any(Object)));
+    expect(put.mock.calls.filter(([method]) => method === "GET")).toHaveLength(1);
+    releaseSave?.();
+    await Promise.all([first, second]);
+    expect(catalogue.map(({ ai }) => [ai.runtime, ai.model])).toEqual([
+      ["codex", "gpt-first"],
+      ["codex", "gpt-second"],
+      ["codex", "gpt-third"],
+    ]);
+  } finally {
+    releaseSave?.();
+    put.mockReset();
   }
 });

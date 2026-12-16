@@ -13,6 +13,7 @@ import {
   newAi,
   removalQuestion,
   removeAi,
+  routingPatch,
   setCell,
   sourceLabel,
   toggleAlternation,
@@ -243,4 +244,19 @@ it("preserves every other routing chain when editing one risk", () => {
     ...matrix,
     fang: { ...matrix.fang, high: ["codex"] },
   });
+});
+
+it("saves only edited chains from a draft even after another tab changes the same row", () => {
+  const draft = setCell(matrix, "fang", "high", ["codex"]);
+  const latest = setCell(matrix, "fang", null, ["opus", "sonnet"]);
+  const patch = routingPatch(matrix, draft);
+  expect(patch).toEqual({ fang: { high: ["codex"] } });
+  expect({ ...latest.fang, ...patch.fang }).toEqual({ ...latest.fang, high: ["codex"] });
+});
+
+it("saves explicit inheritance and family changes while omitting reverted edits", () => {
+  const inherited = setCell(matrix, "chew", "high", null);
+  const toggled = toggleAlternation(inherited, "chew");
+  const reverted = setCell(setCell(toggled, "fang", "high", ["codex"]), "fang", "high", ["sonnet"]);
+  expect(routingPatch(matrix, reverted)).toEqual({ chew: { high: null, alternateFamily: false } });
 });

@@ -1,4 +1,5 @@
 import {
+  type AddableAi,
   type AiEntry,
   type AiPerformance,
   type CellResolution,
@@ -28,10 +29,10 @@ import {
   findCell,
   linkFigures,
   moveLink,
-  newAi,
   RULE_LABELS,
   removalQuestion,
   removeAi,
+  routingPatch,
   setCell,
   sourceLabel,
   toggleAlternation,
@@ -47,12 +48,14 @@ const chip = "rounded-md bg-warning-soft px-1.5 py-0.5 text-xs text-warning";
 
 /** Saves a settings patch; false when the heart refused it. */
 type Save = (patch: unknown) => Promise<boolean>;
+type AddModel = (choice: AddableAi) => void;
+const modelKey = (choice: AddableAi) => `${choice.runtime}/${choice.model}`;
 
 /**
  * The AI page (ADR 0056, 0091): Tools (each runtime and the AIs of the catalogue) and Routing (the role × risk matrix).
  * Every change goes through `save`, which asks for Face ID like any routing setting.
  */
-export function SettingsAi({ save }: { save: Save }) {
+export function SettingsAi({ save, addModel }: { save: Save; addModel?: AddModel }) {
   const [tab, setTab] = useState<"tools" | "routing">("routing");
   const q = useQuery({ queryKey: ["routing"], queryFn: () => api<RoutingState>("GET", "/api/routing") });
   const qc = useQueryClient();
@@ -84,7 +87,7 @@ export function SettingsAi({ save }: { save: Save }) {
       {!q.data ? (
         <p className="text-muted">{q.error ? `Could not load: ${String(q.error)}` : "Loading…"}</p>
       ) : tab === "tools" ? (
-        <Tools state={q.data} save={saveAndReload} />
+        <Tools state={q.data} save={saveAndReload} addModel={addModel} />
       ) : (
         <Routing state={q.data} save={saveAndReload} />
       )}
@@ -94,10 +97,11 @@ export function SettingsAi({ save }: { save: Save }) {
 
 // ---------- Tools ----------
 
-function Tools({ state, save }: { state: RoutingState; save: Save }) {
+function Tools({ state, save, addModel }: { state: RoutingState; save: Save; addModel?: AddModel }) {
   const ais = state.catalogue.map((c) => c.ai);
   const choices = addChoices(state.addable, ais);
-  const [adding, setAdding] = useState(0);
+  const [adding, setAdding] = useState("");
+  const selected = choices.find((choice) => modelKey(choice) === adding) ?? choices[0];
   const [error, setError] = useState<string | null>(null);
   const remove = (id: string) => {
     const r = removeAi(ais, state.matrix, id);
@@ -107,7 +111,7 @@ function Tools({ state, save }: { state: RoutingState; save: Save }) {
     }
     setError(null);
     if (window.confirm(removalQuestion(id, r.cells)))
-      void save({ ais: r.ais, routing: { matrix: r.matrix } });
+      void save({ ais: r.ais, routing: { matrix: routingPatch(state.matrix, r.matrix) } });
   };
   const replace = (next: AiEntry) => void save({ ais: ais.map((e) => (e.id === next.id ? next : e)) });
   return (
@@ -175,38 +179,37 @@ function Tools({ state, save }: { state: RoutingState; save: Save }) {
             );
           })}
         </ul>
-        <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-          {choices.length === 0 ? (
-            <span className="text-muted">
-              No installed subscription or local runtime offers a model that is not in the list.
-            </span>
-          ) : (
-            <>
-              <select
-                value={adding}
-                onChange={(ev) => setAdding(Number(ev.target.value))}
-                className={field}
-                aria-label="AI to add"
-              >
-                {choices.map((c, i) => (
-                  <option key={`${c.runtime}/${c.model}`} value={i}>
-                    {c.runtime} {c.model}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={() => {
-                  const add = choices[adding] ?? choices[0];
-                  if (add) void save({ ais: [...ais, newAi(ais, add)] });
-                }}
-                className="text-link underline hover:text-hover transition-colors"
-              >
-                Add AI
-              </button>
-            </>
-          )}
-        </div>
+        {addModel && (
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+            {!selected ? (
+              <span className="text-muted">
+                No installed subscription or local runtime offers a model that is not in the list.
+              </span>
+            ) : (
+              <>
+                <select
+                  value={modelKey(selected)}
+                  onChange={(ev) => setAdding(ev.target.value)}
+                  className={field}
+                  aria-label="AI to add"
+                >
+                  {choices.map((c) => (
+                    <option key={modelKey(c)} value={modelKey(c)}>
+                      {c.runtime} {c.model}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => addModel(selected)}
+                  className="text-link underline hover:text-hover transition-colors"
+                >
+                  Add AI
+                </button>
+              </>
+            )}
+          </div>
+        )}
       </section>
     </div>
   );
@@ -262,13 +265,14 @@ function RuntimeRow({ tool: t, save }: { tool: RuntimeTool; save: Save }) {
 // ---------- Routing ----------
 
 function Routing({ state, save }: { state: RoutingState; save: Save }) {
-  const [draft, setDraft] = useState<RoutingMatrix | null>(null);
+  const [draft, setDraft] = useState<{ base: RoutingMatrix; matrix: RoutingMatrix } | null>(null);
   const [editing, setEditing] = useState<{ role: Role; risk: Risk | null } | null>(null);
-  const matrix = draft ?? state.matrix;
+  const matrix = draft?.matrix ?? state.matrix;
+  const editMatrix = (next: RoutingMatrix) => setDraft({ base: draft?.base ?? state.matrix, matrix: next });
   const preview = useQuery({
-    queryKey: ["routing-preview", draft],
+    queryKey: ["routing-preview", draft?.matrix],
     enabled: draft !== null,
-    queryFn: () => api<RoutingPreview>("POST", "/api/routing/preview", { matrix: draft }),
+    queryFn: () => api<RoutingPreview>("POST", "/api/routing/preview", { matrix }),
   });
   const cells = draft ? preview.data?.cells : state.cells;
   // A draft may name an AI no saved cell does: its figures come with the preview.
@@ -281,12 +285,16 @@ function Routing({ state, save }: { state: RoutingState; save: Save }) {
 
   async function commit() {
     if (!draft) return;
-    const checked =
-      preview.data ?? (await api<RoutingPreview>("POST", "/api/routing/preview", { matrix: draft }));
+    const patch = routingPatch(draft.base, draft.matrix);
+    if (Object.keys(patch).length === 0) {
+      setDraft(null);
+      return;
+    }
+    const checked = preview.data ?? (await api<RoutingPreview>("POST", "/api/routing/preview", { matrix }));
     const warning = unusableWarning(checked.unusable);
     if (warning && !window.confirm(warning)) return;
     // A refused save keeps the draft, so nothing the user set is lost.
-    if (await save({ routing: { matrix: draft } })) setDraft(null);
+    if (await save({ routing: { matrix: patch } })) setDraft(null);
   }
 
   return (
@@ -304,7 +312,7 @@ function Routing({ state, save }: { state: RoutingState; save: Save }) {
                 type="checkbox"
                 className="accent-accent"
                 checked={matrix[role].alternateFamily}
-                onChange={() => setDraft(toggleAlternation(matrix, role))}
+                onChange={() => editMatrix(toggleAlternation(matrix, role))}
               />
               Prefer another family than the author's
             </label>
@@ -351,7 +359,7 @@ function Routing({ state, save }: { state: RoutingState; save: Save }) {
           performance={performance}
           catalogue={state.catalogue.map((c) => c.ai)}
           label={label}
-          onChange={setDraft}
+          onChange={editMatrix}
           onClose={() => setEditing(null)}
         />
       )}

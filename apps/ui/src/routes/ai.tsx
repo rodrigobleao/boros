@@ -1,5 +1,5 @@
-import { RoutingState } from "@boros/shared";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type AddableAi, RoutingState } from "@boros/shared";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SettingsAi } from "../components/SettingsAi";
 import { overview, setupInfo } from "../lib/ai-overview";
 import { api } from "../lib/api";
@@ -41,6 +41,18 @@ export function AiPage(): React.JSX.Element {
   async function update(patch: unknown) {
     if (await confirmedSave(patch)) await client.invalidateQueries({ queryKey: ["routing"] });
   }
+  const addModel = useMutation({
+    scope: { id: "add-ai" },
+    mutationFn: async (choice: AddableAi) => {
+      // Read after the preceding add has settled, since settings replaces the whole catalogue.
+      const latest = RoutingState.parse(await api<unknown>("GET", "/api/routing"));
+      const current = latest.catalogue.map(({ ai }) => ai);
+      const offer = addChoices(latest.addable, current).find(
+        ({ runtime, model }) => runtime === choice.runtime && model === choice.model,
+      );
+      if (offer) await update({ ais: [...current, newAi(current, offer)] });
+    },
+  });
   return (
     <div className="mx-auto max-w-4xl p-4">
       <h1 className="mb-1 text-2xl font-semibold">AI</h1>
@@ -101,6 +113,7 @@ export function AiPage(): React.JSX.Element {
       <section className="mb-5">
         <h2 className="mb-2 text-lg font-semibold">Add AI</h2>
         <p className="mb-2 text-muted">Add a model to your list, then assign it to a role in Advanced.</p>
+        {addModel.error && <p role="alert">Could not add AI. {addModel.error.message}</p>}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {state && !choices.length && <p>No more models available from installed runtimes.</p>}
           {choices.map((choice) => (
@@ -108,7 +121,7 @@ export function AiPage(): React.JSX.Element {
               key={`${choice.runtime}/${choice.model}`}
               type="button"
               className="rounded-xl bg-surface p-3 text-link break-words"
-              onClick={() => void update({ ais: [...ais, newAi(ais, choice)] })}
+              onClick={() => addModel.mutate(choice)}
             >
               Add {choice.model} via {choice.runtime}
             </button>
@@ -117,7 +130,7 @@ export function AiPage(): React.JSX.Element {
       </section>
       <details className="rounded-2xl bg-surface p-4">
         <summary className="cursor-pointer font-semibold mb-3">Advanced</summary>
-        <SettingsAi save={confirmedSave} />
+        <SettingsAi save={confirmedSave} addModel={addModel.mutate} />
         {data && (
           <Leaf
             key={data.values.routing.cooldownMinutes}
