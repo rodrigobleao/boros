@@ -6,6 +6,12 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.52] - 2026-12-16
+
+### Fixed
+
+- resume interrupted cards and named bites with Codex fallback (#1258)
+
 ## [0.4.51] - 2026-12-13
 
 ### Fixed
