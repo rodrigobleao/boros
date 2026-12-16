@@ -1,6 +1,12 @@
 /** Where the AI page lives (ADR 0091) and how links to the old Settings > AI resolve to it. */
 
-import { AI_SECTION, currentSection } from "./settings-sections";
+import {
+  AI_SECTION,
+  currentSection,
+  readSections,
+  type SectionStorage,
+  toggleSection,
+} from "./settings-sections";
 
 export const AI_PATH = "/ai";
 
@@ -13,4 +19,11 @@ export function isAiSection(id: string): boolean {
 export function hashOpensAiPage(hash: string): boolean {
   const id = decodeURIComponent(hash.replace(/^#/, "")).trim();
   return id !== "" && isAiSection(id);
+}
+
+export function consumeSavedAiPage(storage?: () => SectionStorage): typeof AI_PATH | null {
+  const sections = readSections(storage);
+  if (!sections.has(AI_SECTION)) return null;
+  toggleSection(sections, AI_SECTION, storage);
+  return AI_PATH;
 }

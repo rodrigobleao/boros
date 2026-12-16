@@ -72,24 +72,24 @@ export function sectionFromHash(hash: string): string | null {
   return id === "" ? null : currentSection(id);
 }
 
-export function loadOpenSections(storage: () => SectionStorage = deviceStorage): Set<string> {
+export function readSections(storage: () => SectionStorage = deviceStorage): Set<string> {
   try {
     const saved: unknown = JSON.parse(storage().getItem(STORAGE_KEY) ?? "[]");
     if (!Array.isArray(saved)) {
       console.warn("Ignoring the saved open settings sections: not a list");
       return new Set();
     }
-    return new Set(
-      saved
-        .filter((id): id is string => typeof id === "string")
-        .map(currentSection)
-        // The AI page is no longer a section: an old saved state that had it open drops it.
-        .filter((id) => id !== AI_SECTION),
-    );
+    return new Set(saved.filter((id): id is string => typeof id === "string").map(currentSection));
   } catch (e) {
     console.warn("Could not read the open settings sections", e);
     return new Set();
   }
+}
+
+export function loadOpenSections(storage?: () => SectionStorage): Set<string> {
+  const sections = readSections(storage);
+  sections.delete(AI_SECTION);
+  return sections;
 }
 
 /** Returns the open sections after opening or closing `id`, and saves them. */

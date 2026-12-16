@@ -10,7 +10,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useState } from "react";
 import { ReleaseMajor } from "../components/ReleaseMajor";
-import { hashOpensAiPage } from "../lib/ai-links";
+import { AI_PATH, consumeSavedAiPage, hashOpensAiPage } from "../lib/ai-links";
 import { api } from "../lib/api";
 import {
   loadOpenSections,
@@ -35,7 +35,7 @@ function setAt(path: string[], value: unknown): Record<string, unknown> {
   return path.reduceRight<unknown>((acc, k) => ({ [k]: acc }), value) as Record<string, unknown>;
 }
 
-function Leaf({
+export function Leaf({
   path,
   value,
   fallback,
@@ -346,39 +346,13 @@ function CollapsibleSection({
   );
 }
 
-export function SettingsPage() {
+export function useSettingsEditor() {
   const qc = useQueryClient();
   const q = useQuery({
     queryKey: ["settings"],
     queryFn: () => api<SettingsResponse>("GET", "/api/settings"),
   });
-  const log = useQuery({
-    queryKey: ["settings-log"],
-    queryFn: () =>
-      api<Array<{ at: string; path: string; from: unknown; to: unknown }>>("GET", "/api/settings/changelog"),
-  });
   const [error, setError] = useState<string | null>(null);
-  const [openSections, setOpenSections] = useState(() => loadOpenSections());
-  const navigate = useNavigate();
-  // A link to a section opens it; one to what the AI page now holds (#ai, #ais, #roles, #runtimes) goes there.
-  useEffect(() => {
-    const open = () => {
-      if (hashOpensAiPage(window.location.hash)) {
-        void navigate({ to: "/ai", replace: true });
-        return;
-      }
-      const id = sectionFromHash(window.location.hash);
-      if (id) setOpenSections((current) => (current.has(id) ? current : toggleSection(current, id)));
-    };
-    open();
-    window.addEventListener("hashchange", open);
-    return () => window.removeEventListener("hashchange", open);
-  }, [navigate]);
-  const collapsible = (id: string) => ({
-    open: openSections.has(id),
-    onToggle: () => setOpenSections(toggleSection(openSections, id)),
-  });
-
   /** Saves a change; false when the heart refused it (the error shows at the top). */
   async function save(patch: unknown): Promise<boolean> {
     let ok = true;
@@ -399,6 +373,39 @@ export function SettingsPage() {
     await qc.invalidateQueries({ queryKey: ["settings"] });
     await qc.invalidateQueries({ queryKey: ["settings-log"] });
   }
+
+  return { q, error, save, reset };
+}
+
+export function SettingsPage() {
+  const { q, error, save, reset } = useSettingsEditor();
+  const log = useQuery({
+    queryKey: ["settings-log"],
+    queryFn: () =>
+      api<Array<{ at: string; path: string; from: unknown; to: unknown }>>("GET", "/api/settings/changelog"),
+  });
+  const [openSections, setOpenSections] = useState(() => loadOpenSections());
+  const navigate = useNavigate();
+  // A link to a section opens it; one to what the AI page now holds (#ai, #ais, #roles, #runtimes) goes there.
+  useEffect(() => {
+    const open = () => {
+      if (hashOpensAiPage(window.location.hash)) {
+        void navigate({ to: AI_PATH, replace: true });
+        return;
+      }
+      const id = sectionFromHash(window.location.hash);
+      if (id) setOpenSections((current) => (current.has(id) ? current : toggleSection(current, id)));
+    };
+    const saved = consumeSavedAiPage();
+    if (saved && !window.location.hash) void navigate({ to: saved, replace: true });
+    else open();
+    window.addEventListener("hashchange", open);
+    return () => window.removeEventListener("hashchange", open);
+  }, [navigate]);
+  const collapsible = (id: string) => ({
+    open: openSections.has(id),
+    onToggle: () => setOpenSections(toggleSection(openSections, id)),
+  });
 
   if (!q.data) return <p className="p-6 text-muted">Loading…</p>;
   const { values, defaults, overrides } = q.data;
