@@ -40,7 +40,27 @@ it("parses routing responses without setup or explanations", () => {
     matrix,
     cells: [],
     addable: [],
-    catalogue: [],
+    catalogue: [
+      {
+        ai: {
+          id: "codex",
+          runtime: "codex",
+          model: "default",
+          family: "openai",
+          authKind: "subscription",
+          capabilities: {
+            toolUse: true,
+            contextWindow: 200000,
+            reasoning: true,
+            sandbox: true,
+            web: true,
+            resume: true,
+          },
+        },
+        health: { state: "disabled", restingUntil: null },
+        quota: null,
+      },
+    ],
     runtimes: [
       {
         runtime: "codex",
