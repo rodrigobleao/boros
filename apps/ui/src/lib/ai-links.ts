@@ -21,9 +21,18 @@ export function hashOpensAiPage(hash: string): boolean {
   return sectionFromHash(hash) === AI_SECTION;
 }
 
-export function consumeSavedAiPage(storage?: () => SectionStorage): typeof AI_PATH | null {
+// Remember the redirect across Settings mounts even if localStorage rejects the removal.
+const consumed = new WeakSet<() => SectionStorage>();
+const deviceStorage = (): SectionStorage => window.localStorage;
+
+export function consumeSavedAiPage(storage: () => SectionStorage = deviceStorage): typeof AI_PATH | null {
   const sections = readSections(storage);
-  if (!sections.has(AI_SECTION)) return null;
+  if (!sections.has(AI_SECTION)) {
+    consumed.delete(storage);
+    return null;
+  }
+  if (consumed.has(storage)) return null;
+  consumed.add(storage);
   toggleSection(sections, AI_SECTION, storage);
   return AI_PATH;
 }

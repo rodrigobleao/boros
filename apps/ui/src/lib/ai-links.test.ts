@@ -33,6 +33,17 @@ describe("AI page links", () => {
     }
   });
 
+  it("opens /ai only once when saved sections are readable but writes fail", () => {
+    const storage = () => ({
+      getItem: () => JSON.stringify(["routing", "feast"]),
+      setItem: () => {
+        throw new Error("Storage is read-only");
+      },
+    });
+    expect(consumeSavedAiPage(storage)).toBe("/ai");
+    expect(consumeSavedAiPage(storage)).toBeNull();
+  });
+
   it("leaves the other Settings sections and an empty hash in Settings", () => {
     expect(isAiSection("feast")).toBe(false);
     expect(hashOpensAiPage("#feast")).toBe(false);
