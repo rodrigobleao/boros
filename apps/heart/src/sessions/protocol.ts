@@ -119,6 +119,7 @@ export type BugBlocks = z.infer<typeof BugBlocks>;
 export const SweepOutcome = z
   .object({
     item: z.number().int().positive(),
+    hunks: z.array(z.number().int().positive()).min(1).max(500).optional(),
     outcome: z.enum(["done", "obsolete", "promoted", "failed"]),
     reason: z.string().trim().max(1_000).optional(),
   })

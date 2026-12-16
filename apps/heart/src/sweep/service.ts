@@ -2,10 +2,12 @@ import type { Card, Project, Settings } from "@boros/shared";
 import type { CardsBackend } from "../core/backend";
 import type { CardIds } from "../db/card-ids";
 import type { Db } from "../db/database";
+import { scopeMatcher } from "../pipeline/write-request";
 import { effectiveRisk } from "../scheduler/risk";
 import { type FangReport, type JudgeAnswer, sweepOutcomes } from "../sessions/protocol";
+import { commitHunks } from "./commits";
 import type { SweepItem, SweepLedger } from "./ledger";
-import { type Commit, checklist, type ItemResult, itemLine, itemRef, settle } from "./outcome";
+import { type Commit, checklist, commitOf, type ItemResult, itemLine, itemRef, settle } from "./outcome";
 import type { TriageJudge } from "./triage";
 import { areaOf, type DueSweep, dueSweeps } from "./trigger";
 
@@ -159,6 +161,11 @@ export class SweepService {
       `\`docs(${card.id}): fix the stale flag (${itemRef(items[0]?.id ?? 0)})\`. List every item in the report's \`sweep\``,
       "array: `done` (its commit is on the branch), `obsolete` or `promoted` (each with its `reason`), or `failed`.",
       "",
+      "If the sandbox prevents commits, leave edits unstaged. For existing text files, run",
+      "git diff --no-color --no-ext-diff --no-textconv --no-renames -U0 HEAD",
+      `If the latest commit is exactly "wip(${card.id}): blocked", use HEAD^ instead of HEAD to include its edits.`,
+      'Then number all @@ hunks starting at 1 across files. Report each done item with "hunks":[1,2] etc.',
+      "Assign every hunk exactly once. The heart commits each group for you. Never bypass the sandbox.",
       ...items.map((i) => `- ${itemLine(i)}, found by ${i.card}: ${i.detail}`),
     ].join("\n");
   }
@@ -173,12 +180,21 @@ export class SweepService {
     card: Card,
     report: Pick<FangReport, "sweep">,
     commits: Commit[],
+    cwd?: string,
   ): Promise<ItemResult[]> {
     if (this.areaOfCard(project.slug, card.id) === null) return [];
     const items = this.d.ledger
       .ofCard(project.slug, card.id)
       .filter((i) => i.status === "sweeping" || i.status === "fixed");
-    const results = settle(items, sweepOutcomes(report.sweep), commits);
+    const outcomes = sweepOutcomes(report.sweep);
+    if (cwd && items.length) {
+      const allowed = new Set(items.filter((i) => !commitOf(i.id, commits)).map((i) => i.id));
+      const tip = commits[0];
+      const blockedTip = tip?.subject === `wip(${card.id}): blocked` ? tip.sha : undefined;
+      const created = await commitHunks(cwd, outcomes, allowed, scopeMatcher(card), blockedTip);
+      commits = [...created, ...commits];
+    }
+    const results = settle(items, outcomes, commits);
     for (const r of results) {
       if (r.result === "fixed") this.d.ledger.fixed(project.slug, r.item.id, r.commit.sha);
       else if (r.result === "obsolete") this.d.ledger.close(project.slug, r.item.id, "obsolete", r.reason);

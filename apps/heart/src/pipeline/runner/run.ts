@@ -870,7 +870,7 @@ export class RunnerRun {
   /** The card was cancelled (by the user, or by the head with the user's confirmation). */
   /**
    * Settle a sweep card's items from its fang's report and the commits on its branch since `work` (HEART-125); empty
-   * for any other card. Never throws: a failure is told, and the items stay with the card until it ends.
+   * for any other card. A refused commit request must stop before commitAll can combine unrelated items.
    */
   async settleSweep(
     this: CardRunner,
@@ -887,8 +887,10 @@ export class RunnerRun {
         card,
         report,
         await branchCommits(new Git(worktree), work),
+        worktree,
       );
     } catch (e) {
+      if (report.sweep?.some((entry) => entry && typeof entry === "object" && "hunks" in entry)) throw e;
       this.d.notify("heart.problem", `Could not settle ${card.id}'s sweep items`, errorText(e));
       return [];
     }
