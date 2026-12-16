@@ -83,7 +83,7 @@ function setup(
     });
     return { status: r.status, body: (await r.json()) as unknown };
   };
-  return { call, settings };
+  return { call, settings, usage };
 }
 
 describe("GET /api/routing", () => {
@@ -132,6 +132,30 @@ describe("GET /api/routing", () => {
       quota: null,
       plain: expect.stringMatching(/disabled/i),
       action: expect.stringMatching(/enable/i),
+    });
+  });
+
+  it("treats two expired windows as unknown and preserves a measured zero", async () => {
+    const { call, usage } = setup();
+    const expired = { ...window, usedPct: null, resetsAt: "2020-01-01T00:00:00.000Z" };
+    usage[0] = {
+      runtime: "claude",
+      session: { ...window, usedPct: 0 },
+      weekly: expired,
+      source: "runtime",
+      at: "",
+    };
+    usage.push({ runtime: "codex", session: expired, weekly: expired, source: "runtime", at: "" });
+    const state = RoutingState.parse((await call("GET", "/api/routing")).body);
+    expect(state.runtimes.find((t) => t.runtime === "codex")).toMatchObject({
+      quota: null,
+      quotaPlain: "Quota is unknown.",
+    });
+    expect(state.catalogue.find((c) => c.ai.runtime === "codex")?.quota).toBeNull();
+
+    expect(state.runtimes.find((t) => t.runtime === "claude")).toMatchObject({
+      quota: { session: { usedPct: 0 }, weekly: { usedPct: null } },
+      quotaPlain: "You have used 0% of the session quota.",
     });
   });
 

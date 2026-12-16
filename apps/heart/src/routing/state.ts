@@ -131,7 +131,12 @@ export function addable(
 
 /** GET /api/routing: the matrix, the catalogue with health and quota, the runtimes, what may be added, every cell. */
 export function routingState(settings: Settings, facts: RoutingFacts): RoutingState {
-  const quota = new Map(facts.usage.map((u) => [u.runtime, { session: u.session, weekly: u.weekly }]));
+  const quota = new Map(
+    facts.usage.map(({ runtime, session, weekly }) => [
+      runtime,
+      session.usedPct === null && weekly.usedPct === null ? null : { session, weekly },
+    ]),
+  );
   const catalogue: CatalogueAi[] = settings.ais.map((ai) => {
     const current = health(settings, ai, facts);
     return {
