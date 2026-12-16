@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { SettingsAi } from "../components/SettingsAi";
 import { overview, setupInfo } from "../lib/ai-overview";
 import { api } from "../lib/api";
+import { ACTION_LABELS } from "../lib/models";
 import { addChoices, newAi } from "../lib/routing";
 import { Leaf, useSettingsEditor } from "./settings";
 
@@ -10,14 +11,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-/** The AI page (ADR 0091): the runtimes, the AIs, the routing matrix and 'Who takes this?' that Settings showed. */
+/** The AI page opens with current routing and runtime setup. */
 export function AiPage(): React.JSX.Element {
   const { q, error, save, reset } = useSettingsEditor();
   const data = q.data;
   const client = useQueryClient();
   const routing = useQuery({
     queryKey: ["routing"],
-    queryFn: async () => RoutingState.parse(await api<unknown>("GET", "/api/routing")),
+    queryFn: () => api<unknown>("GET", "/api/routing"),
+    select: (value) => RoutingState.parse(value),
   });
   const state = routing.data;
   const ais = state?.catalogue.map((c) => c.ai) ?? [];
@@ -57,7 +59,7 @@ export function AiPage(): React.JSX.Element {
           {rows.map((row) => (
             <article key={row.role + (row.risk ?? "")} className="rounded-2xl bg-surface p-4 break-words">
               <h3 className="font-semibold">
-                {row.role} · {row.risk ?? "default"}
+                {ACTION_LABELS[row.role]} · {row.risk ? `${row.risk} risk` : "default"}
               </h3>
               <p>{row.pick}</p>
               {row.fallbacks.length > 0 && <p>Next in order: {row.fallbacks.join(" → ")}</p>}
@@ -81,7 +83,7 @@ export function AiPage(): React.JSX.Element {
                   {tool.runtime} · {tool.enabled ? "on" : "off"}
                 </h3>
                 <p>{info.instruction}</p>
-                <p className="text-muted">Quota: {info.quota}</p>
+                <p className="text-muted">{info.quota === "unknown" ? "Quota is unknown." : info.quota}</p>
                 {!tool.enabled && (
                   <button
                     type="button"

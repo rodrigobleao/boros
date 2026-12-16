@@ -89,9 +89,9 @@ the model. **Runtime setup** shows the next step and quota for each runtime. Mis
 Enabling a runtime asks you to confirm its name. **Add AI** adds a model to the catalogue without assigning it
 to a role.
 
-Expand **Advanced** to edit routing, effort, models offered and cooldown. **Tools** lists each runtime (enabled, installed, logged in, isolated, the models it offers) and
-the AIs of the catalogue with their health and quota; **Add AI** offers installed subscription or local runtimes only,
-and removing an AI names the cells that use it. **Routing** is the role × risk matrix: tap a cell to edit its chain; a
+Expand **Advanced** to edit routing, effort, models offered and cooldown. **Tools** lists the status of each runtime
+and the health and quota of each AI. **Add AI** offers models from installed subscription or local runtimes.
+Removing an AI names the cells that use it. **Routing** is the role × risk matrix. Tap a cell to edit its chain. A
 cell says whether it is set here or inherited from the row default, and shows every rule that passed over its first
 choice (resting, not installed, not isolated, a missing capability, a runtime that is off, the author's family).
 Saving asks for Face ID and warns when a role is left with no usable AI. **Who takes this?** shows each role's chain

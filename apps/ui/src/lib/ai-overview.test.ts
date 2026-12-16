@@ -1,4 +1,4 @@
-import { type CellResolution, ROLES, type RuntimeTool } from "@boros/shared";
+import { type CellResolution, ROLES, RoutingState, type RuntimeTool } from "@boros/shared";
 import { expect, it } from "vitest";
 import { overview, setupInfo } from "./ai-overview";
 import { addChoices, newAi } from "./routing";
@@ -50,7 +50,19 @@ it("shows every role, ordered alternatives, skipped reasons and recovery", () =>
             { ...link, ai: "three", model: "gpt-three", state: "fallback", rules: [] },
           ],
   }));
-  const rows = overview({ cells });
+  const state = RoutingState.parse({
+    cells,
+    matrix: Object.fromEntries(
+      ROLES.map((role) => [
+        role,
+        { default: ["one"], low: null, medium: null, high: null, alternateFamily: false },
+      ]),
+    ),
+    catalogue: [],
+    runtimes: [tool],
+    addable: [],
+  });
+  const rows = overview(state);
   expect(rows.map((r) => r.role)).toEqual(ROLES);
   expect(rows.find((r) => r.role === "head")).toMatchObject({
     pick: "gpt-one via codex",
@@ -58,6 +70,46 @@ it("shows every role, ordered alternatives, skipped reasons and recovery", () =>
     skips: ["Skipped old because its runtime is off."],
   });
   expect(rows.find((r) => r.role === "fang")?.pick).toMatch(/No usable AI.*Advanced/);
+});
+
+it("shows a different pick at a risk that inherits its chain", () => {
+  const link = { ai: "one", model: "gpt-one", runtime: "codex", family: "openai", effort: null } as const;
+  const other = { ...link, ai: "two", model: "sonnet", runtime: "claude", family: "anthropic" } as const;
+  const base: CellResolution = {
+    role: "chew",
+    risk: null,
+    source: "cell",
+    alternateFamily: true,
+    avoidFamily: "anthropic",
+    waits: false,
+    sameFamily: false,
+    pick: "one",
+    chain: [
+      { ...link, state: "picked", rules: [] },
+      { ...other, state: "fallback", rules: [] },
+    ],
+  };
+  const rows = overview({
+    cells: [
+      base,
+      { ...base, risk: "low", source: "row" },
+      {
+        ...base,
+        risk: "high",
+        source: "row",
+        avoidFamily: "openai",
+        pick: "two",
+        chain: [
+          { ...link, state: "skipped", rules: [{ rule: "family", detail: "same as the author" }] },
+          { ...other, state: "picked", rules: [] },
+        ],
+      },
+    ],
+  });
+  expect(rows.map(({ risk, pick }) => [risk, pick])).toEqual([
+    [null, "gpt-one via codex"],
+    ["high", "sonnet via claude"],
+  ]);
 });
 
 it("shows the first unfinished setup action and unknown quota", () => {
