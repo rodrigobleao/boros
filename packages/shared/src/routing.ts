@@ -67,6 +67,8 @@ export const CellResolution = z.object({
 });
 export type CellResolution = z.infer<typeof CellResolution>;
 
+const Quota = z.object({ session: UsageWindow, weekly: UsageWindow }).nullable();
+
 /** A runtime as Settings > AI > Tools shows it. */
 export const RuntimeTool = z.object({
   runtime: RuntimeId,
@@ -79,7 +81,19 @@ export const RuntimeTool = z.object({
   /** Passed the isolation test: may run executor roles (fang, handoff). */
   isolated: z.boolean(),
   authKind: AuthKind,
-  /** The models it offers: its tiers' and the extra ones of its settings. */
+  setup: z
+    .array(
+      z.object({
+        step: z.enum(["install", "login", "isolate", "enable"]),
+        done: z.boolean(),
+        action: z.string().min(1),
+      }),
+    )
+    .optional(),
+  nextStep: z.string().nullable().optional(),
+  quota: Quota.optional(),
+  quotaPlain: z.string().optional(),
+  modelsSource: z.enum(["reported", "configured"]).optional(),
   models: z.array(z.string()),
 });
 export type RuntimeTool = z.infer<typeof RuntimeTool>;
@@ -95,7 +109,9 @@ export const CatalogueAi = z.object({
   ai: AiEntry,
   health: AiHealth,
   /** Its runtime's quota windows; null when the runtime reports none. */
-  quota: z.object({ session: UsageWindow, weekly: UsageWindow }).nullable(),
+  quota: Quota,
+  plain: z.string().min(1).optional(),
+  action: z.string().min(1).optional(),
 });
 export type CatalogueAi = z.infer<typeof CatalogueAi>;
 
