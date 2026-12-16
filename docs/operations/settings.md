@@ -83,7 +83,13 @@ Codex is a fallback in every default role once enabled. Custom chains keep their
 private, per-turn MCP connection for its assigned tools. Quota comes from the authenticated Codex app-server.
 A missing reading stays unknown.
 
-**AI** has two tabs. **Tools** lists each runtime (enabled, installed, logged in, isolated, the models it offers) and
+**AI** opens with the model and runtime picked for each role, the fallback order and why earlier choices were
+skipped. Each role has a default and may have separate choices by risk. The runtime is the program that runs
+the model. **Runtime setup** shows the next step and quota for each runtime. Missing readings show as unknown.
+Enabling a runtime asks you to confirm its name. **Add AI** adds a model to the catalogue without assigning it
+to a role.
+
+Expand **Advanced** to edit routing, effort, models offered and cooldown. **Tools** lists each runtime (enabled, installed, logged in, isolated, the models it offers) and
 the AIs of the catalogue with their health and quota; **Add AI** offers installed subscription or local runtimes only,
 and removing an AI names the cells that use it. **Routing** is the role × risk matrix: tap a cell to edit its chain; a
 cell says whether it is set here or inherited from the row default, and shows every rule that passed over its first

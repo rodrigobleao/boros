@@ -237,3 +237,10 @@ describe("the figures of a link", () => {
     expect(linkFigures(undefined, "chew", "opus")).toBeUndefined();
   });
 });
+
+it("preserves every other routing chain when editing one risk", () => {
+  expect(setCell(matrix, "fang", "high", ["codex"])).toEqual({
+    ...matrix,
+    fang: { ...matrix.fang, high: ["codex"] },
+  });
+});
