@@ -1,7 +1,16 @@
 import { AiHealth } from "@boros/shared";
 import { expect, it } from "vitest";
 import { AVAILABILITY_CAUSES } from "../runtimes/types";
-import { explainHealth } from "./plain";
+import { explainHealth, explainSetup } from "./plain";
+
+it("directs users to the AI page to enable a runtime", () => {
+  const instruction = "Enable the runtime on the AI page.";
+  const { setup, nextStep } = explainSetup({ installed: true, login: "ok", isolated: true, enabled: false });
+
+  expect(setup).toContainEqual({ step: "enable", done: false, action: instruction });
+  expect(nextStep).toBe(instruction);
+  expect(explainHealth({ state: "disabled", restingUntil: null }, null).action).toBe(instruction);
+});
 
 it("explains every health state and rest cause with an action", () => {
   for (const state of AiHealth.shape.state.options) {
