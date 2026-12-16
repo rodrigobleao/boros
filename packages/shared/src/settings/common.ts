@@ -29,7 +29,7 @@ export const Effort = z.enum(EFFORTS);
 export type Effort = z.infer<typeof Effort>;
 
 /** Runtimes whose adapter passes an effort level to the model; the others ignore a role's effort. */
-export const EFFORT_RUNTIMES: readonly RuntimeId[] = ["claude", "fake"];
+export const EFFORT_RUNTIMES: readonly RuntimeId[] = ["claude", "codex", "fake"];
 
 export function supportsEffort(runtime: RuntimeId): boolean {
   return EFFORT_RUNTIMES.includes(runtime);

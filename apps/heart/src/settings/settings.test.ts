@@ -272,10 +272,19 @@ describe("resolveRole", () => {
   it("drops the effort of a runtime that takes none", () => {
     const { s } = store();
     s.update({
-      runtimes: { codex: { enabled: true } },
-      roles: { judge: [{ runtime: "codex", tier: "reasoning", effort: "max" }] },
+      runtimes: { acp: { enabled: true } },
+      roles: { judge: [{ runtime: "acp", tier: "reasoning", effort: "max" }] },
     });
-    expect(resolveRole(s.get(), "judge", null)).toMatchObject({ runtime: "codex", effort: null });
+    expect(resolveRole(s.get(), "judge", null)).toMatchObject({ runtime: "acp", effort: null });
+  });
+
+  it("keeps the selected Codex effort", () => {
+    const { s } = store();
+    s.update({
+      runtimes: { codex: { enabled: true } },
+      roles: { judge: [{ runtime: "codex", tier: "reasoning", effort: "high" }] },
+    });
+    expect(resolveRole(s.get(), "judge", null)).toMatchObject({ runtime: "codex", effort: "high" });
   });
 
   it("rejects an effort level the runtimes do not know", () => {

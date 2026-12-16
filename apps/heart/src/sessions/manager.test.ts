@@ -408,7 +408,7 @@ describe("session cost", () => {
 });
 
 describe("models and efforts per action", () => {
-  function manager() {
+  function manager(runtime: "codex" | "acp" = "codex") {
     const home = tempDir("session-models");
     const settings = new SettingsStore({
       defaultsFile: join(brain, "defaults.yaml"),
@@ -416,7 +416,7 @@ describe("models and efforts per action", () => {
       changelogFile: join(home, "changelog.jsonl"),
     });
     settings.update({
-      runtimes: { fake: { enabled: true }, codex: { enabled: true } },
+      runtimes: { fake: { enabled: true }, codex: { enabled: true }, acp: { enabled: true } },
       roles: {
         judge: [{ runtime: "fake", tier: "reasoning", model: "fable", effort: "high" }],
         chew: [
@@ -427,18 +427,18 @@ describe("models and efforts per action", () => {
           { runtime: "fake", tier: "reasoning", model: "opus", effort: "high", risks: ["high"] },
           { runtime: "fake", tier: "standard" },
         ],
-        handoff: [{ runtime: "codex", tier: "standard", model: "gpt-5", effort: "max" }],
+        handoff: [{ runtime, tier: "standard", model: "gpt-5", effort: "high" }],
       },
     });
     const fake = new FakeAdapter({ calls: () => [call] });
-    // A runtime without effort support, played by the fake so nothing runs for real.
+    const acp = new FakeAdapter();
     const codex = new FakeAdapter();
     const db = new Db(":memory:");
     const sessions = new SessionManager({
       db,
       hub: new Hub(),
       settings,
-      adapters: { fake, codex },
+      adapters: { fake, acp, codex },
       transcriptsDir: join(home, "transcripts"),
       usage: { onRateLimit: () => {} },
       isolated: () => true,
@@ -459,7 +459,7 @@ describe("models and efforts per action", () => {
         skillDirs: [],
         allowWebSearch: false,
       });
-    return { sessions, fake, codex, db, start, settings };
+    return { sessions, fake, acp, codex, db, start, settings };
   }
   const call = {
     provider: "anthropic",
@@ -496,10 +496,17 @@ describe("models and efforts per action", () => {
     for (const id of ids) sessions.end(id);
   });
 
-  it("never passes an effort to a runtime without effort support", () => {
+  it("passes the selected model and effort to Codex", () => {
     const { codex, start, sessions } = manager();
     const info = start("handoff", null);
-    expect(codex.sessions.map(invoked)).toEqual([{ model: "gpt-5", effort: undefined }]);
+    expect(codex.sessions.map(invoked)).toEqual([{ model: "gpt-5", effort: "high" }]);
+    sessions.end(info.id);
+  });
+
+  it("never passes an effort to a runtime without effort support", () => {
+    const { acp, start, sessions } = manager("acp");
+    const info = start("handoff", null);
+    expect(acp.sessions.map(invoked)).toEqual([{ model: "gpt-5", effort: undefined }]);
     sessions.end(info.id);
   });
 

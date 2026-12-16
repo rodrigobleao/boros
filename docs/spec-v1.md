@@ -84,7 +84,7 @@ boros is a personal, local-first system that plans, builds and evolves software 
 
 | # | Decision |
 | --- | --- |
-| 31 | Runtimes: Claude Code (subscription) and Codex (ChatGPT Free). **Role matrix** in settings: each model × each role (head, interview, planning, fang, chew, handoff fallback, mechanical), with model tier and filters (e.g. "high-risk only"). |
+| 31 | Runtimes: Claude Code (subscription) and Codex (ChatGPT Free; boros reads its login state from `codex login status` and its models from `codex app-server`, and passes the model and reasoning effort of each AI entry to `codex exec`). **Role matrix** in settings: each model × each role (head, interview, planning, fang, chew, handoff fallback, mechanical), with model tier and filters (e.g. "high-risk only"). |
 | 32 | Default roles: Claude everywhere; Codex reviews high-risk cards and is the handoff fallback. |
 | 33 | **Handoff pack** (card, diff, commits, decisions, summary, what is left) is used to resume, continue after running out of quota, or switch models. Near the limit the heart asks the fang to checkpoint. Raw transcripts are never the handoff. |
 | 34 | Switching model: head tab → next message, seeded with the conversation so far; fang tab → checkpoint → handoff → new session. |

@@ -1,16 +1,36 @@
 import { execa } from "execa";
 import { z } from "zod";
 import { codexInspector } from "./codex-inspector";
-import { readCodexLimits } from "./codex-limits";
+import { type AppServerConnect, readCodexLimits, spawnAppServer } from "./codex-limits";
+import { readCodexModels } from "./codex-models";
 import {
   type AgentEvent,
   type AgentSession,
   Channel,
   type LlmCall,
+  type LoginState,
   type QuotaReading,
   type RuntimeAdapter,
+  type RuntimeStatus,
   type StartOptions,
 } from "./types";
+
+/** The effort levels Codex's `model_reasoning_effort` accepts; boros's `max` has no Codex equivalent. */
+const CODEX_EFFORTS: ReadonlySet<string> = new Set(["low", "medium", "high", "xhigh"]);
+
+/** What `codex login status` prints, as a login state. */
+function parseLogin(output: string, exitCode: number | undefined): { login: LoginState; detail: string } {
+  if (exitCode === 1 && /^\s*not logged in\s*$/im.test(output))
+    return { login: "signed_out", detail: "Not logged in" };
+  if (exitCode === 0 && /^\s*logged in using ChatGPT\b/im.test(output))
+    return { login: "chatgpt", detail: "Logged in using ChatGPT" };
+  if (exitCode === 0 && /^\s*logged in using (?:an )?API key\b/im.test(output))
+    return { login: "api_key", detail: "Logged in using an API key" };
+  return {
+    login: "unknown",
+    detail: output.trim().split(/[\r\n]/)[0] || "`codex login status` printed nothing",
+  };
+}
 
 /** Arguments of one `codex exec` turn, with the boros policy translated into Codex's own options. */
 export function codexArgs(
@@ -39,6 +59,8 @@ export function codexArgs(
   for (const [name, value] of Object.entries(opts.sandbox.env))
     args.push("-c", `shell_environment_policy.set.${name}=${JSON.stringify(value)}`);
   if (opts.model && opts.model !== "default") args.push("-m", opts.model);
+  if (opts.effort && CODEX_EFFORTS.has(opts.effort))
+    args.push("-c", `model_reasoning_effort=${JSON.stringify(opts.effort)}`);
   return session ? [...args, "resume", session, prompt] : [...args, prompt];
 }
 
@@ -51,14 +73,19 @@ export function codexArgs(
 export class CodexAdapter implements RuntimeAdapter {
   readonly id = "codex" as const;
 
+  /** `command` and `connect` are the Codex launcher and its app-server transport; tests pass stand-ins. */
+  constructor(private readonly launch: { command?: string; connect?: AppServerConnect } = {}) {}
+
   catalogue() {
-    return { supportsEffort: false, models: [{ id: "default", label: "Codex default" }] };
+    return { supportsEffort: true, models: [{ id: "default", label: "Codex default" }] };
   }
 
-  async status() {
+  async status(): Promise<RuntimeStatus> {
+    const command = this.launch.command ?? "codex";
+    let version: string;
     try {
-      const { stdout } = await execa("codex", ["--version"], { timeout: 15_000 });
-      return { installed: true, version: stdout.trim(), detail: "Codex CLI found" };
+      const { stdout } = await execa(command, ["--version"], { timeout: 15_000 });
+      version = stdout.trim();
     } catch {
       return {
         installed: false,
@@ -66,11 +93,34 @@ export class CodexAdapter implements RuntimeAdapter {
         detail: "Codex CLI not found: `brew install codex`, then `codex login`",
       };
     }
+    const [login, listed] = await Promise.all([
+      this.login(command),
+      readCodexModels(this.launch.connect ?? spawnAppServer),
+    ]);
+    return {
+      installed: true,
+      version,
+      detail: "Codex CLI found",
+      login: login.login,
+      loginDetail: login.detail,
+      models: listed.models,
+      modelsReason: listed.reason,
+    };
+  }
+
+  /** The CLI's own answer: Codex's credential files are never read. */
+  private async login(command: string): Promise<{ login: LoginState; detail: string }> {
+    try {
+      const r = await execa(command, ["login", "status"], { timeout: 15_000, reject: false, all: true });
+      return parseLogin(r.all ?? "", r.exitCode);
+    } catch {
+      return { login: "unknown", detail: "`codex login status` failed" };
+    }
   }
 
   /** The plan's windows from `codex app-server` (account/rateLimits/read): no model turn runs. */
   readQuota(): Promise<QuotaReading> {
-    return readCodexLimits();
+    return readCodexLimits(this.launch.connect);
   }
 
   start(opts: StartOptions): AgentSession {
@@ -100,7 +150,7 @@ export class CodexAdapter implements RuntimeAdapter {
           bridge = await codexInspector(opts.inspector);
         }
         const args = codexArgs(opts, codexSession, prompt, bridge);
-        running = execa("codex", args, {
+        running = execa(this.launch.command ?? "codex", args, {
           reject: false,
           stdin: "ignore",
           timeout: 3_600_000,
