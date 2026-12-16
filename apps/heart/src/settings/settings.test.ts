@@ -205,6 +205,16 @@ describe("resolveRole", () => {
     expect(resolveRole(s.get(), "chew", "low").runtime).toBe("claude");
   });
 
+  it("allows every default role to fall back to an enabled, isolated Codex", () => {
+    const { s } = store();
+    s.update({ runtimes: { codex: { enabled: true } } });
+    for (const role of ROLES)
+      for (const risk of [null, ...RISK_LEVELS]) {
+        expect(
+          resolveRole(s.get(), role, risk, { isolated: () => true, installed: (r) => r === "codex" }).runtime,
+        ).toBe("codex");
+      }
+  });
   it("runs the judge on the runtime's strongest model by default", () => {
     const { s } = store();
     expect(resolveRole(s.get(), "judge", null)).toMatchObject({

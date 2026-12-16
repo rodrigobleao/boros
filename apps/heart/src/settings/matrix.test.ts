@@ -150,8 +150,14 @@ function expectSameAsList(
 }
 
 describe("migrating the AI list to the routing matrix (ADR 0056)", () => {
-  it("writes defaults that resolve every role, risk and resting AI as the AI list's defaults did", () => {
-    expectSameAsList(storeWith({}), oldList, changedSince);
+  it("keeps the original default choices and appends Codex for roles that lacked it", () => {
+    const codex = oldList.find((e) => e.id === "codex");
+    if (!codex) throw new Error("missing Codex fixture");
+    const fallback: LegacyAiEntry = {
+      ...codex,
+      roles: ["head", "interview", "planning", "fang", "mechanical", "judge", "scope"],
+    };
+    expectSameAsList(storeWith({}), [...oldList, fallback], changedSince);
   });
 
   it("routes low-risk reviews to sonnet by default, unlike the AI list (HEART-171)", () => {
@@ -200,9 +206,11 @@ describe("migrating the AI list to the routing matrix (ADR 0056)", () => {
 });
 
 describe("the rescue role (HEART-112)", () => {
-  it("defaults to fable, then opus, both in the AI list", () => {
+  it("defaults to fable, then opus, then Codex", () => {
     const s = storeWith({});
-    expect(s.get().routing.matrix.rescue).toMatchObject({ default: ["claude-fable", "claude-opus"] });
+    expect(s.get().routing.matrix.rescue).toMatchObject({
+      default: ["claude-fable", "claude-opus", "codex"],
+    });
     expect(s.get().ais.find((e) => e.id === "claude-fable")).toMatchObject({
       runtime: "claude",
       model: "fable",
@@ -212,7 +220,7 @@ describe("the rescue role (HEART-112)", () => {
 
   it("gives an old settings file of the AI list the default rescue row and its AIs", () => {
     const s = storeWith({ ais: oldList });
-    expect(s.get().routing.matrix.rescue?.default).toEqual(["claude-fable", "claude-opus"]);
+    expect(s.get().routing.matrix.rescue?.default).toEqual(["claude-fable", "claude-opus", "codex"]);
     expect(s.get().ais.map((e) => e.id)).toContain("claude-fable");
     expect(resolveRole(s.get(), "rescue", "medium").model).toBe("fable");
   });

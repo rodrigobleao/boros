@@ -41,6 +41,15 @@ const calls = (events: AgentEvent[]) => events.flatMap((e) => (e.type === "llm_c
 const usage = (events: AgentEvent[]) => events.flatMap((e) => (e.type === "result" ? [e.usage] : []));
 
 describe("codex usage", () => {
+  it("returns only completed agent messages to the head and card runner", async () => {
+    const events = await turn([
+      { type: "item.started", item: { type: "agent_message", text: "partial" } },
+      { type: "item.completed", item: { type: "reasoning", text: "private" } },
+      { type: "item.completed", item: { type: "agent_message", text: "report" } },
+    ]);
+    expect(events.filter((e) => e.type === "text")).toEqual([{ type: "text", text: "report" }]);
+    expect(events.find((e) => e.type === "result")).toMatchObject({ text: "report" });
+  });
   it("counts the tokens of a completed turn", async () => {
     const events = await turn([
       { type: "thread.started", thread_id: "t1" },
