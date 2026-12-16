@@ -15,6 +15,7 @@ import {
   type UsageSnapshot,
 } from "@boros/shared";
 import type { AvailabilityCause, RuntimeStatus } from "../runtimes/types";
+import { explainHealth, explainQuota, explainSetup } from "./plain";
 import { type ResolveOptions, resolveMatrix } from "./resolve";
 
 /** What the heart knows of this Mac and of its AIs right now, besides the settings. */
@@ -68,46 +69,84 @@ function health(settings: Settings, e: AiEntry, facts: RoutingFacts): AiHealth {
   return { state, restingUntil: until?.toISOString() ?? null };
 }
 
-function tools(settings: Settings, facts: RoutingFacts): RuntimeTool[] {
+function runtimeLogin(settings: Settings, facts: RoutingFacts, runtime: RuntimeId): RuntimeTool["login"] {
+  const status = facts.status[runtime];
+  if (!status?.installed || status.login === "unknown") return "unknown";
+  if (status.login) return status.login === "signed_out" ? "failed" : "ok";
+  // Older adapters only signal failed logins through an AI's rest cause.
+  return settings.ais.some((e) => e.runtime === runtime && facts.restCause(e.id) === "auth")
+    ? "failed"
+    : "ok";
+}
+
+function tools(
+  settings: Settings,
+  facts: RoutingFacts,
+  quotas: Map<RuntimeId, CatalogueAi["quota"]>,
+): RuntimeTool[] {
   return RUNTIMES.map((runtime) => {
     const status = facts.status[runtime];
     const installed = status?.installed === true;
-    const authFailed = settings.ais.some((e) => e.runtime === runtime && facts.restCause(e.id) === "auth");
+    const login = runtimeLogin(settings, facts, runtime);
+    const setupFacts = {
+      installed,
+      login,
+      enabled: settings.runtimes[runtime].enabled,
+      isolated: facts.isolated(runtime),
+    };
+    const quota = quotas.get(runtime) ?? null;
     return {
       runtime,
-      enabled: settings.runtimes[runtime].enabled,
-      installed,
+      ...setupFacts,
+      ...explainSetup(setupFacts),
+      quota,
+      quotaPlain: explainQuota(quota),
       version: status?.version ?? null,
       detail: status?.detail ?? "not checked",
-      login: !installed ? "unknown" : authFailed ? "failed" : "ok",
-      isolated: facts.isolated(runtime),
       authKind: AUTH_OF[runtime],
-      models: offeredModels(settings, runtime),
+      models: status?.models ? [...new Set(status.models.ids)] : offeredModels(settings, runtime),
+      modelsSource: status?.models ? "reported" : "configured",
     };
   });
 }
 
 /** What `Add AI` offers: installed runtimes paid by subscription or run locally, each model they offer. */
-export function addable(settings: Settings, facts: RoutingFacts): AddableAi[] {
-  return RUNTIMES.filter((r) => facts.status[r]?.installed === true && AUTH_OF[r] !== "apiKey").flatMap(
-    (runtime) =>
-      offeredModels(settings, runtime).map((model) => ({ runtime, model, authKind: AUTH_OF[runtime] })),
-  );
+export function addable(
+  settings: Settings,
+  facts: RoutingFacts,
+  runtimes = tools(settings, facts, new Map()),
+): AddableAi[] {
+  return runtimes
+    .filter((t) => t.installed && t.authKind !== "apiKey")
+    .flatMap(({ runtime, models, modelsSource, authKind }) =>
+      models
+        .filter(
+          (model) =>
+            modelsSource !== "reported" ||
+            !settings.ais.some((ai) => ai.runtime === runtime && ai.model === model),
+        )
+        .map((model) => ({ runtime, model, authKind })),
+    );
 }
 
 /** GET /api/routing: the matrix, the catalogue with health and quota, the runtimes, what may be added, every cell. */
 export function routingState(settings: Settings, facts: RoutingFacts): RoutingState {
   const quota = new Map(facts.usage.map((u) => [u.runtime, { session: u.session, weekly: u.weekly }]));
-  const catalogue: CatalogueAi[] = settings.ais.map((ai) => ({
-    ai,
-    health: health(settings, ai, facts),
-    quota: quota.get(ai.runtime) ?? null,
-  }));
+  const catalogue: CatalogueAi[] = settings.ais.map((ai) => {
+    const current = health(settings, ai, facts);
+    return {
+      ai,
+      health: current,
+      ...explainHealth(current, current.state === "resting" ? facts.restCause(ai.id) : null),
+      quota: quota.get(ai.runtime) ?? null,
+    };
+  });
+  const runtimes = tools(settings, facts, quota);
   return {
     matrix: settings.routing.matrix,
     catalogue,
-    runtimes: tools(settings, facts),
-    addable: addable(settings, facts),
+    runtimes,
+    addable: addable(settings, facts, runtimes),
     cells: resolveMatrix(settings, resolveOptions(facts)),
   };
 }

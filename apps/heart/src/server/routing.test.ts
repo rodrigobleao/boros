@@ -26,6 +26,8 @@ function setup(
   opts: {
     elevated?: boolean;
     installed?: RuntimeId[];
+    codex?: Partial<RuntimeStatus>;
+    isolated?: boolean;
     resting?: Record<string, string>;
     measured?: ModelPerformance[];
   } = {},
@@ -55,7 +57,12 @@ function setup(
     Object.fromEntries(
       (["claude", "codex", "fake", "acp"] as const).map((r) => [
         r,
-        { installed: installed.includes(r), version: installed.includes(r) ? "1.0" : null, detail: "" },
+        {
+          installed: installed.includes(r),
+          version: installed.includes(r) ? "1.0" : null,
+          detail: "",
+          ...(r === "codex" ? opts.codex : {}),
+        },
       ]),
     );
   const { app } = createApp({
@@ -65,7 +72,7 @@ function setup(
     uiDist: join(tmpdir(), "no-ui"),
     settingsRepo: dir,
     runtimeStatus: status,
-    isolated: (r) => r === "claude",
+    isolated: (r) => opts.isolated ?? r === "claude",
   });
   const call = async (method: string, path: string, body?: unknown) => {
     const r = await app.request(path, {
@@ -80,6 +87,54 @@ function setup(
 }
 
 describe("GET /api/routing", () => {
+  it("explains the first unfinished setup step for each runtime", async () => {
+    for (const [installed, login, isolated, done, next] of [
+      [false, "unknown", false, [false, false, false, false], /install/i],
+      [true, "signed_out", false, [true, false, false, false], /sign in/i],
+      [true, "chatgpt", false, [true, true, false, false], /doctor/i],
+      [true, "chatgpt", true, [true, true, true, false], /enable/i],
+    ] as const) {
+      const { call } = setup({ codex: { installed, login }, isolated });
+      const state = RoutingState.parse((await call("GET", "/api/routing")).body);
+      const tool = state.runtimes.find((t) => t.runtime === "codex");
+      expect(tool?.setup?.map((step) => step.done)).toEqual(done);
+      expect(tool?.nextStep).toMatch(next);
+      if (isolated) {
+        const ready = state.runtimes.find((t) => t.runtime === "claude");
+        expect(ready?.setup?.map((step) => step.done)).toEqual([true, true, true, true]);
+        expect(ready?.nextStep).toBeNull();
+      }
+    }
+  });
+
+  it("offers only new reported models and falls back to configured models", async () => {
+    const { call } = setup({ codex: { models: { ids: ["default", "new", "new"], source: "reported" } } });
+    const state = RoutingState.parse((await call("GET", "/api/routing")).body);
+    expect(state.runtimes.find((t) => t.runtime === "codex")).toMatchObject({
+      models: ["default", "new"],
+      modelsSource: "reported",
+    });
+    expect(state.addable.filter((a) => a.runtime === "codex").map((a) => a.model)).toEqual(["new"]);
+    expect(state.runtimes.find((t) => t.runtime === "claude")).toMatchObject({
+      models: expect.arrayContaining(["opus", "fable"]),
+      modelsSource: "configured",
+    });
+  });
+
+  it("labels missing quota as unknown and explains catalogue health", async () => {
+    const { call } = setup();
+    const state = RoutingState.parse((await call("GET", "/api/routing")).body);
+    expect(state.runtimes.find((t) => t.runtime === "codex")).toMatchObject({
+      quota: null,
+      quotaPlain: "Quota is unknown.",
+    });
+    expect(state.catalogue.find((c) => c.ai.runtime === "codex")).toMatchObject({
+      quota: null,
+      plain: expect.stringMatching(/disabled/i),
+      action: expect.stringMatching(/enable/i),
+    });
+  });
+
   it("returns the measured figures of each AI for the roles whose cells name it", async () => {
     const { settings } = setup();
     const named = settings.get().routing.matrix.fang.default[0];

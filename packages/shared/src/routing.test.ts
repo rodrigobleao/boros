@@ -25,3 +25,35 @@ describe("the figures of an AI in a role", () => {
     expect(AiPerformance.safeParse(rest).success).toBe(false);
   });
 });
+
+import { RoutingState } from "./routing";
+import { ROLES } from "./settings";
+
+it("parses routing responses without setup or explanations", () => {
+  const matrix = Object.fromEntries(
+    ROLES.map((role) => [
+      role,
+      { default: ["codex"], low: null, medium: null, high: null, alternateFamily: false },
+    ]),
+  );
+  const legacy = {
+    matrix,
+    cells: [],
+    addable: [],
+    catalogue: [],
+    runtimes: [
+      {
+        runtime: "codex",
+        installed: true,
+        isolated: false,
+        enabled: false,
+        login: "ok",
+        detail: "",
+        version: null,
+        models: ["default"],
+        authKind: "subscription",
+      },
+    ],
+  };
+  expect(RoutingState.parse(legacy)).toEqual(legacy);
+});
