@@ -6,6 +6,14 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.53] - 2026-12-16
+
+### Added
+
+- AI gets its own top-level page out of Settings (boros#1255)
+- Codex runtime reports its real login state and the GPT models it offers, and passes model and effort through (boros#1253)
+- GET /api/routing explains runtimes, models and AI states in plain English with setup steps (boros#1254)
+
 ## [0.4.52] - 2026-12-16
 
 ### Fixed
