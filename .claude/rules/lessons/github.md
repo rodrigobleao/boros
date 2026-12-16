@@ -33,3 +33,4 @@ when it is no longer true.
 - replaceCards must pass CachedBackend.seen the cards exactly as GitHub listed them: seen() is the three-way merge base, and a normalised copy makes updateCard put back the old set-field values (e.g. dependsOn) (HEART-141)
 - native.test.ts pins the board's field names and createField count: adding a field to BOARD_FIELDS (github/cards.ts) needs those assertions updated (HEART-149)
 - GitHubBackend keeps its card index per GitHub client: a test factory `async () => fakeGitHub()` that builds a new client per call loses every card between calls; build the client once (test/contract/fake.ts fakeBackend) (HEART-154)
+- Connectivity.githubDown() means GitHub answers board writes with server errors (FIX-171), not a lost connection: a change to how a lost connection holds cards must leave holdWhileGitHubFails alone, or native.test.ts's FIX-171 hold test fails (boros#695)
