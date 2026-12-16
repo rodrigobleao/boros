@@ -302,3 +302,26 @@ describe("the installed runtimes main.ts passes to the app", () => {
     expect(asked).toBe(2);
   });
 });
+
+it("rejects a stale matrix save after another tab changes the inherited default", async () => {
+  const { call, settings } = setup();
+  const { revision } = RoutingState.parse((await call("GET", "/api/routing")).body);
+  expect(revision).toBeTruthy();
+  const before = settings.get().routing.matrix.chew;
+  const patch = { routingRevision: revision, routing: { matrix: { chew: { high: before.default } } } };
+  expect((await call("PUT", "/api/settings", patch)).status).toBe(200);
+  const changed = settings.get().routing.matrix.chew;
+  const alternate = settings.get().ais.find((a) => a.id !== before.default[0]);
+  if (!alternate) throw new Error("expected two AIs");
+  const fresh = RoutingState.parse((await call("GET", "/api/routing")).body);
+  settings.update({ routing: { matrix: { chew: { default: [alternate.id, ...before.default] } } } });
+  expect(
+    (
+      await call("PUT", "/api/settings", {
+        routingRevision: fresh.revision,
+        routing: { matrix: { chew: { high: null } } },
+      })
+    ).status,
+  ).toBe(409);
+  expect(settings.get().routing.matrix.chew.high).toEqual(changed.high);
+});

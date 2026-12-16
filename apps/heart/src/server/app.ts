@@ -57,7 +57,7 @@ import { activityRoutes } from "./activity-routes";
 import { bearerMatches } from "./cli-token";
 import { projectStatus } from "./projectStatus";
 import { releaseRoutes } from "./release";
-import { routingRoutes } from "./routing";
+import { routingRevision, routingRoutes } from "./routing";
 
 const COOKIE = "boros_session";
 
@@ -1265,6 +1265,14 @@ export function createApp(d: AppDeps) {
       /"(sandbox|roles|ais|routing|runtimes|quality|scope)"/,
     );
     if (touchesSecurity && !elevated(c)) return deny(c);
+    if (patch && typeof patch === "object" && "routingRevision" in patch) {
+      if (patch.routingRevision !== routingRevision(d.settings.get()))
+        return c.json(
+          { error: "AI settings changed in another tab. Review your draft and save again." },
+          409,
+        );
+      delete patch.routingRevision;
+    }
     try {
       return c.json({ values: d.settings.update(patch), overrides: d.settings.overrides() });
     } catch (e) {

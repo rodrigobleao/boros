@@ -3,6 +3,7 @@ import { RoutingMatrix, SCOPE_ROW_DEFAULT } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import {
   addChoices,
+  applyRoutingPatch,
   cellChain,
   cellName,
   cellRules,
@@ -13,6 +14,7 @@ import {
   newAi,
   removalQuestion,
   removeAi,
+  routingPatch,
   setCell,
   sourceLabel,
   toggleAlternation,
@@ -236,4 +238,37 @@ describe("the figures of a link", () => {
     expect(linkFigures(all, "chew", "codex")).toBeUndefined();
     expect(linkFigures(undefined, "chew", "opus")).toBeUndefined();
   });
+});
+
+it("preserves every other routing chain when editing one risk", () => {
+  expect(setCell(matrix, "fang", "high", ["codex"])).toEqual({
+    ...matrix,
+    fang: { ...matrix.fang, high: ["codex"] },
+  });
+});
+
+it("saves only edited chains from a draft even after another tab changes the same row", () => {
+  const draft = setCell(matrix, "fang", "high", ["codex"]);
+  const latest = setCell(matrix, "fang", null, ["opus", "sonnet"]);
+  const patch = routingPatch(matrix, draft);
+  expect(patch).toEqual({ fang: { high: ["codex"] } });
+  expect(applyRoutingPatch(latest, patch)).toEqual({
+    ...latest,
+    fang: { ...latest.fang, high: ["codex"] },
+  });
+});
+
+it("saves explicit inheritance and family changes while omitting reverted edits", () => {
+  const inherited = setCell(matrix, "chew", "high", null);
+  const toggled = toggleAlternation(inherited, "chew");
+  const reverted = setCell(setCell(toggled, "fang", "high", ["codex"]), "fang", "high", ["sonnet"]);
+  expect(routingPatch(matrix, reverted)).toEqual({ chew: { high: null, alternateFamily: false } });
+});
+
+it("previews inheritance against the current default while keeping other edits to the row", () => {
+  const latest = setCell(matrix, "chew", null, ["haiku"]);
+  const merged = applyRoutingPatch(latest, { chew: { high: null, alternateFamily: false } });
+  expect(cellChain(merged, "chew", "high")).toEqual({ chain: ["haiku"], source: "row" });
+  expect(merged.chew).toEqual({ ...latest.chew, high: null, alternateFamily: false });
+  expect(latest.chew.high).toEqual(["fable"]);
 });

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   type CardDetails,
   type Risk,
@@ -5,6 +6,7 @@ import {
   type RoutingExplanation,
   RoutingPreviewRequest,
   type RuntimeId,
+  type Settings,
 } from "@boros/shared";
 import type { Hono } from "hono";
 import type { UsageTracker } from "../feast/usage";
@@ -15,6 +17,13 @@ import { effectiveRisk } from "../scheduler/risk";
 import type { SessionManager } from "../sessions/manager";
 import type { SettingsStore } from "../settings/store";
 import { aiPerformance } from "../usage-metrics";
+
+/** Bind an edit to the saved inputs of the preview, including inherited defaults. */
+export function routingRevision({ routing, ais, runtimes }: Settings): string {
+  return createHash("sha256")
+    .update(JSON.stringify([routing, ais, runtimes]))
+    .digest("hex");
+}
 
 export interface RoutingDeps {
   heart: {
@@ -44,6 +53,7 @@ export function routingRoutes(app: Hono, d: RoutingDeps): void {
     const known = await facts();
     return c.json({
       ...routingState(settings, known),
+      revision: routingRevision(settings),
       performance: aiPerformance(settings.ais, settings.routing.matrix, d.heart.sessions.modelPerformance()),
     });
   });
