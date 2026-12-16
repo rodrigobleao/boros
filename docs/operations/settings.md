@@ -199,7 +199,7 @@ alike, and a card whose scope was edited meanwhile is refreshed again at the nex
 ## Quota readings
 
 boros never calls a model only to read quota. It reads the quota from the work agents already do: Claude's rate limit
-events and its refusals, and Codex's rate limits. Each reading is stored as a fraction of the window (0..1), with its
+events and its refusals, and Codex's rate limits. A Codex AI entry's model (`-m`) and effort (`model_reasoning_effort`: low, medium, high, xhigh; `max` is not passed) go to `codex exec`. Each reading is stored as a fraction of the window (0..1), with its
 time and its source.
 
 - A window's reading expires at its reset time, or once it is older than the window. With no newer reading, the

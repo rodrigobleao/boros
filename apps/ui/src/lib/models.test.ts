@@ -53,9 +53,14 @@ describe("an AI of the catalogue", () => {
     expect(withEffort(withModel(chosen, " "), "")).toEqual(judge);
   });
 
+  it("shows the selected Codex effort", () => {
+    expect(effortNote("codex")).toBeNull();
+    expect(describeEntry({ ...judge, runtime: "codex", model: "gpt-5", effort: "high" })).toBe("gpt-5/high");
+  });
+
   it("notes that a runtime without effort support ignores it", () => {
     expect(effortNote("claude")).toBeNull();
-    expect(effortNote("codex")).toMatch(/ignored/);
-    expect(describeEntry({ ...judge, runtime: "codex", model: "default", effort: "high" })).toBe("default");
+    expect(effortNote("acp")).toMatch(/ignored/);
+    expect(describeEntry({ ...judge, runtime: "acp", model: "default", effort: "high" })).toBe("default");
   });
 });

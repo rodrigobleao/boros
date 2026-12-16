@@ -113,10 +113,28 @@ export interface AgentSession {
   events: AsyncIterable<AgentEvent>;
 }
 
+/** How a runtime's CLI is logged in; read from the CLI's own status command, never from a credential file. */
+export const LOGIN_STATES = ["chatgpt", "api_key", "signed_out", "unknown"] as const;
+export type LoginState = (typeof LOGIN_STATES)[number];
+
+/** The models a runtime itself listed. */
+export interface ModelListing {
+  ids: string[];
+  source: "reported";
+}
+
 export interface RuntimeStatus {
   installed: boolean;
   version: string | null;
   detail: string;
+  /** How the runtime is logged in; absent for a runtime that does not report it. */
+  login?: LoginState;
+  /** One line about the login. */
+  loginDetail?: string;
+  /** The models the runtime lists; null when it cannot (see `modelsReason`); absent for a runtime that does not. */
+  models?: ModelListing | null;
+  /** Why `models` is null. */
+  modelsReason?: string | null;
 }
 
 /** One quota window as a runtime reports it, in the vendor-neutral shape; null = the runtime did not say. */

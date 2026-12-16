@@ -6,7 +6,7 @@ import { CodexAdapter } from "./codex";
 import type { AgentEvent } from "./types";
 
 /** One turn of a `codex` that prints the given JSON events, run through the adapter. */
-async function turn(lines: object[]): Promise<AgentEvent[]> {
+async function turn(lines: object[], model = "default"): Promise<AgentEvent[]> {
   const bin = tempDir("codex-bin");
   const script = join(bin, "codex");
   const printed = lines.map((l) => JSON.stringify(l)).join("\n");
@@ -14,7 +14,7 @@ async function turn(lines: object[]): Promise<AgentEvent[]> {
   chmodSync(script, 0o755);
   const session = new CodexAdapter().start({
     cwd: bin,
-    model: "default",
+    model,
     level: "planner",
     instructions: "",
     readDirs: [],
@@ -89,5 +89,18 @@ describe("codex usage", () => {
     const events = await turn([count(1), count(1), count(2)]);
     expect(calls(events)).toHaveLength(2);
     expect(usage(events)).toEqual([{ input: 120, output: 20, cacheRead: 80, cacheWrite: 0 }]);
+  });
+});
+
+describe("codex response model", () => {
+  it("records the model Codex reports on the llm_call", async () => {
+    const events = await turn(
+      [
+        { type: "session_configured", model: "gpt-5.1-codex" },
+        { type: "turn.completed", usage: { input_tokens: 10, output_tokens: 5 } },
+      ],
+      "gpt-5",
+    );
+    expect(calls(events)[0]?.responseModel).toBe("gpt-5.1-codex");
   });
 });
