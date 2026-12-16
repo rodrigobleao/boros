@@ -13,9 +13,23 @@ import {
 } from "./types";
 
 /** Arguments of one `codex exec` turn, with the boros policy translated into Codex's own options. */
-export function codexArgs(opts: StartOptions, session: string | null, prompt: string): string[] {
+export function codexArgs(
+  opts: StartOptions,
+  session: string | null,
+  prompt: string,
+  inspector?: { command: string; args: string[] },
+): string[] {
   const sandbox = opts.level === "executor" ? "workspace-write" : "read-only";
   const args = ["exec", "--json", "--sandbox", sandbox, "--skip-git-repo-check", "-C", opts.cwd];
+  if (inspector)
+    args.push(
+      "-c",
+      `mcp_servers.inspector.command=${JSON.stringify(inspector.command)}`,
+      "-c",
+      `mcp_servers.inspector.args=${JSON.stringify(inspector.args)}`,
+      "-c",
+      "mcp_servers.inspector.required=true",
+    );
   // workspace-write already covers the working folder; every other writable path must be listed. JSON strings
   // and string arrays are valid TOML values.
   const extraRoots = opts.sandbox.writable.filter((p) => p !== opts.cwd);
@@ -79,23 +93,13 @@ export class CodexAdapter implements RuntimeAdapter {
     const runTurn = async (text: string) => {
       const prompt = first ? `${opts.instructions}\n\n---\n\n${text}` : text;
       first = false;
-      const args = codexArgs(opts, codexSession, prompt);
       const started = Date.now();
       let bridge: Awaited<ReturnType<typeof codexInspector>> | undefined;
       try {
         if (!opts.noTools && opts.inspector?.length) {
           bridge = await codexInspector(opts.inspector);
-          args.splice(
-            7,
-            0,
-            "-c",
-            `mcp_servers.inspector.command=${JSON.stringify(bridge.command)}`,
-            "-c",
-            `mcp_servers.inspector.args=${JSON.stringify(bridge.args)}`,
-            "-c",
-            "mcp_servers.inspector.required=true",
-          );
         }
+        const args = codexArgs(opts, codexSession, prompt, bridge);
         running = execa("codex", args, {
           reject: false,
           stdin: "ignore",
