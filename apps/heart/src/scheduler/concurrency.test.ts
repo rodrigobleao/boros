@@ -8,6 +8,7 @@ import {
   concurrencyRules,
   exclusiveFilesIn,
   type Holder,
+  holderInPhase,
   overlapKind,
   restructuresOf,
   STRICT_RULES,
@@ -755,42 +756,52 @@ describe("shared files count only cards writing, and docs have their own limit (
   );
   const shippedRules = (shared = shipped.sharedFileConcurrency) =>
     concurrencyRules(shipped, shared, MIGRATIONS);
-  /** A running card in a phase that only waits: CI, the merge or a wait for its review. */
-  const waiting = (c: Card): Holder => ({ ...running(c), writing: false });
+  const phase = (open: CardPhase[], quotaPaused?: CardPhase) => ({
+    open: new Set(open),
+    ...(quotaPaused ? { quotaPaused } : {}),
+  });
+  /** A leased card in its status and phases, as the heart reads it (holderInPhase). */
+  const inPhase = (c: Card, status: Card["status"], open: CardPhase[], quotaPaused?: CardPhase): Holder =>
+    holderInPhase(as({ ...c, status }), status, phase(open, quotaPaused));
+  /** A running card in a phase that only waits: the merge. */
+  const waiting = (c: Card): Holder => inPhase(c, "merging", ["merge"]);
   const writer = (id: string, file: string) => card({ id, writeScope: [file, `src/${id}/**`] });
 
   it("tells a card that only waits from one that writes by its status and open phases", () => {
-    const none = new Set<CardPhase>();
-    expect(writesInPhase("in_progress", new Set<CardPhase>(["ci"]))).toBe(false);
-    expect(writesInPhase("merging", new Set<CardPhase>(["merge"]))).toBe(false);
-    expect(writesInPhase("review", none)).toBe(false);
-    expect(writesInPhase("awaiting_approval", none)).toBe(false);
-    expect(writesInPhase("in_progress", new Set<CardPhase>(["review"]))).toBe(false);
-    // A fix turn, the fang at work or a quota pause mid-work all write, whatever the status says.
-    expect(writesInPhase("review", new Set<CardPhase>(["review", "fix"]))).toBe(true);
-    expect(writesInPhase("in_progress", new Set<CardPhase>(["fang"]))).toBe(true);
-    expect(writesInPhase("in_progress", new Set<CardPhase>(["quota"]))).toBe(true);
-    expect(writesInPhase("in_progress", none)).toBe(true);
-    expect(writesInPhase(undefined, none)).toBe(true);
+    expect(writesInPhase("in_progress", phase(["ci"]))).toBe(false);
+    expect(writesInPhase("merging", phase(["merge"]))).toBe(false);
+    expect(writesInPhase("review", phase([]))).toBe(false);
+    expect(writesInPhase("awaiting_approval", phase([]))).toBe(false);
+    expect(writesInPhase("in_progress", phase(["review"]))).toBe(false);
+    // A reviewer waiting for its quota reset: the pause ended the review phase, and nothing writes.
+    expect(writesInPhase("review", phase(["quota"], "review"))).toBe(false);
+    // A fix turn, the fang at work or a quota pause of the fang all write, whatever the status says.
+    expect(writesInPhase("review", phase(["review", "fix"]))).toBe(true);
+    expect(writesInPhase("in_progress", phase(["fang"]))).toBe(true);
+    expect(writesInPhase("in_progress", phase(["quota"], "fang"))).toBe(true);
+    expect(writesInPhase("review", phase(["quota"], "fix"))).toBe(true);
+    expect(writesInPhase("in_progress", phase(["quota"]))).toBe(true);
+    expect(writesInPhase("in_progress", phase([]))).toBe(true);
+    expect(writesInPhase(undefined, phase([]))).toBe(true);
   });
 
   it("never counts cards in the ci, merge or review-wait phases toward scheduler.sharedFileConcurrency", () => {
     // On 2026-12-18 boros#1421 waited 178 rounds for docs/architecture.md behind two cards looping in merge.
-    const looping = [
-      waiting(card({ id: "A-1", status: "merging", writeScope: ["src/heart.ts"] })),
-      waiting(card({ id: "B-1", status: "review", writeScope: ["src/heart.ts"] })),
-    ];
+    const on = (id: string) => card({ id, writeScope: ["src/heart.ts"] });
     const next = writer("C-1", "src/heart.ts");
-    const p = plan([next], looping, rules());
-    expect(p.picked.map((c) => c.id)).toEqual(["C-1"]);
-    expect(p.waiting.get("C-1")).toBeUndefined();
-    // Even with the limit lowered to 1, a card that only waits makes no other card wait for a shared file.
-    expect(plan([next], looping, rules({}, 1)).picked.map((c) => c.id)).toEqual(["C-1"]);
-    // The same two cards at work still fill the limit.
-    const working = [
-      running(card({ id: "A-1", writeScope: ["src/heart.ts"] })),
-      running(card({ id: "B-1", writeScope: ["src/heart.ts"] })),
+    const pairs: [string, Holder[]][] = [
+      ["merge", [inPhase(on("A-1"), "merging", ["merge"]), inPhase(on("B-1"), "merging", ["merge"])]],
+      ["ci", [inPhase(on("A-1"), "in_progress", ["ci"]), inPhase(on("B-1"), "in_progress", ["ci"])]],
+      ["review wait", [inPhase(on("A-1"), "review", []), inPhase(on("B-1"), "review", ["quota"], "review")]],
     ];
+    for (const [what, holders] of pairs) {
+      const p = plan([next], holders, rules());
+      expect([what, p.picked.map((c) => c.id), p.waiting.get("C-1")]).toEqual([what, ["C-1"], undefined]);
+      // Even with the limit lowered to 1, a card that only waits makes no other card wait for a shared file.
+      expect([what, plan([next], holders, rules({}, 1)).picked.map((c) => c.id)]).toEqual([what, ["C-1"]]);
+    }
+    // The same two cards at work (the fang, or a fix turn in review) still fill the limit.
+    const working = [inPhase(on("A-1"), "in_progress", ["fang"]), inPhase(on("B-1"), "review", ["fix"])];
     expect(plan([next], working, rules()).waiting.get("C-1")).toBe(
       "2 cards already write src/heart.ts (A-1, B-1), the limit of scheduler.sharedFileConcurrency (2)",
     );
@@ -812,6 +823,20 @@ describe("shared files count only cards writing, and docs have their own limit (
     ).toEqual(["D-1"]);
   });
 
+  it("applies scheduler.sharedDocsConcurrency to a Markdown pattern under docs/, not to a docs folder", () => {
+    const pattern = (id: string, glob: string) => card({ id, writeScope: [glob, `src/${id}/**`] });
+    const two = (glob: string) => ["A-1", "B-1"].map((id) => running(pattern(id, glob)));
+    // The shape of scope the shipped impliedScope.adrNumber rule writes.
+    expect(
+      plan([pattern("C-1", "docs/adr/*-notes.md")], two("docs/adr/*-notes.md"), shippedRules()).picked.map(
+        (c) => c.id,
+      ),
+    ).toEqual(["C-1"]);
+    expect(plan([pattern("C-1", "docs/**")], two("docs/**"), shippedRules()).waiting.get("C-1")).toBe(
+      "2 cards already write docs/** (A-1, B-1), the limit of scheduler.sharedFileConcurrency (2)",
+    );
+  });
+
   it("keeps scheduler.sharedFileConcurrency for files outside docs/**/*.md", () => {
     for (const file of ["docs/schema.json", "src/heart.ts", "README.md"]) {
       const two = ["A-1", "B-1"].map((id) => running(writer(id, file)));
@@ -823,7 +848,8 @@ describe("shared files count only cards writing, and docs have their own limit (
   });
 
   it("holds a file a card moves, splits or deletes alone whatever its phase or path", () => {
-    for (const file of ["docs/operations.md", "src/old.ts"]) {
+    // A mergeable path too: a merge cannot follow a file that moved.
+    for (const file of ["docs/operations.md", "src/old.ts", "docs/glossary.md", "brain/CHANGELOG.md"]) {
       const mover = card({
         id: "M-1",
         status: "merging",
@@ -832,7 +858,7 @@ describe("shared files count only cards writing, and docs have their own limit (
       });
       const next = writer("N-1", file);
       for (const h of [running(mover), waiting(mover)]) {
-        const p = plan([next], [h], shippedRules());
+        const p = plan([next], [h], rules({ mergeablePaths: ["docs/glossary.md"] }));
         expect([file, h.writing, p.picked]).toEqual([file, h.writing, []]);
         expect(p.waiting.get("N-1")).toBe(
           `it must not share ${file} with M-1: M-1 moves, splits or deletes ${file}, so it holds that file alone until it merges`,

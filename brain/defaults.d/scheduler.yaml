@@ -18,13 +18,14 @@ updateBatchMinutes: 45
 # card or review round starts until the update applies, and reviews under way are checkpointed between rounds.
 updateMaxWaitMinutes: 60
 # Optimistic concurrency: up to this many cards may write the same file at once; conflicts are resolved when the
-# later card merges (1: any overlap waits). Lockfiles and changelogs never block; migrations always do.
-# Cards in CI, in the merge or waiting for their review write nothing: they count toward neither limit here.
+# later card merges (1: any overlap between two writing cards waits). Lockfiles and changelogs never block;
+# migrations always do. Cards in CI, in the merge or waiting for their review write nothing: they count toward
+# neither limit here.
 sharedFileConcurrency: 2
 # The same limit for Markdown files under docs/, whose conflicts are cheap to resolve at merge.
 sharedDocsConcurrency: 4
-# More conflict rework than this share of the last 20 merges lowers the limit above by one; under half of it, it
-# goes back.
+# More conflict rework than this share of the last 20 merges lowers sharedFileConcurrency (never
+# sharedDocsConcurrency) by one; under half of it, it goes back.
 maxConflictShare: 0.3
 # Globs whose overlaps never block, besides lockfiles and changelogs; `<repo>:<glob>` applies to that repository
 # only. boros's settings registries only list sections, one file each (ADR 0080): cards adding sections share them. The wiring files

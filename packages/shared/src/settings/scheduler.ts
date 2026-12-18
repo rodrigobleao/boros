@@ -43,7 +43,8 @@ export const schedulerSection = z.object({
   updateMaxWaitMinutes: z.number().min(1).default(60),
   /**
    * Optimistic concurrency (FIX-87): how many cards may write the same file at once. Overlaps are resolved when the
-   * later card merges; 1 makes any overlap wait, as before.
+   * later card merges; 1 makes any overlap between two writing cards wait. A card in CI, in the merge or waiting for
+   * its review writes nothing and counts toward no limit (boros#1426).
    */
   sharedFileConcurrency: z.number().int().min(1).max(32),
   /**

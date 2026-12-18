@@ -1,6 +1,6 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { Card } from "@boros/shared";
+import { Card, type CardPhase } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { git, newCard, replaceHeart, report, setup, stopHeart, until, waitFor } from "../../test/heart-setup";
 import type { CardsBackend } from "../core/backend";
@@ -322,48 +322,111 @@ describe("a card whose start is in flight (FIX-192)", () => {
 });
 
 describe("cards in CI, the merge or a review wait share files without counting (boros#1426)", () => {
-  const running = (id: string, writeScope: string[]) => ({
+  const running = (id: string, writeScope: string[], status: Card["status"] = "in_progress") => ({
     ...ready(id, writeScope),
-    status: "in_progress" as const,
+    status,
   });
 
-  it("reads each leased card's open phases from the event log and lets a Ready card share their file", () => {
+  /** A heart whose leases and phase events the test writes itself. */
+  function leases() {
     const t = setup({ replies: [] });
-    const lease = (id: string) =>
+    const lease = (id: string, glob = "src/a.ts", project = "app") =>
       t.db.run(
         "INSERT INTO leases (project, card_id, scopes, started_at) VALUES (?, ?, ?, ?)",
-        "app",
+        project,
         id,
-        JSON.stringify([parseScope("src/a.ts", "web")]),
+        JSON.stringify([parseScope(glob, "web")]),
         "2026-12-18T00:00:00Z",
       );
-    const phase = (id: string, p: "fang" | "ci" | "merge", state: "started" | "ended") =>
+    const phase = (id: string, p: CardPhase, state: "started" | "ended", project = "app") =>
       t.heart.events.append({
         kind: "card.phase_changed",
-        project: "app",
+        project,
         card: id,
-        actor: p === "fang" ? "fang" : "heart",
+        actor: p === "fang" || p === "fix" ? "fang" : p === "review" ? "chew" : "heart",
         data: { phase: p, state, attempt: 1, session: null, runtime: null, model: null },
       });
-    for (const id of ["X-1", "Y-1"]) {
-      lease(id);
-      phase(id, "fang", "started");
-      phase(id, "fang", "ended");
+    return { ...t, lease, phase };
+  }
+
+  it("reads each leased card's open phases from the event log and lets a Ready card share their file", () => {
+    const t = leases();
+    for (const id of ["X-1", "Y-1", "Z-1", "W-1"]) {
+      t.lease(id);
+      t.phase(id, "fang", "started");
+      t.phase(id, "fang", "ended");
     }
-    phase("X-1", "merge", "started");
-    phase("Y-1", "ci", "started");
-    const cards = [running("X-1", ["src/a.ts"]), running("Y-1", ["src/a.ts"]), ready("NEW-1", ["src/a.ts"])];
+    t.phase("X-1", "merge", "started");
+    t.phase("Y-1", "ci", "started");
+    // Z-1 waits for its reviewer; W-1's reviewer waits for its quota reset (the pause ended the review phase).
+    t.phase("Z-1", "review", "started");
+    t.phase("W-1", "review", "started");
+    t.phase("W-1", "review", "ended");
+    t.phase("W-1", "quota", "started");
+    const cards = [
+      running("X-1", ["src/a.ts"], "merging"),
+      running("Y-1", ["src/a.ts"]),
+      running("Z-1", ["src/a.ts"], "review"),
+      running("W-1", ["src/a.ts"], "review"),
+      ready("NEW-1", ["src/a.ts"]),
+    ];
 
     const input = t.heart.schedulingInput(cards);
     expect(input.leased.map((h) => [h.id, h.writing])).toEqual([
       ["X-1", false],
       ["Y-1", false],
+      ["Z-1", false],
+      ["W-1", false],
     ]);
     expect(planBatch(input, 4).picked.map((c) => c.id)).toEqual(["NEW-1"]);
 
     // Back to work (a conflict fix in the merge), X-1 writes again and counts.
-    phase("X-1", "fang", "started");
+    t.phase("X-1", "fang", "started");
     const again = t.heart.schedulingInput(cards);
     expect(again.leased.find((h) => h.id === "X-1")?.writing).toBeUndefined();
+  });
+
+  it("reads the phases a leased card recorded under its old id", () => {
+    const t = leases();
+    t.lease("app#7");
+    t.db.run("INSERT INTO card_aliases (project, alias, id) VALUES ('app', 'APP-7', 'app#7')");
+    t.phase("APP-7", "ci", "started");
+
+    const input = t.heart.schedulingInput([running("app#7", ["src/a.ts"]), ready("NEW-1", ["src/a.ts"])]);
+
+    expect(input.leased.map((h) => [h.id, h.writing])).toEqual([["app#7", false]]);
+  });
+
+  it("keeps the files another project's waiting card moves, splits or deletes its alone", () => {
+    const t = leases();
+    // Both projects write the same repository; O-1 and O-2 are in the merge.
+    t.settings.update({ scheduler: { sharedFileConcurrency: 1 } });
+    t.lease("O-1", "src/a.ts", "other");
+    t.lease("O-2", "src/b.ts", "other");
+    for (const id of ["O-1", "O-2"]) t.phase(id, "merge", "started", "other");
+    const split = Card.parse({
+      ...newCard("O-1", { title: "Split src/a.ts into modules", writeScope: ["src/a.ts"] }),
+      project: "other",
+      createdAt: "2026-12-09T00:00:00Z",
+      status: "merging",
+    });
+    t.db.run(
+      "INSERT INTO cards (project, id, status, risk, json, updated_at) VALUES ('other', 'O-1', 'merging', 'low', ?, ?)",
+      JSON.stringify(split),
+      "2026-12-18T00:00:00Z",
+    );
+    // O-2's branch was seen to delete src/b.ts; its card is not cached here.
+    t.db.kvSet("restructures:other/O-2", JSON.stringify(["src/b.ts"]));
+
+    const input = t.heart.schedulingInput([ready("NEW-1", ["src/a.ts"]), ready("NEW-2", ["src/b.ts"])]);
+    const plan = planBatch(input, 4);
+
+    expect(input.leased.map((h) => [h.id, h.writing])).toEqual([
+      ["O-1", false],
+      ["O-2", false],
+    ]);
+    expect(plan.picked).toEqual([]);
+    expect(plan.waiting.get("NEW-1")).toContain("O-1 moves, splits or deletes src/a.ts");
+    expect(plan.waiting.get("NEW-2")).toContain("O-2 moves, splits or deletes src/b.ts");
   });
 });

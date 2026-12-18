@@ -157,16 +157,20 @@ is widened with them and it goes on (FIX-222). It never reaches the digest for t
 each other's files only one waits.
 
 - `scheduler.sharedFileConcurrency` (default 2): how many cards may write the same file at once; 1 makes every
-  overlap wait, as before. Only cards that write count (boros#1426): a running card in CI, in the merge or waiting
-  for its review (status Review, Awaiting approval or Merging, or an open `ci`, `merge` or `review` phase with no
-  fang or fix turn under way) takes no place on its files, so cards looping in the merge never hold others back. A
+  overlap between two writing cards wait. Only cards that write count (boros#1426): a running card in CI, in the
+  merge or waiting for its review (status Review, Awaiting approval or Merging, an open `ci`, `merge` or `review`
+  phase, or a quota pause of its reviewer, with no fang or fix turn under way) takes no place on its files, even at
+  1, so cards looping in the merge never hold others back. Markdown files under `docs/` follow
+  `scheduler.sharedDocsConcurrency` instead. A
   file a card moves, splits or deletes never counts as shared (HEART-169): the card holds
   it alone until it merges, and other cards that write it wait for it, with that reason. boros knows it from the
   card's title, description or criteria (a sentence with move, split, delete or rename naming a file of its write
   scope) or from its branch (`git diff --name-status` shows the file renamed or deleted). That hold stays exclusive
-  whatever the card's phase or the file's path.
+  whatever the card's phase or the file's path, a mergeable path included, and whichever project's card it is when
+  projects share a repository.
 - `scheduler.sharedDocsConcurrency` (default 4, boros#1426): the same limit for Markdown files under `docs/`
-  (`docs/**/*.md`), whose conflicts are cheap to resolve at merge. The conflict-share feedback lowers only
+  (`docs/**/*.md`, or a pattern of Markdown files there such as `docs/adr/*-notes.md`; a folder such as `docs/**`
+  keeps the ordinary limit), whose conflicts are cheap to resolve at merge. The conflict-share feedback lowers only
   `scheduler.sharedFileConcurrency`, never this one.
 - `scheduler.mergeablePaths`: globs whose overlaps never block, besides lockfiles, changelogs (`CHANGELOG.md`,
   `changelog.d/`, `.changeset/`) and boros's heart module registry, `boros:apps/heart/src/heart/registry-modules.ts`

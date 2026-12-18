@@ -780,7 +780,8 @@ is cleared when the card's run ends.
   back (a refused window pauses the cards that hit it, as for any card). The Feast screen shows the mode with a switch
   and, when nothing starts, the current reason; a notification is sent only when it starts or stops dispatching.
 - While self-consumption is on, the tick starts every **dispatchable** card by itself, with no eat or bite
-  (boros#1203): Ready, its dependencies merged, its write scope not overlapping a lease, its risk eligible, its
+  (boros#1203): Ready, its dependencies merged, its write scope allowed next to the leases by the scheduler's
+  shared-file rules (an overlap with a card that only waits in CI, the merge or review never stops it), its risk eligible, its
   project not basked, no pending quota wake-up of its own, no update drain under way, and never a backlog card. Due
   quota wake-ups resume first ([ADR 0051](adr/0051-durable-quota-wake-ups.md)), then new cards follow the scheduler's
   order. A card retried automatically, by the escalation ladder or by anyone becomes Ready and starts the same way.

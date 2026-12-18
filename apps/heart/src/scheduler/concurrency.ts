@@ -101,25 +101,53 @@ export interface SharedLimit {
 }
 
 /**
- * How many cards may write a region at once: scheduler.sharedDocsConcurrency for a Markdown file under `docs/`,
+ * Whether a region holds only Markdown files under `docs/`: a file (`docs/architecture.md`) or a pattern whose files
+ * all are (`docs/adr/*-notes.md`, any `.md` pattern under `docs/`). A folder region (`docs/` and all below) may hold
+ * other files: it is not.
+ */
+export function docsRegion(region: Scope): boolean {
+  const glob = region.glob.replace(/^\.\//, "").replace(/\/+$/, "");
+  if (within(region, DOCS_PATHS)) return true;
+  const last = glob.split("/").pop() ?? "";
+  return glob.startsWith("docs/") && /\.md$/.test(last) && !/[{}]/.test(last);
+}
+
+/**
+ * How many cards may write a region at once: scheduler.sharedDocsConcurrency for Markdown files under `docs/`,
  * scheduler.sharedFileConcurrency for anything else (a folder region included, which may hold code).
  */
 export function sharedLimit(region: Scope, rules: ConcurrencyRules): SharedLimit {
-  if (rules.sharedDocs !== undefined && within(region, DOCS_PATHS))
+  if (rules.sharedDocs !== undefined && docsRegion(region))
     return { limit: rules.sharedDocs, setting: "scheduler.sharedDocsConcurrency" };
   return { limit: rules.shared, setting: "scheduler.sharedFileConcurrency" };
 }
 
+/** A running card's place in the runner's timeline: the phases open now, and what an open quota pause interrupted. */
+export interface PhaseState {
+  open: ReadonlySet<CardPhase>;
+  /** The phase the open quota pause ended when it began (CardPhases.pause), when known. */
+  quotaPaused?: CardPhase;
+}
+
+const WAIT_PHASES: ReadonlySet<CardPhase> = new Set<CardPhase>(["ci", "merge", "review"]);
+
 /**
  * Whether a card's phase writes files (boros#1426): a card in CI, in the merge or waiting for its review only waits,
- * so it counts toward no shared-file limit. Any open fang, fix or quota phase (the fang works, or is parked mid-work)
- * writes; so does a card whose phase is unknown. Locks (exclusive paths, restructured files, refactors) hold whatever
- * the phase.
+ * so it counts toward no shared-file limit. An open fang or fix turn writes; a quota pause writes unless it paused a
+ * wait (a reviewer waiting for its quota); a card whose phase is unknown writes. Locks (exclusive paths,
+ * restructured files, refactors) hold whatever the phase.
  */
-export function writesInPhase(status: CardStatus | undefined, open: ReadonlySet<CardPhase>): boolean {
-  if (open.has("fang") || open.has("fix") || open.has("quota")) return true;
+export function writesInPhase(status: CardStatus | undefined, state: PhaseState): boolean {
+  const { open } = state;
+  if (open.has("fang") || open.has("fix")) return true;
+  if (open.has("quota")) return state.quotaPaused === undefined || !WAIT_PHASES.has(state.quotaPaused);
   if (status === "review" || status === "awaiting_approval" || status === "merging") return false;
-  return !(open.has("ci") || open.has("merge") || open.has("review"));
+  return ![...open].some((p) => WAIT_PHASES.has(p));
+}
+
+/** A leased card as a holder in its phase: one that only waits is marked `writing: false` (boros#1426). */
+export function holderInPhase(h: Holder, status: CardStatus | undefined, state: PhaseState): Holder {
+  return writesInPhase(status, state) ? h : { ...h, writing: false };
 }
 
 /** The rules before FIX-87: any overlap waits. */
@@ -348,7 +376,8 @@ export function overlapKind(
 ): OverlapKind {
   if (!scopesMeet(a, b, rules)) return { kind: "none" };
   const r = region(a, b);
-  if (within(r, rules.mergeable)) return { kind: "none" };
+  // A mergeable file one of them moves, splits or deletes stays that card's alone too (boros#1426).
+  if (within(r, rules.mergeable)) return restructureLock(a, b, ca, cb) ?? { kind: "none" };
   if (onlyNewMigrations(a, b, r, rules)) return { kind: "none" };
   if (
     touchesExclusive(r, rules) ||
@@ -358,11 +387,8 @@ export function overlapKind(
   const refactor = [ca, cb].find((h) => h.card?.type === "refactor");
   if (refactor)
     return { kind: "lock", region: r, why: `${refactor.id} is a refactor that may move or split files` };
-  // A file one of them moves, splits or deletes is that card's alone (HEART-169): a merge cannot follow it.
-  for (const h of [ca, cb])
-    for (const m of restructured(h))
-      if (scopesOverlap(m, a) && scopesOverlap(m, b) && !within(m, rules.mergeable))
-        return { kind: "lock", region: m, why: restructureWhy(h.id, m.glob) };
+  const moved = restructureLock(a, b, ca, cb);
+  if (moved) return moved;
   if (shared.size > 0)
     return {
       kind: "lock",
@@ -373,6 +399,18 @@ export function overlapKind(
   if (sharedLimit(r, rules).limit <= 1 && ca.writing !== false && cb.writing !== false)
     return { kind: "lock", region: r, why: "shared file" };
   return { kind: "shared", region: r };
+}
+
+/**
+ * The lock of a file one of two cards moves, splits or deletes (HEART-169), whatever its path: a merge cannot follow
+ * it. Null when neither restructures a file both scopes may write.
+ */
+function restructureLock(a: Scope, b: Scope, ca: Holder, cb: Holder): OverlapKind | null {
+  for (const h of [ca, cb])
+    for (const m of restructured(h))
+      if (scopesOverlap(m, a) && scopesOverlap(m, b))
+        return { kind: "lock", region: m, why: restructureWhy(h.id, m.glob) };
+  return null;
 }
 
 function sharedSymbols(a: Card | undefined, b: Card | undefined): Set<string> {
