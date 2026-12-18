@@ -541,14 +541,14 @@ describe("postmortem requests for resolved incidents (boros#1238)", () => {
     expect(headReceives(h.t.heart)).toEqual([]);
 
     await h.resolve();
-    // The resolution delivered again (ADR 0072) asks nothing more.
-    const resolved = resolutions(h.t.heart);
-    expect(resolved).toHaveLength(1);
-    for (const event of resolved) h.t.heart.requestPostmortem(event);
-
+    // The consumer alone puts the request in the head's next facts.
     const head = h.t.heart.head("app");
     expect(headReceives(h.t.heart)).toEqual([expect.stringContaining("needs a postmortem: it lost data")]);
     expect(headReceives(h.t.heart)).toEqual([]);
+
+    // The resolution delivered again (ADR 0072) asks nothing more.
+    const resolved = resolutions(h.t.heart);
+    expect(resolved).toHaveLength(1);
     for (const event of resolved) h.t.heart.requestPostmortem(event);
     expect(headReceives(h.t.heart)).toEqual([]);
     const kept = h.t.heart.d.db.all<{ text: string }>(
