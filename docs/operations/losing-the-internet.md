@@ -32,9 +32,9 @@ A network error while the probe answers is a blip: it is handled as before (a `m
 
 A remote that never answers cannot stop the heart either (FIX-223): every git command that talks to a remote (`fetch`,
 `push`, `pull`, `ls-remote`, `remote update`…) runs with a timeout, 10 minutes for one that moves commits and 1 minute
-for one that only asks what the remote holds, unless its caller sets a shorter one. Past it, git is killed with every
-process it started (ssh included, so nothing is left holding its output), the command counts as failed and the caller
-goes on.
+for one that only asks what the remote holds, unless its caller sets a shorter one. Past it, git is killed with the
+process group it started (ssh included) and its output streams are closed, so a detached child that kept them open
+cannot hold the caller; the command counts as failed and the caller goes on.
 
 ## Working without GitHub
 
