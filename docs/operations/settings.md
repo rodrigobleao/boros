@@ -260,8 +260,13 @@ time and its source.
   context overflow, and never shows as the head's answer.
 - A review or a rescue round the runtime refused for quota is a quota event, never a crash (boros#1298): the refusal
   is recorded once in the event log as `quota.refused` (its window, `session` or `weekly`, and its reset when known),
-  and the work moves at once to the next eligible AI of its role, the session's log saying it fell back for quota
-  and naming the window. With no eligible AI left, the card pauses for quota like its fang, with the reset recorded,
-  and resumes the same review by itself after it; refused again within a minute of each of its last three resumes,
-  it stops with cause `quota_loop` (retried after the reset as above). None of this counts as a crash attempt. A
-  review that failed for any other runtime error is run again. Neither is ever sent to the fang as review findings.
+  (a runtime that replays the same refusal, or a retry refused again against the same reset, adds none) and the work
+  moves at once to the next eligible AI of its role, the session's log saying it fell back for quota and naming the
+  window. An AI whose runtime's quota reading shows a used-up window is not eligible. With no eligible AI left, the
+  card pauses for quota like its fang, with the reset recorded, and resumes the same review by itself after it.
+  Refused again within a minute of each of its last three resumes, it stops with cause `quota_loop`, retried after the
+  reset of the window that refused last as above. A resume refused at once (no tokens, under 5 seconds) is not such a
+  refusal: it backs off (1 minute doubling, 30 at most, plus up to a minute of jitter) and never counts toward
+  `quota_loop` (ADR 0051). A rescue round parked for a reset more than a day away keeps its round: the card's next run
+  may take it again. None of this counts as a crash attempt. A review that failed for any other runtime error is run
+  again. Neither is ever sent to the fang as review findings.

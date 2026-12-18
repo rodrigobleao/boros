@@ -164,6 +164,13 @@ export class RunnerConversation {
         if (waited === "cancelled") return null;
         if (waited === "loop") {
           this.freshStarts.delete(sessionId);
+          // Its retry waits for the reset of the window that refused last, not of an earlier one (ADR 0086).
+          this.d.wakeups?.refusedOn(
+            project.slug,
+            card.id,
+            turn.quota.runtime ?? this.d.sessions.get(sessionId)?.runtime ?? null,
+            turn.quota.window,
+          );
           return this.heartStop("quota_loop", {
             status: "blocked",
             summary: `The runtime refused the card for quota again within a minute of each of its last ${LOOP_CAP} resumes: its work is kept on its branch.`,

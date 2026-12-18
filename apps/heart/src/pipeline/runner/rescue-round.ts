@@ -8,7 +8,7 @@ import { RESCUE_BRIEF_LIMIT, type ReviewRoundFindings, rescueBrief } from "../re
 import { briefSections, forgetRetrievals, historyRetrievals, unresolvedFindings } from "../rescue-history";
 import type { CardRunner } from "../runner";
 import { scopeMatcher } from "../write-request";
-import { CONTINUE, errorText, type Outcome, withFacts } from "./support";
+import { CONTINUE, errorText, type Outcome, QuotaParked, withFacts } from "./support";
 
 export type { ReviewRoundFindings };
 
@@ -212,8 +212,12 @@ export async function rescueRound(
     return { kind: "fixed", ai, report };
   } catch (e) {
     restore();
+    // Parked for a quota reset more than a day away (boros#1298): the round was cut short, not spent. Its work is kept
+    // on the branch, and the card's next run may take the rescue round again.
+    const parked = e instanceof QuotaParked;
+    if (parked) runner.d.recovery?.refundRescue(project.slug, card.id);
     try {
-      measure("failed", id);
+      measure(parked ? "stopped" : "failed", id);
     } catch (unrecorded) {
       runner.d.tell(
         project.slug,

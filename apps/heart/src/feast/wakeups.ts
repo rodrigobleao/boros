@@ -165,6 +165,21 @@ export class QuotaWakeups {
     return made;
   }
 
+  /**
+   * The window that refused the card last (boros#1298): a quota loop is detected before a new wake-up is stored, so the
+   * stored row is pointed at the runtime and window of the final refusal, which the quota_loop retry reads its reset
+   * from. Nothing else of the row changes.
+   */
+  refusedOn(project: string, card: string, runtime: RuntimeId | null, window: QuotaWindow): void {
+    this.db.run(
+      "UPDATE quota_wakeups SET runtime = ?, quota_window = ? WHERE project = ? AND card_id = ?",
+      runtime,
+      window,
+      project,
+      card,
+    );
+  }
+
   /** The card's quota episode ended (a turn was accepted, or its run ended): nothing of it is kept. */
   clear(project: string, card: string): void {
     this.db.run("DELETE FROM quota_wakeups WHERE project = ? AND card_id = ?", project, card);

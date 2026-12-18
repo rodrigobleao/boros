@@ -286,7 +286,16 @@ export class RunnerReviewing {
           tokens: turn.tokens,
         });
         if (waited === "cancelled") return null;
-        if (waited === "loop") throw new ReviewQuotaLoop(card.id);
+        if (waited === "loop") {
+          // Its retry waits for the reset of the window that refused last, not of an earlier one (ADR 0086).
+          this.d.wakeups?.refusedOn(
+            project.slug,
+            card.id,
+            turn.quota.runtime ?? this.d.sessions.get(sessionId)?.runtime ?? null,
+            turn.quota.window,
+          );
+          throw new ReviewQuotaLoop(card.id);
+        }
       } else if (++failures > MAX_REVIEW_ERRORS) {
         throw new Error(`${card.id}'s review failed ${failures} times: ${turn.text.trim().slice(0, 300)}`);
       }
@@ -437,10 +446,11 @@ export class RunnerReviewing {
           round,
         ),
       ).finally(() => checking);
-      if (reviewed instanceof ReviewQuotaLoop)
-        return stopped(await this.stop(project, card, fang, worktree, reviewed.message, "quota_loop"));
+      // A cancel that came while the checks finished wins over the quota loop's stop (ADR 0040).
       if (this.cancelledWhy(project, card))
         return stopped(await this.cancelled(project, card, fang, worktree));
+      if (reviewed instanceof ReviewQuotaLoop)
+        return stopped(await this.stop(project, card, fang, worktree, reviewed.message, "quota_loop"));
       const failures = checking ? await checking : [];
       if (checking && failures.length === 0) checked = true;
       const findings = [
@@ -572,13 +582,13 @@ export class RunnerReviewing {
         (asked.at(-1)?.round ?? 0) + 1,
       ),
     );
+    if (this.cancelledWhy(project, card))
+      return { kind: "stopped", outcome: await this.cancelled(project, card, fang, worktree) };
     if (findings instanceof ReviewQuotaLoop)
       return {
         kind: "stopped",
         outcome: await this.stop(project, card, fang, worktree, findings.message, "quota_loop"),
       };
-    if (this.cancelledWhy(project, card))
-      return { kind: "stopped", outcome: await this.cancelled(project, card, fang, worktree) };
     if (findings.length === 0) return { kind: "done", approved: true, report: fixed.report };
     const rounds = [...asked, { round: (asked.at(-1)?.round ?? 0) + 1, findings }];
     this.attempts.reviewed(project.slug, card.id, reviewReason(rounds.length, findings));
