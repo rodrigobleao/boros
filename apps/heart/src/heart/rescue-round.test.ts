@@ -1,12 +1,23 @@
 import { execFileSync } from "node:child_process";
 import { Card } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
-import { approve, newCard, replaceHeart, report, setup, stopHeart } from "../../test/heart-setup";
+import { approve, newCard, replaceHeart, report, setup, stopHeart, until } from "../../test/heart-setup";
 import { Heart } from "../heart";
 import { ciLogKey } from "../pipeline/runner/support";
 import type { StartOptions } from "../runtimes/types";
+import { triageRows } from "./blocked-triage";
 
 afterEach(stopHeart);
+
+/**
+ * Blocked-card triage (#1278) retries a card whose review is exhausted, with the open findings quoted: these tests are
+ * about the rescue round and its stop, so they take back the retry triage scheduled for the card's newest stop.
+ */
+async function pastTriage(heart: Heart, card = "APP-1"): Promise<void> {
+  const stop = heart.recovery.stops.list("app", card).at(-1)?.id;
+  await until(() => triageRows(heart, "app", card).some((r) => r.stopId === stop && r.step === "done"));
+  heart.recovery.clearPending("app", card);
+}
 
 const RESCUE = "### Third review round (rescue)";
 const RESCUE_MODEL = "rescue-model";
@@ -139,6 +150,11 @@ describe("the rescue round (HEART-112)", () => {
     expect(stop).toContain("after 3 rounds, the last by the rescue AI");
     expect(stop).toContain("**Review round 3 (after the rescue round):**");
     expect(stop).toContain("No automatic retry");
+    await pastTriage(t.heart());
+    expect(triageRows(t.heart(), "app", "APP-1")[0]).toMatchObject({
+      action: "retry",
+      cause: "review_exhausted",
+    });
     expect(t.heart().recovery.get("app", "APP-1")?.dueAt).toBeNull();
     const item = (await t.heart().digestOf("app")).items.find((i) => i.ref === "APP-1");
     expect(item?.detail ?? item?.title ?? "").toContain("round 1 asked 1 change, round 2 asked 1 change");
@@ -148,6 +164,7 @@ describe("the rescue round (HEART-112)", () => {
     const t = await rescuing({ review: (n) => changes(`problem ${n}`) });
     await t.bite();
     expect(t.status()).toBe("blocked");
+    await pastTriage(t.heart());
     await t.restart();
     await t.later(3_600_000);
     await t.heart().idle();
@@ -196,6 +213,7 @@ describe("the rescue round (HEART-112)", () => {
     await t.bite();
     expect(t.status()).toBe("blocked");
     expect(t.rescues()).toHaveLength(1);
+    await pastTriage(t.heart());
     await t.later(3_600_000);
     expect(t.status()).toBe("blocked");
     expect(t.heart().recovery.get("app", "APP-1")?.dueAt).toBeNull();

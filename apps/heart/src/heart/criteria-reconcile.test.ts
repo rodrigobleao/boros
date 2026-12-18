@@ -178,13 +178,32 @@ describe("criteria reconciliation recovery", () => {
 
   it("finishes the correction's records when the comment failed and the card's retry started meanwhile", async () => {
     let failures = 1;
-    const { t, project } = await blockedCard([CRITERION], ["src/**"], "retry", (env) => {
-      const original = env.backend.comment.bind(env.backend);
-      env.backend.comment = async (...args: Parameters<typeof original>) => {
-        if (args[2].includes("reconciled") && failures-- > 0) throw new Error("GitHub is down");
-        return original(...args);
-      };
+    // Set up as blockedCard does, without waiting for every consumer to be idle: blocked-card triage (#1278) waits
+    // for the reconciler to be done with the event, so an idle heart would already have retried the comment.
+    const t = setup({ respond: () => report("done") });
+    const original = t.backend.comment.bind(t.backend);
+    t.backend.comment = async (...args: Parameters<typeof original>) => {
+      if (args[2].includes("reconciled") && failures-- > 0) throw new Error("GitHub is down");
+      return original(...args);
+    };
+    const project = t.heart.projects.get("app");
+    const card = Card.parse({
+      ...newCard("APP-1", { acceptance: [CRITERION], writeScope: ["src/**"] }),
+      project: "app",
+      createdAt: "2026-12-08T00:00:00Z",
+      status: "ready",
     });
+    await t.backend.createCard(project, card);
+    await t.heart.boardCards(project);
+    t.heart.recovery.record("app", "APP-1", "fang_blocked", "the test file is outside the write scope", {
+      kind: "retry",
+      attempt: 1,
+      of: 1,
+      dueAt: "2026-12-08T00:00:00.000Z",
+    });
+    await t.heart.setCardStatus(project, card, "blocked");
+    // The scope is corrected, then the comment fails: the consumer waits to retry the event.
+    await until(() => failures === 0);
     expect(cached(t)?.writeScope).toEqual(["src/**", TEST_FILE]);
     expect(corrections(t)).toHaveLength(0);
     await t.heart.startDueRetries([project]);
