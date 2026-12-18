@@ -595,7 +595,11 @@ describe("Update now on a batched patch release (boros#1390)", SLOW, () => {
     t.heart.safety.engage(null, "test hold");
     try {
       expect(t.heart.feastUpdate()?.release?.waiting).toEqual({ reason: "kill_switch" });
-      expect(await t.heart.command("boros", "rattle")).toContain("held by the kill switch");
+      const status = await t.heart.command("boros", "rattle");
+      expect(status).toContain(
+        "held by the kill switch (`boros revive` releases it); no card starts while the kill switch holds.",
+      );
+      expect(status).not.toContain("cards keep starting");
       await t.heart.tick();
       await t.heart.releases?.settled();
       expect(host.states).toEqual([]);
