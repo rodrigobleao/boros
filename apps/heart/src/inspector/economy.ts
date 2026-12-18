@@ -1,5 +1,6 @@
 import type { RuntimeId, UsageSnapshot } from "@boros/shared";
 import { z } from "zod";
+import { type ReaderFailure, readerFailures } from "../feast/usage";
 import { parallelismNow } from "./queues";
 import { projectsOf } from "./scope";
 import { defineTool, type InspectorContext } from "./types";
@@ -17,12 +18,17 @@ function window(w: Window) {
   };
 }
 
-/** Every runtime with a reading: those read since boot, and those whose last reading was saved before it. */
-function runtimes(ctx: InspectorContext): RuntimeId[] {
+/**
+ * Every runtime with a reading or a failing reader: those read since boot, those whose last reading was saved before
+ * it, and those whose reader failed on its last read.
+ */
+function runtimes(ctx: InspectorContext, failures: ReaderFailure[]): RuntimeId[] {
   const stored = ctx.db
     .all<{ runtime: RuntimeId }>("SELECT DISTINCT runtime FROM usage")
     .map((r) => r.runtime);
-  return [...new Set([...ctx.usage.all().map((u) => u.runtime), ...stored])].sort();
+  return [
+    ...new Set([...ctx.usage.all().map((u) => u.runtime), ...stored, ...failures.map((f) => f.runtime)]),
+  ].sort();
 }
 
 /** The pauses in force in the session's reach: cards waiting for a quota window, paused eats, paused interviews. */
@@ -72,7 +78,7 @@ function pauses(ctx: InspectorContext, project: string | null) {
 const inspectEconomy = defineTool({
   name: "inspect_economy",
   description:
-    "Show the economy as JSON: each runtime's quota reading per window (session, weekly) with utilization and reset time, the pauses in force (cards waiting for a quota window, paused eats, interviews paused for quota) with their wake times, and the parallelism decision with what limits it.",
+    "Show the economy as JSON: each runtime's quota reading per window (session, weekly) with utilization and reset time, and its quota reader's last failure (cause and time) when the reader failed since its last good read, the pauses in force (cards waiting for a quota window, paused eats, interviews paused for quota) with their wake times, and the parallelism decision with what limits it.",
   input: {
     project: z
       .string()
@@ -83,9 +89,17 @@ const inspectEconomy = defineTool({
   run(ctx, input) {
     const reach = projectsOf(ctx, input.project);
     if (typeof reach === "string") return reach;
-    const quota = runtimes(ctx).map((runtime) => {
+    const failures = readerFailures(ctx.db);
+    const quota = runtimes(ctx, failures).map((runtime) => {
       const u = ctx.usage.get(runtime);
-      return { runtime, session: window(u.session), weekly: window(u.weekly) };
+      const failed = failures.find((f) => f.runtime === runtime);
+      return {
+        runtime,
+        session: window(u.session),
+        weekly: window(u.weekly),
+        // The reader failed on its last read: the windows above are the reading kept from before (boros#1349).
+        ...(failed ? { readerFailure: { cause: failed.cause, at: failed.at } } : {}),
+      };
     });
     const p = parallelismNow(ctx);
     const max = ctx.settings().scheduler.maxAgents;

@@ -14,7 +14,9 @@ import {
   until,
 } from "../../test/heart-setup";
 import { Heart } from "../heart";
-import type { FakeScript } from "../runtimes/fake";
+import type { MachineProbe } from "../inspector/probe";
+import { inspectorTools } from "../inspector/registry";
+import { FakeAdapter, type FakeScript } from "../runtimes/fake";
 import type { QuotaReading } from "../runtimes/types";
 
 afterEach(stopHeart);
@@ -1040,5 +1042,180 @@ describe("quota read while work runs (boros#1300)", () => {
     expect(
       t.logged.some((l) => l.includes("quota reader of fake failed") && l.includes("did not answer")),
     ).toBe(true);
+  });
+});
+
+describe("codex quota read while it matters (boros#1349)", () => {
+  const T0 = Date.parse("2026-12-18T10:00:00Z");
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const machine: MachineProbe = {
+    freeDiskGb: () => 10,
+    git: async () => "a".repeat(40),
+    tail: async () => "",
+  };
+
+  /**
+   * One Ready card, APP-1, implemented on the fake runtime, with codex enabled beside it (routing's fallback and
+   * reviewer). Codex's session window was read used up at T0 and resets two minutes later.
+   */
+  function codexSetup(
+    codexReader: () => QuotaReading,
+    fakeReader?: () => QuotaReading,
+    opts: { card: boolean } = { card: true },
+  ) {
+    let clock = T0;
+    const script: FakeScript = {
+      respond: () => report("done", { lessons: [] }),
+      hang: (opts) => opts.level === "executor",
+      ...(fakeReader ? { quotaReading: fakeReader } : {}),
+    };
+    const t = setup(script, undefined, { now: () => new Date(clock) });
+    const codexSessionsAtRead: number[] = [];
+    const codex = new FakeAdapter({
+      ...script,
+      quotaReading: () => {
+        codexSessionsAtRead.push(t.fake.sessions.length + codex.sessions.length);
+        return codexReader();
+      },
+    });
+    stopHeart();
+    const heart = new Heart({ ...t.heart.d, adapters: { fake: t.fake, codex }, isolated: () => true });
+    replaceHeart(heart);
+    t.settings.update({ runtimes: { codex: { enabled: true } }, quality: { approvalRisks: [] } });
+    heart.usage.onRateLimit("codex", {
+      type: "rate_limit",
+      window: "session",
+      windowMinutes: 300,
+      utilization: 1,
+      resetsAt: iso(T0 + 2 * 60_000),
+      rejected: false,
+      source: "quota_reader",
+    });
+    if (opts.card)
+      t.backend.cards.set(
+        "app/APP-1",
+        Card.parse({
+          ...newCard("APP-1"),
+          project: "app",
+          status: "ready",
+          createdAt: "2026-12-01T00:00:00Z",
+        }),
+      );
+    return {
+      ...t,
+      heart,
+      codex,
+      codexSessionsAtRead,
+      advance: (ms: number) => {
+        clock += ms;
+      },
+      economy: async () => {
+        const tool = inspectorTools({ ...heart.inspectorContext(null), machine }).find(
+          (x) => x.name === "inspect_economy",
+        );
+        return JSON.parse((await tool?.handler({})) ?? "{}") as {
+          quota: Array<{
+            runtime: string;
+            session: { utilizationPct: number | null; readAt: string | null; unknownSince?: string };
+            readerFailure?: { cause: string; at: string };
+          }>;
+        };
+      },
+    };
+  }
+
+  const freshWindow = (): QuotaReading => ({
+    session: { usedPct: 4, windowMinutes: 300, resetsAt: iso(T0 + 5 * 3_600_000) },
+    weekly: null,
+  });
+
+  it("reads codex before a card starts once its session window expired, and replaces the stored reading", async () => {
+    const t = codexSetup(freshWindow);
+    // Three minutes on: the reading is younger than quotaReadMaxAgeMinutes, but its window reset a minute ago.
+    t.advance(3 * 60_000);
+    expect(t.heart.usage.get("codex").session.unknownSince).toBe(iso(T0 + 2 * 60_000));
+    await t.heart.command("app", "bite", "APP-1");
+    await until(() => t.heart.runner.turnsRunning().length === 1);
+    expect(t.codex.quotaReads).toBe(1);
+    expect(t.codexSessionsAtRead).toEqual([0]);
+    const session = t.heart.usage.get("codex").session;
+    expect(session.usedPct).toBe(4);
+    expect(session.readAt).toBe(iso(T0 + 3 * 60_000));
+    expect(session.unknownSince).toBeNull();
+  });
+
+  it("shows the codex reader failure with its cause and time in inspect_economy and the status, keeping the previous reading", async () => {
+    const t = codexSetup(() => {
+      throw new Error("codex app-server did not answer in 20000 ms");
+    });
+    t.advance(3 * 60_000);
+    await t.heart.readQuotasBeforeStart();
+    expect(t.codex.quotaReads).toBe(1);
+    const codex = (await t.economy()).quota.find((q) => q.runtime === "codex");
+    expect(codex?.readerFailure).toEqual({
+      cause: "codex app-server did not answer in 20000 ms",
+      at: iso(T0 + 3 * 60_000),
+    });
+    // The previous reading is kept as it was: read at T0, its window expired since.
+    expect(codex?.session.readAt).toBe(iso(T0));
+    expect(codex?.session.unknownSince).toBe(iso(T0 + 2 * 60_000));
+    expect(t.heart.machineStatus()).toContain(
+      `Quota: the codex quota reader failed at ${iso(T0 + 3 * 60_000)}: codex app-server did not answer in 20000 ms (boros keeps the reading of ${iso(T0)}).`,
+    );
+  });
+
+  it("clears the reader failure from the economy view once a read succeeds", async () => {
+    let failing = true;
+    const t = codexSetup(() => {
+      if (failing) throw new Error("codex: command not found");
+      return freshWindow();
+    });
+    t.advance(3 * 60_000);
+    await t.heart.readQuotasBeforeStart();
+    expect((await t.economy()).quota.find((q) => q.runtime === "codex")?.readerFailure).toBeDefined();
+    failing = false;
+    t.advance(6 * 60_000);
+    await t.heart.readQuotasBeforeStart();
+    const codex = (await t.economy()).quota.find((q) => q.runtime === "codex");
+    expect(codex?.readerFailure).toBeUndefined();
+    expect(codex?.session.utilizationPct).toBe(4);
+    expect(t.heart.machineStatus() ?? "").not.toContain("quota reader failed");
+  });
+
+  it("reads every runtime routing may choose before a start, whether or not it has working sessions", async () => {
+    const fakeReading = (): QuotaReading => ({
+      session: { usedPct: 10, windowMinutes: 300, resetsAt: iso(T0 + 4 * 3_600_000) },
+      weekly: null,
+    });
+    const t = codexSetup(freshWindow, fakeReading);
+    t.advance(3 * 60_000);
+    // Nothing runs on either runtime yet: both are read before APP-1 starts.
+    await t.heart.command("app", "bite", "APP-1");
+    await until(() => t.heart.runner.turnsRunning().length === 1);
+    expect(t.fake.quotaReads).toBe(1);
+    expect(t.codex.quotaReads).toBe(1);
+    // A fang now works on the fake runtime and nothing on codex: a later start reads both again once they aged.
+    t.advance(6 * 60_000);
+    await t.heart.readQuotasBeforeStart();
+    expect(t.fake.quotaReads).toBe(2);
+    expect(t.codex.quotaReads).toBe(2);
+  });
+
+  it("reads a runtime again on the next tick once its stored window reset, with nothing running on it", async () => {
+    // No card: nothing starts, so only the tick's own read can read codex.
+    const t = codexSetup(freshWindow, undefined, { card: false });
+    await t.heart.tick();
+    expect(t.codex.quotaReads).toBe(0);
+    // The reset passed a minute ago: the reading is three minutes old, younger than the max age.
+    t.advance(3 * 60_000);
+    await t.heart.tick();
+    await until(() => t.codex.quotaReads === 1);
+    await until(() => t.heart.usage.get("codex").session.usedPct === 4);
+    expect(t.codex.quotaReads).toBe(1);
+    // The new reading is current: the next tick does not read again.
+    await new Promise((r) => setTimeout(r, 20));
+    t.advance(60_000);
+    await t.heart.tick();
+    expect(t.codex.quotaReads).toBe(1);
   });
 });

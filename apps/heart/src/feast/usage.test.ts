@@ -291,3 +291,50 @@ describe("an event without utilization", () => {
     expect(t.usage.get("claude").session).toMatchObject({ usedPct: null, source: "rate_limit_event" });
   });
 });
+
+describe("a quota reader read while it matters (boros#1349)", () => {
+  const fresh = async () => ({
+    session: { usedPct: 4, windowMinutes: 300, resetsAt: iso(NOW + 300 * MIN) },
+    weekly: null,
+  });
+  const failing = async (): Promise<never> => {
+    throw new Error("codex app-server did not answer in 20000 ms");
+  };
+
+  it("reads again a reading younger than the max age once its window reset", async () => {
+    const t = setup();
+    t.usage.onRateLimit("codex", reading({ utilization: 1, resetsAt: iso(NOW + 2 * MIN) }));
+    t.advance(1);
+    expect(t.usage.readDue("codex", 5 * MIN)).toBe(false);
+    t.advance(2);
+    expect(t.usage.readDue("codex", 5 * MIN)).toBe(true);
+    expect(await t.usage.refresh("codex", fresh, () => {}, 5 * MIN)).toBe(true);
+    expect(t.usage.get("codex").session.usedPct).toBe(4);
+    expect(t.usage.readDue("codex", 5 * MIN)).toBe(false);
+  });
+
+  it("does not read on every tick a window that expired before the reader's last try", async () => {
+    const t = setup();
+    t.usage.onRateLimit("codex", reading({ utilization: 1, resetsAt: iso(NOW + 2 * MIN) }));
+    t.advance(3);
+    await t.usage.refresh("codex", failing, () => {}, 5 * MIN);
+    t.advance(1);
+    expect(t.usage.expiredSinceRead("codex")).toBe(false);
+    expect(t.usage.readDue("codex", 5 * MIN)).toBe(false);
+  });
+
+  it("keeps the reader's last failure with its cause and time until a read succeeds", async () => {
+    const t = setup();
+    t.usage.onRateLimit("codex", reading({ utilization: 0.5 }));
+    await t.usage.refresh("codex", failing, () => {});
+    expect(t.usage.readerFailure("codex")).toEqual({
+      runtime: "codex",
+      cause: "codex app-server did not answer in 20000 ms",
+      at: iso(NOW),
+    });
+    expect(t.usage.get("codex").session.usedPct).toBe(50);
+    t.advance(1);
+    await t.usage.refresh("codex", fresh, () => {});
+    expect(t.usage.readerFailure("codex")).toBeNull();
+  });
+});

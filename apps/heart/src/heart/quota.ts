@@ -2,7 +2,7 @@ import type { RuntimeId, SessionInfo } from "@boros/shared";
 import { z } from "zod";
 import type { Refuse } from "../events/system";
 import { eatLockedReason } from "../feast/economy";
-import { type QuotaWindow, windowText } from "../feast/usage";
+import { type QuotaWindow, readerFailures, windowText } from "../feast/usage";
 import type { Heart } from "../heart";
 import type { PauseMatch, QuotaPause } from "../interviews/queue";
 import type { RuntimeAdapter } from "../runtimes/types";
@@ -214,9 +214,11 @@ export class HeartQuota {
   /**
    * Read the quota of every runtime that has a read-only reader (ADR 0055). At boot read all of them. Later, refresh
    * readings older than `feast.quotaReadMaxAgeMinutes` of the runtimes cards run on (boros#1300), and of every runtime
-   * while an eat or a card is paused for quota. Never starts a model turn; a read that does not answer within
-   * `feast.quotaReadTimeoutSeconds` is abandoned, failures are logged once per cause. The boot read is awaited; the
-   * tick's read runs in the background (one round at a time), so the tick never waits for a reader.
+   * while an eat or a card is paused for quota; and read every enabled runtime one of whose windows expired since its
+   * reader last ran, whether or not anything runs on it (boros#1349). Never starts a model turn; a read that does not
+   * answer within `feast.quotaReadTimeoutSeconds` is abandoned, failures are logged once per cause and kept for the
+   * economy view and the status. The boot read is awaited; the tick's read runs in the background (one round at a
+   * time), so the tick never waits for a reader.
    */
   async readQuotas(this: Heart, boot: boolean): Promise<void> {
     const waiting = new Set(this.wakeups.pending().map((w) => w.runtime));
@@ -231,8 +233,13 @@ export class HeartQuota {
       const info = this.sessions.get(id);
       if (info?.cardId) working.add(info.runtime);
     }
+    const enabled = this.d.settings.get().runtimes;
+    const expired = (runtime: RuntimeId) =>
+      enabled[runtime]?.enabled !== false && this.usage.expiredSinceRead(runtime);
     const reads = (Object.entries(this.d.adapters) as Array<[RuntimeId, RuntimeAdapter]>)
-      .filter(([runtime]) => boot || paused || waiting.has(runtime) || working.has(runtime))
+      .filter(
+        ([runtime]) => boot || paused || waiting.has(runtime) || working.has(runtime) || expired(runtime),
+      )
       .map(([runtime]) => this.readQuotaOf(runtime, !boot));
     if (boot) {
       await Promise.all(reads);
@@ -251,9 +258,11 @@ export class HeartQuota {
   }
 
   /**
-   * Before a card or its review starts (boros#1300): every enabled runtime with a reader whose reading is unknown or
-   * older than `feast.quotaReadMaxAgeMinutes` is read first, so the start is planned on a current reading. No model
-   * call; a read that fails or does not answer in time leaves the start to go on with what was known.
+   * Before a card or its review starts (boros#1300): every enabled runtime with a reader, so every runtime routing may
+   * choose for the card's fang, its review or a fallback, whether or not anything runs on it, is read first when its
+   * reading is unknown, older than `feast.quotaReadMaxAgeMinutes` or expired since its last read (boros#1349), so the
+   * start is planned on a current reading. No model call; a read that fails or does not answer in time leaves the
+   * start to go on with what was known.
    */
   async readQuotasBeforeStart(this: Heart): Promise<void> {
     const enabled = this.d.settings.get().runtimes;
@@ -285,13 +294,20 @@ export class HeartQuota {
    * them with its conservative defaults. One line per runtime, for the status and the head's status file.
    */
   staleQuota(this: Heart): string[] {
-    return this.usage
+    const stale = this.usage
       .all()
       .filter((u) => u.session.unknownSince || u.weekly.unknownSince)
       .map(
         (u) =>
           `Quota: ${u.runtime} session ${windowText(u.session)}, weekly ${windowText(u.weekly)} (no reading since; boros plans on it conservatively).`,
       );
+    // A reader that keeps failing is shown, never only logged (boros#1349).
+    const failed = readerFailures(this.d.db).map((f) => {
+      const u = this.usage.get(f.runtime);
+      const kept = u.source === "unknown" ? "no reading" : `the reading of ${u.at}`;
+      return `Quota: the ${f.runtime} quota reader failed at ${f.at}: ${f.cause} (boros keeps ${kept}).`;
+    });
+    return [...stale, ...failed];
   }
 
   /**
