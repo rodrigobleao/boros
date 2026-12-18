@@ -112,9 +112,14 @@ export class HeartUpdateDrain {
 
   /** A pending self-update: its batch window, or its drain; "" when none is due. */
   updateStatus(this: Heart): string {
+    // The global kill switch starts no card either (ADR 0068): a batch line must not promise they keep starting.
+    const meanwhile =
+      this.safety.killReason(null) === null
+        ? "cards keep starting meanwhile"
+        : "no card starts while the kill switch holds";
     const batch = this.updater.batch();
     if (batch && !this.updater.holding())
-      return `update batched: applies at ${clock(new Date(batch.applyAt))} (${batch.merges} merge${batch.merges === 1 ? "" : "s"}); cards keep starting meanwhile.`;
+      return `update batched: applies at ${clock(new Date(batch.applyAt))} (${batch.merges} merge${batch.merges === 1 ? "" : "s"}); ${meanwhile}.`;
     const waits = this.updater.waitingPastDeadline();
     if (waits)
       return `Update pending: it waits for ${waits.join(", ")}, past the drain deadline; new cards and interviews start meanwhile.`;
@@ -124,11 +129,6 @@ export class HeartUpdateDrain {
         const merges = `${patch.merges} merge${patch.merges === 1 ? "" : "s"}`;
         // Past its window (or asked for now), a time already gone says nothing: the line says what it waits for.
         const wait = this.releaseWait();
-        // The global kill switch starts no card either (ADR 0068): the line must not promise they keep starting.
-        const meanwhile =
-          this.safety.killReason(null) === null
-            ? "cards keep starting meanwhile"
-            : "no card starts while the kill switch holds";
         if (wait) return `patch release batched (${merges}): ${batchWaitText(wait)}; ${meanwhile}.`;
         return `patch release batched: goes out at ${clock(patch.applyAt)} (${merges}); ${meanwhile}.`;
       }
