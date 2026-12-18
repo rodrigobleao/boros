@@ -3,6 +3,7 @@ import { Children, isValidElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { BoardColumns, EmptyBoard, IdeasSlot, LickAllButton } from "./BoardColumns";
+import { IdeasColumn } from "./IdeasColumn";
 
 vi.mock("../lib/board-react", () => ({ useBoardView: () => ({}), useOptimisticBoard: () => ({}) }));
 vi.mock("./Chat", () => ({ Chat: () => null }));
@@ -255,10 +256,23 @@ describe("the elapsed timer", () => {
 describe("board ideas", () => {
   it("puts the Ideas column before the other columns", () => {
     const html = renderToStaticMarkup(
-      <IdeasSlot.Provider value={<section>Ideas column</section>}>
+      <IdeasSlot.Provider
+        value={
+          <IdeasColumn
+            ideas={[]}
+            pending={[{ id: "idea-0001", project: "app", text: "x", savedAt: 1 }]}
+            onInterview={() => {}}
+            onDelete={() => {}}
+          />
+        }
+      >
         <BoardColumns cards={[card("APP-1", "ready")]} renderCard={() => null} onCreate={() => {}} />
       </IdeasSlot.Provider>,
     );
-    expect(html.indexOf("Ideas column")).toBeLessThan(html.indexOf("Ready"));
+    const ideas = html.indexOf('aria-label="Ideas"');
+    expect(ideas).toBeGreaterThanOrEqual(0);
+    expect(html.match(/<section/g)).toHaveLength(2);
+    expect(ideas).toBeLessThan(html.indexOf("Ready"));
+    expect(html.indexOf("<section")).toBe(ideas - "<section ".length);
   });
 });

@@ -14,7 +14,7 @@ import { Shell } from "./components/Shell";
 import { api } from "./lib/api";
 import { parseChatSearch } from "./lib/board-empty";
 import { LiveContext } from "./lib/hooks";
-import { ideaOutbox, syncIdeasWhenReachable } from "./lib/idea-outbox";
+import { ideaOutbox, rememberProjects, syncIdeasWhenReachable } from "./lib/idea-outbox";
 import { parseInboxSearch } from "./lib/inbox";
 import { Live } from "./lib/live";
 import { parseBoardSearch } from "./lib/notification";
@@ -211,7 +211,23 @@ function App() {
     if (signedOut && cardStorage) forgetCards(qc, cardStorage);
   }, [signedOut]);
 
-  if (!status.data) return null;
+  // Remembered for idea capture, which has to work when the heart cannot be reached.
+  const state = useQuery({
+    queryKey: ["idea-projects"],
+    queryFn: () => api<{ projects: { slug: string }[] }>("GET", "/api/state"),
+    enabled: status.data?.authenticated === true,
+    refetchInterval: 5 * 60_000,
+  });
+  const slugs = state.data?.projects.map((p) => p.slug);
+  useEffect(() => {
+    if (slugs) rememberProjects(window.localStorage, slugs);
+  }, [slugs]);
+
+  if (!status.data) {
+    // A cold start without a connection: the cached shell opens on idea capture, the one thing that needs no heart.
+    const unreachable = status.isError && (status.error as { status?: number }).status === undefined;
+    return unreachable ? <IdeaCapturePage /> : null;
+  }
   if (!status.data.authenticated)
     return <LoginPage hasDevices={status.data.hasDevices} onDone={() => void qc.invalidateQueries()} />;
   return <RouterProvider router={router} />;

@@ -46,7 +46,7 @@ import { showsLogs } from "../lib/card-history";
 import { waitingView } from "../lib/card-waiting";
 import { historyChats } from "../lib/chats";
 import { useCards, useHeart, useSessions } from "../lib/hooks";
-import { ideaOutbox } from "../lib/idea-outbox";
+import { captureProject, ideaOutbox, rememberedProjects, saveIdeaAction } from "../lib/idea-outbox";
 import { startLickAll } from "../lib/interview-queue";
 import { notificationPath } from "../lib/notification";
 import { useCardRef, useCurrentProject } from "../lib/project";
@@ -507,20 +507,20 @@ export function CardItem({
   );
 }
 
-/** The "New idea" shortcut: capture for the last project opened, which can be changed before saving. */
+/**
+ * The "New idea" shortcut: capture for the last project opened, which can be changed before saving. It needs neither
+ * the router nor the heart: the projects come from the last time the heart answered, so it works offline.
+ */
 export function IdeaCapturePage() {
   const heart = useHeart();
-  const current = useCurrentProject();
+  const kept = rememberedProjects(window.localStorage);
+  const live = heart.data?.projects.map((p) => p.slug);
+  const slugs = live ?? kept.slugs;
   const [chosen, setChosen] = useState<string | null>(null);
   const [text, setText] = useState("");
-  const [saved, setSaved] = useState(false);
-  const project = chosen ?? current;
-  const save = () => {
-    if (!project) return;
-    void ideaOutbox().save(project, text);
-    setText("");
-    setSaved(true);
-  };
+  const [note, setNote] = useState("");
+  const project = captureProject({ chosen, remembered: kept.last, slugs });
+  const names = new Map(heart.data?.projects.map((p) => [p.slug, p.name]));
   return (
     <div className="mx-auto flex max-w-xl flex-col gap-3 p-4">
       <h1 className="text-xl font-semibold">New idea</h1>
@@ -531,9 +531,9 @@ export function IdeaCapturePage() {
           onChange={(e) => setChosen(e.target.value)}
           className="rounded-lg border border-border bg-input px-2 py-1"
         >
-          {heart.data?.projects.map((p) => (
-            <option key={p.slug} value={p.slug}>
-              {p.name}
+          {slugs.map((slug) => (
+            <option key={slug} value={slug}>
+              {names.get(slug) ?? slug}
             </option>
           ))}
         </select>
@@ -542,7 +542,7 @@ export function IdeaCapturePage() {
         value={text}
         onChange={(e) => {
           setText(e.target.value);
-          setSaved(false);
+          setNote("");
         }}
         rows={5}
         aria-label="Idea"
@@ -551,9 +551,23 @@ export function IdeaCapturePage() {
         className="rounded-xl border border-border bg-input px-3 py-2.5"
       />
       <div className="flex items-center gap-3">
-        <SaveIdeaButton text={project ? text : ""} onSave={save} />
+        <SaveIdeaButton
+          text={project ? text : ""}
+          onSave={() =>
+            saveIdeaAction({
+              outbox: ideaOutbox(),
+              project,
+              text,
+              onSaved: (n) => {
+                setText("");
+                setNote(n);
+              },
+              onFailed: setNote,
+            })
+          }
+        />
         <p role="status" className="text-sm text-muted">
-          {saved ? "Idea saved" : ""}
+          {note}
         </p>
       </div>
     </div>

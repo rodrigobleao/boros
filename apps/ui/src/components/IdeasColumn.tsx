@@ -118,3 +118,23 @@ export function SaveIdeaButton({ text, onSave }: { text: string; onSave: () => v
     </button>
   );
 }
+
+/** Messages the head did not take: each can be kept as an idea instead of an error. */
+export function FailedSends({
+  sends,
+  onSave,
+}: {
+  sends: readonly { key: string; text: string }[];
+  onSave: (text: string) => void;
+}): ReactElement {
+  return (
+    <ul className="flex flex-col gap-1">
+      {sends.map((s) => (
+        <li key={s.key} className="flex items-center gap-2 text-sm text-muted">
+          <span className="truncate">Not sent: {ideaTitle(s.text)}</span>
+          <SaveIdeaButton text={s.text} onSave={() => onSave(s.text)} />
+        </li>
+      ))}
+    </ul>
+  );
+}

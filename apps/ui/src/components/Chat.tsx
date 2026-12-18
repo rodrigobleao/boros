@@ -33,7 +33,7 @@ import {
   type,
 } from "../lib/composer-command";
 import { type PendingAction, unread, useCards, useHeart, useMessages } from "../lib/hooks";
-import { ideaOutbox } from "../lib/idea-outbox";
+import { ideaOutbox, saveIdeaAction } from "../lib/idea-outbox";
 import { startRescue } from "../lib/rescue";
 import { CardIntro } from "./CardIntro";
 import { CardLinks } from "./CardLink";
@@ -43,7 +43,7 @@ import { HeartLines, LocalMessage, QueuedMessages, StoredMessage, TypingBubble }
 import { ToolGroup } from "./chat/ToolGroup";
 import { useChatTimeline } from "./chat/useChatTimeline";
 import { useStickyScroll } from "./chat/useStickyScroll";
-import { SaveIdeaButton } from "./IdeasColumn";
+import { FailedSends, SaveIdeaButton } from "./IdeasColumn";
 import { MicButton } from "./MicButton";
 import { PendingActionItem } from "./PendingAction";
 
@@ -432,7 +432,9 @@ function ChatView({ session, project, commands, starter, onStarted }: ChatProps)
     if (input.current) autogrow(input.current);
   }, [composer.text]);
   const writable = session !== undefined && !ended;
-  const sendFailed = chat.items.some((i) => i.kind === "local" && i.entry.state.status === "failed");
+  const failedSends = chat.items.flatMap((i) =>
+    i.kind === "local" && i.entry.state.status === "failed" ? [{ key: i.entry.key, text: i.entry.text }] : [],
+  );
   useEffect(() => {
     if (!starter || !writable) return;
     setComposer((c) => prefill(c, starter));
@@ -440,13 +442,19 @@ function ChatView({ session, project, commands, starter, onStarted }: ChatProps)
     onStarted?.();
   }, [starter, writable, onStarted, setComposer]);
 
-  /** Keeps the typed text as an idea (on this device first, so also offline) and clears the composer. */
-  function saveAsIdea() {
-    if (!project || composer.text.trim() === "") return;
+  /** Keeps the typed text as an idea (on this device first, so also offline); the draft goes once it is kept. */
+  function saveAsIdea(text = composer.text, clear = true) {
     const sent = composer;
-    void ideaOutbox().save(project, sent.text);
-    setComposer((c) => settle(c, sent));
-    setIdeaNote("Idea saved");
+    saveIdeaAction({
+      outbox: ideaOutbox(),
+      project: project ?? undefined,
+      text,
+      onSaved: (note) => {
+        if (clear) setComposer((c) => settle(c, sent));
+        setIdeaNote(note);
+      },
+      onFailed: setIdeaNote,
+    });
   }
 
   async function send(e?: FormEvent) {
@@ -644,7 +652,10 @@ function ChatView({ session, project, commands, starter, onStarted }: ChatProps)
           </button>
           {project && <SaveIdeaButton text={composer.text} onSave={saveAsIdea} />}
         </div>
-        {project && (!writable || sendFailed) && composer.text.trim() !== "" && (
+        {project && failedSends.length > 0 && (
+          <FailedSends sends={failedSends} onSave={(text) => saveAsIdea(text, false)} />
+        )}
+        {project && !writable && composer.text.trim() !== "" && (
           <p className="text-sm text-muted">The head is not available now. Save what you typed as an idea.</p>
         )}
         <p role="status" className="sr-only">

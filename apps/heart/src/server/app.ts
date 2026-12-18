@@ -445,7 +445,12 @@ export function createApp(d: AppDeps) {
         return c.json({ error: "no such open idea" }, 404);
       const session = h.createChat(slug, ideaTitle(idea.text).slice(0, 120));
       h.ideas.interview(slug, idea.id, session.id);
-      void h.chat(session.id, idea.text).catch((e) => h.problem(e, "the opening message of an idea's chat"));
+      // The idea is a message for the head, never a typed command (`lick stop` as an idea must not run it): it goes
+      // straight to the head's turn, past the chat's command shortcut.
+      const info = h.sessions.get(session.id) ?? session;
+      void h.systemEvents
+        .userMessage(h.hub, info, () => h.headTurn(info, idea.text, "user"))
+        .catch((e) => h.problem(e, "the opening message of an idea's chat"));
       return c.json({ session, idea: h.ideas.get(idea.id) });
     } catch (e) {
       return chatFailed(c, e);

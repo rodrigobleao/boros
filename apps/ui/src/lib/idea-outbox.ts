@@ -57,7 +57,7 @@ export class IdeaOutbox {
   private flushing: Promise<void> | null = null;
 
   constructor(private readonly deps: IdeaOutboxDeps) {
-    this.entries = this.load();
+    this.entries = this.read() ?? [];
   }
 
   readonly snapshot = (): readonly PendingIdea[] => this.entries;
@@ -74,14 +74,18 @@ export class IdeaOutbox {
     return this.entries.filter((e) => e.project === project).sort((a, b) => b.savedAt - a.savedAt);
   }
 
-  /** Keeps the idea on the device, then tries to send it; the returned promise ends with that attempt. */
-  save(project: string, text: string): Promise<void> {
+  /**
+   * Keeps the idea on the device and starts sending it. False when it could not be kept (blank, too long, or the
+   * browser refused the storage): the caller must then leave what the user typed where it is.
+   */
+  save(project: string, text: string): boolean {
     const trimmed = text.trim();
-    if (trimmed === "" || trimmed.length > IDEA_TEXT_MAX) return Promise.resolve();
+    if (trimmed === "" || trimmed.length > IDEA_TEXT_MAX) return false;
     const entry: PendingIdea = { id: this.deps.newId(), project, text: trimmed, savedAt: this.deps.now() };
-    this.update([...this.entries, entry]);
+    if (!this.commit((current) => [...current, entry])) return false;
     this.deps.requestSync?.();
-    return this.flush();
+    void this.flush();
+    return true;
   }
 
   /** Sends what waits, oldest first, stopping at the first failure that may pass (offline, heart down). */
@@ -93,8 +97,12 @@ export class IdeaOutbox {
     return this.flushing;
   }
 
+  /** Takes the oldest entry again each time, so an idea saved during a flush goes out in the same one. */
   private async run(): Promise<void> {
-    for (const entry of [...this.entries].sort((a, b) => a.savedAt - b.savedAt)) {
+    for (;;) {
+      this.refresh();
+      const entry = [...this.entries].sort((a, b) => a.savedAt - b.savedAt)[0];
+      if (!entry) return;
       try {
         await this.deps.request("POST", `/api/projects/${encodeURIComponent(entry.project)}/ideas`, {
           id: entry.id,
@@ -103,28 +111,95 @@ export class IdeaOutbox {
       } catch (e) {
         if (!refused(e)) return;
       }
-      this.update(this.entries.filter((x) => x.id !== entry.id));
+      this.commit((current) => current.filter((x) => x.id !== entry.id));
     }
   }
 
-  private load(): PendingIdea[] {
+  /** What the device holds; null when the storage cannot be read. */
+  private read(): PendingIdea[] | null {
     try {
       const raw = this.deps.storage.get();
       return raw ? parseStored(JSON.parse(raw)) : [];
-    } catch {
-      return [];
+    } catch (e) {
+      console.warn("boros: the ideas kept on this device could not be read", e);
+      return null;
     }
   }
 
-  private update(entries: readonly PendingIdea[]): void {
-    this.entries = entries;
+  /** Another window of the app may have saved or sent ideas since: the device's copy is the truth. */
+  private refresh(): void {
+    const stored = this.read();
+    if (stored) this.entries = stored;
+  }
+
+  private commit(change: (current: readonly PendingIdea[]) => readonly PendingIdea[]): boolean {
+    this.refresh();
+    const next = change(this.entries);
     try {
-      this.deps.storage.set(JSON.stringify(entries));
+      this.deps.storage.set(JSON.stringify(next));
     } catch (e) {
       console.warn("boros: ideas are not kept on this device", e);
+      return false;
     }
+    this.entries = next;
     for (const listener of this.listeners) listener();
+    return true;
   }
+}
+
+/** What the capture form does with a tap on Save as idea: the draft goes only once the idea is on the device. */
+export function saveIdeaAction(opts: {
+  outbox: Pick<IdeaOutbox, "save">;
+  project: string | undefined;
+  text: string;
+  onSaved: (note: string) => void;
+  onFailed: (note: string) => void;
+}): void {
+  if (!opts.project || opts.text.trim() === "") return;
+  if (opts.outbox.save(opts.project, opts.text)) opts.onSaved("Idea saved");
+  else
+    opts.onFailed(
+      opts.text.trim().length > IDEA_TEXT_MAX
+        ? `An idea can have up to ${IDEA_TEXT_MAX} characters.`
+        : "The idea could not be kept on this device.",
+    );
+}
+
+/** The project the capture form starts with: the one chosen, else the last one opened, else the first. */
+export function captureProject(opts: {
+  chosen: string | null;
+  remembered: string | null;
+  slugs: readonly string[];
+}): string | undefined {
+  if (opts.chosen) return opts.chosen;
+  if (opts.remembered && opts.slugs.includes(opts.remembered)) return opts.remembered;
+  return opts.slugs[0];
+}
+
+const PROJECTS_KEY = "boros.ideaProjects";
+const LAST_PROJECT_KEY = "boros.project";
+
+/** The projects seen the last time the heart answered, so capture works when it cannot. */
+export function rememberProjects(storage: Pick<Storage, "setItem">, slugs: readonly string[]): void {
+  try {
+    storage.setItem(PROJECTS_KEY, JSON.stringify(slugs));
+  } catch (e) {
+    console.warn("boros: the project list is not kept on this device", e);
+  }
+}
+
+export function rememberedProjects(storage: Pick<Storage, "getItem">): {
+  slugs: string[];
+  last: string | null;
+} {
+  let slugs: string[] = [];
+  try {
+    const raw: unknown = JSON.parse(storage.getItem(PROJECTS_KEY) ?? "[]");
+    if (Array.isArray(raw)) slugs = raw.filter((x): x is string => typeof x === "string");
+  } catch (e) {
+    console.warn("boros: the remembered projects could not be read", e);
+  }
+  return { slugs, last: storage.getItem(LAST_PROJECT_KEY) };
 }
 
 /** The outbox the app uses: local storage, the heart's API, Background Sync when the browser has it. */
@@ -145,7 +220,7 @@ export function browserIdeaOutbox(request: IdeaOutboxDeps["request"]): IdeaOutbo
             reg as ServiceWorkerRegistration & { sync?: { register: (t: string) => Promise<void> } }
           ).sync?.register(IDEA_SYNC_TAG),
         )
-        .catch(() => {});
+        .catch((e) => console.warn("boros: Background Sync is not available", e));
     },
   });
 }

@@ -10,11 +10,11 @@ const IDEA_SYNC_TAG = "boros-ideas";
 const shellUrls = (): string[] => ["/", ...(self.__WB_MANIFEST ?? []).map((e) => e.url)];
 
 self.addEventListener("install", (event) => {
+  // A shell that could not be cached fails the install: the earlier worker stays and the browser tries again.
   event.waitUntil(
     caches
       .open(SHELL_CACHE)
       .then((cache) => cache.addAll(shellUrls()))
-      .catch(() => {}) // a failed precache must not stop the worker from installing
       .then(() => self.skipWaiting()),
   );
 });

@@ -1,4 +1,5 @@
 import type { Idea } from "@boros/shared";
+import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -6,7 +7,7 @@ vi.mock("../lib/api", () => ({ api: vi.fn() }));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn() }));
 vi.mock("@tanstack/react-query", () => ({ useQuery: vi.fn(), useQueryClient: vi.fn() }));
 
-const { IdeasColumn, SaveIdeaButton } = await import("./IdeasColumn");
+const { FailedSends, IdeasColumn, SaveIdeaButton } = await import("./IdeasColumn");
 
 const idea = (id: string, text: string): Idea => ({
   id,
@@ -49,5 +50,17 @@ describe("the Ideas column", () => {
   it("offers Save as idea only for text", () => {
     expect(renderToStaticMarkup(<SaveIdeaButton text="x" onSave={() => {}} />)).toContain("Save as idea");
     expect(renderToStaticMarkup(<SaveIdeaButton text="  " onSave={() => {}} />)).toContain("disabled");
+  });
+
+  it("offers each message the head did not take as an idea instead of an error", () => {
+    const saved: string[] = [];
+    type Row = ReactElement<{ children: [unknown, ReactElement<{ onSave: () => void }>] }>;
+    const list = FailedSends({
+      sends: [{ key: "local-1", text: "build a thing" }],
+      onSave: (t) => saved.push(t),
+    }) as ReactElement<{ children: Row[] }>;
+    list.props.children[0]?.props.children[1].props.onSave();
+    expect(saved).toEqual(["build a thing"]);
+    expect(renderToStaticMarkup(list)).toContain("Save as idea");
   });
 });

@@ -20,6 +20,12 @@ function setup() {
     },
     createChat: vi.fn((project: string, title?: string) => ({ id: "chat-1", project, title })),
     chat: vi.fn(async (_id: string, _text: string) => {}),
+    headTurn: vi.fn(async (_info: unknown, _text: string, _from: string) => {}),
+    sessions: { get: (id: string) => ({ id, project: "app", cardId: null }) },
+    hub: {},
+    systemEvents: {
+      userMessage: async (_hub: unknown, _info: unknown, send: () => Promise<void>) => send(),
+    },
     problem: vi.fn(),
   };
   const { app } = createApp({
@@ -75,9 +81,21 @@ describe("the ideas API", () => {
     const r = await t.post("/api/projects/app/ideas/idea-0001/interview");
     expect(r.status).toBe(200);
     expect(t.heart.createChat).toHaveBeenCalledWith("app", "dark mode");
-    expect(t.heart.chat).toHaveBeenCalledWith("chat-1", "dark mode\nfor the board");
+    expect(t.heart.headTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "chat-1" }),
+      "dark mode\nfor the board",
+      "user",
+    );
     expect(await (await t.app.request("/api/projects/app/ideas")).json()).toEqual([]);
     expect(t.heart.ideas.get("idea-0001")?.status).toBe("interviewed");
     expect((await t.post("/api/projects/app/ideas/idea-0001/interview")).status).toBe(404);
+  });
+
+  it("gives an idea that reads like a command to the head as a message, never running it", async () => {
+    const t = setup();
+    await t.post("/api/projects/app/ideas", { id: "idea-0001", text: "lick stop" });
+    await t.post("/api/projects/app/ideas/idea-0001/interview");
+    expect(t.heart.chat).not.toHaveBeenCalled();
+    expect(t.heart.headTurn).toHaveBeenCalledWith(expect.anything(), "lick stop", "user");
   });
 });

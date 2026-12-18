@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 type Handler = (event: unknown) => void;
 
-async function load(windows: number) {
+async function load(windows: number, precache: () => Promise<void> = async () => {}) {
   const handlers = new Map<string, Handler>();
   const posted: unknown[] = [];
   const cached = new Map<string, string>([["/", "shell"]]);
@@ -16,6 +16,7 @@ async function load(windows: number) {
     },
   });
   vi.stubGlobal("caches", {
+    open: async () => ({ addAll: precache }),
     match: async (k: string | { url: string }) =>
       cached.get(typeof k === "string" ? k : new URL(k.url).pathname),
   });
@@ -42,6 +43,19 @@ describe("the service worker", () => {
       },
     });
     expect(await answer).toBe("shell");
+  });
+
+  it("fails the install when the shell cannot be cached, instead of activating without it", async () => {
+    const t = await load(0, async () => {
+      throw new TypeError("network");
+    });
+    let work: Promise<unknown> | undefined;
+    t.handlers.get("install")?.({
+      waitUntil: (p: Promise<unknown>) => {
+        work = p;
+      },
+    });
+    await expect(work).rejects.toThrow("network");
   });
 
   it("leaves the API to the network", async () => {
