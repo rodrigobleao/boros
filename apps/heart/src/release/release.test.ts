@@ -879,6 +879,36 @@ describe("the patch batch after a release (boros#1350)", () => {
     expect(t.problems).toEqual([]);
   });
 
+  it("drops a fix shipped by a release pull request someone else merged after main moved, across a restart", async () => {
+    const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
+    fix(t, "fix(FIX-1): batched", "a.md");
+    await tick(t.release);
+    // The batch is due at 9:00: the release is prepared, and its CI never answers.
+    at(t, 9, 0);
+    t.host.hold = new Promise<never>(() => {});
+    t.release.maybeRelease();
+    await until(() => (t.kv.get("release:pending") ?? "") !== "");
+    // Another fix lands, someone merges the release pull request over it, and a third fix lands after the merge.
+    fix(t, "fix(FIX-2): merged before the release pull request", "b.md");
+    await t.host.merge("", 1, "chore(release): v0.1.0 (#1)");
+    fix(t, "fix(FIX-3): merged after the release", "c.md");
+    const after = git(t.seed, "rev-parse", "HEAD");
+
+    // The heart restarts at 9:10: its first tick sees all three on main, then publishes the merged release.
+    t.host.hold = null;
+    at(t, 9, 10);
+    const restarted = t.service();
+    await tick(restarted);
+    expect([...t.host.releases.keys()]).toEqual(["v0.1.0"]);
+    expect(git(t.remote, "rev-parse", "v0.1.0^{commit}")).toBe(t.host.prs[0]?.sha);
+    // No look at main since the release: only the fix the tagged commit does not contain is still batched.
+    expect(JSON.parse(t.kv.get("release:patch-batch") ?? "{}")).toEqual({
+      seen: { [after]: new Date(2026, 11, 9, 9, 10).toISOString() },
+    });
+    expect(restarted.patchBatch()).toEqual({ applyAt: new Date(2026, 11, 9, 10, 10), merges: 1 });
+    expect(t.problems).toEqual([]);
+  });
+
   it("drops the batch a release covered when it finishes, though its due time passed while it ran", async () => {
     const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
     fix(t, "fix(FIX-1): batched", "a.md");

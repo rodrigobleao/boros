@@ -171,8 +171,9 @@ const Pending = z.object({
   /** A major release asked for by the user; absent: a daily or patch release. */
   kind: z.enum(["daily", "major"]).optional(),
   /**
-   * The commits that make a patch release due among those this release ships (shas): they leave the batch when it goes
-   * out (boros#1350). Absent on a release prepared before they were recorded.
+   * The commits that make a patch release due among those this release was computed from (shas): they leave the batch
+   * when it goes out and git cannot say what the released commit contains (boros#1350). Absent on a release prepared
+   * before they were recorded.
    */
   covered: z.array(z.string()).optional(),
 });
@@ -333,19 +334,23 @@ export class ReleaseService {
   }
 
   /**
-   * A release went out: the batched merges it shipped leave the batch at once, not on the next look at main, so no
-   * stale batch is shown or made due (boros#1350). What it shipped is the commits it was computed from; a release
-   * prepared before they were recorded drops the merges seen by the time it was prepared.
+   * What stays in the batch once a release went out at `commit`: the merges that commit does not contain. The released
+   * commit decides, not what the heart knew when it prepared the release or when it first saw a merge: a restart can
+   * see a shipped merge only after the release was prepared, and a release pull request someone else merged ships what
+   * landed on main until then (boros#1350). When git cannot say (the commit is not in the checkout), the commits the
+   * release was computed from leave; without those the batch stays, and the next look at main settles it.
    */
-  private dropReleased(p: Pending): void {
-    const covered = p.covered ? new Set(p.covered) : null;
-    const cut = new Date(p.startedAt).getTime();
-    const seen = Object.fromEntries(
-      Object.entries(this.batch()?.seen ?? {}).filter(([sha, at]) =>
-        covered ? !covered.has(sha) : new Date(at).getTime() > cut,
-      ),
+  private async unreleased(target: ReleaseTarget, p: Pending, commit: string): Promise<Batch["seen"]> {
+    const seen = Object.entries(this.batch()?.seen ?? {}).filter(([sha]) => /^[0-9a-f]{7,64}$/.test(sha));
+    if (seen.length === 0) return {};
+    const git = new Git(target.path);
+    await this.at("fetching the released commit", () => git.tryRun("fetch", "origin", "--tags"));
+    const outside = await this.at("reading what the release shipped", () =>
+      git.tryRun("rev-list", ...seen.map(([sha]) => sha), "--not", commit),
     );
-    this.d.kvSet(KEY_BATCH, Object.keys(seen).length > 0 ? JSON.stringify({ seen } satisfies Batch) : "");
+    const left = outside.ok ? new Set(outside.out.split("\n").map((l) => l.trim())) : null;
+    const covered = new Set(p.covered ?? []);
+    return Object.fromEntries(seen.filter(([sha]) => (left ? left.has(sha) : !covered.has(sha))));
   }
 
   private batch(): Batch | null {
@@ -725,20 +730,23 @@ export class ReleaseService {
       }
     }
     const sha = await this.at("reading the merge commit", () => this.d.host.mergeCommit(repo, p.pr));
-    if (!(await this.at(`reading tag ${p.tag}`, () => this.d.host.tagCommit(repo, p.tag))))
-      await this.at(`tagging ${p.tag}`, () => this.d.host.createTag(repo, p.tag, sha));
+    // A tag an earlier, interrupted run made is the release: it is never moved.
+    const tagged = await this.at(`reading tag ${p.tag}`, () => this.d.host.tagCommit(repo, p.tag));
+    if (!tagged) await this.at(`tagging ${p.tag}`, () => this.d.host.createTag(repo, p.tag, sha));
     const version = parseTag(p.tag);
     if (!(await this.at(`reading release ${p.tag}`, () => this.d.host.hasRelease(repo, p.tag))))
       await this.at(`publishing release ${p.tag}`, () =>
         this.d.host.createRelease(repo, p.tag, p.notes, { stable: version ? isStable(version) : false }),
       );
 
+    // What this release shipped leaves the batch now, not on the next look at main, so no stale batch is shown or made
+    // due; what merged after the released commit stays (boros#1350).
+    const seen = await this.unreleased(target, p, tagged ?? sha);
     this.d.kvSet(KEY_LAST, this.d.now().toISOString());
     const patch = this.d.kvGet(KEY_PATCH);
     // A patch asked for while this release was prepared waits for the next one.
     if (patch && patch <= p.startedAt) this.d.kvSet(KEY_PATCH, "");
-    // What this release shipped leaves the batch now; the next look at main confirms it, and what merged after it stays.
-    this.dropReleased(p);
+    this.d.kvSet(KEY_BATCH, Object.keys(seen).length > 0 ? JSON.stringify({ seen } satisfies Batch) : "");
     this.scanRequested = true;
     if (p.kind === "major") {
       this.d.kvSet(KEY_MAJOR, "");
