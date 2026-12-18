@@ -15,7 +15,10 @@ import {
 import { z } from "zod";
 import { LocalMergeQueue } from "../connectivity/integration";
 import { resyncWrites, savedPullRequestNumber } from "../connectivity/resync";
+import type { TickInput } from "../detectors";
+import { idleWithWorkDetector } from "../detectors/idle";
 import type { ProjectFeastState } from "../feast/allocate";
+import { heldOnlyUntil } from "../feast/economy";
 import type { QuotaWakeup } from "../feast/wakeups";
 import type { Heart } from "../heart";
 import { footprintLine } from "../janitor/footprint";
@@ -29,6 +32,7 @@ import {
   addBudgetYield,
   type BudgetPolicy,
   type BudgetYield,
+  budgetHold,
   budgetPolicy,
   budgetYieldKey,
   readBudgetYield,
@@ -51,7 +55,7 @@ import { specHoldReason, unproducedContracts } from "../scheduler/preflight";
 import { type Promotion, planPromotions } from "../scheduler/promotion";
 import { type QueueLine, queueEntries } from "../scheduler/ready-queue";
 import { effectiveRisk } from "../scheduler/risk";
-import { parseScope, type Scope } from "../scheduler/scope";
+import { parseScope, type Scope, scopesOverlap } from "../scheduler/scope";
 import { capReason, overCap } from "../scheduler/scope-cap";
 import {
   type BatchPlan,
@@ -60,9 +64,28 @@ import {
   pickBatch,
   planBatch,
   RESERVATION_MAX_MS,
+  readyQueue,
   type SchedulingInput,
   type Want,
 } from "../scheduler/select";
+import {
+  breakerRemedy,
+  cardInFlight,
+  degrades,
+  errorBudgetRemedy,
+  HOLD_NAMES,
+  type Hold,
+  holdLine,
+  holdReportKey,
+  IdleLedger,
+  type IdleWithWork,
+  idleAlertText,
+  idleMinutesText,
+  mainRedRemedy,
+  readHoldReport,
+  sharedFileRemedy,
+  specRemedy,
+} from "../scheduler/waits";
 import { HeadAction } from "../sessions/protocol";
 import { isHeartCard } from "./support";
 import { tickSteps } from "./tick-step";
@@ -226,6 +249,32 @@ const lastRounds = new WeakMap<
   { allowed: number; limitedBy: string | null; plan: { startAt: Date | null; reason: string } }
 >();
 
+/** Each heart's card started in the one slot of a degraded hold, by project (boros#1424). */
+const degradedRuns = new WeakMap<Heart, Map<string, string>>();
+
+function degradedRunsOf(heart: Heart): Map<string, string> {
+  const known = degradedRuns.get(heart);
+  if (known) return known;
+  const runs = new Map<string, string>();
+  degradedRuns.set(heart, runs);
+  return runs;
+}
+
+/** Each heart's last hold picture by project, which the idle-with-work detector names (boros#1424). */
+const holdPictureRuns = new WeakMap<Heart, Map<string, Hold[]>>();
+
+function holdPictures(heart: Heart): Map<string, Hold[]> {
+  const known = holdPictureRuns.get(heart);
+  if (known) return known;
+  const pictures = new Map<string, Hold[]>();
+  holdPictureRuns.set(heart, pictures);
+  return pictures;
+}
+
+/** Hearts whose registry has the idle-with-work detector, and each one's idle ledger (boros#1424). */
+const idleWatched = new WeakSet<Heart>();
+const idleLedgers = new WeakMap<Heart, IdleLedger>();
+
 export class HeartScheduling {
   /**
    * Sweep cards (HEART-125), in the background, one pass at a time and at most once a minute: settle the sweep cards
@@ -367,8 +416,13 @@ export class HeartScheduling {
     const budget = this.budgetOf(slug);
     if (!budget) return undefined;
     const passes = this.budgetPasses(slug);
+    // What ends the burn (boros#1424): fix cards merging, in flight while one runs or can start.
+    const fixes = this.cachedCards(slug)
+      .filter((c) => c.type === "fix" && c.status !== "done" && c.status !== "cancelled")
+      .map((c) => ({ id: c.id, status: c.status, running: this.running.has(`${slug}/${c.id}`) }));
     return {
       ...budget,
+      remedy: errorBudgetRemedy(fixes),
       featureSlots: this.d.settings.get().slo.burnFeatureSlots,
       ...(passes.size > 0 ? { passes } : {}),
       ...(requestedCard ? { requestedCard } : {}),
@@ -734,6 +788,266 @@ export class HeartScheduling {
     return specHoldReason(card, this.specGate.presence(repo.path, card.spec.dir));
   }
 
+  /** Whether a card of any project runs in this process now (a lease names only the card's id). */
+  runsNow(this: Heart, id: string): boolean {
+    for (const key of this.running.keys()) if (key.endsWith(`/${id}`)) return true;
+    return false;
+  }
+
+  /**
+   * The holds over one Ready card that declare a remedy (boros#1424, ADR 0101): an open circuit breaker, a red main,
+   * a spec not on the default branch, and a wait for files (`plan`: the scheduler's plan over the project's cards). The
+   * kill switch is the user's brake and declares none; the error budget's remedy is in its policy's reasons.
+   */
+  cardHolds(
+    this: Heart,
+    card: Card,
+    ready: readonly Card[],
+    plan: BatchPlan | null,
+  ): Array<Omit<Hold, "cards">> {
+    const holds: Array<Omit<Hold, "cards">> = [];
+    const known = (id: string) => this.cachedCard(card.project, id);
+    const breaker = this.safety.killReason(card.project)
+      ? null
+      : this.safety.cardHold(card.project, card, ready);
+    if (breaker) {
+      const v = this.safety.breakers.view(card.project);
+      const trial =
+        v.trial ?? (v.state === "half_open" ? this.safety.breakers.trialCard(card.project, ready)?.id : null);
+      const t = trial ? known(trial) : undefined;
+      holds.push({
+        kind: "circuit-breaker",
+        reason: breaker,
+        remedy: breakerRemedy({
+          state: v.state,
+          halfOpenAt: v.halfOpenAt,
+          trial: trial ?? null,
+          ...(t ? { trialStatus: t.status } : {}),
+          trialRunning: trial ? this.runsNow(trial) : false,
+        }),
+      });
+    }
+    const main = this.mainHold(card.project, card);
+    if (main) {
+      const fix = this.mainHealth.incident(card.project, card.repo)?.fixCard ?? null;
+      const f = fix ? known(fix) : undefined;
+      holds.push({
+        kind: "main-red",
+        reason: main,
+        remedy: mainRedRemedy({
+          fixCard: fix,
+          ...(f ? { fixStatus: f.status } : {}),
+          fixRunning: fix ? this.runsNow(fix) : false,
+        }),
+      });
+    }
+    const spec = this.specHold(card);
+    if (spec && card.spec) {
+      const dir = parseScope(`${card.spec.dir.replace(/\/+$/, "")}/**`, card.repo);
+      const writer = this.cachedCards(card.project).find(
+        (c) =>
+          c.id !== card.id &&
+          cardInFlight(c.status, this.runsNow(c.id)) &&
+          c.writeScope.some((w) => scopesOverlap(parseScope(w, c.repo), dir)),
+      );
+      holds.push({
+        kind: "spec",
+        reason: spec,
+        remedy: specRemedy(
+          card.spec.dir,
+          spec.startsWith("boros is checking") ? "unknown" : "missing",
+          writer?.id ?? null,
+        ),
+      });
+    }
+    const files = plan?.waiting.get(card.id);
+    if (files) {
+      const holders = (plan?.blockedBy.get(card.id) ?? []).map((id) => {
+        const c = known(id);
+        return { id, ...(c ? { status: c.status } : {}), running: this.runsNow(id) };
+      });
+      holds.push({ kind: "shared-file", reason: files, remedy: sharedFileRemedy(holders) });
+    }
+    return holds;
+  }
+
+  /**
+   * The holds over a project's Ready cards now, each with its remedy and the cards it holds, and the Ready cards (in
+   * the scheduler's order) whose every hold is degraded: nothing fixes its cause, so one of them may take one slot.
+   * Cards held for another reason (editing, the judge, quota, the error budget, an unproduced contract) are never
+   * candidates, nor is a card a spec hold holds (a spec hold never degrades: see `degrades`).
+   */
+  holdPicture(this: Heart, slug: string, cards: Card[]): { holds: Hold[]; degraded: Card[] } {
+    const ready = cards.filter((c) => c.status === "ready" && !isHeartCard(c));
+    if (ready.length === 0) return { holds: [], degraded: [] };
+    const eligible = this.dispatchable(slug);
+    const unproduced = unproducedContracts(cards);
+    const now = this.now();
+    const free = (c: Card) =>
+      !isHeartCard(c) &&
+      !unproduced.has(c.id) &&
+      !this.editing.has(`${slug}/${c.id}`) &&
+      !this.scopePending(slug, c.id) &&
+      !this.splitHeld(slug, c) &&
+      !this.wakeups.holding(slug, c.id, now) &&
+      eligible(c);
+    const input = this.schedulingInput(cards);
+    const plan = planBatch(input, this.d.settings.get().scheduler.maxAgents, free);
+    const grouped = new Map<string, Hold>();
+    const degraded: Card[] = [];
+    for (const card of readyQueue(input)) {
+      if (this.running.has(`${slug}/${card.id}`)) continue;
+      const holds = this.cardHolds(card, ready, plan);
+      const held = plan.budgetHeld.get(card.id);
+      const budget = held && input.budget ? budgetHold(input.budget, held.why) : null;
+      const shown = budget
+        ? [...holds, { kind: "error-budget" as const, reason: budget.reason, remedy: budget.remedy }]
+        : holds;
+      for (const h of shown) {
+        const key = `${h.kind}\n${h.remedy.by}`;
+        const known = grouped.get(key);
+        if (known) known.cards.push(card.id);
+        else grouped.set(key, { ...h, cards: [card.id] });
+      }
+      if (
+        holds.length > 0 &&
+        holds.every((h) => !h.remedy.inFlight && degrades(h.kind)) &&
+        free(card) &&
+        !plan.budgetHeld.has(card.id) &&
+        !this.safety.killReason(slug)
+      )
+        degraded.push(card);
+    }
+    return { holds: [...grouped.values()], degraded };
+  }
+
+  /**
+   * Holds that degrade (boros#1424): a hold whose remedy is not in flight (no fix card running or startable, no
+   * half-open try possible, or its cause already gone) holds all but one slot of its project instead of every card.
+   * In each eating project with no degraded start still running, the first Ready card whose every hold is degraded
+   * starts, with a log line saying why. Also stores what the scheduler reports of the project's holds for
+   * inspect_scheduler. Returns how many cards started.
+   */
+  startDegraded(
+    this: Heart,
+    projects: Project[],
+    cardsBy: Map<string, Card[]>,
+    eating: readonly string[],
+    slots: number,
+  ): number {
+    const runs = degradedRunsOf(this);
+    let started = 0;
+    for (const slug of eating) {
+      const cards = cardsBy.get(slug) ?? [];
+      const picture = this.holdPicture(slug, cards);
+      holdPictures(this).set(slug, picture.holds);
+      this.recordHolds(slug, picture.holds);
+      const prior = runs.get(slug);
+      if (started >= slots || (prior && this.running.has(prior))) continue;
+      const project = projects.find((p) => p.slug === slug);
+      const card = picture.degraded[0];
+      if (!project || !card) continue;
+      const key = `${slug}/${card.id}`;
+      const why = picture.holds
+        .filter((h) => h.cards.includes(card.id))
+        .map(holdLine)
+        .join("; ");
+      this.launch(project, card, false, true);
+      if (!this.running.has(key)) continue;
+      runs.set(slug, key);
+      this.markStarted(cardsBy, slug, card.id);
+      this.d.log?.warn(`scheduler: ${key} takes the one slot of a degraded hold: ${why}`);
+      started++;
+    }
+    return started;
+  }
+
+  /** Store the holds the scheduler reports for a project (inspect_scheduler reads them), when they changed. */
+  recordHolds(this: Heart, slug: string, holds: Hold[]): void {
+    const key = holdReportKey(slug);
+    const prev = readHoldReport(this.d.db.kvGet(key));
+    if (prev && JSON.stringify(prev.holds) === JSON.stringify(holds)) return;
+    if (!prev && holds.length === 0) return;
+    this.d.db.kvSet(key, JSON.stringify({ at: this.now().toISOString(), holds }));
+  }
+
+  /**
+   * When a project's Ready cards are free again, if every one is held only by a hold with a known expiry (boros#1424):
+   * a quota wake-up (its wakeAt) or an open breaker (its halfOpenAt). Null otherwise: the eat ends as before.
+   */
+  heldUntil(this: Heart, slug: string, cards: Card[]): string | null {
+    const ready = cards.filter((c) => c.status === "ready" && !isHeartCard(c));
+    const now = this.now();
+    const breaker = this.safety.breakers.view(slug);
+    return heldOnlyUntil(
+      ready.map((c) => {
+        const wake = this.wakeups.holding(slug, c.id, now);
+        if (wake) return wake.wakeAt;
+        if (
+          breaker.state === "open" &&
+          breaker.halfOpenAt !== null &&
+          !this.safety.killReason(slug) &&
+          this.safety.cardHold(slug, c, ready) !== null
+        )
+          return breaker.halfOpenAt;
+        return null;
+      }),
+    );
+  }
+
+  /**
+   * The idle-with-work detector's reading (boros#1424): the eating projects with free agent slots, quota available and
+   * Ready cards, each with the causes of the holds over its Ready cards this tick (`no hold` when none declares one).
+   */
+  idleWithWork(this: Heart, input: TickInput): IdleWithWork[] {
+    if (input.holding) return [];
+    const s = this.d.settings.get().scheduler;
+    const active = this.activeCount();
+    const out: IdleWithWork[] = [];
+    for (const [slug, cards] of input.cardsBy) {
+      const ready = cards.filter((c) => c.status === "ready" && !isHeartCard(c));
+      // Quota is available unless the window Feast plans around is known full: an unknown reading holds nothing back.
+      const quota = this.economy.quotaRoom() || this.economy.windowPct() === null;
+      if (ready.length === 0 || !quota) continue;
+      if (decideParallelism(active, ready.length, input.load, s).allowed <= active) continue;
+      const holds = holdPictures(this).get(slug) ?? [];
+      out.push({ project: slug, causes: [...new Set(holds.map((h) => HOLD_NAMES[h.kind]))] });
+    }
+    return out;
+  }
+
+  /** Register the idle-with-work detector in the heart's registry, once (boros#1424). */
+  watchIdleWithWork(this: Heart): void {
+    if (idleWatched.has(this)) return;
+    idleWatched.add(this);
+    const ledger = new IdleLedger({ get: (k) => this.d.db.kvGet(k), set: (k, v) => this.d.db.kvSet(k, v) });
+    idleLedgers.set(this, ledger);
+    const shown = new Map<string, string>();
+    this.detectors.registerOnce(
+      idleWithWorkDetector({
+        idle: (input) => this.idleWithWork(input),
+        ledger,
+        alertMinutes: () => this.d.settings.get().scheduler.idleAlertMinutes,
+        alert: (a) => {
+          const text = idleAlertText(a);
+          this.noteForHead(a.project, text);
+          this.digest.recordNote(a.project, {
+            ref: `idle-with-work:${a.since}`,
+            title: "Idle with Ready work",
+            detail: text,
+          });
+          this.hub.publish({ type: "digest.updated", project: a.project }, a.project);
+        },
+        minutes: (project, m) => {
+          const text = idleMinutesText(m);
+          if (!text || shown.get(project) === text) return;
+          shown.set(project, text);
+          this.digest.recordIdleMinutes(project, m);
+        },
+      }),
+    );
+  }
+
   /** The project's Ready cards as the heart last stored them: the candidates for a half-open breaker's one try. */
   readyCached(this: Heart, project: string): Card[] {
     return this.cachedCards(project).filter((c) => c.status === "ready");
@@ -919,14 +1233,22 @@ export class HeartScheduling {
     this.running.set(key, p);
   }
 
-  launch(this: Heart, project: Project, picked: Card, express = false): void {
+  launch(this: Heart, project: Project, picked: Card, express = false, degraded = false): void {
     const key = `${project.slug}/${picked.id}`;
     if (this.running.has(key) || this.editing.has(key)) return;
-    // Every way a card starts passes here: a kill switch or an open breaker refuses it (HEART-36).
+    // Every way a card starts passes here: a kill switch or an open breaker refuses it (HEART-36). A start in the one
+    // slot of a degraded hold (boros#1424) passes the breaker, never the kill switch.
     const ready = picked.status === "ready" ? this.readyCached(project.slug) : [];
-    if (this.safetyHoldCard(picked, picked.status !== "ready", ready) !== null) return;
+    if (
+      degraded
+        ? this.safety.killReason(project.slug) !== null
+        : this.safetyHoldCard(picked, picked.status !== "ready", ready) !== null
+    )
+      return;
     // Nor does a spec-backed card before its spec is on the default branch, whichever path picked it (ADR 0036).
     if (picked.status === "ready" && this.specHold(picked) !== null) return;
+    // A card starts: the project's idle stretch ends (boros#1424).
+    idleLedgers.get(this)?.started(project.slug);
     if (picked.status === "ready") this.safety.started(project.slug, picked.id, picked, ready);
     // Started, by whatever path: it no longer waits in the bite queue (FIX-69).
     this.biteQueue.drop(project.slug, picked.id);
@@ -1524,6 +1846,9 @@ export class HeartScheduling {
       slots--;
     }
     this.economy.endProbes();
+    // A hold nothing is fixing degrades to one slot (boros#1424): the first card it alone holds starts.
+    const eatingNow = states.filter((x) => x.eating).map((x) => x.project);
+    if (!holding && !diskLow) this.startDegraded(projects, cardsBy, eatingNow, Math.max(0, slots));
     // Features count once per burn (boros#1399): one that yielded and then took a later slot of this tick never
     // waited. A project whose budget no longer burns forgets its record.
     for (const slug of slugs) {
@@ -1564,6 +1889,7 @@ export class HeartScheduling {
     // An open breaker whose diagnosis is due reads main and acts, in the background (FIX-249).
     diagnoseBreakers(this, projects);
     at("detectors");
+    this.watchIdleWithWork();
     const resumesBefore = this.resumeList().length;
     const pass = this.detect({
       projects,
@@ -1619,6 +1945,8 @@ export class HeartScheduling {
         retryPendingIn(p) ||
         specPendingIn(p),
       states,
+      // Ready cards held only until a known time (a breaker's half-open try, a quota wake-up) keep the eat (boros#1424).
+      (p) => this.heldUntil(p, cardsBy.get(p) ?? []),
     );
     at("interviews");
     this.continuePausedInterviews();

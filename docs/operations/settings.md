@@ -106,6 +106,17 @@ milestone's near-term backlog once the lowest milestone with open work has fewer
 `scheduler.wavePromoteAt` (default 3; 0 never promotes a wave). Each promotion comments on the issue why and is in the
 digest's undo log. To hold a card back from its wave, move it to the `long-term` lane or a later milestone.
 
+Every scheduler hold declares its remedy (boros#1424, ADR 0101): the error budget, an open or half-open circuit
+breaker, a red main, a wait for files and a spec not on the default branch each say what ends them and when (an ISO
+time or `unknown`): `inspect_scheduler` lists each hold with its reason, its remedy and the cards it holds. A hold whose remedy is not in flight (no fix card running or startable, no half-open try possible, a lease whose
+card no longer runs) degrades to one slot: in an eating project, one card it alone holds starts at a time, and its
+reason says `nothing is fixing it now, so it degrades to one slot`. The kill switch and a spec hold never degrade.
+After `scheduler.idleAlertMinutes` (default 15) with free slots, quota available and Ready cards but no card started,
+the `idle-with-work` detector notes it once to the project's head and adds one digest item naming each hold and how
+long it held; it does not repeat for the same idle stretch. The digest (one note per day) and `inspect_scheduler` show
+the idle minutes by hold cause. An eat whose Ready cards are held only until a known time (a quota wake-up, an open
+breaker's half-open try) does not finish: it waits, and its cards start at the tick after that time.
+
 Codex is a fallback in every default role once enabled. Custom chains keep their own choices. The Head uses a
 private, per-turn MCP connection for its assigned tools. Quota comes from the authenticated Codex app-server.
 A missing reading stays unknown.

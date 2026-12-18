@@ -174,7 +174,11 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   fix, perf or chore card takes the free slot, and with none, at most `slo.burnFeatureSlots` features run at once, so
   a burned budget never leaves boros idle (`inspect_scheduler` names the windows holding it and since when, and counts
   the features that yielded and ran), except a card a named bite started, which keeps a budget
-  pass through its automatic retries (boros#1351) and counts against no limit, `scheduler/budget-policy.ts`, boros#1199), the queue in that order (`GET /api/projects/:slug/queue`, the next five in rattle), effective risk, and adaptive parallelism. Write scopes are optimistic (FIX-87,
+  pass through its automatic retries (boros#1351) and counts against no limit, `scheduler/budget-policy.ts`, boros#1199);
+  every hold (error budget, circuit breaker, red main, shared file, spec) declares its remedy, what ends it and when
+  (`scheduler/waits.ts`, ADR 0101, boros#1424), and one whose remedy is not in flight degrades to one slot
+  (`HeartScheduling.startDegraded`: one card it alone holds starts at a time; never the kill switch or a spec hold),
+  `inspect_scheduler` listing each hold with its remedy and the day's idle minutes by hold cause, the queue in that order (`GET /api/projects/:slug/queue`, the next five in rattle), effective risk, and adaptive parallelism. Write scopes are optimistic (FIX-87,
   `scheduler/concurrency.ts`): overlaps in lockfiles, changelogs, boros's heart module registry
   (`heart/registry-modules.ts`, built in, HEART-176) and `scheduler.mergeablePaths` never block; any other
   shared file takes up to `scheduler.sharedFileConcurrency` cards (a Markdown file under `docs/` up to
@@ -455,6 +459,11 @@ reads take only what was appended since) and, for the heart's own checks, the ti
   it again; the heart then wakes the project's head with the stop reason, the recovery plan and what it waits for,
   files a FIX card when the heart itself is the cause (a block with no recorded stop, a question no run waits for,
   Ready cards nothing explains), and records a digest note with what the head did (its audited actions since).
+  The heart adds `idle-with-work` once, after building the registry (`HeartScheduling.watchIdleWithWork`,
+  `DetectorRegistry.registerOnce`; boros#1424, ADR 0101): an eating project with free slots, quota available and Ready
+  cards but no card started for `scheduler.idleAlertMinutes` (15) is noted once per idle stretch to its head and in
+  one digest item naming each hold and how long it held, and its idle minutes accrue by hold cause per day (kv
+  `idle-minutes:<project>`, shown in the digest and `inspect_scheduler`). It acts through the heart and raises no signal.
 - **Adding a detector:** write `detectors/<name>.ts` exporting a function that returns a `Detector` (its thresholds
   from a settings getter, so a change applies without a restart), with a test fed with recorded events that fires it
   and one that shows it stays quiet on healthy input (`detectors/events.test.ts` records them through the real event

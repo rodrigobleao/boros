@@ -1,6 +1,7 @@
 import { BOROS_SLUG, type Card } from "@boros/shared";
 import { z } from "zod";
 import type { SloId, SloReport, SloResult } from "../slo/slo";
+import { type HoldRemedy, holdText } from "./waits";
 
 /**
  * The error budget policy (boros#1199): while any of boros's SLOs (apps/heart/src/slo) is burned, the boros project's
@@ -27,6 +28,11 @@ export interface BudgetPolicy {
    * holding a pass or asked for by name neither count nor wait for it.
    */
   featureSlots?: number;
+  /**
+   * What ends the burn (boros#1424): fix cards merging; in flight while a fix card of the project runs or can start.
+   * Absent for a policy built by hand: its reasons name no remedy.
+   */
+  remedy?: HoldRemedy;
 }
 
 /** slo.burnFeatureSlots's default: one feature at a time while the error budget burns (boros#1399). */
@@ -120,6 +126,17 @@ export function budgetYieldReason(policy: BudgetPolicy): string {
 export function budgetLimitReason(policy: BudgetPolicy): string {
   const n = featureSlots(policy);
   return `${n === 1 ? "one feature" : `${n} features`} at a time while the error budget burns`;
+}
+
+/**
+ * The error budget's hold over a feature, as the scheduler reports it with its remedy (boros#1424): `why` is the plan's
+ * reason (budgetYieldReason or budgetLimitReason), which Heart.cardHold says as it is. Null for a policy without one.
+ */
+export function budgetHold(
+  policy: BudgetPolicy,
+  why: string,
+): { reason: string; remedy: HoldRemedy; text: string } | null {
+  return policy.remedy ? { reason: why, remedy: policy.remedy, text: holdText(why, policy.remedy) } : null;
 }
 
 /**
