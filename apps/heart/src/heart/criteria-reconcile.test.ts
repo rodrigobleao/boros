@@ -19,6 +19,7 @@ async function blockedCard(
   writeScope: string[],
   stop: Stop = "retry",
   before?: (t: Env) => void,
+  spec?: { dir: string; phase: string },
 ) {
   const t = setup({ respond: () => report("done") });
   const notes: string[] = [];
@@ -29,6 +30,7 @@ async function blockedCard(
   const project = t.heart.projects.get("app");
   const card = Card.parse({
     ...newCard("APP-1", { acceptance, writeScope }),
+    ...(spec ? { spec } : {}),
     project: "app",
     createdAt: "2026-12-08T00:00:00Z",
     status: "ready",
@@ -224,6 +226,35 @@ describe("criteria reconciliation racing the due retry", () => {
     expect(cached(t)?.writeScope).toEqual(["src/**", TEST_FILE]);
     expect(corrections(t)).toHaveLength(1);
     expect(digestNotes(t)).toHaveLength(1);
+  });
+});
+
+describe("criteria reconciliation of stops and spec cards", () => {
+  it("escalates instead of widening the scope of a spec-backed card", async () => {
+    const { t, notes } = await blockedCard([CRITERION], ["src/**"], "retry", undefined, {
+      dir: "specs/001-albums",
+      phase: "US1",
+    });
+    expect(cached(t)?.writeScope).toEqual(["src/**"]);
+    expect(corrections(t)).toHaveLength(0);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toContain("specs/001-albums");
+  });
+
+  it("leaves a card blocked by hand alone when an older stop's retry already ran", async () => {
+    const { t, project, card, notes } = await blockedCard([CRITERION], ["src/**"]);
+    await t.heart.startDueRetries([project]);
+    await t.heart.eventConsumers.idle();
+    // Later, blocked by hand: the old stop's record is still there, its retry long run.
+    await new Promise((r) => setTimeout(r, 5));
+    const now = Card.parse({ ...(cached(t) ?? card), writeScope: ["src/**"] });
+    t.heart.cacheCard("app", now);
+    await t.heart.setCardStatus(project, now, "blocked");
+    await t.heart.eventConsumers.idle();
+    expect(cached(t)?.status).toBe("blocked");
+    expect(cached(t)?.writeScope).toEqual(["src/**"]);
+    expect(corrections(t)).toHaveLength(1);
+    expect(notes).toHaveLength(1);
   });
 });
 

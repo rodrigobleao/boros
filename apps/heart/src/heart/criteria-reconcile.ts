@@ -232,6 +232,8 @@ interface Unretried {
   criteria: string[];
   /** The cause of the stop; null when boros recorded no stop (the card was blocked by hand). */
   cause: string | null;
+  /** The spec folder of a spec-backed card, whose write scope the spec phase owns (ADR 0036). */
+  spec?: string;
 }
 
 /** What the head is told when the reconciler cannot decide by itself. */
@@ -243,6 +245,8 @@ export function escalationText(
     return `${card}: two acceptance criteria assert opposite outcomes of the same behaviour; boros changed nothing. Decide which holds.\n- ${quote(r.criteria[0])}\n- ${quote(r.criteria[1])}`;
   if (r.kind === "protected")
     return `${card}: a criterion requires a test in \`${r.path}\`, which is protected (${r.protectedBy}), so boros did not add it to the write scope. Criterion: ${quote(r.criterion)}`;
+  if (r.spec)
+    return `${card}: its criteria require tests in ${ticked(r.paths)}, outside the write scope, but the card is backed by the spec \`${r.spec}\` and its write scope comes from the spec's phase (ADR 0036), so boros changed nothing. Add the paths to that phase in the spec and retry the card.\n${r.criteria.map((x) => `- ${quote(x)}`).join("\n")}`;
   const stop = r.cause
     ? `its stop (\`${r.cause}\`) has no automatic retry pending (ADR 0040)`
     : "boros recorded no stop with an automatic retry for it";
@@ -339,6 +343,19 @@ async function applyCorrection(
 }
 
 /**
+ * Whether the stop of this event has an automatic retry: the card's live retry is still due, or its last recorded
+ * stop planned one, was recorded before the event and was not resumed before it (a retry that already ran left the
+ * stop as history, and a card blocked by hand later is not that stop's).
+ */
+function stopHadRetry(heart: Heart, project: string, card: string, event: LoggedEvent): boolean {
+  if (heart.recovery.get(project, card)?.dueAt != null) return true;
+  const last = heart.recovery.stops.list(project, card).at(-1);
+  if (!last || last.backfilled || last.plan !== "retry") return false;
+  if (last.stoppedAt > event.at) return false;
+  return last.resumedAt === null || last.resumedAt >= event.at;
+}
+
+/**
  * Reconcile one card.status_changed event; idempotent per event and per finding.
  *
  * The reconciler never retries a card itself (ADR 0040). It corrects the scope of a card whose stop has an automatic
@@ -375,17 +392,25 @@ export async function reconcileBlocked(heart: Heart, event: LoggedEvent): Promis
     return;
   }
 
-  // The stop is recorded before the card's status changes, so it is the one of this event.
-  // A retry that already started cleared its due time but left no note (a stop without a retry keeps its reason in
-  // `note`), so both mean the stop had an automatic retry.
-  const stop = heart.recovery.get(project.slug, card.id);
-  const retried = stop !== null && (stop.dueAt !== null || stop.note === null);
-  if (!stop || !retried) {
-    const { paths, criteria } = result;
+  // A spec-backed card's write scope is read from its spec phase (ADR 0036): a scope added here would vanish at the
+  // next read, so the spec is what has to change.
+  if (card.spec) {
     escalate(heart, project.slug, card.id, {
       kind: "unretried",
-      paths,
-      criteria,
+      paths: result.paths,
+      criteria: result.criteria,
+      cause: null,
+      spec: card.spec.dir,
+    });
+    db.kvSet(done, "1");
+    return;
+  }
+  if (!stopHadRetry(heart, project.slug, card.id, event)) {
+    const stop = heart.recovery.get(project.slug, card.id);
+    escalate(heart, project.slug, card.id, {
+      kind: "unretried",
+      paths: result.paths,
+      criteria: result.criteria,
       cause: stop?.cause ?? null,
     });
     db.kvSet(done, "1");

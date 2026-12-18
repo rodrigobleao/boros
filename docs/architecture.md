@@ -347,7 +347,9 @@ Blocked and its acceptance criteria require tests in files outside its write sco
 the scope and records the scope before and after in a comment on the card and in the digest. It never retries a card
 itself (ADR 0040): it corrects only a card whose stop has an automatic retry pending, and that retry returns the card
 to Ready with its brief. A card whose stop has none (a cause without remedy, retries used up, a stop the run sent to
-the digest, a card blocked by hand) is left unchanged and told once to the head, as are two criteria asserting
+the digest, a card blocked by hand, whose older stop's retry already ran) is left unchanged and told once to the
+head, as are a spec-backed card (its write scope comes from the spec phase, ADR 0036, so a scope added here would
+vanish at the next read), two criteria asserting
 opposite outcomes of the same behaviour (compared without their test locations) and a path that is protected
 (Constitution, sandbox, settings schema, lessons, ADRs, the project's protected patterns, a path leaving the
 repository). The decided correction is kept in `kv` until its last step, so a failed step or a restart continues it
