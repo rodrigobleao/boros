@@ -312,7 +312,8 @@ current-state tables stay the source of truth: nothing is rebuilt by replaying.
 - **Board SLO** (boros#1374): each listing of a project's cards from GitHub, and each check that confirms nothing changed since the last one,
   appends a `board.listed` system event
   naming the project in its data (subject project `""`, so a project's Activity is not one line per reconcile).
-  `slo/sources.ts` reads back each project's listings of the SLO window, plus the last one before it, and
+  `slo/sources.ts` reads back each project's listings of the SLO window, plus the last one before it (the partial
+  expression index `events_board_listed`, migration 0043, serves that lookup by project), and
   `slo/board-samples.ts` samples every minute of the window: a sample holds the project's last listing at that minute
   and is bad when it is older than `slo.board.maxStaleSeconds`. That threshold defaults to 180 s, three
   `github.reconcileSeconds` intervals (boros#1379): the heart lists a project every 60 s but only on its 5 s tick, so
