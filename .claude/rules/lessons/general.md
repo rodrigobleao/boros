@@ -60,3 +60,4 @@ an area without touching its paths, read its file yourself.
 - To test a heart consumer, stub heart.noteForHead and await heart.eventConsumers.idle() (boros#1277)
 - There is no 'review' role in ROLES (the reviewer is chew); a card quoting role=review needs it read as an alias of chew (boros#1282)
 - A recovery record is dropped when the card is done: tests of 'crash attempts unchanged' must read the counter during the run (e.g. inside the fake respond) or count card_stops/card_attempts history (boros#1298)
+- Tests that listen on a unix socket (codex-inspector.ts) fail with EPERM in the fang sandbox: guard them with it.skipIf using a socket-listen probe, as in apps/heart/src/runtimes/claude-tools.test.ts (boros#1288)
