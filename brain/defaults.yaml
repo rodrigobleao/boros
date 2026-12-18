@@ -385,6 +385,7 @@ archive:
 disk:
   budgetGb: 10
   logMaxMb: 50
+  systemEventDays: 90
 
 state:
   replicaDir: ~/Library/Application Support/boros/replica

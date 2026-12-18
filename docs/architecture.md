@@ -302,8 +302,9 @@ current-state tables stay the source of truth: nothing is rebuilt by replaying.
   (created, status changed, merged, phase changed) and system events (heart start and stop, eat state, quota, connectivity, holds,
   commands, user messages and notifications by reference). No free text, personal data or tokens.
 - **Writer** (`events/log.ts`): `EventLog.append` is the only one. Inside a `Db.tx`, the event commits or rolls back
-  with its change. Card events are kept with the card; system events are pruned after 90 days by the janitor, which first appends them
-  to the analysis archive (`~/.boros/archive`, HEART-162).
+  with its change. Card events are kept with the card; system events are pruned by the janitor after the
+  `disk.systemEventDays` setting (default 90, read at each prune, so a change applies without a restart), and first
+  appended to the analysis archive (`~/.boros/archive`, HEART-162).
 - **Named consumers** (`events/consumers.ts`): each reads in `seq` order from its own cursor in `event_consumers`, at
   least once, so handlers are idempotent; a failing one is retried and reported without holding the others. A new
   feature that reacts to events registers one on `heart.eventConsumers`, as `card-story` does (the card story, below) and the problem watch

@@ -130,6 +130,22 @@ describe("retention", () => {
     expect(log.prune()).toBe(1);
   });
 
+  it("reads the retention age at prune time, so a changed setting applies without a restart", () => {
+    let days = 90;
+    const { log, later, count } = setup({ systemRetentionDays: () => days });
+    log.append(system);
+    later(8);
+    expect(log.prune()).toBe(0);
+    days = 7;
+    expect(log.prune()).toBe(1);
+    expect(count()).toBe(0);
+  });
+
+  it("rejects a retention age under one day at prune time", () => {
+    const { log } = setup({ systemRetentionDays: () => 0 });
+    expect(() => log.prune()).toThrow();
+  });
+
   it("never reuses the seq of a pruned event", () => {
     const { log, later } = setup();
     log.append(system);
