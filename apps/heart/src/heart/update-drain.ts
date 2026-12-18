@@ -124,13 +124,9 @@ export class HeartUpdateDrain {
         const merges = `${patch.merges} merge${patch.merges === 1 ? "" : "s"}`;
         // Past its window (or asked for now), a time already gone says nothing: the line says what it waits for.
         const wait = this.releaseWait();
-        // The global kill switch starts no card either (ADR 0068): the line must not promise they keep starting.
-        const meanwhile =
-          this.safety.killReason(null) === null
-            ? "cards keep starting meanwhile"
-            : "no card starts while the kill switch holds";
-        if (wait) return `patch release batched (${merges}): ${batchWaitText(wait)}; ${meanwhile}.`;
-        return `patch release batched: goes out at ${clock(patch.applyAt)} (${merges}); ${meanwhile}.`;
+        if (wait)
+          return `patch release batched (${merges}): ${batchWaitText(wait)}; cards keep starting meanwhile.`;
+        return `patch release batched: goes out at ${clock(patch.applyAt)} (${merges}); cards keep starting meanwhile.`;
       }
       // A version boros refused stays a state of the update until a newer one runs (HEART-159).
       const blocked = this.updater.blockedUpdate();

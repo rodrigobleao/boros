@@ -405,11 +405,8 @@ describe("the CLI token", () => {
 });
 
 describe("POST /api/cli/release/now and /api/release/now (boros#1390)", () => {
-  /**
-   * An app over a heart whose batch is released once: a second request is answered, never a second release. `session`
-   * signs in with a valid passkey session that is never elevated, so a Face ID requirement on the app's endpoint fails.
-   */
-  function releasing(batched: boolean, session = false) {
+  /** An app over a heart whose batch is released once: a second request is answered, never a second release. */
+  function releasing(batched: boolean, authDisabled = false) {
     let released = 0;
     let requested = false;
     const releaseNow = vi.fn((_batch?: string) => {
@@ -423,10 +420,11 @@ describe("POST /api/cli/release/now and /api/release/now (boros#1390)", () => {
     const { app } = createApp({
       heart: { releaseNow } as unknown as Heart,
       settings: {} as never,
-      passkeys: { valid: () => session, elevated: () => false } as never,
+      passkeys: { valid: () => false, elevated: () => false } as never,
       uiDist: join(tmpdir(), "no-ui"),
       settingsRepo: tmpdir(),
       cliToken: TOKEN,
+      ...(authDisabled ? { authDisabled: true } : {}),
     });
     const post = (path: string, headers: Record<string, string> = {}, body = "{}") =>
       app.request(path, {
