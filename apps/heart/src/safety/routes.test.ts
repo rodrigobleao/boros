@@ -10,6 +10,44 @@ import { Safety } from "./safety";
 
 function api() {
   const kv = new Map<string, string>();
+  const safety = new Safety({
+    kv: { get: (k) => kv.get(k) ?? null, set: (k, v) => void kv.set(k, v) },
+    now: () => new Date("2026-12-10T10:00:00Z"),
+    settings: () => ({
+      breakers: {
+        codeFailureCards: 3,
+        sameFailureCards: 2,
+        windowMinutes: 60,
+        coolDownMinutes: 30,
+        maxCoolDownMinutes: 240,
+      },
+    }),
+    projects: () => ["app", "web"],
+    running: () => [],
+    abort: () => {},
+    eating: () => false,
+    resumeEat: () => {},
+    record: () => {},
+    notify: () => {},
+    changed: () => {},
+  });
+  const app = new Hono();
+  safetyRoutes(app, { safety: () => safety, hasProject: (slug) => slug === "app" || slug === "web" });
+  const post = (path: string, body?: unknown) =>
+    app.request(path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body ?? {}),
+    });
+  const state = async () => SafetyState.parse(await (await app.request("/api/safety")).json());
+  return { safety, post, state };
+}
+
+const TOKEN = "a".repeat(64);
+
+/** The heart's real app with the CLI token, over a partial heart holding only the safety and the projects. */
+function cliApp() {
+  const kv = new Map<string, string>();
   const notes: Array<{ project: string; title: string; detail: string }> = [];
   const safety = new Safety({
     kv: { get: (k) => kv.get(k) ?? null, set: (k, v) => void kv.set(k, v) },
@@ -32,24 +70,7 @@ function api() {
     notify: () => {},
     changed: () => {},
   });
-  const app = new Hono();
-  safetyRoutes(app, { safety: () => safety, hasProject: (slug) => slug === "app" || slug === "web" });
-  const post = (path: string, body?: unknown) =>
-    app.request(path, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body ?? {}),
-    });
-  const state = async () => SafetyState.parse(await (await app.request("/api/safety")).json());
-  return { safety, post, state, notes };
-}
-
-const TOKEN = "a".repeat(64);
-
-/** The heart's real app with the CLI token, over a partial heart holding only the safety and the projects. */
-function cliApp() {
-  const t = api();
-  const heart = { safety: t.safety, projects: { list: () => [{ slug: "app" }, { slug: "web" }] } };
+  const heart = { safety, projects: { list: () => [{ slug: "app" }, { slug: "web" }] } };
   const { app } = createApp({
     heart: heart as unknown as Heart,
     settings: {} as never,
@@ -69,13 +90,13 @@ function cliApp() {
     });
   const openWeb = () => {
     for (const card of ["A-1", "A-2", "A-3"])
-      t.safety.verdict(
+      safety.verdict(
         "web",
         { id: card, repo: "web" },
         { kind: "code", failing: [card], signature: card, startedAt: null },
       );
   };
-  return { ...t, close, openWeb };
+  return { safety, notes, close, openWeb };
 }
 
 describe("boros breaker close (POST /api/cli/breaker/close)", () => {
