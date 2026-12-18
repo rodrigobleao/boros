@@ -13,6 +13,7 @@ import {
   type FlowMetrics,
   type Settings,
   type SloReportView,
+  type SloResultView,
   type UndoEntry,
 } from "@boros/shared";
 import type { Db } from "../db/database";
@@ -702,18 +703,35 @@ const percent = (share: number): string => `${Math.round(share * 1000) / 10}%`;
 
 /**
  * boros's SLOs as text (boros#1200): one line each over its window, with its target, the bad outcomes and the error
- * budget left; a burned SLO says so, and that the error budget policy holds features (boros#1199).
+ * budget left; a burned SLO says so, and which window holds features (boros#1199): an SLO burned over its long window
+ * holds them only while it is still burning over its short one, since its first bad outcome there; one under target
+ * there is recovering, and features start (boros#1375).
  */
 export function sloText(report: SloReportView): string[] {
   const first = report.slos[0];
   if (!first) return [];
   const days = Math.round((Date.parse(first.window.to) - Date.parse(first.window.from)) / DAY_MS);
-  const lines = [`SLOs (${days}-day window)${report.burned ? ": error budget burned, features wait" : ""}:`];
+  const holding = report.slos.some((s) => s.burned && (s.short?.burning ?? true));
+  const state = !report.burned
+    ? ""
+    : holding
+      ? ": error budget burned, features wait"
+      : ": error budget burned, recovering, features start";
+  const lines = [`SLOs (${days}-day window)${state}:`];
   for (const s of report.slos)
     lines.push(
-      `  ${s.id} ${percent(s.value)} (target ${percent(s.target)}), ${s.bad}/${s.total} bad, ${percent(s.budgetLeft)} budget left${s.burned ? " — BURNED" : ""}`,
+      `  ${s.id} ${percent(s.value)} (target ${percent(s.target)}), ${s.bad}/${s.total} bad, ${percent(s.budgetLeft)} budget left${s.burned ? ` — BURNED${burnText(s)}` : ""}`,
     );
   return lines;
+}
+
+/** What a burned SLO's short window says (boros#1375): it holds features since when, or it is recovering. */
+function burnText(s: SloResultView): string {
+  const short = s.short;
+  if (!short) return "";
+  if (!short.burning)
+    return `, recovering: under target over the last ${short.hours} h (${short.bad}/${short.total} bad)`;
+  return `, burning over the last ${short.hours} h${short.since ? ` since ${short.since}` : ""}: holds features`;
 }
 
 /**

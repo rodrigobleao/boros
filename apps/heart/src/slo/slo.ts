@@ -5,6 +5,9 @@ import type { Settings } from "@boros/shared";
  * as the share of good outcomes among those counted, against a target ratio. The error budget is the share of bad
  * outcomes the target allows; an SLO whose bad outcomes exceed it is burned.
  *
+ * Each SLO is also measured over a short window (`slo.shortWindowHours`, boros#1375) over the same outcomes: the error
+ * budget policy holds features only while an SLO is burned over both, so a recovered SLO stops holding them.
+ *
  * Every function here is pure: the inputs (intervals, waits, samples, the clock) come as plain data, gathered by
  * `sources.ts` from the event log and the heart's tables. HEART-36's circuit breakers stay separate.
  */
@@ -118,6 +121,34 @@ export interface SloResult {
   burned: boolean;
   /** The window, as ISO 8601 instants. */
   window: { from: string; to: string };
+  /** The same SLO over the short window (boros#1375); absent on results built without one. */
+  short?: ShortWindowResult;
+}
+
+/**
+ * An SLO over its short window (`slo.shortWindowHours`, boros#1375): whether it is still burning now. The error
+ * budget policy holds features only while an SLO is burned over its long window and burning over this one.
+ */
+export interface ShortWindowResult {
+  hours: number;
+  /** Outcomes counted in the short window, and how many were bad. */
+  total: number;
+  bad: number;
+  /**
+   * Bad outcomes exceed what the target allows; with fewer than `slo.shortWindowMinOutcomes` outcomes, any bad one
+   * burns and none does not.
+   */
+  burning: boolean;
+  /** While burning, the first bad outcome of the short window (ISO 8601): burning at least since then; else null. */
+  since: string | null;
+  /** The short window, as ISO 8601 instants. */
+  window: { from: string; to: string };
+}
+
+/** One counted outcome of an SLO: when it happened (epoch ms) and whether it was bad. */
+export interface Outcome {
+  at: number;
+  bad: boolean;
 }
 
 export interface SloReport {
@@ -128,7 +159,8 @@ export interface SloReport {
 }
 
 const MINUTE = 60_000;
-const DAY = 24 * 60 * MINUTE;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 /** Time-based SLOs are sampled once per minute of the window. */
 const SAMPLE_MS = MINUTE;
 
@@ -155,6 +187,50 @@ export function sloResult(
       to: new Date(window.to ?? window.from).toISOString(),
     },
   };
+}
+
+/** The short window's verdict over the outcomes counted in the long one (boros#1375). */
+export function shortWindow(
+  target: number,
+  outcomes: readonly Outcome[],
+  t: Pick<SloThresholds, "shortWindowHours" | "shortWindowMinOutcomes">,
+  now: number,
+): ShortWindowResult {
+  const from = now - t.shortWindowHours * HOUR;
+  const inside = outcomes.filter((o) => o.at >= from && o.at <= now);
+  const bad = inside.filter((o) => o.bad).map((o) => o.at);
+  const allowed = (1 - target) * inside.length;
+  const burning =
+    inside.length < t.shortWindowMinOutcomes ? bad.length > 0 : bad.length > 0 && bad.length > allowed;
+  return {
+    hours: t.shortWindowHours,
+    total: inside.length,
+    bad: bad.length,
+    burning,
+    since: burning ? new Date(bad.reduce((a, b) => Math.min(a, b))).toISOString() : null,
+    window: { from: new Date(from).toISOString(), to: new Date(now).toISOString() },
+  };
+}
+
+/** An SLO's result over its long window, with its short window, from the outcomes counted in the long window. */
+function measured(
+  id: SloId,
+  target: number,
+  outcomes: readonly Outcome[],
+  w: Interval,
+  t: SloThresholds,
+  now: number,
+): SloResult {
+  const bad = outcomes.filter((o) => o.bad).length;
+  return { ...sloResult(id, target, outcomes.length, bad, w), short: shortWindow(target, outcomes, t, now) };
+}
+
+/**
+ * When an open wait that is already late counts in the short window: when it became late, or the short window's start
+ * if that was earlier, since it is late now.
+ */
+function openLateAt(lateAt: number, t: SloThresholds, now: number): number {
+  return Math.min(now, Math.max(lateAt, now - t.shortWindowHours * HOUR));
 }
 
 /** The window ending at `now`. */
@@ -205,8 +281,10 @@ function newer(a: [number, number, number], b: [number, number, number]): boolea
  */
 export function decisionsSlo(waits: DecisionWait[], t: SloThresholds, now: number): SloResult {
   const w = sloWindow(now, t.windowDays);
-  const ended = waits.filter((d) => d.endedAt !== null && inWindow(d.endedAt, w));
-  return sloResult("decisions", t.decisions.target, ended.length, ended.filter((d) => !d.answered).length, w);
+  const outcomes = waits.flatMap((d) =>
+    d.endedAt !== null && inWindow(d.endedAt, w) ? [{ at: d.endedAt, bad: !d.answered }] : [],
+  );
+  return measured("decisions", t.decisions.target, outcomes, w, t, now);
 }
 
 /**
@@ -221,8 +299,7 @@ export function releaseSlo(input: ReleaseInput, t: SloThresholds, now: number): 
   const releases = input.releases
     .map((r) => ({ at: r.at, version: parseVersion(r.version) }))
     .filter((r): r is { at: number; version: [number, number, number] } => r.version !== null);
-  let total = 0;
-  let bad = 0;
+  const outcomes: Outcome[] = [];
   let current = -1;
   for (let at = w.from; at <= w.to; at += SAMPLE_MS) {
     while (current + 1 < starts.length && (starts[current + 1]?.at ?? Number.POSITIVE_INFINITY) <= at)
@@ -230,10 +307,9 @@ export function releaseSlo(input: ReleaseInput, t: SloThresholds, now: number): 
     const running = starts[current];
     const version = running ? parseVersion(running.version) : null;
     if (!version || covers(input.busy, at)) continue;
-    total++;
-    if (releases.some((r) => r.at <= at - lag && newer(r.version, version))) bad++;
+    outcomes.push({ at, bad: releases.some((r) => r.at <= at - lag && newer(r.version, version)) });
   }
-  return sloResult("release", t.release.target, total, bad, w);
+  return measured("release", t.release.target, outcomes, w, t, now);
 }
 
 /**
@@ -243,9 +319,10 @@ export function releaseSlo(input: ReleaseInput, t: SloThresholds, now: number): 
 export function boardSlo(input: BoardInput, t: SloThresholds, now: number): SloResult {
   const w = sloWindow(now, t.windowDays);
   const stale = t.board.maxStaleSeconds * 1000;
-  const counted = input.samples.filter((s) => inWindow(s.at, w) && !covers(input.offline, s.at));
-  const bad = counted.filter((s) => s.listedAt === null || s.at - s.listedAt > stale).length;
-  return sloResult("board", t.board.target, counted.length, bad, w);
+  const outcomes = input.samples
+    .filter((s) => inWindow(s.at, w) && !covers(input.offline, s.at))
+    .map((s) => ({ at: s.at, bad: s.listedAt === null || s.at - s.listedAt > stale }));
+  return measured("board", t.board.target, outcomes, w, t, now);
 }
 
 /**
@@ -256,18 +333,16 @@ export function boardSlo(input: BoardInput, t: SloThresholds, now: number): SloR
 export function readySlo(input: ReadyInput, t: SloThresholds, now: number): SloResult {
   const w = sloWindow(now, t.windowDays);
   const max = t.ready.maxWaitMinutes * MINUTE;
-  let total = 0;
-  let bad = 0;
+  const outcomes: Outcome[] = [];
   for (const r of input.waits) {
     const end = r.endedAt ?? now;
     const waited = uncoveredMs(r.readyAt, end, input.excused);
     const over = waited > max;
-    if (r.endedAt === null ? over : inWindow(r.endedAt, w)) {
-      total++;
-      if (over) bad++;
-    }
+    // An open wait was late no earlier than maxWaitMinutes after it began (excused time only delays it).
+    if (r.endedAt === null ? over : inWindow(r.endedAt, w))
+      outcomes.push({ at: r.endedAt ?? openLateAt(r.readyAt + max, t, now), bad: over });
   }
-  return sloResult("ready", t.ready.target, total, bad, w);
+  return measured("ready", t.ready.target, outcomes, w, t, now);
 }
 
 /**
@@ -277,16 +352,13 @@ export function readySlo(input: ReadyInput, t: SloThresholds, now: number): SloR
 export function blockedSlo(waits: BlockedWait[], t: SloThresholds, now: number): SloResult {
   const w = sloWindow(now, t.windowDays);
   const max = t.blocked.remedyMinutes * MINUTE;
-  let total = 0;
-  let bad = 0;
+  const outcomes: Outcome[] = [];
   for (const b of waits) {
     const late = (b.remediedAt ?? now) - b.blockedAt > max;
-    if (b.remediedAt === null ? late : inWindow(b.remediedAt, w)) {
-      total++;
-      if (late) bad++;
-    }
+    if (b.remediedAt === null ? late : inWindow(b.remediedAt, w))
+      outcomes.push({ at: b.remediedAt ?? openLateAt(b.blockedAt + max, t, now), bad: late });
   }
-  return sloResult("blocked", t.blocked.target, total, bad, w);
+  return measured("blocked", t.blocked.target, outcomes, w, t, now);
 }
 
 /** The five SLOs over their window ending at `inputs.now`. */

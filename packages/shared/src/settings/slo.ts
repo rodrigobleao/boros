@@ -10,6 +10,16 @@ export const sloSection = z
   .object({
     /** Days of the rolling window every SLO is measured over. */
     windowDays: z.number().int().positive().default(7),
+    /**
+     * Hours of the short window (boros#1375): the error budget policy holds features only while an SLO is burned over
+     * windowDays and still burning over this window, so an SLO that is under target again stops holding them.
+     */
+    shortWindowHours: z.number().positive().default(24),
+    /**
+     * Outcomes the short window needs to be judged against the target: with fewer, any bad outcome in it counts as
+     * burning and none as not burning.
+     */
+    shortWindowMinOutcomes: z.number().int().positive().default(10),
     /** (1) No approval or user decision is lost. */
     decisions: z.object({ target: ratio.default(1) }).default({ target: 1 }),
     /** (2) While idle, the running heart is at most maxLagMinutes behind the newest release (ADR 0042). */
@@ -34,6 +44,8 @@ export const sloSection = z
   })
   .default({
     windowDays: 7,
+    shortWindowHours: 24,
+    shortWindowMinOutcomes: 10,
     decisions: { target: 1 },
     release: { target: 0.99, maxLagMinutes: 60 },
     board: { target: 0.99, maxStaleSeconds: 180 },

@@ -25,15 +25,21 @@ running heart at most `release.maxLagMinutes` (60) behind the newest release; th
 records (a basked project and the minutes GitHub was unreachable are not counted); no Ready card waiting more than `ready.maxWaitMinutes` (2) with quota while
 boros eats; a blocked card remedied within `blocked.remedyMinutes` (15). Each `target` is the share of good outcomes
 asked for; the rest is the SLO's error budget, and an SLO whose bad outcomes exceed it is burned.
-While any SLO is burned, the error budget policy (`apps/heart/src/scheduler/budget-policy.ts`, boros#1199) changes the
-boros project's scheduling: its fix cards go ahead of every other card, whatever their priority, and its feature cards
-wait until every SLO recovers (other types still start, after the fixes). Interrupted cards and cards the user
+Each SLO is also measured over a short window, `slo.shortWindowHours` (default 24), over the same outcomes
+(boros#1375, ADR 0097): with fewer than `slo.shortWindowMinOutcomes` (default 10) outcomes in it, any bad outcome counts
+as burning and none as not burning; otherwise it is judged against the same target. A still-open late wait counts there
+from when it became late. While any SLO is burned over its long window and still burning over the short one, the error
+budget policy (`apps/heart/src/scheduler/budget-policy.ts`, boros#1199) changes the boros project's scheduling: its fix
+cards go ahead of every other card, whatever their priority, and its feature cards wait until no SLO burns over both
+windows (other types still start, after the fixes). A burned SLO under target over the short window is recovering: it
+holds nothing, and the digest says so. Interrupted cards and cards the user
 names with `bite <project> <card>` can still start, including named bites waiting for dependencies. A card a named
 bite started keeps a budget pass through its own automatic retries, so its retry starts again without a new bite; the
 pass is kept in the heart's database (it survives a restart) and ends once a stop has no automatic retry (it waits
 for a human) or the card is done or cancelled (boros#1351). The exception
-applies only to the error budget. File reservations, dependency checks and safety holds still apply. `inspect_scheduler` says why a feature waits
-(`error budget burned (SLO …)`). The heart recomputes the SLOs in the background at most every five minutes; other
+applies only to the error budget. File reservations, dependency checks and safety holds still apply. `inspect_scheduler` (and `Heart.cardHold`) says why a feature waits,
+naming the windows that hold it and since when (`error budget burned (SLO ready: burned over 7 days, burning over the
+last 24 h since …)`), and the digest's SLO lines say the same. The heart recomputes the SLOs in the background at most every five minutes; other
 projects are never affected, and the kill switch and circuit breakers stay separate.
 
 `scheduler.maxAgents` caps the cards that eat starts; `boros bite <project> <card>` starts a card beside that cap
