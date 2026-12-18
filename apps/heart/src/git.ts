@@ -173,6 +173,8 @@ function removeDependencies(dir: string): void {
 const LOCKED_REF_RETRY_MS = [100, 500, 2000];
 /** A command moving commits to or from a remote that takes this long is hung: it is killed so the ones behind it run. */
 const TRANSFER_TIMEOUT_MS = 10 * 60_000;
+/** A local command (checkout, worktree, commit and their hooks) running this long is hung and is killed. */
+const LOCAL_TIMEOUT_MS = 10 * 60_000;
 /** A command that only asks a remote what it holds (`ls-remote`, `remote show`) is hung after this long. */
 const QUERY_TIMEOUT_MS = 60_000;
 
@@ -323,6 +325,8 @@ export class Git {
       fetchTimeoutMs?: number;
       /** How long any command talking to a remote may take (FIX-223); by default 10 minutes, 1 for a query. */
       remoteTimeoutMs?: number;
+      /** How long a command that does not talk to a remote may take; by default 10 minutes. */
+      localTimeoutMs?: number;
     } = {},
   ) {}
 
@@ -344,10 +348,10 @@ export class Git {
     return { ok: r.exitCode === 0, out: `${r.stdout}\n${r.stderr}`.trim() };
   }
 
-  /** How long `args` may run, or null for a command that does not talk to a remote. */
-  private timeoutOf(args: readonly string[]): number | null {
+  /** How long `args` may run: a local command has a deadline too, so one the runner abandoned cannot run on. */
+  private timeoutOf(args: readonly string[]): number {
     const kind = remoteKind(args);
-    if (kind === null) return null;
+    if (kind === null) return this.options.localTimeoutMs ?? LOCAL_TIMEOUT_MS;
     if (commandOf(args).command === "fetch" && this.options.fetchTimeoutMs !== undefined)
       return this.options.fetchTimeoutMs;
     return this.options.remoteTimeoutMs ?? (kind === "query" ? QUERY_TIMEOUT_MS : TRANSFER_TIMEOUT_MS);
