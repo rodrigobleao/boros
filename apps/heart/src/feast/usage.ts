@@ -319,6 +319,9 @@ export class UsageTracker {
     const stored = this.raw(runtime)?.[e.window] ?? EMPTY;
     if (e.rejected) this.recordCapacity(runtime, e, stored);
     const reset = this.isReset(stored.resetsAt, e);
+    // An accepted event that carries no utilization tells nothing new about the same window: it never erases a known,
+    // still valid reading (boros#1347).
+    if (!reset && this.keepsKnown(stored, e)) return;
     if (!reset && this.dropped(stored, e)) {
       this.limitsChanged(
         runtime,
@@ -479,6 +482,18 @@ export class UsageTracker {
     const at = row?.at ? Date.parse(row.at) : Number.NaN;
     if (!row || row.used === null || !Number.isFinite(at) || nowMs <= at) return null;
     return (usedNow - row.used) / ((nowMs - at) / 3_600_000);
+  }
+
+  /**
+   * Whether an accepted event without utilization leaves the stored reading of its window as it is: the stored one came
+   * from the runtime's quota reader (ADR 0055), has a value and has not expired. A refusal never does (it says the
+   * window is used up), and a stored reading from the runtime's own events is still replaced as before.
+   */
+  private keepsKnown(stored: Reading, e: RateLimitEvent): boolean {
+    if (e.rejected || e.utilization !== null || stored.used === null || !stored.at) return false;
+    if (stored.source !== "quota_reader") return false;
+    const expiry = readingExpiry(stored);
+    return expiry === null || expiry > this.now().getTime();
   }
 
   /**
