@@ -30,6 +30,7 @@ import { HeartUpdateDrain } from "./update-drain";
 import { HeartWaitingOnHuman } from "./waiting-on-human";
 
 // Self-registered modules: one import line each, kept in alphabetical order.
+import "./criteria-reconcile";
 
 declare module "./registry" {
   interface HeartMethods

@@ -1,15 +1,18 @@
-import type { Card, LoggedEvent, Settings } from "@boros/shared";
+import { Card, type LoggedEvent } from "@boros/shared";
 import picomatch from "picomatch";
 import { isAdr } from "../docscope/adr";
 import type { Heart } from "../heart";
+import { RETRIES } from "../pipeline/recovery";
 import { protectedPatterns } from "../pipeline/scope-widening";
 import { parseScope } from "../scheduler/scope";
+import { registerHeartModule } from "./registry";
 
 /** Name of the event consumer that reconciles a blocked card's criteria with its write scope. */
 export const CRITERIA_CONSUMER = "criteria-reconcile";
 
 /** kv prefix of what the reconciler already did: one entry per event, and one per escalated finding. */
 const DONE = "criteria-reconcile.done.";
+const PENDING = "criteria-reconcile.pending.";
 const ESCALATED = "criteria-reconcile.escalated.";
 
 /**
@@ -53,21 +56,23 @@ function covered(path: string, scope: readonly string[], repo: string): boolean 
 
 const NEGATIONS = new Set(["not", "never", "no", "cannot", "without", "neither", "nor", "isn't", "doesn't"]);
 /** A word of the opposite meaning: its canonical word and whether it flips the outcome. */
-const OPPOSITES: Record<string, [string, boolean]> = {
-  accepts: ["accepts", false],
-  rejects: ["accepts", true],
-  allows: ["allows", false],
-  denies: ["allows", true],
-  refuses: ["allows", true],
-  passes: ["passes", false],
-  fails: ["passes", true],
-  adds: ["adds", false],
-  removes: ["adds", true],
-  enables: ["enables", false],
-  disables: ["enables", true],
-  creates: ["creates", false],
-  deletes: ["creates", true],
-};
+const OPPOSITES = new Map<string, [string, boolean]>(
+  Object.entries({
+    accepts: ["accepts", false],
+    rejects: ["accepts", true],
+    allows: ["allows", false],
+    denies: ["allows", true],
+    refuses: ["allows", true],
+    passes: ["passes", false],
+    fails: ["passes", true],
+    adds: ["adds", false],
+    removes: ["adds", true],
+    enables: ["enables", false],
+    disables: ["enables", true],
+    creates: ["creates", false],
+    deletes: ["creates", true],
+  } satisfies Record<string, [string, boolean]>),
+);
 const STOP = new Set([
   "a",
   "an",
@@ -96,8 +101,8 @@ function assertion(text: string): { key: string; positive: boolean } {
   const kept = new Set<string>();
   for (const w of words) {
     if (NEGATIONS.has(w)) flips += 1;
-    else if (OPPOSITES[w]) {
-      const [canonical, flip] = OPPOSITES[w];
+    else if (OPPOSITES.has(w)) {
+      const [canonical, flip] = OPPOSITES.get(w) ?? [w, false];
       if (flip) flips += 1;
       kept.add(canonical);
     } else if (!STOP.has(w)) kept.add(w);
@@ -193,36 +198,65 @@ export function escalationText(
 export async function reconcileBlocked(heart: Heart, event: LoggedEvent): Promise<void> {
   if (event.kind !== "card.status_changed" || event.data.to !== "blocked" || event.card === null) return;
   const done = `${DONE}${event.seq}`;
-  if (heart.d.db.kvGet(done) !== null) return;
+  const db = heart.d.db;
+  if (db.kvGet(done) !== null) return;
   const project = heart.projects.list().find((p) => p.slug === event.project);
   const card = project ? heart.cachedCard(event.project, event.card) : undefined;
   // A replay after the card moved on finds it no longer blocked.
   if (!project || !card || card.status !== "blocked") return;
+  // A stop that forbids an automatic retry (ADR 0040) stays stopped.
+  const stop = heart.recovery.get(project.slug, card.id);
+  if (stop && RETRIES[stop.cause] === 0) return;
 
-  const settings: Pick<Settings, "scope"> = heart.d.settings.get();
-  const result = reconcile(card, protectedPatterns(settings, project.slug));
+  // What was decided is kept until every step is done, so a retry after a failed step finishes the same correction.
+  const pendingKey = `${PENDING}${event.seq}`;
+  const kept = db.kvGet(pendingKey);
+  const result: Reconciliation = kept
+    ? (JSON.parse(kept) as Reconciliation)
+    : reconcile(card, protectedPatterns(heart.d.settings.get(), project.slug));
   if (result.kind === "none") return;
 
   if (result.kind === "extend") {
-    heart.d.db.kvSet(done, "1");
-    const updated = await heart.widenScope(project, card, [result.path], correctionText(result));
+    db.kvSet(pendingKey, JSON.stringify(result));
+    let current = card;
+    if (!card.writeScope.includes(result.path)) {
+      current = Card.parse({ ...card, writeScope: [...card.writeScope, result.path] });
+      await heart.backend.updateCard(project, current);
+      heart.cacheCard(project.slug, current);
+    }
+    // A failing comment fails the event, which is retried: the card never goes Ready without it.
+    const commented = `${pendingKey}.commented`;
+    if (db.kvGet(commented) === null) {
+      await heart.backend.comment(project, current, correctionText(result));
+      db.kvSet(commented, "1");
+    }
     heart.digest.recordNote(project.slug, {
       ref: `criteria-reconcile:${card.id}:${event.seq}`,
       title: `${card.id}: write scope reconciled with its criteria`,
       detail: `Added \`${result.path}\`. Scope before: ${result.scopeBefore.join(", ")}. Scope after: ${result.scopeAfter.join(", ")}. Criterion: ${quote(result.criterion)}`,
     });
-    await heart.setCardStatus(project, updated, "ready");
+    await heart.setCardStatus(project, current, "ready");
+    db.kvSet(done, "1");
     return;
   }
 
   const signature = `${ESCALATED}${project.slug}/${card.id}/${JSON.stringify(result)}`;
-  heart.d.db.kvSet(done, "1");
-  if (heart.d.db.kvGet(signature) !== null) return;
-  heart.d.db.kvSet(signature, "1");
-  heart.noteForHead(project.slug, escalationText(card.id, result));
+  if (db.kvGet(signature) === null) {
+    heart.noteForHead(project.slug, escalationText(card.id, result));
+    db.kvSet(signature, "1");
+  }
+  db.kvSet(done, "1");
 }
 
-/** Starts the reconciler: a consumer of the event log (ADR 0072). */
-export function startCriteriaReconcile(heart: Heart): void {
-  heart.eventConsumers.register(CRITERIA_CONSUMER, (event) => reconcileBlocked(heart, event));
+/** The heart module of the reconciler: no methods, only its own wiring (a consumer of the event log, ADR 0072). */
+export class HeartCriteriaReconcile {}
+
+declare module "./registry" {
+  interface HeartMethods extends HeartCriteriaReconcile {}
 }
+
+registerHeartModule(HeartCriteriaReconcile, {
+  init: (heart) => {
+    heart.eventConsumers.register(CRITERIA_CONSUMER, (event) => reconcileBlocked(heart, event));
+  },
+});

@@ -1,12 +1,12 @@
 import { Card } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
-import { newCard, report, setup, stopHeart } from "../../test/heart-setup";
+import { newCard, report, setup, stopHeart, until } from "../../test/heart-setup";
 import { correctionText, findContradiction, reconcile, testPathsOf } from "./criteria-reconcile";
 
 afterEach(stopHeart);
 
 const PROTECTED = [".claude/**"];
-const TEST_FILE = "apps/heart/src/heart/foo.test.ts";
+const TEST_FILE = "apps/heart/src/routing/plain.test.ts";
 
 async function blockedCard(acceptance: string[], writeScope: string[]) {
   const t = setup({ respond: () => report("done") });
@@ -33,7 +33,7 @@ const status = (t: Awaited<ReturnType<typeof blockedCard>>["t"]) =>
 
 describe("criteria reconciliation", () => {
   it("adds only the exact test path to the write scope and returns the card to Ready", async () => {
-    const criterion = `Given a stale token, when it is used, then it is refused (test in ${TEST_FILE})`;
+    const criterion = `Given an AI setup with a missing routing row, when it is saved, then the save is refused (test in ${TEST_FILE})`;
     const { t } = await blockedCard([criterion], ["src/**"]);
     await t.heart.eventConsumers.idle();
     const card = t.heart.cachedCard("app", "APP-1");
@@ -46,7 +46,10 @@ describe("criteria reconciliation", () => {
       "SELECT detail FROM digest_items WHERE ref LIKE 'criteria-reconcile:%'",
     );
     expect(note).toHaveLength(1);
-    expect(note[0]?.detail).toContain(TEST_FILE);
+    expect(note[0]?.detail).toContain(`Added \`${TEST_FILE}\`.`);
+    expect(note[0]?.detail).toContain("Scope before: src/**.");
+    expect(note[0]?.detail).toContain(`Scope after: src/**, ${TEST_FILE}.`);
+    expect(note[0]?.detail).toContain("Given an AI setup with a missing routing row");
   });
 
   it("changes nothing and escalates once for two criteria that assert opposite outcomes", async () => {
@@ -85,6 +88,61 @@ describe("criteria reconciliation", () => {
     expect(t.backend.comments.filter((c) => c.body.includes("reconciled"))).toHaveLength(1);
     expect(t.heart.cachedCard("app", "APP-1")?.writeScope).toEqual(["src/**", TEST_FILE]);
     expect(t.db.all("SELECT 1 FROM digest_items WHERE ref LIKE 'criteria-reconcile:%'")).toHaveLength(1);
+  });
+});
+
+describe("criteria reconciliation recovery", () => {
+  it("keeps a card blocked when its stop forbids an automatic retry", async () => {
+    const t = setup({ respond: () => report("done") });
+    const project = t.heart.projects.get("app");
+    const card = Card.parse({
+      ...newCard("APP-1", { acceptance: [`A test in ${TEST_FILE} proves it`], writeScope: ["src/**"] }),
+      project: "app",
+      createdAt: "2026-12-08T00:00:00Z",
+      status: "ready",
+    });
+    await t.backend.createCard(project, card);
+    await t.heart.boardCards(project);
+    t.heart.recovery.record("app", "APP-1", "budget_exhausted", "budget used up", {
+      kind: "digest",
+      why: "no retry",
+    });
+    await t.heart.setCardStatus(project, card, "blocked");
+    await t.heart.eventConsumers.idle();
+    expect(t.heart.cachedCard("app", "APP-1")?.status).toBe("blocked");
+    expect(t.heart.cachedCard("app", "APP-1")?.writeScope).toEqual(["src/**"]);
+  });
+
+  it("finishes the correction when the comment failed the first time", async () => {
+    const t = setup({ respond: () => report("done") });
+    const project = t.heart.projects.get("app");
+    const card = Card.parse({
+      ...newCard("APP-1", { acceptance: [`A test in ${TEST_FILE} proves it`], writeScope: ["src/**"] }),
+      project: "app",
+      createdAt: "2026-12-08T00:00:00Z",
+      status: "ready",
+    });
+    await t.backend.createCard(project, card);
+    await t.heart.boardCards(project);
+    const original = t.backend.comment.bind(t.backend);
+    let failures = 1;
+    t.backend.comment = async (...args: Parameters<typeof original>) => {
+      if (failures-- > 0) throw new Error("GitHub is down");
+      return original(...args);
+    };
+    await t.heart.setCardStatus(project, card, "blocked");
+    await t.heart.eventConsumers.idle();
+    expect(t.heart.cachedCard("app", "APP-1")?.status).toBe("blocked");
+    // The consumer retries the same event by itself.
+    await until(() => t.heart.cachedCard("app", "APP-1")?.status === "ready");
+    await t.heart.eventConsumers.idle();
+    expect(t.backend.comments.filter((c) => c.body.includes("reconciled"))).toHaveLength(1);
+  });
+});
+
+describe("contradiction detection", () => {
+  it("reads a criterion with the word constructor without throwing", () => {
+    expect(findContradiction(["The constructor rejects an empty name", "toString is called"])).toBeNull();
   });
 });
 

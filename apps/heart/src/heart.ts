@@ -22,7 +22,6 @@ import type { UsageTracker } from "./feast/usage";
 import { QuotaWakeups } from "./feast/wakeups";
 import { Git } from "./git";
 import { MigrationStore } from "./github/migration-store";
-import { startCriteriaReconcile } from "./heart/criteria-reconcile";
 import { mixins } from "./heart/mixins";
 import { type HeartMethods, heartModules, initHeartModules } from "./heart/registry";
 import "./heart/registry-modules";
@@ -1040,8 +1039,6 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
     void Promise.resolve().then(() => this.releaseNotices());
     // Each module's own wiring (HEART-176), once every field above is set.
     initHeartModules(this);
-    // Blocked cards whose criteria contradict their write scope are reconciled from the event log (#1277).
-    startCriteriaReconcile(this);
   }
 
   now = (): Date => (this.d.now ?? (() => new Date()))();
