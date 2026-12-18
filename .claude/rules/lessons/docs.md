@@ -30,3 +30,4 @@ when it is no longer true.
 - A card adding an ADR must re-check origin/main's docs/adr after every rebase: main took this card's number twice (0088, then 0089) while it ran (boros#1069)
 - A card that changes what follows a stalled or attempt_cap stop must update docs/operations/agent-supervision.md too (its ladder paragraph and closing advice) (boros#1278)
 - A change to a retention or disk setting must also update docs/operations/disk.md (the archive paragraph), not only docs/architecture.md (boros#1338)
+- A setting's effective default comes from brain/defaults.yaml (store defaults), not the zod .default(): changing a default needs brain/defaults.yaml, brain/defaults.d/<section>.yaml and brain/changelog.d/<card>.md in scope, asked up front (boros#1379)
