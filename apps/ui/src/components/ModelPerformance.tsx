@@ -8,8 +8,8 @@ const SELECT = "rounded-lg border border-border bg-input px-2 py-1";
 
 function Figures({ row }: { row: PerformanceRow }): React.JSX.Element {
   return (
-    <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm md:contents">
-      <div className="md:table-cell">
+    <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm md:grid-cols-7">
+      <div>
         <dt className="text-muted md:hidden">Sessions</dt>
         <dd>
           {row.samples}
