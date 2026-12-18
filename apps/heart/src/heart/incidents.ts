@@ -5,6 +5,7 @@ import {
   type LoggedEvent,
   type SignalSeverity,
 } from "@boros/shared";
+import { z } from "zod";
 import type { DetectorPass } from "../detectors";
 import type { Heart } from "../heart";
 import type { IncidentChange } from "../incidents";
@@ -33,6 +34,14 @@ export const INCIDENT_POSTMORTEM_SINCE = "incident-postmortems.since";
 
 /** The kv prefix marking an incident whose postmortem was requested, so it is asked once (`<prefix><id>`). */
 export const POSTMORTEM_REQUESTED = "incident.postmortem.";
+
+/**
+ * The kv prefix of a postmortem request not yet handed to a head (`<prefix><id>`, value `{ project, note }`): it
+ * survives a restart until its project's current head takes it at its next turn (`takePostmortemRequests`).
+ */
+export const POSTMORTEM_PENDING = "incident.postmortem-pending.";
+
+const PendingPostmortem = z.object({ project: z.string(), note: z.string() });
 
 /**
  * Detectors whose incident is told wholly by their own notification (ADR 0096): the culprit of a broken release keeps
@@ -124,11 +133,11 @@ export class HeartIncidents {
 
   /**
    * A resolved incident that meets the postmortem rule (`postmortemReasons`: it was critical at any time, lost data,
-   * lasted over an hour, or the user found it first) asks its project's head for a postmortem, once: a kv mark per
-   * incident keeps an event delivered again (ADR 0072) from asking twice. The mark and the request are one
-   * transaction, so the mark never outlives a request that was not delivered: when the request fails or the process
-   * stops in between, neither is stored and the event's next delivery asks. Resolutions recorded before the requests
-   * began on this database ask nothing.
+   * lasted over an hour, or the user found it first) asks its project's head for a postmortem, once. The consumer
+   * only writes the database: a kv mark per incident, so an event delivered again (ADR 0072) asks nothing more, and
+   * the pending request, in one transaction, so neither is stored without the other. The request then waits in the
+   * database, across restarts, until the project's current head takes it (`takePostmortemRequests`). Resolutions
+   * recorded before the requests began on this database ask nothing.
    */
   requestPostmortem(this: Heart, event: IncidentChanged): void {
     if (event.data.to !== "resolved" || event.data.from === "resolved") return;
@@ -140,11 +149,48 @@ export class HeartIncidents {
     if (this.d.db.kvGet(key) !== null) return;
     const reasons = postmortemReasons(incident, new Date(event.at));
     if (reasons.length === 0) return;
-    const slug = incident.project === "" ? BOROS_SLUG : incident.project;
+    const project = incident.project === "" ? BOROS_SLUG : incident.project;
+    const note = postmortemRequest(incident, titleOf(incident), reasons);
     this.d.db.tx(() => {
-      this.noteForHead(slug, postmortemRequest(incident, titleOf(incident), reasons));
+      this.d.db.kvSet(`${POSTMORTEM_PENDING}${incident.id}`, JSON.stringify({ project, note }));
       this.d.db.kvSet(key, event.at);
     });
+  }
+
+  /**
+   * The postmortem requests waiting for `project`'s head, taken out of the database: each is kept in the head's chat
+   * history and removed from the pending ones in one transaction, so it reaches the head once. A stored row that does
+   * not parse stays where it is and is never handed out.
+   */
+  takePostmortemRequests(this: Heart, project: string, sessionId: string): string[] {
+    const rows = this.d.db.all<{ key: string; value: string }>(
+      "SELECT key, value FROM kv WHERE key >= ? AND key < ? ORDER BY key",
+      POSTMORTEM_PENDING,
+      `${POSTMORTEM_PENDING}\uffff`,
+    );
+    const mine = rows.flatMap((row) => {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(row.value);
+      } catch (e) {
+        console.error(
+          `postmortem request ${row.key} is not JSON: ${e instanceof Error ? e.message : String(e)}`,
+        );
+        return [];
+      }
+      const pending = PendingPostmortem.safeParse(parsed);
+      return pending.success && pending.data.project === project
+        ? [{ key: row.key, note: pending.data.note }]
+        : [];
+    });
+    if (mine.length === 0) return [];
+    this.d.db.tx(() => {
+      for (const { key, note } of mine) {
+        this.sessionMessage(project, sessionId, note);
+        this.d.db.run("DELETE FROM kv WHERE key = ?", key);
+      }
+    });
+    return mine.map((m) => m.note);
   }
 
   /**
