@@ -5,7 +5,13 @@ import { describe, expect, it } from "vitest";
 import { Db } from "../db/database";
 import type { Heart } from "../heart";
 import { createApp } from "../server/app";
-import { recordReady, UsageMetricsReader } from "./metrics";
+import {
+  recordReady,
+  recordRescueRound,
+  rescueRoundMetrics,
+  sessionTokens,
+  UsageMetricsReader,
+} from "./metrics";
 
 const NOW = new Date("2026-12-10T12:00:00.000Z");
 const HOUR = 3_600_000;
@@ -454,5 +460,64 @@ describe("time cards spend, from their phases", () => {
       { type: "unknown", phase: "in_progress", medianMs: null, n: 0, backfilled: 0 },
     ]);
     expect(m.cardTime[0]).toMatchObject({ workingMs: 6 * HOUR, running: true });
+  });
+});
+
+describe("what a rescue round came to (#1281)", () => {
+  /** One turn of a session, with the totals the runtime reported for the session so far. */
+  function turn(db: Db, session: string, n: number, input: number, output: number) {
+    db.run(
+      `INSERT INTO runs (id, session_id, project, card_id, runtime, model, input_tokens, output_tokens, started_at)
+       VALUES (?, ?, 'app', 'APP-1', 'fake', 'fake', ?, ?, ?)`,
+      `${session}-${n}`,
+      session,
+      input,
+      output,
+      new Date(NOW.getTime() + n * 1000).toISOString(),
+    );
+  }
+
+  it("takes a session's tokens from its last cumulative total, never the sum of its turns", () => {
+    const db = new Db(":memory:");
+    turn(db, "s1", 1, 100, 50);
+    turn(db, "s1", 2, 200, 100);
+    turn(db, "s1", 3, 300, 150);
+    expect(sessionTokens(db, "s1")).toBe(450);
+  });
+
+  it("ignores a failed turn that reports no usage, and adds the totals of a count that started again", () => {
+    const db = new Db(":memory:");
+    turn(db, "s1", 1, 100, 50);
+    turn(db, "s1", 2, 0, 0);
+    turn(db, "s1", 3, 200, 100);
+    expect(sessionTokens(db, "s1")).toBe(300);
+    // Moved to another AI, the session's count restarts below the last total.
+    turn(db, "s1", 4, 40, 20);
+    turn(db, "s1", 5, 80, 40);
+    expect(sessionTokens(db, "s1")).toBe(420);
+  });
+
+  it("reads a session that reported no usage as unknown, not as zero tokens", () => {
+    const db = new Db(":memory:");
+    expect(sessionTokens(db, "none")).toBeNull();
+    turn(db, "s1", 1, 0, 0);
+    expect(sessionTokens(db, "s1")).toBeNull();
+  });
+
+  it("records a round's outcome, duration, brief size, tokens and history reads, with unknown values as null", () => {
+    const db = new Db(":memory:");
+    expect(rescueRoundMetrics(db, "app", "APP-1")).toBeNull();
+    const measured = {
+      at: NOW.toISOString(),
+      session: "s1",
+      outcome: "fixed" as const,
+      durationMs: 90_000,
+      briefChars: 5_200,
+      tokens: null,
+      historyRetrievals: null,
+    };
+    recordRescueRound(db, "app", "APP-1", measured);
+    expect(rescueRoundMetrics(db, "app", "APP-1")).toEqual(measured);
+    expect(rescueRoundMetrics(db, "app", "APP-2")).toBeNull();
   });
 });
