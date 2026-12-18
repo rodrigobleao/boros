@@ -110,6 +110,16 @@ Codex first (once enabled), then `claude-opus`. The verifier, which checks a rev
 review role at the same risk and starts only when the review raised a blocking finding; a review without one starts
 no verifier session.
 
+**Review rules** (`routing.reviewRules`, #1280) prefer a given reviewer for some work, by name and in order. A rule
+matches a review when the implementer's AI has its `implementer` runtime, model or family and the card's risk is one of
+its `risks`. The review then goes first to the catalogue's AI that plays `prefer` (runtime, model and effort when set).
+If no such AI is in the catalogue, or it cannot take the work (resting after a used-up quota, its runtime off or not
+installed), the review row's chain decides as usual. A rule ignores the row's `alternateFamily` unless it sets
+`otherFamily: true`. A model override on the review session wins over any rule. Each case is written in the review
+session's routing note: the rule that matched, the override that won or why the rule fell back. The defaults ship one
+rule, `astra-high-for-sol`: medium-risk work written by `sol` is reviewed by `astra` at high effort on Codex, once an
+AI like that is in the catalogue. Set a rule to `null` in your settings to remove it.
+
 ## Cards that share files
 
 Two Ready cards whose write scopes overlap may run at once: the later one to merge resolves the conflict in its

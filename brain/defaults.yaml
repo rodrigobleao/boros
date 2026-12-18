@@ -156,6 +156,20 @@ routing:
         high: null,
         alternateFamily: false,
       }
+  # Review routing rules (#1280), by name, tried in order. A review of work by a matching implementer (its runtime,
+  # model or family), on a card of one of `risks`, goes first to the catalogue's AI that plays `prefer` (runtime, model
+  # and effort) when that AI can take the work; otherwise the review row's chain decides, and the session's log says
+  # why. The rule ignores the row's alternateFamily unless it sets otherFamily: true. Set a rule to null to remove it.
+  reviewRules:
+    # Medium-risk work written by Sol is reviewed by Astra at high effort, where an Astra AI is in the catalogue.
+    astra-high-for-sol:
+      implementer:
+        model: sol
+      risks: [medium]
+      prefer:
+        runtime: codex
+        model: astra
+        effort: high
 
 feast:
   stopAtUsage: 0.9

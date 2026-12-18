@@ -64,6 +64,18 @@ export const CellResolution = z.object({
   waits: z.boolean(),
   /** The pick is of the author's family: no usable link of another family. */
   sameFamily: z.boolean(),
+  /**
+   * The review rule (#1280) that matched this review: `applied` when its preferred AI took the work, otherwise
+   * `fallback` says why it could not and the chain decided. Absent when no rule matched.
+   */
+  rule: z
+    .object({
+      name: z.string(),
+      prefers: z.string(),
+      applied: z.boolean(),
+      fallback: z.string().nullable(),
+    })
+    .optional(),
 });
 export type CellResolution = z.infer<typeof CellResolution>;
 
