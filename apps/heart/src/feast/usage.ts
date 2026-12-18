@@ -88,6 +88,8 @@ export class UsageTracker {
   private lastRefusal: QuotaRefusal | null = null;
   /** When the quota reader of each runtime last ran, whatever its outcome. */
   private lastReadAt = new Map<RuntimeId, number>();
+  /** The causes of each runtime's reader failures already warned about since its last good read (boros#1300). */
+  private warnedCauses = new Map<RuntimeId, Set<string>>();
   private resetListeners: Array<(runtime: RuntimeId, window: QuotaWindow) => void> = [];
   private changeListeners: Array<(runtime: RuntimeId, why: string) => void> = [];
   /** When each window's reset was last announced (runtime/window -> ms), and whether a refusal was retried since. */
@@ -237,31 +239,46 @@ export class UsageTracker {
   }
 
   /**
+   * Whether `refresh` with this max age would call the reader now: no reading, nor an attempt that failed or read
+   * nothing, is younger than `maxAgeMs`.
+   */
+  readDue(runtime: RuntimeId, maxAgeMs: number): boolean {
+    const known = this.get(runtime);
+    const nowMs = this.now().getTime();
+    const tried = this.lastReadAt.get(runtime);
+    if (known.source !== "unknown" && nowMs - Date.parse(known.at) <= maxAgeMs) return false;
+    return tried === undefined || nowMs - tried > maxAgeMs;
+  }
+
+  /**
    * Update from a runtime's read-only quota reader (ADR 0055), starting no model turn. With `maxAgeMs` a reading
-   * younger than that is kept. A failing reader leaves the reading as it was and is reported with its cause.
+   * younger than that is kept. With `timeoutMs` a reader that has not answered by then is abandoned and its signal
+   * aborted, so it stops what it started (boros#1300). A
+   * failing reader leaves the reading as it was and is reported with its cause, once per cause until a read succeeds.
    */
   async refresh(
     runtime: RuntimeId,
-    reader: () => Promise<QuotaReading>,
+    reader: (signal: AbortSignal) => Promise<QuotaReading>,
     warn: (message: string) => void,
     maxAgeMs?: number,
+    timeoutMs?: number,
   ): Promise<boolean> {
-    const known = this.get(runtime);
-    const nowMs = this.now().getTime();
-    if (maxAgeMs !== undefined) {
-      // A reading, or an attempt that failed or read nothing, younger than `maxAgeMs` spares the reader.
-      const tried = this.lastReadAt.get(runtime);
-      if (known.source !== "unknown" && nowMs - Date.parse(known.at) <= maxAgeMs) return false;
-      if (tried !== undefined && nowMs - tried <= maxAgeMs) return false;
-    }
-    this.lastReadAt.set(runtime, nowMs);
+    if (maxAgeMs !== undefined && !this.readDue(runtime, maxAgeMs)) return false;
+    this.lastReadAt.set(runtime, this.now().getTime());
     let reading: QuotaReading;
     try {
-      reading = await reader();
+      reading = await withTimeout(reader, timeoutMs);
     } catch (err) {
-      warn(`quota reader of ${runtime} failed: ${err instanceof Error ? err.message : String(err)}`);
+      const cause = err instanceof Error ? err.message : String(err);
+      const warned = this.warnedCauses.get(runtime) ?? new Set<string>();
+      this.warnedCauses.set(runtime, warned);
+      if (!warned.has(cause)) {
+        warned.add(cause);
+        warn(`quota reader of ${runtime} failed: ${cause}`);
+      }
       return false;
     }
+    this.warnedCauses.delete(runtime);
     for (const window of ["session", "weekly"] as const) {
       const w = reading[window];
       if (!w) continue;
@@ -637,4 +654,27 @@ export function windowText(w: UsageSnapshot["session"]): string {
 export function windowLabel(minutes: number | null): string {
   if (!minutes) return "session";
   return minutes % 60 === 0 ? `${minutes / 60}-hour` : `${minutes}-minute`;
+}
+
+/**
+ * Run `reader`, failing once `timeoutMs` passed without an answer: its signal is then aborted, so the reader stops what
+ * it started instead of leaving it running.
+ */
+async function withTimeout<T>(reader: (signal: AbortSignal) => Promise<T>, timeoutMs?: number): Promise<T> {
+  const abort = new AbortController();
+  if (timeoutMs === undefined) return reader(abort.signal);
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const error = new Error(`it did not answer in ${timeoutMs} ms`);
+      reject(error);
+      abort.abort(error);
+    }, timeoutMs);
+    timer.unref();
+  });
+  try {
+    return await Promise.race([reader(abort.signal), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }

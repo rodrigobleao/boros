@@ -5,9 +5,9 @@ import { eatLockedReason } from "../feast/economy";
 import { type QuotaWindow, windowText } from "../feast/usage";
 import type { Heart } from "../heart";
 import type { PauseMatch, QuotaPause } from "../interviews/queue";
-import type { QuotaReading, RuntimeAdapter } from "../runtimes/types";
+import type { RuntimeAdapter } from "../runtimes/types";
 import type { SessionManager } from "../sessions/manager";
-import { QUOTA_READ_MAX_AGE_MS, type ResearchRun } from "./support";
+import type { ResearchRun } from "./support";
 
 /** kv key prefix of a head chat's message waiting for quota (FIX-242). */
 const HEAD_PAUSE = "head-quota:";
@@ -210,9 +210,10 @@ export class HeartQuota {
   }
 
   /**
-   * Read the quota of every runtime that has a read-only reader (ADR 0055). At boot read all of them. Later,
-   * refresh stale readings while an eat or a card is paused for quota. Never starts a model turn; failures
-   * are logged and the tick goes on.
+   * Read the quota of every runtime that has a read-only reader (ADR 0055). At boot read all of them. Later, refresh
+   * readings older than `feast.quotaReadMaxAgeMinutes` of the runtimes cards run on (boros#1300), and of every runtime
+   * while an eat or a card is paused for quota. Never starts a model turn; a read that does not answer within
+   * `feast.quotaReadTimeoutSeconds` is abandoned, failures are logged once per cause and the tick goes on.
    */
   async readQuotas(this: Heart, boot: boolean): Promise<void> {
     const waiting = new Set(this.wakeups.pending().map((w) => w.runtime));
@@ -222,18 +223,45 @@ export class HeartQuota {
         const e = this.economy.eatState(p.slug);
         return e.state === "paused" && e.reason === "usage";
       });
-
-    for (const [runtime, adapter] of Object.entries(this.d.adapters) as Array<[RuntimeId, RuntimeAdapter]>) {
-      if (!adapter.readQuota || (!boot && !paused && !waiting.has(runtime))) continue;
-      await this.usage
-        .refresh(
-          runtime,
-          () => adapter.readQuota?.() as Promise<QuotaReading>,
-          (m) => this.d.log?.warn(m),
-          boot ? undefined : QUOTA_READ_MAX_AGE_MS,
-        )
-        .catch((e: unknown) => this.problem(e, "quota reader"));
+    const working = new Set<string>();
+    for (const id of this.sessions.liveIds()) {
+      const info = this.sessions.get(id);
+      if (info?.cardId) working.add(info.runtime);
     }
+    const reads = (Object.entries(this.d.adapters) as Array<[RuntimeId, RuntimeAdapter]>)
+      .filter(([runtime]) => boot || paused || waiting.has(runtime) || working.has(runtime))
+      .map(([runtime]) => this.readQuotaOf(runtime, !boot));
+    await Promise.all(reads);
+  }
+
+  /**
+   * Before a card or its review starts (boros#1300): every enabled runtime with a reader whose reading is unknown or
+   * older than `feast.quotaReadMaxAgeMinutes` is read first, so the start is planned on a current reading. No model
+   * call; a read that fails or does not answer in time leaves the start to go on with what was known.
+   */
+  async readQuotasBeforeStart(this: Heart): Promise<void> {
+    const enabled = this.d.settings.get().runtimes;
+    const reads = (Object.keys(this.d.adapters) as RuntimeId[])
+      .filter((runtime) => enabled[runtime]?.enabled !== false)
+      .map((runtime) => this.readQuotaOf(runtime, true));
+    await Promise.all(reads);
+  }
+
+  /** One runtime's read-only quota read, if it has a reader; `aged`: only when its reading is past the max age. */
+  async readQuotaOf(this: Heart, runtime: RuntimeId, aged: boolean): Promise<void> {
+    const adapter = this.d.adapters[runtime];
+    const reader = adapter?.readQuota?.bind(adapter);
+    if (!reader) return;
+    const feast = this.d.settings.get().feast;
+    await this.usage
+      .refresh(
+        runtime,
+        reader,
+        (m) => this.d.log?.warn(m),
+        aged ? feast.quotaReadMaxAgeMinutes * 60_000 : undefined,
+        feast.quotaReadTimeoutSeconds * 1000,
+      )
+      .catch((e: unknown) => this.problem(e, "quota reader"));
   }
 
   /**

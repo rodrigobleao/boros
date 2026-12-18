@@ -1,5 +1,17 @@
+import type { query } from "@anthropic-ai/claude-agent-sdk";
 import { describe, expect, it } from "vitest";
-import { ClaudeStream, quotaRefusal, rateLimitEvent } from "./claude";
+import { Hub } from "../core/hub";
+import { Db } from "../db/database";
+import { UsageTracker } from "../feast/usage";
+import {
+  CLAUDE_QUOTA_ERRORS,
+  ClaudeAdapter,
+  ClaudeStream,
+  quotaRefusal,
+  rateLimitEvent,
+  usageCallWith,
+  usageOf,
+} from "./claude";
 
 describe("Claude quota refusals", () => {
   // 13:57 in Fortaleza (UTC-3) on 2026-12-04.
@@ -235,5 +247,144 @@ describe("Claude quota refusals wrapped in a failed compaction (boros#1285)", ()
     expect(events.map((e) => e.type)).toEqual(["result"]);
     expect(quotaRefusal("Prompt is too long", new Date(now))).toBeNull();
     expect(quotaRefusal("Prompt is too long · automatic compaction failed", new Date(now))).toBeNull();
+  });
+});
+
+const T0 = Date.parse("2026-12-18T10:00:00Z");
+const MIN = 60_000;
+const SESSION_RESET = "2026-12-18T12:30:00.000Z";
+const WEEKLY_RESET = "2026-12-22T09:00:00.000Z";
+
+/** The Claude adapter with its usage call stubbed: no Claude Code process starts. */
+const adapter = (answer: () => Promise<unknown>) => new ClaudeAdapter("/nonexistent", undefined, answer);
+
+/** A usage answer as the Agent SDK sends it, with plan limits. */
+const planUsage = (): unknown => ({
+  session: {
+    total_cost_usd: 0,
+    total_api_duration_ms: 0,
+    total_duration_ms: 0,
+    total_lines_added: 0,
+    total_lines_removed: 0,
+    model_usage: {},
+  },
+  subscription_type: "max",
+  rate_limits_available: true,
+  rate_limits: {
+    five_hour: { utilization: 42, utilization_precise: 42.3, resets_at: SESSION_RESET },
+    seven_day: { utilization: 16, resets_at: WEEKLY_RESET },
+    seven_day_opus: null,
+  },
+});
+
+/** A tracker on a clock the test moves. */
+function tracker() {
+  let at = T0;
+  const usage = new UsageTracker(
+    new Db(":memory:"),
+    new Hub(),
+    () => {},
+    () => new Date(at),
+    () => "max-5x",
+  );
+  return {
+    usage,
+    advance: (minutes: number) => {
+      at += minutes * MIN;
+    },
+  };
+}
+
+describe("Claude's read-only quota reader (boros#1300)", () => {
+  it("reads the 5-hour and 7-day windows as session and weekly", async () => {
+    const reading = await adapter(async () => planUsage()).readQuota();
+    expect(reading).toEqual({
+      session: { usedPct: 42, windowMinutes: 300, resetsAt: SESSION_RESET },
+      weekly: { usedPct: 16, windowMinutes: 7 * 24 * 60, resetsAt: WEEKLY_RESET },
+    });
+
+    const t = tracker();
+    expect(
+      await t.usage.refresh(
+        "claude",
+        () => adapter(async () => planUsage()).readQuota(),
+        () => {},
+      ),
+    ).toBe(true);
+    const snapshot = t.usage.get("claude");
+    expect(snapshot.session).toMatchObject({ usedPct: 42, resetsAt: SESSION_RESET, source: "quota_reader" });
+    expect(snapshot.weekly).toMatchObject({ usedPct: 16, resetsAt: WEEKLY_RESET, source: "quota_reader" });
+  });
+
+  it("reads both windows as unknown when the plan has no rate limits", async () => {
+    const none = await adapter(async () => ({ rate_limits_available: true, rate_limits: null })).readQuota();
+    expect(none).toEqual({ session: null, weekly: null });
+    const unavailable = await adapter(async () => ({
+      ...(planUsage() as object),
+      rate_limits_available: false,
+    })).readQuota();
+    expect(unavailable).toEqual({ session: null, weekly: null });
+
+    const t = tracker();
+    await t.usage.refresh(
+      "claude",
+      () => adapter(async () => ({ rate_limits_available: false, rate_limits: null })).readQuota(),
+      () => {},
+    );
+    expect(t.usage.get("claude").session.usedPct).toBeNull();
+    expect(t.usage.get("claude").weekly.usedPct).toBeNull();
+  });
+
+  it("keeps the previous reading and warns once per cause when the usage method is missing or the answer is malformed", async () => {
+    const t = tracker();
+    const warnings: string[] = [];
+    const warn = (m: string) => warnings.push(m);
+    const maxAge = 5 * MIN;
+    await t.usage.refresh("claude", () => adapter(async () => planUsage()).readQuota(), warn, maxAge);
+
+    // An SDK without the usage method: the query object lacks it.
+    const missing = adapter(() => usageOf({}));
+    const malformed = adapter(async () => ({ rate_limits: { five_hour: { utilization: "a lot" } } }));
+    for (const reader of [missing, missing, missing, malformed, malformed, malformed]) {
+      t.advance(6);
+      await t.usage.refresh("claude", () => reader.readQuota(), warn, maxAge);
+    }
+
+    expect(warnings).toEqual([
+      `quota reader of claude failed: ${CLAUDE_QUOTA_ERRORS.missing}`,
+      `quota reader of claude failed: ${CLAUDE_QUOTA_ERRORS.malformed}`,
+    ]);
+    expect(t.usage.get("claude").session).toMatchObject({ usedPct: 42, source: "quota_reader" });
+    expect(t.usage.get("claude").weekly).toMatchObject({ usedPct: 16, source: "quota_reader" });
+  });
+
+  it("closes the Claude Code query of a usage read abandoned at the timeout", async () => {
+    let closed = 0;
+    // A query whose usage request never answers; the method is reached by any name but close, so this file needs none.
+    const hung = new Proxy(
+      {},
+      {
+        get: (_target, name) =>
+          name === "close"
+            ? () => {
+                closed++;
+              }
+            : () => new Promise(() => {}),
+      },
+    );
+    const startQuery = (() => hung) as unknown as typeof query;
+    const reader = adapter(usageCallWith(startQuery));
+    const t = tracker();
+    const warnings: string[] = [];
+    const read = await t.usage.refresh(
+      "claude",
+      (signal) => reader.readQuota(signal),
+      (m) => warnings.push(m),
+      undefined,
+      20,
+    );
+    expect(read).toBe(false);
+    expect(warnings).toEqual(["quota reader of claude failed: it did not answer in 20 ms"]);
+    expect(closed).toBeGreaterThanOrEqual(1);
   });
 });
