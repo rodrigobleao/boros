@@ -99,6 +99,31 @@ function origin(c: Context): { origin: string; rpID: string } {
   return { origin: `${proto}://${host}`, rpID: host.split(":")[0] ?? "localhost" };
 }
 
+/**
+ * Interview an open idea: a new free chat opens with the idea's text and the idea leaves the column. When the chat
+ * never gets the text, the idea goes back on the column and the chat is archived.
+ */
+function interviewIdea(h: Heart, slug: string, idea: NonNullable<ReturnType<Heart["ideas"]["get"]>>) {
+  const session = h.createChat(slug, ideaTitle(idea.text));
+  h.ideas.interview(slug, idea.id, session.id);
+  // The idea is a message for the head, never a typed command (`lick stop` as an idea must not run it): it goes
+  // straight to the head's turn, past the chat's command shortcut.
+  const info = h.sessions.get(session.id) ?? session;
+  void h.systemEvents
+    .userMessage(h.hub, info, () => h.headTurn(info, idea.text, "user"))
+    .catch((e) => {
+      try {
+        if (!h.sessions.messages(session.id).some((m) => m.role === "user")) {
+          h.ideas.reopen(idea.id, session.id);
+          h.archiveChat(session.id);
+        }
+      } finally {
+        h.problem(e, "the opening message of an idea's chat");
+      }
+    });
+  return session;
+}
+
 /** The connection a live socket writes to. */
 export interface LiveClient {
   send(data: string): void;
@@ -460,24 +485,7 @@ export function createApp(d: AppDeps) {
       const idea = h.ideas.get(id.data);
       if (!idea || idea.project !== slug || idea.status !== "open")
         return c.json({ error: "no such open idea" }, 404);
-      const session = h.createChat(slug, ideaTitle(idea.text));
-      h.ideas.interview(slug, idea.id, session.id);
-      // The idea is a message for the head, never a typed command (`lick stop` as an idea must not run it): it goes
-      // straight to the head's turn, past the chat's command shortcut.
-      const info = h.sessions.get(session.id) ?? session;
-      void h.systemEvents
-        .userMessage(h.hub, info, () => h.headTurn(info, idea.text, "user"))
-        .catch((e) => {
-          // A chat that never got the idea's text is no interview: the idea goes back on the column.
-          try {
-            if (!h.sessions.messages(session.id).some((m) => m.role === "user")) {
-              h.ideas.reopen(idea.id, session.id);
-              h.archiveChat(session.id);
-            }
-          } finally {
-            h.problem(e, "the opening message of an idea's chat");
-          }
-        });
+      const session = interviewIdea(h, slug, idea);
       return c.json({ session, idea: h.ideas.get(idea.id) });
     } catch (e) {
       return ideaFailed(c, e, "opening an idea's chat");
