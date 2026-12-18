@@ -41,7 +41,7 @@ scopeCap: 20
 # run at once. Only cards about to start are narrowed; the others wait their turn.
 scopeNarrowings: 2
 # Implied write scope (FIX-229): files every card of a kind needs, which the cap check may leave out of scopeCap
-# (create_cards, promote_card and the replan apply them once FIX-258 and FIX-259 wire them in). A scope entry `when` matches (and no `except` glob) also
+# (create_cards, promote_card and the replan add them to a card's scope). A scope entry `when` matches (and no `except` glob) also
 # writes the files of `add`: {card} is the card's id, {dir} the entry's folder, {base} its name without extension,
 # {ext} its extension, {unnumbered} its name without its leading number. `onlyNew` applies only to a file the
 # repository does not have yet (or a pattern, which may add one).
