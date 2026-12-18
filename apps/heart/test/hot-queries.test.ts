@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { mergeHistory } from "../src/pipeline/card-stops";
 import { runHistory } from "../src/scheduler/estimate";
 import { createApp } from "../src/server/app";
+import { modelPerformanceCells } from "../src/usage-metrics/performance";
 import { bigCard, cardId, fillBigDatabase, queryPlan, recordStatements, SIZES } from "./big-db";
 import { setup, stopHeart } from "./heart-setup";
 
@@ -141,6 +142,19 @@ describe("the heart over a large database", () => {
       // By name or by the alias a query gives them.
       .filter(({ plan }) => /\bSCAN (messages|llm_calls|usage|runs|sessions|s|m)\b/.test(plan));
     expect(scans).toEqual([]);
+  });
+
+  it("reads the actual model performance through an index (boros#1282)", async () => {
+    const sqls = new Set<string>();
+    log.reset();
+    await measure(() => modelPerformanceCells(t.db, "app", { days: 30 }, new Date()));
+    for (const s of log.report()) sqls.add(s.sql);
+    const reads = [...sqls].filter((sql) => /\bFROM (llm_calls|cards|card_stops|undo_log|runs)\b/.test(sql));
+    expect(reads.length).toBeGreaterThanOrEqual(1);
+    for (const sql of reads) {
+      const params = Array<SQLInputValue>(sql.split("?").length - 1).fill("[]");
+      expect(queryPlan(t.db, sql, params)).not.toMatch(/\bSCAN (llm_calls|cards|card_stops|undo_log|runs)\b/);
+    }
   });
 
   it("records and reads card stops and merge history through an index (HEART-163)", async () => {

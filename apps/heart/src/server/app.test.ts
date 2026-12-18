@@ -566,3 +566,56 @@ describe("model catalogue and card model override routes (UI-51)", () => {
     expect((await send("PUT", { runtime: "fake", model: "nope" })).status).toBe(400);
   });
 });
+
+describe("the model performance route (boros#1282)", () => {
+  afterEach(stopHeart);
+
+  async function get(path: string) {
+    const env = heartSetup({ respond: () => report("done", { lessons: [] }) });
+    const at = new Date(Date.now() - 3_600_000).toISOString();
+    env.db.run(
+      "INSERT INTO cards (project, id, status, risk, json, updated_at) VALUES ('app', 'APP-1', 'done', 'medium', '{}', ?)",
+      at,
+    );
+    env.db.run(
+      `INSERT INTO llm_calls (semconv_version, at, provider, runtime, request_model, response_model, input_tokens,
+         output_tokens, cache_read_input_tokens, cache_creation_input_tokens, cache_creation_1h_input_tokens,
+         web_search_requests, project, card_id, session_id, phase, attempt, source, price_table_version, role)
+       VALUES ('v', ?, 'p', 'claude', 'opus', 'sonnet', 1, 1, 0, 0, 0, 0, 'app', 'APP-1', 's1', 'review', 1, 'call', 'v', 'chew')`,
+      at,
+    );
+    const { app } = createApp({
+      heart: env.heart,
+      settings: env.settings,
+      passkeys: { valid: () => true, elevated: () => false } as never,
+      uiDist: join(env.root, "no-ui"),
+      settingsRepo: env.paths.settingsRepo,
+      authDisabled: true,
+    });
+    const r = await app.request(path);
+    return { status: r.status, body: (await r.json()) as Record<string, unknown> };
+  }
+
+  it("answers the cells of a role and risk, with null fields marked unknown", async () => {
+    const r = await get("/api/projects/app/model-performance?role=review&risk=medium");
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({
+      project: "app",
+      cells: [
+        {
+          requestedModel: "opus",
+          observedModel: "sonnet",
+          samples: 1,
+          outcomes: { merged: 1 },
+          tokens: null,
+          unknown: ["durationMs", "tokens"],
+        },
+      ],
+    });
+  });
+
+  it("answers 400 to an unknown risk and 404 to an unknown project", async () => {
+    expect((await get("/api/projects/app/model-performance?risk=huge")).status).toBe(400);
+    expect((await get("/api/projects/nope/model-performance")).status).toBe(404);
+  });
+});

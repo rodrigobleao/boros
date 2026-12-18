@@ -460,6 +460,17 @@ later attempt in the same role followed; it fails when one followed or the card 
 availability failures and open cards count as neither. The success rate needs 3 finished attempts. Cost per merged card
 is all the model's cost in the role over the merged cards it took part in, unknown when any call's cost is.
 
+`GET /api/projects/:slug/model-performance?role=&risk=&days=` (boros#1282, `usage-metrics/api.ts`) answers what the
+models actually did, read from the ledger, `runs`, `card_stops` and the undo log. A cell is the sessions of one role,
+card risk and runtime that asked for one model and ran on one: a session counts under the model that answered
+(`response_model`) and the cell names the requested to observed pair. `review` is read as the reviewer's `chew` role. A
+cell gives its sample size; its outcomes (merged, model failures, quota failures, open); its automatic retries (stops
+planned to retry) and its manual ones (`retry_card` in the undo log), counted separately; its duration and its tokens,
+a session's tokens being the last of its cumulative totals and never their sum; and the quota failures. A session is a
+quota failure when it ended on a rate limit or its card was stopped by `quota_loop`, and a model failure when a later
+session followed or its card was blocked for another cause or cancelled. A figure no session could tell is null and
+listed in `unknown`. Every statement filters by project, card or session through an index (`hot-queries.test.ts`).
+
 | Role | Does | Permission level |
 | --- | --- | --- |
 | head | The project chat: interview, planning, commands | planner (reads every repository, writes nothing) |
