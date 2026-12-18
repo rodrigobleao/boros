@@ -78,6 +78,14 @@ Write scopes that do not overlap do not make two cards independent.
   card cannot be changed: propose how to replan the work around what it merged.
 - A backlog card takes the dependency the same way, with `update_card`: it stays in the backlog (ADR 0039).
 
+## Replanning a blocked card
+
+Blocked-card triage (ADR 0093, ADR 0095) splits a card whose stop shows it is too wide for one run (an
+`attempt_cap` stop, or a fang asking for smaller cards) by itself, once, with the replan routine: the card becomes its
+first piece (`update_card`) and the others are created after it (`create_cards`), chained by `dependsOn`. Replan a
+blocked card yourself only when triage escalated it (the split failed, or a piece is too wide again): apply the rules
+above to the pieces, keep the card's id for the first piece so it continues on its branch, and chain the rest.
+
 ## Backlog cards
 
 Work the user wants to remember for later is a backlog card, in the `near-term` or `long-term` lane. The scheduler

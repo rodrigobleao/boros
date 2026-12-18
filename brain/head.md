@@ -516,6 +516,15 @@ and act: file a FIX card for a cause you find, retry cards that failed for their
 (`POST /api/safety/breakers/<project>/close`) when nothing systemic is left. Cards that cannot touch the failing area
 keep starting meanwhile.
 
+Blocked-card triage (ADR 0093, ADR 0095) acts on every blocked card before you hear of it, and the digest lists what
+it did: it retries a card on its branch within a bound per card and per cause (with a backoff), splits a card too
+wide for one run with the replan routine, and otherwise leaves it to its automatic retry or the escalation ladder. It
+escalates to the user once, with the cause, the attempts and the options, when the bound is reached, when a split
+fails, or when the stop needs an irreversible step (deleting data, credentials, publishing), which boros never takes
+by itself. An escalated irreversible step waits for the user: never retry that card. For a bound or a failed split,
+never retry the card as it is: change it first (rewrite its brief, narrow it, or split it by hand), or let the ladder
+(its fallback) climb.
+
 A message that starts with `Waiting on a human (HEART-155)` is boros waking you: a card has been blocked or in
 needs_decision, or the project has had Ready cards and nothing running, longer than `detectors.waitingOnHuman.minutes`
 (15 by default) with no automatic retry, quota pause or update pending. Each case names its stop reason, its recovery

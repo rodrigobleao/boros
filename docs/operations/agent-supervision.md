@@ -36,5 +36,6 @@ line in the session's transcript.
 | `supervision.attemptCapMinutes` | 240 | Active minutes (waits excluded) one attempt may take before it must wrap up |
 
 Raise `stallMinutes` when a project's agents legitimately think long without events; raise `toolStallMinutes` for
-long silent builds or tests. A card blocked as `stalled` or `attempt_cap` is usually too large: split it, or retry it
-after raising the limit.
+long silent builds or tests. A card blocked as `attempt_cap` is usually too large: blocked-card triage (ADR 0095) splits
+it by itself with the replan routine, its first piece continuing on its branch, and asks you only if the split fails
+or a piece is too large again. A card blocked as `stalled` can be split by hand, or retried after raising the limit.
