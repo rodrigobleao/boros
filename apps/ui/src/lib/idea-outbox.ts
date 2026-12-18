@@ -15,6 +15,8 @@ export interface PendingIdea {
   project: string;
   text: string;
   savedAt: number;
+  /** Why the heart refused it for good. It stays on the device, never sent again, until the user discards it. */
+  refused?: string;
 }
 
 /** What storage holds, checked at this boundary: anything else is dropped. */
@@ -26,7 +28,15 @@ function parseStored(raw: unknown): PendingIdea[] {
       typeof v.project === "string" &&
       typeof v.text === "string" &&
       typeof v.savedAt === "number"
-      ? [{ id: v.id, project: v.project, text: v.text, savedAt: v.savedAt }]
+      ? [
+          {
+            id: v.id,
+            project: v.project,
+            text: v.text,
+            savedAt: v.savedAt,
+            ...(typeof v.refused === "string" ? { refused: v.refused } : {}),
+          },
+        ]
       : [];
   });
 }
@@ -45,7 +55,10 @@ export interface IdeaOutboxDeps {
   requestSync?: () => void;
 }
 
-/** The heart answered and refused this idea for good: sending it again would never help. */
+/**
+ * The heart answered and refused this idea for good: sending it again would never help. Anything else (no answer,
+ * a 5xx, a sign-in that ran out) may pass, and the idea is sent again.
+ */
 const refused = (e: unknown): boolean => {
   const status = (e as { status?: unknown } | null)?.status;
   return typeof status === "number" && [400, 404, 409, 413].includes(status);
@@ -55,6 +68,8 @@ export class IdeaOutbox {
   private entries: readonly PendingIdea[];
   private readonly listeners = new Set<() => void>();
   private flushing: Promise<void> | null = null;
+  /** Ideas the heart took in this visit: never sent again, even if the device could not forget them. */
+  private readonly sent = new Set<string>();
 
   constructor(private readonly deps: IdeaOutboxDeps) {
     this.entries = this.read() ?? [];
@@ -74,6 +89,11 @@ export class IdeaOutbox {
     return this.entries.filter((e) => e.project === project).sort((a, b) => b.savedAt - a.savedAt);
   }
 
+  /** Whether an idea still waits to be sent. */
+  waiting(): boolean {
+    return this.entries.some((e) => this.sendable(e));
+  }
+
   /**
    * Keeps the idea on the device and starts sending it. False when it could not be kept (blank, too long, or the
    * browser refused the storage): the caller must then leave what the user typed where it is.
@@ -88,6 +108,16 @@ export class IdeaOutbox {
     return true;
   }
 
+  /** Forgets an idea the heart refused, once the user has seen why. */
+  discard(id: string): boolean {
+    return this.commit((current) => current.filter((x) => x.id !== id));
+  }
+
+  /** Another window of the app changed what the device holds: this one shows it too. */
+  reload(): void {
+    this.refresh();
+  }
+
   /** Sends what waits, oldest first, stopping at the first failure that may pass (offline, heart down). */
   flush(): Promise<void> {
     if (this.flushing) return this.flushing;
@@ -97,11 +127,15 @@ export class IdeaOutbox {
     return this.flushing;
   }
 
+  private sendable(entry: PendingIdea): boolean {
+    return entry.refused === undefined && !this.sent.has(entry.id);
+  }
+
   /** Takes the oldest entry again each time, so an idea saved during a flush goes out in the same one. */
   private async run(): Promise<void> {
     for (;;) {
       this.refresh();
-      const entry = [...this.entries].sort((a, b) => a.savedAt - b.savedAt)[0];
+      const entry = this.entries.filter((e) => this.sendable(e)).sort((a, b) => a.savedAt - b.savedAt)[0];
       if (!entry) return;
       try {
         await this.deps.request("POST", `/api/projects/${encodeURIComponent(entry.project)}/ideas`, {
@@ -110,7 +144,16 @@ export class IdeaOutbox {
         });
       } catch (e) {
         if (!refused(e)) return;
+        // Refused for good: it stays on the device with the reason, for the user to read, and is not sent again.
+        const why = e instanceof Error && e.message ? e.message : "the heart refused it";
+        const marked = this.commit((current) =>
+          current.map((x) => (x.id === entry.id ? { ...x, refused: why } : x)),
+        );
+        if (!marked) return;
+        continue;
       }
+      this.sent.add(entry.id);
+      // The heart has it. If the device cannot forget it now, a later visit sends the same id, which stores nothing.
       this.commit((current) => current.filter((x) => x.id !== entry.id));
     }
   }
@@ -129,12 +172,14 @@ export class IdeaOutbox {
   /** Another window of the app may have saved or sent ideas since: the device's copy is the truth. */
   private refresh(): void {
     const stored = this.read();
-    if (stored) this.entries = stored;
+    if (!stored || JSON.stringify(stored) === JSON.stringify(this.entries)) return;
+    this.entries = stored;
+    for (const listener of this.listeners) listener();
   }
 
   private commit(change: (current: readonly PendingIdea[]) => readonly PendingIdea[]): boolean {
-    this.refresh();
-    const next = change(this.entries);
+    const stored = this.read();
+    const next = change(stored ?? this.entries);
     try {
       this.deps.storage.set(JSON.stringify(next));
     } catch (e) {
@@ -165,6 +210,16 @@ export function saveIdeaAction(opts: {
     );
 }
 
+export const HEAD_UNAVAILABLE = "The head is not available now. Save what you typed as an idea.";
+
+/**
+ * The composer's text once the messages the head did not take are back in it, above what was typed since, to be
+ * sent again or kept as an idea.
+ */
+export function withFailedSends(text: string, failed: readonly { text: string }[]): string {
+  return [...failed.map((f) => f.text), ...(text.trim() === "" ? [] : [text])].join("\n\n");
+}
+
 /** The project the capture form starts with: the one chosen, else the last one opened, else the first. */
 export function captureProject(opts: {
   chosen: string | null;
@@ -174,6 +229,13 @@ export function captureProject(opts: {
   if (opts.chosen) return opts.chosen;
   if (opts.remembered && opts.slugs.includes(opts.remembered)) return opts.remembered;
   return opts.slugs[0];
+}
+
+/** Whether a failed request means the heart is out of reach: no answer at all, or a gateway answering for it. */
+export function heartUnreachable(error: unknown): boolean {
+  if (error === null || error === undefined) return false;
+  const status = (error as { status?: unknown }).status;
+  return typeof status !== "number" || (status >= 502 && status <= 504);
 }
 
 const PROJECTS_KEY = "boros.ideaProjects";
@@ -233,16 +295,23 @@ export function ideaOutbox(): IdeaOutbox {
   return shared;
 }
 
-/** Sends what waits: at app start, on the online event and when the service worker's Background Sync fires. */
+/**
+ * Sends what waits: at app start, on the online event and when the service worker's Background Sync fires. The worker
+ * is answered once the flush is over, with whether everything went, so the browser repeats a sync that left ideas
+ * behind.
+ */
 export function syncIdeasWhenReachable(
   outbox: IdeaOutbox,
-  target: Window,
-  worker: ServiceWorkerContainer | undefined,
+  target: Pick<Window, "addEventListener">,
+  worker: Pick<ServiceWorkerContainer, "addEventListener"> | undefined,
 ): void {
   const flush = () => void outbox.flush();
   flush();
   target.addEventListener("online", flush);
+  target.addEventListener("storage", () => outbox.reload());
   worker?.addEventListener("message", (e) => {
-    if ((e.data as { type?: unknown } | null)?.type === IDEA_SYNC_TAG) flush();
+    if ((e.data as { type?: unknown } | null)?.type !== IDEA_SYNC_TAG) return;
+    const reply = e.ports[0];
+    void outbox.flush().then(() => reply?.postMessage({ sent: !outbox.waiting() }));
   });
 }

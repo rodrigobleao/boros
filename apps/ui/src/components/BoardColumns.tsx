@@ -31,6 +31,14 @@ export const LickAll = createContext<{ start?: (lane: BacklogLane) => void; busy
 /** The Ideas column the board shows before its other columns; null when the project has no idea. */
 export const IdeasSlot = createContext<ReactNode>(null);
 
+/**
+ * Whether the board's columns are on screen (BoardBody shows them): not while the cards are unknown, nor while the
+ * last card's cancellation still waits for the heart. The Ideas column is then shown on its own.
+ */
+export function boardShowsColumns(cards: Card[] | undefined, waiting: boolean): boolean {
+  return cards !== undefined && !(waiting && cards.every((c) => c.status === "cancelled"));
+}
+
 /** A backlog lane's Lick all button (UI-47). */
 export function LickAllButton({
   lane,

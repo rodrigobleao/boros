@@ -14,7 +14,7 @@ import { Shell } from "./components/Shell";
 import { api } from "./lib/api";
 import { parseChatSearch } from "./lib/board-empty";
 import { LiveContext } from "./lib/hooks";
-import { ideaOutbox, rememberProjects, syncIdeasWhenReachable } from "./lib/idea-outbox";
+import { heartUnreachable, ideaOutbox, rememberProjects, syncIdeasWhenReachable } from "./lib/idea-outbox";
 import { parseInboxSearch } from "./lib/inbox";
 import { Live } from "./lib/live";
 import { parseBoardSearch } from "./lib/notification";
@@ -218,15 +218,19 @@ function App() {
     enabled: status.data?.authenticated === true,
     refetchInterval: 5 * 60_000,
   });
-  const slugs = state.data?.projects.map((p) => p.slug);
+  const known = state.data?.projects;
   useEffect(() => {
-    if (slugs) rememberProjects(window.localStorage, slugs);
-  }, [slugs]);
+    if (known)
+      rememberProjects(
+        window.localStorage,
+        known.map((p) => p.slug),
+      );
+  }, [known]);
 
   if (!status.data) {
-    // A cold start without a connection: the cached shell opens on idea capture, the one thing that needs no heart.
-    const unreachable = status.isError && (status.error as { status?: number }).status === undefined;
-    return unreachable ? <IdeaCapturePage /> : null;
+    // A cold start with the heart out of reach: the cached shell opens on idea capture, the one thing that needs no
+    // heart. The first failed try is enough: the query goes on trying, and the app opens when the heart answers.
+    return heartUnreachable(status.failureReason) ? <IdeaCapturePage /> : null;
   }
   if (!status.data.authenticated)
     return <LoginPage hasDevices={status.data.hasDevices} onDone={() => void qc.invalidateQueries()} />;

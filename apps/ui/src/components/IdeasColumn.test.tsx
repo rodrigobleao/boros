@@ -1,5 +1,4 @@
 import type { Idea } from "@boros/shared";
-import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -7,7 +6,7 @@ vi.mock("../lib/api", () => ({ api: vi.fn() }));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn() }));
 vi.mock("@tanstack/react-query", () => ({ useQuery: vi.fn(), useQueryClient: vi.fn() }));
 
-const { FailedSends, IdeasColumn, SaveIdeaButton } = await import("./IdeasColumn");
+const { IdeasColumn, SaveIdeaButton } = await import("./IdeasColumn");
 
 const idea = (id: string, text: string): Idea => ({
   id,
@@ -26,6 +25,7 @@ describe("the Ideas column", () => {
         pending={[]}
         onInterview={() => {}}
         onDelete={() => {}}
+        onDiscard={() => {}}
       />,
     );
     expect(html.indexOf("second line first")).toBeLessThan(html.indexOf("older"));
@@ -41,6 +41,7 @@ describe("the Ideas column", () => {
         pending={[{ id: "idea-0003", project: "app", text: "offline thought", savedAt: 1 }]}
         onInterview={() => {}}
         onDelete={() => {}}
+        onDiscard={() => {}}
       />,
     );
     expect(html).toContain("offline thought");
@@ -52,15 +53,18 @@ describe("the Ideas column", () => {
     expect(renderToStaticMarkup(<SaveIdeaButton text="  " onSave={() => {}} />)).toContain("disabled");
   });
 
-  it("offers each message the head did not take as an idea instead of an error", () => {
-    const saved: string[] = [];
-    type Row = ReactElement<{ children: [unknown, ReactElement<{ onSave: () => void }>] }>;
-    const list = FailedSends({
-      sends: [{ key: "local-1", text: "build a thing" }],
-      onSave: (t) => saved.push(t),
-    }) as ReactElement<{ children: Row[] }>;
-    list.props.children[0]?.props.children[1].props.onSave();
-    expect(saved).toEqual(["build a thing"]);
-    expect(renderToStaticMarkup(list)).toContain("Save as idea");
+  it("keeps an idea the heart refused on the column with the reason and a way to discard it", () => {
+    const html = renderToStaticMarkup(
+      <IdeasColumn
+        ideas={[]}
+        pending={[{ id: "idea-0004", project: "app", text: "lost?", savedAt: 1, refused: "unknown project" }]}
+        onInterview={() => {}}
+        onDelete={() => {}}
+        onDiscard={() => {}}
+      />,
+    );
+    expect(html).toContain("Not saved: unknown project");
+    expect(html).toContain("Discard");
+    expect(html).not.toContain("Pending sync");
   });
 });

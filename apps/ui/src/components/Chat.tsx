@@ -33,7 +33,7 @@ import {
   type,
 } from "../lib/composer-command";
 import { type PendingAction, unread, useCards, useHeart, useMessages } from "../lib/hooks";
-import { ideaOutbox, saveIdeaAction } from "../lib/idea-outbox";
+import { HEAD_UNAVAILABLE, ideaOutbox, saveIdeaAction, withFailedSends } from "../lib/idea-outbox";
 import { startRescue } from "../lib/rescue";
 import { CardIntro } from "./CardIntro";
 import { CardLinks } from "./CardLink";
@@ -43,7 +43,7 @@ import { HeartLines, LocalMessage, QueuedMessages, StoredMessage, TypingBubble }
 import { ToolGroup } from "./chat/ToolGroup";
 import { useChatTimeline } from "./chat/useChatTimeline";
 import { useStickyScroll } from "./chat/useStickyScroll";
-import { FailedSends, SaveIdeaButton } from "./IdeasColumn";
+import { SaveIdeaButton } from "./IdeasColumn";
 import { MicButton } from "./MicButton";
 import { PendingActionItem } from "./PendingAction";
 
@@ -70,6 +70,9 @@ const chatQueue = new ChatQueue({
     await api("POST", `/api/sessions/${sessionId}/interrupt`);
   },
 });
+
+// The failed sends whose text is back in a composer, so each returns once.
+const takenBack = new Set<string>();
 
 // Outside the chat component, so what was typed is still there after looking at another tab.
 const drafts = new ChatDrafts();
@@ -359,6 +362,8 @@ function ChatView({ session, project, commands, starter, onStarted }: ChatProps)
   const [notice, setNotice] = useState<string | null>(null);
   const [dictating, setDictating] = useState(false);
   const [ideaNote, setIdeaNote] = useState("");
+  // The head did not take the last message: the composer offers to keep it as an idea.
+  const [unsent, setUnsent] = useState(false);
   const confirm: string[] = heart.data?.settings.commands.confirm ?? [];
 
   const chat = useChatTimeline(session?.id, messages.data);
@@ -432,9 +437,28 @@ function ChatView({ session, project, commands, starter, onStarted }: ChatProps)
     if (input.current) autogrow(input.current);
   }, [composer.text]);
   const writable = session !== undefined && !ended;
-  const failedSends = chat.items.flatMap((i) =>
-    i.kind === "local" && i.entry.state.status === "failed" ? [{ key: i.entry.key, text: i.entry.text }] : [],
-  );
+  // In a project, a message the head did not take is no error in the chat: its text returns to the composer, which
+  // offers to keep it as an idea (it can also be sent again).
+  const failedSends = project
+    ? chat.items.flatMap((i) =>
+        i.kind === "local" && i.entry.state.status === "failed"
+          ? [{ key: i.entry.key, text: i.entry.text }]
+          : [],
+      )
+    : [];
+  const shown = project
+    ? chat.items.filter((i) => !(i.kind === "local" && i.entry.state.status === "failed"))
+    : chat.items;
+  const failedKeys = failedSends.map((f) => f.key).join(" ");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the failed sends are known by their keys
+  useEffect(() => {
+    const fresh = failedSends.filter((f) => !takenBack.has(f.key));
+    if (fresh.length === 0) return;
+    for (const f of fresh) takenBack.add(f.key);
+    setComposer((c) => ({ ...c, text: withFailedSends(c.text, fresh) }));
+    setUnsent(true);
+    setIdeaNote(HEAD_UNAVAILABLE);
+  }, [failedKeys, setComposer]);
   useEffect(() => {
     if (!starter || !writable) return;
     setComposer((c) => prefill(c, starter));
@@ -443,14 +467,15 @@ function ChatView({ session, project, commands, starter, onStarted }: ChatProps)
   }, [starter, writable, onStarted, setComposer]);
 
   /** Keeps the typed text as an idea (on this device first, so also offline); the draft goes once it is kept. */
-  function saveAsIdea(text = composer.text, clear = true) {
+  function saveAsIdea() {
     const sent = composer;
     saveIdeaAction({
       outbox: ideaOutbox(),
       project: project ?? undefined,
-      text,
+      text: sent.text,
       onSaved: (note) => {
-        if (clear) setComposer((c) => settle(c, sent));
+        setComposer((c) => ({ ...c, text: c.text === sent.text ? "" : c.text, menu: null }));
+        setUnsent(false);
         setIdeaNote(note);
       },
       onFailed: setIdeaNote,
@@ -462,6 +487,8 @@ function ChatView({ session, project, commands, starter, onStarted }: ChatProps)
     if (!sendable) return;
     if (composer.armed && !confirmed(composer.armed)) return;
     const sent = composer;
+    setUnsent(false);
+    setIdeaNote("");
     if (out.kind === "message") {
       if (session) chatQueue.submit(session.id, out.text, working);
       setComposer((c) => settle(c, sent));
@@ -508,14 +535,14 @@ function ChatView({ session, project, commands, starter, onStarted }: ChatProps)
           <div ref={scroll.content} className="mx-auto flex max-w-3xl flex-col gap-3">
             {project && cardId && <CardIntro project={project} cardId={cardId} />}
             <div role="log" aria-label="Messages" className="flex flex-col gap-3">
-              {chat.items.length === 0 && (
+              {shown.length === 0 && (
                 <p className="mt-12 text-center text-muted">
                   {project
                     ? "Tell boros what you want to build or change. It asks until nothing is open, then plans the cards."
                     : "Ask about your projects, or start one with hatch or coil."}
                 </p>
               )}
-              {groupChat(chat.items).map((row) => {
+              {groupChat(shown).map((row) => {
                 if (row.kind === "tools") return <ToolGroup key={row.key} calls={row.calls} />;
                 if (row.kind === "heart") return <HeartLines key={row.key} lines={row.lines} />;
                 const { item } = row;
@@ -650,13 +677,10 @@ function ChatView({ session, project, commands, starter, onStarted }: ChatProps)
           >
             {composer.armed ? `Send ${composer.armed}` : "Send"}
           </button>
-          {project && <SaveIdeaButton text={composer.text} onSave={saveAsIdea} />}
+          {project && <SaveIdeaButton text={composer.text} onSave={() => saveAsIdea()} />}
         </div>
-        {project && failedSends.length > 0 && (
-          <FailedSends sends={failedSends} onSave={(text) => saveAsIdea(text, false)} />
-        )}
-        {project && !writable && composer.text.trim() !== "" && (
-          <p className="text-sm text-muted">The head is not available now. Save what you typed as an idea.</p>
+        {project && (unsent || !writable) && composer.text.trim() !== "" && (
+          <p className="text-sm text-muted">{HEAD_UNAVAILABLE}</p>
         )}
         <p role="status" className="sr-only">
           {ideaNote}

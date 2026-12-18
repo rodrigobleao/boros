@@ -1,9 +1,25 @@
-import type { Card, CardStatus } from "@boros/shared";
+import type { Card, CardStatus, Idea } from "@boros/shared";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Children, isValidElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
-import { BoardColumns, EmptyBoard, IdeasSlot, LickAllButton } from "./BoardColumns";
-import { IdeasColumn } from "./IdeasColumn";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ideaOutbox } from "../lib/idea-outbox";
+import { BoardBody } from "./BoardBody";
+import { BoardColumns, boardShowsColumns, EmptyBoard, IdeasSlot, LickAllButton } from "./BoardColumns";
+import { BoardWithIdeas } from "./IdeasColumn";
+
+// The device's storage, where the ideas not yet with the heart wait.
+const device = vi.hoisted(() => {
+  const items = new Map<string, string>();
+  vi.stubGlobal("window", {
+    localStorage: {
+      getItem: (k: string) => items.get(k) ?? null,
+      setItem: (k: string, v: string) => void items.set(k, v),
+      removeItem: (k: string) => void items.delete(k),
+    },
+  });
+  return items;
+});
 
 vi.mock("../lib/board-react", () => ({ useBoardView: () => ({}), useOptimisticBoard: () => ({}) }));
 vi.mock("./Chat", () => ({ Chat: () => null }));
@@ -254,25 +270,112 @@ describe("the elapsed timer", () => {
 });
 
 describe("board ideas", () => {
-  it("puts the Ideas column before the other columns", () => {
-    const html = renderToStaticMarkup(
-      <IdeasSlot.Provider
-        value={
-          <IdeasColumn
-            ideas={[]}
-            pending={[{ id: "idea-0001", project: "app", text: "x", savedAt: 1 }]}
-            onInterview={() => {}}
-            onDelete={() => {}}
-          />
-        }
-      >
-        <BoardColumns cards={[card("APP-1", "ready")]} renderCard={() => null} onCreate={() => {}} />
-      </IdeasSlot.Provider>,
+  const open = (id: string, text: string, createdAt: string): Idea => ({
+    id,
+    project: "app",
+    text,
+    status: "open",
+    createdAt,
+    sessionId: null,
+  });
+  // The heart lists a project's open ideas newest first; another project's ideas are under another key.
+  const client = (ideas: Idea[]): QueryClient => {
+    const qc = new QueryClient();
+    qc.setQueryData(["ideas", "app"], ideas);
+    qc.setQueryData(["ideas", "web"], [open("idea-0009", "another project's idea", "2026-12-03T00:00:00Z")]);
+    return qc;
+  };
+  const keep = (pending: unknown[]) => {
+    device.set("boros.ideaOutbox", JSON.stringify(pending));
+    ideaOutbox().reload();
+  };
+  const board = (qc: QueryClient, cards: Card[] | undefined, failed = false) =>
+    renderToStaticMarkup(
+      <QueryClientProvider client={qc}>
+        <BoardWithIdeas project="app" columnsShown={boardShowsColumns(cards, false)}>
+          <BoardBody cards={cards} failed={failed} renderCard={() => null} onCreate={() => {}} />
+        </BoardWithIdeas>
+      </QueryClientProvider>,
     );
-    const ideas = html.indexOf('aria-label="Ideas"');
+  afterEach(() => keep([]));
+
+  it("puts the Ideas column before the other columns, listing the open ideas newest first", () => {
+    const html = board(
+      client([
+        open("idea-0002", "newer idea\nits details", "2026-12-02T00:00:00Z"),
+        open("idea-0001", "older idea", "2026-12-01T00:00:00Z"),
+      ]),
+      [card("APP-1", "ready")],
+    );
+    const ideas = html.indexOf('<section aria-label="Ideas"');
     expect(ideas).toBeGreaterThanOrEqual(0);
+    expect(html.indexOf("<section")).toBe(ideas);
     expect(html.match(/<section/g)).toHaveLength(2);
-    expect(ideas).toBeLessThan(html.indexOf("Ready"));
-    expect(html.indexOf("<section")).toBe(ideas - "<section ".length);
+    const [newer, older, ready] = ["newer idea", "older idea", "Ready"].map((t) => html.indexOf(t));
+    expect(newer).toBeGreaterThan(ideas);
+    expect(older).toBeGreaterThan(newer ?? 0);
+    expect(ready).toBeGreaterThan(older ?? 0);
+    expect(html).not.toContain("its details");
+    expect(html).not.toContain("another project");
+    expect(html.match(/>Interview</g)).toHaveLength(2);
+    expect(html.match(/>Delete</g)).toHaveLength(2);
+  });
+
+  it("shows no Ideas column for a project without ideas", () => {
+    expect(board(client([]), [card("APP-1", "ready")])).not.toContain('aria-label="Ideas"');
+  });
+
+  it("lists an idea kept on the device as Pending sync, above the heart's, newest first", () => {
+    keep([
+      { id: "idea-0003", project: "app", text: "kept first", savedAt: 1 },
+      { id: "idea-0004", project: "app", text: "kept last", savedAt: 2 },
+      { id: "idea-0005", project: "web", text: "elsewhere", savedAt: 3 },
+    ]);
+    const html = board(client([open("idea-0001", "with the heart", "2026-12-01T00:00:00Z")]), [
+      card("APP-1", "ready"),
+    ]);
+    expect(html.match(/Pending sync/g)).toHaveLength(2);
+    expect(html.indexOf("kept last")).toBeLessThan(html.indexOf("kept first"));
+    expect(html.indexOf("kept first")).toBeLessThan(html.indexOf("with the heart"));
+    expect(html).not.toContain("elsewhere");
+  });
+
+  it("shows a pending idea when the project has no kept cards and they could not be loaded", () => {
+    keep([{ id: "idea-0003", project: "app", text: "offline thought", savedAt: 1 }]);
+    const html = board(new QueryClient(), undefined, true);
+    expect(html).toContain('aria-label="Ideas"');
+    expect(html).toContain("offline thought");
+    expect(html).toContain("Pending sync");
+  });
+
+  it("shows a pending idea once, next to the empty state, on a board without cards", () => {
+    keep([{ id: "idea-0003", project: "app", text: "offline thought", savedAt: 1 }]);
+    const html = board(client([]), []);
+    expect(html.match(/offline thought/g)).toHaveLength(1);
+    expect(html).toContain("Create new card");
+  });
+
+  it("knows when the board's body shows its columns, as BoardBody decides it", () => {
+    const body = (cards: Card[] | undefined, waiting: boolean) =>
+      renderToStaticMarkup(
+        <IdeasSlot.Provider value={<section aria-label="Ideas" />}>
+          <BoardBody
+            cards={cards}
+            failed={false}
+            waiting={waiting}
+            renderCard={() => null}
+            onCreate={() => {}}
+          />
+        </IdeasSlot.Provider>,
+      ).includes('aria-label="Ideas"');
+    const cases: [Card[] | undefined, boolean][] = [
+      [undefined, false],
+      [[], false],
+      [[card("APP-1", "ready")], true],
+      [[card("APP-1", "cancelled")], true],
+      [[card("APP-1", "cancelled")], false],
+    ];
+    for (const [cards, waiting] of cases)
+      expect(boardShowsColumns(cards, waiting)).toBe(body(cards, waiting));
   });
 });

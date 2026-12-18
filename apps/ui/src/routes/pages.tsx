@@ -11,7 +11,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ApprovalBatch, useTrain } from "../components/ApprovalBatch";
 import { ModelChip } from "../components/BiteSplit";
 import { BoardBody } from "../components/BoardBody";
-import { IdeasSlot, LickAll } from "../components/BoardColumns";
+import { boardShowsColumns, LickAll } from "../components/BoardColumns";
 import {
   AttemptChip,
   BoardNotices,
@@ -24,7 +24,7 @@ import { CardRefLink } from "../components/CardLink";
 import { ElapsedTimer, InfoTip } from "../components/CardReason";
 import { Chat } from "../components/Chat";
 import { DigestBody, HomeDigest } from "../components/DigestViews";
-import { SaveIdeaButton, useIdeasColumn } from "../components/IdeasColumn";
+import { BoardWithIdeas, SaveIdeaButton } from "../components/IdeasColumn";
 import { Inbox } from "../components/Inbox";
 import { InterviewQueue } from "../components/InterviewQueue";
 import { NotificationModal } from "../components/NotificationModal";
@@ -307,7 +307,6 @@ export function BoardPage() {
   const [lickNote, setLickNote] = useState<string | null>(null);
   const [licking, setLicking] = useState(false);
   const qc = useQueryClient();
-  const ideasColumn = useIdeasColumn(project);
   const lickAll = (lane: BacklogLane) => {
     setLicking(true);
     setLickNote(null);
@@ -338,7 +337,10 @@ export function BoardPage() {
           Cancelling {shown(id)}
         </p>
       ))}
-      <IdeasSlot.Provider value={ideasColumn}>
+      <BoardWithIdeas
+        project={project}
+        columnsShown={boardShowsColumns(loading ? undefined : view.cards, view.removing.length > 0)}
+      >
         <LickAll.Provider value={{ start: lickAll, busy: licking }}>
           <BoardBody
             cards={loading ? undefined : view.cards}
@@ -361,7 +363,7 @@ export function BoardPage() {
             )}
           />
         </LickAll.Provider>
-      </IdeasSlot.Provider>
+      </BoardWithIdeas>
       {open && (
         <CardDetailsModal
           key={`${project}/${open.id}`}

@@ -8,7 +8,8 @@ export const IDEA_ID = /^[A-Za-z0-9_-]{8,64}$/;
 export const IDEA_TEXT_MAX = 20_000;
 
 export const IdeaId = z.string().regex(IDEA_ID, "id must be 8 to 64 letters, digits, - or _");
-export const IdeaStatus = z.enum(["open", "interviewed"]);
+/** `deleted` is what stays of an idea the user removed: its id, so a late resend of it stores nothing again. */
+export const IdeaStatus = z.enum(["open", "interviewed", "deleted"]);
 export type IdeaStatus = z.infer<typeof IdeaStatus>;
 
 export const Idea = z.object({

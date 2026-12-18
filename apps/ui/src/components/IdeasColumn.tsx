@@ -4,6 +4,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { type ReactElement, type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "../lib/api";
 import { ideaOutbox, type PendingIdea } from "../lib/idea-outbox";
+import { IdeasSlot } from "./BoardColumns";
 
 const button =
   "rounded-lg border border-border px-2 py-0.5 text-sm hover:bg-highlight hover:text-hover transition-colors disabled:opacity-50";
@@ -15,12 +16,15 @@ export function IdeasColumn({
   busy = false,
   onInterview,
   onDelete,
+  onDiscard,
 }: {
   ideas: Idea[];
   pending: readonly PendingIdea[];
   busy?: boolean;
   onInterview: (id: string) => void;
   onDelete: (id: string) => void;
+  /** Forgets an idea the heart refused, which stays on the device until then. */
+  onDiscard: (id: string) => void;
 }): ReactElement {
   return (
     <section aria-label="Ideas" className="w-72 shrink-0">
@@ -31,7 +35,16 @@ export function IdeasColumn({
         {pending.map((p) => (
           <li key={p.id} className="rounded-xl border border-dashed border-border bg-surface px-3 py-2">
             <p className="truncate font-medium">{ideaTitle(p.text)}</p>
-            <p className="text-sm text-muted">Pending sync</p>
+            {p.refused === undefined ? (
+              <p className="text-sm text-muted">Pending sync</p>
+            ) : (
+              <div className="mt-1 flex items-center gap-2">
+                <p className="min-w-0 flex-1 text-sm text-muted">Not saved: {p.refused}</p>
+                <button type="button" onClick={() => onDiscard(p.id)} className={button}>
+                  Discard
+                </button>
+              </div>
+            )}
           </li>
         ))}
         {ideas.map((idea) => (
@@ -53,13 +66,13 @@ export function IdeasColumn({
 }
 
 /** The project's ideas as the column the board shows first; null while there is none. */
-export function useIdeasColumn(project: string): ReactNode {
+function useIdeasColumn(project: string): ReactNode {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const outbox = ideaOutbox();
-  const pending = useSyncExternalStore(outbox.subscribe, outbox.snapshot, outbox.snapshot).filter(
-    (p) => p.project === project,
-  );
+  const pending = useSyncExternalStore(outbox.subscribe, outbox.snapshot, outbox.snapshot)
+    .filter((p) => p.project === project)
+    .sort((a, b) => b.savedAt - a.savedAt);
   const key = ["ideas", project] as const;
   const ideas = useQuery({
     queryKey: key,
@@ -90,6 +103,7 @@ export function useIdeasColumn(project: string): ReactNode {
       ideas={open}
       pending={pending}
       busy={busy}
+      onDiscard={(id) => outbox.discard(id)}
       onDelete={(id) => void run(() => api("DELETE", `/api/projects/${project}/ideas/${id}`))}
       onInterview={(id) =>
         void run(async () => {
@@ -105,6 +119,28 @@ export function useIdeasColumn(project: string): ReactNode {
   );
 }
 
+/**
+ * The board's body with the project's ideas as its first column. While the body shows no columns (the cards are
+ * loading or could not be loaded), the Ideas column stands above it, so an idea kept on the device is never hidden.
+ */
+export function BoardWithIdeas({
+  project,
+  columnsShown,
+  children,
+}: {
+  project: string;
+  columnsShown: boolean;
+  children: ReactNode;
+}): ReactElement {
+  const ideas = useIdeasColumn(project);
+  return (
+    <IdeasSlot.Provider value={ideas}>
+      {!columnsShown && ideas && <div className="mb-3 flex gap-3">{ideas}</div>}
+      {children}
+    </IdeasSlot.Provider>
+  );
+}
+
 /** Saves what was typed as an idea, without starting a head session. */
 export function SaveIdeaButton({ text, onSave }: { text: string; onSave: () => void }): ReactElement {
   return (
@@ -116,25 +152,5 @@ export function SaveIdeaButton({ text, onSave }: { text: string; onSave: () => v
     >
       Save as idea
     </button>
-  );
-}
-
-/** Messages the head did not take: each can be kept as an idea instead of an error. */
-export function FailedSends({
-  sends,
-  onSave,
-}: {
-  sends: readonly { key: string; text: string }[];
-  onSave: (text: string) => void;
-}): ReactElement {
-  return (
-    <ul className="flex flex-col gap-1">
-      {sends.map((s) => (
-        <li key={s.key} className="flex items-center gap-2 text-sm text-muted">
-          <span className="truncate">Not sent: {ideaTitle(s.text)}</span>
-          <SaveIdeaButton text={s.text} onSave={() => onSave(s.text)} />
-        </li>
-      ))}
-    </ul>
   );
 }

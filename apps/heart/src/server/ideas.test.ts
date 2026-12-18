@@ -10,18 +10,18 @@ function setup() {
   const db = new Db(":memory:");
   let clock = 0;
   const ideas = new IdeaStore(db, () => new Date(Date.UTC(2026, 11, 1, 0, 0, clock++)));
+  const recorded: { role: string; text: string }[] = [];
   const heart = {
     ideas,
-    projects: {
-      get: (slug: string) => {
-        if (slug !== "app" && slug !== "web") throw new Error(`unknown project ${slug}`);
-        return { slug };
-      },
-    },
+    projects: { list: () => [{ slug: "app" }, { slug: "web" }] },
     createChat: vi.fn((project: string, title?: string) => ({ id: "chat-1", project, title })),
     chat: vi.fn(async (_id: string, _text: string) => {}),
     headTurn: vi.fn(async (_info: unknown, _text: string, _from: string) => {}),
-    sessions: { get: (id: string) => ({ id, project: "app", cardId: null }) },
+    archiveChat: vi.fn((_id: string) => undefined),
+    sessions: {
+      get: (id: string) => ({ id, project: "app", cardId: null }),
+      messages: (_id: string) => recorded,
+    },
     hub: {},
     systemEvents: {
       userMessage: async (_hub: unknown, _info: unknown, send: () => Promise<void>) => send(),
@@ -42,7 +42,7 @@ function setup() {
       headers: { "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-  return { app, heart, post };
+  return { app, heart, post, db, recorded };
 }
 
 describe("the ideas API", () => {
@@ -97,5 +97,60 @@ describe("the ideas API", () => {
     await t.post("/api/projects/app/ideas/idea-0001/interview");
     expect(t.heart.chat).not.toHaveBeenCalled();
     expect(t.heart.headTurn).toHaveBeenCalledWith(expect.anything(), "lick stop", "user");
+  });
+
+  it("creates nothing new when the device sends an idea again after the user deleted it", async () => {
+    const t = setup();
+    await t.post("/api/projects/app/ideas", { id: "idea-0001", text: "dark mode" });
+    await t.app.request("/api/projects/app/ideas/idea-0001", { method: "DELETE" });
+    const replay = await t.post("/api/projects/app/ideas", { id: "idea-0001", text: "dark mode" });
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toMatchObject({ id: "idea-0001", status: "deleted", text: "" });
+    expect(await (await t.app.request("/api/projects/app/ideas")).json()).toEqual([]);
+  });
+
+  it("answers 500, never a refusal, when the idea could not be stored", async () => {
+    const t = setup();
+    t.db.run("DROP TABLE ideas");
+    const r = await t.post("/api/projects/app/ideas", { id: "idea-0001", text: "dark mode" });
+    expect(r.status).toBe(500);
+    expect(t.heart.problem).toHaveBeenCalledOnce();
+  });
+
+  it("answers 404 for a project that does not exist", async () => {
+    const t = setup();
+    expect((await t.post("/api/projects/gone/ideas", { id: "idea-0001", text: "x" })).status).toBe(404);
+    expect((await t.app.request("/api/projects/gone/ideas")).status).toBe(404);
+  });
+
+  it("answers 400 to a delete or an interview with an invalid id, before reading the store", async () => {
+    const t = setup();
+    const get = vi.spyOn(t.heart.ideas, "get");
+    const del = vi.spyOn(t.heart.ideas, "delete");
+    expect((await t.app.request("/api/projects/app/ideas/a.b", { method: "DELETE" })).status).toBe(400);
+    expect((await t.post("/api/projects/app/ideas/a.b/interview")).status).toBe(400);
+    expect(get).not.toHaveBeenCalled();
+    expect(del).not.toHaveBeenCalled();
+  });
+
+  it("puts the idea back on the column when its chat never recorded the opening message", async () => {
+    const t = setup();
+    await t.post("/api/projects/app/ideas", { id: "idea-0001", text: "dark mode" });
+    t.heart.headTurn.mockRejectedValueOnce(new Error("the runtime exited"));
+    expect((await t.post("/api/projects/app/ideas/idea-0001/interview")).status).toBe(200);
+    await vi.waitFor(() => expect(t.heart.problem).toHaveBeenCalledOnce());
+    expect(t.heart.ideas.get("idea-0001")).toMatchObject({ status: "open", sessionId: null });
+    expect(t.heart.archiveChat).toHaveBeenCalledWith("chat-1");
+  });
+
+  it("keeps the idea interviewed when the head's turn fails after the message was recorded", async () => {
+    const t = setup();
+    await t.post("/api/projects/app/ideas", { id: "idea-0001", text: "dark mode" });
+    t.recorded.push({ role: "user", text: "dark mode" });
+    t.heart.headTurn.mockRejectedValueOnce(new Error("the runtime exited"));
+    await t.post("/api/projects/app/ideas/idea-0001/interview");
+    await vi.waitFor(() => expect(t.heart.problem).toHaveBeenCalledOnce());
+    expect(t.heart.ideas.get("idea-0001")?.status).toBe("interviewed");
+    expect(t.heart.archiveChat).not.toHaveBeenCalled();
   });
 });

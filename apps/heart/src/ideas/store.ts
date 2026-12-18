@@ -58,15 +58,18 @@ export class IdeaStore {
       .map(toIdea);
   }
 
-  /** Removes an idea; false when it was not there. */
+  /**
+   * Removes an idea; false when it was not there. Its id stays, without the text, so a capture the device sends
+   * again after the delete (its first answer was lost) is not stored a second time.
+   */
   delete(project: string, id: string): boolean {
-    const there = this.db.get<{ id: string }>(
-      "SELECT id FROM ideas WHERE id = ? AND project = ?",
+    const idea = this.get(id);
+    if (!idea || idea.project !== project || idea.status === "deleted") return false;
+    this.db.run(
+      "UPDATE ideas SET status = ?, text = '', session_id = NULL WHERE id = ?",
+      "deleted" satisfies IdeaStatus,
       id,
-      project,
     );
-    if (!there) return false;
-    this.db.run("DELETE FROM ideas WHERE id = ?", id);
     return true;
   }
 
@@ -78,6 +81,18 @@ export class IdeaStore {
       "UPDATE ideas SET status = ?, session_id = ? WHERE id = ?",
       "interviewed" satisfies IdeaStatus,
       sessionId,
+      id,
+    );
+    return true;
+  }
+
+  /** Puts an idea back on the column when the chat that interviewed it never got its text; false otherwise. */
+  reopen(id: string, sessionId: string): boolean {
+    const idea = this.get(id);
+    if (idea?.status !== "interviewed" || idea.sessionId !== sessionId) return false;
+    this.db.run(
+      "UPDATE ideas SET status = ?, session_id = NULL WHERE id = ?",
+      "open" satisfies IdeaStatus,
       id,
     );
     return true;
