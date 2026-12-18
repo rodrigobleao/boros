@@ -11,6 +11,8 @@ import type { ResearchRun } from "./support";
 
 /** kv key prefix of a head chat's message waiting for quota (FIX-242). */
 const HEAD_PAUSE = "head-quota:";
+/** The tick's quota read round that is still running in the background, per heart. */
+const backgroundReads = new WeakMap<Heart, Promise<void>>();
 const StoredHeadPause = z.object({
   runtime: z.string(),
   window: z.enum(["session", "weekly"]),
@@ -213,7 +215,8 @@ export class HeartQuota {
    * Read the quota of every runtime that has a read-only reader (ADR 0055). At boot read all of them. Later, refresh
    * readings older than `feast.quotaReadMaxAgeMinutes` of the runtimes cards run on (boros#1300), and of every runtime
    * while an eat or a card is paused for quota. Never starts a model turn; a read that does not answer within
-   * `feast.quotaReadTimeoutSeconds` is abandoned, failures are logged once per cause and the tick goes on.
+   * `feast.quotaReadTimeoutSeconds` is abandoned, failures are logged once per cause. The boot read is awaited; the
+   * tick's read runs in the background (one round at a time), so the tick never waits for a reader.
    */
   async readQuotas(this: Heart, boot: boolean): Promise<void> {
     const waiting = new Set(this.wakeups.pending().map((w) => w.runtime));
@@ -231,7 +234,20 @@ export class HeartQuota {
     const reads = (Object.entries(this.d.adapters) as Array<[RuntimeId, RuntimeAdapter]>)
       .filter(([runtime]) => boot || paused || waiting.has(runtime) || working.has(runtime))
       .map(([runtime]) => this.readQuotaOf(runtime, !boot));
-    await Promise.all(reads);
+    if (boot) {
+      await Promise.all(reads);
+      return;
+    }
+    // Later reads can spawn a process and last up to the timeout: the tick never waits for them, and a new round
+    // starts only once the previous one is over. Reads that were started above run on in the background.
+    if (backgroundReads.has(this)) return;
+    const round = Promise.all(reads)
+      .then(() => undefined)
+      .catch((e: unknown) => this.problem(e, "quota reader"))
+      .finally(() => {
+        backgroundReads.delete(this);
+      });
+    backgroundReads.set(this, round);
   }
 
   /**

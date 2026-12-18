@@ -246,7 +246,8 @@ time and its source.
 - Runtimes with a read-only quota reader (Codex, and Claude since ADR 0094) are read without a model turn: at boot, on
   the tick for the runtimes cards run on (and every runtime while work is paused for quota) once their reading is
   older than `feast.quotaReadMaxAgeMinutes` (5), and before a card or its review starts when the reading is unknown or
-  that old. A read that has not answered after `feast.quotaReadTimeoutSeconds` (30) is abandoned; the reading stays as
+  that old. The boot read is awaited; the tick's read runs in the background, one round at a time, so a slow reader
+  never holds the tick up (the next tick plans on the reading as it stands). A read that has not answered after `feast.quotaReadTimeoutSeconds` (30) is abandoned; the reading stays as
   it was, and the heart log warns once per cause until a read succeeds.
 - A refusal for quota names when the window resets. Claude names only a clock time ("resets 1:30pm"), so boros reads
   it as the reset happening now when that time passed less than `feast.quotaResetGraceMinutes` (15) ago, or lies
