@@ -65,12 +65,17 @@ const QUEUE_LIVE: ReadonlySet<CardStatus> = new Set<CardStatus>([
 
 const CI_CAUSES: ReadonlySet<BlockCause> = new Set<BlockCause>(["ci_failed", "ci_cancelled"]);
 
-/** The kv key of the budget passes (boros#1351): `project/card` to the id of the card's last stop when it was bitten. */
+/**
+ * The kv key of the budget passes (boros#1351): `project/card` to the id of the card's last stop (`stop`) and the event
+ * log's last event (`seq`) when it was bitten.
+ */
 const BUDGET_PASSES_KEY = "budget-passes";
-const BudgetPasses = z.record(z.string(), z.number().int().nonnegative());
+const BudgetPass = z.object({ stop: z.number().int().nonnegative(), seq: z.number().int().nonnegative() });
+type BudgetPass = z.infer<typeof BudgetPass>;
+const BudgetPasses = z.record(z.string(), BudgetPass);
 
 /** The stored budget passes; an unreadable value reads as none (a pass only spares a feature the error budget). */
-function readBudgetPasses(raw: string | null): Record<string, number> {
+function readBudgetPasses(raw: string | null): Record<string, BudgetPass> {
   if (!raw) return {};
   try {
     const parsed = BudgetPasses.safeParse(JSON.parse(raw));
@@ -256,25 +261,28 @@ export class HeartScheduling {
 
   /**
    * A named bite started this card (boros#1351): it keeps a budget pass through its own automatic retries, so the
-   * error budget never holds the retry of work the user asked for. Stored with the card's last stop so far, in the kv
-   * table, so it survives a restart.
+   * error budget never holds the retry of work the user asked for. Stored in the kv table, so it survives a restart,
+   * with the card's last stop and the event log's last event so far: what happens after them ends the pass.
    */
   grantBudgetPass(this: Heart, project: string, card: string): void {
-    const last =
+    const stop =
       this.d.db.get<{ id: number | null }>(
         "SELECT MAX(id) AS id FROM card_stops WHERE project = ? AND card_id = ?",
         project,
         card,
       )?.id ?? 0;
+    const seq = this.d.db.get<{ seq: number | null }>("SELECT MAX(seq) AS seq FROM events")?.seq ?? 0;
     const passes = readBudgetPasses(this.d.db.kvGet(BUDGET_PASSES_KEY));
-    passes[`${project}/${card}`] = last;
+    passes[`${project}/${card}`] = { stop, seq };
     this.d.db.kvSet(BUDGET_PASSES_KEY, JSON.stringify(passes));
   }
 
   /**
-   * The project's cards holding a budget pass (boros#1351). A pass ends, and is forgotten, once its card is done
-   * (merged) or cancelled, or once a stop since the bite has no automatic retry: it waits for a human, so a later Ready
-   * state is a new start the error budget holds. A card the cache does not know yet keeps its pass.
+   * The project's cards holding a budget pass (boros#1351). A pass ends, and is forgotten, once its card merged or
+   * was done or cancelled since the bite, or once a stop since the bite has no automatic retry: it waits for a human,
+   * so a later Ready state is a new start the error budget holds. Read from the event log and the stop history, so a
+   * card that ended while no budget was burned (nothing read its pass then) and was reopened since loses it too. A
+   * card the cache does not know yet keeps its pass.
    */
   budgetPasses(this: Heart, slug: string): Set<string> {
     const passes = readBudgetPasses(this.d.db.kvGet(BUDGET_PASSES_KEY));
@@ -284,13 +292,28 @@ export class HeartScheduling {
       if (!key.startsWith(`${slug}/`)) continue;
       const id = key.slice(slug.length + 1);
       const card = this.cachedCard(slug, id);
+      const current = card?.id ?? id;
       const human = this.d.db.get<{ n: number }>(
         "SELECT 1 AS n FROM card_stops WHERE project = ? AND card_id = ? AND id > ? AND plan != 'retry' LIMIT 1",
         slug,
-        card?.id ?? id,
-        since,
+        current,
+        since.stop,
       );
-      if (card?.status === "done" || card?.status === "cancelled" || human) {
+      // A card's events may carry an older id it had (ADR 0035): its aliases count too.
+      const finished = this.d.db.get<{ n: number }>(
+        `SELECT 1 AS n FROM events
+         WHERE project = ? AND seq > ?
+           AND (card = ? OR card IN (SELECT alias FROM card_aliases WHERE project = ? AND id = ?))
+           AND (kind = 'card.merged'
+             OR (kind = 'card.status_changed' AND json_extract(data, '$.to') IN ('done', 'cancelled')))
+         LIMIT 1`,
+        slug,
+        since.seq,
+        current,
+        slug,
+        current,
+      );
+      if (card?.status === "done" || card?.status === "cancelled" || human || finished) {
         delete passes[key];
         ended = true;
         continue;

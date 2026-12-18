@@ -129,6 +129,21 @@ describe("a named bite's budget pass (boros#1351)", () => {
     expect(t.heart.cardHold("app", await t.card("APP-1"))).toMatch(/^error budget burned/);
   });
 
+  it("ends the pass of a card that merged while the budget was healthy", async () => {
+    const t = await burned(["APP-1"]);
+    await t.biteToBlocked("APP-1");
+    // The SLOs recover: nothing reads the pass while the card merges.
+    t.heart.budgetOf = () => undefined;
+    t.heart.recovery.clearPending("app", "APP-1");
+    await t.heart.setCardStatus(t.project, await t.card("APP-1"), "done");
+    // Reopened, then a burned budget again: the pass no longer applies.
+    await t.heart.setCardStatus(t.project, await t.card("APP-1"), "ready");
+    t.heart.budgetOf = () => BURNED;
+    const cards = await t.heart.cards(t.project);
+    expect(t.heart.pick(cards, () => true)).toBeUndefined();
+    expect(t.heart.cardHold("app", await t.card("APP-1"))).toMatch(/^error budget burned/);
+  });
+
   it("keeps the pass through a heart restart", async () => {
     const t = await burned(["APP-1"]);
     await t.biteToBlocked("APP-1");
