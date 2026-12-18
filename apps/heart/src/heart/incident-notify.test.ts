@@ -539,8 +539,10 @@ describe("postmortem requests for resolved incidents (boros#1238)", () => {
     expect(sent).toEqual([]);
 
     await h.resolve();
+    const once = [{ project: "app", note: expect.stringContaining("needs a postmortem: it lost data") }];
+    expect(sent).toEqual(once);
+
     // The resolution delivered again (ADR 0072) asks nothing more.
-    await h.t.heart.eventConsumers.idle();
     const resolved = h.t.heart.events
       .after(0, 10_000)
       .flatMap(({ event }) =>
@@ -548,9 +550,7 @@ describe("postmortem requests for resolved incidents (boros#1238)", () => {
       );
     expect(resolved).toHaveLength(1);
     for (const event of resolved) h.t.heart.requestPostmortem(event);
-    expect(sent).toEqual([
-      { project: "app", note: expect.stringContaining("needs a postmortem: it lost data") },
-    ]);
+    expect(sent).toEqual(once);
   });
 
   it("asks for no postmortem when a resolved incident meets none of the rules", async () => {
