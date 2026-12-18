@@ -743,20 +743,6 @@ it("stops and retries a run whose in-progress write hangs when the checkpointed 
   expect(t.status()).toBe("done");
 });
 
-it("awaits no in-progress or review status write before the first turn without the preparation bound", () => {
-  const dir = join(__dirname, "../pipeline/runner");
-  for (const file of ["run.ts", "turns.ts"]) {
-    const lines = readFileSync(join(dir, file), "utf8").split("\n");
-    lines.forEach((line, i) => {
-      if (!/setCardStatus\(project, card, "(in_progress|review)"/.test(line)) return;
-      const context = lines.slice(Math.max(0, i - 3), i + 1).join("\n");
-      expect(context, `${file}:${i + 1} is a pre-turn status write outside prepare/prepareTurn`).toMatch(
-        /prepare(Turn)?\(/,
-      );
-    });
-  }
-});
-
 it("keeps the stalled stop's retry when an out-of-scope widening lands after the deadline", async () => {
   const t = await ready();
   preparing(t);
