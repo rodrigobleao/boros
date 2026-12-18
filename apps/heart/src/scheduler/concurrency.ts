@@ -1,4 +1,4 @@
-import type { Card } from "@boros/shared";
+import type { Card, CardPhase, CardStatus } from "@boros/shared";
 import picomatch from "picomatch";
 import { isRegistry } from "../db/migration-numbering";
 import { foldersOverlap, parseScope, type Scope, scopesOverlap, staticPrefix } from "./scope";
@@ -55,6 +55,11 @@ export interface ConcurrencyRules {
   /** How many cards may write the same file at once (1: any overlap waits, as before FIX-87). */
   shared: number;
   /**
+   * How many cards may write the same Markdown file under `docs/` at once (scheduler.sharedDocsConcurrency,
+   * boros#1426); absent: `shared`.
+   */
+  sharedDocs?: number;
+  /**
    * The tracked files of each repository (by repo name) that match `exclusive`: a folder region holding one of them
    * locks. A repository missing here is unknown, and every folder region in it is taken to hold one.
    */
@@ -63,7 +68,7 @@ export interface ConcurrencyRules {
 
 /** The rules the settings give, with the built-in paths. `shared` is the limit in force (see ConflictFeedback). */
 export function concurrencyRules(
-  s: { mergeablePaths: string[]; exclusivePaths: string[] },
+  s: { mergeablePaths: string[]; exclusivePaths: string[]; sharedDocsConcurrency?: number },
   shared: number,
   exclusiveFiles?: ReadonlyMap<string, readonly string[]>,
 ): ConcurrencyRules {
@@ -71,6 +76,7 @@ export function concurrencyRules(
     mergeable: [...NEVER_LOCK_PATHS, ...BOROS_REGISTRY_PATHS, ...s.mergeablePaths],
     exclusive: exclusiveGlobs(s),
     shared: Math.max(1, shared),
+    ...(s.sharedDocsConcurrency !== undefined ? { sharedDocs: Math.max(1, s.sharedDocsConcurrency) } : {}),
     ...(exclusiveFiles ? { exclusiveFiles } : {}),
   };
 }
@@ -83,6 +89,65 @@ export function exclusiveGlobs(s: { exclusivePaths: string[] }): string[] {
 /** Of a repository's tracked files, those that match the exclusive globs. */
 export function exclusiveFilesIn(files: readonly string[], globs: string[]): string[] {
   return files.filter((f) => globs.some((g) => matcher(g)(f)));
+}
+
+/** The files scheduler.sharedDocsConcurrency limits instead of scheduler.sharedFileConcurrency (boros#1426). */
+export const DOCS_PATHS = ["docs/**/*.md"];
+
+/** A shared-file limit in force on a region: its number and the setting it comes from. */
+export interface SharedLimit {
+  limit: number;
+  setting: "scheduler.sharedFileConcurrency" | "scheduler.sharedDocsConcurrency";
+}
+
+/**
+ * Whether a region holds only Markdown files under `docs/`: a file (`docs/architecture.md`) or a pattern whose files
+ * all are (`docs/adr/*-notes.md`, any `.md` pattern under `docs/`). A folder region (`docs/` and all below) may hold
+ * other files: it is not.
+ */
+export function docsRegion(region: Scope): boolean {
+  const glob = region.glob.replace(/^\.\//, "").replace(/\/+$/, "");
+  if (within(region, DOCS_PATHS)) return true;
+  const last = glob.split("/").pop() ?? "";
+  return glob.startsWith("docs/") && /\.md$/.test(last) && !/[{}]/.test(last);
+}
+
+/**
+ * How many cards may write a region at once: scheduler.sharedDocsConcurrency for Markdown files under `docs/`,
+ * scheduler.sharedFileConcurrency for anything else (a folder region included, which may hold code).
+ */
+export function sharedLimit(region: Scope, rules: ConcurrencyRules): SharedLimit {
+  if (rules.sharedDocs !== undefined && docsRegion(region))
+    return { limit: rules.sharedDocs, setting: "scheduler.sharedDocsConcurrency" };
+  return { limit: rules.shared, setting: "scheduler.sharedFileConcurrency" };
+}
+
+/** A running card's place in the runner's timeline: the phases open now, and what an open quota pause interrupted. */
+export interface PhaseState {
+  open: ReadonlySet<CardPhase>;
+  /** The phase the open quota pause ended when it began (CardPhases.pause), when known. */
+  quotaPaused?: CardPhase;
+}
+
+const WAIT_PHASES: ReadonlySet<CardPhase> = new Set<CardPhase>(["ci", "merge", "review"]);
+
+/**
+ * Whether a card's phase writes files (boros#1426): a card in CI, in the merge or waiting for its review only waits,
+ * so it counts toward no shared-file limit. An open fang or fix turn writes; a quota pause writes unless it paused a
+ * wait (a reviewer waiting for its quota); a card whose phase is unknown writes. Locks (exclusive paths,
+ * restructured files, refactors) hold whatever the phase.
+ */
+export function writesInPhase(status: CardStatus | undefined, state: PhaseState): boolean {
+  const { open } = state;
+  if (open.has("fang") || open.has("fix")) return true;
+  if (open.has("quota")) return state.quotaPaused === undefined || !WAIT_PHASES.has(state.quotaPaused);
+  if (status === "review" || status === "awaiting_approval" || status === "merging") return false;
+  return ![...open].some((p) => WAIT_PHASES.has(p));
+}
+
+/** A leased card as a holder in its phase: one that only waits is marked `writing: false` (boros#1426). */
+export function holderInPhase(h: Holder, status: CardStatus | undefined, state: PhaseState): Holder {
+  return writesInPhase(status, state) ? h : { ...h, writing: false };
 }
 
 /** The rules before FIX-87: any overlap waits. */
@@ -205,6 +270,11 @@ export interface Holder {
   card?: Card;
   /** Files its branch was seen to move or delete (git diff R or D, HEART-169), on top of those its text names. */
   restructures?: Scope[];
+  /**
+   * False while the card only waits (CI, merge, review; see writesInPhase): it then counts toward no shared-file
+   * limit (boros#1426). Absent: it writes.
+   */
+  writing?: boolean;
 }
 
 /** A verb saying a card moves, splits or deletes a file (HEART-169). */
@@ -306,7 +376,8 @@ export function overlapKind(
 ): OverlapKind {
   if (!scopesMeet(a, b, rules)) return { kind: "none" };
   const r = region(a, b);
-  if (within(r, rules.mergeable)) return { kind: "none" };
+  // A mergeable file one of them moves, splits or deletes stays that card's alone too (boros#1426).
+  if (within(r, rules.mergeable)) return restructureLock(a, b, ca, cb) ?? { kind: "none" };
   if (onlyNewMigrations(a, b, r, rules)) return { kind: "none" };
   if (
     touchesExclusive(r, rules) ||
@@ -316,19 +387,30 @@ export function overlapKind(
   const refactor = [ca, cb].find((h) => h.card?.type === "refactor");
   if (refactor)
     return { kind: "lock", region: r, why: `${refactor.id} is a refactor that may move or split files` };
-  // A file one of them moves, splits or deletes is that card's alone (HEART-169): a merge cannot follow it.
-  for (const h of [ca, cb])
-    for (const m of restructured(h))
-      if (scopesOverlap(m, a) && scopesOverlap(m, b) && !within(m, rules.mergeable))
-        return { kind: "lock", region: m, why: restructureWhy(h.id, m.glob) };
+  const moved = restructureLock(a, b, ca, cb);
+  if (moved) return moved;
   if (shared.size > 0)
     return {
       kind: "lock",
       region: r,
       why: `both plans name ${[...shared].map((s) => `\`${s}\``).join(", ")}`,
     };
-  if (rules.shared <= 1) return { kind: "lock", region: r, why: "shared file" };
+  // A card that only waits writes nothing: sharing with it is never over a limit (boros#1426).
+  if (sharedLimit(r, rules).limit <= 1 && ca.writing !== false && cb.writing !== false)
+    return { kind: "lock", region: r, why: "shared file" };
   return { kind: "shared", region: r };
+}
+
+/**
+ * The lock of a file one of two cards moves, splits or deletes (HEART-169), whatever its path: a merge cannot follow
+ * it. Null when neither restructures a file both scopes may write.
+ */
+function restructureLock(a: Scope, b: Scope, ca: Holder, cb: Holder): OverlapKind | null {
+  for (const h of [ca, cb])
+    for (const m of restructured(h))
+      if (scopesOverlap(m, a) && scopesOverlap(m, b))
+        return { kind: "lock", region: m, why: restructureWhy(h.id, m.glob) };
+  return null;
 }
 
 function sharedSymbols(a: Card | undefined, b: Card | undefined): Set<string> {
@@ -351,29 +433,31 @@ export function conflictWith(candidate: Holder, holders: Holder[], rules: Concur
             regions: [k.region],
             until: h.id,
             reason:
-              rules.shared <= 1 && k.why === "shared file"
+              sharedLimit(k.region, rules).limit <= 1 && k.why === "shared file"
                 ? `its write scope overlaps ${h.id} (${k.region.glob})`
                 : `it must not share ${k.region.glob} with ${h.id}: ${k.why}`,
           };
       }
   }
-  // Shared files: at most rules.shared cards on each.
+  // Shared files: at most the region's limit of writing cards on each; cards that only wait never count (boros#1426).
   for (const s of candidate.scopes)
     for (const h of holders) {
-      if (h.id === candidate.id) continue;
+      if (h.id === candidate.id || h.writing === false) continue;
       for (const t of h.scopes) {
         const k = overlapKind(s, t, candidate, h, rules, new Set());
         if (k.kind !== "shared") continue;
         const on = holders.filter(
           (x) =>
             x.id !== candidate.id &&
+            x.writing !== false &&
             x.scopes.some((y) => overlapKind(k.region, y, candidate, x, rules, new Set()).kind !== "none"),
         );
-        if (on.length >= rules.shared)
+        const { limit, setting } = sharedLimit(k.region, rules);
+        if (on.length >= limit)
           return {
             regions: [k.region],
             until: on.map((x) => x.id).join(" or "),
-            reason: `${on.length} cards already write ${k.region.glob} (${on.map((x) => x.id).join(", ")}), the limit of scheduler.sharedFileConcurrency (${rules.shared})`,
+            reason: `${on.length} cards already write ${k.region.glob} (${on.map((x) => x.id).join(", ")}), the limit of ${setting} (${limit})`,
           };
       }
     }

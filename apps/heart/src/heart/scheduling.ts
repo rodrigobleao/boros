@@ -2,7 +2,9 @@ import { cpus, loadavg, tmpdir } from "node:os";
 import {
   type ApproveBatchRequest,
   BOROS_SLUG,
-  type Card,
+  CARD_PHASES,
+  Card,
+  type CardPhase,
   type CardStatus,
   type FeastState,
   type Project,
@@ -31,7 +33,14 @@ import {
   budgetYieldKey,
   readBudgetYield,
 } from "../scheduler/budget-policy";
-import { concurrencyRules, exclusiveFilesIn, exclusiveGlobs } from "../scheduler/concurrency";
+import {
+  concurrencyRules,
+  exclusiveFilesIn,
+  exclusiveGlobs,
+  holderInPhase,
+  type PhaseState,
+  restructuresOf,
+} from "../scheduler/concurrency";
 import { dependencyIds, dependencyResolver } from "../scheduler/dependencies";
 import { freeDiskGb } from "../scheduler/environment";
 import type { RunSample } from "../scheduler/estimate";
@@ -76,6 +85,77 @@ const CI_CAUSES: ReadonlySet<BlockCause> = new Set<BlockCause>(["ci_failed", "ci
  * The kv key of the budget passes (boros#1351): `project/card` to the id of the card's last stop (`stop`) and the event
  * log's last event (`seq`) when it was bitten.
  */
+/**
+ * Each leased card's place in the runner's timeline (project/card → phase state, boros#1426), from the last
+ * `card.phase_changed` event of each phase, under the card's id or any old id it had (ADR 0035): one query for every
+ * lease, read through the events_card index. An open quota pause also tells what it paused: the phase that ended last
+ * before it began (CardPhases.pause ends the open phases, then opens the quota one).
+ */
+function leasedPhases(db: Heart["d"]["db"]): Map<string, PhaseState> {
+  const rows = db.all<{
+    project: string;
+    card: string;
+    phase: string | null;
+    state: string | null;
+    seq: number;
+  }>(
+    `WITH lc(project, card_id, ev) AS (
+       SELECT project, card_id, card_id FROM leases
+       UNION
+       SELECT l.project, l.card_id, a.alias FROM leases l
+       JOIN card_aliases a ON a.project = l.project AND a.id = l.card_id
+     )
+     SELECT lc.project AS project, lc.card_id AS card, json_extract(e.data, '$.phase') AS phase,
+            json_extract(e.data, '$.state') AS state, MAX(e.seq) AS seq
+     FROM lc JOIN events e ON e.project = lc.project AND e.card = lc.ev
+     WHERE e.kind = 'card.phase_changed'
+     GROUP BY lc.project, lc.card_id, json_extract(e.data, '$.phase')`,
+  );
+  const known: readonly string[] = CARD_PHASES;
+  const byCard = new Map<string, { phase: CardPhase; started: boolean; seq: number }[]>();
+  for (const r of rows) {
+    if (r.phase === null || !known.includes(r.phase)) continue;
+    const key = `${r.project}/${r.card}`;
+    const list = byCard.get(key) ?? [];
+    list.push({ phase: r.phase as CardPhase, started: r.state === "started", seq: r.seq });
+    byCard.set(key, list);
+  }
+  const out = new Map<string, PhaseState>();
+  for (const [key, list] of byCard) {
+    const open = new Set(list.filter((p) => p.started).map((p) => p.phase));
+    const quota = list.find((p) => p.phase === "quota" && p.started);
+    const paused = quota
+      ? list
+          .filter((p) => !p.started && p.seq < quota.seq)
+          .reduce<{ phase: CardPhase; seq: number } | null>((a, p) => (a && a.seq > p.seq ? a : p), null)
+      : null;
+    out.set(key, paused ? { open, quotaPaused: paused.phase } : { open });
+  }
+  return out;
+}
+
+/**
+ * The cached cards of the leases of projects other than `slug` (boros#1426): repositories may be shared, and what
+ * they move, split or delete holds whatever their phase. One query.
+ */
+function otherLeasedCards(db: Heart["d"]["db"], slug: string): Map<string, Card> {
+  const out = new Map<string, Card>();
+  for (const r of db.all<{ project: string; id: string; json: string }>(
+    `SELECT c.project AS project, c.id AS id, c.json AS json FROM leases l
+     JOIN cards c ON c.project = l.project AND c.id = l.card_id
+     WHERE l.project != ?`,
+    slug,
+  )) {
+    try {
+      const parsed = Card.safeParse(JSON.parse(r.json));
+      if (parsed.success) out.set(`${r.project}/${r.id}`, parsed.data);
+    } catch {
+      // An unreadable cached card names nothing: its branch's observed moves still hold.
+    }
+  }
+  return out;
+}
+
 const BUDGET_PASSES_KEY = "budget-passes";
 const BudgetPass = z.object({ stop: z.number().int().nonnegative(), seq: z.number().int().nonnegative() });
 type BudgetPass = z.infer<typeof BudgetPass>;
@@ -176,11 +256,23 @@ export class HeartScheduling {
 
   /**
    * What the scheduler plans a project's cards from: the running cards' leases (every project's: repositories may be
-   * shared), the overlap rules with the project's shared-file limit, and how long each card waited (FIX-87).
+   * shared), each marked as writing or only waiting by its status and open phases (boros#1426), the overlap rules
+   * with the project's shared-file limits, and how long each card waited (FIX-87).
    */
   schedulingInput(this: Heart, cards: Card[], requestedCard?: string): SchedulingInput {
     const slug = cards[0]?.project ?? "";
     const byKey = new Map(cards.map((c) => [`${c.project}/${c.id}`, c]));
+    const phases = leasedPhases(this.d.db);
+    const others = otherLeasedCards(this.d.db, slug);
+    const observedIn = new Map<string, Map<string, string[]>>();
+    const observedOf = (project: string, id: string): string[] => {
+      let m = observedIn.get(project);
+      if (!m) {
+        m = readRestructures(this.d.db, project);
+        observedIn.set(project, m);
+      }
+      return m.get(id) ?? [];
+    };
     const leased = this.d.db
       .all<{ project: string; card_id: string; scopes: string }>(
         "SELECT project, card_id, scopes FROM leases",
@@ -193,7 +285,22 @@ export class HeartScheduling {
           // An unreadable lease is taken to cover its whole repository: a false overlap only costs parallelism.
           scopes = [{ repo: byKey.get(`${r.project}/${r.card_id}`)?.repo ?? "", glob: "**" }];
         }
-        return holder(r.card_id, scopes, byKey.get(`${r.project}/${r.card_id}`));
+        const key = `${r.project}/${r.card_id}`;
+        const card = byKey.get(key);
+        const state = phases.get(key) ?? { open: new Set() };
+        if (card || r.project === slug)
+          return holderInPhase(holder(r.card_id, scopes, card), card?.status, state);
+        // A card of another project sharing a repository: it is no card of this plan (its type and plan stay out of
+        // the budget and symbol rules), but what it moves, splits or deletes, by its text or its branch, stays its
+        // alone whatever its phase; a refactor, whose locks need the card, keeps counting as a writer.
+        const other = others.get(key);
+        const repo = other?.repo ?? scopes[0]?.repo ?? "";
+        const moves = [
+          ...restructuresOf(other),
+          ...observedOf(r.project, r.card_id).map((p) => parseScope(p, repo)),
+        ];
+        const h = holder(r.card_id, scopes, undefined, moves);
+        return other?.type === "refactor" ? h : holderInPhase(h, other?.status, state);
       });
     const s = this.d.settings.get().scheduler;
     const globs = exclusiveGlobs(s);
