@@ -2,7 +2,7 @@ import type { Card, CardStatus } from "@boros/shared";
 import { Children, isValidElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { BoardColumns, EmptyBoard, LickAllButton } from "./BoardColumns";
+import { BoardColumns, EmptyBoard, IdeasSlot, LickAllButton } from "./BoardColumns";
 
 vi.mock("../lib/board-react", () => ({ useBoardView: () => ({}), useOptimisticBoard: () => ({}) }));
 vi.mock("./Chat", () => ({ Chat: () => null }));
@@ -249,5 +249,16 @@ describe("the elapsed timer", () => {
     const started = "2026-12-11T10:00:00.000Z";
     const clock = { now: () => Date.parse(started) + 65 * 60_000, every: () => () => {} };
     expect(renderToStaticMarkup(<ElapsedTimer startedAt={started} clock={clock} />)).toContain("1 h 05");
+  });
+});
+
+describe("board ideas", () => {
+  it("puts the Ideas column before the other columns", () => {
+    const html = renderToStaticMarkup(
+      <IdeasSlot.Provider value={<section>Ideas column</section>}>
+        <BoardColumns cards={[card("APP-1", "ready")]} renderCard={() => null} onCreate={() => {}} />
+      </IdeasSlot.Provider>,
+    );
+    expect(html.indexOf("Ideas column")).toBeLessThan(html.indexOf("Ready"));
   });
 });

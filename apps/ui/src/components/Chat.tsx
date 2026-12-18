@@ -33,6 +33,7 @@ import {
   type,
 } from "../lib/composer-command";
 import { type PendingAction, unread, useCards, useHeart, useMessages } from "../lib/hooks";
+import { ideaOutbox } from "../lib/idea-outbox";
 import { startRescue } from "../lib/rescue";
 import { CardIntro } from "./CardIntro";
 import { CardLinks } from "./CardLink";
@@ -42,6 +43,7 @@ import { HeartLines, LocalMessage, QueuedMessages, StoredMessage, TypingBubble }
 import { ToolGroup } from "./chat/ToolGroup";
 import { useChatTimeline } from "./chat/useChatTimeline";
 import { useStickyScroll } from "./chat/useStickyScroll";
+import { SaveIdeaButton } from "./IdeasColumn";
 import { MicButton } from "./MicButton";
 import { PendingActionItem } from "./PendingAction";
 
@@ -356,6 +358,7 @@ function ChatView({ session, project, commands, starter, onStarted }: ChatProps)
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [dictating, setDictating] = useState(false);
+  const [ideaNote, setIdeaNote] = useState("");
   const confirm: string[] = heart.data?.settings.commands.confirm ?? [];
 
   const chat = useChatTimeline(session?.id, messages.data);
@@ -429,12 +432,22 @@ function ChatView({ session, project, commands, starter, onStarted }: ChatProps)
     if (input.current) autogrow(input.current);
   }, [composer.text]);
   const writable = session !== undefined && !ended;
+  const sendFailed = chat.items.some((i) => i.kind === "local" && i.entry.state.status === "failed");
   useEffect(() => {
     if (!starter || !writable) return;
     setComposer((c) => prefill(c, starter));
     input.current?.focus();
     onStarted?.();
   }, [starter, writable, onStarted, setComposer]);
+
+  /** Keeps the typed text as an idea (on this device first, so also offline) and clears the composer. */
+  function saveAsIdea() {
+    if (!project || composer.text.trim() === "") return;
+    const sent = composer;
+    void ideaOutbox().save(project, sent.text);
+    setComposer((c) => settle(c, sent));
+    setIdeaNote("Idea saved");
+  }
 
   async function send(e?: FormEvent) {
     e?.preventDefault();
@@ -586,6 +599,7 @@ function ChatView({ session, project, commands, starter, onStarted }: ChatProps)
             value={composer.text}
             onChange={(e) => {
               const text = e.target.value;
+              setIdeaNote("");
               // Only a project chat has commands to offer.
               setComposer((c) => (commands && project ? type(c, text) : { ...c, text }));
             }}
@@ -599,7 +613,8 @@ function ChatView({ session, project, commands, starter, onStarted }: ChatProps)
             }}
             rows={1}
             readOnly={dictating}
-            disabled={!session || ended}
+            // Without a head to write to, a project's composer still takes text to save as an idea.
+            disabled={(!session || ended) && !project}
             placeholder={
               ended
                 ? session?.chat
@@ -627,7 +642,14 @@ function ChatView({ session, project, commands, starter, onStarted }: ChatProps)
           >
             {composer.armed ? `Send ${composer.armed}` : "Send"}
           </button>
+          {project && <SaveIdeaButton text={composer.text} onSave={saveAsIdea} />}
         </div>
+        {project && (!writable || sendFailed) && composer.text.trim() !== "" && (
+          <p className="text-sm text-muted">The head is not available now. Save what you typed as an idea.</p>
+        )}
+        <p role="status" className="sr-only">
+          {ideaNote}
+        </p>
       </form>
     </div>
   );

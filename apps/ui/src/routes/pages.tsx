@@ -11,7 +11,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ApprovalBatch, useTrain } from "../components/ApprovalBatch";
 import { ModelChip } from "../components/BiteSplit";
 import { BoardBody } from "../components/BoardBody";
-import { LickAll } from "../components/BoardColumns";
+import { IdeasSlot, LickAll } from "../components/BoardColumns";
 import {
   AttemptChip,
   BoardNotices,
@@ -24,6 +24,7 @@ import { CardRefLink } from "../components/CardLink";
 import { ElapsedTimer, InfoTip } from "../components/CardReason";
 import { Chat } from "../components/Chat";
 import { DigestBody, HomeDigest } from "../components/DigestViews";
+import { SaveIdeaButton, useIdeasColumn } from "../components/IdeasColumn";
 import { Inbox } from "../components/Inbox";
 import { InterviewQueue } from "../components/InterviewQueue";
 import { NotificationModal } from "../components/NotificationModal";
@@ -45,6 +46,7 @@ import { showsLogs } from "../lib/card-history";
 import { waitingView } from "../lib/card-waiting";
 import { historyChats } from "../lib/chats";
 import { useCards, useHeart, useSessions } from "../lib/hooks";
+import { ideaOutbox } from "../lib/idea-outbox";
 import { startLickAll } from "../lib/interview-queue";
 import { notificationPath } from "../lib/notification";
 import { useCardRef, useCurrentProject } from "../lib/project";
@@ -305,6 +307,7 @@ export function BoardPage() {
   const [lickNote, setLickNote] = useState<string | null>(null);
   const [licking, setLicking] = useState(false);
   const qc = useQueryClient();
+  const ideasColumn = useIdeasColumn(project);
   const lickAll = (lane: BacklogLane) => {
     setLicking(true);
     setLickNote(null);
@@ -335,28 +338,30 @@ export function BoardPage() {
           Cancelling {shown(id)}
         </p>
       ))}
-      <LickAll.Provider value={{ start: lickAll, busy: licking }}>
-        <BoardBody
-          cards={loading ? undefined : view.cards}
-          failed={cards.isError}
-          waiting={view.removing.length > 0}
-          onCreate={() => void navigate(createCardTarget(project))}
-          renderCard={(c) => (
-            <CardItem
-              key={c.id}
-              project={project}
-              card={c}
-              pending={view.pending.has(c.id)}
-              attempt={cardAttemptView(attempts.data, c.id)}
-              onOpen={() => setSelected({ project, id: c.id, edit: false })}
-              onEdit={() => setSelected({ project, id: c.id, edit: true })}
-              onLogs={() => setSelected({ project, id: c.id, edit: false, logs: true })}
-              onBite={() => bite(c.id)}
-              onApprove={() => approve(c.id)}
-            />
-          )}
-        />
-      </LickAll.Provider>
+      <IdeasSlot.Provider value={ideasColumn}>
+        <LickAll.Provider value={{ start: lickAll, busy: licking }}>
+          <BoardBody
+            cards={loading ? undefined : view.cards}
+            failed={cards.isError}
+            waiting={view.removing.length > 0}
+            onCreate={() => void navigate(createCardTarget(project))}
+            renderCard={(c) => (
+              <CardItem
+                key={c.id}
+                project={project}
+                card={c}
+                pending={view.pending.has(c.id)}
+                attempt={cardAttemptView(attempts.data, c.id)}
+                onOpen={() => setSelected({ project, id: c.id, edit: false })}
+                onEdit={() => setSelected({ project, id: c.id, edit: true })}
+                onLogs={() => setSelected({ project, id: c.id, edit: false, logs: true })}
+                onBite={() => bite(c.id)}
+                onApprove={() => approve(c.id)}
+              />
+            )}
+          />
+        </LickAll.Provider>
+      </IdeasSlot.Provider>
       {open && (
         <CardDetailsModal
           key={`${project}/${open.id}`}
@@ -499,6 +504,59 @@ export function CardItem({
         onLogs={showsLogs(card) ? onLogs : undefined}
       />
     </article>
+  );
+}
+
+/** The "New idea" shortcut: capture for the last project opened, which can be changed before saving. */
+export function IdeaCapturePage() {
+  const heart = useHeart();
+  const current = useCurrentProject();
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [text, setText] = useState("");
+  const [saved, setSaved] = useState(false);
+  const project = chosen ?? current;
+  const save = () => {
+    if (!project) return;
+    void ideaOutbox().save(project, text);
+    setText("");
+    setSaved(true);
+  };
+  return (
+    <div className="mx-auto flex max-w-xl flex-col gap-3 p-4">
+      <h1 className="text-xl font-semibold">New idea</h1>
+      <label className="flex items-center gap-2 text-sm">
+        <span className="text-muted">Project</span>
+        <select
+          value={project ?? ""}
+          onChange={(e) => setChosen(e.target.value)}
+          className="rounded-lg border border-border bg-input px-2 py-1"
+        >
+          {heart.data?.projects.map((p) => (
+            <option key={p.slug} value={p.slug}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <textarea
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+          setSaved(false);
+        }}
+        rows={5}
+        aria-label="Idea"
+        // biome-ignore lint/a11y/noAutofocus: the shortcut opens to write
+        autoFocus
+        className="rounded-xl border border-border bg-input px-3 py-2.5"
+      />
+      <div className="flex items-center gap-3">
+        <SaveIdeaButton text={project ? text : ""} onSave={save} />
+        <p role="status" className="text-sm text-muted">
+          {saved ? "Idea saved" : ""}
+        </p>
+      </div>
+    </div>
   );
 }
 

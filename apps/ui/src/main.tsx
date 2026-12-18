@@ -14,6 +14,7 @@ import { Shell } from "./components/Shell";
 import { api } from "./lib/api";
 import { parseChatSearch } from "./lib/board-empty";
 import { LiveContext } from "./lib/hooks";
+import { ideaOutbox, syncIdeasWhenReachable } from "./lib/idea-outbox";
 import { parseInboxSearch } from "./lib/inbox";
 import { Live } from "./lib/live";
 import { parseBoardSearch } from "./lib/notification";
@@ -30,6 +31,7 @@ import {
   FangPage,
   HeadChatPage,
   HomePage,
+  IdeaCapturePage,
   InboxPage,
   LoginPage,
   NewProjectPage,
@@ -130,6 +132,7 @@ const notifications = createRoute({
 });
 const approvals = createRoute({ getParentRoute: () => shell, path: "/approvals", component: ApprovalsPage });
 const prey = createRoute({ getParentRoute: () => shell, path: "/prey", component: PreyPage });
+const ideaCapture = createRoute({ getParentRoute: () => shell, path: "/idea", component: IdeaCapturePage });
 const projects = createRoute({ getParentRoute: () => shell, path: "/projects", component: ProjectsPage });
 
 const routeTree = rootRoute.addChildren([
@@ -154,6 +157,7 @@ const routeTree = rootRoute.addChildren([
     notifications,
     approvals,
     projects,
+    ideaCapture,
     prey,
   ]),
 ]);
@@ -212,6 +216,13 @@ function App() {
     return <LoginPage hasDevices={status.data.hasDevices} onDone={() => void qc.invalidateQueries()} />;
   return <RouterProvider router={router} />;
 }
+
+// Ideas saved offline go out when the app starts, when the network returns and when Background Sync fires.
+syncIdeasWhenReachable(
+  ideaOutbox(),
+  window,
+  "serviceWorker" in navigator ? navigator.serviceWorker : undefined,
+);
 
 const el = document.getElementById("root");
 if (el)

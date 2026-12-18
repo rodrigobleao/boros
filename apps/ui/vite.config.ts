@@ -19,6 +19,15 @@ export const manifest = {
   background_color: "#232136",
   display: "standalone" as const,
   start_url: "/",
+  shortcuts: [
+    {
+      name: "New idea",
+      short_name: "New idea",
+      description: "Capture an idea for the last project you had open",
+      url: "/idea",
+      icons: [icon("icon", 192, "any")],
+    },
+  ],
   icons: [
     icon("icon", 192, "any"),
     icon("icon", 512, "any"),
@@ -37,7 +46,7 @@ export default defineConfig({
       strategies: "injectManifest",
       srcDir: "src",
       filename: "sw.ts",
-      injectManifest: { injectionPoint: undefined },
+      injectManifest: { injectionPoint: "self.__WB_MANIFEST" },
       manifest,
     }),
   ],

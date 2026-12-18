@@ -8,12 +8,15 @@ import {
   Command,
   type CommandReply,
   CreateChatRequest,
+  CreateIdeaRequest,
   DEFAULT_USAGE_RANGE,
   DropSweepItemRequest,
   EditCardRequest,
   EventSubject,
   EventsQuery,
+  IdeaId,
   InboxQuery,
+  ideaTitle,
   MemoryName,
   MemoryType,
   type QueueEntry,
@@ -404,6 +407,46 @@ export function createApp(d: AppDeps) {
       const slug = c.req.param("slug");
       const card = await h.cardRefId(slug, c.req.param("id"));
       return c.json(await h.openCardChat(slug, card, body.data.message));
+    } catch (e) {
+      return chatFailed(c, e);
+    }
+  });
+  // Ideas: quick captures kept apart from cards; the device's id makes a resend harmless (ADR 0100).
+  app.get("/api/projects/:slug/ideas", (c) => c.json(h.ideas.open(h.projects.get(c.req.param("slug")).slug)));
+  app.post("/api/projects/:slug/ideas", async (c) => {
+    const body = CreateIdeaRequest.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "an idea needs an id and non-empty text" }, 400);
+    try {
+      const slug = h.projects.get(c.req.param("slug")).slug;
+      const idea = h.ideas.create(slug, body.data.id, maskSecrets(body.data.text));
+      if (idea.project !== slug) return c.json({ error: "this idea id belongs to another project" }, 409);
+      return c.json(idea);
+    } catch (e) {
+      return chatFailed(c, e);
+    }
+  });
+  app.delete("/api/projects/:slug/ideas/:id", (c) => {
+    try {
+      const slug = h.projects.get(c.req.param("slug")).slug;
+      return h.ideas.delete(slug, c.req.param("id"))
+        ? c.json({ ok: true })
+        : c.json({ error: "no such idea" }, 404);
+    } catch (e) {
+      return chatFailed(c, e);
+    }
+  });
+  // Interview: a new free chat opens with the idea's text, and the idea leaves the column.
+  app.post("/api/projects/:slug/ideas/:id/interview", (c) => {
+    try {
+      const slug = h.projects.get(c.req.param("slug")).slug;
+      const id = IdeaId.safeParse(c.req.param("id"));
+      const idea = id.success ? h.ideas.get(id.data) : undefined;
+      if (!idea || idea.project !== slug || idea.status !== "open")
+        return c.json({ error: "no such open idea" }, 404);
+      const session = h.createChat(slug, ideaTitle(idea.text).slice(0, 120));
+      h.ideas.interview(slug, idea.id, session.id);
+      void h.chat(session.id, idea.text).catch((e) => h.problem(e, "the opening message of an idea's chat"));
+      return c.json({ session, idea: h.ideas.get(idea.id) });
     } catch (e) {
       return chatFailed(c, e);
     }

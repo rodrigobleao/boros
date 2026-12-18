@@ -24,6 +24,7 @@ import { Git } from "./git";
 import { MigrationStore } from "./github/migration-store";
 import { mixins } from "./heart/mixins";
 import { type HeartMethods, heartModules, initHeartModules } from "./heart/registry";
+import { IdeaStore } from "./ideas/store";
 import "./heart/registry-modules";
 import { SPEND_ALARM_TITLE, SpendAlarm, wakeHeadWith } from "./heart/spend-alarm";
 import {
@@ -137,6 +138,8 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
   readonly provisioner: Provisioner;
   /** The decision ledger (ADR 0025). */
   readonly decisions: DecisionService;
+  /** Quick captures kept apart from cards (ADR 0100). */
+  readonly ideas: IdeaStore;
   /** Answers fangs' questions and autonomous interviews instead of the user (brain/protocols/judge.md). */
   readonly judge: Judge;
   /** Small findings of fangs (docs drift, cleanups) kept instead of becoming cards (HEART-108). */
@@ -535,6 +538,7 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
       warn: (m) => this.d.log?.warn(m),
       now: this.now,
     });
+    this.ideas = new IdeaStore(d.db, this.now);
     this.decisions = new DecisionService({
       ledger: new DecisionLedger(d.db, this.now),
       sessions: this.researchSessions(),
