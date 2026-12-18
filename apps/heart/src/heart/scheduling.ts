@@ -273,6 +273,13 @@ export class HeartScheduling {
       )?.id ?? 0;
     const seq = this.d.db.get<{ seq: number | null }>("SELECT MAX(seq) AS seq FROM events")?.seq ?? 0;
     const passes = readBudgetPasses(this.d.db.kvGet(BUDGET_PASSES_KEY));
+    // Only the boros project's budget is ever burned, so nothing else prunes the passes of other projects: forget
+    // the passes of cards the cache knows are done or cancelled whenever a new one is stored.
+    for (const key of Object.keys(passes)) {
+      const slug = key.slice(0, key.indexOf("/"));
+      const status = this.cachedCard(slug, key.slice(slug.length + 1))?.status;
+      if (status === "done" || status === "cancelled") delete passes[key];
+    }
     passes[`${project}/${card}`] = { stop, seq };
     this.d.db.kvSet(BUDGET_PASSES_KEY, JSON.stringify(passes));
   }

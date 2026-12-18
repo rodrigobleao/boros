@@ -158,4 +158,13 @@ describe("a named bite's budget pass (boros#1351)", () => {
     expect(h.pick(cards, () => true)?.id).toBe("APP-1");
     expect(h.cardHold("app", await t.card("APP-1", h))).toBeNull();
   });
+
+  it("forgets the pass of a card that is done when another bite stores its own", async () => {
+    const t = await burned(["APP-1", "APP-2"]);
+    await t.biteToBlocked("APP-1");
+    await t.heart.setCardStatus(t.project, await t.card("APP-1"), "done");
+    await t.biteToBlocked("APP-2");
+    const stored = JSON.parse(t.heart.d.db.kvGet("budget-passes") ?? "{}") as Record<string, unknown>;
+    expect(Object.keys(stored)).toEqual(["app/APP-2"]);
+  });
 });

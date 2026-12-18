@@ -883,6 +883,8 @@ describe("the patch batch after a release (boros#1350)", () => {
     const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
     fix(t, "fix(FIX-1): batched", "a.md");
     await tick(t.release);
+    // The batch waiting before the restart keeps its due time.
+    expect(t.release.patchBatch()).toEqual({ applyAt: new Date(2026, 11, 9, 9, 0), merges: 1 });
     // The batch is due at 9:00: the release is prepared, and its CI never answers.
     at(t, 9, 0);
     t.host.hold = new Promise<never>(() => {});
