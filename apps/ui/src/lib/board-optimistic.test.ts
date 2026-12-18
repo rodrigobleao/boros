@@ -159,6 +159,37 @@ describe("the board's optimistic changes", () => {
     expect(t.board.changes("demo")).toEqual([]);
   });
 
+  it("keeps a priority-only edit pending until the card shows the priority", () => {
+    const t = setup(card("A-1", "ready"));
+    void t.board.run("demo", "A-1", { kind: "edit", changes: { priority: "high" } }, never);
+    t.board.observe("demo", [card("A-1", "ready")]);
+    expect(t.board.changes("demo")).toHaveLength(1);
+    expect(t.shown("A-1")?.priority).toBe("high");
+    t.board.observe("demo", [card("A-1", "ready", { priority: "high" })]);
+    expect(t.board.changes("demo")).toEqual([]);
+  });
+
+  it("keeps a rank-only edit pending until the card shows the rank", () => {
+    const t = setup(card("A-1", "ready"));
+    void t.board.run("demo", "A-1", { kind: "edit", changes: { rank: 2 } }, never);
+    t.board.observe("demo", [card("A-1", "ready", { rank: 1 })]);
+    expect(t.board.changes("demo")).toHaveLength(1);
+    t.board.observe("demo", [card("A-1", "ready", { rank: 2 })]);
+    expect(t.board.changes("demo")).toEqual([]);
+  });
+
+  it("confirms removing a rank by a card with rank null or without one", () => {
+    const t = setup(card("A-1", "ready", { rank: 3 }));
+    void t.board.run("demo", "A-1", { kind: "edit", changes: { rank: null } }, never);
+    t.board.observe("demo", [card("A-1", "ready", { rank: 3 })]);
+    expect(t.board.changes("demo")).toHaveLength(1);
+    t.board.observe("demo", [card("A-1", "ready", { rank: null })]);
+    expect(t.board.changes("demo")).toEqual([]);
+    void t.board.run("demo", "A-1", { kind: "edit", changes: { rank: null } }, never);
+    t.board.observe("demo", [card("A-1", "ready")]);
+    expect(t.board.changes("demo")).toEqual([]);
+  });
+
   it("ends a change when the reply confirms it", async () => {
     const t = setup(card("A-1", "ready"));
     await t.board.run("demo", "A-1", { kind: "edit", changes: { title: "New" } }, async () => ({
