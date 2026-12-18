@@ -6,6 +6,15 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.61] - 2026-12-18
+
+### Fixed
+
+- A quota event without utilization never erases a known reading of the same window (boros#1347)
+- A fix merged after a release gets its own patch release (boros#1350)
+- A card started by a named bite keeps its pass through its own automatic retries (boros#1351)
+- Codex quota is read again while it matters (boros#1349)
+
 ## [0.4.60] - 2026-12-18
 
 ### Changed
