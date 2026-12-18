@@ -226,7 +226,8 @@ function withRule(
     chain: [picked, ...rest],
     pick: entry.id,
     waits: false,
-    sameFamily: avoid !== null && entry.family === avoid,
+    // The rule chose this reviewer on purpose: not a fallback to the author's family for want of another one.
+    sameFamily: false,
     rule: { name, prefers, applied: true, fallback: null },
   };
 }

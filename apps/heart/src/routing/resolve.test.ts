@@ -185,6 +185,8 @@ describe("review routing rules (#1280)", () => {
       fallback: null,
     });
     expect(cell.chain[0]).toMatchObject({ ai: "codex-astra-high", state: "picked" });
+    // Chosen on purpose, so not reported as a review that found no reviewer of another family.
+    expect(cell.sameFamily).toBe(false);
     expect(cell.chain.slice(1).every((l) => l.state === "fallback")).toBe(true);
   });
 

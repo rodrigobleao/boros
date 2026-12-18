@@ -224,6 +224,8 @@ describe("review routing rules (#1280)", () => {
     await t.heart.idle();
     expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
     expect(t.codex.sessions.map((s) => s.model)).toEqual(["sol", "astra"]);
+    // Astra shares Sol's family by the rule's choice: no comment claims no reviewer of another family was available.
+    expect(t.backend.comments.some((c) => c.body.includes("same-family review"))).toBe(false);
     expect(t.codex.sessions[1]?.effort).toBe("high");
     const chew = t.heart.sessions.list("app").find((s) => s.kind === "chew" && s.title === "Review APP-1");
     if (!chew) throw new Error("no review session");
