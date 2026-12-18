@@ -53,6 +53,7 @@ import { cardAttempts } from "../supervision/cards";
 import { cardTimeline } from "../timeline/read-model";
 import { maskSecrets } from "../transcripts/mask";
 import { catalogueModelFor, modelQuotaCosts, PHASES, QUOTA_RATE_DAYS } from "../usage/ledger";
+import { readModelPerformance } from "../usage-metrics/api";
 import { activityRoutes } from "./activity-routes";
 import { bearerMatches } from "./cli-token";
 import { projectStatus } from "./projectStatus";
@@ -876,6 +877,18 @@ export function createApp(d: AppDeps) {
       return c.json({ error: e instanceof Error ? e.message : String(e) }, 404);
     }
     return c.json(h.digest.flow(slug));
+  });
+
+  // Actual model performance (boros#1282): what each model did in a role and risk, from the event history.
+  app.get("/api/projects/:slug/model-performance", (c) => {
+    let slug: string;
+    try {
+      slug = h.projects.get(c.req.param("slug")).slug;
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 404);
+    }
+    const read = readModelPerformance(h.d.db, slug, c.req.query(), new Date());
+    return read.ok ? c.json(read.body) : c.json({ error: read.error }, 400);
   });
 
   // boros's SLOs (boros#1200): the report the error budget policy reads (boros#1199), for the UI.

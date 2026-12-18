@@ -1,7 +1,7 @@
 import type { Role, RoutingMatrix } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import { Db } from "../db/database";
-import { aiPerformance, type ModelPerformance, modelPerformance } from "./performance";
+import { aiPerformance, type ModelPerformance, modelPerformance, modelPerformanceCells } from "./performance";
 
 const NOW = new Date("2026-12-10T12:00:00.000Z");
 
@@ -177,5 +177,165 @@ describe("figures for the routing matrix", () => {
       costPerMergedCardUsd: null,
       samples: 0,
     });
+  });
+});
+
+describe("actual model performance from the event history (boros#1282)", () => {
+  const AT = "2026-12-09T10:00:00.000Z";
+  const query = { days: 30 };
+
+  function seed(): Db {
+    return new Db(":memory:");
+  }
+
+  function addCard(db: Db, id: string, status: string, risk = "medium"): void {
+    db.run(
+      "INSERT INTO cards (project, id, status, risk, json, updated_at) VALUES ('app', ?, ?, ?, '{}', ?)",
+      id,
+      status,
+      risk,
+      NOW.toISOString(),
+    );
+  }
+
+  function addCall(
+    db: Db,
+    o: {
+      card: string;
+      session: string;
+      role?: string;
+      requested: string;
+      observed?: string | null;
+      at?: string;
+    },
+  ): void {
+    db.run(
+      `INSERT INTO llm_calls (semconv_version, at, provider, runtime, request_model, response_model, input_tokens,
+         output_tokens, cache_read_input_tokens, cache_creation_input_tokens, cache_creation_1h_input_tokens,
+         web_search_requests, project, card_id, session_id, phase, attempt, source, cost_usd, price_table_version, role)
+       VALUES ('v', ?, 'p', 'claude', ?, ?, 1, 1, 0, 0, 0, 0, 'app', ?, ?, 'implement', 1, 'call', 1, 'v', ?)`,
+      o.at ?? AT,
+      o.requested,
+      o.observed ?? null,
+      o.card,
+      o.session,
+      o.role ?? "fang",
+    );
+  }
+
+  function addRun(db: Db, session: string, total: number, at: string, durationMs = 1000): void {
+    db.run(
+      `INSERT INTO runs (id, session_id, runtime, model, input_tokens, output_tokens, cache_write_tokens, duration_ms, started_at)
+       VALUES (?, ?, 'claude', 'm', ?, 0, 0, ?, ?)`,
+      `${session}-${at}`,
+      session,
+      total,
+      durationMs,
+      at,
+    );
+  }
+
+  function addStop(db: Db, card: string, cause: string, plan: "retry" | "digest", at: string): void {
+    db.run(
+      `INSERT INTO card_stops (project, card_id, cause, reason, attempt, stopped_at, plan)
+       VALUES ('app', ?, ?, 'why', 1, ?, ?)`,
+      card,
+      cause,
+      at,
+      plan,
+    );
+  }
+
+  function addManualRetry(db: Db, card: string, id: string, at: string): void {
+    db.run(
+      `INSERT INTO undo_log (id, project, card_id, action, summary, undoable, at)
+       VALUES (?, 'app', ?, 'retry_card', 's', 1, ?)`,
+      id,
+      card,
+      at,
+    );
+  }
+
+  it("counts a session under the observed model and reports the requested to observed pair", () => {
+    const db = seed();
+    addCard(db, "APP-1", "done");
+    addCall(db, { card: "APP-1", session: "s1", requested: "opus", observed: "sonnet" });
+    const cells = modelPerformanceCells(db, "app", query, NOW);
+    expect(cells).toHaveLength(1);
+    expect(cells[0]).toMatchObject({
+      requestedModel: "opus",
+      observedModel: "sonnet",
+      samples: 1,
+      outcomes: { merged: 1, modelFailures: 0, quotaFailures: 0, open: 0 },
+    });
+  });
+
+  it("takes a session's tokens from its final cumulative total, not the sum of the totals", () => {
+    const db = seed();
+    addCard(db, "APP-1", "done");
+    addCall(db, { card: "APP-1", session: "s1", requested: "opus" });
+    addRun(db, "s1", 100, "2026-12-09T10:01:00.000Z", 1000);
+    addRun(db, "s1", 250, "2026-12-09T10:02:00.000Z", 2000);
+    addRun(db, "s1", 400, "2026-12-09T10:03:00.000Z", 3000);
+    expect(modelPerformanceCells(db, "app", query, NOW)[0]).toMatchObject({
+      tokens: 400,
+      durationMs: 6000,
+      unknown: [],
+    });
+  });
+
+  it("marks tokens and duration unknown for a session that reported no turn", () => {
+    const db = seed();
+    addCard(db, "APP-1", "done");
+    addCall(db, { card: "APP-1", session: "s1", requested: "opus" });
+    expect(modelPerformanceCells(db, "app", query, NOW)[0]).toMatchObject({
+      tokens: null,
+      durationMs: null,
+      unknown: ["durationMs", "tokens"],
+    });
+  });
+
+  it("counts a card blocked by quota as a quota failure and one failing review as a model failure", () => {
+    const db = seed();
+    addCard(db, "APP-1", "blocked");
+    addCard(db, "APP-2", "blocked");
+    addCall(db, { card: "APP-1", session: "s1", requested: "quota-model" });
+    addCall(db, { card: "APP-2", session: "s2", requested: "review-model" });
+    addStop(db, "APP-1", "quota_loop", "digest", "2026-12-09T11:00:00.000Z");
+    addStop(db, "APP-2", "review_exhausted", "digest", "2026-12-09T11:00:00.000Z");
+    const cells = modelPerformanceCells(db, "app", query, NOW);
+    expect(cells.find((c) => c.requestedModel === "quota-model")).toMatchObject({
+      quotaFailures: 1,
+      outcomes: { modelFailures: 0, quotaFailures: 1 },
+    });
+    expect(cells.find((c) => c.requestedModel === "review-model")).toMatchObject({
+      quotaFailures: 0,
+      outcomes: { modelFailures: 1, quotaFailures: 0 },
+    });
+  });
+
+  it("counts automatic retries and a manual retry_card separately per cell", () => {
+    const db = seed();
+    addCard(db, "APP-1", "in_progress");
+    addCall(db, { card: "APP-1", session: "s1", requested: "opus" });
+    addStop(db, "APP-1", "crash", "retry", "2026-12-09T11:00:00.000Z");
+    addStop(db, "APP-1", "ci_failed", "retry", "2026-12-09T11:30:00.000Z");
+    addStop(db, "APP-1", "no_changes", "digest", "2026-12-09T11:40:00.000Z");
+    addManualRetry(db, "APP-1", "u1", "2026-12-09T12:00:00.000Z");
+    expect(modelPerformanceCells(db, "app", query, NOW)[0]).toMatchObject({
+      retries: 2,
+      manualRetries: 1,
+    });
+  });
+
+  it("keeps only the cells of the asked role and risk", () => {
+    const db = seed();
+    addCard(db, "APP-1", "done", "medium");
+    addCard(db, "APP-2", "done", "low");
+    addCall(db, { card: "APP-1", session: "s1", requested: "opus", role: "chew" });
+    addCall(db, { card: "APP-1", session: "s2", requested: "opus", role: "fang" });
+    addCall(db, { card: "APP-2", session: "s3", requested: "opus", role: "chew" });
+    const cells = modelPerformanceCells(db, "app", { role: "chew", risk: "medium", days: 30 }, NOW);
+    expect(cells.map((c) => [c.role, c.risk])).toEqual([["chew", "medium"]]);
   });
 });
