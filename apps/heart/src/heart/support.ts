@@ -120,9 +120,6 @@ export const JANITOR_EVERY_MS = 60 * 60 * 1000;
 /** How long a fang that outlived a restart may take to finish its turn (ADR 0058). */
 export const DRAIN_TURN_MS = 30 * 60 * 1000;
 
-/** An eat paused for quota reads the provider's quota again when the stored reading is older than this. */
-export const QUOTA_READ_MAX_AGE_MS = 5 * 60_000;
-
 /** Set once a project's cards were listed in full, so an empty cache of it means it has none. */
 export const listedKey = (project: string): string => `cards-listed:${project}`;
 /** kv key of the cards a restart interrupted, which the tick starts again (FIX-65). */
