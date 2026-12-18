@@ -9,9 +9,11 @@ import {
 import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useState } from "react";
+import { ModelPerformance } from "../components/ModelPerformance";
 import { ReleaseMajor } from "../components/ReleaseMajor";
 import { AI_PATH, consumeSavedAiPage, hashOpensAiPage } from "../lib/ai-links";
 import { api } from "../lib/api";
+import { useHeart } from "../lib/hooks";
 import {
   loadOpenSections,
   SETTING_CHOICES,
@@ -389,6 +391,8 @@ export function SettingsPage() {
     queryFn: () =>
       api<Array<{ at: string; path: string; from: unknown; to: unknown }>>("GET", "/api/settings/changelog"),
   });
+  const heart = useHeart();
+  const performanceProject = heart.data?.projects?.[0]?.slug;
   const [openSections, setOpenSections] = useState(() => loadOpenSections());
   const navigate = useNavigate();
   // A link to a section opens it; one to what the AI page now holds (#ai, #ais, #roles, #runtimes) goes there.
@@ -470,6 +474,8 @@ export function SettingsPage() {
           </Link>
         </p>
       </section>
+
+      {performanceProject && <ModelPerformance project={performanceProject} />}
 
       {SETTINGS_SECTIONS.map((s) => (
         <CollapsibleSection key={s.key} title={s.title} help={s.help} {...collapsible(s.key)}>
