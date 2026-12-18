@@ -6,6 +6,17 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.56] - 2026-12-18
+
+### Added
+
+- Start rescue rounds in a clean session with a consolidated brief (boros#1281)
+
+### Fixed
+
+- Head falls back to the next eligible runtime when Claude context compaction fails due to quota (boros#1285)
+- Make review rounds converge with a stable findings ledger (boros#1279)
+
 ## [0.4.55] - 2026-12-16
 
 ### Fixed
