@@ -6,6 +6,13 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.61] - 2026-12-18
+
+### Fixed
+
+- A quota event without utilization never erases a known reading of the same window (boros#1347)
+- A fix merged after a release gets its own patch release (boros#1350)
+
 ## [0.4.60] - 2026-12-18
 
 ### Changed
