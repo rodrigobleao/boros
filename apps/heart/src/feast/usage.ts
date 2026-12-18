@@ -485,11 +485,13 @@ export class UsageTracker {
   }
 
   /**
-   * Whether an accepted event without utilization leaves the stored reading of its window as it is: the stored one has
-   * a value and has not expired. A refusal never does (it says the window is used up).
+   * Whether an accepted event without utilization leaves the stored reading of its window as it is: the stored one came
+   * from the runtime's quota reader (ADR 0055), has a value and has not expired. A refusal never does (it says the
+   * window is used up), and a stored reading from the runtime's own events is still replaced as before.
    */
   private keepsKnown(stored: Reading, e: RateLimitEvent): boolean {
     if (e.rejected || e.utilization !== null || stored.used === null || !stored.at) return false;
+    if (stored.source !== "quota_reader") return false;
     const expiry = readingExpiry(stored);
     return expiry === null || expiry > this.now().getTime();
   }

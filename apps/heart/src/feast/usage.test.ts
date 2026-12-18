@@ -272,7 +272,10 @@ describe("an event without utilization", () => {
 
   it("never reads as a drop or a change of limits", () => {
     const t = known();
-    t.usage.onRateLimit("claude", reading({ window: "weekly", windowMinutes: 10080, utilization: 0.3 }));
+    t.usage.onRateLimit(
+      "claude",
+      reading({ window: "weekly", windowMinutes: 10080, utilization: 0.3, source: "quota_reader" }),
+    );
     t.usage.onRateLimit("claude", blank());
     t.usage.onRateLimit("claude", blank({ window: "weekly", windowMinutes: 10080 }));
     expect(t.changes).toEqual([]);
