@@ -351,7 +351,8 @@ export class HeartScheduling {
 
   /**
    * The error budget policy in force for a project (boros#1199): while one of boros's SLOs is burned, the boros
-   * project's fix cards go first and its feature cards wait. Other projects are never read.
+   * project's fix cards go first and its feature cards yield to them, within slo.burnFeatureSlots (boros#1399). Other
+   * projects are never read.
    */
   budgetOf(this: Heart, slug: string): BudgetPolicy | undefined {
     return slug === BOROS_SLUG ? budgetPolicy(slug, this.errorBudget.current()) : undefined;
