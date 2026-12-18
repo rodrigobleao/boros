@@ -54,7 +54,8 @@ export class HeartReleases {
   releaseNow(this: Heart): string {
     if (!this.releases) throw new Error("boros cuts no release here: no GitHub access is configured");
     const outcome = this.releases.releaseNow();
-    if (outcome === "nothing") return "Nothing is batched: no patch release waits, so nothing starts.";
+    if (outcome === "nothing")
+      return "Nothing is batched: no patch release waits for its batch window, so nothing starts.";
     if (outcome === "already")
       return "The batched update is already going out: boros opens no other release.";
     // The next tick starts it, past the kill switch and the offline check like any due release; the board shows

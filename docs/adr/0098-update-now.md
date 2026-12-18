@@ -22,12 +22,15 @@ no Face ID). The request is stored with the batched commits it covers (`release:
 request merges only after green CI, the kill switch and offline still hold the release, and the updater applies the
 new tag at its safe drain (it still waits for cards in review).
 
-- A second request, while the first is pending or a patch release is already due at once, answers that it is already
-  going out and opens no other release.
-- The request ends once none of its commits is left in the batch: a fix merged after it waits for its own window,
-  even across a restart or a release pull request someone else merged.
-- With nothing batched (an urgent patch due at once with no batched commit included), it answers that nothing is
-  batched and starts nothing.
+- A second request, while the first is pending, answers that it is already going out and opens no other release.
+- The request ends once none of its commits is left unreleased. Its release is cut from main as it is when the
+  release pull request is prepared, like every release, so a fix merged after the request but before that ships with
+  it. A fix outside the released commit keeps its own batch window, even across a restart, a release pull request
+  someone else merged, or a release someone else cut between two looks at main: the request is checked again against
+  the fresh main when the release is prepared, and with its commits already released no release is opened for it.
+- With no patch release waiting for its batch window, it answers that nothing is batched and starts nothing. A patch
+  release due at once (a critical card, a rescue, a change to the update or recovery code, ADR 0078) is no batch,
+  whatever commits it will carry: it already goes out by itself.
 - Once the window closed or Update now was asked for, the board and `boros status boros` say why the release waits:
   main's CI, a retry after a failed step, a release in progress, the kill switch, boros offline, or going out now.
 

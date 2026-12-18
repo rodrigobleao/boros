@@ -559,7 +559,9 @@ describe("Update now on a batched patch release (boros#1390)", SLOW, () => {
     const { t, host } = releasingHeart(new Date(2026, 11, 9, 8, 0));
     await t.heart.tick();
     await t.heart.releases?.settled();
-    expect(t.heart.releaseNow()).toBe("Nothing is batched: no patch release waits, so nothing starts.");
+    expect(t.heart.releaseNow()).toBe(
+      "Nothing is batched: no patch release waits for its batch window, so nothing starts.",
+    );
     await t.heart.tick();
     await t.heart.releases?.settled();
     expect(host.states).toEqual([]);
@@ -584,21 +586,38 @@ describe("Update now on a batched patch release (boros#1390)", SLOW, () => {
     }
   });
 
-  it("releases early but the restart still waits for a card in review (the safe drain)", async () => {
+  it("hands the early release's tag to the updater, which restarts onto it only after the review under way", async () => {
     const c = borosCheckout();
+    // The heart runs the release v0.1.0 from this checkout, the release checkout: its updater follows tags, never main.
+    const origin = git(c.repo, "remote", "get-url", "origin").trim();
+    git(origin, "tag", "v0.1.0", "main");
+    git(c.repo, "fetch", "-q", "--tags", "origin");
+    const booted = c.head();
+    /** Like GitHub, the tag of a release lands on origin: that is where the updater finds it. */
+    class TaggingHost extends StatusHost {
+      override async createTag(_repo?: string, tag?: string, sha?: string): Promise<void> {
+        if (tag && sha) git(origin, "tag", tag, sha);
+      }
+    }
+    const host = new TaggingHost(() => c.latest());
     const restartedOn: string[] = [];
-    const host = new StatusHost(() => c.latest());
-    const t = setup(
+    let reviews = 0;
+    const time = { now: new Date(2026, 11, 9, 8, 0) };
+    const env = setup(
       {
         respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
         writes: { "notes/a.md": "a\n" },
-        hang: (opts, text) => opts.level === "investigator" && text.startsWith("Review the change now"),
+        hang: (opts, text) =>
+          opts.level === "investigator" && text.startsWith("Review the change now") && reviews++ === 0,
       },
       undefined,
       {
         repoDir: c.repo,
+        now: () => time.now,
         release: { host },
         update: {
+          // Every tick looks for a newer release tag, as the periodic look does.
+          checkEveryMs: 0,
           restart: () => restartedOn.push(c.head()),
           smoke: async () => ({ ok: true, output: "" }),
           install: async () => ({ ok: true, output: "" }),
@@ -607,7 +626,23 @@ describe("Update now on a batched patch release (boros#1390)", SLOW, () => {
         },
       },
     );
-    t.settings.update({ scheduler: { updateBatchMinutes: 0, updateDrainMinutes: 0 } });
+    // The same heart, with this checkout as its release checkout (~/.boros/release).
+    env.heart.stop();
+    const heart = new Heart({ ...env.heart.d, paths: { ...env.paths, release: c.repo } });
+    replaceHeart(heart);
+    const t = { ...env, heart };
+    expect(t.heart.updater.onRelease()).toBe(true);
+    const sessions: AgentSession[] = [];
+    const start = t.fake.start.bind(t.fake);
+    t.fake.start = (opts) => {
+      const session = start(opts);
+      if (opts.level === "investigator") sessions.push(session);
+      return session;
+    };
+    t.settings.update({
+      scheduler: { updateBatchMinutes: 0, updateDrainMinutes: 0 },
+      release: { patchBatchMinutes: 60 },
+    });
     t.heart.projects.upsert({
       slug: "boros",
       name: "boros",
@@ -627,19 +662,43 @@ describe("Update now on a batched patch release (boros#1390)", SLOW, () => {
     await until(() => agents(t.fake, "investigator")[0]?.messages.length === 1, WAIT);
     expect(t.backend.cards.get("boros/BOR-1")?.status).toBe("review");
 
-    // A fix is batched and the user asks for it now: the release goes out through its CI.
+    // A fix is batched for 09:00; nothing is released and nothing restarts while its window is open.
     c.merge("fix: batched");
+    const fix = c.latest();
     await t.heart.tick();
     await t.heart.releases?.settled();
+    expect(t.heart.feastUpdate()).toMatchObject({ state: "batched", release: { requested: false } });
+    expect(host.released).toEqual([]);
+
+    // Update now: the release goes out through main's CI and its pull request's CI, and its tag lands on origin.
     expect(t.heart.releaseNow()).toContain("releases the batched update now");
     await t.heart.tick();
     await t.heart.releases?.settled();
-    expect(host.released).toEqual(["v0.1.0"]);
+    expect(host.released).toEqual(["v0.1.1"]);
+    expect(host.states).toEqual(["merged"]);
+    expect(git(origin, "rev-parse", "v0.1.1^{commit}").trim()).toBe(fix);
 
-    // The new code reaches the updater: it waits for the review like any update, never restarting at once.
-    t.heart.updater.merged(project);
+    // The updater finds the new tag by itself, at its next fetch of origin's tags (every ten minutes), and holds the
+    // restart for the review under way (the safe drain).
+    time.now = new Date(2026, 11, 9, 8, 11);
     await t.heart.tick();
+    expect(t.heart.updater.waitingPastDeadline()).toEqual(["boros/BOR-1"]);
+    expect(await t.heart.command("boros", "rattle")).toContain("it waits for boros/BOR-1");
     expect(restartedOn).toEqual([]);
+    expect(c.head()).toBe(booted);
     expect(t.backend.cards.get("boros/BOR-1")?.status).toBe("review");
+
+    // The review ends: only then does the heart move to the early release and restart onto it, once.
+    await sessions[0]?.interrupt();
+    const deadline = Date.now() + WAIT;
+    while (Date.now() < deadline) {
+      await t.heart.idle();
+      await t.heart.tick();
+      await t.heart.idle();
+      if (restartedOn.length > 0) break;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    expect(restartedOn).toEqual([fix]);
+    expect(git(c.repo, "describe", "--tags", "--exact-match", "HEAD").trim()).toBe("v0.1.1");
   });
 });

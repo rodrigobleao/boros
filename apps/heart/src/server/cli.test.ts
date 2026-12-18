@@ -410,7 +410,8 @@ describe("POST /api/cli/release/now and /api/release/now (boros#1390)", () => {
     let released = 0;
     let requested = false;
     const releaseNow = vi.fn(() => {
-      if (!batched) return "Nothing is batched: no patch release waits, so nothing starts.";
+      if (!batched)
+        return "Nothing is batched: no patch release waits for its batch window, so nothing starts.";
       if (requested) return "The batched update is already going out: boros opens no other release.";
       requested = true;
       released++;
@@ -451,7 +452,7 @@ describe("POST /api/cli/release/now and /api/release/now (boros#1390)", () => {
     const t = releasing(false);
     const r = await t.post("/api/cli/release/now", { authorization: `Bearer ${TOKEN}` });
     expect(await r.json()).toEqual({
-      reply: "Nothing is batched: no patch release waits, so nothing starts.",
+      reply: "Nothing is batched: no patch release waits for its batch window, so nothing starts.",
     });
     expect(t.released()).toBe(0);
   });
