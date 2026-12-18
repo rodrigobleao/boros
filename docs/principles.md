@@ -32,7 +32,11 @@ added here (see ADR 0028). Each one cites when it was set and the cards that car
    refusal waits and resumes, a card too large is split, a card waiting for an unmerged card runs after it, a review
    loop goes to a judge, a red CI gets a verified fix. A wrong field is fixed in place on the same card, never by
    cancelling and recreating it; a card that cannot start (a contract nobody produces) is skipped alone while every
-   other card runs. The user never comes back to find the flow stuck. (2026-12-06; HEART-24, HEART-29, FIX-13)
+   other card runs. The user never comes back to find the flow stuck. Blocked-card triage (ADR 0093, ADR 0095) acts on
+   each blocked card from its stop: it retries, within a bound per card and per cause, or splits a card too wide for
+   one run, and asks the user once, with the cause, the attempts and the options, only when the bound is reached or
+   the next step is irreversible (deleting data, credentials, publishing), which boros never takes by itself.
+   (2026-12-06; HEART-24, HEART-29, FIX-13; 2026-12-18, #1296)
 7. **Errors are fixed proactively.** An error in boros's own code becomes a FIX card and runs unattended; an
    environment problem (disk, memory, network) becomes a machine warning, and the heart protects itself (it stops
    starting cards, cleans what it can). Nothing repeats silently. (2026-12-06; PR #183, HEART-36, HEART-40)

@@ -58,7 +58,9 @@ card or data. When the round ends, its outcome, duration, brief size, tokens and
 (kv `usage.rescue:<project>/<card>`); a value that could not be measured is recorded as unknown, never as 0. If the
 branch's head commit cannot be read, the round does not start and stays unspent. A normal review follows. If it still requests changes the card is blocked for `review_exhausted`, with the three rounds
 summed up in its stop, and blocked-card triage (ADR 0093) retries it on its branch, keeping its pull request, with the
-open findings quoted in its brief: at most 2 such retries per cause, then it escalates to the user once. A retried
+open findings quoted in its brief: at most 2 such retries per cause, then it escalates to the user once, and takes
+no further automatic retry for that cause. Triage never acts on a stop that needs an irreversible step (deleting
+data, credentials, publishing): it drops any pending automatic retry and asks the user (ADR 0095). A retried
 card gets the fang's review rounds again but never a second rescue round, also after a restart. Cards already blocked
 for `review_exhausted` when this arrived are retried once automatically to get their rescue round. Reorder the rescue
 row to change which AI goes first.

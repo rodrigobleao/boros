@@ -367,15 +367,24 @@ Blocked-card triage (#1278, `heart/blocked-triage.ts`, ADR 0093) is another cons
 card whose fix is on record does not wait for a human. It classifies each blocked occurrence by the stop that caused
 it, read from the event itself (the card's last stop recorded at or before the event and not resumed before it),
 never from the card's current status or its pending retry, which a due retry may have changed before the consumer
-runs. One action follows:
+runs. One action follows, checked in this order:
 
+- **escalate**, never act, when the stop needs an irreversible step (deleting data, credentials, publishing, read from
+  its reason by `irreversibleStep`; #1296, ADR 0095): whatever else the stop allows, triage drops its pending
+  automatic retry (ADR 0040) and tells the human once, with options to take the step themselves, narrow the card or
+  cancel it;
+- **split** when the stop shows the card's scope is too wide for one run (`scopeTooWide`: an `attempt_cap` stop, or
+  a reason that names the scope cap or asks for smaller cards), in place of any retry: the replan routine
+  (HEART-114) rewrites the card as its first piece (`update_card`) and creates the others (`create_cards`), chained by
+  `dependsOn`; the first piece keeps the card's id, branch and pull request and goes back to Ready with the split's
+  brief. Once per card: a piece of a split that stops as too wide again, or a split that cannot be made, escalates;
 - **retry** on the card's branch for `review_exhausted` after the rescue round (the causes in `RETRIED_CAUSES`), with
   an instruction that quotes the open review findings of its pull request (from the review ledger) and the criteria
   to check. At most 2 per card and cause and 4 per card. It is scheduled as the card's automatic retry (ADR 0040),
   the instruction added to its stop reason, after a backoff of 5 minutes tripled at each further retry of the card
   (at most an hour), so the tick's due retries start it with the same checks as any other;
 - **escalate** once to the human (a comment, a `card.needs_decision` notification and a note for the head) naming the
-  cause, the attempts and the options, when a bound is reached and the occurrence's stop is still the card's last;
+  cause, the attempts and the options, when a bound is reached (no further automatic retry is taken for that cause) and the occurrence's stop is still the card's last;
   the card stays blocked and the escalation ladder (ADR 0069) stays its fallback;
 - **defer** for everything else: a stop with an automatic retry (ADR 0040), a rescue round still to come (ADR 0053),
   a cause of the ladder (ADR 0069) or one triage does not retry (`ci_failed`, `out_of_scope`…, which keep their
@@ -384,7 +393,7 @@ runs. One action follows:
 Triage waits for the criteria reconciler's cursor to pass the event before it decides: an occurrence the reconciler
 corrected (its correction kept in `kv` for that event) is its own, and triage records nothing for it; otherwise the
 reconciler escalated or declined it, and triage acts. Every action keeps the card's branch and pull request (never
-`from: "scratch"`). A retry and an escalation write a digest note with their reason, in the transaction that marks
+`from: "scratch"`). A retry, a split and an escalation write a digest note with their reason, in the transaction that marks
 their row done; a defer writes none, its reason staying in its row. Each occurrence is one row of `blocked_triage`,
 keyed by the event's `seq` and written before acting, whose step is marked as the action goes (a retry is scheduled,
 and audited, in the same transaction that marks its row done, and only while the occurrence's stop is still the
