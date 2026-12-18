@@ -17,6 +17,7 @@ import {
 import { SweepLedger } from "../../sweep/ledger";
 import { triageRule } from "../../sweep/triage";
 import type { CheckedOutReferences } from "../ci-heal";
+import { checkCriteria, proofSection } from "../proof";
 import {
   batchedReview,
   confirmed,
@@ -409,6 +410,7 @@ export class RunnerReviewing {
     const retry = this.retryOf(project.slug, card.id);
     const pickedUp = retry?.cause === "review_exhausted";
     let checked = r.quickChecks === undefined;
+    let proof = r.proof ?? "";
     for (let round = 1; ; round++) {
       if (this.cancelledWhy(project, card))
         return stopped(await this.cancelled(project, card, fang, worktree));
@@ -422,7 +424,7 @@ export class RunnerReviewing {
           { ...this.current(project, card), risk },
           { references: r.references, preyDir: this.d.preyDir },
         ),
-        r.proof ?? "",
+        proof,
       );
       const widened = await this.scopeSections(project, card, worktree, base);
       // Started with the review, never before it: they run at the same time (HEART-170).
@@ -467,7 +469,7 @@ export class RunnerReviewing {
       this.attempts.reviewed(project.slug, card.id, reviewReason(round, findings));
       const exhausted = round >= this.d.settings.get().quality.maxReviewRounds;
       if ((exhausted || pickedUp) && !(this.d.recovery?.rescueUsed(project.slug, card.id) ?? true)) {
-        const rescued = await this.rescue(r, asked, pickedUp ? (retry?.blocked ?? null) : null);
+        const rescued = await this.rescue({ ...r, proof }, asked, pickedUp ? (retry?.blocked ?? null) : null);
         if (rescued.kind === "stopped") return rescued;
         return rescued.approved
           ? { kind: "approved", rounds: round + 1, report: rescued.report }
@@ -518,8 +520,27 @@ export class RunnerReviewing {
       await this.recordDecisions(project, card, report, fang);
       this.keepLessons(project, card, report);
       await wt.commitAll(`fix(${card.id}): address review findings`);
+      proof = await this.refreshProof(project, card, worktree, proof, report);
       if (r.hasRemote && r.push) await wt.push(r.branch, { rewritten: true });
     }
+  }
+
+  /**
+   * The criteria map the next review reads (boros#1273): the report's latest `criteria`, checked against the committed
+   * tree. Without a replacement, or when none of it holds, the previous map stays.
+   */
+  async refreshProof(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    worktree: string,
+    previous: string,
+    report: FangReport | null,
+  ): Promise<string> {
+    if (report?.criteria === undefined) return previous;
+    const { acceptance } = this.current(project, card);
+    const map = await checkCriteria(new Git(worktree), acceptance, report.criteria);
+    return map.entries.length === 0 ? previous : proofSection(acceptance, map.entries);
   }
 
   /**
@@ -564,9 +585,10 @@ export class RunnerReviewing {
     const ready = await this.integrateRound(r);
     if (ready) return ready;
     const current = this.current(project, card);
+    const proof = await this.refreshProof(project, card, worktree, r.proof ?? "", fixed.report);
     const reviewBrief = withFacts(
       cardBrief(project, { ...current, risk }, { references: r.references, preyDir: this.d.preyDir }),
-      r.proof ?? "",
+      proof,
     );
     const widened = await this.scopeSections(project, current, worktree, base);
     const findings = await quotaLooped(
