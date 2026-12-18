@@ -71,7 +71,7 @@ const MOVES: Record<"mitigating" | "mitigated", readonly IncidentState[]> = {
  * to raise the problem again and clear it.
  *
  * A repeat that only raises the count records nothing; a severity that rises is recorded as a change from the state
- * to itself, so the incident's notifications follow it getting worse (HEART-183, ADR 0090).
+ * to itself, so the incident's notifications follow it getting worse (HEART-183, ADR 0096).
  */
 export class Incidents {
   constructor(private readonly d: IncidentsDeps) {}

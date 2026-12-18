@@ -65,14 +65,6 @@ function harness() {
     settle,
     incidents: () => t.heart.incidents.open().filter((i) => i.detector === DETECTOR),
     notifications: () => t.heart.notifier.list(500).filter((n) => n.title.includes("Sessions fail to start")),
-    digestNotes: () =>
-      t.heart.d.db
-        .all<{ ref: string; title: string }>(
-          "SELECT ref, title FROM digest_items WHERE project = 'app' AND ref LIKE 'incident:%' ORDER BY rowid",
-        )
-        .map((r) => r.title),
-    headNotes: () =>
-      [...t.heart.headNotes.values()].flat().filter((n) => n.includes("Postmortem of incident")),
   };
   return h;
 }
@@ -124,56 +116,17 @@ describe("incident notifications (HEART-183)", () => {
     ]);
   });
 
-  it("puts non-critical incident notifications in the project's digest, never critical ones", async () => {
+  it("sends one notification when an operator mitigates the incident", async () => {
     const h = harness();
     await h.occur("warning");
-    await h.occur("warning");
-    await h.resolve();
-    expect(h.digestNotes()).toEqual([
-      "Incident (warning): Sessions fail to start",
-      "Incident resolved: Sessions fail to start",
-    ]);
-    const view = await h.t.heart.digest.view("app");
-    expect(view.items.filter((i) => i.ref.startsWith("incident:")).map((i) => i.title)).toEqual([
-      "Incident (warning): Sessions fail to start",
-      "Incident resolved: Sessions fail to start",
-    ]);
-  });
-
-  it("keeps critical incident notifications out of the digest: they push", async () => {
-    const h = harness();
-    await h.occur("critical");
-    await h.resolve();
-    expect(h.notifications()).toHaveLength(2);
-    expect(h.digestNotes()).toEqual([]);
-  });
-
-  it("asks the head for a postmortem once a critical incident resolves", async () => {
-    const h = harness();
-    await h.occur("critical");
     await h.settle();
-    expect(h.headNotes()).toEqual([]);
-    await h.resolve();
-    expect(h.headNotes()).toEqual([
-      expect.stringContaining("It needs a postmortem because it was critical."),
-    ]);
-  });
-
-  it("asks for no postmortem when a short warning incident boros found resolves", async () => {
-    const h = harness();
-    await h.occur("warning");
-    await h.resolve();
-    expect(h.notifications()).toHaveLength(2);
-    expect(h.headNotes()).toEqual([]);
-  });
-
-  it("asks for a postmortem when the user found the incident first", async () => {
-    const h = harness();
-    h.state.facts = { foundBy: "user" };
-    await h.occur("warning");
-    await h.resolve();
-    expect(h.headNotes()).toEqual([
-      expect.stringContaining("It needs a postmortem because the user found it before boros did."),
+    const [incident] = h.incidents();
+    if (!incident) throw new Error("the incident did not open");
+    h.t.heart.incidents.mark(incident.id, "mitigated");
+    await h.settle();
+    expect(h.notifications().map((n) => n.title)).toEqual([
+      "Incident mitigated: Sessions fail to start",
+      "Incident (warning): Sessions fail to start",
     ]);
   });
 });

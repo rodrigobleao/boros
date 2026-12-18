@@ -70,8 +70,8 @@ export function route(
 }
 
 /**
- * How loud an incident's notification is (HEART-183, ADR 0090): a critical incident holds work, so it pushes in every
- * period; any other is passive, never pushed, and reaches the user through the project's digest instead.
+ * How loud an incident's notification is (HEART-183, ADR 0096): a critical incident holds work, so it pushes in every
+ * period; any other is passive: recorded in the inbox, never pushed.
  */
 export function incidentLevel(severity: SignalSeverity): NotificationLevel {
   return severity === "critical" ? "time_sensitive" : "passive";

@@ -617,29 +617,3 @@ describe("boros's SLOs (boros#1200)", () => {
     expect(body.slos.find((s) => s.id === "blocked")?.burned).toBe(true);
   });
 });
-
-describe("incident notes (HEART-183)", () => {
-  it("lists each incident notification that did not push as a note, once per change", async () => {
-    const t = setup();
-    const opened = {
-      incident: 7,
-      seq: 41,
-      title: "Incident (warning): Cards of app blocked",
-      detail: "3 blocked",
-    };
-    t.digest.recordIncident("app", opened);
-    t.digest.recordIncident("app", opened);
-    t.digest.recordIncident("app", {
-      incident: 7,
-      seq: 52,
-      title: "Incident resolved: Cards of app blocked",
-      detail: "",
-    });
-    await t.digest.sync("app");
-    const view = await t.digest.view("app");
-    expect(view.items.map((i) => [i.kind, i.ref, i.title])).toEqual([
-      ["note", "incident:7:41", "Incident (warning): Cards of app blocked"],
-      ["note", "incident:7:52", "Incident resolved: Cards of app blocked"],
-    ]);
-  });
-});

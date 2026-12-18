@@ -97,11 +97,6 @@ export const RELEASE_REF = "release:";
 /** Refs a sync leaves alone: recorded when they happen, never read from the undo log. */
 /** Refs of quarantined flaky tests (FIX-139): notes synced from the CI record, resolved when the test leaves it. */
 export const QUARANTINE_REF = "quarantine:";
-/**
- * Refs of incident notifications that did not push (HEART-183, ADR 0090): notes, one per state change, recorded when it
- * happens (`incident:<id>:<event seq>`), so a replayed change is never a second item.
- */
-export const INCIDENT_REF = "incident:";
 /** Refs of cards an interview kept in the backlog (FIX-51): notes, recorded when it happens. */
 const KEPT_REF = "kept:";
 const recorded = (ref: string) => ref.startsWith(EXTENSION_REF) || ref.startsWith(RELEASE_REF);
@@ -247,21 +242,6 @@ export class DigestService {
       note.detail,
       this.d.now().toISOString(),
     );
-  }
-
-  /**
-   * An incident notification that did not push (a non-critical incident changed state) goes in the next digest: one
-   * note per change, keyed by the change's event so a replay adds nothing.
-   */
-  recordIncident(
-    project: string,
-    change: { incident: number; seq: number; title: string; detail: string },
-  ): void {
-    this.recordNote(project, {
-      ref: `${INCIDENT_REF}${change.incident}:${change.seq}`,
-      title: change.title,
-      detail: change.detail,
-    });
   }
 
   /**

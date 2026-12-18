@@ -134,7 +134,7 @@ export class Notifier {
 
   /**
    * Store a notification and push it when its level and the period say so. `options.level` overrides the event's
-   * configured level for this notification alone (an incident's comes from its severity, ADR 0090).
+   * configured level for this notification alone (an incident's comes from its severity, ADR 0096).
    */
   async emit(
     event: EventName,

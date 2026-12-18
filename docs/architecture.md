@@ -463,6 +463,12 @@ One open problem is one incident (HEART-98, `apps/heart/src/incidents/`). After 
   block onto that same issue, so the problem never has a second issue; a fix card owns the issue from then on (it is
   not closed on resolve). Without GitHub, incidents have no issue and the FIX card is created as usual. The heart's
   wiring of it comes with HEART-184.
+- Notifications follow the incident (HEART-183, ADR 0096): the consumer `incident-notifications` of the event log,
+  registered by `trackIncidents` on the first tick, sends one `heart.problem` notification per `incident.changed`
+  event, whoever made the change. A repeat records no event, so it sends nothing; a severity that rises records a
+  change from the state to itself (the incident got worse). Only a critical incident pushes (`incidentLevel`,
+  `time_sensitive`); any other is stored as `passive`, never pushed. The first time the consumer runs it starts at
+  the log's end.
 
 ### boros's own agents
 
