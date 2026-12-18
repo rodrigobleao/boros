@@ -21,6 +21,8 @@ import { unproducedContracts } from "../scheduler/preflight";
 import { type QueuePicture, queuePicture, queuePictureLines } from "../scheduler/queue-holders";
 import { planBatch } from "../scheduler/select";
 import { cardChatTitle, titleFromMessage } from "../sessions/chats";
+import { SEED_MESSAGES, withConversation } from "../sessions/manager";
+import type { HeadAction } from "../sessions/protocol";
 import { typedCommand } from "../sessions/protocol";
 import { transcriptFile } from "../status/board";
 import { maskSecrets } from "../transcripts/mask";
@@ -46,7 +48,12 @@ export class HeartHeads {
   ): InspectorTool[] {
     const reads = this.inspectorTools(project);
     if (!acts(session.kind)) return reads;
-    return [...reads, ...actionTools((action) => this.toolAction(project, session.id, action))];
+    return [
+      ...reads,
+      ...actionTools((action) =>
+        onceInTurn(this, session.id, action, () => this.toolAction(project, session.id, action)),
+      ),
+    ];
   }
 
   /** What the inspector tools of a session of this project read: the heart's own reads and services. */
@@ -213,6 +220,9 @@ export class HeartHeads {
     }
     // After a restart the interview continues where it stopped: seed the new head with the previous one.
     if (!seed && !existing) seed = this.previousGlobalConversation();
+    const instructions = this.instructions.global(this.projects.list(), memoryFor(this, null));
+    // The conversation a new global session inherits is not in its own messages: a fail-over keeps it (boros#1285).
+    const seeded = withConversation(instructions, seed);
     const info = this.sessions.start({
       project: null,
       kind: "global",
@@ -222,9 +232,8 @@ export class HeartHeads {
       cardId: null,
       cwd: this.d.paths.settingsRepo,
       level: "planner",
-      instructions:
-        this.instructions.global(this.projects.list(), memoryFor(this, null)) +
-        (seed ? `\n\n---\n\n## Conversation so far\n${seed}` : ""),
+      instructions: seeded,
+      baseInstructions: seeded,
       readDirs: [
         ...this.projects.list().flatMap((p) => p.repos.map((r) => r.path)),
         this.d.paths.prey,
@@ -249,6 +258,12 @@ export class HeartHeads {
     const project = this.projects.get(projectSlug);
     const [main, ...others] = project.repos;
     if (!main) throw new Error(`project ${projectSlug} has no repository`);
+    const instructions = this.instructions.head(
+      project,
+      this.d.settings.get(),
+      `${projectContext(project, this.prey, this.d.paths.references)}\n\n${this.statusFacts(projectSlug)}`,
+      memoryFor(this, projectSlug),
+    );
     const info = this.sessions.start({
       id: opts.id,
       project: projectSlug,
@@ -260,13 +275,9 @@ export class HeartHeads {
       // The head runs in the project's main repository (read-only), so the runtime loads its own rules.
       cwd: main.path,
       level: "planner",
-      instructions:
-        this.instructions.head(
-          project,
-          this.d.settings.get(),
-          `${projectContext(project, this.prey, this.d.paths.references)}\n\n${this.statusFacts(projectSlug)}`,
-          memoryFor(this, projectSlug),
-        ) + (opts.seed ? `\n\n---\n\n## Conversation so far\n${opts.seed}` : ""),
+      instructions: withConversation(instructions, opts.seed),
+      // A head moved to another AI after a quota refusal is seeded again from the chat (boros#1285).
+      baseInstructions: instructions,
       readDirs: [
         ...others.map((r) => r.path),
         this.d.paths.prey,
@@ -313,7 +324,7 @@ export class HeartHeads {
     const text = this.sessions
       .messages(sessionId)
       .filter((m) => m.role === "user" || m.role === "assistant")
-      .slice(-30)
+      .slice(-SEED_MESSAGES)
       .map((m) => `${m.role}: ${m.text}`)
       .join("\n");
     return text || undefined;
@@ -621,6 +632,35 @@ export class HeartHeads {
       "A running card switches model through a handoff: pause it (bask), then resume with another model.",
     );
   }
+}
+
+/** The action tool calls each head session made in its current turn, with their results (boros#1285). */
+const turnActions = new WeakMap<Heart, Map<string, { key: number; done: Map<string, string> }>>();
+
+/**
+ * Run a head's action tool call once per turn: when the turn was carried to another AI after a quota refusal, an
+ * action the first AI already ran is not run again, and the AI is told its earlier result instead. Results are kept
+ * for the session's current turn only.
+ */
+async function onceInTurn(
+  heart: Heart,
+  sessionId: string,
+  action: HeadAction,
+  run: () => Promise<string>,
+): Promise<string> {
+  const turn = heart.sessions.turnKey(sessionId);
+  const sessions = turnActions.get(heart) ?? new Map<string, { key: number; done: Map<string, string> }>();
+  turnActions.set(heart, sessions);
+  const known = sessions.get(sessionId);
+  const kept = known && known.key === turn.key ? known : { key: turn.key, done: new Map<string, string>() };
+  sessions.set(sessionId, kept);
+  const id = JSON.stringify(action);
+  const earlier = kept.done.get(id);
+  if (turn.carried && earlier !== undefined)
+    return `Not run again: the AI that started this turn already ran this ${action.action} before it ran out of quota. Its result: ${earlier}`;
+  const result = await run();
+  kept.done.set(id, result);
+  return result;
 }
 
 /**

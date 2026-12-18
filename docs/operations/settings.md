@@ -238,5 +238,15 @@ time and its source.
   retried by itself: it goes back to Ready on its branch when the window resets (plus a minute), or after
   `feast.quotaRetryMinutes` when no reset ahead is known. A retry refused again waits for the next reset the same way,
   so it is retried at most once per reset, and the Waiting on a human detector leaves it alone while that retry is pending.
+- A head chat's turn the runtime refused for quota (a project's chats, a card's chat and the global head) moves to
+  the next eligible AI of the `head` routing chain at once (ADR 0031): the AI that refused rests until its reset, and
+  the same message (kept once in the chat) goes to the next AI that is enabled, installed, passed the isolation test,
+  is not resting and whose runtime's quota reading shows no used-up window, seeded with the chat's last messages. A
+  model chosen for the chat by hand rests like any other. The new AI is told which tool calls the refused turn had
+  already made, and an action it already ran is not run again. Each AI of the chain is tried at most once per turn,
+  and the chat's log names every AI passed over and why. When none is left, the chat says when the window resets and
+  boros sends the message again by itself after it (plus a minute), also across a restart. Claude's "Prompt is too
+  long · automatic compaction failed: You've hit your … limit · resets …" is read as that quota refusal, not as a
+  context overflow, and never shows as the head's answer.
 - A review the runtime refused for quota waits like the card's fang and is then run again; a review that failed for
   any other runtime error is run again too. Neither is ever sent to the fang as review findings.
