@@ -16,7 +16,7 @@ import {
   tool,
 } from "@anthropic-ai/claude-agent-sdk";
 import { execa } from "execa";
-import type { ZodRawShape } from "zod";
+import { type ZodRawShape, z } from "zod";
 import type { InspectorTool } from "../inspector/types";
 import {
   type AgentEvent,
@@ -24,6 +24,7 @@ import {
   Channel,
   type LlmCall,
   type ModelTurnUsage,
+  type QuotaReading,
   type RuntimeAdapter,
   type StartOptions,
 } from "./types";
@@ -546,6 +547,120 @@ export function spawnClaude(o: SpawnOptions): SpawnedProcess & { pid?: number } 
   });
 }
 
+/**
+ * The Agent SDK's control request behind Claude Code's `/usage` (boros#1300). It is experimental: the SDK says its name
+ * will change once it is stable, so only this adapter names it, and a missing method is a reader failure, never a
+ * crash.
+ */
+const USAGE_METHOD = "usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET" as const;
+
+/**
+ * Asks Claude Code for its plan's usage and returns the raw answer; the adapter validates it. When `signal` aborts, the
+ * call stops what it started and rejects.
+ */
+export type ClaudeUsageCall = (signal?: AbortSignal) => Promise<unknown>;
+
+/** The reader's failures, each with one stable message, so the heart warns once per cause. */
+export const CLAUDE_QUOTA_ERRORS = {
+  missing: "the Claude Agent SDK has no usage method (it was renamed or removed)",
+  malformed: "Claude Code answered the usage request with an unknown shape",
+} as const;
+
+/**
+ * Ask a live Claude Code query for its plan's usage, skipping the transcript scan it does not need. Throws when the
+ * SDK no longer has the method.
+ */
+export async function usageOf(q: object): Promise<unknown> {
+  const call: unknown = (q as Record<string, unknown>)[USAGE_METHOD];
+  if (typeof call !== "function") throw new Error(CLAUDE_QUOTA_ERRORS.missing);
+  return await (call as (opts: { skipBehaviors: boolean }) => Promise<unknown>).call(q, {
+    skipBehaviors: true,
+  });
+}
+
+/**
+ * The real usage call: it starts a Claude Code process in streaming-input mode and never sends it a message, so no
+ * model turn runs; the usage request is a control request the process answers once initialized, from the plan's usage
+ * endpoint. Then the process is closed, also when `signal` aborts first (the heart gave up on the read). It loads no
+ * project settings and writes no transcript.
+ */
+export function usageCallWith(startQuery: typeof query): ClaudeUsageCall {
+  return async (signal) => {
+    signal?.throwIfAborted();
+    const abortController = new AbortController();
+    const input = new Channel<SDKUserMessage>();
+    const q = startQuery({
+      prompt: input,
+      options: {
+        settingSources: [],
+        persistSession: false,
+        allowedTools: [],
+        permissionMode: "dontAsk",
+        abortController,
+      },
+    });
+    const close = () => {
+      input.close();
+      q.close();
+      abortController.abort();
+    };
+    // The heart gave up on the read: the process goes at once, not when (if ever) it answers.
+    signal?.addEventListener("abort", close, { once: true });
+    try {
+      return await Promise.race([usageOf(q), aborted(signal)]);
+    } finally {
+      signal?.removeEventListener("abort", close);
+      close();
+    }
+  };
+}
+
+/** The usage call on the SDK's own `query`. */
+export const liveUsageCall: ClaudeUsageCall = usageCallWith(query);
+
+/** Rejects once `signal` aborts (never without one), with its reason. */
+function aborted(signal?: AbortSignal): Promise<never> {
+  return new Promise<never>((_, reject) => {
+    if (!signal) return;
+    const fail = () =>
+      reject(signal.reason instanceof Error ? signal.reason : new Error("the usage read was abandoned"));
+    if (signal.aborted) fail();
+    else signal.addEventListener("abort", fail, { once: true });
+  });
+}
+
+const UsageWindowAnswer = z
+  .object({ utilization: z.number().nullable(), resets_at: z.string().nullable() })
+  .nullish();
+
+const UsageAnswer = z.object({
+  rate_limits_available: z.boolean(),
+  rate_limits: z.object({ five_hour: UsageWindowAnswer, seven_day: UsageWindowAnswer }).nullable(),
+});
+
+function usageWindow(w: z.infer<typeof UsageWindowAnswer>, minutes: number): QuotaReading["session"] {
+  if (!w) return null;
+  const resets = w.resets_at === null ? Number.NaN : Date.parse(w.resets_at);
+  return {
+    // Already a percentage 0..100, as QuotaWindowReading wants.
+    usedPct: w.utilization,
+    windowMinutes: minutes,
+    resetsAt: Number.isFinite(resets) ? new Date(resets).toISOString() : null,
+  };
+}
+
+/** Claude's usage answer in the vendor-neutral shape: no plan limits (API key, Bedrock…) reads as both unknown. */
+export function claudeQuota(raw: unknown): QuotaReading {
+  const parsed = UsageAnswer.safeParse(raw);
+  if (!parsed.success) throw new Error(CLAUDE_QUOTA_ERRORS.malformed);
+  const { rate_limits_available, rate_limits } = parsed.data;
+  if (!rate_limits_available || rate_limits === null) return { session: null, weekly: null };
+  return {
+    session: usageWindow(rate_limits.five_hour, WINDOW_MINUTES.session),
+    weekly: usageWindow(rate_limits.seven_day, WINDOW_MINUTES.weekly),
+  };
+}
+
 export class ClaudeAdapter implements RuntimeAdapter {
   readonly id = "claude" as const;
 
@@ -565,7 +680,17 @@ export class ClaudeAdapter implements RuntimeAdapter {
     private readonly mountRoot: string,
     /** `feast.quotaResetGraceMinutes`, read when a refusal comes (FIX-253); the default without settings. */
     private readonly graceMinutes: () => number = () => DEFAULT_RESET_GRACE_MINUTES,
+    /** How the plan's usage is asked for (boros#1300): the live SDK call, or a stub in tests. */
+    private readonly usage: ClaudeUsageCall = liveUsageCall,
   ) {}
+
+  /**
+   * The plan's 5-hour and 7-day windows, read without a model turn (ADR 0055, boros#1300). Throws when the SDK has no
+   * usage method or the answer has an unknown shape; the heart then keeps its previous reading.
+   */
+  async readQuota(signal?: AbortSignal): Promise<QuotaReading> {
+    return claudeQuota(await this.usage(signal));
+  }
 
   async status() {
     try {

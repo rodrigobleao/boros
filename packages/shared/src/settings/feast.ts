@@ -12,6 +12,13 @@ export const feastSection = z.object({
    * tries again shortly instead of waiting for the same clock time tomorrow (FIX-253).
    */
   quotaResetGraceMinutes: z.number().min(0).default(15),
+  /**
+   * A runtime's quota reading older than this is read again by its read-only reader (ADR 0055) while work runs on it,
+   * and before a card or a review starts on it (boros#1300).
+   */
+  quotaReadMaxAgeMinutes: z.number().positive().default(5),
+  /** A read-only quota read that has not answered after this many seconds is abandoned; the reading stays as it was. */
+  quotaReadTimeoutSeconds: z.number().positive().default(30),
   /** project slug -> share (0..100). Normalized to sum 100 among active eats. */
   shares: z.record(z.string(), z.number().min(0).max(100)),
   /**

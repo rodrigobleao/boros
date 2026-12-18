@@ -170,9 +170,10 @@ export interface RuntimeAdapter {
   start(opts: StartOptions): AgentSession;
   /**
    * Optional read-only quota reader (ADR 0055): reads the plan's windows without starting a model turn. It throws
-   * when it cannot read (binary missing, timeout, unknown shape); a runtime with no such source leaves it out.
+   * when it cannot read (binary missing, timeout, unknown shape); a runtime with no such source leaves it out. `signal`
+   * aborts when the heart gives up on the read: the reader then stops whatever it started (a process, a connection).
    */
-  readQuota?(): Promise<QuotaReading>;
+  readQuota?(signal?: AbortSignal): Promise<QuotaReading>;
 }
 
 /** A tiny async queue used to feed streaming input and to expose events as an async iterable. */

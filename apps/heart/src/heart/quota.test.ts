@@ -933,3 +933,103 @@ describe("self-consumption dispatch (boros#1203)", () => {
     expect(t.started).toEqual(["APP-1"]);
   });
 });
+
+describe("quota read while work runs (boros#1300)", () => {
+  const T0 = Date.parse("2026-12-18T10:00:00Z");
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const reading = (): QuotaReading => ({
+    session: { usedPct: 30, windowMinutes: 300, resetsAt: iso(T0 + 3 * 3_600_000) },
+    weekly: null,
+  });
+
+  /** One Ready card, APP-1, whose fang's turn hangs; a fake reader that notes how many sessions existed at each read. */
+  function runningSetup() {
+    let clock = T0;
+    const sessionsAtRead: number[] = [];
+    const t = setup(
+      {
+        respond: () => report("done", { lessons: [] }),
+        hang: (opts) => opts.level === "executor",
+        quotaReading: () => {
+          sessionsAtRead.push(t.fake.sessions.length);
+          return reading();
+        },
+      },
+      undefined,
+      { now: () => new Date(clock) },
+    );
+    t.backend.cards.set(
+      "app/APP-1",
+      Card.parse({ ...newCard("APP-1"), project: "app", status: "ready", createdAt: "2026-12-01T00:00:00Z" }),
+    );
+    return {
+      ...t,
+      sessionsAtRead,
+      advance: (ms: number) => {
+        clock += ms;
+      },
+      bite: () => t.heart.command("app", "bite", "APP-1"),
+      fangRunning: () => t.heart.runner.turnsRunning().length === 1,
+    };
+  }
+
+  it("reads the quota of a card's runtime before the card starts, without a model call", async () => {
+    const t = runningSetup();
+    await t.bite();
+    await until(t.fangRunning);
+    expect(t.fangRunning()).toBe(true);
+    expect(t.fake.quotaReads).toBe(1);
+    expect(t.sessionsAtRead).toEqual([0]);
+    expect(t.heart.usage.get("fake").session.usedPct).toBe(30);
+  });
+
+  it("reads the quota before a review resumes on a runtime whose reading is unknown", async () => {
+    const t = runningSetup();
+    const project = t.heart.projects.get("app");
+    const card = t.backend.cards.get("app/APP-1") as Card;
+    t.heart.launch(project, { ...card, status: "review" });
+    await until(() => t.fake.quotaReads > 0);
+    expect(t.fake.quotaReads).toBe(1);
+    expect(t.sessionsAtRead).toEqual([0]);
+  });
+
+  it("reads a running card's runtime on the tick once its reading is older than the max age", async () => {
+    const t = runningSetup();
+    await t.bite();
+    await until(t.fangRunning);
+    expect(t.fake.quotaReads).toBe(1);
+    t.advance(6 * 60_000);
+    await t.heart.tick();
+    expect(t.fake.quotaReads).toBe(2);
+  });
+
+  it("does not read a running card's runtime while its reading is fresh", async () => {
+    const t = runningSetup();
+    await t.bite();
+    await until(t.fangRunning);
+    expect(t.fake.quotaReads).toBe(1);
+    t.advance(2 * 60_000);
+    await t.heart.tick();
+    expect(t.fake.quotaReads).toBe(1);
+  });
+
+  it("abandons a read that never answers at the timeout, and the tick completes", async () => {
+    let clock = T0;
+    const t = setup({ respond: () => report("done", { lessons: [] }) }, undefined, {
+      now: () => new Date(clock),
+    });
+    t.settings.update({ feast: { quotaReadTimeoutSeconds: 0.05 } });
+    let reads = 0;
+    t.fake.readQuota = () => {
+      reads++;
+      return new Promise<QuotaReading>(() => {});
+    };
+    t.heart.economy.setEat("app", "paused", "usage");
+    clock += 6 * 60_000;
+    await t.heart.tick();
+    expect(reads).toBe(1);
+    expect(
+      t.logged.some((l) => l.includes("quota reader of fake failed") && l.includes("did not answer")),
+    ).toBe(true);
+  });
+});

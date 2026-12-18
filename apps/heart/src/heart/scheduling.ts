@@ -679,8 +679,13 @@ export class HeartScheduling {
       this.now().toISOString(),
     );
     // Every way a card starts (tick, bite, resume, express) refreshes its write scope first (FIX-107).
+    // A start on a runtime whose quota reading is unknown or expired reads it first, without a model call (boros#1300).
     const p = this.freshScope(project, card)
-      .then((fresh) => (fresh ? this.runner.run(project, fresh) : undefined))
+      .then(async (fresh) => {
+        if (!fresh) return undefined;
+        await this.readQuotasBeforeStart();
+        return this.runner.run(project, fresh);
+      })
       .catch((e) => this.problem(e, `${card.id}`))
       .finally(() => {
         this.running.delete(key);

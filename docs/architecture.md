@@ -518,7 +518,9 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
 
 - **Claude** — Claude Agent SDK. Loads the repository's own settings (`settingSources: ["project"]`), never your
   personal `~/.claude`. boros's control skills are mounted as a plugin into heads. The SDK sandbox is configured from the boros policy and fails
-  closed. `rate_limit_event` gives the 5-hour and weekly usage. A refusal is read only from an error result whose whole text is
+  closed. `rate_limit_event` gives the 5-hour and weekly usage. Its read-only quota reader asks the SDK's experimental
+  usage control request of a Claude Code process that is never sent a message, so no model turn runs: `rate_limits`
+  `five_hour` and `seven_day` become the `session` and `weekly` windows (ADR 0094). A refusal is read only from an error result whose whole text is
   the refusal sentence, never from the model's text in a successful turn. The one exception is the refusal wrapped
   in a failed compaction ("Prompt is too long · automatic compaction failed: You've hit your … limit · resets …"):
   when it is the whole text, even of a successful result, it is that quota refusal, and Claude Code's own copy of it
