@@ -11,6 +11,11 @@ export interface BudgetPolicy {
   burned: readonly SloId[];
   /** Only the target of a named bite or a restart recovery, for this scheduling pass. */
   requestedCard?: string;
+  /**
+   * Cards holding a budget pass (boros#1351): started by a named bite, they keep it through their own automatic
+   * retries, until a stop waits for a human or they finish.
+   */
+  passes?: ReadonlySet<string>;
 }
 
 /** The policy in force for a project's cards under the SLO report, or undefined when none is (no SLO burned). */
@@ -25,9 +30,13 @@ export function budgetFirst(card: Card, policy: BudgetPolicy | undefined): numbe
   return policy && card.type !== "fix" ? 1 : 0;
 }
 
-/** Why a card waits for the error budget, or null: under the policy, a feature card waits until the SLOs recover. */
+/**
+ * Why a card waits for the error budget, or null: under the policy, a feature card waits until the SLOs recover,
+ * unless a bite or a restart asked for it now, or it holds a budget pass (boros#1351).
+ */
 export function budgetHold(card: Card, policy: BudgetPolicy | undefined): string | null {
-  if (!policy || card.type !== "feat" || policy.requestedCard === card.id) return null;
+  if (!policy || card.type !== "feat" || policy.requestedCard === card.id || policy.passes?.has(card.id))
+    return null;
   return `error budget burned (SLO ${policy.burned.join(", ")}): fix cards go first and features wait until it recovers`;
 }
 

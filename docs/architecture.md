@@ -169,7 +169,8 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   critical → high → normal → low → rank, ranked before unranked and lower first → among critical cards a fix first →
   critical path → lowest version → oldest; ADR 0070, superseding ADR 0052's ordering; the express slot stays for
   critical fixes); while one of boros's SLOs is burned, the error budget policy puts the boros project's fix cards before
-  all others and holds its feature cards until the SLOs recover, `scheduler/budget-policy.ts`, boros#1199), the queue in that order (`GET /api/projects/:slug/queue`, the next five in rattle), effective risk, and adaptive parallelism. Write scopes are optimistic (FIX-87,
+  all others and holds its feature cards until the SLOs recover, except a card a named bite started, which keeps a budget
+  pass through its automatic retries (boros#1351), `scheduler/budget-policy.ts`, boros#1199), the queue in that order (`GET /api/projects/:slug/queue`, the next five in rattle), effective risk, and adaptive parallelism. Write scopes are optimistic (FIX-87,
   `scheduler/concurrency.ts`): overlaps in lockfiles, changelogs, boros's heart module registry
   (`heart/registry-modules.ts`, built in, HEART-176) and `scheduler.mergeablePaths` never block; any other
   shared file takes up to `scheduler.sharedFileConcurrency` cards, and the conflict is resolved when the later card
@@ -565,7 +566,13 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
   when it is the whole text, even of a successful result, it is that quota refusal, and Claude Code's own copy of it
   is never delivered as the assistant's answer (boros#1285).
 - **Codex** — `codex exec --json` with its own sandbox mode. Off by default; enabled after it passes the isolation
-  test. Its `rate_limits` (primary and secondary) are mapped to the same `session` and `weekly` windows.
+  test. Its `rate_limits` (primary and secondary) are mapped to the same `session` and `weekly` windows. Its
+  read-only quota reader asks `codex app-server` for `account/rateLimits/read`. Like every reader, it runs again as
+  soon as a stored window's reset passes, on the next tick and before the next start, even when nothing runs on Codex.
+  A start joins a read already under way instead of planning on the old reading, and reads again when that read
+  began before the reset and answered with the old window. A reader that fails keeps the
+  previous reading, and its last cause (secrets masked) and time show in `inspect_economy` and the status
+  until a read succeeds (boros#1349).
 - **Fake** — deterministic test double used by the test suite and demos.
 
 ## A card from start to merge

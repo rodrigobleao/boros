@@ -522,7 +522,7 @@ export class SessionManager {
       }
   }
 
-  /** Why an AI rests now (a failed login shows on its runtime in Settings); null when it does not rest. */
+  /** Why an AI rests now (a failed login shows on its runtime on the AI page); null when it does not rest. */
   restCause(id: string): AvailabilityCause | null {
     if (!this.cooldowns.cooling(id)) return null;
     const cause = this.deps.db.kvGet(`${REST_CAUSE}${id}`);

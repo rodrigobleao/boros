@@ -143,7 +143,8 @@ export class HeartHeads {
     if (runtime) return runtime;
     const main = this.mainHold(project, card);
     if (main) return main;
-    const budget = budgetHold(card, this.budgetOf(project));
+    // A card holding a budget pass (bitten, on its automatic retry) is not held by the error budget (boros#1351).
+    const budget = budgetHold(card, this.budgetFor(project));
     if (
       budget &&
       !this.resumeList().includes(key) &&

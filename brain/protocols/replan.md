@@ -13,7 +13,8 @@ run one after the other. You read the project read-only; you never write, run co
 - Every piece's write scope holds at most the cap given in the message, and only paths the card could already write:
   a path its scope names or one of its globs covers, or a glob its scope holds. Never widen the work. Files a piece's
   scope implies (`scheduler.impliedScope`: sibling tests, changelog fragment, migrations registry, ADR number, module
-  wiring) never count toward the cap; the heart adds those the card's scope covers.
+  wiring) never count toward the cap; the heart adds those the card's scope covers. Neither do the files the card's
+  branch already changed, which the first piece keeps.
 - Prefer exact paths to globs: a piece that names the files it changes runs beside other cards.
 - Give each file to exactly one piece. When two pieces must both write a file, list it in both and mark it shared in
   every piece but its owner: `"shared": [{"entry": "<path>", "owner": <n>}]` (n the owner's place in the list, from

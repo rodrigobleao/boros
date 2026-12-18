@@ -8,6 +8,7 @@ import { ReviewLedger, type TrackedFinding } from "../pipeline/review";
 import type { FakeScript } from "../runtimes/fake";
 import {
   classify,
+  history,
   IRREVERSIBLE_OPTIONS,
   irreversibleStep,
   scopeTooWide,
@@ -651,6 +652,39 @@ describe("blocked-card triage of an irreversible step", () => {
     expect(asked).toHaveLength(2);
     expect(asked[1]?.body).toContain("irreversible step (credentials)");
     expect(retryComments(t)).toHaveLength(2);
+  });
+});
+
+describe("blocked-card triage history (sweep #49, #50)", () => {
+  function seed(
+    t: ReturnType<typeof heartWith>,
+    rows: Array<[number, string, string, string | null, string | null]>,
+  ) {
+    for (const [seq, action, cause, outcome, brief] of rows)
+      t.heart.d.db.run(
+        `INSERT INTO blocked_triage(event_seq, project, card_id, cause, action, reason, brief, step, outcome, decided_at)
+           VALUES (?, 'app', 'APP-1', ?, ?, 'r', ?, 'done', ?, '2026-12-10T10:00:00.000Z')`,
+        seq,
+        cause,
+        action,
+        brief,
+        outcome,
+      );
+  }
+
+  it("does not count a skipped escalation as told, so the next irreversible stop is escalated", () => {
+    const t = heartWith();
+    seed(t, [[1, "escalate", "fang_blocked", "skipped: superseded", IRREVERSIBLE_OPTIONS]]);
+    expect(history(t.heart, "app", "APP-1", "fang_blocked")).toMatchObject({
+      escalated: false,
+      escalatedIrreversible: false,
+    });
+  });
+
+  it("counts a split that failed and escalated as both split and escalated", () => {
+    const t = heartWith();
+    seed(t, [[1, "split", "fang_blocked", "escalated: the split failed", null]]);
+    expect(history(t.heart, "app", "APP-1", "fang_blocked")).toMatchObject({ split: true, escalated: true });
   });
 });
 

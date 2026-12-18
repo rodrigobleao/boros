@@ -278,6 +278,16 @@ describe("a split never gives a file to two pieces (boros#1299)", () => {
     expect(all.sort()).toEqual(files(0, 21));
   });
 
+  it("does not count the files the branch already changed toward the first piece's cap", () => {
+    const big = wide();
+    const pieces = [
+      { title: "A", acceptance: ["a"], writeScope: files(0, 15) },
+      { title: "B", acceptance: ["b"], writeScope: files(15, 21) },
+    ];
+    expect(checkPieces(big, pieces, 12)).toContain("piece 1 has 15 write scope entries, above 12");
+    expect(checkPieces(big, pieces, 12, undefined, files(0, 4))).toBeNull();
+  });
+
   it("refuses a file in two pieces unless one marks it shared with the other as its owner", () => {
     const big = wide();
     const both = (shared?: Array<{ entry: string; owner: number }>) => [

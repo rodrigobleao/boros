@@ -236,13 +236,15 @@ function lastReplanBlock(text: string): unknown {
 
 /**
  * Why a split may not be saved, or null: every piece within the cap, and no piece writes a path the card could not
- * (a glob only when the card had it, a path only when the card's scope covers it).
+ * (a glob only when the card had it, a path only when the card's scope covers it). The first piece's `inherited`
+ * files (already changed on the card's branch) do not count toward the cap.
  */
 export function checkPieces(
   card: Card,
   pieces: ReplanPiece[],
   cap: number,
   implied?: Pick<PieceImplied, "countable">,
+  inherited: readonly string[] = [],
 ): string | null {
   const inScope = withinScope(card);
   const problems: string[] = [];
@@ -253,9 +255,12 @@ export function checkPieces(
         `piece ${i + 1} has no write scope left: every file it listed is already changed on the card's branch, which the first piece keeps; give its work to the first piece or give it files still to do`,
       );
     // Implied entries (FIX-229) never count toward the cap, even when the piece lists them.
+    // The files the branch already changed, which the first piece keeps, never count either (boros#1299): a branch
+    // wider than the cap would otherwise make every answer fail.
+    const scope = i === 0 ? p.writeScope.filter((e) => !inherited.includes(e)) : p.writeScope;
     const counted = implied
-      ? implied.countable({ id: `${pieceArea(card)}-?${i + 1}`, repo: card.repo, writeScope: p.writeScope })
-      : p.writeScope;
+      ? implied.countable({ id: `${pieceArea(card)}-?${i + 1}`, repo: card.repo, writeScope: scope })
+      : scope;
     if (overCap(counted, cap))
       problems.push(`piece ${i + 1} has ${new Set(counted).size} write scope entries, above ${cap}`);
     for (const entry of p.writeScope) {
@@ -503,7 +508,7 @@ async function askPieces(
       if (parsed.success) {
         // The first piece keeps the branch, so it owns what the branch already changed (boros#1299).
         const pieces = inheritBranch(card, parsed.data.pieces, kept);
-        const problem = checkPieces(card, pieces, cap, d.implied);
+        const problem = checkPieces(card, pieces, cap, d.implied, kept);
         if (!problem) return { pieces };
         why = problem;
       } else if (lastReplanBlock(turn.text) !== null)

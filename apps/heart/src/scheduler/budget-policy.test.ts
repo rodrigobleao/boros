@@ -69,6 +69,15 @@ describe("error budget policy (boros#1199)", () => {
     expect(budgetHold(feature, undefined)).toBeNull();
   });
 
+  it("lets a feature holding a budget pass through and holds the others (boros#1351)", () => {
+    const policy = budgetPolicy("boros", report(20));
+    if (!policy) throw new Error("the budget should be burned");
+    const other = card({ id: "HEART-2", type: "feat" });
+    const passes = { ...policy, passes: new Set([feature.id]) };
+    expect(budgetHold(feature, passes)).toBeNull();
+    expect(budgetHold(other, passes)).toMatch(/error budget burned/);
+  });
+
   it("orders other card types after fixes without holding them", () => {
     const policy = budgetPolicy("boros", report(20));
     const chore = card({ id: "CHORE-1", type: "chore" });

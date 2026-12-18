@@ -27,7 +27,10 @@ asked for; the rest is the SLO's error budget, and an SLO whose bad outcomes exc
 While any SLO is burned, the error budget policy (`apps/heart/src/scheduler/budget-policy.ts`, boros#1199) changes the
 boros project's scheduling: its fix cards go ahead of every other card, whatever their priority, and its feature cards
 wait until every SLO recovers (other types still start, after the fixes). Interrupted cards and cards the user
-names with `bite <project> <card>` can still start, including named bites waiting for dependencies. The exception
+names with `bite <project> <card>` can still start, including named bites waiting for dependencies. A card a named
+bite started keeps a budget pass through its own automatic retries, so its retry starts again without a new bite; the
+pass is kept in the heart's database (it survives a restart) and ends once a stop has no automatic retry (it waits
+for a human) or the card is done or cancelled (boros#1351). The exception
 applies only to the error budget. File reservations, dependency checks and safety holds still apply. `inspect_scheduler` says why a feature waits
 (`error budget burned (SLO …)`). The heart recomputes the SLOs in the background at most every five minutes; other
 projects are never affected, and the kill switch and circuit breakers stay separate.
@@ -249,10 +252,19 @@ time and its source.
   While a card waits, the heart checks stale quota readings even when no eat is active.
 - Runtimes with a read-only quota reader (Codex, and Claude since ADR 0094) are read without a model turn: at boot, on
   the tick for the runtimes cards run on (and every runtime while work is paused for quota) once their reading is
-  older than `feast.quotaReadMaxAgeMinutes` (5), and before a card or its review starts when the reading is unknown or
-  that old. The boot read is awaited; the tick's read runs in the background, one round at a time, so a slow reader
-  never holds the tick up (the next tick plans on the reading as it stands). A read that has not answered after `feast.quotaReadTimeoutSeconds` (30) is abandoned; the reading stays as
-  it was, and the heart log warns once per cause until a read succeeds.
+  older than `feast.quotaReadMaxAgeMinutes` (5), and before a card or its review starts, for every enabled runtime
+  (whether or not anything runs on it), when the reading is unknown or that old. A reading one of whose windows
+  expired (its reset time passed) since the reader last ran is read again at once, however young it is: on the next
+  tick for every enabled runtime, and before the next start (boros#1349). A start that finds a read of the runtime
+  already under way (the tick's) waits for its answer instead of starting on the old reading; when that read began
+  before the reset and still answered with the old window, the runtime is read once more before the start goes on. A
+  reading's age is counted from when its windows were really read: clearing a window's use at its reset (or on
+  `boros resume`) never makes it look current. The boot read is awaited; the tick's read
+  runs in the background, one round at a time, so a slow reader never holds the tick up (the next tick plans on the
+  reading as it stands). A read that has not answered after `feast.quotaReadTimeoutSeconds` (30) is abandoned; the
+  reading stays as it was, the heart log warns once per cause, and the reader's last failure (cause, with secrets
+  masked, and time) shows in `inspect_economy` and the status, beside when the kept reading was read, until a read
+  succeeds.
 - A refusal for quota names when the window resets. Claude names only a clock time ("resets 1:30pm"), so boros reads
   it as the reset happening now when that time passed less than `feast.quotaResetGraceMinutes` (15) ago, or lies
   within a window's length of the last reset the runtime reported: the work tries again a minute later, never the
