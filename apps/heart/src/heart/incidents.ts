@@ -21,6 +21,7 @@ import { CULPRIT_DETECTOR } from "../update/culprit";
 import { registerHeartModule } from "./registry";
 import { RELEASE_LAG_DETECTOR, RELEASE_LAG_EVENT } from "./release-lag";
 import { SPEND_ALARM_TITLE, SPEND_ESCALATED_TITLE } from "./spend-alarm";
+import { MACHINE_PROBLEM_EVERY_MS } from "./support";
 
 /** The event log consumer that notifies incidents (HEART-183). */
 export const INCIDENT_NOTIFY_CONSUMER = "incident-notifications";
@@ -74,19 +75,16 @@ export function useProblemIssues(heart: Heart, issues: () => IncidentIssues | nu
  */
 export const TOLD_ELSEWHERE: ReadonlySet<string> = new Set([CULPRIT_DETECTOR]);
 
-/**
- * Detectors whose problem raised (opened, worse, open again) is told by their producer's own alert alone, even when
- * that alert was held back as a repeat of the same cause told within the hour (FIX-224): a heart problem
- * (`reportProblem`, boros#1070), whose `Problem in <where>` alert is its opening notification. Its later changes
- * (mitigating, mitigated, resolved) are the consumer's.
- */
-export const RAISED_BY_PRODUCER: ReadonlySet<string> = new Set([HEART_PROBLEM_DETECTOR]);
-
 /** The alert a detector's producer sends by itself when its problem starts or gets worse. */
 export interface OwnAlert {
   event: EventName;
   /** The titles that alert may have, for this incident. */
   titles: (incident: Incident) => string[];
+  /**
+   * How far back before an incident's opening (not a later change) a stored alert still tells it, when the producer
+   * holds a repeat of the same alert back for a while (FIX-224's hour); `OWN_ALERT_WINDOW_MS` when absent.
+   */
+  heldFor?: number;
 }
 
 /**
@@ -95,6 +93,12 @@ export interface OwnAlert {
  * is looked up, never assumed: when the producer's alert was held back or never sent, the consumer tells the change.
  */
 export const OWN_ALERTS: Readonly<Record<string, OwnAlert>> = {
+  // A heart problem's `Problem in <where>` alert (`reportProblem`, boros#1070), held back for an hour per cause.
+  [HEART_PROBLEM_DETECTOR]: {
+    event: "heart.problem",
+    titles: (i) => [titleOf(i)],
+    heldFor: MACHINE_PROBLEM_EVERY_MS,
+  },
   "spend-rate": { event: "heart.problem", titles: () => [SPEND_ALARM_TITLE, SPEND_ESCALATED_TITLE] },
   breakers: { event: "breaker.opened", titles: (i) => [`${i.key}: circuit breaker opened`] },
   [RELEASE_LAG_DETECTOR]: { event: RELEASE_LAG_EVENT, titles: (i) => [`boros is behind release ${i.key}`] },
@@ -139,8 +143,10 @@ export class HeartIncidents {
    * recorded in the inbox as passive, never pushed. Idempotent: the notification's id derives from the
    * event's `seq`, so an event delivered again (ADR 0072) is never stored or pushed twice. Changes older than the
    * consumer's start on this database send nothing, and neither does a change its producer told by itself: an
-   * incident of `TOLD_ELSEWHERE`, a heart problem raised (`RAISED_BY_PRODUCER`), or a problem raised (opened, worse,
-   * open again) whose own alert is stored (`OWN_ALERTS`).
+   * incident of `TOLD_ELSEWHERE`, or a problem raised (opened, worse, open again) whose own alert is stored
+   * (`OWN_ALERTS`). An opening whose producer held its alert back as a repeat (`heldFor`) is told by the same alert
+   * stored within that time, unless an earlier incident of the same problem ended after it: then the alert told that
+   * one, and the consumer tells this opening.
    */
   async notifyIncidentChange(this: Heart, event: IncidentChanged): Promise<void> {
     const since = this.d.db.kvGet(INCIDENT_NOTIFY_SINCE);
@@ -149,13 +155,15 @@ export class HeartIncidents {
     const incident = this.incidents.get(data.incident);
     if (!incident || TOLD_ELSEWHERE.has(incident.detector)) return;
     const raised = data.from === null || data.from === data.to || data.to === "open";
-    if (raised && RAISED_BY_PRODUCER.has(incident.detector)) return;
     const own = OWN_ALERTS[incident.detector];
     if (own && raised) {
       // A producer may store its alert a few promise turns after it raised the problem (reportProblem): read after.
       await new Promise<void>((resolve) => setImmediate(resolve));
       const at = Date.parse(event.at);
-      const window = [new Date(at - OWN_ALERT_WINDOW_MS), new Date(at + OWN_ALERT_WINDOW_MS)] as const;
+      const back = data.from === null && own.heldFor ? own.heldFor : OWN_ALERT_WINDOW_MS;
+      const ended = data.from === null ? this.endedBefore(incident) : null;
+      const start = Math.max(at - back, ended === null ? Number.NEGATIVE_INFINITY : Date.parse(ended));
+      const window = [new Date(start), new Date(at + OWN_ALERT_WINDOW_MS)] as const;
       if (this.notifier.sent(own.event, own.titles(incident), ...window)) return;
     }
     const slug = incident.project === "" ? BOROS_SLUG : incident.project;
@@ -164,6 +172,17 @@ export class HeartIncidents {
       level: incidentLevel(data.severity),
       key: `incident-change:${event.seq}`,
     });
+  }
+
+  /** When the latest earlier incident of the same problem (detector and key) was resolved; null when none was. */
+  endedBefore(this: Heart, incident: Incident): string | null {
+    const row = this.d.db.get<{ at: string | null }>(
+      "SELECT MAX(resolved_at) AS at FROM incidents WHERE detector = ? AND dedup_key = ? AND id < ?",
+      incident.detector,
+      incident.key,
+      incident.id,
+    );
+    return row?.at ?? null;
   }
 
   /**

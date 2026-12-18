@@ -53,6 +53,45 @@ describe("heart.problem alerts (FIX-224)", () => {
     ]);
   });
 
+  it("tells a problem that comes back within the hour of its alert, once its incident resolved", async () => {
+    const a = alerts();
+    await a.t.heart.reportProblem(new Error("write of card APP-1 failed"), "outbox");
+    a.advance(31 * 60 * 1000);
+    a.t.heart.incidents.follow({ raised: [], cleared: [] }, []);
+    await a.t.heart.reportProblem(new Error("write of card APP-2 failed"), "outbox");
+    await a.t.heart.eventConsumers.idle();
+    expect(
+      a
+        .count()
+        .map((n) => n.title)
+        .sort(),
+    ).toEqual([
+      "Incident (warning): Problem in outbox",
+      "Incident resolved: Problem in outbox",
+      "Problem in outbox",
+    ]);
+  });
+
+  it("tells a problem reopened from mitigated whose alert the hour held back", async () => {
+    const a = alerts();
+    await a.t.heart.reportProblem(new Error("write of card APP-1 failed"), "outbox");
+    const [incident] = a.t.heart.incidents.open().filter((i) => i.detector === HEART_PROBLEM_DETECTOR);
+    a.t.heart.incidents.mark(incident?.id ?? 0, "mitigated");
+    a.advance(5 * 60 * 1000);
+    await a.t.heart.reportProblem(new Error("write of card APP-2 failed"), "outbox");
+    await a.t.heart.eventConsumers.idle();
+    expect(
+      a
+        .count()
+        .map((n) => n.title)
+        .sort(),
+    ).toEqual([
+      "Incident mitigated: Problem in outbox",
+      "Incident open: Problem in outbox",
+      "Problem in outbox",
+    ]);
+  });
+
   it("keeps different causes apart", async () => {
     const a = alerts();
     await a.t.heart.reportProblem(new Error("first thing broke"), "outbox");

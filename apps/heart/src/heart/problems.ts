@@ -87,9 +87,9 @@ export class HeartProblems {
   /**
    * A problem of the heart itself (boros#1070): one incident per cause (`HEART_PROBLEM_DETECTOR`), so a burst of the
    * same problem is one incident whose count rises. Its opening (or reopening) is told by one `heart.problem` alert,
-   * the incident's own notification (`RAISED_BY_PRODUCER`), held back when the same cause was told within the hour
-   * (FIX-224); a repeat while it is open tells nothing, and its later changes (resolved once quiet for
-   * `incidents.quietMinutes`) are the incident consumer's. A problem from a source file of
+   * the incident's own notification (`OWN_ALERTS`), held back when the same cause was told within the hour (FIX-224),
+   * and then told by the incident consumer when that earlier alert does not tell it; a repeat while it is open tells
+   * nothing, and its later changes (resolved once quiet for `incidents.quietMinutes`) are the incident consumer's. A problem from a source file of
    * the repository the heart runs from is filed once as a FIX card on the incident's issue. Never throws.
    */
   async reportProblem(this: Heart, e: unknown, where = "heart"): Promise<void> {

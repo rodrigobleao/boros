@@ -486,10 +486,12 @@ One open problem is one incident (HEART-98, `apps/heart/src/incidents/`). After 
   raised and cleared in one pass, so a repeat raises its count and it resolves once the problem stayed away for
   `incidents.quietMinutes`. The same key files its FIX card once (kv `problem.filed.<key>`), on the incident's own
   issue (`problemIssues().fixCard`), so a burst of one problem is one incident, one issue and one card. Its opening
-  (or reopening) is told by the producer's `Problem in <where>` alert alone (`RAISED_BY_PRODUCER`), held back when
-  the same cause was told within the hour (FIX-224); a repeat tells nothing (it still feeds the burst watch, ADR
-  0076, and the issue's hourly comment); its later changes are the `incident-notifications` consumer's, and the
-  consumer `heart-problem-issues` comments them on the issue once it is the FIX card. A problem joined to an open
+  (or reopening) is told by the producer's `Problem in <where>` alert, its `OWN_ALERTS` entry. FIX-224 holds that
+  alert back when the same cause was told within the hour; the consumer then tells the change itself, unless it is an
+  opening and that earlier alert was stored after the last incident of the same problem ended (`heldFor`), when the
+  alert already told it. A repeat tells nothing (it still feeds the burst watch, ADR 0076, and the issue's hourly
+  comment); its later changes are the `incident-notifications` consumer's, and the consumer `heart-problem-issues`
+  comments them on the issue once it is the FIX card. A problem joined to an open
   card of the same problem, or with no source file of the repository the heart runs from, keeps no issue.
 - Notifications follow the incident (HEART-183, ADR 0096): the consumer `incident-notifications` of the event log,
   registered when the heart is built (before a tick, an operator or the culprit service can change an incident),
@@ -500,7 +502,7 @@ One open problem is one incident (HEART-98, `apps/heart/src/incidents/`). After 
   is never stored or pushed twice. The consumer reads every retained event but tells only the changes made since it
   first ran on the database (kv `incident-notifications.since`). A producer that alerts on its own keeps that alert as
   the change's one notification (`OWN_ALERTS`: the breaker's `breaker.opened`, the release lag's Needs you alert,
-  the `heart.problem` of an idle anomaly or a waiting case the heart caused, the spend alarm's): for a problem
+  the `heart.problem` of an idle anomaly or a waiting case the heart caused, a heart problem's, the spend alarm's): for a problem
   raised (opened, worse, open again) the consumer looks that alert up among the stored notifications, within two
   minutes of the change, and sends its own only when there is none (the producer held it back, or never sent it).
   The spend alarm's alert goes out through `tellOpening`, so it is not sent while its incident is open. The culprit
