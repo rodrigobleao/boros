@@ -1,4 +1,10 @@
-import { BOROS_SLUG, type Incident, type LoggedEvent } from "@boros/shared";
+import {
+  BOROS_SLUG,
+  type EventName,
+  type Incident,
+  type LoggedEvent,
+  type SignalSeverity,
+} from "@boros/shared";
 import type { DetectorPass } from "../detectors";
 import type { Heart } from "../heart";
 import type { IncidentChange } from "../incidents";
@@ -6,6 +12,8 @@ import { titleOf } from "../incidents/follow-up";
 import { incidentLevel } from "../notifications/route";
 import { CULPRIT_DETECTOR } from "../update/culprit";
 import { registerHeartModule } from "./registry";
+import { RELEASE_LAG_DETECTOR, RELEASE_LAG_EVENT } from "./release-lag";
+import { SPEND_ALARM_TITLE, SPEND_ESCALATED_TITLE } from "./spend-alarm";
 
 /** The event log consumer that notifies incidents (HEART-183). */
 export const INCIDENT_NOTIFY_CONSUMER = "incident-notifications";
@@ -17,15 +25,39 @@ export const INCIDENT_NOTIFY_CONSUMER = "incident-notifications";
 export const INCIDENT_NOTIFY_SINCE = "incident-notifications.since";
 
 /**
- * Detectors that tell the user themselves (ADR 0096): `opening` when their own alert is the incident's opening
- * notification (the spend alarm, the prompt growth), `all` when their own notification is the only one for the whole
- * incident (the culprit of a broken release, ADR 0082).
+ * Detectors whose incident is told wholly by their own notification (ADR 0096): the culprit of a broken release keeps
+ * the one passive `card.handoff` that ADR 0082 gives it, so none of its incident's changes is told again.
  */
-export const TOLD_BY_DETECTOR: Readonly<Record<string, "opening" | "all">> = {
-  "spend-rate": "opening",
-  "prompt-growth": "opening",
-  [CULPRIT_DETECTOR]: "all",
+export const TOLD_ELSEWHERE: ReadonlySet<string> = new Set([CULPRIT_DETECTOR]);
+
+/** The alert a detector's producer sends by itself when its problem starts or gets worse. */
+export interface OwnAlert {
+  event: EventName;
+  /** The titles that alert may have, for this incident. */
+  titles: (incident: Incident) => string[];
+}
+
+/**
+ * The alerts producers send on their own for a problem that is also an incident (ADR 0096). Such an alert, stored
+ * around the change (`OWN_ALERT_WINDOW_MS`), is that change's one notification, and the consumer sends no other. It
+ * is looked up, never assumed: when the producer's alert was held back or never sent, the consumer tells the change.
+ */
+export const OWN_ALERTS: Readonly<Record<string, OwnAlert>> = {
+  "spend-rate": { event: "heart.problem", titles: () => [SPEND_ALARM_TITLE, SPEND_ESCALATED_TITLE] },
+  breakers: { event: "breaker.opened", titles: (i) => [`${i.key}: circuit breaker opened`] },
+  [RELEASE_LAG_DETECTOR]: { event: RELEASE_LAG_EVENT, titles: (i) => [`boros is behind release ${i.key}`] },
+  idle: { event: "heart.problem", titles: (i) => [`Problem in the idle anomaly check of ${i.project}`] },
+  "waiting-on-human": {
+    event: "heart.problem",
+    titles: (i) => [`Problem in the waiting-on-human detector of ${i.project}`],
+  },
 };
+
+/**
+ * How far from an incident change a producer's own alert still tells it: producers alert in the tick that raises the
+ * problem, or (the circuit breaker) a tick before it; a restart in between only costs a second notification.
+ */
+export const OWN_ALERT_WINDOW_MS = 2 * 60_000;
 
 type IncidentChanged = Extract<LoggedEvent, { kind: "incident.changed" }>;
 
@@ -54,23 +86,50 @@ export class HeartIncidents {
    * that only raises the count is no change, so it sends nothing. Only a critical incident pushes; any other is
    * recorded in the inbox as passive, never pushed. Idempotent: the notification's id derives from the
    * event's `seq`, so an event delivered again (ADR 0072) is never stored or pushed twice. Changes older than the
-   * consumer's start on this database, and those a detector already told the user about itself (`TOLD_BY_DETECTOR`),
-   * send nothing.
+   * consumer's start on this database send nothing, and neither does a change its producer told by itself: an
+   * incident of `TOLD_ELSEWHERE`, or a problem raised (opened, worse, open again) whose own alert is stored
+   * (`OWN_ALERTS`).
    */
   async notifyIncidentChange(this: Heart, event: IncidentChanged): Promise<void> {
     const since = this.d.db.kvGet(INCIDENT_NOTIFY_SINCE);
     if (since !== null && event.at < since) return;
     const { data } = event;
     const incident = this.incidents.get(data.incident);
-    if (!incident) return;
-    const told = TOLD_BY_DETECTOR[incident.detector];
-    if (told === "all" || (told === "opening" && data.from === null)) return;
+    if (!incident || TOLD_ELSEWHERE.has(incident.detector)) return;
+    const own = OWN_ALERTS[incident.detector];
+    if (own && (data.from === null || data.from === data.to || data.to === "open")) {
+      // A producer may store its alert a few promise turns after it raised the problem (reportProblem): read after.
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const at = Date.parse(event.at);
+      const window = [new Date(at - OWN_ALERT_WINDOW_MS), new Date(at + OWN_ALERT_WINDOW_MS)] as const;
+      if (this.notifier.sent(own.event, own.titles(incident), ...window)) return;
+    }
     const slug = incident.project === "" ? BOROS_SLUG : incident.project;
     const { title, body } = incidentNotification(incident, data);
     await this.notifier.emit("heart.problem", title, body, `/p/${slug}/board`, {
       level: incidentLevel(data.severity),
       key: `incident-change:${event.seq}`,
     });
+  }
+
+  /**
+   * A producer's own alert that is its incident's opening notification (ADR 0096; the spend alarm): sent at the
+   * incident's level, whatever `heart.problem` is set to, and never while that incident is open, when the problem
+   * only repeats. The consumer finds it stored (`OWN_ALERTS`) and sends no second one.
+   */
+  tellOpening(
+    this: Heart,
+    of: { detector: string; key: string; severity: SignalSeverity },
+    title: string,
+    body: string,
+  ): void {
+    if (this.incidents.open().some((i) => i.detector === of.detector && i.key === of.key)) {
+      this.d.log?.warn(`${of.detector}:${of.key} repeats while its incident is open, not notified: ${title}`);
+      return;
+    }
+    void this.notifier
+      .emit("heart.problem", title, body, undefined, { level: incidentLevel(of.severity) })
+      .catch((e: unknown) => this.d.log?.warn(`the alert of ${of.detector}:${of.key}: ${String(e)}`));
   }
 }
 

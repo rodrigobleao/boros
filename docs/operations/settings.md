@@ -72,7 +72,9 @@ inspector tool definitions) and, once known, the real input tokens of its first 
 the project's status file show each role's average over the last 7 days with its heaviest parts. When a role's
 sessions of the last `detectors.promptGrowth.recentHours` (default 24) average more than `detectors.promptGrowth.pct`
 percent (default 20) over its sessions of the `detectors.promptGrowth.days` before (default 7, at least three
-sessions), boros sends one heart.problem for that role; it is sent again only after the growth stopped holding.
+sessions), boros opens a warning incident for that role, which sends one passive heart.problem (stored in the inbox,
+never pushed; ADR 0096). A role that grows again while its incident is open only raises the incident's count; it is
+told again only after that incident resolved, once the growth stopped holding for `incidents.quietMinutes`.
 
 A fang session keeps everything it was told, so its later turns are deltas (boros#1283): a `### ` section of a turn
 (such as the related cards) that the session already received unchanged is left out with a one-line note, a changed

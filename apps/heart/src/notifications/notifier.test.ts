@@ -233,4 +233,18 @@ describe("a level for one notification (HEART-183)", () => {
     expect(sent.payloads).toHaveLength(1);
     expect(n.list().filter((r) => r.title === "Incident (critical): z")).toHaveLength(1);
   });
+
+  it("finds a stored notification by its event, one of its titles and the time it was stored", async () => {
+    const { n } = setup();
+    await n.emit("breaker.opened", "app: circuit breaker opened", "3 failures");
+    const at = Date.parse(n.list()[0]?.at ?? "");
+    const around = [new Date(at - 1_000), new Date(at + 1_000)] as const;
+    expect(n.sent("breaker.opened", ["other", "app: circuit breaker opened"], ...around)).toBe(true);
+    expect(n.sent("heart.problem", ["app: circuit breaker opened"], ...around)).toBe(false);
+    expect(n.sent("breaker.opened", ["web: circuit breaker opened"], ...around)).toBe(false);
+    expect(n.sent("breaker.opened", ["app: circuit breaker opened"], new Date(at + 1), around[1])).toBe(
+      false,
+    );
+    expect(n.sent("breaker.opened", [], ...around)).toBe(false);
+  });
 });

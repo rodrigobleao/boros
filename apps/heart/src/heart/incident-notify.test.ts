@@ -1,9 +1,16 @@
-import type { Detector, LoggedEvent, SignalSeverity } from "@boros/shared";
+import { Card, type Detector, type LoggedEvent, type Project, type SignalSeverity } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
-import { replaceHeart, report, setup, stopHeart } from "../../test/heart-setup";
+import { approve, newCard, replaceHeart, report, setup, stopHeart, until } from "../../test/heart-setup";
+import { tempDir } from "../../test/temp";
+import { IDLE_ANOMALY_MS } from "../autopilot/anomaly";
+import type { PromptGrowth } from "../detectors/prompt-growth";
 import { Heart } from "../heart";
+import { MemoryIncidentIssues } from "../incidents";
 import { CULPRIT_DETECTOR } from "../update/culprit";
+import type { ReleaseLag } from "../update/updater";
 import { INCIDENT_NOTIFY_SINCE } from "./incidents";
+import { checkReleaseLag, useLagIssues } from "./release-lag";
+import { SPEND_ALARM_TITLE } from "./spend-alarm";
 
 afterEach(stopHeart);
 
@@ -180,18 +187,16 @@ describe("incident notifications delivered again, told elsewhere or from before 
     );
   });
 
-  it("sends nothing for the opening of a detector that alerts on its own, and tells its resolution", async () => {
+  it("tells the opening itself when the detector's own alert was never stored", async () => {
     const t = setup({ respond: () => report("done", { lessons: [] }) });
-    for (const detector of ["spend-rate", "prompt-growth"]) raise(t, detector);
+    raise(t, "spend-rate", "critical");
     await t.heart.eventConsumers.idle();
-    expect(t.heart.notifier.list().filter((n) => n.title.startsWith("Incident"))).toEqual([]);
-
-    const [incident] = t.heart.incidents.open().filter((i) => i.detector === "prompt-growth");
-    if (!incident) throw new Error("the incident did not open");
-    t.heart.incidents.mark(incident.id, "mitigated");
-    await t.heart.eventConsumers.idle();
-    expect(t.heart.notifier.list().map((n) => n.title)).toEqual([
-      "Incident mitigated: Problem of prompt-growth",
+    expect(t.heart.notifier.list()).toEqual([
+      expect.objectContaining({
+        title: "Incident (critical): Problem of spend-rate",
+        level: "time_sensitive",
+        pushed: 1,
+      }),
     ]);
   });
 
@@ -220,5 +225,225 @@ describe("incident notifications delivered again, told elsewhere or from before 
     await next.eventConsumers.idle();
     expect(next.d.db.kvGet(INCIDENT_NOTIFY_SINCE)).toBe(clock.toISOString());
     expect(next.notifier.list().filter((n) => n.title.includes("test-history"))).toEqual([]);
+  });
+});
+
+/** A heart on a clock the test moves; `later` moves it and runs one tick, then lets the consumers read. */
+function onClock(script: Parameters<typeof setup>[0] = { respond: () => report("done", { lessons: [] }) }) {
+  let clock = new Date("2026-12-10T10:00:00.000Z");
+  const t = setup(script, undefined, { now: () => clock });
+  const forward = (ms: number) => {
+    clock = new Date(clock.getTime() + ms);
+  };
+  const later = async (ms: number) => {
+    forward(ms);
+    await t.heart.tick();
+    await t.heart.autopilot.settled();
+    await t.heart.eventConsumers.idle();
+  };
+  /** Every notification of an incident change the consumer sent. */
+  const incidentNotes = () =>
+    t.heart.notifier
+      .list(500)
+      .filter((n) => n.title.startsWith("Incident"))
+      .map((n) => n.title);
+  const titled = (title: string) => t.heart.notifier.list(500).filter((n) => n.title === title);
+  const incident = (detector: string) => t.heart.incidents.open().find((i) => i.detector === detector);
+  return { t, clock: () => clock, forward, later, incidentNotes, titled, incident };
+}
+
+/** One session that is not a fang and what it spent, as the ledger stores it: enough to fire the spend alarm. */
+function spend(h: ReturnType<typeof onClock>, usd: number): void {
+  const at = h.clock().toISOString();
+  const id = `s-${at}`;
+  h.t.db.run(
+    `INSERT INTO sessions (id, project, kind, state, title, card_id, runtime, tier, role, started_at)
+     VALUES (?, 'app', 'judge', 'ended', 'judge', 'APP-1', 'fake', 'reasoning', 'judge', ?)`,
+    id,
+    at,
+  );
+  h.t.db.run(
+    `INSERT INTO llm_calls (semconv_version, at, provider, runtime, request_model, input_tokens, output_tokens,
+       cache_read_input_tokens, cache_creation_input_tokens, cache_creation_1h_input_tokens, web_search_requests,
+       project, card_id, session_id, phase, attempt, source, cost_usd, price_table_version)
+     VALUES ('1', ?, 'fake', 'fake', 'm', 1000, 100, 0, 0, 0, 0, 'app', 'APP-1', ?, 'judge', 1, 'test', ?, 'v1')`,
+    at,
+    id,
+    usd,
+  );
+}
+
+/** A Ready card that never starts while the project eats, and nothing explains why: the scheduler's bug. */
+async function neverStarts(h: ReturnType<typeof onClock>): Promise<void> {
+  const project = h.t.heart.projects.get("app");
+  await h.t.backend.createCard(
+    project,
+    Card.parse({ ...newCard("APP-1"), project: "app", createdAt: "2026-12-10T00:00:00Z", status: "ready" }),
+  );
+  await h.t.heart.cards(project);
+  h.t.heart.economy.next = () => null;
+  h.t.heart.launch = () => {};
+  h.t.heart.economy.setEat("app", "eating", null);
+}
+
+const MINUTES = 60_000;
+
+describe("incident notifications and the alerts producers send on their own (HEART-183)", () => {
+  it("the spend alarm is its incident's one opening notification, time sensitive whatever heart.problem is set to", async () => {
+    const h = onClock();
+    h.t.settings.update({ notifications: { events: { "heart.problem": "passive" } } });
+    spend(h, 20);
+    await h.later(0);
+    expect(h.incident("spend-rate")).toMatchObject({ severity: "critical", count: 1 });
+    expect(h.titled(SPEND_ALARM_TITLE)).toEqual([
+      expect.objectContaining({ level: "time_sensitive", pushed: 1 }),
+    ]);
+    expect(h.incidentNotes()).toEqual([]);
+  });
+
+  it("the spend alarm firing again while its incident is open sends nothing and raises the count", async () => {
+    const h = onClock();
+    h.t.settings.update({ incidents: { quietMinutes: 30 }, spend: { alarm: { coolMinutes: 5 } } });
+    spend(h, 20);
+    await h.later(0);
+    // The spend falls under the limit for a while, then climbs again after the pause, before the incident resolves.
+    await h.later(61 * MINUTES);
+    await h.later(MINUTES);
+    spend(h, 20);
+    await h.later(MINUTES);
+    expect(h.incident("spend-rate")).toMatchObject({ count: 2, state: "open" });
+    expect(h.t.heart.sessions.limiter.paused()?.since).toBe(h.clock().toISOString());
+    expect(h.titled(SPEND_ALARM_TITLE)).toHaveLength(1);
+    expect(h.incidentNotes()).toEqual([]);
+  });
+
+  it("a second spend alarm after the first incident resolved is told once again, within the hour", async () => {
+    const h = onClock();
+    h.t.settings.update({ incidents: { quietMinutes: 1 }, spend: { alarm: { coolMinutes: 1 } } });
+    spend(h, 20);
+    await h.later(0);
+    await h.later(61 * MINUTES);
+    await h.later(MINUTES);
+    await h.later(2 * MINUTES);
+    expect(h.incident("spend-rate")).toBeUndefined();
+    spend(h, 20);
+    await h.later(MINUTES);
+    expect(h.incident("spend-rate")).toMatchObject({ count: 1 });
+    expect(h.titled(SPEND_ALARM_TITLE)).toHaveLength(2);
+    expect(h.incidentNotes().filter((title) => !title.startsWith("Incident resolved"))).toEqual([]);
+  });
+
+  it("an open circuit breaker is told by its own notification alone", async () => {
+    const h = onClock();
+    for (const id of ["X-1", "X-2", "X-3"])
+      h.t.heart.safety.verdict(
+        "app",
+        { id, repo: "app" },
+        { kind: "code", failing: [`src/${id}.test.ts > works`], signature: id, startedAt: null },
+      );
+    expect(h.t.heart.safety.breakers.view("app").state).toBe("open");
+    await h.later(5_000);
+    expect(h.incident("breakers")).toMatchObject({ key: "app", severity: "critical" });
+    expect(h.titled("app: circuit breaker opened")).toHaveLength(1);
+    expect(h.incidentNotes()).toEqual([]);
+  });
+
+  it("a release lag is told by its Needs you alert alone", async () => {
+    const h = onClock();
+    const start = h.clock().getTime();
+    const lag: ReleaseLag = { running: "v0.4.1", newest: "v0.4.2", since: start };
+    Object.assign(h.t.heart.updater, { releaseLag: async () => lag, holding: () => false });
+    const project: Project = {
+      slug: "boros",
+      name: "boros",
+      repos: [{ name: "boros", path: tempDir("incident-notify-lag"), github: "me/boros" }],
+    };
+    h.t.heart.projects.upsert(project);
+    const issues = new MemoryIncidentIssues((_issue, card) => void h.t.backend.createCard(project, card));
+    useLagIssues(h.t.heart, () => issues);
+    h.forward(61 * MINUTES);
+    await checkReleaseLag(h.t.heart);
+    await h.t.heart.idle();
+    await h.t.heart.eventConsumers.idle();
+    expect(h.incident("release-lag")).toMatchObject({ key: "v0.4.2", severity: "critical" });
+    expect(h.titled("boros is behind release v0.4.2")).toHaveLength(1);
+    expect(h.incidentNotes()).toEqual([]);
+  });
+
+  it("an idle anomaly the heart files as a bug is told by that problem's notification alone", async () => {
+    const h = onClock({ respond: () => approve });
+    await neverStarts(h);
+    await h.later(0);
+    await h.later(IDLE_ANOMALY_MS);
+    await until(() => h.titled("Problem in the idle anomaly check of app").length > 0);
+    await h.t.heart.eventConsumers.idle();
+    expect(h.incident("idle")).toMatchObject({ key: "app", severity: "critical" });
+    expect(h.titled("Problem in the idle anomaly check of app")).toHaveLength(1);
+    expect(h.incidentNotes()).toEqual([]);
+  });
+
+  it("tells an idle anomaly's incident itself when the problem's own alert is held back as a repeat", async () => {
+    const h = onClock({ respond: () => approve });
+    await neverStarts(h);
+    // The same problem was told ten minutes ago: its alert now is held back for an hour (FIX-224).
+    h.t.heart.notify(
+      "heart.problem",
+      "Problem in the idle anomaly check of app",
+      "Ready cards, quota available and nothing running for 2 minutes in an eating project, yet no card starts and nothing explains why",
+    );
+    h.forward(10 * MINUTES);
+    await h.later(0);
+    await h.later(IDLE_ANOMALY_MS);
+    await until(() => h.incident("idle") !== undefined);
+    await h.t.heart.eventConsumers.idle();
+    expect(h.titled("Problem in the idle anomaly check of app")).toHaveLength(1);
+    expect(h.incidentNotes()).toHaveLength(1);
+    expect(h.incidentNotes()[0]).toMatch(/^Incident \(critical\): app has Ready cards and nothing running/);
+  });
+
+  it("a waiting case the heart causes is told by that problem's notification alone", async () => {
+    const h = onClock({ respond: (opts) => (opts.level === "planner" ? "ok" : approve) });
+    h.t.heart.head("app");
+    await neverStarts(h);
+    await h.later(0);
+    await h.later(15 * MINUTES);
+    await until(() => h.titled("Problem in the waiting-on-human detector of app").length > 0);
+    await h.t.heart.eventConsumers.idle();
+    expect(h.incident("waiting-on-human")).toMatchObject({ severity: "critical" });
+    expect(h.titled("Problem in the waiting-on-human detector of app")).toHaveLength(1);
+    expect(h.incidentNotes()).toEqual([]);
+  });
+
+  it("prompt growth is one passive notification, and none when the role grows again while its incident is open", async () => {
+    const h = onClock();
+    h.t.settings.update({ incidents: { quietMinutes: 30 } });
+    const grown: PromptGrowth = {
+      role: "fang",
+      recentTokens: 1280,
+      baselineTokens: 1000,
+      pct: 28,
+      recentSessions: 3,
+      baselineSessions: 9,
+    };
+    let growth: PromptGrowth[] = [grown];
+    h.t.heart.sessions.promptSizes.growth = () => growth;
+    await h.later(0);
+    const told = () => h.t.heart.notifier.list(500).filter((n) => n.title.includes("fixed prompt of fang"));
+    expect(told()).toEqual([
+      expect.objectContaining({
+        title: "Incident (warning): the fixed prompt of fang sessions grew 28% (~1000 → ~1280 tokens)",
+        event: "heart.problem",
+        level: "passive",
+        pushed: 0,
+      }),
+    ]);
+    // The growth stops holding at the next reading and is back at the one after, before the incident resolves.
+    growth = [];
+    await h.later(10 * MINUTES);
+    await h.later(1_000);
+    growth = [grown];
+    await h.later(10 * MINUTES);
+    expect(h.incident("prompt-growth")).toMatchObject({ key: "fang", count: 2 });
+    expect(told()).toHaveLength(1);
   });
 });

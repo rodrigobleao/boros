@@ -132,6 +132,20 @@ export class Notifier {
     this.snapshotSubscriptions();
   }
 
+  /** Whether a notification of this event with one of these titles was stored between two moments, both included. */
+  sent(event: EventName, titles: readonly string[], from: Date, to: Date): boolean {
+    if (titles.length === 0) return false;
+    const row = this.db.get<{ id: string }>(
+      `SELECT id FROM notifications WHERE event = ? AND title IN (${titles.map(() => "?").join(",")})
+         AND at >= ? AND at <= ? LIMIT 1`,
+      event,
+      ...titles,
+      from.toISOString(),
+      to.toISOString(),
+    );
+    return row !== undefined;
+  }
+
   /**
    * Store a notification and push it when its level and the period say so. `options.level` overrides the event's
    * configured level for this notification alone (an incident's comes from its severity, ADR 0096). `options.key`
