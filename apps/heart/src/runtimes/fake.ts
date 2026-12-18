@@ -33,8 +33,15 @@ export interface FakeScript {
   writes?: Record<string, string> | ((opts: StartOptions) => Record<string, string>);
   /** Tool calls the agent "makes" on each turn before answering. */
   tools?: (turn: number) => Array<{ name: string; summary: string }>;
-  /** A turn the runtime refuses because its quota is exhausted (when this returns a reset time or null). */
-  quota?: (opts: StartOptions, text: string, turn: number) => { resetsAt: string | null } | undefined;
+  /**
+   * A turn the runtime refuses because its quota is exhausted (when this returns a reset time or null), on the session
+   * window unless it names another. `replay`: the runtime delivers the refusal twice, as a replayed stream does.
+   */
+  quota?: (
+    opts: StartOptions,
+    text: string,
+    turn: number,
+  ) => { resetsAt: string | null; window?: "session" | "weekly"; replay?: boolean } | undefined;
   /**
    * A turn the runtime cannot serve for another availability reason (a failed login, an unreachable service, a context
    * that overflowed): it ends as an error that says so.
@@ -180,23 +187,26 @@ export class FakeAdapter implements RuntimeAdapter {
           const refused = this.script.quota?.(opts, text, turn);
           if (refused) {
             state.turn++;
-            events.push({
-              type: "rate_limit",
-              window: "session",
-              windowMinutes: 300,
-              utilization: 1,
-              resetsAt: refused.resetsAt,
-              rejected: true,
-              source: "fake",
-            });
-            events.push({
-              type: "result",
-              isError: true,
-              text: "Quota exhausted.",
-              costUsd: state.cost,
-              durationMs: 5,
-              usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-            });
+            const window = refused.window ?? "session";
+            for (let i = refused.replay ? 2 : 1; i > 0; i--) {
+              events.push({
+                type: "rate_limit",
+                window,
+                windowMinutes: window === "session" ? 300 : 7 * 24 * 60,
+                utilization: 1,
+                resetsAt: refused.resetsAt,
+                rejected: true,
+                source: "fake",
+              });
+              events.push({
+                type: "result",
+                isError: true,
+                text: "Quota exhausted.",
+                costUsd: state.cost,
+                durationMs: 5,
+                usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+              });
+            }
             return;
           }
           const unavailable = this.script.unavailable?.(opts, text, turn);

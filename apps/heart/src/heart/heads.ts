@@ -21,6 +21,7 @@ import { unproducedContracts } from "../scheduler/preflight";
 import { type QueuePicture, queuePicture, queuePictureLines } from "../scheduler/queue-holders";
 import { planBatch } from "../scheduler/select";
 import { cardChatTitle, titleFromMessage } from "../sessions/chats";
+import { SEED_MESSAGES, withConversation } from "../sessions/manager";
 import { typedCommand } from "../sessions/protocol";
 import { transcriptFile } from "../status/board";
 import { maskSecrets } from "../transcripts/mask";
@@ -213,6 +214,7 @@ export class HeartHeads {
     }
     // After a restart the interview continues where it stopped: seed the new head with the previous one.
     if (!seed && !existing) seed = this.previousGlobalConversation();
+    const instructions = this.instructions.global(this.projects.list(), memoryFor(this, null));
     const info = this.sessions.start({
       project: null,
       kind: "global",
@@ -222,9 +224,8 @@ export class HeartHeads {
       cardId: null,
       cwd: this.d.paths.settingsRepo,
       level: "planner",
-      instructions:
-        this.instructions.global(this.projects.list(), memoryFor(this, null)) +
-        (seed ? `\n\n---\n\n## Conversation so far\n${seed}` : ""),
+      instructions: withConversation(instructions, seed),
+      baseInstructions: instructions,
       readDirs: [
         ...this.projects.list().flatMap((p) => p.repos.map((r) => r.path)),
         this.d.paths.prey,
@@ -249,6 +250,12 @@ export class HeartHeads {
     const project = this.projects.get(projectSlug);
     const [main, ...others] = project.repos;
     if (!main) throw new Error(`project ${projectSlug} has no repository`);
+    const instructions = this.instructions.head(
+      project,
+      this.d.settings.get(),
+      `${projectContext(project, this.prey, this.d.paths.references)}\n\n${this.statusFacts(projectSlug)}`,
+      memoryFor(this, projectSlug),
+    );
     const info = this.sessions.start({
       id: opts.id,
       project: projectSlug,
@@ -260,13 +267,9 @@ export class HeartHeads {
       // The head runs in the project's main repository (read-only), so the runtime loads its own rules.
       cwd: main.path,
       level: "planner",
-      instructions:
-        this.instructions.head(
-          project,
-          this.d.settings.get(),
-          `${projectContext(project, this.prey, this.d.paths.references)}\n\n${this.statusFacts(projectSlug)}`,
-          memoryFor(this, projectSlug),
-        ) + (opts.seed ? `\n\n---\n\n## Conversation so far\n${opts.seed}` : ""),
+      instructions: withConversation(instructions, opts.seed),
+      // A head moved to another AI after a quota refusal is seeded again from the chat (boros#1285).
+      baseInstructions: instructions,
       readDirs: [
         ...others.map((r) => r.path),
         this.d.paths.prey,
@@ -313,7 +316,7 @@ export class HeartHeads {
     const text = this.sessions
       .messages(sessionId)
       .filter((m) => m.role === "user" || m.role === "assistant")
-      .slice(-30)
+      .slice(-SEED_MESSAGES)
       .map((m) => `${m.role}: ${m.text}`)
       .join("\n");
     return text || undefined;

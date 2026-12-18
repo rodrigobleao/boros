@@ -179,15 +179,28 @@ export interface RefusalContext {
  * nothing outside this adapter knows its wording: the window, and when it resets. Null when the text is not such a
  * refusal: the refusal must be the whole text (anchored and short), so a message that merely quotes the sentence is
  * never read as one.
+ *
+ * The refusal may also come wrapped in a failed context compaction (boros#1285): "Prompt is too long · automatic
+ * compaction failed: You've hit your weekly limit · resets 9pm (America/Fortaleza)". The context did not overflow for
+ * good: the compaction that would have made room was refused for quota, so it reads as the quota refusal it wraps.
  */
 const MAX_REFUSAL_LENGTH = 200;
+
+/** The wrapper a failed compaction puts around a quota refusal (boros#1285), anchored at the start of the text. */
+const COMPACTION_WRAPPER = /^prompt is too long\s*[·:\u2013-]\s*automatic compaction failed:\s*/i;
+
+/** Whether the whole text is a quota refusal wrapped in a failed compaction: no model answers with exactly that. */
+export function compactionRefusal(text: string): boolean {
+  const trimmed = text.trim();
+  return COMPACTION_WRAPPER.test(trimmed) && quotaRefusal(trimmed) !== null;
+}
 
 export function quotaRefusal(
   text: string,
   now: Date = new Date(),
   context: RefusalContext = {},
 ): { window: "session" | "weekly"; resetsAt: string | null } | null {
-  const trimmed = text.trim();
+  const trimmed = text.trim().replace(COMPACTION_WRAPPER, "");
   if (trimmed.length > MAX_REFUSAL_LENGTH) return null;
   const hit = /^you(?:'|’)ve hit your ([^·\n]*?)limit\b[^\n]*$/i.exec(trimmed);
   if (!hit) return null;
@@ -247,8 +260,13 @@ function toEvents(m: SDKMessage, reading?: RefusalReading): AgentEvent[] {
         : [];
     case "assistant": {
       const out: AgentEvent[] = [];
+      // Claude Code delivers its own refusal as an assistant message too: it is no answer of the model's, and the
+      // turn's result reports it as a used-up window (boros#1285).
+      const synthetic = m.error !== undefined || m.message.model === "<synthetic>";
+      const refusal = (text: string) => compactionRefusal(text) || (synthetic && quotaRefusal(text) !== null);
       for (const block of m.message.content) {
-        if (block.type === "text" && block.text.trim()) out.push({ type: "text", text: block.text });
+        if (block.type === "text" && block.text.trim() && !refusal(block.text))
+          out.push({ type: "text", text: block.text });
         if (block.type === "tool_use") {
           const input = JSON.stringify(block.input ?? {});
           out.push({
@@ -272,8 +290,9 @@ function toEvents(m: SDKMessage, reading?: RefusalReading): AgentEvent[] {
       );
       const text = m.subtype === "success" ? m.result : `error: ${m.subtype}`;
       // In case the SDK sent no rejected rate_limit_event: the refusal reaches the heart in the common shape. Only an
-      // error result can be a refusal: the text of a successful turn is the model's, which may quote the sentence.
-      const refusal = m.is_error ? readRefusal(text, reading) : null;
+      // error result can be a refusal: the text of a successful turn is the model's, which may quote the sentence. A
+      // refusal wrapped in a failed compaction is the whole text, whatever the result says (boros#1285).
+      const refusal = m.is_error || compactionRefusal(text) ? readRefusal(text, reading) : null;
       const refused: AgentEvent[] = refusal
         ? [
             {

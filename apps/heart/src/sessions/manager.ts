@@ -16,7 +16,7 @@ import type {
   SessionState,
   Tier,
 } from "@boros/shared";
-import { EXECUTOR_ROLES, supportsEffort, TIERS } from "@boros/shared";
+import { chainFor, EXECUTOR_ROLES, supportsEffort, TIERS } from "@boros/shared";
 import { z } from "zod";
 import { Archive, archiveIn, type Filed } from "../archive/archive";
 import type { Hub } from "../core/hub";
@@ -76,6 +76,11 @@ export interface StartSession {
   hiddenDirs?: string[];
   override?: { runtime: RuntimeId; tier: Tier };
   /**
+   * The instructions without the conversation a chat's head was seeded with (`withConversation`): a head that moves to
+   * another AI after a quota refusal (boros#1285) is seeded again from its chat's messages. Absent: `instructions`.
+   */
+  baseInstructions?: string;
+  /**
    * The model the user pinned for the card (UI-50): the session starts on it instead of the routing matrix's pick.
    * When its runtime is off or not installed here, or the AI is resting, the matrix decides and the session's log says so.
    */
@@ -133,6 +138,14 @@ export interface FailOver {
   cause: AvailabilityCause;
   /** Until when the AI that failed rests. */
   until: Date;
+}
+
+/** How many of a chat's last messages seed a head started again on it (a restart, a model switch, a fail-over). */
+export const SEED_MESSAGES = 30;
+
+/** A head's instructions seeded with its chat's conversation so far, when there is one. */
+export function withConversation(instructions: string, seed: string | undefined): string {
+  return seed ? `${instructions}\n\n---\n\n## Conversation so far\n${seed}` : instructions;
 }
 
 /** Who started a turn: the user's own message, or the heart (a detector, a command's report, an interview). */
@@ -527,13 +540,16 @@ export class SessionManager {
     return this.open(spec, false);
   }
 
-  /** `readmit`: the same session again (a fail-over, a resume in place), which keeps its admission. */
-  private open(spec: StartSession, readmit: boolean): SessionInfo {
+  /**
+   * `readmit`: the same session again (a fail-over, a resume in place), which keeps its admission. `forced`: the AI it
+   * runs on, already chosen (a head's fail-over after a quota refusal).
+   */
+  private open(spec: StartSession, readmit: boolean, forced?: ResolvedRole): SessionInfo {
     const settings = this.deps.settings.get();
-    const pinned = spec.override ? null : this.pinnedModel(spec);
-    const cell = spec.override || pinned?.usable ? null : this.cellFor(spec);
+    const pinned = spec.override || forced ? null : this.pinnedModel(spec);
+    const cell = spec.override || forced || pinned?.usable ? null : this.cellFor(spec);
     if (cell) this.restUninstalled(cell);
-    const route = cell ? toResolved(settings, cell) : pinned?.usable ? pinned.chosen : null;
+    const route = forced ?? (cell ? toResolved(settings, cell) : pinned?.usable ? pinned.chosen : null);
     // A switch to another runtime or tier picks that tier's model at the runtime's default effort.
     const chosen = spec.override
       ? {
@@ -906,6 +922,82 @@ export class SessionManager {
     return { from: before, to: after, cause: unavailable.cause, until };
   }
 
+  /**
+   * A head chat's turn the runtime refused for quota (boros#1285): its AI rests until the window resets, and the chat
+   * moves to the next eligible AI of the head's chain, seeded again with the chat's conversation so far. Eligible: in
+   * the catalogue, on an enabled and installed runtime that passed the isolation test, and not resting (an AI already
+   * out of quota rests). A model the user chose for the chat (`override`) rests like any other and is never picked
+   * again. Null when no AI is eligible: the chat waits for the reset.
+   */
+  private quotaFailOver(
+    sessionId: string,
+    quota: NonNullable<TurnResult["quota"]>,
+    pending: string,
+  ): FailOver | null {
+    const live = this.live.get(sessionId);
+    if (!live) return null;
+    const settings = this.deps.settings.get();
+    const before = this.route(sessionId);
+    const from: SessionRoute = live.route
+      ? (before ?? { ...live.route })
+      : {
+          ai: `chat:${live.info.runtime}:${live.requestModel}`,
+          family: live.info.runtime,
+          runtime: live.info.runtime,
+          model: live.requestModel,
+          sameFamily: false,
+        };
+    const until = this.restUntil(quota.resetsAt);
+    this.rest({ ai: from.ai, runtime: live.info.runtime, model: from.model }, until, "rate_limit");
+    const isolated = this.deps.isolated;
+    let to: ResolvedRole;
+    try {
+      const cell = resolveCell(settings, live.spec.role, live.spec.risk, {
+        isolated,
+        installed: (runtime) => this.deps.adapters[runtime] !== undefined && isolated(runtime),
+        cooling: (e) => this.cooldowns.cooling(e.id),
+        restingUntil: (e) => this.cooldowns.until(e.id),
+      });
+      if (cell.pick === null || cell.waits) return null;
+      to = toResolved(settings, cell);
+    } catch {
+      // No usable AI at all (the settings changed meanwhile).
+      return null;
+    }
+    if (to.runtime === from.runtime && to.model === from.model) return null;
+    const { resume: _resume, override: _override, ...spec } = live.spec;
+    const base = spec.baseInstructions ?? spec.instructions;
+    this.record(
+      sessionId,
+      "system",
+      `${from.model} is out of its ${quota.window} quota: continuing on ${to.model}, the next in the chain, with this chat's conversation.`,
+    );
+    const seed = this.conversation(sessionId, pending);
+    const readmit = live.admitted;
+    this.end(sessionId);
+    this.open({ ...spec, id: sessionId, instructions: withConversation(base, seed) }, readmit, to);
+    const after = this.route(sessionId);
+    if (!after) return null;
+    return { from, to: after, cause: "rate_limit", until };
+  }
+
+  /**
+   * A chat's last user and assistant messages, to seed a head started again on it, leaving out the message being
+   * sent again (`pending`, the last of the user's with that text): it goes as the new head's first turn.
+   */
+  private conversation(sessionId: string, pending: string): string | undefined {
+    const settings = this.deps.settings.get();
+    const sent = settings.transcripts.maskSecrets ? maskSecrets(pending) : pending;
+    const said = this.messages(sessionId).filter((m) => m.role === "user" || m.role === "assistant");
+    const at = said.findLastIndex((m) => m.role === "user" && m.text === sent);
+    const kept = at >= 0 ? [...said.slice(0, at), ...said.slice(at + 1)] : said;
+    const text = kept
+      .slice(-SEED_MESSAGES)
+      .map((m) => `${m.role}: ${m.text}`)
+      .join("\n");
+    return text || undefined;
+  }
+
   /** Whether the session was lost: its supervisor went away while it ran. */
   isLost(id: string): boolean {
     return this.deps.db.kvGet(lostKey(id)) !== null;
@@ -1069,12 +1161,38 @@ export class SessionManager {
     const supervision = this.deps.supervision;
     const live = this.live.get(sessionId);
     if (!supervision || !live || !isSupervised(live.info.kind, this.chats.get(sessionId)?.info.kind))
-      return turn;
+      return live && (live.info.kind === "head" || live.info.kind === "global")
+        ? this.headTurnFailingOver(sessionId, text, from, facts, turn)
+        : turn;
     const host = this.hostFor(sessionId, facts ? `${facts}\n\n---\n\n${text}` : text, from);
     // Time in the start limiter's queue is not the agent's: its supervision begins once its runtime starts.
     const admission = live.admission;
     if (admission) return admission.then(() => supervision.turn(host, turn));
     return supervision.turn(host, turn);
+  }
+
+  /**
+   * A head chat's turn, moved along the head's chain while the runtime refuses it for quota (boros#1285): each time,
+   * the AI that refused rests and the same message (recorded once) goes to the next eligible one. The chain bounds the
+   * attempts: each AI is tried once per turn. The last refusal is the turn's result when no AI is left, so the chat
+   * waits for the reset as before (FIX-242).
+   */
+  private async headTurnFailingOver(
+    sessionId: string,
+    text: string,
+    from: "user" | "heart",
+    facts: string | undefined,
+    first: Promise<TurnResult>,
+  ): Promise<TurnResult> {
+    let turn = await first;
+    const live = this.live.get(sessionId);
+    if (!turn.quota || !live) return turn;
+    const { chain } = chainFor(this.deps.settings.get().routing.matrix[live.spec.role], live.spec.risk);
+    for (let attempt = 0; turn.quota && attempt < chain.length; attempt++) {
+      if (!this.quotaFailOver(sessionId, turn.quota, text)) break;
+      turn = await this.sendOnce(sessionId, text, from, facts, from, false);
+    }
+    return turn;
   }
 
   /**
@@ -1204,13 +1322,15 @@ export class SessionManager {
     from: "user" | "heart" = "user",
     facts?: string,
     source: TurnSource = from,
+    /** False: the message is already in the chat (the same turn sent again to another AI). */
+    recorded = true,
   ): Promise<TurnResult> {
     // Nothing reaches a runtime that refused to resume the session: the caller starts a fresh one.
     if (this.refused.delete(sessionId))
       return Promise.resolve({ text: "", isError: true, costUsd: 0, tokens: 0, resumeRefused: true });
     const live = this.live.get(sessionId);
     if (!live) throw new Error("session is not running");
-    this.record(sessionId, from === "user" ? "user" : "system", text);
+    if (recorded) this.record(sessionId, from === "user" ? "user" : "system", text);
     live.quota = null;
     live.unavailable = null;
     this.deps.apiKeys?.takeRejected(sessionId);
