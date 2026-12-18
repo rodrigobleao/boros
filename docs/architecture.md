@@ -177,8 +177,10 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   pass through its automatic retries (boros#1351) and counts against no limit, `scheduler/budget-policy.ts`, boros#1199), the queue in that order (`GET /api/projects/:slug/queue`, the next five in rattle), effective risk, and adaptive parallelism. Write scopes are optimistic (FIX-87,
   `scheduler/concurrency.ts`): overlaps in lockfiles, changelogs, boros's heart module registry
   (`heart/registry-modules.ts`, built in, HEART-176) and `scheduler.mergeablePaths` never block; any other
-  shared file takes up to `scheduler.sharedFileConcurrency` cards, and the conflict is resolved when the later card
-  merges. Migrations, `scheduler.exclusivePaths`, a code symbol two cards' plans both name and refactors still lock. A
+  shared file takes up to `scheduler.sharedFileConcurrency` cards (a Markdown file under `docs/` up to
+  `scheduler.sharedDocsConcurrency`, boros#1426), and the conflict is resolved when the later card merges. Only cards
+  that write count: a leased card in CI, in the merge or waiting for its review (its status, or its open phases in the
+  event log, `card.phase_changed`) takes no place on a shared file. Migrations, `scheduler.exclusivePaths`, a code symbol two cards' plans both name and refactors still lock. A
   file a card moves, splits or deletes (its title, description or criteria say so, or its branch's diff shows it
   renamed or deleted, recorded by the runner) is that card's alone until it merges (HEART-169): other cards that write
   it wait for it, Ready ones too while it is Ready, whatever their place in the queue. A

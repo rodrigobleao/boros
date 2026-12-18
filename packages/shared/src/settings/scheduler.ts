@@ -47,6 +47,11 @@ export const schedulerSection = z.object({
    */
   sharedFileConcurrency: z.number().int().min(1).max(32),
   /**
+   * The shared-file limit for Markdown files under `docs/` (boros#1426): docs conflicts are cheap to resolve at merge,
+   * so more cards may write one at once than sharedFileConcurrency allows.
+   */
+  sharedDocsConcurrency: z.number().int().min(1).max(32).default(4),
+  /**
    * When more than this share of the last 20 merges needed conflict rework, the shared-file limit drops by one; it
    * goes back once the share falls under half of it.
    */

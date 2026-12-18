@@ -157,10 +157,17 @@ is widened with them and it goes on (FIX-222). It never reaches the digest for t
 each other's files only one waits.
 
 - `scheduler.sharedFileConcurrency` (default 2): how many cards may write the same file at once; 1 makes every
-  overlap wait, as before. A file a card moves, splits or deletes never counts as shared (HEART-169): the card holds
+  overlap wait, as before. Only cards that write count (boros#1426): a running card in CI, in the merge or waiting
+  for its review (status Review, Awaiting approval or Merging, or an open `ci`, `merge` or `review` phase with no
+  fang or fix turn under way) takes no place on its files, so cards looping in the merge never hold others back. A
+  file a card moves, splits or deletes never counts as shared (HEART-169): the card holds
   it alone until it merges, and other cards that write it wait for it, with that reason. boros knows it from the
   card's title, description or criteria (a sentence with move, split, delete or rename naming a file of its write
-  scope) or from its branch (`git diff --name-status` shows the file renamed or deleted).
+  scope) or from its branch (`git diff --name-status` shows the file renamed or deleted). That hold stays exclusive
+  whatever the card's phase or the file's path.
+- `scheduler.sharedDocsConcurrency` (default 4, boros#1426): the same limit for Markdown files under `docs/`
+  (`docs/**/*.md`), whose conflicts are cheap to resolve at merge. The conflict-share feedback lowers only
+  `scheduler.sharedFileConcurrency`, never this one.
 - `scheduler.mergeablePaths`: globs whose overlaps never block, besides lockfiles, changelogs (`CHANGELOG.md`,
   `changelog.d/`, `.changeset/`) and boros's heart module registry, `boros:apps/heart/src/heart/registry-modules.ts`
   (HEART-176: built in, one import line per module, so two cards that add different heart modules never wait; the

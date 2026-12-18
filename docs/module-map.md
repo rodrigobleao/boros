@@ -135,7 +135,9 @@ of `brain/CHANGELOG.md`; the brain version is still the newest `## [x.y.z]` ther
 
 ## What it changes for parallel cards
 
-The scheduler lets at most `scheduler.sharedFileConcurrency` (2) running cards share a file, and every shared file
+The scheduler lets at most `scheduler.sharedFileConcurrency` (2) writing cards share a file (4 for a Markdown file
+under `docs/`, `scheduler.sharedDocsConcurrency`; a card in CI, in the merge or waiting for review never counts,
+boros#1426), and every shared file
 is a conflict to resolve at merge (FIX-87), except a file a card moves, splits or deletes, which that card holds alone
 until it merges (HEART-169). Before the split, every card that changed the heart's behaviour named
 `heart.ts`, `heart.test.ts` or `runner.ts` (and brain cards `brain/CHANGELOG.md`), so among startable cards at most

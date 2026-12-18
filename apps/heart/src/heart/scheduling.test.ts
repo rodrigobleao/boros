@@ -320,3 +320,50 @@ describe("a card whose start is in flight (FIX-192)", () => {
     await t.finish();
   });
 });
+
+describe("cards in CI, the merge or a review wait share files without counting (boros#1426)", () => {
+  const running = (id: string, writeScope: string[]) => ({
+    ...ready(id, writeScope),
+    status: "in_progress" as const,
+  });
+
+  it("reads each leased card's open phases from the event log and lets a Ready card share their file", () => {
+    const t = setup({ replies: [] });
+    const lease = (id: string) =>
+      t.db.run(
+        "INSERT INTO leases (project, card_id, scopes, started_at) VALUES (?, ?, ?, ?)",
+        "app",
+        id,
+        JSON.stringify([parseScope("src/a.ts", "web")]),
+        "2026-12-18T00:00:00Z",
+      );
+    const phase = (id: string, p: "fang" | "ci" | "merge", state: "started" | "ended") =>
+      t.heart.events.append({
+        kind: "card.phase_changed",
+        project: "app",
+        card: id,
+        actor: p === "fang" ? "fang" : "heart",
+        data: { phase: p, state, attempt: 1, session: null, runtime: null, model: null },
+      });
+    for (const id of ["X-1", "Y-1"]) {
+      lease(id);
+      phase(id, "fang", "started");
+      phase(id, "fang", "ended");
+    }
+    phase("X-1", "merge", "started");
+    phase("Y-1", "ci", "started");
+    const cards = [running("X-1", ["src/a.ts"]), running("Y-1", ["src/a.ts"]), ready("NEW-1", ["src/a.ts"])];
+
+    const input = t.heart.schedulingInput(cards);
+    expect(input.leased.map((h) => [h.id, h.writing])).toEqual([
+      ["X-1", false],
+      ["Y-1", false],
+    ]);
+    expect(planBatch(input, 4).picked.map((c) => c.id)).toEqual(["NEW-1"]);
+
+    // Back to work (a conflict fix in the merge), X-1 writes again and counts.
+    phase("X-1", "fang", "started");
+    const again = t.heart.schedulingInput(cards);
+    expect(again.leased.find((h) => h.id === "X-1")?.writing).toBeUndefined();
+  });
+});

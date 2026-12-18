@@ -2,7 +2,9 @@ import { cpus, loadavg, tmpdir } from "node:os";
 import {
   type ApproveBatchRequest,
   BOROS_SLUG,
+  CARD_PHASES,
   type Card,
+  type CardPhase,
   type CardStatus,
   type FeastState,
   type Project,
@@ -31,7 +33,7 @@ import {
   budgetYieldKey,
   readBudgetYield,
 } from "../scheduler/budget-policy";
-import { concurrencyRules, exclusiveFilesIn, exclusiveGlobs } from "../scheduler/concurrency";
+import { concurrencyRules, exclusiveFilesIn, exclusiveGlobs, writesInPhase } from "../scheduler/concurrency";
 import { dependencyIds, dependencyResolver } from "../scheduler/dependencies";
 import { freeDiskGb } from "../scheduler/environment";
 import type { RunSample } from "../scheduler/estimate";
@@ -76,6 +78,30 @@ const CI_CAUSES: ReadonlySet<BlockCause> = new Set<BlockCause>(["ci_failed", "ci
  * The kv key of the budget passes (boros#1351): `project/card` to the id of the card's last stop (`stop`) and the event
  * log's last event (`seq`) when it was bitten.
  */
+/**
+ * The runner's phases open now for each leased card (project/card → phases), from the last `card.phase_changed` event
+ * of each phase (boros#1426): one query for every lease, read through the events_card index.
+ */
+function leasedPhases(db: Heart["d"]["db"]): Map<string, Set<CardPhase>> {
+  const rows = db.all<{ project: string; card: string; phase: string | null; state: string | null }>(
+    `SELECT e.project AS project, e.card AS card, json_extract(e.data, '$.phase') AS phase,
+            json_extract(e.data, '$.state') AS state, MAX(e.seq) AS seq
+     FROM leases l JOIN events e ON e.project = l.project AND e.card = l.card_id
+     WHERE e.kind = 'card.phase_changed'
+     GROUP BY e.project, e.card, json_extract(e.data, '$.phase')`,
+  );
+  const phases: readonly string[] = CARD_PHASES;
+  const open = new Map<string, Set<CardPhase>>();
+  for (const r of rows) {
+    if (r.state !== "started" || r.phase === null || !phases.includes(r.phase)) continue;
+    const key = `${r.project}/${r.card}`;
+    const set = open.get(key) ?? new Set<CardPhase>();
+    set.add(r.phase as CardPhase);
+    open.set(key, set);
+  }
+  return open;
+}
+
 const BUDGET_PASSES_KEY = "budget-passes";
 const BudgetPass = z.object({ stop: z.number().int().nonnegative(), seq: z.number().int().nonnegative() });
 type BudgetPass = z.infer<typeof BudgetPass>;
@@ -176,11 +202,13 @@ export class HeartScheduling {
 
   /**
    * What the scheduler plans a project's cards from: the running cards' leases (every project's: repositories may be
-   * shared), the overlap rules with the project's shared-file limit, and how long each card waited (FIX-87).
+   * shared), each marked as writing or only waiting by its status and open phases (boros#1426), the overlap rules
+   * with the project's shared-file limits, and how long each card waited (FIX-87).
    */
   schedulingInput(this: Heart, cards: Card[], requestedCard?: string): SchedulingInput {
     const slug = cards[0]?.project ?? "";
     const byKey = new Map(cards.map((c) => [`${c.project}/${c.id}`, c]));
+    const phases = leasedPhases(this.d.db);
     const leased = this.d.db
       .all<{ project: string; card_id: string; scopes: string }>(
         "SELECT project, card_id, scopes FROM leases",
@@ -193,7 +221,11 @@ export class HeartScheduling {
           // An unreadable lease is taken to cover its whole repository: a false overlap only costs parallelism.
           scopes = [{ repo: byKey.get(`${r.project}/${r.card_id}`)?.repo ?? "", glob: "**" }];
         }
-        return holder(r.card_id, scopes, byKey.get(`${r.project}/${r.card_id}`));
+        const key = `${r.project}/${r.card_id}`;
+        const card = byKey.get(key);
+        const h = holder(r.card_id, scopes, card);
+        // A card of another project is not in `cards`: its open phases alone tell a wait from work.
+        return writesInPhase(card?.status, phases.get(key) ?? new Set()) ? h : { ...h, writing: false };
       });
     const s = this.d.settings.get().scheduler;
     const globs = exclusiveGlobs(s);
