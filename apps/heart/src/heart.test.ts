@@ -17,7 +17,6 @@ import {
 import { tempDir } from "../test/temp";
 import type { CardsBackend, MemoryBackend } from "./core/backend";
 import { Heart } from "./heart";
-import { triageRows } from "./heart/blocked-triage";
 import type { ReleaseHost } from "./release/host";
 import { FakeAdapter } from "./runtimes/fake";
 import type { AgentSession, LlmCall, StartOptions } from "./runtimes/types";
@@ -291,18 +290,13 @@ describe("run summaries (UI-35)", () => {
             ? approve
             : report("done"),
       // Each card writes its own files. APP-6 also writes a protected file outside its scope, which stops it with no
-      // automatic retry of its cause: a retry would move the cards after the summary is frozen, whenever its backoff
-      // ran out.
+      // automatic retry: a retry would move the cards after the summary is frozen, whenever its backoff ran out.
       writes: (opts): Record<string, string> =>
         opts.cwd.endsWith("APP-5") ? { "src/a/a.ts": "a\n" } : { "src/b/b.ts": "b\n", "AGENTS.md": "x\n" },
     });
     await createCards(h, []);
     await h.command("app", "eat");
     await h.idle();
-    // Blocked-card triage (#1278) schedules APP-6 a retry on its branch, which keeps the eat on (FIX-207): the retry is
-    // not what this test is about, so it is taken back once triage is done.
-    await until(() => triageRows(h, "app", "APP-6").some((r) => r.step === "done"));
-    h.recovery.clearPending("app", "APP-6");
     await h.tick();
     await until(() => h.notifier.list().some((n) => n.event === "eat.finished"));
     const url = h.notifier.list().find((n) => n.event === "eat.finished")?.url ?? "";

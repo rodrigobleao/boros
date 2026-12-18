@@ -163,12 +163,9 @@ describe("criteria reconciliation recovery", () => {
     expect(cached(t)?.writeScope).toEqual(["src/**"]);
     expect(corrections(t)).toHaveLength(0);
     expect(digestNotes(t)).toHaveLength(0);
-    // Blocked-card triage (#1278) tells the head its own action after the reconciler's escalation: only the latter is
-    // the reconciler's.
-    const told = notes.filter((n) => !n.includes("boros triage"));
-    expect(told).toHaveLength(1);
-    expect(told[0]).toContain("`ci_failed`");
-    expect(told[0]).toContain(TEST_FILE);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toContain("`ci_failed`");
+    expect(notes[0]).toContain(TEST_FILE);
   });
 
   it("leaves a card blocked by hand as it is", async () => {

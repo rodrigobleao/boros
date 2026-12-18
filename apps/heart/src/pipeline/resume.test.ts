@@ -7,7 +7,6 @@ import { approve, newCard, replaceHeart, report, setup, stopHeart, until } from 
 import { tempDir } from "../../test/temp";
 import { Db } from "../db/database";
 import { Heart } from "../heart";
-import { triageRows } from "../heart/blocked-triage";
 import { claudeOptions, TRANSCRIPT_DAYS } from "../runtimes/claude";
 import type { FakeAdapter, FakeScript } from "../runtimes/fake";
 import type { StartOptions } from "../runtimes/types";
@@ -23,16 +22,6 @@ import {
   transcriptTail,
 } from "./resume";
 import { CRASH_REASON } from "./runner/resume";
-
-/**
- * Wait for blocked-card triage (#1278) to be done with the card's newest stop and take back the retry it scheduled:
- * these tests are about the stop itself and the digest, which lists a card only while no retry is pending.
- */
-async function pastTriage(heart: Heart, card = "APP-1"): Promise<void> {
-  const stop = heart.recovery.stops.list("app", card).at(-1)?.id;
-  await until(() => triageRows(heart, "app", card).some((r) => r.stopId === stop && r.step === "done"));
-  heart.recovery.clearPending("app", card);
-}
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 
@@ -457,7 +446,6 @@ describe("resuming a card on boot (HEART-22)", () => {
     await t.answer("use a");
     expect(t.status()).toBe("blocked");
     expect(git(t.code, "rev-parse", t.branch())).toBe(tip);
-    await pastTriage(t.h);
     const stuck = (await t.h.digestSources("app")).stuck.find((s) => s.card.id === "APP-1");
     expect(stuck?.why).toContain("every resume path failed after a restart");
   });

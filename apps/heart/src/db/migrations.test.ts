@@ -73,3 +73,52 @@ describe("indexes for the heart's hot queries", () => {
     db.close();
   });
 });
+
+describe("the blocked-card triage cursor (boros#1278)", () => {
+  const claim = (db: Db, seq: number, action: string) =>
+    db.run(
+      `INSERT OR IGNORE INTO blocked_triage(event_seq, project, card_id, cause, action, reason, step, decided_at)
+       VALUES (?, 'app', 'APP-1', 'review_exhausted', ?, 'one open finding', 'decided', '2026-12-18T00:00:00Z')`,
+      seq,
+      action,
+    );
+
+  it("keeps one claim per blocked occurrence when the same event is claimed again", () => {
+    const db = new Db(":memory:");
+    claim(db, 7, "retry");
+    claim(db, 7, "retry");
+    claim(db, 7, "escalate");
+    const rows = db.all<{ action: string }>("SELECT action FROM blocked_triage WHERE event_seq = 7");
+    expect(rows).toEqual([{ action: "retry" }]);
+    db.close();
+  });
+
+  it("keeps a claim and its step across a reopened database", () => {
+    const file = join(tempDir("triage-cursor"), "state.db");
+    const first = new Db(file);
+    claim(first, 9, "retry");
+    first.close();
+    const second = new Db(file);
+    claim(second, 9, "retry");
+    second.run(
+      "UPDATE blocked_triage SET step = 'done', done_at = ? WHERE event_seq = 9",
+      "2026-12-18T00:01:00Z",
+    );
+    expect(second.all("SELECT event_seq, step FROM blocked_triage")).toEqual([
+      { event_seq: 9, step: "done" },
+    ]);
+    second.close();
+  });
+
+  it("reads a card's claims through an index", () => {
+    const db = new Db(":memory:");
+    const detail = db
+      .all<{ detail: string }>(
+        "EXPLAIN QUERY PLAN SELECT action FROM blocked_triage WHERE project = 'app' AND card_id = 'APP-1'",
+      )
+      .map((r) => r.detail)
+      .join("\n");
+    expect(detail).toContain("blocked_triage_card");
+    db.close();
+  });
+});
