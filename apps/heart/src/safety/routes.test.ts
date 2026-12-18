@@ -1,11 +1,16 @@
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { SafetyState } from "@boros/shared";
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
+import type { Heart } from "../heart";
+import { createApp } from "../server/app";
 import { safetyRoutes } from "./routes";
 import { Safety } from "./safety";
 
 function api() {
   const kv = new Map<string, string>();
+  const notes: Array<{ project: string; title: string; detail: string }> = [];
   const safety = new Safety({
     kv: { get: (k) => kv.get(k) ?? null, set: (k, v) => void kv.set(k, v) },
     now: () => new Date("2026-12-10T10:00:00Z"),
@@ -23,7 +28,7 @@ function api() {
     abort: () => {},
     eating: () => false,
     resumeEat: () => {},
-    record: () => {},
+    record: (project, note) => void notes.push({ project, title: note.title, detail: note.detail }),
     notify: () => {},
     changed: () => {},
   });
@@ -36,8 +41,71 @@ function api() {
       body: JSON.stringify(body ?? {}),
     });
   const state = async () => SafetyState.parse(await (await app.request("/api/safety")).json());
-  return { safety, post, state };
+  return { safety, post, state, notes };
 }
+
+const TOKEN = "a".repeat(64);
+
+/** The heart's real app with the CLI token, over a partial heart holding only the safety and the projects. */
+function cliApp() {
+  const t = api();
+  const heart = { safety: t.safety, projects: { list: () => [{ slug: "app" }, { slug: "web" }] } };
+  const { app } = createApp({
+    heart: heart as unknown as Heart,
+    settings: {} as never,
+    passkeys: { valid: () => false, elevated: () => false } as never,
+    uiDist: join(tmpdir(), "no-ui"),
+    settingsRepo: tmpdir(),
+    cliToken: TOKEN,
+  });
+  const close = (project: string, token: string | null = TOKEN) =>
+    app.request("/api/cli/breaker/close", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ project }),
+    });
+  const openWeb = () => {
+    for (const card of ["A-1", "A-2", "A-3"])
+      t.safety.verdict(
+        "web",
+        { id: card, repo: "web" },
+        { kind: "code", failing: [card], signature: card, startedAt: null },
+      );
+  };
+  return { ...t, close, openWeb };
+}
+
+describe("boros breaker close (POST /api/cli/breaker/close)", () => {
+  it("closes the project's breaker with the CLI token and records it in the digest", async () => {
+    const t = cliApp();
+    t.openWeb();
+    const res = await t.close("web");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ reply: expect.stringMatching(/web is closed/) });
+    expect(t.safety.breakers.view("web").state).toBe("closed");
+    expect(t.notes.at(-1)).toEqual({
+      project: "web",
+      title: "Circuit breaker closed",
+      detail: "closed by hand. Cards start again.",
+    });
+  });
+
+  it("refuses to close a breaker without the CLI token", async () => {
+    const t = cliApp();
+    t.openWeb();
+    expect((await t.close("web", null)).status).toBe(401);
+    expect((await t.close("web", "b".repeat(64))).status).toBe(401);
+    expect(t.safety.breakers.view("web").state).toBe("open");
+  });
+
+  it("answers 404 for an unknown project", async () => {
+    const t = cliApp();
+    expect((await t.close("nope")).status).toBe(404);
+  });
+});
 
 describe("the safety API", () => {
   it("GET /api/safety returns the global and per-project kill state and each project's breaker", async () => {

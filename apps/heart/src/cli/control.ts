@@ -26,6 +26,7 @@ export const CONTROL_USAGE = [
   "boros model <project> <card> <runtime/model[:effort]|default>  pin a Ready or backlog card to a model, or remove its pin",
   "boros kill [project]               engage the kill switch: stop running cards, start none (global: no GitHub write)",
   "boros revive [project]             release the kill switch: stopped cards start again",
+  "boros breaker close <project>      close the project's circuit breaker by hand: its cards start again",
   "boros decisions <project> [card]   decisions of a project, or of one card",
   "boros decisions accept <id>        accept a provisional decision",
   "boros decisions swap <id> [option] swap a decision; a backlog card implements it",
@@ -110,6 +111,11 @@ export function controlRequest(argv: string[]): ControlRequest | null {
   if (cmd === "kill" || cmd === "revive")
     return rest.length === 0 ? { path: `/api/cli/${cmd}`, body: project ? { project } : {} } : null;
   if (!cmd || !project) return null;
+  // A project's circuit breaker, closed by hand (boros#1428): `boros breaker close <project>`.
+  if (cmd === "breaker")
+    return project === "close" && rest.length === 1 && rest[0]
+      ? { path: "/api/cli/breaker/close", body: { project: rest[0] } }
+      : null;
   // Self-consumption (boros#1204) is the heart's, not a project's: its first word is the mode.
   if (cmd === "self-consumption") {
     const mode = SelfConsumptionMode.safeParse(project);
