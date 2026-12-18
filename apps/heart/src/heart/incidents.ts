@@ -123,9 +123,12 @@ export class HeartIncidents {
   }
 
   /**
-   * A resolved incident that meets the postmortem rule (`postmortemReasons`: critical, lost data, over an hour, found
-   * by the user first) asks its project's head for a postmortem, once: a kv mark per incident keeps an event delivered
-   * again (ADR 0072) from asking twice. Resolutions recorded before the requests began on this database ask nothing.
+   * A resolved incident that meets the postmortem rule (`postmortemReasons`: it was critical at any time, lost data,
+   * lasted over an hour, or the user found it first) asks its project's head for a postmortem, once: a kv mark per
+   * incident keeps an event delivered again (ADR 0072) from asking twice. The mark and the request are one
+   * transaction, so the mark never outlives a request that was not delivered: when the request fails or the process
+   * stops in between, neither is stored and the event's next delivery asks. Resolutions recorded before the requests
+   * began on this database ask nothing.
    */
   requestPostmortem(this: Heart, event: IncidentChanged): void {
     if (event.data.to !== "resolved" || event.data.from === "resolved") return;
@@ -137,9 +140,11 @@ export class HeartIncidents {
     if (this.d.db.kvGet(key) !== null) return;
     const reasons = postmortemReasons(incident, new Date(event.at));
     if (reasons.length === 0) return;
-    this.d.db.kvSet(key, event.at);
     const slug = incident.project === "" ? BOROS_SLUG : incident.project;
-    this.noteForHead(slug, postmortemRequest(incident, titleOf(incident), reasons));
+    this.d.db.tx(() => {
+      this.noteForHead(slug, postmortemRequest(incident, titleOf(incident), reasons));
+      this.d.db.kvSet(key, event.at);
+    });
   }
 
   /**

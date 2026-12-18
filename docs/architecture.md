@@ -501,12 +501,15 @@ One open problem is one incident (HEART-98, `apps/heart/src/incidents/`). After 
   critical incident was pushed already and stays out (`incidentInDigest` in `notifications/route.ts`). It passes over
   the same changes as the notifications: those before `incident-notifications.since` and `TOLD_ELSEWHERE` incidents. A circuit breaker's incident
   adds none either (`NOTED_ELSEWHERE`): the breaker notes each of its states in the digest itself.
-- A resolved incident may need a postmortem (boros#1238, `incidents/postmortem.ts`): it does when it was critical,
-  lost data (evidence fact `lostData: true`), lasted over an hour from its opening until it went quiet, or the user
-  found it before boros did (evidence fact `foundBy: "user"`). The consumer `incident-postmortems` (`heart/incidents.ts`)
-  then asks its project's head for a blameless postmortem through `noteForHead`, once per incident (kv
-  `incident.postmortem.<id>`), and only for resolutions made after it first ran on the database (kv
-  `incident-postmortems.since`).
+- A resolved incident may need a postmortem (boros#1238, `incidents/postmortem.ts`): it does when it was critical at
+  any time, lost data (evidence fact `lostData: true`), lasted over an hour from its opening until it went quiet, or
+  the user found it before boros did (evidence fact `foundBy: "user"`). An incident's row keeps only its latest
+  severity and evidence, so `Incidents.follow` carries these three on from reading to reading (`keepPostmortemFacts`;
+  having been critical is the evidence fact `wasCritical: true`): a breaker that was open and resolves half-open, as
+  a warning, still was critical. The consumer `incident-postmortems` (`heart/incidents.ts`) then asks its project's
+  head for a blameless postmortem through `noteForHead`, once per incident (kv `incident.postmortem.<id>`, written
+  in the same transaction as the request, so a request that failed is asked again when its event is delivered
+  again), and only for resolutions made after it first ran on the database (kv `incident-postmortems.since`).
 
 ### boros's own agents
 

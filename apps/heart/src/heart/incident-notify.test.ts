@@ -561,4 +561,63 @@ describe("postmortem requests for resolved incidents (boros#1238)", () => {
     expect(h.incidents()).toEqual([]);
     expect(sent).toEqual([]);
   });
+
+  it("asks for a postmortem when an incident that was critical resolves as a warning", async () => {
+    const h = harness();
+    const sent = requests(h);
+    await h.occur("critical");
+    await h.occur("warning");
+    expect(h.incidents()).toEqual([expect.objectContaining({ severity: "warning" })]);
+
+    await h.resolve();
+    expect(sent).toEqual([
+      { project: "app", note: expect.stringContaining("needs a postmortem: it was critical.") },
+    ]);
+  });
+
+  it("asks for a postmortem when a later reading no longer says the incident lost data", async () => {
+    const h = harness();
+    const sent = requests(h);
+    h.state.facts = { lostData: true, foundBy: "user" };
+    await h.occur("warning");
+    h.state.facts = {};
+    await h.occur("warning");
+
+    await h.resolve();
+    expect(sent).toEqual([
+      {
+        project: "app",
+        note: expect.stringContaining(
+          "needs a postmortem: it lost data, the user found it before boros did.",
+        ),
+      },
+    ]);
+  });
+
+  it("asks again when the request failed, and still exactly once", async () => {
+    const h = harness();
+    const sent: string[] = [];
+    let failures = 1;
+    h.t.heart.noteForHead = (_project, note) => {
+      if (!note.includes("needs a postmortem")) return;
+      if (failures-- > 0) throw new Error("the head's chat could not be written");
+      sent.push(note);
+    };
+    h.state.facts = { lostData: true };
+    await h.occur("warning");
+    await h.resolve();
+    // The failed request left no mark: the consumer's retry of the same event (ADR 0072) delivers it.
+    expect(sent).toEqual([]);
+    await until(() => sent.length > 0);
+    await h.settle();
+    expect(sent).toHaveLength(1);
+
+    const resolved = h.t.heart.events
+      .after(0, 10_000)
+      .flatMap(({ event }) =>
+        event?.kind === "incident.changed" && event.data.to === "resolved" ? [event] : [],
+      );
+    for (const event of resolved) h.t.heart.requestPostmortem(event);
+    expect(sent).toHaveLength(1);
+  });
 });

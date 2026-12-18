@@ -1,6 +1,6 @@
 import type { Incident } from "@boros/shared";
 import { describe, expect, it } from "vitest";
-import { needsPostmortem, postmortemReasons, postmortemRequest } from "./postmortem";
+import { keepPostmortemFacts, needsPostmortem, postmortemReasons, postmortemRequest } from "./postmortem";
 
 const OPENED = "2026-12-10T10:00:00.000Z";
 const NOW = new Date("2026-12-10T12:00:00.000Z");
@@ -79,5 +79,32 @@ describe("postmortem rule (boros#1238)", () => {
     expect(text).toContain("Incident 7 (critical, `stall`) is resolved and needs a postmortem");
     expect(text).toContain("it lost data");
     expect(text).toContain("the user found it before boros did");
+  });
+
+  it("requires a postmortem for an incident that was critical before a milder reading", () => {
+    const halfOpen = { events: [4], facts: { state: "half_open" } };
+    const evidence = keepPostmortemFacts(incident({ severity: "critical" }), halfOpen);
+    expect(evidence).toEqual({ events: [4], facts: { state: "half_open", wasCritical: true } });
+    const milder = incident({ severity: "warning", evidence });
+    expect(postmortemReasons(milder, NOW)).toEqual(["critical"]);
+    // And the reading after that one still knows.
+    const later = incident({ severity: "info", evidence: keepPostmortemFacts(milder, halfOpen) });
+    expect(postmortemReasons(later, NOW)).toEqual(["critical"]);
+  });
+
+  it("keeps lost data and found by the user when a later reading leaves them out or denies them", () => {
+    const before = incident({}, { lostData: true, foundBy: "user" });
+    const evidence = keepPostmortemFacts(before, {
+      events: [],
+      facts: { lostData: false, foundBy: "detector" },
+    });
+    expect(postmortemReasons(incident({ evidence }), NOW)).toEqual(["lost-data", "found-by-user"]);
+    const silent = keepPostmortemFacts(before, { events: [], facts: {} });
+    expect(postmortemReasons(incident({ evidence: silent }), NOW)).toEqual(["lost-data", "found-by-user"]);
+  });
+
+  it("adds no postmortem fact to a later reading of an incident that had none", () => {
+    const reading = { events: [1], facts: { state: "half_open" } };
+    expect(keepPostmortemFacts(incident(), reading)).toEqual(reading);
   });
 });

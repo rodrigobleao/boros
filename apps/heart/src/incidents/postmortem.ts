@@ -1,4 +1,4 @@
-import type { Incident } from "@boros/shared";
+import type { Incident, SignalEvidence } from "@boros/shared";
 
 /** An incident lasting longer than this needs a postmortem. */
 export const POSTMORTEM_AFTER_MS = 60 * 60_000;
@@ -10,17 +10,39 @@ export const POSTMORTEM_AFTER_MS = 60 * 60_000;
 export const LOST_DATA_FACT = "lostData";
 export const FOUND_BY_FACT = "foundBy";
 
+/**
+ * The evidence fact the incidents set themselves once an incident was critical: a later reading may lower its severity
+ * (a circuit breaker is critical while open and a warning while half-open), and the rule asks whether it ever was.
+ */
+export const WAS_CRITICAL_FACT = "wasCritical";
+
 /** Why an incident needs a postmortem. */
 export type PostmortemReason = "critical" | "lost-data" | "long" | "found-by-user";
 
 /**
- * The postmortem rule (boros#1238): an incident needs a postmortem when it was critical, lost data, lasted over an hour
- * (from its opening until it went quiet), or the user found it before boros did. Returns every reason that holds, in
- * that order; none means no postmortem. An incident not resolved yet is measured up to `now`.
+ * The evidence an incident stores when a later reading of its signal replaces the one it holds: the reading's own,
+ * plus what the postmortem rule must not forget. An incident's row keeps only its latest severity and evidence, so
+ * what made it need a postmortem is carried from reading to reading: that it was critical (`wasCritical`), that it
+ * lost data and that the user found it first stay true even when a later reading is milder or leaves the fact out.
+ */
+export function keepPostmortemFacts(before: Incident, evidence: SignalEvidence): SignalEvidence {
+  const kept: SignalEvidence["facts"] = {};
+  if (before.severity === "critical" || before.evidence.facts[WAS_CRITICAL_FACT] === true)
+    kept[WAS_CRITICAL_FACT] = true;
+  if (before.evidence.facts[LOST_DATA_FACT] === true) kept[LOST_DATA_FACT] = true;
+  if (before.evidence.facts[FOUND_BY_FACT] === "user") kept[FOUND_BY_FACT] = "user";
+  return { events: evidence.events, facts: { ...evidence.facts, ...kept } };
+}
+
+/**
+ * The postmortem rule (boros#1238): an incident needs a postmortem when it was critical at any time, lost data, lasted
+ * over an hour (from its opening until it went quiet), or the user found it before boros did. Returns every reason
+ * that holds, in that order; none means no postmortem. An incident not resolved yet is measured up to `now`.
  */
 export function postmortemReasons(incident: Incident, now: Date): PostmortemReason[] {
   const reasons: PostmortemReason[] = [];
-  if (incident.severity === "critical") reasons.push("critical");
+  if (incident.severity === "critical" || incident.evidence.facts[WAS_CRITICAL_FACT] === true)
+    reasons.push("critical");
   if (incident.evidence.facts[LOST_DATA_FACT] === true) reasons.push("lost-data");
   const end = incident.quietSince ?? incident.resolvedAt;
   const endMs = end === null ? now.getTime() : Date.parse(end);
