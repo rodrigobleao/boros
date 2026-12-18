@@ -24,6 +24,7 @@ export const BLOCK_CAUSES = [
   "stalled",
   "attempt_cap",
   "broke_self_update",
+  "deleted_work",
 ] as const;
 export const BlockCause = z.enum(BLOCK_CAUSES);
 export type BlockCause = z.infer<typeof BlockCause>;
@@ -51,6 +52,8 @@ export const RETRIES: Record<BlockCause, number> = {
   attempt_cap: 0,
   // Run again once from the new main after its revert; a second broken release leaves it to the digest (HEART-96).
   broke_self_update: 1,
+  // Run again once with the deleted work given back; a second deletion leaves it to the digest (boros#1299).
+  deleted_work: 1,
 };
 
 /** What the retried run does about each cause, for the fang's retry brief. */
@@ -77,6 +80,8 @@ export const REMEDY: Record<BlockCause, string> = {
     "The run reached the attempt cap twice, even after a wrap-up: the card is likely too big for one attempt. Finish only what is closest to done, or report blocked with the smaller cards it needs.",
   broke_self_update:
     "The card's merged change broke a boros release, which was rolled back, and boros reverted it on the default branch. Your worktree starts from the default branch without it: read the failing step and the load check output below, find why the release failed and implement the card again so that it loads and boots.",
+  deleted_work:
+    "The run deleted files an earlier run had added on this branch, and the card does not say to delete them. boros put them back: that work is the card's. Build on it and finish the card; never remove those files unless the card asks for it.",
 };
 
 /** The note of a retry given back because main was red when the card stopped (FIX-110). */

@@ -28,6 +28,42 @@ import {
   STOPPED,
 } from "./support";
 
+/**
+ * Files earlier runs added on the card's branch that this run deleted (boros#1299): added between the branch's fork from
+ * `work` and `startSha` (where this run started), and deleted from `startSha` to HEAD (a move is not a deletion). A file
+ * the card's text names (its path or its file name) is one the card says to delete, and `allowed` ones are left out
+ * (files the heart itself restored to a sibling piece). Throws on a git failure.
+ */
+export async function deletedBranchWork(
+  git: Git,
+  startSha: string,
+  work: string,
+  card: Pick<Card, "title" | "description" | "acceptance">,
+  allowed: ReadonlySet<string> = new Set(),
+): Promise<string[]> {
+  const fork = await git.tryRun("merge-base", startSha, work);
+  if (!fork.ok || fork.out === startSha) return [];
+  const lines = (out: string): string[] => (out ? out.split("\n").filter((l) => l !== "") : []);
+  const added = new Set(
+    lines(await git.run("diff", "--name-only", "--no-renames", "--diff-filter=A", fork.out, startSha)),
+  );
+  if (added.size === 0) return [];
+  const deleted = deletedPaths(await git.run("diff", "--name-status", "-M", startSha, "HEAD"));
+  const text = [card.title, card.description ?? "", ...card.acceptance].join("\n");
+  return deleted.filter(
+    (f) => added.has(f) && !allowed.has(f) && !text.includes(f) && !text.includes(basename(f)),
+  );
+}
+
+/** The paths `git diff --name-status` shows deleted (D), renames left out. */
+function deletedPaths(nameStatus: string): string[] {
+  return nameStatus
+    .split("\n")
+    .map((l) => l.split("\t"))
+    .filter(([status, path]) => status === "D" && path !== undefined)
+    .map(([, path]) => path ?? "");
+}
+
 /** Card branches, worktrees, pull requests and retries. */
 export class RunnerBranches {
   /**

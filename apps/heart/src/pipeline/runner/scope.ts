@@ -162,7 +162,9 @@ export class RunnerScope {
     const split = readSplit(this.d.db, project.slug, card.id);
     if (!split) return [];
     const owner = siblingOwner(split, card);
-    const owned = outside.filter((f) => owner(f) !== null);
+    // Work the branch held when the card was split is this piece's, never restored (boros#1299).
+    const kept = new Set(split.kept ?? []);
+    const owned = outside.filter((f) => owner(f) !== null && !kept.has(f));
     if (owned.length === 0) return [];
     const git = new Git(worktree);
     // `work` is the queue base of a card that waited on a queued dependency: older than the branch's real merge base
