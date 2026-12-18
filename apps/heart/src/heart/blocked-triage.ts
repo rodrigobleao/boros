@@ -324,7 +324,7 @@ function setStep(heart: Heart, seq: number, step: TriageRow["step"], outcome?: s
   );
 }
 
-function history(heart: Heart, project: string, card: string, cause: string): TriageHistory {
+export function history(heart: Heart, project: string, card: string, cause: string): TriageHistory {
   const rows = triageRows(heart, project, card);
   const acted = (r: TriageRow) => r.outcome === null || !r.outcome.startsWith("skipped");
   const failedSplit = (r: TriageRow) => r.action === "split" && r.outcome === "escalated: the split failed";
