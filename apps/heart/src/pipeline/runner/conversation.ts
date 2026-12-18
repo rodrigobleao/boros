@@ -6,7 +6,7 @@ import { type RelatedCard, relatedCardIds, relatedCardsBrief } from "../../proje
 import { type FangReport, parseFangReport } from "../../sessions/protocol";
 import type { BlockCause } from "../recovery";
 import type { CardRunner } from "../runner";
-import { switchedNote } from "./failover";
+import { quotaFallbackNote, switchedNote } from "./failover";
 import { blockedNote, onlyTheUser, questionText, withFacts } from "./support";
 
 /** The fang's conversation: its turns, facts and token budget. */
@@ -145,6 +145,8 @@ export class RunnerConversation {
       if (turn.isError && turn.unavailable) {
         const switched = await this.failOver(project, card, sessionId, turn.unavailable);
         if (switched) {
+          // The session's routing note says why it fell back: the quota, with its window (boros#1298).
+          if (turn.quota) this.d.tell(project.slug, sessionId, quotaFallbackNote(switched, turn.quota));
           message = `${switchedNote(switched)} Then go on with this:\n\n${message}`;
           continue;
         }

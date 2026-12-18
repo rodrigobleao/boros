@@ -29,3 +29,15 @@ export function switchedNote(f: FailOver): string {
 export function sameFamilyComment(reviewer: SessionRoute): string {
   return `### boros review: same-family review\n\nNo eligible reviewer of another family than the agent's was available, so ${who(reviewer)} of the same family (${reviewer.family}) reviewed this card.`;
 }
+
+/**
+ * The session's routing note when a quota refusal moved its work to another AI (boros#1298): the fallback reason is
+ * the quota, with the window that refused and its reset when the runtime told it.
+ */
+export function quotaFallbackNote(
+  f: FailOver,
+  quota: { window: "session" | "weekly"; resetsAt: string | null },
+): string {
+  const reset = quota.resetsAt ? `, resets at ${quota.resetsAt}` : ", reset unknown";
+  return `Fallback: ${who(f.from)} was refused for quota (${quota.window} window${reset}); the work continues on ${who(f.to)}, the next eligible AI of the list.`;
+}

@@ -258,5 +258,10 @@ time and its source.
   boros sends the message again by itself after it (plus a minute), also across a restart. Claude's "Prompt is too
   long · automatic compaction failed: You've hit your … limit · resets …" is read as that quota refusal, not as a
   context overflow, and never shows as the head's answer.
-- A review the runtime refused for quota waits like the card's fang and is then run again; a review that failed for
-  any other runtime error is run again too. Neither is ever sent to the fang as review findings.
+- A review or a rescue round the runtime refused for quota is a quota event, never a crash (boros#1298): the refusal
+  is recorded once in the event log as `quota.refused` (its window, `session` or `weekly`, and its reset when known),
+  and the work moves at once to the next eligible AI of its role, the session's log saying it fell back for quota
+  and naming the window. With no eligible AI left, the card pauses for quota like its fang, with the reset recorded,
+  and resumes the same review by itself after it; refused again within a minute of each of its last three resumes,
+  it stops with cause `quota_loop` (retried after the reset as above). None of this counts as a crash attempt. A
+  review that failed for any other runtime error is run again. Neither is ever sent to the fang as review findings.
