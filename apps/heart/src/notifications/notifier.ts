@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
@@ -134,19 +134,23 @@ export class Notifier {
 
   /**
    * Store a notification and push it when its level and the period say so. `options.level` overrides the event's
-   * configured level for this notification alone (an incident's comes from its severity, ADR 0096).
+   * configured level for this notification alone (an incident's comes from its severity, ADR 0096). `options.key`
+   * makes it idempotent: the id is derived from the key, and a notification whose id is already stored is neither
+   * stored nor pushed again (an event consumer's handler delivered twice, ADR 0072).
    */
   async emit(
     event: EventName,
     title: string,
     body: string,
     url?: string,
-    options: { level?: NotificationLevel } = {},
+    options: { level?: NotificationLevel; key?: string } = {},
   ): Promise<void> {
+    const keyed = options.key === undefined ? null : notificationId(options.key);
+    if (keyed !== null && this.get(keyed)) return;
     const n = this.settings.get().notifications;
     const at = this.now();
     const { period, level, push } = route(event, at, n, options.level);
-    const id = randomUUID();
+    const id = keyed ?? randomUUID();
     this.db.run(
       "INSERT INTO notifications (id, event, level, period, title, body, url, pushed, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
       id,
@@ -323,4 +327,13 @@ function loadOrCreateVapid(file: string): { publicKey: string; privateKey: strin
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, JSON.stringify(keys), { mode: 0o600 });
   return keys;
+}
+
+/** A stable notification id for a key: a name-based UUID (version 5 layout over SHA-1), the same for the same key. */
+export function notificationId(key: string): string {
+  const h = createHash("sha1").update(`boros-notification:${key}`).digest();
+  h[6] = ((h[6] ?? 0) & 0x0f) | 0x50;
+  h[8] = ((h[8] ?? 0) & 0x3f) | 0x80;
+  const x = h.subarray(0, 16).toString("hex");
+  return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20)}`;
 }

@@ -222,4 +222,15 @@ describe("a level for one notification (HEART-183)", () => {
       pushed: 1,
     });
   });
+
+  it("stores and pushes a keyed notification once, however often it is emitted", async () => {
+    const { n } = setup();
+    for (let i = 0; i < 2; i++)
+      await n.emit("heart.problem", "Incident (critical): z", "critical", "/p/app/board", {
+        level: "time_sensitive",
+        key: "incident-change:7",
+      });
+    expect(sent.payloads).toHaveLength(1);
+    expect(n.list().filter((r) => r.title === "Incident (critical): z")).toHaveLength(1);
+  });
 });

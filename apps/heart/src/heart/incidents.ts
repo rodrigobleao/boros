@@ -4,13 +4,30 @@ import type { Heart } from "../heart";
 import type { IncidentChange } from "../incidents";
 import { titleOf } from "../incidents/follow-up";
 import { incidentLevel } from "../notifications/route";
+import { CULPRIT_DETECTOR } from "../update/culprit";
+import { registerHeartModule } from "./registry";
 
 /** The event log consumer that notifies incidents (HEART-183). */
 export const INCIDENT_NOTIFY_CONSUMER = "incident-notifications";
 
-type IncidentChanged = Extract<LoggedEvent, { kind: "incident.changed" }>;
+/**
+ * The kv key holding when the incident notifications began on this heart's database: changes recorded before were
+ * made by a release without them, and are never told (ADR 0096).
+ */
+export const INCIDENT_NOTIFY_SINCE = "incident-notifications.since";
 
-const followed = new WeakSet<Heart>();
+/**
+ * Detectors that tell the user themselves (ADR 0096): `opening` when their own alert is the incident's opening
+ * notification (the spend alarm, the prompt growth), `all` when their own notification is the only one for the whole
+ * incident (the culprit of a broken release, ADR 0082).
+ */
+export const TOLD_BY_DETECTOR: Readonly<Record<string, "opening" | "all">> = {
+  "spend-rate": "opening",
+  "prompt-growth": "opening",
+  [CULPRIT_DETECTOR]: "all",
+};
+
+type IncidentChanged = Extract<LoggedEvent, { kind: "incident.changed" }>;
 
 /** Incidents (HEART-98): the tick's detector signals become deduplicated incidents. */
 export class HeartIncidents {
@@ -19,7 +36,6 @@ export class HeartIncidents {
    * resolve the ones whose detector stayed quiet long enough. A failure is reported and never breaks the tick.
    */
   trackIncidents(this: Heart, pass: DetectorPass): IncidentChange[] {
-    this.followIncidentChanges();
     try {
       const changes = this.incidents.follow(pass, this.detectors.open());
       for (const c of changes)
@@ -34,49 +50,44 @@ export class HeartIncidents {
   }
 
   /**
-   * Notify incidents from the event log (HEART-183, ADR 0096): a consumer of `incident.changed`, so every change is
-   * told once whoever made it (a tick, an operator, the culprit service). Registered once per heart; the first time
-   * it ever runs it starts at the log's end, so the changes made before it existed are never told.
-   */
-  followIncidentChanges(this: Heart): void {
-    if (followed.has(this)) return;
-    followed.add(this);
-    try {
-      if (this.eventConsumers.cursor(INCIDENT_NOTIFY_CONSUMER) === 0) {
-        const last = this.d.db.get<{ seq: number | null }>("SELECT MAX(seq) AS seq FROM events")?.seq ?? 0;
-        if (last > 0)
-          this.d.db.run(
-            "INSERT INTO event_consumers(name, seq, updated_at) VALUES (?, ?, ?) ON CONFLICT(name) DO NOTHING",
-            INCIDENT_NOTIFY_CONSUMER,
-            last,
-            this.now().toISOString(),
-          );
-      }
-      this.eventConsumers.register(INCIDENT_NOTIFY_CONSUMER, (event) =>
-        event.kind === "incident.changed" ? this.notifyIncidentChange(event) : undefined,
-      );
-    } catch (e) {
-      followed.delete(this);
-      this.problem(e, "the incident notifications");
-    }
-  }
-
-  /**
    * One incident change, one notification: the opening, each state change and the incident getting worse; a repeat
    * that only raises the count is no change, so it sends nothing. Only a critical incident pushes; any other is
-   * recorded in the inbox as passive, never pushed.
+   * recorded in the inbox as passive, never pushed. Idempotent: the notification's id derives from the
+   * event's `seq`, so an event delivered again (ADR 0072) is never stored or pushed twice. Changes older than the
+   * consumer's start on this database, and those a detector already told the user about itself (`TOLD_BY_DETECTOR`),
+   * send nothing.
    */
   async notifyIncidentChange(this: Heart, event: IncidentChanged): Promise<void> {
+    const since = this.d.db.kvGet(INCIDENT_NOTIFY_SINCE);
+    if (since !== null && event.at < since) return;
     const { data } = event;
     const incident = this.incidents.get(data.incident);
     if (!incident) return;
+    const told = TOLD_BY_DETECTOR[incident.detector];
+    if (told === "all" || (told === "opening" && data.from === null)) return;
     const slug = incident.project === "" ? BOROS_SLUG : incident.project;
     const { title, body } = incidentNotification(incident, data);
     await this.notifier.emit("heart.problem", title, body, `/p/${slug}/board`, {
       level: incidentLevel(data.severity),
+      key: `incident-change:${event.seq}`,
     });
   }
 }
+
+/**
+ * Registered when the heart is built, before any producer runs (a tick, the culprit service, an operator). The first
+ * time it ever runs on a database it records its start, so it reads every retained event (ADR 0072) yet tells only
+ * the changes made from then on.
+ */
+registerHeartModule(HeartIncidents, {
+  init: (heart) => {
+    if (heart.d.db.kvGet(INCIDENT_NOTIFY_SINCE) === null)
+      heart.d.db.kvSet(INCIDENT_NOTIFY_SINCE, heart.now().toISOString());
+    heart.eventConsumers.register(INCIDENT_NOTIFY_CONSUMER, (event) =>
+      event.kind === "incident.changed" ? heart.notifyIncidentChange(event) : undefined,
+    );
+  },
+});
 
 /** The text of an incident change's notification. */
 export function incidentNotification(

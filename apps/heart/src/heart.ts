@@ -40,6 +40,7 @@ import { DenialTracker } from "./judge/denials";
 import { Judge } from "./judge/judge";
 import { memoryFor } from "./memory/inject";
 import { Notifier } from "./notifications/notifier";
+import { incidentLevel } from "./notifications/route";
 import { processPaths } from "./paths";
 import { AdoptService } from "./pipeline/adopt";
 import { ciFixProtocol } from "./pipeline/ci-fix";
@@ -703,7 +704,12 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
           growth: (limits) => this.sessions.promptSizes.growth(limits),
           raised: () => this.sessions.promptSizes.raised(),
           setRaised: (roles) => this.sessions.promptSizes.setRaised(roles),
-          problem: (title, body) => this.notify("heart.problem", title, body),
+          // A warning: its incident's level (ADR 0096), stored in the inbox, never pushed. It is the incident's opening
+          // notification, so the incident consumer does not send another.
+          problem: (title, body) =>
+            void this.notifier
+              .emit("heart.problem", title, body, undefined, { level: incidentLevel("warning") })
+              .catch((e: unknown) => d.log?.warn(`the prompt growth notification: ${String(e)}`)),
         },
       },
       () => d.settings.get().detectors,
