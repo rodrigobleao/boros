@@ -524,6 +524,8 @@ export class HeartCommands {
         `${id} waits: ${offline} It starts by itself once boros is back online.`,
         "once boros is back online",
       );
+    // A card the user named keeps a budget pass through its automatic retries (boros#1351).
+    if (arg) this.grantBudgetPass(project.slug, id);
     this.launch(project, target);
     return {
       outcome: "started",
