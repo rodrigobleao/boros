@@ -102,7 +102,7 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
   replicator.start();
   const isolation = isolationResults(paths.home);
   // Executing roles need a passed isolation test (Codex and ACP agents: `boros doctor --isolation`); Claude's SDK
-  // sandbox fails closed (failIfUnavailable). The sessions and Settings > AI use the same predicate.
+  // sandbox fails closed (failIfUnavailable). The sessions and the AI page use the same predicate.
   const isolated = (r: RuntimeId) => r === "claude" || r === "fake" || isolation[r] === true;
   const adapters: Record<RuntimeId, RuntimeAdapter> = {
     // A refusal's reset clock time is read with the grace the settings give, when the refusal comes (FIX-253).

@@ -81,7 +81,7 @@ export type CellResolution = z.infer<typeof CellResolution>;
 
 const Quota = z.object({ session: UsageWindow, weekly: UsageWindow }).nullable();
 
-/** A runtime as Settings > AI > Tools shows it. */
+/** A runtime as the AI page's Tools tab shows it. */
 export const RuntimeTool = z.object({
   runtime: RuntimeId,
   enabled: z.boolean(),

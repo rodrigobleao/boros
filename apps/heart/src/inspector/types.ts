@@ -87,7 +87,7 @@ export interface SchedulingView {
   input(cards: Card[]): SchedulingInput;
   /** What the parallelism limit is decided from: running cards, interrupted ones to resume, the machine's load. */
   load(): { active: number; resuming: number; signals: LoadSignals };
-  /** Whether the project's eat state, or Always Feasting, lets this card start now. */
+  /** Whether the project's eat state, or self-consumption, lets this card start now. */
   allows(project: string, card: Card): boolean;
   /** Why the heart holds the card for a reason the scheduler's functions do not know, or null. */
   hold(project: string, card: Card): string | null;
