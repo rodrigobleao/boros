@@ -485,7 +485,8 @@ One open problem is one incident (HEART-98, `apps/heart/src/incidents/`). After 
   `incident-digest` (`heart/digest.ts`) keeps one note per incident (ref `incident:<id>`) with its severity, state,
   summary and count, updated by each later change and brought back to the inbox if the user acknowledged it. A
   critical incident was pushed already and stays out (`incidentInDigest` in `notifications/route.ts`). It passes over
-  the same changes as the notifications: those before `incident-notifications.since` and `TOLD_ELSEWHERE` incidents.
+  the same changes as the notifications: those before `incident-notifications.since` and `TOLD_ELSEWHERE` incidents. A circuit breaker's incident
+  adds none either (`NOTED_ELSEWHERE`): the breaker notes each of its states in the digest itself.
 
 ### boros's own agents
 

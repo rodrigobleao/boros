@@ -30,6 +30,12 @@ export const INCIDENT_DIGEST_CONSUMER = "incident-digest";
 
 type IncidentChanged = Extract<LoggedEvent, { kind: "incident.changed" }>;
 
+/**
+ * Detectors whose producer writes the digest's notes of the problem itself (boros#1237): a project's circuit breaker
+ * records each of its states (opened, half-open, closed) as a note (safety/safety.ts), so its incident adds none.
+ */
+export const NOTED_ELSEWHERE: ReadonlySet<string> = new Set(["breakers"]);
+
 /** The digest the user audits and the summaries of eat and lick all runs. */
 export class HeartDigest {
   /** Every memory item: the global ones and each project's, with the files that could not be read. */
@@ -241,7 +247,8 @@ export class HeartDigest {
    * An incident change in the digest (boros#1237): a non-critical incident never pushes, so its project's digest
    * carries it, one note per incident with its summary and count, brought up to date by each change. A critical one
    * was pushed already and stays out. Like the notifications, changes made before they began on this database
-   * (ADR 0096) and incidents told elsewhere (`TOLD_ELSEWHERE`) are passed over. Idempotent: a change delivered again
+   * (ADR 0096), incidents told elsewhere (`TOLD_ELSEWHERE`) and those whose producer notes them in the digest itself
+   * (`NOTED_ELSEWHERE`) are passed over. Idempotent: a change delivered again
    * writes the same note.
    */
   digestIncidentChange(this: Heart, event: IncidentChanged): void {
@@ -250,7 +257,7 @@ export class HeartDigest {
     const { data } = event;
     if (!incidentInDigest(data.severity)) return;
     const incident = this.incidents.get(data.incident);
-    if (!incident || TOLD_ELSEWHERE.has(incident.detector)) return;
+    if (!incident || TOLD_ELSEWHERE.has(incident.detector) || NOTED_ELSEWHERE.has(incident.detector)) return;
     const project = incident.project === "" ? BOROS_SLUG : incident.project;
     this.digest.recordIncident(project, {
       id: incident.id,

@@ -491,6 +491,22 @@ describe("incident notifications in the digest (boros#1237)", () => {
     ]);
   });
 
+  it("adds no incident note for a circuit breaker, which notes its own states in the digest", async () => {
+    const h = onClock();
+    for (const id of ["X-1", "X-2", "X-3"])
+      h.t.heart.safety.verdict(
+        "app",
+        { id, repo: "app" },
+        { kind: "code", failing: [`src/${id}.test.ts > works`], signature: id, startedAt: null },
+      );
+    const { halfOpenAt } = h.t.heart.safety.breakers.view("app");
+    h.forward(Date.parse(halfOpenAt ?? "") - h.clock().getTime());
+    await h.later(1_000);
+    expect(h.incident("breakers")).toMatchObject({ key: "app", severity: "warning" });
+    const notes = (await h.t.heart.digest.view("app")).items.filter((i) => i.kind === "note");
+    expect(notes.map((i) => i.title)).toEqual(["Circuit breaker opened"]);
+  });
+
   it("leaves a critical incident, already pushed, out of the digest", async () => {
     const h = harness();
     await h.occur("critical");
