@@ -49,7 +49,7 @@ describe("postmortem rule (boros#1238)", () => {
   });
 
   it("requires a postmortem for each trigger and none without one", () => {
-    const long = incident({ quietSince: "2026-12-10T11:30:00.000Z" });
+    const long = incident({ quietSince: "2026-12-10T11:30:00.000Z", resolvedAt: "2026-12-10T12:00:00.000Z" });
     const triggered = [
       incident({ severity: "critical" }),
       incident({}, { lostData: true }),
@@ -70,7 +70,11 @@ describe("postmortem rule (boros#1238)", () => {
 
   it("names every reason that holds in the request to the head", () => {
     const all = incident(
-      { severity: "critical", quietSince: "2026-12-10T11:30:00.000Z" },
+      {
+        severity: "critical",
+        quietSince: "2026-12-10T11:30:00.000Z",
+        resolvedAt: "2026-12-10T12:00:00.000Z",
+      },
       { lostData: true, foundBy: "user" },
     );
     const reasons = postmortemReasons(all, NOW);
