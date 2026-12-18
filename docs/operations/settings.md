@@ -74,6 +74,13 @@ sessions of the last `detectors.promptGrowth.recentHours` (default 24) average m
 percent (default 20) over its sessions of the `detectors.promptGrowth.days` before (default 7, at least three
 sessions), boros sends one heart.problem for that role; it is sent again only after the growth stopped holding.
 
+A fang session keeps everything it was told, so its later turns are deltas (boros#1283): a `### ` section of a turn
+(such as the related cards) that the session already received unchanged is left out with a one-line note, a changed
+acceptance criterion or write scope is sent whole, and every delta turn still names the branch, the pull request and
+the hard constraints (write scope, Constitution). A session with no record of what it was told (a new one, a restart
+or rescue, a switch to another AI) gets the full turn. The record is in memory only, so a heart restart sends full
+turns again.
+
 An eating project promotes backlog cards by itself (ADR 0073): a backlog card a Ready card depends on, and the next
 milestone's near-term backlog once the lowest milestone with open work has fewer open cards than
 `scheduler.wavePromoteAt` (default 3; 0 never promotes a wave). Each promotion comments on the issue why and is in the

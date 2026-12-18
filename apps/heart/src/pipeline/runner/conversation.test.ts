@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { Card } from "@boros/shared";
 import { memoryLink, SupervisorClient, SupervisorHost } from "@boros/supervisor";
 import { afterEach, describe, expect, it } from "vitest";
-import { git, newCard, setup, stopHeart, until } from "../../../test/heart-setup";
+import { approve, git, newCard, report, setup, stopHeart, until } from "../../../test/heart-setup";
 import { SupervisedSessions } from "../../runtimes/supervised";
 import { hosted } from "../../runtimes/supervisor-process";
 import {
@@ -121,5 +121,63 @@ describe("a card whose fang session is lost mid-run", () => {
 
     expect(t.status()).toBe("blocked");
     expect(t.comments().join("\n")).toContain("The fang's session was lost");
+  });
+});
+
+describe("the turns of a fang after review rounds", () => {
+  const facts = "Related cards (from boros, fetched now)";
+
+  it("leaves out the related cards already sent and keeps the findings, with the branch and pull request", async () => {
+    const fixes: string[] = [];
+    let reviews = 0;
+    const t = setup({
+      respond: (opts, text) => {
+        if (opts.level === "investigator") {
+          if (opts.instructions.includes("You are the boros review verifier"))
+            return `\`\`\`boros-verification\n${JSON.stringify({ findings: [{ finding: 1, confirmed: true, why: "seen" }] })}\n\`\`\``;
+          const round = reviews++;
+          const finding = {
+            severity: "blocking",
+            file: "src/a.ts",
+            line: 1,
+            summary: `say more (${round})`,
+            evidence: "1: a",
+          };
+          return round < 2
+            ? `\`\`\`boros-verdict\n${JSON.stringify({ verdict: "changes", findings: [finding] })}\n\`\`\``
+            : approve;
+        }
+        if (opts.level === "planner") return "ok";
+        if (text.includes("The review requested changes")) fixes.push(text);
+        return report("done", { lessons: [] });
+      },
+      writes: { "src/a.ts": "a\n" },
+    });
+    t.settings.update({ quality: { maxReviewRounds: 3 } });
+    const project = t.heart.projects.get("app");
+    await t.backend.createCard(
+      project,
+      Card.parse({
+        ...newCard("APP-1"),
+        project: "app",
+        status: "ready",
+        createdAt: "2026-12-05T00:00:00Z",
+        acceptance: ["it follows APP-2, APP-3 and APP-4"],
+      }),
+    );
+    await t.heart.command("app", "bite", "APP-1");
+    await t.heart.idle();
+
+    expect(fixes).toHaveLength(2);
+    const [first, second] = fixes as [string, string];
+    console.info(`retry turn after a review round: ${first.length} characters, then ${second.length}`);
+    expect(first).toContain(facts);
+    expect(second).not.toContain(facts);
+    expect(second).toContain("say more");
+    expect(second).toMatch(/PR #\d+/);
+    expect(second).toContain("Constitution");
+    expect(second.length).toBeLessThanOrEqual(first.length * 0.7);
+    const sent = t.fake.messages.map((m) => m.text);
+    expect(sent.filter((m) => m.includes(facts))).toHaveLength(1);
   });
 });
