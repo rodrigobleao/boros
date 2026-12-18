@@ -1,7 +1,9 @@
 import {
   BOROS_SLUG,
   type Card,
+  type Incident,
   isSingleRepo,
+  type LoggedEvent,
   type MemoryItem,
   type SloReportView,
   type UndoEntry,
@@ -9,7 +11,9 @@ import {
 import { type DigestSources, type DigestView, RELEASE_REF } from "../digest/digest";
 import { windowText } from "../feast/usage";
 import type { Heart } from "../heart";
+import { titleOf } from "../incidents/follow-up";
 import { type MemoryAction, memoryStore, runMemoryAction } from "../memory/actions";
+import { incidentInDigest } from "../notifications/route";
 import { blockedWhy, digestWhy } from "../pipeline/recovery";
 import { NO_TOKENS, type RunFacts, runSummaryLine } from "../runs/summary";
 import { unproducedContracts, unproducedReason } from "../scheduler/preflight";
@@ -17,7 +21,20 @@ import { blockers, frozenContracts } from "../scheduler/select";
 import type { SweepItem } from "../sweep/ledger";
 import { digestSweep } from "../sweep/metrics";
 import { itemRef } from "../sweep/outcome";
+import { INCIDENT_NOTIFY_SINCE, TOLD_ELSEWHERE } from "./incidents";
+import { registerHeartModule } from "./registry";
 import { DIGEST_STUCK, HEART_CARD } from "./support";
+
+/** The event log consumer that puts non-critical incidents in the digest (boros#1237). */
+export const INCIDENT_DIGEST_CONSUMER = "incident-digest";
+
+type IncidentChanged = Extract<LoggedEvent, { kind: "incident.changed" }>;
+
+/**
+ * Detectors whose producer writes the digest's notes of the problem itself (boros#1237): a project's circuit breaker
+ * records each of its states (opened, half-open, closed) as a note (safety/safety.ts), so its incident adds none.
+ */
+export const NOTED_ELSEWHERE: ReadonlySet<string> = new Set(["breakers"]);
 
 /** The digest the user audits and the summaries of eat and lick all runs. */
 export class HeartDigest {
@@ -226,6 +243,30 @@ export class HeartDigest {
     return item;
   }
 
+  /**
+   * An incident change in the digest (boros#1237): a non-critical incident never pushes, so its project's digest
+   * carries it, one note per incident with its summary and count, brought up to date by each change. A critical one
+   * was pushed already and stays out. Like the notifications, changes made before they began on this database
+   * (ADR 0096), incidents told elsewhere (`TOLD_ELSEWHERE`) and those whose producer notes them in the digest itself
+   * (`NOTED_ELSEWHERE`) are passed over. Idempotent: a change delivered again
+   * writes the same note.
+   */
+  digestIncidentChange(this: Heart, event: IncidentChanged): void {
+    const since = this.d.db.kvGet(INCIDENT_NOTIFY_SINCE);
+    if (since !== null && event.at < since) return;
+    const { data } = event;
+    if (!incidentInDigest(data.severity)) return;
+    const incident = this.incidents.get(data.incident);
+    if (!incident || TOLD_ELSEWHERE.has(incident.detector) || NOTED_ELSEWHERE.has(incident.detector)) return;
+    const project = incident.project === "" ? BOROS_SLUG : incident.project;
+    this.digest.recordIncident(project, {
+      id: incident.id,
+      card: incident.card,
+      ...incidentDigestNote(incident, data),
+    });
+    this.hub.publish({ type: "digest.updated", project }, project);
+  }
+
   /** What a project's digest is built from: the ledger, the undo log, the cards' cache, the scheduler and quota. */
   async digestSources(this: Heart, projectSlug: string): Promise<DigestSources> {
     const decisions = this.decisions
@@ -400,4 +441,28 @@ function parseMemoryScope(scope: string): { chatProject: string | null; memScope
   const m = /^project:([A-Za-z0-9][A-Za-z0-9._-]*)$/.exec(scope);
   if (!m?.[1]) throw new Error(`invalid memory scope ${scope}: use global or project:<slug>`);
   return { chatProject: m[1], memScope: "project" };
+}
+
+/**
+ * Registered when the heart is built, like the incident notifications (ADR 0096): it reads every retained event and
+ * notes only the changes made since those notifications began on the database.
+ */
+registerHeartModule(HeartDigest, {
+  init: (heart) =>
+    heart.eventConsumers.register(INCIDENT_DIGEST_CONSUMER, (event) =>
+      event.kind === "incident.changed" ? heart.digestIncidentChange(event) : undefined,
+    ),
+});
+
+/** The digest note of an incident change: its severity, state and name, then the incident's summary and count. */
+export function incidentDigestNote(
+  incident: Incident,
+  change: IncidentChanged["data"],
+): { title: string; detail: string } {
+  const state = change.from === change.to ? `${change.to}, worse` : change.to;
+  const times = `${incident.count} occurrence${incident.count === 1 ? "" : "s"}`;
+  return {
+    title: `Incident (${change.severity}, ${state}): ${titleOf(incident)}`,
+    detail: `${incident.summary.slice(0, 300)} (${times})`,
+  };
 }
