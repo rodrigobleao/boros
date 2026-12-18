@@ -252,11 +252,15 @@ time and its source.
   (whether or not anything runs on it), when the reading is unknown or that old. A reading one of whose windows
   expired (its reset time passed) since the reader last ran is read again at once, however young it is: on the next
   tick for every enabled runtime, and before the next start (boros#1349). A start that finds a read of the runtime
-  already under way (the tick's) waits for its answer instead of starting on the old reading. The boot read is awaited; the tick's read
+  already under way (the tick's) waits for its answer instead of starting on the old reading; when that read began
+  before the reset and still answered with the old window, the runtime is read once more before the start goes on. A
+  reading's age is counted from when its windows were really read: clearing a window's use at its reset (or on
+  `boros resume`) never makes it look current. The boot read is awaited; the tick's read
   runs in the background, one round at a time, so a slow reader never holds the tick up (the next tick plans on the
   reading as it stands). A read that has not answered after `feast.quotaReadTimeoutSeconds` (30) is abandoned; the
   reading stays as it was, the heart log warns once per cause, and the reader's last failure (cause, with secrets
-  masked, and time) shows in `inspect_economy` and the status until a read succeeds.
+  masked, and time) shows in `inspect_economy` and the status, beside when the kept reading was read, until a read
+  succeeds.
 - A refusal for quota names when the window resets. Claude names only a clock time ("resets 1:30pm"), so boros reads
   it as the reset happening now when that time passed less than `feast.quotaResetGraceMinutes` (15) ago, or lies
   within a window's length of the last reset the runtime reported: the work tries again a minute later, never the

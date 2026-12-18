@@ -303,8 +303,9 @@ export class HeartQuota {
       );
     // A reader that keeps failing is shown, never only logged (boros#1349).
     const failed = readerFailures(this.d.db).map((f) => {
-      const u = this.usage.get(f.runtime);
-      const kept = u.source === "unknown" ? "no reading" : `the reading of ${u.at}`;
+      // When a window was really read: the snapshot's own time also moves when a reset clears a window's use.
+      const read = this.usage.lastReadingAt(f.runtime);
+      const kept = read === null ? "no reading" : `the reading of ${read}`;
       return `Quota: the ${f.runtime} quota reader failed at ${f.at}: ${f.cause} (boros keeps ${kept}).`;
     });
     return [...stale, ...failed];

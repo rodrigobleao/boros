@@ -299,16 +299,34 @@ export class UsageTracker {
    */
   readDue(runtime: RuntimeId, maxAgeMs: number): boolean {
     if (this.expiredSinceRead(runtime)) return true;
-    const known = this.get(runtime);
     const nowMs = this.now().getTime();
     const tried = this.lastReadAt.get(runtime);
-    if (known.source !== "unknown" && nowMs - Date.parse(known.at) <= maxAgeMs) return false;
+    // The age is the windows' own read time: clearing a window's use (`forget`) rewrites the snapshot's `at` and must
+    // never make a reading look current (the missing codex read of 2026-12-18, boros#1349).
+    const read = this.lastReadingAt(runtime);
+    if (read !== null && nowMs - Date.parse(read) <= maxAgeMs) return false;
     return tried === undefined || nowMs - tried > maxAgeMs;
   }
 
   /**
+   * When the runtime's newest window reading was taken, null when it has none. Unlike the snapshot's `at`, which also
+   * moves when a window's use is cleared (`forget`) or its readings are, this is a time something was really read.
+   */
+  lastReadingAt(runtime: RuntimeId): string | null {
+    this.followPlan(runtime);
+    const known = this.raw(runtime);
+    if (!known) return null;
+    const times = [known.session.at, known.weekly.at].filter((at): at is string => at !== null);
+    return times.reduce<string | null>(
+      (newest, at) => (newest === null || Date.parse(at) > Date.parse(newest) ? at : newest),
+      null,
+    );
+  }
+
+  /**
    * Update from a runtime's read-only quota reader (ADR 0055), starting no model turn. With `maxAgeMs` a reading
-   * younger than that is kept. With `timeoutMs` a reader that has not answered by then is abandoned and its signal
+   * younger than that is kept. One read per runtime runs at a time: a caller joins the one under way, and reads again
+   * only when a window's reset passed after that read began and its answer left the reading expired. With `timeoutMs` a reader that has not answered by then is abandoned and its signal
    * aborted, so it stops what it started (boros#1300). A failing reader leaves the reading as it was and is reported
    * with its cause, once per cause until a read succeeds; its last failure is kept with its time until then
    * (`readerFailure`, boros#1349).
@@ -321,9 +339,12 @@ export class UsageTracker {
     timeoutMs?: number,
   ): Promise<boolean> {
     // A read already under way (the tick's, in the background) is joined, never taken as a current reading: a start
-    // waits for the reading it fetches (boros#1349).
-    const pending = this.pendingReads.get(runtime);
-    if (pending) return pending;
+    // waits for the reading it fetches (boros#1349). A joined read that began before a window's reset passed may
+    // answer with the old window: then the reading is still expired, and it is read again here.
+    for (let pending = this.pendingReads.get(runtime); pending; pending = this.pendingReads.get(runtime)) {
+      const answered = await pending;
+      if (!this.expiredSinceRead(runtime)) return answered;
+    }
     if (maxAgeMs !== undefined && !this.readDue(runtime, maxAgeMs)) return false;
     this.lastReadAt.set(runtime, this.now().getTime());
     const read = this.read(runtime, reader, warn, timeoutMs).finally(() => {

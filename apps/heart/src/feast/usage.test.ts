@@ -337,4 +337,61 @@ describe("a quota reader read while it matters (boros#1349)", () => {
     await t.usage.refresh("codex", fresh, () => {});
     expect(t.usage.readerFailure("codex")).toBeNull();
   });
+
+  it("reads again after joining a read that began before the window reset and answered with the old window", async () => {
+    const t = setup();
+    const resetsAt = iso(NOW + 2 * MIN);
+    t.usage.onRateLimit("codex", reading({ utilization: 1, resetsAt, source: "quota_reader" }));
+    t.advance(1);
+    // A read starts a minute before the reset, and its answer, still the old window, comes only after it.
+    const gate: { answer?: () => void } = {};
+    let reads = 0;
+    const reader = (): ReturnType<typeof fresh> => {
+      reads++;
+      if (reads > 1) return fresh();
+      return new Promise((resolve) => {
+        gate.answer = () =>
+          resolve({ session: { usedPct: 100, windowMinutes: 300, resetsAt }, weekly: null });
+      });
+    };
+    const early = t.usage.refresh("codex", reader, () => {});
+    t.advance(2);
+    const afterReset = t.usage.refresh("codex", reader, () => {}, 5 * MIN);
+    expect(reads).toBe(1);
+    gate.answer?.();
+    await early;
+    expect(await afterReset).toBe(true);
+    expect(reads).toBe(2);
+    expect(t.usage.get("codex").session).toMatchObject({ usedPct: 4, unknownSince: null });
+  });
+
+  it("joins a read that began after the reset without reading a second time", async () => {
+    const t = setup();
+    t.usage.onRateLimit("codex", reading({ utilization: 1, resetsAt: iso(NOW + 2 * MIN) }));
+    t.advance(3);
+    const gate: { answer?: () => void } = {};
+    let reads = 0;
+    const reader = (): ReturnType<typeof fresh> => {
+      reads++;
+      return new Promise((resolve) => {
+        gate.answer = () => resolve(fresh());
+      });
+    };
+    const first = t.usage.refresh("codex", reader, () => {}, 5 * MIN);
+    const joined = t.usage.refresh("codex", reader, () => {}, 5 * MIN);
+    gate.answer?.();
+    expect(await first).toBe(true);
+    expect(await joined).toBe(true);
+    expect(reads).toBe(1);
+  });
+
+  it("takes a reading's age from when its windows were read, not from when a window's use was cleared", async () => {
+    const t = setup();
+    t.usage.onRateLimit("codex", reading({ utilization: 0.5 }));
+    t.advance(10);
+    // What a reset boros consumed, or the user's resume, does: the snapshot's own time moves to now.
+    expect(t.usage.forget("codex", "session")).toBe(true);
+    expect(t.usage.lastReadingAt("codex")).toBe(iso(NOW));
+    expect(t.usage.readDue("codex", 5 * MIN)).toBe(true);
+  });
 });

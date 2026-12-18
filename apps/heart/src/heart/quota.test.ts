@@ -1326,4 +1326,61 @@ describe("codex quota read while it matters (boros#1349)", () => {
     expect(codex?.readerFailure?.cause).toBe("codex: command not found");
     expect(codex?.session.readAt).toBeNull();
   });
+
+  it("reads codex again before a start when the read under way began before the reset and answered the old window", async () => {
+    const t = codexSetup(freshWindow, undefined, { card: false });
+    const gate: { answer?: () => void } = {};
+    let reads = 0;
+    t.codex.readQuota = () => {
+      reads++;
+      if (reads > 1) return Promise.resolve(freshWindow());
+      return new Promise<QuotaReading>((resolve) => {
+        gate.answer = () =>
+          resolve({
+            session: { usedPct: 100, windowMinutes: 300, resetsAt: iso(T0 + 2 * 60_000) },
+            weekly: null,
+          });
+      });
+    };
+    // A read starts a minute before the reset and is still unanswered a minute after it.
+    t.advance(60_000);
+    const early = t.heart.readQuotaOf("codex", false);
+    t.advance(2 * 60_000);
+    // The first tick after the reset and the read before a start both find that read under way.
+    await t.heart.tick();
+    const beforeStart = t.heart.readQuotasBeforeStart();
+    expect(reads).toBe(1);
+    // The old window comes back: the before-start read is over only once codex was read again.
+    gate.answer?.();
+    await early;
+    await beforeStart;
+    expect(reads).toBe(2);
+    expect(t.heart.usage.get("codex").session).toMatchObject({ usedPct: 4, unknownSince: null });
+  });
+
+  it("names in the status when the kept reading was read, not when its reset cleared the window's use", async () => {
+    const t = codexSetup(
+      () => {
+        throw new Error("codex app-server ended without answering");
+      },
+      undefined,
+      { card: false },
+    );
+    // boros made a call on codex in the window, so the tick's reset check clears its use at T0 + 3 min.
+    t.db.run(
+      `INSERT INTO llm_calls (semconv_version, at, provider, runtime, request_model, input_tokens, output_tokens,
+         cache_read_input_tokens, cache_creation_input_tokens, cache_creation_1h_input_tokens, web_search_requests,
+         session_id, phase, attempt, source, price_table_version)
+       VALUES ('v', ?, 'p', 'codex', 'm', 1, 1, 0, 0, 0, 0, 's', 'review', 1, 'call', 'v')`,
+      iso(T0 + 60_000),
+    );
+    t.advance(3 * 60_000);
+    t.heart.usage.checkResets();
+    expect(t.heart.usage.get("codex").at).toBe(iso(T0 + 3 * 60_000));
+    await t.heart.readQuotasBeforeStart();
+    expect(t.codex.quotaReads).toBe(1);
+    expect(t.heart.machineStatus()).toContain(`(boros keeps the reading of ${iso(T0)}).`);
+    const codex = (await t.economy()).quota.find((q) => q.runtime === "codex");
+    expect(codex?.session.readAt).toBe(iso(T0));
+  });
 });
