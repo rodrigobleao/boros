@@ -27,6 +27,9 @@ import { alreadyLinked, type ListedCard, migrateCards, retryAt } from "./migrati
 import { MigrationStore } from "./migration-store";
 import type { Board, BoardItem, GitHubIssues, Milestone, RawIssue } from "./port";
 
+/** The longest one card write may take before it is abandoned (a hung request must not hold the card's lock). */
+const WRITE_TIMEOUT_MS = 60_000;
+
 /** An open issue that holds a card but is not one. */
 export interface InvalidIssue {
   /** `owner/name` of the issue's repository. */
@@ -188,6 +191,8 @@ export class GitHubCards {
      * card is listed under `<repo>#<number>` with its old `AREA-N` id as alias; either id finds its issue.
      */
     private readonly options: ReadOptions = {},
+    /** How long one card write may take before it is abandoned and the card's lock freed. */
+    private readonly writeTimeoutMs: number = WRITE_TIMEOUT_MS,
   ) {}
 
   /**
@@ -936,11 +941,32 @@ export class GitHubCards {
     }
   }
 
+  /**
+   * Wait for a write, but not forever: a request that never answers must not keep the card's lock. The late write is
+   * left to finish (or fail) on its own; the caller gets a retryable error, so the outbox sends the write again.
+   */
+  private async withDeadline(write: Promise<void>): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () =>
+          reject(new GitHubUnavailableError(new Error(`write timed out after ${this.writeTimeoutMs} ms`))),
+        this.writeTimeoutMs,
+      );
+    });
+    write.catch(() => {});
+    try {
+      await Promise.race([write, deadline]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   /** A write of one card: never at the same time as a migration batch that holds it. */
   private writing(project: Project, id: string, write: () => Promise<void>): Promise<void> {
     return this.locked(project, [id], async () => {
       try {
-        await write();
+        await this.withDeadline(write());
       } catch (e) {
         throw isServerError(e) ? new GitHubUnavailableError(e) : e;
       } finally {
