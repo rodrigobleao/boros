@@ -14,7 +14,10 @@ import {
   until,
 } from "../../test/heart-setup";
 import { Heart } from "../heart";
-import type { FakeScript } from "../runtimes/fake";
+import type { MachineProbe } from "../inspector/probe";
+import { inspectorTools } from "../inspector/registry";
+import { resolveCell } from "../routing/resolve";
+import { FakeAdapter, type FakeScript } from "../runtimes/fake";
 import type { QuotaReading } from "../runtimes/types";
 
 afterEach(stopHeart);
@@ -1040,5 +1043,344 @@ describe("quota read while work runs (boros#1300)", () => {
     expect(
       t.logged.some((l) => l.includes("quota reader of fake failed") && l.includes("did not answer")),
     ).toBe(true);
+  });
+});
+
+describe("codex quota read while it matters (boros#1349)", () => {
+  const T0 = Date.parse("2026-12-18T10:00:00Z");
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const machine: MachineProbe = {
+    freeDiskGb: () => 10,
+    git: async () => "a".repeat(40),
+    tail: async () => "",
+  };
+
+  /**
+   * One Ready card, APP-1, implemented on the fake runtime, with codex enabled beside it and in routing's chains: the
+   * fang's fallback, the reviewer, and the head's fallback. Codex's session window was read used up at T0 and resets
+   * two minutes later.
+   */
+  function codexSetup(
+    codexReader: () => QuotaReading,
+    fakeReader?: () => QuotaReading,
+    opts: { card: boolean } = { card: true },
+  ) {
+    let clock = T0;
+    const script: FakeScript = {
+      respond: () => report("done", { lessons: [] }),
+      hang: (opts) => opts.level === "executor",
+      ...(fakeReader ? { quotaReading: fakeReader } : {}),
+    };
+    const t = setup(script, undefined, { now: () => new Date(clock) });
+    const codexSessionsAtRead: number[] = [];
+    const codex = new FakeAdapter({
+      ...script,
+      quotaReading: () => {
+        codexSessionsAtRead.push(t.fake.sessions.length + codex.sessions.length);
+        return codexReader();
+      },
+    });
+    stopHeart();
+    const heart = new Heart({ ...t.heart.d, adapters: { fake: t.fake, codex }, isolated: () => true });
+    replaceHeart(heart);
+    t.settings.update({
+      runtimes: { codex: { enabled: true } },
+      roles: {
+        head: [
+          { runtime: "fake", tier: "reasoning" },
+          { runtime: "codex", tier: "reasoning" },
+        ],
+        fang: [
+          { runtime: "fake", tier: "standard" },
+          { runtime: "codex", tier: "standard" },
+        ],
+        chew: [
+          { runtime: "codex", tier: "reasoning" },
+          { runtime: "fake", tier: "reasoning" },
+        ],
+      },
+      quality: { approvalRisks: [] },
+    });
+    heart.usage.onRateLimit("codex", {
+      type: "rate_limit",
+      window: "session",
+      windowMinutes: 300,
+      utilization: 1,
+      resetsAt: iso(T0 + 2 * 60_000),
+      rejected: false,
+      source: "quota_reader",
+    });
+    if (opts.card)
+      t.backend.cards.set(
+        "app/APP-1",
+        Card.parse({
+          ...newCard("APP-1"),
+          project: "app",
+          status: "ready",
+          createdAt: "2026-12-01T00:00:00Z",
+        }),
+      );
+    return {
+      ...t,
+      heart,
+      codex,
+      codexSessionsAtRead,
+      /** How routing may use codex for APP-1's risk in this role: picked, a usable fallback, or not at all. */
+      codexIn: (role: "head" | "fang" | "chew") => {
+        const cell = resolveCell(t.settings.get(), role, "low", { isolated: () => true });
+        const link = cell.chain.find((l) => l.runtime === "codex");
+        return link && link.rules.length === 0 ? link.state : "unusable";
+      },
+      advance: (ms: number) => {
+        clock += ms;
+      },
+      economy: async () => {
+        const tool = inspectorTools({ ...heart.inspectorContext(null), machine }).find(
+          (x) => x.name === "inspect_economy",
+        );
+        return JSON.parse((await tool?.handler({})) ?? "{}") as {
+          quota: Array<{
+            runtime: string;
+            session: { utilizationPct: number | null; readAt: string | null; unknownSince?: string };
+            readerFailure?: { cause: string; at: string };
+          }>;
+        };
+      },
+    };
+  }
+
+  const freshWindow = (): QuotaReading => ({
+    session: { usedPct: 4, windowMinutes: 300, resetsAt: iso(T0 + 5 * 3_600_000) },
+    weekly: null,
+  });
+
+  it("reads codex before a card starts once its session window expired, and replaces the stored reading", async () => {
+    const t = codexSetup(freshWindow);
+    expect(t.codexIn("fang")).toBe("fallback");
+    expect(t.codexIn("chew")).toBe("picked");
+    // Three minutes on: the reading is younger than quotaReadMaxAgeMinutes, but its window reset a minute ago.
+    t.advance(3 * 60_000);
+    expect(t.heart.usage.get("codex").session.unknownSince).toBe(iso(T0 + 2 * 60_000));
+    await t.heart.command("app", "bite", "APP-1");
+    await until(() => t.heart.runner.turnsRunning().length === 1);
+    expect(t.codex.quotaReads).toBe(1);
+    expect(t.codexSessionsAtRead).toEqual([0]);
+    const session = t.heart.usage.get("codex").session;
+    expect(session.usedPct).toBe(4);
+    expect(session.readAt).toBe(iso(T0 + 3 * 60_000));
+    expect(session.unknownSince).toBeNull();
+  });
+
+  it("shows the codex reader failure with its cause and time in inspect_economy and the status, keeping the previous reading", async () => {
+    const t = codexSetup(() => {
+      throw new Error("codex app-server did not answer in 20000 ms");
+    });
+    t.advance(3 * 60_000);
+    await t.heart.readQuotasBeforeStart();
+    expect(t.codex.quotaReads).toBe(1);
+    const codex = (await t.economy()).quota.find((q) => q.runtime === "codex");
+    expect(codex?.readerFailure).toEqual({
+      cause: "codex app-server did not answer in 20000 ms",
+      at: iso(T0 + 3 * 60_000),
+    });
+    // The previous reading is kept as it was: read at T0, its window expired since.
+    expect(codex?.session.readAt).toBe(iso(T0));
+    expect(codex?.session.unknownSince).toBe(iso(T0 + 2 * 60_000));
+    expect(t.heart.machineStatus()).toContain(
+      `Quota: the codex quota reader failed at ${iso(T0 + 3 * 60_000)}: codex app-server did not answer in 20000 ms (boros keeps the reading of ${iso(T0)}).`,
+    );
+  });
+
+  it("clears the reader failure from the economy view once a read succeeds", async () => {
+    let failing = true;
+    const t = codexSetup(() => {
+      if (failing) throw new Error("codex: command not found");
+      return freshWindow();
+    });
+    t.advance(3 * 60_000);
+    await t.heart.readQuotasBeforeStart();
+    expect((await t.economy()).quota.find((q) => q.runtime === "codex")?.readerFailure).toBeDefined();
+    failing = false;
+    t.advance(6 * 60_000);
+    await t.heart.readQuotasBeforeStart();
+    const codex = (await t.economy()).quota.find((q) => q.runtime === "codex");
+    expect(codex?.readerFailure).toBeUndefined();
+    expect(codex?.session.utilizationPct).toBe(4);
+    expect(t.heart.machineStatus() ?? "").not.toContain("quota reader failed");
+  });
+
+  it("reads every runtime routing may choose before a start, whether or not it has working sessions", async () => {
+    const fakeReading = (): QuotaReading => ({
+      session: { usedPct: 10, windowMinutes: 300, resetsAt: iso(T0 + 4 * 3_600_000) },
+      weekly: null,
+    });
+    const t = codexSetup(freshWindow, fakeReading);
+    // Codex is the fang's and the head's fallback and the reviewer; fake implements.
+    expect(t.codexIn("fang")).toBe("fallback");
+    expect(t.codexIn("head")).toBe("fallback");
+    expect(t.codexIn("chew")).toBe("picked");
+    t.advance(3 * 60_000);
+    // Nothing runs on either runtime yet: both are read before APP-1 starts.
+    await t.heart.command("app", "bite", "APP-1");
+    await until(() => t.heart.runner.turnsRunning().length === 1);
+    expect(t.fake.quotaReads).toBe(1);
+    expect(t.codex.quotaReads).toBe(1);
+    // A fang now works on the fake runtime and nothing on codex: a later start reads both again once they aged.
+    t.advance(6 * 60_000);
+    await t.heart.readQuotasBeforeStart();
+    expect(t.fake.quotaReads).toBe(2);
+    expect(t.codex.quotaReads).toBe(2);
+  });
+
+  it("reads a runtime again on the next tick once its stored window reset, with nothing running on it", async () => {
+    // No card: nothing starts, so only the tick's own read can read codex.
+    const t = codexSetup(freshWindow, undefined, { card: false });
+    await t.heart.tick();
+    expect(t.codex.quotaReads).toBe(0);
+    // The reset passed a minute ago: the reading is three minutes old, younger than the max age.
+    t.advance(3 * 60_000);
+    await t.heart.tick();
+    await until(() => t.codex.quotaReads === 1);
+    await until(() => t.heart.usage.get("codex").session.usedPct === 4);
+    expect(t.codex.quotaReads).toBe(1);
+    // The new reading is current: the next tick does not read again.
+    await new Promise((r) => setTimeout(r, 20));
+    t.advance(60_000);
+    await t.heart.tick();
+    expect(t.codex.quotaReads).toBe(1);
+  });
+
+  it("starts a card only once the tick's read of an expired codex reading has answered", async () => {
+    const t = codexSetup(freshWindow, undefined, { card: false });
+    const gate: { answer?: () => void } = {};
+    t.codex.readQuota = () =>
+      new Promise<QuotaReading>((resolve) => {
+        gate.answer = () => resolve(freshWindow());
+      });
+    t.advance(3 * 60_000);
+    // The tick starts codex's read in the background; it has not answered yet.
+    await t.heart.tick();
+    await until(() => gate.answer !== undefined);
+    t.backend.cards.set(
+      "app/APP-1",
+      Card.parse({ ...newCard("APP-1"), project: "app", status: "ready", createdAt: "2026-12-01T00:00:00Z" }),
+    );
+    await t.heart.command("app", "bite", "APP-1");
+    // Without waiting for the read, the fang starts within a few seconds; it must still wait for the answer.
+    const deadline = Date.now() + 5_000;
+    await until(() => t.fake.sessions.length > 0 || Date.now() > deadline);
+    expect(t.fake.sessions).toHaveLength(0);
+    expect(t.heart.usage.get("codex").session.usedPct).toBeNull();
+    gate.answer?.();
+    await until(() => t.heart.runner.turnsRunning().length === 1);
+    expect(t.heart.usage.get("codex").session.usedPct).toBe(4);
+  });
+
+  it("masks a credential in a reader's error before the status and the economy view show it", async () => {
+    const token = `sk-proj-${"a1B2".repeat(8)}`;
+    const t = codexSetup(() => {
+      throw new Error(`codex app-server refused: invalid api key ${token}`);
+    });
+    t.advance(3 * 60_000);
+    await t.heart.readQuotasBeforeStart();
+    const failure = (await t.economy()).quota.find((q) => q.runtime === "codex")?.readerFailure;
+    expect(failure?.cause).toBe("codex app-server refused: invalid api key [REDACTED OPENAI KEY]");
+    expect(t.heart.machineStatus()).toContain("[REDACTED OPENAI KEY]");
+    expect(t.heart.machineStatus()).not.toContain(token);
+    expect(t.logged.join("\n")).not.toContain(token);
+    expect(t.db.all<{ value: string }>("SELECT value FROM kv").some((r) => r.value.includes(token))).toBe(
+      false,
+    );
+  });
+
+  it("inspects a runtime known only by its failing boot read without writing to the database", async () => {
+    const t = codexSetup(freshWindow, undefined, { card: false });
+    t.db.run("DELETE FROM usage WHERE runtime = 'codex'");
+    t.db.run("DELETE FROM kv WHERE key = 'usage.plan.codex'");
+    const heart = new Heart({ ...t.heart.d });
+    stopHeart();
+    replaceHeart(heart);
+    t.codex.readQuota = async () => {
+      throw new Error("codex: command not found");
+    };
+    await heart.readQuotas(true);
+    expect(t.db.kvGet("usage.plan.codex")).toBeNull();
+    const dump = () =>
+      JSON.stringify([
+        t.db.all("SELECT key, value FROM kv ORDER BY key"),
+        t.db.all("SELECT * FROM usage ORDER BY rowid"),
+      ]);
+    const before = dump();
+    const tool = inspectorTools({ ...heart.inspectorContext(null), machine }).find(
+      (x) => x.name === "inspect_economy",
+    );
+    const view = JSON.parse((await tool?.handler({})) ?? "{}") as {
+      quota: Array<{
+        runtime: string;
+        session: { readAt: string | null };
+        readerFailure?: { cause: string };
+      }>;
+    };
+    expect(dump()).toBe(before);
+    const codex = view.quota.find((q) => q.runtime === "codex");
+    expect(codex?.readerFailure?.cause).toBe("codex: command not found");
+    expect(codex?.session.readAt).toBeNull();
+  });
+
+  it("reads codex again before a start when the read under way began before the reset and answered the old window", async () => {
+    const t = codexSetup(freshWindow, undefined, { card: false });
+    const gate: { answer?: () => void } = {};
+    let reads = 0;
+    t.codex.readQuota = () => {
+      reads++;
+      if (reads > 1) return Promise.resolve(freshWindow());
+      return new Promise<QuotaReading>((resolve) => {
+        gate.answer = () =>
+          resolve({
+            session: { usedPct: 100, windowMinutes: 300, resetsAt: iso(T0 + 2 * 60_000) },
+            weekly: null,
+          });
+      });
+    };
+    // A read starts a minute before the reset and is still unanswered a minute after it.
+    t.advance(60_000);
+    const early = t.heart.readQuotaOf("codex", false);
+    t.advance(2 * 60_000);
+    // The first tick after the reset and the read before a start both find that read under way.
+    await t.heart.tick();
+    const beforeStart = t.heart.readQuotasBeforeStart();
+    expect(reads).toBe(1);
+    // The old window comes back: the before-start read is over only once codex was read again.
+    gate.answer?.();
+    await early;
+    await beforeStart;
+    expect(reads).toBe(2);
+    expect(t.heart.usage.get("codex").session).toMatchObject({ usedPct: 4, unknownSince: null });
+  });
+
+  it("names in the status when the kept reading was read, not when its reset cleared the window's use", async () => {
+    const t = codexSetup(
+      () => {
+        throw new Error("codex app-server ended without answering");
+      },
+      undefined,
+      { card: false },
+    );
+    // boros made a call on codex in the window, so the tick's reset check clears its use at T0 + 3 min.
+    t.db.run(
+      `INSERT INTO llm_calls (semconv_version, at, provider, runtime, request_model, input_tokens, output_tokens,
+         cache_read_input_tokens, cache_creation_input_tokens, cache_creation_1h_input_tokens, web_search_requests,
+         session_id, phase, attempt, source, price_table_version)
+       VALUES ('v', ?, 'p', 'codex', 'm', 1, 1, 0, 0, 0, 0, 's', 'review', 1, 'call', 'v')`,
+      iso(T0 + 60_000),
+    );
+    t.advance(3 * 60_000);
+    t.heart.usage.checkResets();
+    expect(t.heart.usage.get("codex").at).toBe(iso(T0 + 3 * 60_000));
+    await t.heart.readQuotasBeforeStart();
+    expect(t.codex.quotaReads).toBe(1);
+    expect(t.heart.machineStatus()).toContain(`(boros keeps the reading of ${iso(T0)}).`);
+    const codex = (await t.economy()).quota.find((q) => q.runtime === "codex");
+    expect(codex?.session.readAt).toBe(iso(T0));
   });
 });

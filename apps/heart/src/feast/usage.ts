@@ -1,7 +1,9 @@
-import type { EventName, RuntimeId, UsageForecast, UsageSnapshot } from "@boros/shared";
+import { type EventName, RuntimeId, type UsageForecast, type UsageSnapshot } from "@boros/shared";
+import { z } from "zod";
 import type { Hub } from "../core/hub";
 import type { Db } from "../db/database";
 import type { AgentEvent, QuotaReading } from "../runtimes/types";
+import { maskSecrets } from "../transcripts/mask";
 import { WindowCapacity } from "./capacity";
 import { ResetPhrases, resetBody } from "./reset-phrases";
 
@@ -51,6 +53,42 @@ interface Readings {
   at: string;
 }
 
+/** kv key prefix of a runtime's last quota reader failure, kept until a read succeeds (boros#1349). */
+export const READER_FAILURE = "quota-reader-failure:";
+
+const StoredFailure = z.object({ cause: z.string(), at: z.string() });
+
+/** A runtime's quota reader that failed on its last read: why, and when. */
+export interface ReaderFailure {
+  runtime: RuntimeId;
+  cause: string;
+  at: string;
+}
+
+/**
+ * The runtimes whose quota reader failed on its last read, from the state database: what the economy view and the
+ * status show, so a reader that keeps failing is never only a line in the heart log.
+ */
+export function readerFailures(db: Pick<Db, "all">): ReaderFailure[] {
+  return db
+    .all<{ key: string; value: string }>(
+      "SELECT key, value FROM kv WHERE key LIKE ? ORDER BY key",
+      `${READER_FAILURE}%`,
+    )
+    .flatMap((row) => {
+      let raw: unknown;
+      try {
+        raw = JSON.parse(row.value);
+      } catch {
+        return [];
+      }
+      const parsed = StoredFailure.safeParse(raw);
+      const runtime = RuntimeId.safeParse(row.key.slice(READER_FAILURE.length));
+      if (!parsed.success || !runtime.success) return [];
+      return [{ runtime: runtime.data, cause: maskSecrets(parsed.data.cause), at: parsed.data.at }];
+    });
+}
+
 const EMPTY: Reading = { used: null, resetsAt: null, minutes: null, at: null, source: null };
 
 /** A fraction as the percentage the snapshot shows, without float noise (0.42 -> 42). */
@@ -88,6 +126,8 @@ export class UsageTracker {
   private lastRefusal: QuotaRefusal | null = null;
   /** When the quota reader of each runtime last ran, whatever its outcome. */
   private lastReadAt = new Map<RuntimeId, number>();
+  /** Each runtime's quota read under way, which a later caller joins instead of reading again. */
+  private pendingReads = new Map<RuntimeId, Promise<boolean>>();
   /** The causes of each runtime's reader failures already warned about since its last good read (boros#1300). */
   private warnedCauses = new Map<RuntimeId, Set<string>>();
   private resetListeners: Array<(runtime: RuntimeId, window: QuotaWindow) => void> = [];
@@ -239,22 +279,61 @@ export class UsageTracker {
   }
 
   /**
-   * Whether `refresh` with this max age would call the reader now: no reading, nor an attempt that failed or read
-   * nothing, is younger than `maxAgeMs`.
+   * Whether a window of the runtime's reading expired (its reset time passed, or it outlived its window) after the
+   * reader last ran in this process: the reading tells nothing any more, however young it is (boros#1349).
+   */
+  expiredSinceRead(runtime: RuntimeId): boolean {
+    return this.expiredAfter(runtime, this.lastReadAt.get(runtime) ?? Number.NEGATIVE_INFINITY);
+  }
+
+  /** Whether a window of the runtime's reading expired after `tried` (ms) and by now. */
+  private expiredAfter(runtime: RuntimeId, tried: number): boolean {
+    const known = this.raw(runtime);
+    if (!known) return false;
+    const now = this.now().getTime();
+    return [known.session, known.weekly].some((w) => {
+      const expiry = w.at ? readingExpiry(w) : null;
+      return expiry !== null && expiry <= now && expiry > tried;
+    });
+  }
+
+  /**
+   * Whether `refresh` with this max age would call the reader now: a window expired since the reader last ran, or
+   * no reading, nor an attempt that failed or read nothing, is younger than `maxAgeMs`.
    */
   readDue(runtime: RuntimeId, maxAgeMs: number): boolean {
-    const known = this.get(runtime);
+    if (this.expiredSinceRead(runtime)) return true;
     const nowMs = this.now().getTime();
     const tried = this.lastReadAt.get(runtime);
-    if (known.source !== "unknown" && nowMs - Date.parse(known.at) <= maxAgeMs) return false;
+    // The age is the windows' own read time: clearing a window's use (`forget`) rewrites the snapshot's `at` and must
+    // never make a reading look current (the missing codex read of 2026-12-18, boros#1349).
+    const read = this.lastReadingAt(runtime);
+    if (read !== null && nowMs - Date.parse(read) <= maxAgeMs) return false;
     return tried === undefined || nowMs - tried > maxAgeMs;
   }
 
   /**
+   * When the runtime's newest window reading was taken, null when it has none. Unlike the snapshot's `at`, which also
+   * moves when a window's use is cleared (`forget`) or its readings are, this is a time something was really read.
+   */
+  lastReadingAt(runtime: RuntimeId): string | null {
+    this.followPlan(runtime);
+    const known = this.raw(runtime);
+    if (!known) return null;
+    const times = [known.session.at, known.weekly.at].filter((at): at is string => at !== null);
+    return times.reduce<string | null>(
+      (newest, at) => (newest === null || Date.parse(at) > Date.parse(newest) ? at : newest),
+      null,
+    );
+  }
+
+  /**
    * Update from a runtime's read-only quota reader (ADR 0055), starting no model turn. With `maxAgeMs` a reading
-   * younger than that is kept. With `timeoutMs` a reader that has not answered by then is abandoned and its signal
-   * aborted, so it stops what it started (boros#1300). A
-   * failing reader leaves the reading as it was and is reported with its cause, once per cause until a read succeeds.
+   * younger than that is kept. One read per runtime runs at a time: a caller joins the one under way, and reads again
+   * only when a window's reset passed after that read began and its answer left the reading expired. With `timeoutMs` a reader that has not answered by then is abandoned and its signal
+   * aborted, so it stops what it started (boros#1300). A failing reader leaves the reading as it was and is reported
+   * with its cause, once per cause until a read succeeds; its last failure is kept with its time until then
+   * (`readerFailure`, boros#1349).
    */
   async refresh(
     runtime: RuntimeId,
@@ -263,13 +342,42 @@ export class UsageTracker {
     maxAgeMs?: number,
     timeoutMs?: number,
   ): Promise<boolean> {
+    // A read already under way (the tick's, in the background) is joined, never taken as a current reading: a start
+    // waits for the reading it fetches (boros#1349). A joined read that began before a window's reset passed may
+    // answer with the old window: then the reading is still expired, and it is read again here. Expiry is judged
+    // against when the joined read began, never the newest `lastReadAt`: another caller that joined the same read may
+    // already have started the next one, and this caller must wait for that one too (boros#1349).
+    for (let pending = this.pendingReads.get(runtime); pending; pending = this.pendingReads.get(runtime)) {
+      const began = this.lastReadAt.get(runtime) ?? Number.NEGATIVE_INFINITY;
+      const answered = await pending;
+      if (!this.expiredAfter(runtime, began)) return answered;
+    }
     if (maxAgeMs !== undefined && !this.readDue(runtime, maxAgeMs)) return false;
     this.lastReadAt.set(runtime, this.now().getTime());
+    const read = this.read(runtime, reader, warn, timeoutMs).finally(() => {
+      this.pendingReads.delete(runtime);
+    });
+    this.pendingReads.set(runtime, read);
+    return read;
+  }
+
+  /** One call of the reader, and what its answer or failure changes. */
+  private async read(
+    runtime: RuntimeId,
+    reader: (signal: AbortSignal) => Promise<QuotaReading>,
+    warn: (message: string) => void,
+    timeoutMs?: number,
+  ): Promise<boolean> {
     let reading: QuotaReading;
     try {
       reading = await withTimeout(reader, timeoutMs);
     } catch (err) {
-      const cause = err instanceof Error ? err.message : String(err);
+      // A provider's error message is shown in the status and the economy view: masked before it is kept or logged.
+      const cause = maskSecrets(err instanceof Error ? err.message : String(err));
+      this.db.kvSet(
+        `${READER_FAILURE}${runtime}`,
+        JSON.stringify({ cause, at: this.now().toISOString() } satisfies z.infer<typeof StoredFailure>),
+      );
       const warned = this.warnedCauses.get(runtime) ?? new Set<string>();
       this.warnedCauses.set(runtime, warned);
       if (!warned.has(cause)) {
@@ -279,6 +387,7 @@ export class UsageTracker {
       return false;
     }
     this.warnedCauses.delete(runtime);
+    this.db.run("DELETE FROM kv WHERE key = ?", `${READER_FAILURE}${runtime}`);
     for (const window of ["session", "weekly"] as const) {
       const w = reading[window];
       if (!w) continue;
@@ -294,6 +403,11 @@ export class UsageTracker {
       });
     }
     return true;
+  }
+
+  /** The runtime's quota reader failure since its last good read, if any. */
+  readerFailure(runtime: RuntimeId): ReaderFailure | null {
+    return readerFailures(this.db).find((f) => f.runtime === runtime) ?? null;
   }
 
   /** Called when a reading shows that a window reset (on time or early): paused work may resume. */

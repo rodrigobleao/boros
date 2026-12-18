@@ -549,7 +549,13 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
   when it is the whole text, even of a successful result, it is that quota refusal, and Claude Code's own copy of it
   is never delivered as the assistant's answer (boros#1285).
 - **Codex** — `codex exec --json` with its own sandbox mode. Off by default; enabled after it passes the isolation
-  test. Its `rate_limits` (primary and secondary) are mapped to the same `session` and `weekly` windows.
+  test. Its `rate_limits` (primary and secondary) are mapped to the same `session` and `weekly` windows. Its
+  read-only quota reader asks `codex app-server` for `account/rateLimits/read`. Like every reader, it runs again as
+  soon as a stored window's reset passes, on the next tick and before the next start, even when nothing runs on Codex.
+  A start joins a read already under way instead of planning on the old reading, and reads again when that read
+  began before the reset and answered with the old window. A reader that fails keeps the
+  previous reading, and its last cause (secrets masked) and time show in `inspect_economy` and the status
+  until a read succeeds (boros#1349).
 - **Fake** — deterministic test double used by the test suite and demos.
 
 ## A card from start to merge
