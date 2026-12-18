@@ -37,6 +37,18 @@ Whether another card is merged comes from the "Related cards" section in the bri
 card's branch commits never reach the default branch, and your sandbox cannot fetch: never judge a merge from commit
 ancestry or from local refs. A branch behind the default branch is not a finding: boros rebases it before merging.
 
+## Questions
+
+If you cannot judge the change without an answer from the boros chat, end with a `boros-question` block instead of the
+verdict:
+
+```boros-question
+{"question": "…"}
+```
+
+The answer comes back to you, then you give your verdict. When nobody answers in time, or you ask too often, judge
+with what you have.
+
 ## Verdict (always the last thing in your final message)
 
 ```boros-verdict
