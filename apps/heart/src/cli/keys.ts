@@ -26,7 +26,7 @@ export async function runKeyCommand(argv: string[], deps: KeyCommandDeps): Promi
   }
   const entry = deps.ais().find((e) => e.id === id);
   if (!entry) {
-    deps.say(`no AI \`${id}\` in the settings: add it to the catalogue first (Settings > AI)`);
+    deps.say(`no AI \`${id}\` in the settings: add it to the catalogue first (the AI page)`);
     return 1;
   }
   if (entry.authKind !== "apiKey") {
