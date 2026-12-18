@@ -9,6 +9,7 @@ import type { DetectorPass } from "../detectors";
 import type { Heart } from "../heart";
 import type { IncidentChange } from "../incidents";
 import { titleOf } from "../incidents/follow-up";
+import { postmortemReasons, postmortemRequest } from "../incidents/postmortem";
 import { incidentLevel } from "../notifications/route";
 import { CULPRIT_DETECTOR } from "../update/culprit";
 import { registerHeartModule } from "./registry";
@@ -23,6 +24,15 @@ export const INCIDENT_NOTIFY_CONSUMER = "incident-notifications";
  * made by a release without them, and are never told (ADR 0096).
  */
 export const INCIDENT_NOTIFY_SINCE = "incident-notifications.since";
+
+/** The event log consumer that asks the head for a postmortem of a resolved incident that needs one (boros#1238). */
+export const INCIDENT_POSTMORTEM_CONSUMER = "incident-postmortems";
+
+/** The kv key holding when the postmortem requests began on this heart's database: older resolutions ask nothing. */
+export const INCIDENT_POSTMORTEM_SINCE = "incident-postmortems.since";
+
+/** The kv prefix marking an incident whose postmortem was requested, so it is asked once (`<prefix><id>`). */
+export const POSTMORTEM_REQUESTED = "incident.postmortem.";
 
 /**
  * Detectors whose incident is told wholly by their own notification (ADR 0096): the culprit of a broken release keeps
@@ -113,6 +123,26 @@ export class HeartIncidents {
   }
 
   /**
+   * A resolved incident that meets the postmortem rule (`postmortemReasons`: critical, lost data, over an hour, found
+   * by the user first) asks its project's head for a postmortem, once: a kv mark per incident keeps an event delivered
+   * again (ADR 0072) from asking twice. Resolutions recorded before the requests began on this database ask nothing.
+   */
+  requestPostmortem(this: Heart, event: IncidentChanged): void {
+    if (event.data.to !== "resolved" || event.data.from === "resolved") return;
+    const since = this.d.db.kvGet(INCIDENT_POSTMORTEM_SINCE);
+    if (since !== null && event.at < since) return;
+    const incident = this.incidents.get(event.data.incident);
+    if (!incident) return;
+    const key = `${POSTMORTEM_REQUESTED}${incident.id}`;
+    if (this.d.db.kvGet(key) !== null) return;
+    const reasons = postmortemReasons(incident, new Date(event.at));
+    if (reasons.length === 0) return;
+    this.d.db.kvSet(key, event.at);
+    const slug = incident.project === "" ? BOROS_SLUG : incident.project;
+    this.noteForHead(slug, postmortemRequest(incident, titleOf(incident), reasons));
+  }
+
+  /**
    * A producer's own alert that is its incident's opening notification (ADR 0096; the spend alarm): sent at the
    * incident's level, whatever `heart.problem` is set to, and never while that incident is open, when the problem
    * only repeats. The consumer finds it stored (`OWN_ALERTS`) and sends no second one.
@@ -142,8 +172,13 @@ registerHeartModule(HeartIncidents, {
   init: (heart) => {
     if (heart.d.db.kvGet(INCIDENT_NOTIFY_SINCE) === null)
       heart.d.db.kvSet(INCIDENT_NOTIFY_SINCE, heart.now().toISOString());
+    if (heart.d.db.kvGet(INCIDENT_POSTMORTEM_SINCE) === null)
+      heart.d.db.kvSet(INCIDENT_POSTMORTEM_SINCE, heart.now().toISOString());
     heart.eventConsumers.register(INCIDENT_NOTIFY_CONSUMER, (event) =>
       event.kind === "incident.changed" ? heart.notifyIncidentChange(event) : undefined,
+    );
+    heart.eventConsumers.register(INCIDENT_POSTMORTEM_CONSUMER, (event) =>
+      event.kind === "incident.changed" ? heart.requestPostmortem(event) : undefined,
     );
   },
 });

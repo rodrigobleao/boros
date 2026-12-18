@@ -518,3 +518,47 @@ describe("incident notifications in the digest (boros#1237)", () => {
     expect(await incidentItems(h)).toEqual([]);
   });
 });
+
+describe("postmortem requests for resolved incidents (boros#1238)", () => {
+  /** Every postmortem request the heart sends to a head, with the project it went to. */
+  const requests = (h: ReturnType<typeof harness>) => {
+    const sent: { project: string | null; note: string }[] = [];
+    h.t.heart.noteForHead = (project, note) => {
+      if (note.includes("needs a postmortem")) sent.push({ project, note });
+    };
+    return sent;
+  };
+
+  it("asks the head for exactly one postmortem when a resolved incident meets the rule", async () => {
+    const h = harness();
+    const sent = requests(h);
+    h.state.facts = { lostData: true };
+    await h.occur("warning");
+    await h.occur("warning");
+    await h.settle();
+    expect(sent).toEqual([]);
+
+    await h.resolve();
+    // The resolution delivered again (ADR 0072) asks nothing more.
+    await h.t.heart.eventConsumers.idle();
+    const resolved = h.t.heart.events
+      .after(0, 10_000)
+      .flatMap(({ event }) =>
+        event?.kind === "incident.changed" && event.data.to === "resolved" ? [event] : [],
+      );
+    expect(resolved).toHaveLength(1);
+    for (const event of resolved) h.t.heart.requestPostmortem(event);
+    expect(sent).toEqual([
+      { project: "app", note: expect.stringContaining("needs a postmortem: it lost data") },
+    ]);
+  });
+
+  it("asks for no postmortem when a resolved incident meets none of the rules", async () => {
+    const h = harness();
+    const sent = requests(h);
+    await h.occur("warning");
+    await h.resolve();
+    expect(h.incidents()).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+});
