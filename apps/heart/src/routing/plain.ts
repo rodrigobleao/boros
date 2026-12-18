@@ -3,7 +3,7 @@ import type { AvailabilityCause } from "../runtimes/types";
 
 const isolation = "Run boros doctor to check isolation.";
 const signIn = "Sign in to the runtime.";
-const enable = "Enable the runtime in Settings.";
+const enable = "Enable the runtime on the AI page.";
 
 export function explainSetup(
   tool: Pick<RuntimeTool, "installed" | "login" | "isolated" | "enabled">,
