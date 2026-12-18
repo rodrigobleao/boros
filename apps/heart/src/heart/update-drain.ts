@@ -83,7 +83,7 @@ export class HeartUpdateDrain {
     const patch = releases?.patchBatch();
     if (!releases || !patch) return null;
     // Update now releases it early; once its window closed or it was asked for, the board says why it waits (boros#1390).
-    const wait = releases.batchWait();
+    const wait = this.releaseWait();
     return {
       state: "batched",
       applyAt: patch.applyAt.toISOString(),
@@ -95,6 +95,18 @@ export class HeartUpdateDrain {
           : null,
       },
     };
+  }
+
+  /**
+   * Why the batched patch release waits past its window or after Update now (boros#1390), or null. The tick starts no
+   * release under the global kill switch or offline, so those name the hold instead of "going out now".
+   */
+  releaseWait(this: Heart): BatchWait | null {
+    const wait = this.releases?.batchWait() ?? null;
+    if (wait?.reason !== "starting") return wait;
+    if (this.safety.killReason(null) !== null) return { reason: "kill_switch" };
+    if (this.connectivity.isOffline()) return { reason: "offline" };
+    return wait;
   }
 
   /** A pending self-update: its batch window, or its drain; "" when none is due. */
@@ -110,7 +122,7 @@ export class HeartUpdateDrain {
       if (patch) {
         const merges = `${patch.merges} merge${patch.merges === 1 ? "" : "s"}`;
         // Past its window (or asked for now), a time already gone says nothing: the line says what it waits for.
-        const wait = this.releases?.batchWait();
+        const wait = this.releaseWait();
         if (wait)
           return `patch release batched (${merges}): ${batchWaitText(wait)}; cards keep starting meanwhile.`;
         return `patch release batched: goes out at ${clock(patch.applyAt)} (${merges}); cards keep starting meanwhile.`;
@@ -143,6 +155,10 @@ export function batchWaitText(wait: BatchWait): string {
       return `waiting for a retry after a failed step${at}`;
     case "in_progress":
       return "waiting for the release in progress";
+    case "kill_switch":
+      return "held by the kill switch (`boros revive` releases it)";
+    case "offline":
+      return "waiting for boros to be back online";
     case "starting":
       return "going out now";
   }

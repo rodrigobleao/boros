@@ -25,7 +25,13 @@ import {
 import { keepsScroll } from "../lib/inbox";
 import { useCurrentProject, useSingleRepo } from "../lib/project";
 import { agentState } from "../lib/status";
-import { requestUpdateNow, updateLine, updateNowButton } from "../lib/update";
+import {
+  requestUpdateNow,
+  shownAnswer,
+  type UpdateNowAnswer,
+  updateLine,
+  updateNowButton,
+} from "../lib/update";
 import { usageShort, usageText } from "../lib/usage";
 import { ApprovalModal } from "./ApprovalModal";
 import { ChatList } from "./ChatList";
@@ -39,14 +45,17 @@ function UpdateBanner() {
   const qc = useQueryClient();
   const update = useFeast().data?.update;
   const [sending, setSending] = useState(false);
-  const [answer, setAnswer] = useState<string | null>(null);
+  const [answer, setAnswer] = useState<UpdateNowAnswer | null>(null);
   const line = updateLine(update);
   if (!line) return null;
   const button = updateNowButton(update, sending);
+  const shown = shownAnswer(answer, update);
   const updateNow = async () => {
+    if (!update) return;
+    const { applyAt } = update;
     setSending(true);
     const r = await requestUpdateNow((path) => api<{ reply: string }>("POST", path));
-    setAnswer(r.text);
+    setAnswer({ text: r.text, applyAt });
     await qc.invalidateQueries({ queryKey: ["feast"] });
     setSending(false);
   };
@@ -65,7 +74,7 @@ function UpdateBanner() {
           </button>
         )}
       </div>
-      {answer && <p className="text-xs">{answer}</p>}
+      {shown && <p className="text-xs">{shown}</p>}
     </section>
   );
 }

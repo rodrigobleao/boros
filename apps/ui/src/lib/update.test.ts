@@ -1,6 +1,6 @@
 import type { FeastUpdate } from "@boros/shared";
 import { describe, expect, it } from "vitest";
-import { clockTime, requestUpdateNow, updateLine, updateNowButton } from "./update";
+import { clockTime, requestUpdateNow, shownAnswer, updateLine, updateNowButton, waitText } from "./update";
 
 const at = new Date(2026, 11, 8, 14, 5).toISOString();
 
@@ -105,5 +105,29 @@ describe("requestUpdateNow", () => {
       throw new Error("no GitHub access");
     });
     expect(r).toEqual({ ok: false, text: "no GitHub access" });
+  });
+});
+
+describe("shownAnswer", () => {
+  const answer = { text: "boros releases the batched update now", applyAt: at };
+
+  it("shows the answer while the batch it was asked for is on the board", () => {
+    expect(shownAnswer(answer, batch({ requested: true, waiting: { reason: "starting" } }))).toBe(
+      answer.text,
+    );
+  });
+
+  it("drops the answer once that batch is gone, for a later batch or a drain", () => {
+    const later = new Date(2026, 11, 8, 16, 0).toISOString();
+    expect(shownAnswer(answer, { ...batch({ requested: false, waiting: null }), applyAt: later })).toBeNull();
+    expect(shownAnswer(answer, { state: "draining", applyAt: at, merges: 0 })).toBeNull();
+    expect(shownAnswer(answer, null)).toBeNull();
+  });
+});
+
+describe("waitText", () => {
+  it("names the kill switch and an offline boros as holds", () => {
+    expect(waitText({ reason: "kill_switch" })).toBe("held by the kill switch");
+    expect(waitText({ reason: "offline" })).toBe("waiting for boros to be back online");
   });
 });

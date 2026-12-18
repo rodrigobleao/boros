@@ -93,11 +93,12 @@ export interface PatchBatch {
 /**
  * Why a batched patch release whose window closed (or that the user asked for now) has not gone out yet (boros#1390):
  * main's CI was not green and the release waits for its next look (`main_ci`), a failed step waits for its retry
- * (`retry`), a release pull request is under way (`in_progress`), or nothing holds it and it starts on the next tick
- * (`starting`). `until` is when the next try is.
+ * (`retry`), a release pull request is under way (`in_progress`), or nothing in the release service holds it and it
+ * starts on the next tick (`starting`). `until` is when the next try is. The heart may name a hold of its own instead of
+ * `starting` (`kill_switch`, `offline`): the tick starts no release then.
  */
 export interface BatchWait {
-  reason: "main_ci" | "retry" | "in_progress" | "starting";
+  reason: "main_ci" | "retry" | "in_progress" | "starting" | "kill_switch" | "offline";
   until?: Date;
 }
 
@@ -128,8 +129,13 @@ const KEY_PENDING = "release:pending";
 const KEY_MAJOR = "release:major-due";
 const KEY_WINDOW = "release:window";
 const KEY_BATCH = "release:patch-batch";
-/** When the user asked for the batched patch release now (ISO; boros#1390): its window counts as closed. */
+/**
+ * The user's Update now (boros#1390): when it was asked for and the batched commits it asked for. The batch window
+ * counts as closed while one of those commits is still unreleased; a commit batched later waits for its own window.
+ */
 const KEY_NOW = "release:batch-now";
+const NowRequest = z.object({ at: z.string(), shas: z.array(z.string()) });
+type NowRequest = z.infer<typeof NowRequest>;
 /** Why the last try ended in a retry pause: main's CI not green (`not_green`), or anything else. */
 const KEY_RETRY_WHY = "release:retry-why";
 /** The release step last abandoned past its deadline, until a release goes through again (FIX-246). */
@@ -389,22 +395,44 @@ export class ReleaseService {
    * while a patch release is already due at once, starts nothing more; with nothing batched, nothing starts.
    */
   releaseNow(): ReleaseNowOutcome {
-    if (this.d.kvGet(KEY_PATCH)) return "already";
-    if (this.patchBatch() === null) {
+    const shas = Object.keys(this.batch()?.seen ?? {});
+    // An urgent patch due at once with no batched commit is not a batch: there is nothing to release early.
+    if (shas.length === 0) {
       this.d.kvSet(KEY_NOW, "");
       return "nothing";
     }
-    if (this.nowRequested()) return "already";
-    this.d.kvSet(KEY_NOW, this.d.now().toISOString());
+    if (this.d.kvGet(KEY_PATCH) || this.nowRequested()) return "already";
+    this.d.kvSet(KEY_NOW, JSON.stringify({ at: this.d.now().toISOString(), shas } satisfies NowRequest));
     // The user's request does not wait for a retry pause: the next tick tries again.
     this.d.kvSet(KEY_RETRY, "");
     this.d.kvSet(KEY_RETRY_WHY, "");
     return "requested";
   }
 
-  /** Whether the user asked for the batched patch release now and it has not gone out yet. */
+  private nowRequest(): NowRequest | null {
+    const raw = this.d.kvGet(KEY_NOW);
+    if (!raw) return null;
+    try {
+      const parsed = NowRequest.safeParse(JSON.parse(raw));
+      return parsed.success ? parsed.data : null;
+    } catch {
+      // An unreadable request is dropped by the next look at the batch.
+      return null;
+    }
+  }
+
+  /** Whether the user asked for the batched patch release now and a commit it asked for is still unreleased. */
   nowRequested(): boolean {
-    return !!this.d.kvGet(KEY_NOW) && this.patchBatch() !== null;
+    const req = this.nowRequest();
+    if (!req || this.patchBatch() === null) return false;
+    const seen = this.batch()?.seen ?? {};
+    return req.shas.some((sha) => sha in seen);
+  }
+
+  /** The Update now request ends once none of the commits it asked for is left in the batch `seen`. */
+  private settleNow(seen: Batch["seen"]): void {
+    const req = this.nowRequest();
+    if (this.d.kvGet(KEY_NOW) && !req?.shas.some((sha) => sha in seen)) this.d.kvSet(KEY_NOW, "");
   }
 
   /**
@@ -416,13 +444,15 @@ export class ReleaseService {
     if (!batch) return null;
     const now = this.d.now().getTime();
     if (!this.nowRequested() && now < batch.applyAt.getTime()) return null;
-    if (this.pending()) return { reason: "in_progress" };
+    // A pause before the next try comes first: a failed step can leave its release pull request recorded, and nothing
+    // looks at it until the pause ends.
     const retryAt = Number(this.d.kvGet(KEY_RETRY) || 0);
     if (now < retryAt)
       return {
         reason: this.d.kvGet(KEY_RETRY_WHY) === "not_green" ? "main_ci" : "retry",
         until: new Date(retryAt),
       };
+    if (this.pending()) return { reason: "in_progress" };
     return { reason: "starting" };
   }
 
@@ -459,8 +489,8 @@ export class ReleaseService {
       if (!known && urgentChange(c.files)) urgent = true;
     }
     this.d.kvSet(KEY_BATCH, worthy.length > 0 ? JSON.stringify({ seen }) : "");
-    // An Update now with nothing left to release must not make the next batch due at once.
-    if (worthy.length === 0) this.d.kvSet(KEY_NOW, "");
+    // An Update now whose commits were released must not make a later batch due at once.
+    this.settleNow(seen);
     if (urgent) this.patchDue();
   }
 
@@ -813,9 +843,8 @@ export class ReleaseService {
     // A patch asked for while this release was prepared waits for the next one.
     if (patch && patch <= p.startedAt) this.d.kvSet(KEY_PATCH, "");
     this.d.kvSet(KEY_BATCH, Object.keys(seen).length > 0 ? JSON.stringify({ seen } satisfies Batch) : "");
-    // An Update now this release answered is done; one asked for while it ran still holds for what it left out.
-    const now = this.d.kvGet(KEY_NOW);
-    if (now && (now <= p.startedAt || Object.keys(seen).length === 0)) this.d.kvSet(KEY_NOW, "");
+    // An Update now this release answered is done; one whose commits it left out still holds for them only.
+    this.settleNow(seen);
     this.scanRequested = true;
     if (p.kind === "major") {
       this.d.kvSet(KEY_MAJOR, "");

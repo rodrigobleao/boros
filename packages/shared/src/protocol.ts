@@ -829,11 +829,11 @@ export interface FeastUpdate {
 
 /**
  * Why a batched patch release has not gone out yet: main's CI not green (`main_ci`), a retry after a failed step
- * (`retry`), a release pull request under way (`in_progress`), or it starts on the next tick (`starting`). `until`
- * is the ISO time of the next try.
+ * (`retry`), a release pull request under way (`in_progress`), the global kill switch (`kill_switch`), boros offline
+ * (`offline`), or it starts on the next tick (`starting`). `until` is the ISO time of the next try.
  */
 export interface FeastUpdateWait {
-  reason: "main_ci" | "retry" | "in_progress" | "starting";
+  reason: "main_ci" | "retry" | "in_progress" | "kill_switch" | "offline" | "starting";
   until?: string;
 }
 

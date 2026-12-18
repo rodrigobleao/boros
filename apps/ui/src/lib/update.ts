@@ -16,6 +16,10 @@ export function waitText(wait: FeastUpdateWait): string {
       return `waiting for a retry after a failed step${at}`;
     case "in_progress":
       return "waiting for the release in progress";
+    case "kill_switch":
+      return "held by the kill switch";
+    case "offline":
+      return "waiting for boros to be back online";
     case "starting":
       return "going out now";
   }
@@ -74,4 +78,22 @@ export async function requestUpdateNow(
   } catch (e) {
     return { ok: false, text: e instanceof Error ? e.message : String(e) };
   }
+}
+
+/** The heart's answer to this device's Update now, kept with the batch it was asked for (its `applyAt`). */
+export interface UpdateNowAnswer {
+  text: string;
+  applyAt: string;
+}
+
+/**
+ * The answer to show under the update line: only while the batch it was asked for is still on the board. Once that
+ * batch goes out, a later batch or a drain shows no stale answer.
+ */
+export function shownAnswer(
+  answer: UpdateNowAnswer | null,
+  update: FeastUpdate | null | undefined,
+): string | null {
+  if (!answer || update?.state !== "batched" || !update.release) return null;
+  return answer.applyAt === update.applyAt ? answer.text : null;
 }

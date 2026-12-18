@@ -33,17 +33,20 @@ on this Mac (`POST /api/cli/release/now`, the app's `POST /api/release/now`) doe
 once, through the same path as when the window closes by itself: main's CI must still be green, the release pull request
 still merges only after green CI, and the updater still applies the new tag at its safe drain. Once asked for, the button
 reads `updating…` and is disabled until the release goes out; asking again (button, CLI or endpoint) opens no other
-release and answers that the batch is already going out. With nothing batched, it answers `Nothing is batched` and
-starts nothing.
+release and answers that the batch is already going out. It covers the commits batched when it was asked for: a fix
+merged afterwards waits for its own window. With nothing batched (an urgent patch due at once is not a batch), it
+answers `Nothing is batched` and starts nothing (ADR 0098).
 
 Once the batch's time has passed (or Update now was asked for) and the release has not gone out, the line no longer
 shows a past time: it says why it waits, `update batched (N merges): …` on the board and `patch release batched
-(N merges): …` in `boros status`:
+(N merges): …` in `boros status boros` (the bare `boros status` prints only the release the heart runs):
 
 - `waiting for main's CI to be green (next try at HH:MM)`: main's last commit was not green; boros looks again then.
 - `waiting for a retry after a failed step (next try at HH:MM)`: a release step failed (its CI, its merge, a git or
   GitHub call); boros tries again then.
 - `waiting for the release in progress`: a release pull request is open and boros waits for its CI and merge.
+- `held by the kill switch`: the global kill switch is engaged, so no release reaches GitHub; `boros revive` releases it.
+- `waiting for boros to be back online`: boros is offline; the release starts once it is back.
 - `going out now`: nothing holds it; the next tick starts the release.
 
 Every release:

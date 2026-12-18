@@ -60,6 +60,7 @@ import { INSTALL_USAGE, install, HEART_LABEL as LABEL, migrateInstall, plistPath
 import { type IsolatedRuntime, runIsolationTest } from "./isolation";
 import { KEY_USAGE, readHidden, runKeyCommand } from "./keys";
 import { MOVE_USAGE, move, parseMoveArgs, type ServiceController } from "./move";
+import { RELEASE_USAGE, releasePath } from "./release-command";
 import {
   formatStateBackups,
   formatWatchdogStatus,
@@ -579,21 +580,6 @@ async function control(command: string, deps: Parameters<typeof runControl>[1]):
   }
 }
 
-/**
- * The release commands: the user's major (HEART-110), and the batched patch release now (Update now, boros#1390).
- * Daily, patch and stable releases need no command.
- */
-const RELEASE_USAGE = [
-  "boros release major          release the next major version (only you can)",
-  "boros release now            release the batched update now, as the Update now button does",
-].join("\n");
-
-/** The heart's endpoint for each `boros release` subcommand. */
-const RELEASE_PATHS = new Map([
-  ["major", "/api/cli/release/major"],
-  ["now", "/api/cli/release/now"],
-]);
-
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
   const paths = loadPaths();
@@ -633,7 +619,7 @@ async function main() {
     case "release": {
       // The major release happens only on the user's command (HEART-110, ADR 0061); `now` closes the patch batch
       // window early, through the same path as when it closes (boros#1390).
-      const path = rest.length === 1 && rest[0] ? RELEASE_PATHS.get(rest[0]) : undefined;
+      const path = releasePath(rest);
       if (!path) {
         say(RELEASE_USAGE);
         process.exitCode = 1;
@@ -696,7 +682,7 @@ async function main() {
         say(`       ${INSTALL_USAGE}`);
         say(`       ${MOVE_USAGE}`);
         say(`       ${KEY_USAGE}`);
-        say(`       ${RELEASE_USAGE}`);
+        say(`       ${RELEASE_USAGE.replaceAll("\n", "\n       ")}`);
         say(`       ${WATCHDOG_USAGE}`);
         say(`       ${ARCHIVE_USAGE.replaceAll("\n", "\n       ")}`);
         say(`\nControl the running heart from this Mac:\n${CONTROL_USAGE}`);

@@ -564,4 +564,82 @@ describe("Update now on a batched patch release (boros#1390)", SLOW, () => {
     await t.heart.releases?.settled();
     expect(host.states).toEqual([]);
   });
+
+  it("names the kill switch instead of going out now, and starts no release under it", async () => {
+    const { c, t, host } = releasingHeart(new Date(2026, 11, 9, 8, 0));
+    c.merge("fix: batched");
+    await t.heart.tick();
+    await t.heart.releases?.settled();
+    t.heart.releaseNow();
+    t.heart.safety.engage(null, "test hold");
+    try {
+      expect(t.heart.feastUpdate()?.release?.waiting).toEqual({ reason: "kill_switch" });
+      expect(await t.heart.command("boros", "rattle")).toContain("held by the kill switch");
+      await t.heart.tick();
+      await t.heart.releases?.settled();
+      expect(host.states).toEqual([]);
+    } finally {
+      // The remote-write gate is process-wide: the next test must not start under it.
+      t.heart.safety.release(null);
+    }
+  });
+
+  it("releases early but the restart still waits for a card in review (the safe drain)", async () => {
+    const c = borosCheckout();
+    const restartedOn: string[] = [];
+    const host = new StatusHost(() => c.latest());
+    const t = setup(
+      {
+        respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+        writes: { "notes/a.md": "a\n" },
+        hang: (opts, text) => opts.level === "investigator" && text.startsWith("Review the change now"),
+      },
+      undefined,
+      {
+        repoDir: c.repo,
+        release: { host },
+        update: {
+          restart: () => restartedOn.push(c.head()),
+          smoke: async () => ({ ok: true, output: "" }),
+          install: async () => ({ ok: true, output: "" }),
+          build: async () => ({ ok: true, output: "" }),
+          settleEveryMs: 0,
+        },
+      },
+    );
+    t.settings.update({ scheduler: { updateBatchMinutes: 0, updateDrainMinutes: 0 } });
+    t.heart.projects.upsert({
+      slug: "boros",
+      name: "boros",
+      repos: [{ name: "boros", path: c.repo, github: "me/boros" }],
+    });
+    const project = t.heart.projects.get("boros");
+    await t.backend.createCard(
+      project,
+      Card.parse({
+        ...newCard("BOR-1", { repo: "boros", writeScope: ["notes/**"] }),
+        project: "boros",
+        createdAt: "2026-12-08T00:00:00Z",
+        status: "ready",
+      }),
+    );
+    await t.heart.command("boros", "bite", "BOR-1");
+    await until(() => agents(t.fake, "investigator")[0]?.messages.length === 1, WAIT);
+    expect(t.backend.cards.get("boros/BOR-1")?.status).toBe("review");
+
+    // A fix is batched and the user asks for it now: the release goes out through its CI.
+    c.merge("fix: batched");
+    await t.heart.tick();
+    await t.heart.releases?.settled();
+    expect(t.heart.releaseNow()).toContain("releases the batched update now");
+    await t.heart.tick();
+    await t.heart.releases?.settled();
+    expect(host.released).toEqual(["v0.1.0"]);
+
+    // The new code reaches the updater: it waits for the review like any update, never restarting at once.
+    t.heart.updater.merged(project);
+    await t.heart.tick();
+    expect(restartedOn).toEqual([]);
+    expect(t.backend.cards.get("boros/BOR-1")?.status).toBe("review");
+  });
 });
