@@ -1,12 +1,12 @@
+import { execFileSync } from "node:child_process";
 import { Card } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
-import { newCard, replaceHeart, report, setup, stopHeart, until } from "../../test/heart-setup";
+import { approve, git, newCard, replaceHeart, report, setup, stopHeart, until } from "../../test/heart-setup";
 import { Heart } from "../heart";
 import type { BlockCause, RecoveryPlan } from "../pipeline/recovery";
-import { readSplit, splitKey } from "../pipeline/replan";
 import { ReviewLedger, type TrackedFinding } from "../pipeline/review";
 import type { FakeScript } from "../runtimes/fake";
-import { classify, TRIAGE_CONSUMER, triageBackoffMs, triageRows } from "./blocked-triage";
+import { TRIAGE_CONSUMER, triageBackoffMs, triageRows } from "./blocked-triage";
 
 afterEach(stopHeart);
 
@@ -28,28 +28,12 @@ const DIGEST: RecoveryPlan = { kind: "digest", why: "cause review_exhausted has 
 const pr = (n: number, id = "APP-1") =>
   JSON.stringify({ branch: `feat/${id.toLowerCase()}`, number: n, url: `https://example.test/pull/${n}` });
 const RETRY: RecoveryPlan = { kind: "retry", attempt: 1, of: 1, dueAt: "2026-12-08T00:00:00.000Z" };
-/** A card too wide for one run, and the two pieces its replan session answers with. */
-const WIDE = ["src/a/**", "src/b/**", "src/c/**", "src/d/**"];
-const PARTS = [
-  { title: "Part one", acceptance: ["one works"], writeScope: ["src/a/**", "src/b/**"] },
-  { title: "Part two", acceptance: ["two works"], writeScope: ["src/c/**", "src/d/**"] },
-];
 const TEST_FILE = "apps/heart/src/routing/plain.test.ts";
 
-/** A heart whose replan sessions answer with `pieces`, and which records the `from` of every retry it prepares. */
-function heartWith(pieces: unknown[] = [], script?: FakeScript) {
+/** A heart which records the `from` of every retry it prepares. */
+function heartWith(script?: FakeScript) {
   let clock = new Date("2026-12-10T10:00:00.000Z");
-  const t = setup(
-    script ?? {
-      respond: (opts) => {
-        if (opts.instructions.includes("You are the boros replanner"))
-          return `\`\`\`boros-replan\n${JSON.stringify({ pieces })}\n\`\`\``;
-        return report("done");
-      },
-    },
-    undefined,
-    { now: () => clock },
-  );
+  const t = setup(script ?? { respond: () => report("done") }, undefined, { now: () => clock });
   const notes: string[] = [];
   t.heart.noteForHead = (_project, note) => {
     notes.push(note);
@@ -243,136 +227,9 @@ describe("blocked-card triage", () => {
       "escalate",
       "defer",
     ]);
-  });
-
-  it("splits a card whose stop shows its scope is too wide instead of retrying it", async () => {
-    const t = heartWith([
-      { title: "Part one", acceptance: ["one works"], writeScope: ["src/a/**", "src/b/**"] },
-      { title: "Part two", acceptance: ["two works"], writeScope: ["src/c/**", "src/d/**"] },
-    ]);
-    await addCard(t, "APP-1", { writeScope: ["src/a/**", "src/b/**", "src/c/**", "src/d/**"] });
-    await block(
-      t,
-      "APP-1",
-      "fang_blocked",
-      "APP-1's write scope has 4 entries, above scheduler.scopeCap (3): split it into cards of at most 3 entries each, chained by dependsOn",
-    );
-    await triaged(t);
-
-    const [row] = triageRows(t.heart, "app", "APP-1");
-    expect(row).toMatchObject({ action: "replan", outcome: "replanned" });
-    expect(t.heart.cachedCard("app", "APP-1")?.writeScope).toEqual(["src/a/**", "src/b/**"]);
-    const pieces = [...t.backend.cards.values()].filter((c) => c.title === "Part two");
-    expect(pieces).toHaveLength(1);
-    expect(pieces[0]?.dependsOn).toEqual(["APP-1"]);
-    expect(status(t)).toBe("ready");
-    // No retry brief of the stop: the card continues as the first piece.
-    expect(retryComments(t).every((c) => c.body.includes("split this card"))).toBe(true);
-  });
-
-  it("splits a too-wide card that is itself a piece of an earlier split", async () => {
-    const t = heartWith(PARTS);
-    await addCard(t, "APP-1", { writeScope: WIDE });
-    // An earlier replan split APP-9 into APP-1 and APP-7: APP-1 keeps that split's record for good.
-    const earlier = { from: "APP-9", siblings: [{ id: "APP-7", writeScope: ["src/z/**"] }] };
-    t.db.kvSet(splitKey("app", "APP-1"), JSON.stringify(earlier));
-    await block(t, "APP-1", "attempt_cap", "The run reached the attempt cap twice");
-    await triaged(t);
-
-    expect(triageRows(t.heart, "app", "APP-1")[0]).toMatchObject({ action: "replan", outcome: "replanned" });
-    // Split now, not put back in Ready as it was.
-    expect(t.heart.cachedCard("app", "APP-1")?.writeScope).toEqual(["src/a/**", "src/b/**"]);
-    const pieces = [...t.backend.cards.values()].filter((c) => c.title === "Part two");
-    expect(pieces).toHaveLength(1);
-    expect(pieces[0]?.dependsOn).toEqual(["APP-1"]);
-    expect(status(t)).toBe("ready");
-    expect(readSplit(t.db, "app", "APP-1")?.siblings.map((s) => s.id)).toEqual(["APP-7", pieces[0]?.id]);
-  });
-
-  it("splits a card once when the heart restarts after the replan saved its pieces", async () => {
-    const t = heartWith(PARTS);
-    // The first heart dies after the replan saved its pieces, before the card is back in Ready.
-    t.heart.runner.prepareRetry = () => new Promise(() => {});
-    await addCard(t, "APP-1", { writeScope: WIDE });
-    await block(t, "APP-1", "attempt_cap", "The run reached the attempt cap twice");
-    await until(() => readSplit(t.db, "app", "APP-1") !== null);
-    expect(triageRows(t.heart, "app", "APP-1")[0]?.step).toBe("acting");
-
-    stopHeart();
-    const h = new Heart({ ...t.heart.d });
-    replaceHeart(h);
-    await h.cards(t.project);
-    await triaged({ heart: h });
-
-    expect(triageRows(h, "app", "APP-1")).toHaveLength(1);
-    expect(triageRows(h, "app", "APP-1")[0]).toMatchObject({ action: "replan", outcome: "replanned" });
-    expect([...t.backend.cards.values()].filter((c) => c.title === "Part two")).toHaveLength(1);
-    expect(h.cachedCard("app", "APP-1")?.status).toBe("ready");
-  });
-
-  it("keeps the card's branch and pull request for every action", async () => {
-    const t = heartWith([
-      { title: "Part one", acceptance: ["one works"], writeScope: ["src/a/**", "src/b/**"] },
-      { title: "Part two", acceptance: ["two works"], writeScope: ["src/c/**", "src/d/**"] },
-    ]);
-    await exhaustedReview(t);
-    await triaged(t);
-    await t.later(triageBackoffMs(0));
-    await addCard(t, "APP-2", {
-      title: "Wide card",
-      writeScope: ["src/a/**", "src/b/**", "src/c/**", "src/d/**"],
-    });
-    t.db.kvSet("pr:app/APP-2", pr(8, "APP-2"));
-    await block(t, "APP-2", "attempt_cap", "The run reached the attempt cap twice");
-    await triaged(t, "APP-2");
-    await addCard(t, "APP-3", { title: "One-way card" });
-    t.db.kvSet("pr:app/APP-3", pr(9, "APP-3"));
-    await block(t, "APP-3", "fang_blocked", "Finishing it means publishing the package to npm");
-    await triaged(t, "APP-3");
-
-    expect(triageRows(t.heart, "app", "APP-2")[0]?.action).toBe("replan");
-    expect(triageRows(t.heart, "app", "APP-3")[0]?.action).toBe("escalate");
-    expect(t.froms).toEqual(["branch", "branch"]);
+    // Escalating keeps the branch and the pull request too: nothing was closed and no retry started from scratch.
     expect(t.closed()).toBe(0);
-    expect(t.db.kvGet("pr:app/APP-1")).toBe(pr(7, "APP-1"));
-    expect(t.db.kvGet("pr:app/APP-2")).toBe(pr(8, "APP-2"));
-    expect(t.db.kvGet("pr:app/APP-3")).toBe(pr(9, "APP-3"));
-  });
-
-  it("never acts on an irreversible decision and escalates it", async () => {
-    const t = heartWith();
-    await addCard(t);
-    await block(
-      t,
-      "APP-1",
-      "fang_blocked",
-      "Finishing the migration needs the production database credentials and deleting user data",
-    );
-    await triaged(t);
-
-    expect(status(t)).toBe("blocked");
-    expect(t.froms).toEqual([]);
-    expect(triageRows(t.heart, "app", "APP-1")[0]).toMatchObject({
-      action: "escalate",
-      outcome: "escalated",
-    });
-    expect(escalations(t)).toHaveLength(1);
-    expect(escalations(t)[0]?.body).toContain("irreversible");
-    // Whatever the stop planned: publishing or deleting data is never triage's to do.
-    for (const reason of [
-      "publish the release to npm",
-      "delete the production database",
-      "rotate the API key",
-    ])
-      expect(
-        classify({
-          card: { id: "APP-1", acceptance: [] },
-          stop: { cause: "fang_blocked", reason, plan: "retry" },
-          findings: [],
-          history: { retriesOfCause: 0, retriesOfCard: 0, replans: 0, escalated: false },
-          rescuePending: false,
-        }).action,
-      ).toBe("escalate");
+    expect(t.froms).toEqual(["branch", "branch"]);
   });
 });
 
@@ -420,27 +277,105 @@ describe("blocked-card triage beside the criteria reconciler", () => {
   });
 });
 
+describe("blocked-card triage on a real run", () => {
+  const BRANCH = "feat/APP-1-card-app-1";
+  const PROBLEM = "the retry path never checks the lease";
+  /** A reviewer's verdict asking for one change with evidence (ADR 0048). */
+  const changes = `\`\`\`boros-verdict\n${JSON.stringify({
+    verdict: "changes",
+    findings: [
+      { severity: "blocking", file: "src/a.ts", summary: PROBLEM, evidence: `src/a.ts:1 shows ${PROBLEM}` },
+    ],
+  })}\n\`\`\``;
+
+  it("retries an exhausted review on its existing branch and pull request, with the open finding quoted and audited", async () => {
+    let retried = false;
+    let turns = 0;
+    const t = heartWith({
+      respond: (opts, text) => {
+        if (opts.level === "investigator") {
+          if (text.startsWith("Verify the findings")) return "ok";
+          return retried ? approve : changes;
+        }
+        return report("done");
+      },
+      writes: () => ({ "src/a.ts": `turn ${++turns}\n` }),
+    });
+    t.settings.update({
+      roles: { rescue: [{ runtime: "fake", tier: "reasoning", model: "rescue-model" }] },
+      quality: { approvalRisks: [] },
+    });
+    await addCard(t);
+    // The review asks for the same change in both rounds and the rescue round: the card stops for review_exhausted.
+    await t.heart.command("app", "bite", "APP-1");
+    await t.heart.idle();
+    expect(status(t)).toBe("blocked");
+    expect(t.heart.recovery.get("app", "APP-1")?.cause).toBe("review_exhausted");
+    const tip = git(t.code, "rev-parse", BRANCH).trim();
+    expect(t.backend.prs).toHaveLength(1);
+    const number = t.backend.prs[0]?.number;
+
+    await triaged(t);
+    const [row] = triageRows(t.heart, "app", "APP-1");
+    expect(row).toMatchObject({ action: "retry", cause: "review_exhausted", outcome: "scheduled" });
+    const notes = triageNotes(t);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]?.title).toContain("triage retries it on its branch");
+    expect(notes[0]?.detail).toContain("1 open review finding");
+    expect(notes[0]?.detail).toContain(PROBLEM);
+
+    // The retry comes due, and the card runs again.
+    retried = true;
+    const before = t.fake.sessions.length;
+    await t.later(triageBackoffMs(0));
+    expect(status(t)).toBe("ready");
+    await t.heart.command("app", "bite", "APP-1");
+    await t.heart.idle();
+
+    const fang = t.fake.sessions.slice(before).find((o) => o.level === "executor");
+    expect(fang?.instructions).toContain("boros triage (#1278)");
+    expect(fang?.instructions).toContain(PROBLEM);
+    // On its branch: the earlier work is an ancestor of what it pushed, and the same pull request carried it.
+    expect(t.froms).toEqual(["branch"]);
+    execFileSync("git", ["merge-base", "--is-ancestor", tip, BRANCH], { cwd: t.code });
+    expect(git(t.code, "rev-parse", BRANCH).trim()).not.toBe(tip);
+    expect(t.backend.prs).toHaveLength(1);
+    expect(t.backend.prs[0]?.number).toBe(number);
+    expect(t.closed()).toBe(0);
+    expect(status(t)).toBe("done");
+  });
+});
+
 describe("blocked-card triage racing a scheduled retry", () => {
   it("decides from the blocked event when the scheduled retry moved the card to Ready first", async () => {
     const t = heartWith();
     await addCard(t);
+    // The consumers are held: the blocked event waits in the log while the due retry runs.
+    t.heart.eventConsumers.stop();
     t.heart.recovery.record("app", "APP-1", "crash", "the run crashed", RETRY);
-    const card = t.heart.cachedCard("app", "APP-1") ?? FAIL();
-    // The due retry starts before the consumer runs: it clears the due time and returns the card to Ready.
-    await t.heart.setCardStatus(t.project, card, "blocked");
+    await t.heart.setCardStatus(t.project, t.heart.cachedCard("app", "APP-1") ?? FAIL(), "blocked");
     await t.heart.startDueRetries([t.project]);
     expect(status(t)).toBe("ready");
-    await triaged(t);
-    t.heart.eventConsumers.rewind(TRIAGE_CONSUMER);
-    await t.heart.eventConsumers.idle();
+    expect(t.heart.recovery.get("app", "APP-1")?.dueAt).toBeNull();
+    expect(triageRows(t.heart, "app", "APP-1")).toEqual([]);
 
-    const rows = triageRows(t.heart, "app", "APP-1");
+    // A heart that consumes the event now finds the card Ready with nothing pending, and decides from the event.
+    stopHeart();
+    const h = new Heart({ ...t.heart.d });
+    replaceHeart(h);
+    await h.cards(t.project);
+    await triaged({ heart: h });
+    h.eventConsumers.rewind(TRIAGE_CONSUMER);
+    await h.eventConsumers.idle();
+
+    const rows = triageRows(h, "app", "APP-1");
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ action: "defer", cause: "crash", outcome: "deferred" });
     expect(rows[0]?.reason).toContain("automatic retry");
     // Only the scheduled retry ran: triage neither retried it again nor dropped the occurrence.
     expect(retryComments(t)).toHaveLength(1);
     expect(t.froms).toEqual(["branch"]);
+    expect(h.cachedCard("app", "APP-1")?.status).toBe("ready");
   });
 });
 

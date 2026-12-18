@@ -2,11 +2,9 @@ import type { Card, LoggedEvent, Project } from "@boros/shared";
 import type { Heart } from "../heart";
 import type { CardStop } from "../pipeline/card-stops";
 import { REMEDY } from "../pipeline/recovery";
-import { splitKey } from "../pipeline/replan";
 import { ReviewLedger, sentText, type TrackedFinding } from "../pipeline/review";
 import { SavedPullRequest } from "../pipeline/runner/support";
-import { protectedPatterns } from "../pipeline/scope-widening";
-import { CRITERIA_CONSUMER, reconcile } from "./criteria-reconcile";
+import { CRITERIA_CONSUMER } from "./criteria-reconcile";
 import { registerHeartModule } from "./registry";
 
 /**
@@ -17,17 +15,15 @@ import { registerHeartModule } from "./registry";
  * - **retry** on its branch with an instruction built from the stop (the open review findings, quoted), for a cause
  *   in `RETRIED_CAUSES`, bounded per card and per cause, and scheduled after a backoff through the card's automatic
  *   retry (ADR 0040);
- * - **replan** with the replan routine (update_card and create_cards) when the stop shows its scope is too wide;
- * - **escalate** once to the human, naming the cause, the attempts and the options: for a one-way door (deleting
- *   data, credentials, publishing) and when the bound is reached; the autopilot's ladder (ADR 0069) stays the
- *   fallback after it;
- * - **defer**: the stop already has an automatic retry (ADR 0040), its rescue round is pending (ADR 0053), its
- *   remedy is the ladder's (a fresh budget, a broken release), its cause is not one triage retries, or it was blocked
- *   by hand.
+ * - **escalate** once to the human, naming the cause, the attempts and the options, when the bound is reached; the
+ *   autopilot's ladder (ADR 0069) stays the fallback after it;
+ * - **defer**: the stop already has an automatic retry (ADR 0040), its rescue round is pending (ADR 0053), its cause
+ *   is not one triage retries (its ADR 0040 plan and the ladder stand), or it was blocked by hand.
  *
  * A blocked event the criteria reconciler (#1277) resolved is the reconciler's: triage records nothing for it, and
  * decides only after the reconciler is done with the event, escalated or declined. Every action keeps the card's
- * branch and pull request; each is audited in the digest with its reason.
+ * branch and pull request; a retry and an escalation are audited in the digest with their reason, a defer only in
+ * its row.
  */
 
 /** Name of the event consumer. */
@@ -40,22 +36,20 @@ export const TRIAGE_RETRIES_PER_CARD = 4;
 export function triageBackoffMs(n: number): number {
   return Math.min(5 * 60_000 * 3 ** Math.max(0, n), 60 * 60_000);
 }
-/** Splits triage makes of one card: a piece that is still too wide goes to the human. */
-export const TRIAGE_REPLANS_PER_CARD = 1;
-
 /** How long triage waits for the reconciler to be done with an event before it tries the event again. */
 const RECONCILER_WAIT_MS = 30_000;
 const RECONCILER_POLL_MS = 25;
 
 /**
- * The kv prefix under which the criteria reconciler keeps the correction it applied for an event (criteria-reconcile.ts
- * PENDING): kept for good, so it says whether the reconciler acted on that event.
+ * The kv prefix under which the criteria reconciler keeps the correction it decided for an event (criteria-reconcile.ts
+ * PENDING), before it applies it and for good: once the reconciler's cursor passed the event, it says whether the
+ * reconciler owns that occurrence.
  */
 const RECONCILED = "criteria-reconcile.pending.";
 /** When triage first ran on this database: older blocked events are the ladder's, never replayed into actions. */
 const SINCE = "blocked-triage.since";
 
-export const TRIAGE_ACTIONS = ["retry", "replan", "escalate", "defer"] as const;
+export const TRIAGE_ACTIONS = ["retry", "escalate", "defer"] as const;
 export type TriageAction = (typeof TRIAGE_ACTIONS)[number];
 
 /** What triage decided for one blocked occurrence. */
@@ -67,42 +61,16 @@ export interface TriageDecision {
   brief?: string;
 }
 
-/** Causes whose remedy is the ladder's, not a retry: a fresh budget needs the user, a broken release its own path. */
-const LADDER_CAUSES = new Set(["budget_exhausted", "broke_self_update", "quota_loop"]);
-
 /**
  * Causes triage retries on the card's branch: a review that ended with findings still open (boros#1243), whose fix is
  * on record. Other causes keep ADR 0040's plan and the ladder until triage learns them.
  */
 export const RETRIED_CAUSES: ReadonlySet<string> = new Set(["review_exhausted"]);
 
-/**
- * One-way doors in a stop reason: deleting data, credentials, publishing, payments, rewriting shared history. Triage
- * never acts on them.
- */
-const IRREVERSIBLE =
-  /\b(credentials?|secrets?|api[ _-]?keys?|access[ _-]tokens?|passwords?|publish(?:es|ed|ing)?|deploy(?:s|ing)? to production|drop(?:s|ping)? (?:the )?(?:table|database|data)|delet(?:e|es|ing) (?:the |all |user |production )*(?:data|database|records|accounts?|users?|repositor(?:y|ies)|branch(?:es)?)|payments?|force[- ]push(?:es|ing)?)\b/i;
-
-/** Whether a stop reason asks for an irreversible step. */
-export function irreversible(reason: string): string | null {
-  return reason.match(IRREVERSIBLE)?.[0] ?? null;
-}
-
-/** A stop whose reason shows the card's scope is too wide for scheduler.scopeCap, or the card too big for one run. */
-export function tooWide(stop: Pick<CardStop, "cause" | "reason">): boolean {
-  return (
-    stop.cause === "attempt_cap" ||
-    /scheduler\.scopeCap|scope (?:is )?too (?:wide|big|large)|too (?:big|wide|large) for one (?:attempt|run|card)/i.test(
-      stop.reason,
-    )
-  );
-}
-
 /** What triage knows of a card's earlier triage, per cause. */
 export interface TriageHistory {
   retriesOfCause: number;
   retriesOfCard: number;
-  replans: number;
   /** Whether the card was already escalated to the human for this cause. */
   escalated: boolean;
 }
@@ -154,30 +122,14 @@ export function classify(input: {
       action: "defer",
       reason: "it was blocked without a stop boros recorded (by hand): the user and the ladder decide",
     };
-  const oneWay = irreversible(stop.reason);
-  if (oneWay)
-    return {
-      action: "escalate",
-      reason: `its stop needs an irreversible step ("${oneWay}"): boros never takes one by itself`,
-    };
   if (stop.plan === "retry")
     return { action: "defer", reason: `its stop has an automatic retry for \`${stop.cause}\` (ADR 0040)` };
   if (stop.cause === "review_exhausted" && input.rescuePending)
     return { action: "defer", reason: "its one rescue round is still to come (ADR 0053)" };
-  if (LADDER_CAUSES.has(stop.cause))
-    return { action: "defer", reason: `\`${stop.cause}\` is the escalation ladder's (ADR 0069)` };
   const bound = (why: string): TriageDecision =>
     history.escalated
       ? { action: "defer", reason: `${why}; the human was already told, the ladder is the fallback` }
       : { action: "escalate", reason: why };
-  if (tooWide(stop)) {
-    if (history.replans >= TRIAGE_REPLANS_PER_CARD)
-      return bound(`it is still too wide after ${history.replans} split by triage`);
-    return {
-      action: "replan",
-      reason: `its stop shows its scope is too wide for one run (\`${stop.cause}\`)`,
-    };
-  }
   if (!RETRIED_CAUSES.has(stop.cause))
     return {
       action: "defer",
@@ -223,7 +175,7 @@ export interface TriageRow {
   reason: string;
   brief: string | null;
   /** How far its action got: decided, then the action's steps, then done. */
-  step: "decided" | "acting" | "prepared" | "done";
+  step: "decided" | "acting" | "done";
   outcome: string | null;
 }
 
@@ -286,7 +238,6 @@ function history(heart: Heart, project: string, card: string, cause: string): Tr
   return {
     retriesOfCause: retries.filter((r) => r.cause === cause).length,
     retriesOfCard: retries.length,
-    replans: rows.filter((r) => r.action === "replan" && acted(r)).length,
     escalated: rows.some((r) => r.action === "escalate" && r.cause === cause),
   };
 }
@@ -304,15 +255,6 @@ function stopOf(heart: Heart, project: string, card: string, event: LoggedEvent)
     .at(-1);
   if (!last) return null;
   return last.resumedAt === null || last.resumedAt >= event.at ? last : null;
-}
-
-/**
- * Whether the criteria reconciler corrects this occurrence (criteria-reconcile.ts reconcileBlocked): a card that is not
- * spec-backed, whose stop has an automatic retry, and whose criteria name test paths its write scope lacks.
- */
-function reconcilerActs(heart: Heart, project: Project, card: Card, stop: CardStop | null): boolean {
-  if (stop?.plan !== "retry" || card.spec) return false;
-  return reconcile(card, protectedPatterns(heart.d.settings.get(), project.slug)).kind === "extend";
 }
 
 /** Whether the reconciler is done with the event; waits a while for it, since the consumers run on their own. */
@@ -346,10 +288,9 @@ export async function triageBlocked(heart: Heart, event: LoggedEvent): Promise<v
     const card = heart.cachedCard(project.slug, event.card) ?? null;
     if (!card) return;
     const stop = stopOf(heart, project.slug, card.id, event);
-    // The reconciler goes first: a blocked occurrence it resolves is its own, and triage records nothing. It corrects
-    // the scope only of a card whose stop has an automatic retry, so whether it does is known without waiting for it.
-    if (db.kvGet(`${RECONCILED}${event.seq}`) || reconcilerActs(heart, project, card, stop)) return;
-    // Otherwise triage acts only once the reconciler escalated or declined the event.
+    // The reconciler goes first: triage decides only once the reconciler's cursor passed the event, and an occurrence
+    // it corrected (its correction kept for that event) is its own, so triage records nothing for it. Otherwise the
+    // reconciler escalated or declined it, and triage acts.
     if (!(await reconcilerDone(heart, event.seq)))
       throw new Error(`the criteria reconciler is not done with event ${event.seq} yet`);
     if (db.kvGet(`${RECONCILED}${event.seq}`)) return;
@@ -415,7 +356,6 @@ async function act(heart: Heart, project: Project, row: TriageRow): Promise<void
     return;
   }
   if (row.action === "escalate") return escalate(heart, project, card, row);
-  if (row.action === "replan") return replan(heart, project, card, row);
   return retry(heart, project, card, row);
 }
 
@@ -428,7 +368,7 @@ function audit(heart: Heart, project: string, row: TriageRow, title: string, det
  * card's automatic retry (ADR 0040): its due time is the triage backoff and its stop reason the triage instruction, so
  * the tick's due retries (`startDueRetries`) bring it back to Ready with that instruction in its retry brief, after the
  * same checks as any automatic retry (a run of the card, a red main, a CI incident). One transaction: a restart either
- * finds it scheduled and the row done, or neither.
+ * finds it scheduled, audited and the row done, or none of them.
  */
 async function retry(heart: Heart, project: Project, card: Card, row: TriageRow): Promise<void> {
   const db = heart.d.db;
@@ -453,85 +393,22 @@ async function retry(heart: Heart, project: Project, card: Card, row: TriageRow)
       project.slug,
       card.id,
     );
+    // The digest entry commits with the scheduling and the row: a restart finds all three or none.
+    audit(
+      heart,
+      project.slug,
+      row,
+      `${card.id}: triage retries it on its branch at ${dueAt}`,
+      `${row.reason}. Instruction: ${row.brief ?? row.reason}`,
+    );
     setStep(heart, row.seq, "done", "scheduled");
     return true;
   });
   if (!scheduled) return;
-  audit(
-    heart,
-    project.slug,
-    row,
-    `${card.id}: triage retries it on its branch at ${dueAt}`,
-    `${row.reason}. Instruction: ${row.brief ?? row.reason}`,
-  );
   heart.noteForHead(
     project.slug,
     `${card.id} was blocked: boros triage retries it on its branch at ${dueAt} (${row.reason}).`,
   );
-}
-
-/**
- * The kv key under which a row keeps the card's split record as it was before its replan began (`NO_SPLIT` for none).
- * The record itself says nothing of this replan: a piece of any earlier split has one for good (replan.ts saveSplit).
- */
-const splitBeforeKey = (seq: number): string => `blocked-triage.split-before.${seq}`;
-const NO_SPLIT = "none";
-
-/**
- * Whether the row's replan already saved its pieces: the heart was killed in it, after the replan routine wrote the
- * card's split record. Only a record that differs from the one kept before the replan began says so; a record of an
- * earlier split (the card is one of its pieces) is unchanged and the card is still to be split.
- */
-function replanSaved(heart: Heart, project: string, card: string, row: TriageRow): boolean {
-  if (row.step !== "acting") return false;
-  const before = heart.d.db.kvGet(splitBeforeKey(row.seq));
-  if (before === null) return false;
-  return (heart.d.db.kvGet(splitKey(project, card)) ?? NO_SPLIT) !== before;
-}
-
-/** Split with the replan routine (update_card, create_cards); the first piece keeps the card's id and its branch. */
-async function replan(heart: Heart, project: Project, card: Card, row: TriageRow): Promise<void> {
-  const db = heart.d.db;
-  if (row.step === "decided" || row.step === "acting") {
-    if (!replanSaved(heart, project.slug, card.id, row)) {
-      // The record as it is now and the step, together: a restart compares the record with this one.
-      db.tx(() => {
-        db.kvSet(splitBeforeKey(row.seq), db.kvGet(splitKey(project.slug, card.id)) ?? NO_SPLIT);
-        setStep(heart, row.seq, "acting");
-      });
-      const r = await heart.replan(project, card, `boros triage (#1278): ${row.reason}`);
-      if (!r.ok) {
-        db.tx(() => {
-          db.run("DELETE FROM kv WHERE key = ?", splitBeforeKey(row.seq));
-          db.run(
-            "UPDATE blocked_triage SET action = 'escalate', reason = ?, step = 'decided' WHERE event_seq = ?",
-            `its split failed (${r.reason})`,
-            row.seq,
-          );
-        });
-        const next = rowOf(heart, row.seq);
-        if (next) await escalate(heart, project, card, next);
-        return;
-      }
-    }
-    const head = (await heart.cards(project)).find((c) => c.id === card.id) ?? card;
-    if (head.status === "blocked")
-      await heart.runner.prepareRetry(
-        project,
-        head,
-        `boros triage (#1278) split this card: ${row.reason}. It continues on its branch with its narrower scope.`,
-        "branch",
-      );
-    db.tx(() => {
-      db.run("DELETE FROM kv WHERE key = ?", splitBeforeKey(row.seq));
-      setStep(heart, row.seq, "prepared");
-    });
-  }
-  const head = (await heart.cards(project)).find((c) => c.id === card.id) ?? card;
-  if (head.status === "blocked") await heart.setCardStatus(project, head, "ready");
-  audit(heart, project.slug, row, `${card.id}: triage split it`, row.reason);
-  heart.noteForHead(project.slug, `${card.id} was blocked: boros triage split it (${row.reason}).`);
-  setStep(heart, row.seq, "done", "replanned");
 }
 
 /** Tell the human once: the card stays blocked, and the ladder is the fallback. */
@@ -542,6 +419,13 @@ async function escalate(heart: Heart, project: Project, card: Card, row: TriageR
   ).length;
   const text = escalationText(card.id, cause, attempts, row.reason);
   if (row.step === "decided") {
+    // Only the occurrence's own stop is escalated: a card that left Blocked or stopped again since belongs to what
+    // came after (the user's retry, a newer stop and its own triage).
+    const last = heart.recovery.stops.list(project.slug, card.id).at(-1);
+    if (card.status !== "blocked" || last?.id !== row.stopId) {
+      setStep(heart, row.seq, "done", "skipped: the card's stop was superseded before triage acted");
+      return;
+    }
     setStep(heart, row.seq, "acting");
     try {
       await heart.backend.comment(project, card, `### boros needs one decision\n\n${text}`);
@@ -551,9 +435,11 @@ async function escalate(heart: Heart, project: Project, card: Card, row: TriageR
     }
     heart.notify("card.needs_decision", `${card.id} needs you`, text, `/p/${project.slug}/board`);
   }
-  audit(heart, project.slug, row, `${card.id}: triage escalated it`, text);
+  heart.d.db.tx(() => {
+    audit(heart, project.slug, row, `${card.id}: triage escalated it`, text);
+    setStep(heart, row.seq, "done", "escalated");
+  });
   heart.noteForHead(project.slug, text);
-  setStep(heart, row.seq, "done", "escalated");
 }
 
 /** The heart module of triage: no methods, only its own wiring (a consumer of the event log, ADR 0072). */

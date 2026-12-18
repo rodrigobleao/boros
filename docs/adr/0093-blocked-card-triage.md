@@ -22,18 +22,16 @@ action per blocked occurrence:
 - **Retry** on the card's branch, with an instruction quoting the open review findings and the criteria to check, for
   `review_exhausted` after the rescue round. The retry is scheduled as the card's ADR 0040 automatic retry after a
   backoff (5 minutes, tripled per further retry, at most an hour). At most 2 per card and cause, and 4 per card.
-- **Split** with the replan routine when the stop shows the scope is too wide or the run hit the attempt cap. The first
-  piece keeps the card's id and branch.
-- **Escalate** once to the user, with the cause, the attempts and the options, for a one-way door in the stop reason
-  (credentials, deleting data, publishing, payments, a force push) and when a bound is reached.
+- **Escalate** once to the user, with the cause, the attempts and the options, when a bound is reached.
 - **Defer** otherwise: ADR 0040 already planned a retry, the rescue round is still to come (ADR 0053), the cause is
   the ladder's, it is a cause triage does not retry yet (its ADR 0040 plan stands), or the card was blocked by hand.
 
-The criteria reconciler (#1277) goes first: an occurrence it corrects is its own, and triage records nothing for it;
-triage decides only once the reconciler's cursor passed the event. No action ever starts a card over from scratch.
-Each one is written to the digest with its reason. One row per occurrence (`blocked_triage`, keyed by the event's
-`seq`, written before acting) means a replay or a restart never acts twice. Events from before triage first ran on a
-database are left to the ladder.
+The criteria reconciler (#1277) goes first: triage decides only once the reconciler's cursor passed the event, and an
+occurrence the reconciler corrected is its own, so triage records nothing for it. No action ever starts a card over
+from scratch. A retry and an escalation are written to the digest with their reason, in the transaction that marks
+their row done; a defer keeps its reason in its row only. One row per occurrence (`blocked_triage`, keyed by the
+event's `seq`, written before acting) means a replay or a restart never acts twice. Events from before triage first
+ran on a database are left to the ladder.
 
 ## Consequences
 
@@ -41,4 +39,5 @@ database are left to the ladder.
 - The ladder (ADR 0069) still climbs for a card triage escalated or deferred, after its grace.
 - A retried `review_exhausted` card gets the fang's review rounds again, but never a second rescue round (ADR 0053).
 - An eat stays on while a triage retry is pending, as for any automatic retry (FIX-207).
-- Other causes (`ci_failed`, `stalled`…) join `RETRIED_CAUSES` in later cards, each with its own tests.
+- Other causes (`ci_failed`, `stalled`…) join `RETRIED_CAUSES` in later cards, each with its own tests; splitting a
+  card too wide for one run and a guard for irreversible steps are left to those cards too.

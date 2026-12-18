@@ -56,7 +56,9 @@ text. That tool is the session's only one of boros's: read-only and paged, it re
 card (decisions, attempts, reviews, CI, sessions, their messages, events) with secrets masked, and refuses any other
 card or data. When the round ends, its outcome, duration, brief size, tokens and number of history reads are recorded
 (kv `usage.rescue:<project>/<card>`); a value that could not be measured is recorded as unknown, never as 0. If the
-branch's head commit cannot be read, the round does not start and stays unspent. A normal review follows. If it still requests changes the card is blocked for `review_exhausted` and the digest lists it
-with the three rounds summed up; there is never a fourth round, also after a restart or a retry. Cards already blocked
+branch's head commit cannot be read, the round does not start and stays unspent. A normal review follows. If it still requests changes the card is blocked for `review_exhausted`, with the three rounds
+summed up in its stop, and blocked-card triage (ADR 0093) retries it on its branch, keeping its pull request, with the
+open findings quoted in its brief: at most 2 such retries per cause, then it escalates to the user once. A retried
+card gets the fang's review rounds again but never a second rescue round, also after a restart. Cards already blocked
 for `review_exhausted` when this arrived are retried once automatically to get their rescue round. Reorder the rescue
 row to change which AI goes first.

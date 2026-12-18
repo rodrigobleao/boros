@@ -367,21 +367,22 @@ runs. One action follows:
   to check. At most 2 per card and cause and 4 per card. It is scheduled as the card's automatic retry (ADR 0040),
   the instruction added to its stop reason, after a backoff of 5 minutes tripled at each further retry of the card
   (at most an hour), so the tick's due retries start it with the same checks as any other;
-- **replan** with the replan routine when the stop shows the scope is too wide for `scheduler.scopeCap` or the run hit
-  the attempt cap; the first piece keeps the card's id and its branch;
 - **escalate** once to the human (a comment, a `card.needs_decision` notification and a note for the head) naming the
-  cause, the attempts and the options, for a one-way door in the stop reason and when a bound is reached;
+  cause, the attempts and the options, when a bound is reached and the occurrence's stop is still the card's last;
+  the card stays blocked and the escalation ladder (ADR 0069) stays its fallback;
 - **defer** for everything else: a stop with an automatic retry (ADR 0040), a rescue round still to come (ADR 0053),
   a cause of the ladder (ADR 0069) or one triage does not retry (`ci_failed`, `out_of_scope`…, which keep their
   ADR 0040 plan), or a card blocked by hand.
 
-The criteria reconciler goes first: an occurrence it corrects is its own, and triage records nothing for it;
-otherwise triage waits for the reconciler's cursor to pass the event, so it acts only after the reconciler escalated
-or declined it. Every action keeps the card's branch and pull request (never `from: "scratch"`) and is written to the
-digest with its reason. Each occurrence is one row of `blocked_triage`, keyed by the event's `seq` and written before
-acting, whose step is marked as the action goes (a retry is scheduled in the same transaction that marks its row
-done): a replayed event or a heart restarted between deciding and acting finishes that row and never acts twice.
-Events from before triage first ran on a database are left to the ladder.
+Triage waits for the criteria reconciler's cursor to pass the event before it decides: an occurrence the reconciler
+corrected (its correction kept in `kv` for that event) is its own, and triage records nothing for it; otherwise the
+reconciler escalated or declined it, and triage acts. Every action keeps the card's branch and pull request (never
+`from: "scratch"`). A retry and an escalation write a digest note with their reason, in the transaction that marks
+their row done; a defer writes none, its reason staying in its row. Each occurrence is one row of `blocked_triage`,
+keyed by the event's `seq` and written before acting, whose step is marked as the action goes (a retry is scheduled,
+and audited, in the same transaction that marks its row done, and only while the occurrence's stop is still the
+card's last with nothing pending): a replayed event or a heart restarted between deciding and acting finishes that
+row and never acts twice. Events from before triage first ran on a database are left to the ladder.
 
 ### Detector registry
 
