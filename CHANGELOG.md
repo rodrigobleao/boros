@@ -6,6 +6,16 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.59] - 2026-12-18
+
+### Fixed
+
+- Local Git subprocesses can outlive a runner deadline (boros#1274)
+- claude-tools.test.ts Codex inspector test fails inside the fang sandbox (boros#1288)
+- A hung GitHub status write blocks every later write of the card and no deadline frees it (boros#1297)
+- Runtime setup still directs users to Settings to enable a runtime (boros#1271)
+- Refresh the acceptance-test map after review fixes and rescue rounds (boros#1273)
+
 ## [0.4.58] - 2026-12-18
 
 ### Added
