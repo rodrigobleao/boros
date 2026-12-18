@@ -5,6 +5,7 @@ import {
   anchorableLines,
   batchedReview,
   confirmed,
+  earlierSection,
   followUpsOf,
   hasEvidence,
   ReviewLedger,
@@ -225,6 +226,100 @@ describe("findings tracked across two rounds (HEART-103)", () => {
   });
 });
 
+describe("finding identity and deferral across rounds (boros#1279)", () => {
+  const key = { project: "app", card: "APP-1", pr: 1 };
+  const quoted = "12: cards.filter((c) => c.ok)";
+  const changes = (findings: ReviewFinding[], previous?: ChewVerdict["previous"]): ChewVerdict => ({
+    verdict: "changes",
+    findings,
+    previous,
+  });
+  const first = (): ReviewLedger => {
+    const ledger = new ReviewLedger(new Db(":memory:"));
+    const verdict = changes([
+      blocking("drops a card", { file: "src/a.ts", line: "12", evidence: quoted, class: "correctness" }),
+    ]);
+    const settled = settle([], 1, { verdict, confirmed: recheck(verdict, []).raised, rejected: [] });
+    ledger.save(key, settled.changed);
+    return ledger;
+  };
+
+  it("matches a reworded finding with the same file and anchor to the same identity", () => {
+    const ledger = first();
+    const reworded = blocking("the filter loses every cancelled card", {
+      file: "src/a.ts",
+      line: "14",
+      evidence: "14: cards.filter((c) => c.ok)",
+    });
+    const { raised } = recheck(changes([reworded]), ledger.list(key));
+    expect(raised.map((f) => [f.previous, f.summary])).toEqual([
+      [1, "the filter loses every cancelled card"],
+    ]);
+    const settled = settle(ledger.list(key), 2, {
+      verdict: changes([reworded]),
+      confirmed: raised,
+      rejected: [],
+    });
+    expect(settled.sent.map((f) => f.id)).toEqual([1]);
+    expect(settled.changed.map((f) => f.id)).toEqual([1]);
+  });
+
+  it("resolves a finding whose anchor code is gone under its own number", () => {
+    const ledger = first();
+    const other = blocking("a new bug", { file: "src/b.ts", evidence: "3: x", class: "correctness" });
+    const settled = settle(ledger.list(key), 2, {
+      verdict: changes([other]),
+      confirmed: [other],
+      rejected: [],
+      anchorsGone: [1],
+    });
+    ledger.save(key, settled.changed);
+    expect(ledger.list(key).map((f) => [f.id, f.state, f.openedRound, f.updatedRound])).toEqual([
+      [1, "resolved", 1, 2],
+      [2, "open", 2, 2],
+    ]);
+  });
+
+  it("records a deferred finding with where it was filed and never raises it again", () => {
+    const ledger = first();
+    const style = blocking("rename the filter", {
+      file: "src/a.ts",
+      line: "20",
+      evidence: "20: f()",
+      class: "style",
+    });
+    const settled = settle(ledger.list(key), 2, {
+      verdict: changes([style], [{ finding: 1, state: "resolved" }]),
+      confirmed: [],
+      rejected: [],
+      deferred: [{ finding: style, filed: "filed as sweep item #7" }],
+    });
+    ledger.save(key, settled.changed);
+    expect(ledger.list(key)[1]).toMatchObject({ id: 2, state: "deferred", why: "filed as sweep item #7" });
+    const third = recheck(changes([{ ...style, summary: "Rename the filter." }]), ledger.list(key));
+    expect(third.raised).toEqual([]);
+    expect(third.repeated.map((f) => f.previous)).toEqual([2]);
+    const essential = recheck(changes([{ ...style, class: "correctness" }]), ledger.list(key));
+    expect(essential.raised.map((f) => f.previous)).toEqual([2]);
+  });
+
+  it("tells the next reviewer where a deferred finding was filed", () => {
+    expect(
+      earlierSection([
+        {
+          id: 2,
+          state: "deferred",
+          summary: "rename",
+          file: "src/a.ts",
+          why: "filed as sweep item #7",
+          openedRound: 2,
+          updatedRound: 2,
+        },
+      ]),
+    ).toContain("- F2 (deferred) src/a.ts: rename — filed as sweep item #7");
+  });
+});
+
 describe("the one review of a round (HEART-103)", () => {
   const diff = [
     "diff --git a/src/a.ts b/src/a.ts",
@@ -270,6 +365,53 @@ describe("the one review of a round (HEART-103)", () => {
     expect(posted?.comments[0]?.body).toContain("2: two");
     expect(posted?.body).toContain("off the diff [F2]\n   Evidence: 50: x");
     expect(posted?.body).not.toContain("2: two");
+  });
+
+  it("lists blocking findings with their class and deferred findings with where they were filed", () => {
+    const tracked = { openedRound: 2, updatedRound: 2 };
+    const posted = batchedReview({
+      round: 2,
+      diff,
+      sent: [
+        {
+          ...tracked,
+          id: 3,
+          state: "open",
+          summary: "throws on empty",
+          file: "src/b.ts",
+          class: "correctness",
+        },
+      ],
+      resolved: [],
+      repeated: [],
+      deferred: [
+        {
+          ...tracked,
+          id: 4,
+          state: "deferred",
+          summary: "rename x",
+          file: "src/a.ts",
+          class: "style",
+          why: "filed as sweep item #9",
+        },
+        {
+          ...tracked,
+          id: 5,
+          state: "deferred",
+          summary: "wording",
+          class: "docs",
+          why: "posted here only: it names no file",
+        },
+      ],
+      nits: [],
+      notes: null,
+    });
+    expect(posted?.body).toContain(
+      "#### To fix (blocking)\n\n- [correctness] src/b.ts: throws on empty [F3]",
+    );
+    expect(posted?.body).toContain(
+      "#### Deferred: new and not essential, so they do not block this card\n\n- [style] src/a.ts: rename x [F4] — filed as sweep item #9\n- [docs] wording [F5] — posted here only: it names no file",
+    );
   });
 
   it("posts nothing when there is nothing to say", () => {

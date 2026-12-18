@@ -38,6 +38,13 @@ sends it SIGKILL in one of these states and starts another on the same folders.
 
 ## The rescue round
 
+Rounds converge (ADR 0092): each finding keeps one number across rounds, matched by its file and the code it quotes
+even when the reviewer rewords it, and an earlier finding whose quoted code is gone from its file is resolved. After a
+pull request's first review, a new finding that is not essential (a nit, or blocking but classed `docs`, `tests`,
+`refactor` or `style`) is deferred: it goes to the sweep ledger, linked to the card (a follow-up card when the ledger
+is off or full), and the round's review lists it with where it went. Only new `correctness`, `security` and
+`acceptance` findings, or ones without a class, still send the card back.
+
 When the review still requests changes after `quality.maxReviewRounds` rounds, a stronger AI takes **one** third round
 (ADR 0053): the `rescue` role of the AI page (by default Fable, then Opus), briefed with every review's findings. A
 normal review follows. If it still requests changes the card is blocked for `review_exhausted` and the digest lists it

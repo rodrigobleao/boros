@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { Card, Project } from "@boros/shared";
 import { reviewReason } from "../../attempts/record";
 import type { QuotaWindow } from "../../feast/usage";
@@ -13,20 +15,22 @@ import {
   type ReviewFinding,
   type Verification,
 } from "../../sessions/protocol";
+import { SweepLedger } from "../../sweep/ledger";
 import type { CheckedOutReferences } from "../ci-heal";
 import {
   batchedReview,
   confirmed,
   earlierSection,
+  fixText,
   followUpsOf,
   ReviewLedger,
   recheck,
   reviewComment,
-  sentText,
   settle,
   triage,
   verifierList,
 } from "../review";
+import { anchorsGone, classLabel, type DeferredFinding, deferral } from "../review-findings";
 import type { CardRunner } from "../runner";
 import { sameFamilyComment } from "./failover";
 import { type ReviewRoundFindings, rescueRound, roundsAppendix, roundsSummary } from "./rescue-round";
@@ -568,9 +572,11 @@ export class RunnerReviewing {
   /**
    * One review round of a card run (ADR 0048). Resolves with the findings that send the card back to its fang:
    * blocking ones that cite evidence or a rule and that the verifier confirmed. They are tracked across rounds
-   * (HEART-103): a resolved one is not raised again unless it regressed. The round posts one review on the pull
-   * request, anchored to lines, with nits and set-aside findings; pre-existing problems become follow-up cards. An
-   * unreadable verdict still goes to the fang as text, so no change merges unreviewed.
+   * (HEART-103): a resolved one is not raised again unless it regressed, and an earlier one whose quoted code is gone
+   * is resolved. After a pull request's first review, new findings that are not essential (not correctness, security
+   * or acceptance) are deferred to the sweep ledger instead of sending the card back (boros#1279, ADR 0092). The round
+   * posts one review on the pull request, anchored to lines, with nits and set-aside findings; pre-existing problems
+   * become follow-up cards. An unreadable verdict still goes to the fang as text, so no change merges unreviewed.
    */
   async reviewRound(
     this: CardRunner,
@@ -599,7 +605,8 @@ export class RunnerReviewing {
     );
     if (review.kind === "unread") return [review.text];
     const { raised, repeated } = recheck(review.verdict, earlier);
-    const sorted = triage(review.verdict.verdict, raised);
+    const split = deferral(round === 1 && earlier.length === 0, raised);
+    const sorted = triage(review.verdict.verdict, split.kept);
     const verified =
       sorted.blocking.length > 0
         ? confirmed(
@@ -607,7 +614,18 @@ export class RunnerReviewing {
             await this.verify(project, card, risk, worktree, brief, review.diff, sorted.blocking),
           )
         : { confirmed: [], rejected: [] };
-    const settled = settle(earlier, round, { verdict: review.verdict, ...verified });
+    const gone = await anchorsGone(earlier, review.verdict, raised, (file) =>
+      readFile(join(worktree, file), "utf8").catch((e: unknown) =>
+        e instanceof Error && "code" in e && e.code === "ENOENT" ? null : undefined,
+      ),
+    );
+    const deferred = await this.deferFindings(project, card, fangId, worktree, base, round, split.deferred);
+    const settled = settle(earlier, round, {
+      verdict: review.verdict,
+      ...verified,
+      deferred,
+      anchorsGone: gone,
+    });
     ledger.save(key, settled.changed);
     const followUps = followUpsOf(sorted.preExisting);
     if (followUps.filed.length > 0)
@@ -619,6 +637,7 @@ export class RunnerReviewing {
       sent: settled.sent,
       resolved: settled.resolved,
       repeated,
+      deferred: settled.deferred,
       nits: sorted.nits,
       notes: reviewComment({
         nits: sorted.nits,
@@ -640,7 +659,72 @@ export class RunnerReviewing {
         fangId,
         `Set aside ${set} review finding(s): ${sorted.unsupported.length} without evidence or a rule, ${verified.rejected.length} the verifier did not confirm. They are on the pull request.`,
       );
-    return settled.sent.map(sentText);
+    if (settled.deferred.length > 0)
+      this.d.tell(
+        project.slug,
+        fangId,
+        `Deferred ${settled.deferred.length} new review finding(s) that are not essential: ${settled.deferred.map((f) => `F${f.id} ${f.why ?? ""}`).join("; ")}.`,
+      );
+    return settled.sent.map(fixText);
+  }
+
+  /**
+   * File the findings a later review round deferred (boros#1279): each that names a file becomes an item of the
+   * project's sweep ledger, linked to the card; with the ledger off or full, a follow-up card. One naming no file is
+   * only posted on the pull request. Resolves with where each one went.
+   */
+  async deferFindings(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    fangId: string,
+    worktree: string,
+    base: string,
+    round: number,
+    findings: ReviewFinding[],
+  ): Promise<DeferredFinding[]> {
+    if (findings.length === 0) return [];
+    const settings = this.d.settings.get().sweep;
+    const sweep = new SweepLedger(this.d.db, () => this.clock());
+    const filed: DeferredFinding[] = [];
+    for (const finding of findings) {
+      const path = finding.file;
+      if (!path) {
+        filed.push({ finding, filed: "posted here only: it names no file" });
+        continue;
+      }
+      const followUp = {
+        title: finding.summary.slice(0, 120),
+        path,
+        detail: [
+          `Deferred by review round ${round} of ${card.id} (${classLabel(finding)})${finding.line !== undefined ? ` at line ${finding.line}` : ""}: ${finding.summary}`,
+          finding.rule ? `Rule: ${finding.rule}` : "",
+          finding.evidence ? `Evidence: ${finding.evidence}` : "",
+        ]
+          .filter(Boolean)
+          .join("\n")
+          .slice(0, 2_000),
+        kind: finding.class === "docs" ? ("docs" as const) : ("cleanup" as const),
+      };
+      if (settings.enabled && sweep.open(project.slug).length < settings.maxOpenItems) {
+        const item = sweep.add(project.slug, card.id, followUp, {
+          route: "sweep",
+          decidedBy: "rule",
+          reason: `a later review round found it new and not essential (${classLabel(finding)})`,
+          kind: followUp.kind,
+        });
+        filed.push({ finding, filed: `filed as sweep item #${item.id}` });
+        continue;
+      }
+      const ids = await this.followUp(project, card, [followUp], fangId, worktree, base, "none", false).catch(
+        () => [] as string[],
+      );
+      filed.push({
+        finding,
+        filed: ids.length > 0 ? `filed as ${ids.join(", ")}` : "posted here only: no card was filed for it",
+      });
+    }
+    return filed;
   }
 
   /**

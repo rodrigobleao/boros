@@ -47,20 +47,30 @@ Use `"changes"` with findings, most severe first. Each finding is an object:
 
 - `severity`: `"blocking"` (this change breaks an acceptance criterion, the write scope, the Constitution or a project
   rule), `"nit"` (worth saying, not worth another round) or `"pre_existing"` (a real problem the change did not add).
+- `class`: what it is about: `"correctness"` (a bug), `"security"`, `"acceptance"` (a criterion not met, or not
+  covered by a test), `"docs"`, `"tests"` (tests beyond the criteria), `"refactor"` or `"style"`.
 - `file` and `line`: where it is.
 - `summary`: what is wrong, in one sentence.
 - `evidence`: the code you saw that proves it (quote the lines), and/or `rule`: the rule it breaks
   (`AGENTS.md: …`, `.claude/rules/testing.md: …`, `Constitution: Never 3`, an ADR, an acceptance criterion).
 
 ```boros-verdict
-{"verdict": "changes", "findings": [{"severity": "blocking", "file": "src/cards.ts", "line": 92, "summary": "a cancelled card is dropped from the board", "evidence": "92: cards.filter((c) => c.status !== \"cancelled\")", "rule": "AGENTS.md: ids are never reused"}, {"severity": "nit", "file": "src/cards.ts", "line": 40, "summary": "`list` would read better as `cards`"}]}
+{"verdict": "changes", "findings": [{"severity": "blocking", "class": "correctness", "file": "src/cards.ts", "line": 92, "summary": "a cancelled card is dropped from the board", "evidence": "92: cards.filter((c) => c.status !== \"cancelled\")", "rule": "AGENTS.md: ids are never reused"}, {"severity": "nit", "file": "src/cards.ts", "line": 40, "summary": "`list` would read better as `cards`"}]}
 ```
 
 **Earlier rounds.** When the brief lists "Findings of earlier review rounds" (`F1`, `F2`, …), check each open and
 disputed one against the code and say what you found in `previous`: `"resolved"` when it is fixed, or when the fang's
 dispute is right, `"open"` when it still holds. A finding that is about an earlier one names it with
 `"previous": <number>`. Never raise a resolved finding again, unless the code regressed: then add `"regressed": true`
-and the evidence you see now.
+and the evidence you see now. A finding that is about an earlier one keeps its `file` and quotes the same code in its
+`evidence`, even when you word it differently: the heart matches it to the earlier number. A `deferred` finding was
+filed elsewhere (the brief says where): never raise it again unless it is a correctness, security or acceptance
+problem.
+
+**Later rounds converge.** On every review of a pull request after its first, a new finding that is a nit or is
+classed `docs`, `tests`, `refactor` or `style` does not send the card back: the heart files it in the sweep ledger and
+lists it as deferred in the round's review. Only new `correctness`, `security` and `acceptance` findings (or ones
+without a class) still request changes, so class every finding honestly.
 
 ```boros-verdict
 {"verdict": "changes", "previous": [{"finding": 1, "state": "resolved"}, {"finding": 2, "state": "open"}], "findings": [{"previous": 3, "regressed": true, "severity": "blocking", "file": "src/cards.ts", "line": 92, "summary": "a cancelled card is dropped again", "evidence": "92: cards.filter((c) => c.status !== \"cancelled\")"}]}
