@@ -51,10 +51,14 @@ function UpdateBanner() {
   const button = updateNowButton(update, sending);
   const shown = shownAnswer(answer, update);
   const updateNow = async () => {
-    if (!update) return;
+    if (!update?.release) return;
+    // The batch on the board now: the heart starts nothing when another one is batched by the time the tap lands.
     const { applyAt } = update;
     setSending(true);
-    const r = await requestUpdateNow((path) => api<{ reply: string }>("POST", path));
+    const r = await requestUpdateNow(
+      (path, body) => api<{ reply: string }>("POST", path, body),
+      update.release.batch,
+    );
     setAnswer({ text: r.text, applyAt });
     await qc.invalidateQueries({ queryKey: ["feast"] });
     setSending(false);

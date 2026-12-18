@@ -1129,6 +1129,45 @@ describe("Update now: the batched patch release goes out early (boros#1390)", ()
     expect([...t.host.releases.keys()]).toEqual(["v0.1.1"]);
   });
 
+  it("refuses a late tap for a batch that was replaced, and leaves the new batch's window intact", async () => {
+    const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
+    fix(t, "fix(FIX-1): batched", "a.md");
+    await tick(t);
+    // The board shows batch A; before the tap lands, someone else releases it and another fix starts batch B.
+    const shown = t.release.batchId();
+    expect(shown).toMatch(/^[0-9a-f]{40}$/);
+    t.tag("v0.1.0");
+    fix(t, "fix(FIX-2): merged after the outside release", "b.md");
+    t.release.merged();
+    await tick(t);
+    const window = t.release.patchBatch();
+    expect(window?.merges).toBe(1);
+    expect(t.release.batchId()).not.toBe(shown);
+    expect(t.release.releaseNow(shown ?? "")).toBe("changed");
+    expect(t.release.nowRequested()).toBe(false);
+    expect(t.release.due()).toBe(false);
+    expect(t.kv.get("release:batch-now") ?? "").toBe("");
+    await tick(t);
+    expect(t.host.prs).toEqual([]);
+    expect(t.release.patchBatch()).toEqual(window);
+  });
+
+  it("keeps the batch's identity when a merge joins it, so the tap still releases it", async () => {
+    const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
+    fix(t, "fix(FIX-1): batched", "a.md");
+    await tick(t);
+    const shown = t.release.batchId();
+    t.clock.now = new Date(2026, 11, 9, 8, 10);
+    fix(t, "fix(FIX-2): joins the batch", "b.md");
+    t.release.merged();
+    await tick(t);
+    expect(t.release.patchBatch()?.merges).toBe(2);
+    expect(t.release.batchId()).toBe(shown);
+    expect(t.release.releaseNow(shown ?? "")).toBe("requested");
+    await tick(t);
+    expect([...t.host.releases.keys()]).toEqual(["v0.1.0"]);
+  });
+
   it("opens no release for a request answered from outside, even past the stale batch's window", async () => {
     const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
     fix(t, "fix(FIX-1): batched", "a.md");

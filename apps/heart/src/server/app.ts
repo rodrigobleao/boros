@@ -1246,10 +1246,20 @@ export function createApp(d: AppDeps) {
   releaseRoutes(app, { heart: h, elevated });
   // Update now (boros#1390): the batched patch release goes out early, from the button next to the "update batched"
   // line or `boros release now`. It goes through main's CI, the release pull request's CI and the safe drain like any
-  // release, so it needs no Face ID; asking again starts nothing more.
-  const releaseNow = (c: Context) => {
+  // release, so it needs no Face ID; asking again starts nothing more. The button names the batch it was shown
+  // (`batch`), so a late tap never closes the window of a batch that replaced it; the CLI names none.
+  const releaseNow = async (c: Context) => {
+    const text = await c.req.text().catch(() => "");
+    let raw: unknown = {};
     try {
-      return c.json({ reply: h.releaseNow() });
+      raw = text.trim() ? JSON.parse(text) : {};
+    } catch {
+      return c.json({ error: "release now takes a JSON body: { batch?: string }" }, 400);
+    }
+    const body = z.object({ batch: z.string().min(1).max(100).optional() }).safeParse(raw);
+    if (!body.success) return c.json({ error: "release now takes { batch?: string }: the batch shown" }, 400);
+    try {
+      return c.json({ reply: h.releaseNow(body.data.batch) });
     } catch (e) {
       return c.json({ error: e instanceof Error ? e.message : String(e) }, 409);
     }

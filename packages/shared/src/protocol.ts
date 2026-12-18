@@ -819,9 +819,11 @@ export interface FeastUpdate {
   merges: number;
   /**
    * Present when the batch is a patch release (boros#1390), which Update now can release early: whether it was asked
-   * for, and why it waits once its window closed or it was asked for (null while the window is open).
+   * for, and why it waits once its window closed or it was asked for (null while the window is open). `batch` names
+   * the batch (the commit of its oldest merge): Update now sends it, so a tap on a batch already gone starts nothing.
    */
   release?: {
+    batch: string;
     requested: boolean;
     waiting: FeastUpdateWait | null;
   };

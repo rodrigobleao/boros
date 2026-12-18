@@ -28,11 +28,11 @@ describe("updateLine", () => {
   });
 });
 
-const batch = (release: NonNullable<FeastUpdate["release"]>): FeastUpdate => ({
+const batch = (release: Omit<NonNullable<FeastUpdate["release"]>, "batch">): FeastUpdate => ({
   state: "batched",
   applyAt: at,
   merges: 2,
-  release,
+  release: { batch: "abc1234", ...release },
 });
 
 describe("updateLine past the batch window", () => {
@@ -95,15 +95,25 @@ describe("requestUpdateNow", () => {
     const r = await requestUpdateNow(async (path) => {
       posted.push(path);
       return { reply: "boros releases the batched update now" };
-    });
+    }, "abc1234");
     expect(posted).toEqual(["/api/release/now"]);
     expect(r).toEqual({ ok: true, text: "boros releases the batched update now" });
+  });
+
+  it("names the batch the button was shown, so a late tap starts nothing for a replacement", async () => {
+    const shown = batch({ requested: false, waiting: null });
+    const bodies: { batch: string }[] = [];
+    await requestUpdateNow(async (_path, body) => {
+      bodies.push(body);
+      return { reply: "This batch already went out or changed" };
+    }, shown.release?.batch ?? "");
+    expect(bodies).toEqual([{ batch: "abc1234" }]);
   });
 
   it("shows the heart's error", async () => {
     const r = await requestUpdateNow(async () => {
       throw new Error("no GitHub access");
-    });
+    }, "abc1234");
     expect(r).toEqual({ ok: false, text: "no GitHub access" });
   });
 });

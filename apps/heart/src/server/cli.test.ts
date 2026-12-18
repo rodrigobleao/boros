@@ -409,7 +409,7 @@ describe("POST /api/cli/release/now and /api/release/now (boros#1390)", () => {
   function releasing(batched: boolean, authDisabled = false) {
     let released = 0;
     let requested = false;
-    const releaseNow = vi.fn(() => {
+    const releaseNow = vi.fn((_batch?: string) => {
       if (!batched)
         return "Nothing is batched: no patch release waits for its batch window, so nothing starts.";
       if (requested) return "The batched update is already going out: boros opens no other release.";
@@ -426,11 +426,11 @@ describe("POST /api/cli/release/now and /api/release/now (boros#1390)", () => {
       cliToken: TOKEN,
       ...(authDisabled ? { authDisabled: true } : {}),
     });
-    const post = (path: string, headers: Record<string, string> = {}) =>
+    const post = (path: string, headers: Record<string, string> = {}, body = "{}") =>
       app.request(path, {
         method: "POST",
         headers: { "content-type": "application/json", ...headers },
-        body: "{}",
+        body,
       });
     return { post, releaseNow, released: () => released };
   }
@@ -470,6 +470,20 @@ describe("POST /api/cli/release/now and /api/release/now (boros#1390)", () => {
     });
     await t.post("/api/release/now");
     expect(t.released()).toBe(1);
+  });
+
+  it("passes the batch the button was shown to the heart, and takes no batch from the CLI", async () => {
+    const t = releasing(true, true);
+    await t.post("/api/release/now", {}, JSON.stringify({ batch: "abc1234" }));
+    await t.post("/api/cli/release/now", { authorization: `Bearer ${TOKEN}` }, "");
+    expect(t.releaseNow.mock.calls).toEqual([["abc1234"], [undefined]]);
+  });
+
+  it("refuses a malformed batch without asking the heart", async () => {
+    const t = releasing(true, true);
+    expect((await t.post("/api/release/now", {}, JSON.stringify({ batch: 7 }))).status).toBe(400);
+    expect((await t.post("/api/release/now", {}, "{not json")).status).toBe(400);
+    expect(t.releaseNow).not.toHaveBeenCalled();
   });
 
   it("refuses the app's endpoint without a session", async () => {

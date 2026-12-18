@@ -23,6 +23,9 @@ request merges only after green CI, the kill switch and offline still hold the r
 new tag at its safe drain (it still waits for cards in review).
 
 - A second request, while the first is pending, answers that it is already going out and opens no other release.
+- The button sends the batch it was shown (the commit of its oldest merge, the one its window runs from): when the
+  heart batches another by then, it answers that the batch went out or changed and starts nothing, so a stale board
+  never closes a newer batch's window. The CLI names no batch and acts on the current one.
 - The request ends once none of its commits is left unreleased. Its release is cut from main as it is when the
   release pull request is prepared, like every release, so a fix merged after the request but before that ships with
   it. A fix outside the released commit keeps its own batch window, even across a restart, a release pull request

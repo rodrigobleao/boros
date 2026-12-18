@@ -103,10 +103,10 @@ export interface BatchWait {
 }
 
 /**
- * What `boros release now` (or Update now) did: asked for, already asked for, or nothing batched (no patch release
- * waits for its batch window).
+ * What `boros release now` (or Update now) did: asked for, already asked for, nothing batched (no patch release waits
+ * for its batch window), or the batch the request named is no longer the one batched (it went out or was replaced).
  */
-export type ReleaseNowOutcome = "requested" | "already" | "nothing";
+export type ReleaseNowOutcome = "requested" | "already" | "nothing" | "changed";
 
 /** What the digest records about releases (HEART-110). */
 export type ReleaseEvent =
@@ -402,8 +402,10 @@ export class ReleaseService {
    * is due at once (a rescue, a critical card, a change to the update or recovery code), which is no batch, whatever
    * commits the look at main collected (`patchBatch()` is null then, and the board shows no batch).
    */
-  releaseNow(): ReleaseNowOutcome {
+  releaseNow(batch?: string): ReleaseNowOutcome {
     if (this.patchBatch() === null) return "nothing";
+    // A tap on a board that still showed a batch already gone must not close the window of the batch that replaced it.
+    if (batch !== undefined && batch !== this.batchId()) return "changed";
     if (this.nowRequested()) return "already";
     const shas = Object.keys(this.batch()?.seen ?? {});
     this.d.kvSet(KEY_NOW, JSON.stringify({ at: this.d.now().toISOString(), shas } satisfies NowRequest));
@@ -411,6 +413,21 @@ export class ReleaseService {
     this.d.kvSet(KEY_RETRY, "");
     this.d.kvSet(KEY_RETRY_WHY, "");
     return "requested";
+  }
+
+  /**
+   * Which batch is waiting, for Update now to name the one it was shown (boros#1390): the commit of its oldest merge,
+   * the one its window runs from (ADR 0078); null when no patch release waits for its window. A merge joining the batch
+   * keeps it; a release that ships that merge ends it, and what is batched next has another.
+   */
+  batchId(): string | null {
+    if (this.patchBatch() === null) return null;
+    const seen = Object.entries(this.batch()?.seen ?? {}).map(([sha, at]) => ({
+      sha,
+      at: new Date(at).getTime(),
+    }));
+    seen.sort((a, b) => a.at - b.at || a.sha.localeCompare(b.sha));
+    return seen[0]?.sha ?? null;
   }
 
   private nowRequest(): NowRequest | null {

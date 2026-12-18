@@ -67,14 +67,16 @@ export function updateNowButton(
 export const UPDATE_NOW_PATH = "/api/release/now";
 
 /**
- * Update now from the app: asks the heart to release the batched update early. Resolves with what to show: the heart's
- * reply, or its error.
+ * Update now from the app: asks the heart to release the batched update early. It names the batch the button was shown
+ * (`batch`), so a tap that reaches the heart after that batch went out starts nothing for the one that replaced it.
+ * Resolves with what to show: the heart's reply, or its error.
  */
 export async function requestUpdateNow(
-  post: (path: string) => Promise<{ reply: string }>,
+  post: (path: string, body: { batch: string }) => Promise<{ reply: string }>,
+  batch: string,
 ): Promise<{ ok: boolean; text: string }> {
   try {
-    return { ok: true, text: (await post(UPDATE_NOW_PATH)).reply };
+    return { ok: true, text: (await post(UPDATE_NOW_PATH, { batch })).reply };
   } catch (e) {
     return { ok: false, text: e instanceof Error ? e.message : String(e) };
   }

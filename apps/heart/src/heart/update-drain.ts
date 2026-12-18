@@ -89,6 +89,7 @@ export class HeartUpdateDrain {
       applyAt: patch.applyAt.toISOString(),
       merges: patch.merges,
       release: {
+        batch: releases.batchId() ?? "",
         requested: releases.nowRequested(),
         waiting: wait
           ? { reason: wait.reason, ...(wait.until ? { until: wait.until.toISOString() } : {}) }

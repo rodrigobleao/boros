@@ -374,7 +374,7 @@ describe("a batched patch release on the board and in status (FIX-230)", SLOW, (
       state: "batched",
       applyAt: applyAt.toISOString(),
       merges: 1,
-      release: { requested: false, waiting: null },
+      release: { batch: expect.stringMatching(/^[0-9a-f]{40}$/), requested: false, waiting: null },
     });
     expect(await t.heart.command("boros", "rattle")).toContain(
       `patch release batched: goes out at ${clock(applyAt)} (1 merge)`,
@@ -543,16 +543,35 @@ describe("Update now on a batched patch release (boros#1390)", SLOW, () => {
     c.merge("fix: batched");
     await t.heart.tick();
     await t.heart.releases?.settled();
-    expect(t.heart.feastUpdate()?.release).toEqual({ requested: false, waiting: null });
+    const batch = t.heart.feastUpdate()?.release?.batch ?? "";
+    expect(t.heart.feastUpdate()?.release).toEqual({ batch, requested: false, waiting: null });
 
-    expect(t.heart.releaseNow()).toContain("releases the batched update now");
-    expect(t.heart.feastUpdate()?.release).toEqual({ requested: true, waiting: { reason: "starting" } });
+    expect(t.heart.releaseNow(batch)).toContain("releases the batched update now");
+    expect(t.heart.feastUpdate()?.release).toEqual({
+      batch,
+      requested: true,
+      waiting: { reason: "starting" },
+    });
     expect(t.heart.releaseNow()).toContain("already going out");
 
     await t.heart.tick();
     await t.heart.releases?.settled();
     expect(host.released).toEqual(["v0.1.0"]);
     expect(t.heart.feastUpdate()).toBeNull();
+  });
+
+  it("starts nothing for a tap naming a batch that is no longer the one batched", async () => {
+    const { c, t, host } = releasingHeart(new Date(2026, 11, 9, 8, 0));
+    c.merge("fix: batched");
+    await t.heart.tick();
+    await t.heart.releases?.settled();
+    expect(t.heart.releaseNow("0".repeat(40))).toBe(
+      "This batch already went out or changed: boros left the batch now waiting as it is; look at the update line and ask again.",
+    );
+    expect(t.heart.feastUpdate()?.release).toMatchObject({ requested: false, waiting: null });
+    await t.heart.tick();
+    await t.heart.releases?.settled();
+    expect(host.released).toEqual([]);
   });
 
   it("answers that nothing is batched and starts nothing", async () => {

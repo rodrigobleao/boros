@@ -33,7 +33,11 @@ on this Mac (`POST /api/cli/release/now`, the app's `POST /api/release/now`) doe
 once, through the same path as when the window closes by itself: main's CI must still be green, the release pull request
 still merges only after green CI, and the updater still applies the new tag at its safe drain. Once asked for, the button
 reads `updating…` and is disabled until the release goes out; asking again (button, CLI or endpoint) opens no other
-release and answers that the batch is already going out. The request is for the commits batched when it was asked
+release and answers that the batch is already going out. The button names the batch it was shown (the commit of its
+oldest merge, `release.batch` in the board's update): when that batch already went out or another replaced it by the
+time the tap reaches the heart, it answers `This batch already went out or changed` and starts nothing, so a late tap
+never closes the window of a newer batch (a merge joining the batch keeps it the same batch). `boros release now` names
+no batch: it acts on what is batched when it runs. The request is for the commits batched when it was asked
 for, and ends once they are released. Its release is cut from main as it is when the release pull request is prepared,
 like every release, so a fix merged after the request but before that goes out with it; a fix that is not in the
 released commit keeps its own batch window, also when someone else released the requested commits first (then boros
