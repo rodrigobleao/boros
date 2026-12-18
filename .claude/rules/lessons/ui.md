@@ -32,3 +32,4 @@ when it is no longer true.
 - The Settings page's section list lives in apps/ui/src/lib/settings-sections.ts (SETTINGS_SECTIONS), testable without rendering; renamed sections map old hash ids in currentSection (boros#1205)
 - Settings/AI UI tests render with renderToStaticMarkup and vi.mock of @tanstack/react-query and @tanstack/react-router (Link as <a href>); effects do not run there (boros#1255)
 - In apps/ui/src/routes/ai.test.tsx, exercise rendered Save handlers against a real QueryClient and inspect the settings PUT payload to catch stale drafts and overlapping catalogue writes. (boros#1256)
+- No page in apps/ui renders GET /api/safety: a card adding a breaker or kill-switch control to the UI needs a route file (apps/ui/src/routes/pages.tsx) in its write scope up front (boros#1428)
