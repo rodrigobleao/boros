@@ -8,7 +8,7 @@ import { Heart } from "../heart";
 import { MemoryIncidentIssues } from "../incidents";
 import { CULPRIT_DETECTOR } from "../update/culprit";
 import type { ReleaseLag } from "../update/updater";
-import { INCIDENT_NOTIFY_SINCE } from "./incidents";
+import { INCIDENT_NOTIFY_SINCE, POSTMORTEM_PENDING, POSTMORTEM_REQUESTED } from "./incidents";
 import { checkReleaseLag, useLagIssues } from "./release-lag";
 import { SPEND_ALARM_TITLE } from "./spend-alarm";
 
@@ -516,5 +516,118 @@ describe("incident notifications in the digest (boros#1237)", () => {
     await h.resolve();
     expect(h.notifications()).toHaveLength(2);
     expect(await incidentItems(h)).toEqual([]);
+  });
+});
+
+describe("postmortem requests for resolved incidents (boros#1238)", () => {
+  /** The postmortem requests the head of "app" receives at its next turn, from its boros facts. */
+  const headReceives = (heart: Heart): string[] => {
+    const facts = heart.headFacts(heart.head("app")) ?? "";
+    return facts.split("\n").filter((line) => line.includes("needs a postmortem"));
+  };
+  const resolutions = (heart: Heart) =>
+    heart.events
+      .after(0, 10_000)
+      .flatMap(({ event }) =>
+        event?.kind === "incident.changed" && event.data.to === "resolved" ? [event] : [],
+      );
+
+  it("asks the head for exactly one postmortem when a resolved incident meets the rule", async () => {
+    const h = harness();
+    h.state.facts = { lostData: true };
+    await h.occur("warning");
+    await h.occur("warning");
+    await h.settle();
+    expect(headReceives(h.t.heart)).toEqual([]);
+
+    await h.resolve();
+    // The consumer alone puts the request in the head's next facts.
+    const head = h.t.heart.head("app");
+    expect(headReceives(h.t.heart)).toEqual([expect.stringContaining("needs a postmortem: it lost data")]);
+    expect(headReceives(h.t.heart)).toEqual([]);
+
+    // The resolution delivered again (ADR 0072) asks nothing more.
+    const resolved = resolutions(h.t.heart);
+    expect(resolved).toHaveLength(1);
+    for (const event of resolved) h.t.heart.requestPostmortem(event);
+    expect(headReceives(h.t.heart)).toEqual([]);
+    const kept = h.t.heart.d.db.all<{ text: string }>(
+      "SELECT text FROM messages WHERE session_id = ? AND text LIKE '%needs a postmortem%'",
+      head.id,
+    );
+    expect(kept).toHaveLength(1);
+  });
+
+  it("keeps a postmortem request across a restart until the head takes it", async () => {
+    const h = harness();
+    h.state.facts = { lostData: true };
+    await h.occur("warning");
+    await h.resolve();
+
+    h.t.heart.stop();
+    const next = new Heart({ ...h.t.heart.d });
+    replaceHeart(next);
+    await next.eventConsumers.idle();
+    expect(headReceives(next)).toEqual([expect.stringContaining("needs a postmortem: it lost data")]);
+    expect(headReceives(next)).toEqual([]);
+  });
+
+  it("stores neither the mark nor the request when the transaction fails, and asks once on the retry", async () => {
+    const h = harness();
+    h.state.facts = { lostData: true };
+    await h.occur("warning");
+    const db = h.t.heart.d.db;
+    const kvSet = db.kvSet.bind(db);
+    let failures = 1;
+    db.kvSet = (key, value) => {
+      kvSet(key, value);
+      if (key.startsWith(POSTMORTEM_REQUESTED) && failures-- > 0) throw new Error("the disk is full");
+    };
+    await h.resolve();
+    const [resolved] = resolutions(h.t.heart);
+    if (!resolved) throw new Error("the incident did not resolve");
+    const mark = `${POSTMORTEM_REQUESTED}${resolved.data.incident}`;
+    const pending = `${POSTMORTEM_PENDING}${resolved.data.incident}`;
+    // The failed write rolled the request back with its mark.
+    expect(failures).toBe(0);
+    expect(db.kvGet(pending)).toBeNull();
+    // The consumer's retry of the same event (ADR 0072) stores it once.
+    await until(() => db.kvGet(mark) !== null);
+    await h.settle();
+    h.t.heart.requestPostmortem(resolved);
+    expect(headReceives(h.t.heart)).toHaveLength(1);
+  });
+
+  it("asks for no postmortem when a resolved incident meets none of the rules", async () => {
+    const h = harness();
+    await h.occur("warning");
+    await h.resolve();
+    expect(h.incidents()).toEqual([]);
+    expect(headReceives(h.t.heart)).toEqual([]);
+  });
+
+  it("asks for a postmortem when an incident that was critical resolves as a warning", async () => {
+    const h = harness();
+    await h.occur("critical");
+    await h.occur("warning");
+    expect(h.incidents()).toEqual([expect.objectContaining({ severity: "warning" })]);
+
+    await h.resolve();
+    expect(headReceives(h.t.heart)).toEqual([
+      expect.stringContaining("needs a postmortem: it was critical."),
+    ]);
+  });
+
+  it("asks for a postmortem when a later reading no longer says the incident lost data", async () => {
+    const h = harness();
+    h.state.facts = { lostData: true, foundBy: "user" };
+    await h.occur("warning");
+    h.state.facts = {};
+    await h.occur("warning");
+
+    await h.resolve();
+    expect(headReceives(h.t.heart)).toEqual([
+      expect.stringContaining("needs a postmortem: it lost data, the user found it before boros did."),
+    ]);
   });
 });

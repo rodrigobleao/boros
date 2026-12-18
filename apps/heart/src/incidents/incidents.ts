@@ -11,6 +11,7 @@ import { z } from "zod";
 import type { Db } from "../db/database";
 import type { DetectorPass } from "../detectors";
 import type { EventLog } from "../events/log";
+import { keepPostmortemFacts } from "./postmortem";
 
 export interface IncidentsDeps {
   db: Db;
@@ -72,6 +73,10 @@ const MOVES: Record<"mitigating" | "mitigated", readonly IncidentState[]> = {
  *
  * A repeat that only raises the count records nothing; a severity that rises is recorded as a change from the state
  * to itself, so the incident's notifications follow it getting worse (HEART-183, ADR 0096).
+ *
+ * The row keeps the latest reading's severity and evidence, except what the postmortem rule asks of the incident's
+ * whole life (it was critical, it lost data, the user found it first), which every later reading carries on
+ * (`keepPostmortemFacts`, boros#1238).
  */
 export class Incidents {
   constructor(private readonly d: IncidentsDeps) {}
@@ -102,7 +107,7 @@ export class Incidents {
           again ? 1 : 0,
           signal.severity,
           signal.summary,
-          JSON.stringify(signal.evidence),
+          JSON.stringify(keepPostmortemFacts(found, signal.evidence)),
           now,
           state,
           found.id,
@@ -118,7 +123,7 @@ export class Incidents {
              WHERE detector = ? AND dedup_key = ? AND state <> 'resolved'`,
           signal.severity,
           signal.summary,
-          JSON.stringify(signal.evidence),
+          JSON.stringify(found ? keepPostmortemFacts(found, signal.evidence) : signal.evidence),
           signal.seenAt,
           signal.detector,
           signal.key,

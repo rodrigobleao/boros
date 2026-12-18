@@ -531,6 +531,8 @@ export class HeartHeads {
     const notes = [
       ...(this.headNotes.get(info.id) ?? []),
       ...(current ? (this.headNotes.get(orphan) ?? []) : []),
+      // Kept in the database until a current head takes them, so a restart never loses one (boros#1238).
+      ...(current && info.project ? this.takePostmortemRequests(info.project, info.id) : []),
     ];
     this.headNotes.delete(info.id);
     if (current) this.headNotes.delete(orphan);

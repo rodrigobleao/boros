@@ -501,6 +501,18 @@ One open problem is one incident (HEART-98, `apps/heart/src/incidents/`). After 
   critical incident was pushed already and stays out (`incidentInDigest` in `notifications/route.ts`). It passes over
   the same changes as the notifications: those before `incident-notifications.since` and `TOLD_ELSEWHERE` incidents. A circuit breaker's incident
   adds none either (`NOTED_ELSEWHERE`): the breaker notes each of its states in the digest itself.
+- A resolved incident may need a postmortem (boros#1238, `incidents/postmortem.ts`): it does when it was critical at
+  any time, lost data (evidence fact `lostData: true`), lasted over an hour from its opening until it went quiet, or
+  the user found it before boros did (evidence fact `foundBy: "user"`). An incident's row keeps only its latest
+  severity and evidence, so `Incidents.follow` carries these three on from reading to reading (`keepPostmortemFacts`;
+  having been critical is the evidence fact `wasCritical: true`): a breaker that was open and resolves half-open, as
+  a warning, still was critical. The consumer `incident-postmortems` (`heart/incidents.ts`) then writes a blameless
+  postmortem request for its project's head into the database, once per incident: the kv mark
+  `incident.postmortem.<id>` and the pending request `incident.postmortem-pending.<id>` are written in one
+  transaction, so a failed write stores neither and the event's next delivery asks again. The request survives a
+  restart until the project's current head takes it at its next turn (`takePostmortemRequests`, called by
+  `headFacts`), which keeps it in the head's chat and removes it in one transaction. It runs only for resolutions made
+  after it first ran on the database (kv `incident-postmortems.since`).
 
 ### boros's own agents
 
