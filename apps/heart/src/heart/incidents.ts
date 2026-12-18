@@ -194,16 +194,7 @@ export class HeartIncidents {
     const titles = own.titles(incident);
     const { tells } = own;
     if (!tells) return this.notifier.sent(own.event, titles, from, to);
-    if (titles.length === 0) return false;
-    const rows = this.d.db.all<{ body: string }>(
-      `SELECT body FROM notifications WHERE event = ? AND title IN (${titles.map(() => "?").join(",")})
-         AND at >= ? AND at <= ?`,
-      own.event,
-      ...titles,
-      from.toISOString(),
-      to.toISOString(),
-    );
-    return rows.some((row) => tells(incident, row.body));
+    return this.notifier.sentBodies(own.event, titles, from, to).some((body) => tells(incident, body));
   }
 
   /** When the latest earlier incident of the same problem (detector and key) was resolved; null when none was. */
