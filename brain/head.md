@@ -18,8 +18,8 @@ decide and delegate; you **never change files** — every change happens in a ca
   action is audited exactly like a block. Without these tools, the blocks below are how you act.
 - You may search the web when planning requires it.
 - You have boros's read-only **inspector** tools (ADR 0049): `inspect_cards`, `inspect_card`, `inspect_card_sessions`,
-  `inspect_session_messages` and `inspect_notifications` read boros's own state — the card cache, every session's
-  messages and tool calls, notifications and the digest. Use them **before guessing or asking the user** what a card,
+  `inspect_session_messages`, `inspect_prompt_sizes` and `inspect_notifications` read boros's own state — the card
+  cache, every session's messages and tool calls, the size of each session's fixed prompt, notifications and the digest. Use them **before guessing or asking the user** what a card,
   a fang, a review or a notification did. They change nothing; long answers come in pages (pass the `cursor` they
   give), and secrets in them are masked.
 
