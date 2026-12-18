@@ -8,14 +8,21 @@ import {
 import { z } from "zod";
 import type { DetectorPass } from "../detectors";
 import type { Heart } from "../heart";
-import type { IncidentChange } from "../incidents";
+import {
+  githubIncidentIssues,
+  type IncidentChange,
+  IncidentFollowUp,
+  type IncidentIssues,
+} from "../incidents";
 import { titleOf } from "../incidents/follow-up";
 import { postmortemReasons, postmortemRequest } from "../incidents/postmortem";
 import { incidentLevel } from "../notifications/route";
 import { CULPRIT_DETECTOR } from "../update/culprit";
+import { sameAlertCause } from "./problems";
 import { registerHeartModule } from "./registry";
 import { RELEASE_LAG_DETECTOR, RELEASE_LAG_EVENT } from "./release-lag";
 import { SPEND_ALARM_TITLE, SPEND_ESCALATED_TITLE } from "./spend-alarm";
+import { MACHINE_PROBLEM_EVERY_MS } from "./support";
 
 /** The event log consumer that notifies incidents (HEART-183). */
 export const INCIDENT_NOTIFY_CONSUMER = "incident-notifications";
@@ -44,6 +51,26 @@ export const POSTMORTEM_PENDING = "incident.postmortem-pending.";
 const PendingPostmortem = z.object({ project: z.string(), note: z.string() });
 
 /**
+ * The incidents' detector of the heart's own problems (`reportProblem`, boros#1070): one incident per cause, keyed by
+ * the same hash that files its FIX card once (`problem.filed.<key>`), so the notifications, the issue and the card
+ * share one deduplication.
+ */
+export const HEART_PROBLEM_DETECTOR = "heart-problem";
+
+/** The event log consumer that keeps a heart problem's issue (its FIX card) told of the incident's changes. */
+export const PROBLEM_ISSUE_CONSUMER = "heart-problem-issues";
+
+/** Where each heart's problem incidents keep their issue; GitHub by default, tests replace it (`useProblemIssues`). */
+const problemIssueSources = new WeakMap<Heart, () => IncidentIssues | null>();
+const problemFollowUps = new WeakMap<Heart, IncidentFollowUp>();
+
+/** Make the heart's problem incidents keep their issues in `issues` (tests: MemoryIncidentIssues). */
+export function useProblemIssues(heart: Heart, issues: () => IncidentIssues | null): void {
+  problemIssueSources.set(heart, issues);
+  problemFollowUps.delete(heart);
+}
+
+/**
  * Detectors whose incident is told wholly by their own notification (ADR 0096): the culprit of a broken release keeps
  * the one passive `card.handoff` that ADR 0082 gives it, so none of its incident's changes is told again.
  */
@@ -54,6 +81,17 @@ export interface OwnAlert {
   event: EventName;
   /** The titles that alert may have, for this incident. */
   titles: (incident: Incident) => string[];
+  /**
+   * How far back before an incident's opening (not a later change) a stored alert still tells it, when the producer
+   * holds a repeat of the same alert back for a while (FIX-224's hour); `OWN_ALERT_WINDOW_MS` when absent.
+   */
+  heldFor?: number;
+  /**
+   * Whether a stored alert with one of those titles, given its body, is this incident's. For a producer whose
+   * different problems share a title (a heart problem's `Problem in <where>`, one per cause in that place); absent,
+   * the title alone tells.
+   */
+  tells?: (incident: Incident, body: string) => boolean;
 }
 
 /**
@@ -62,6 +100,17 @@ export interface OwnAlert {
  * is looked up, never assumed: when the producer's alert was held back or never sent, the consumer tells the change.
  */
 export const OWN_ALERTS: Readonly<Record<string, OwnAlert>> = {
+  // A heart problem's `Problem in <where>` alert (`reportProblem`, boros#1070), held back for an hour per cause:
+  // every cause in the same place has that title, so the alert is the incident's only when its body is of its cause.
+  [HEART_PROBLEM_DETECTOR]: {
+    event: "heart.problem",
+    titles: (i) => [titleOf(i)],
+    heldFor: MACHINE_PROBLEM_EVERY_MS,
+    tells: (i, body) => {
+      const mine = i.evidence.facts.body;
+      return typeof mine === "string" && sameAlertCause(body, mine);
+    },
+  },
   "spend-rate": { event: "heart.problem", titles: () => [SPEND_ALARM_TITLE, SPEND_ESCALATED_TITLE] },
   breakers: { event: "breaker.opened", titles: (i) => [`${i.key}: circuit breaker opened`] },
   [RELEASE_LAG_DETECTOR]: { event: RELEASE_LAG_EVENT, titles: (i) => [`boros is behind release ${i.key}`] },
@@ -107,7 +156,10 @@ export class HeartIncidents {
    * event's `seq`, so an event delivered again (ADR 0072) is never stored or pushed twice. Changes older than the
    * consumer's start on this database send nothing, and neither does a change its producer told by itself: an
    * incident of `TOLD_ELSEWHERE`, or a problem raised (opened, worse, open again) whose own alert is stored
-   * (`OWN_ALERTS`).
+   * (`OWN_ALERTS`). An opening whose producer held its alert back as a repeat (`heldFor`) is told by the same alert
+   * stored within that time, unless an earlier incident of the same problem ended after it: then the alert told that
+   * one, and the consumer tells this opening. A heart problem's alert counts only when it is of the incident's own
+   * cause (`OwnAlert.tells`): another cause's alert in the same place has the same title and tells nothing of it.
    */
   async notifyIncidentChange(this: Heart, event: IncidentChanged): Promise<void> {
     const since = this.d.db.kvGet(INCIDENT_NOTIFY_SINCE);
@@ -115,13 +167,16 @@ export class HeartIncidents {
     const { data } = event;
     const incident = this.incidents.get(data.incident);
     if (!incident || TOLD_ELSEWHERE.has(incident.detector)) return;
+    const raised = data.from === null || data.from === data.to || data.to === "open";
     const own = OWN_ALERTS[incident.detector];
-    if (own && (data.from === null || data.from === data.to || data.to === "open")) {
+    if (own && raised) {
       // A producer may store its alert a few promise turns after it raised the problem (reportProblem): read after.
       await new Promise<void>((resolve) => setImmediate(resolve));
       const at = Date.parse(event.at);
-      const window = [new Date(at - OWN_ALERT_WINDOW_MS), new Date(at + OWN_ALERT_WINDOW_MS)] as const;
-      if (this.notifier.sent(own.event, own.titles(incident), ...window)) return;
+      const back = data.from === null && own.heldFor ? own.heldFor : OWN_ALERT_WINDOW_MS;
+      const ended = data.from === null ? this.endedBefore(incident) : null;
+      const start = Math.max(at - back, ended === null ? Number.NEGATIVE_INFINITY : Date.parse(ended));
+      if (this.ownAlertStored(own, incident, new Date(start), new Date(at + OWN_ALERT_WINDOW_MS))) return;
     }
     const slug = incident.project === "" ? BOROS_SLUG : incident.project;
     const { title, body } = incidentNotification(incident, data);
@@ -129,6 +184,37 @@ export class HeartIncidents {
       level: incidentLevel(data.severity),
       key: `incident-change:${event.seq}`,
     });
+  }
+
+  /**
+   * Whether the producer's own alert of this incident was stored between two moments, both included: by its event
+   * and title, and by its body too when the producer's problems share a title (`OwnAlert.tells`).
+   */
+  ownAlertStored(this: Heart, own: OwnAlert, incident: Incident, from: Date, to: Date): boolean {
+    const titles = own.titles(incident);
+    const { tells } = own;
+    if (!tells) return this.notifier.sent(own.event, titles, from, to);
+    if (titles.length === 0) return false;
+    const rows = this.d.db.all<{ body: string }>(
+      `SELECT body FROM notifications WHERE event = ? AND title IN (${titles.map(() => "?").join(",")})
+         AND at >= ? AND at <= ?`,
+      own.event,
+      ...titles,
+      from.toISOString(),
+      to.toISOString(),
+    );
+    return rows.some((row) => tells(incident, row.body));
+  }
+
+  /** When the latest earlier incident of the same problem (detector and key) was resolved; null when none was. */
+  endedBefore(this: Heart, incident: Incident): string | null {
+    const row = this.d.db.get<{ at: string | null }>(
+      "SELECT MAX(resolved_at) AS at FROM incidents WHERE detector = ? AND dedup_key = ? AND id < ?",
+      incident.detector,
+      incident.key,
+      incident.id,
+    );
+    return row?.at ?? null;
   }
 
   /**
@@ -194,6 +280,40 @@ export class HeartIncidents {
   }
 
   /**
+   * The incident-issue service of the heart's own problems (HEART-158's): one issue per incident on the repository the
+   * heart runs from, which becomes the problem's FIX card (`fileProblem`).
+   */
+  problemIssues(this: Heart): IncidentFollowUp {
+    const known = problemFollowUps.get(this);
+    if (known) return known;
+    const github = this.d.github;
+    const fallback = github ? githubIncidentIssues(github) : null;
+    const followUp = new IncidentFollowUp({
+      db: this.d.db,
+      now: () => this.now(),
+      issues: () => problemIssueSources.get(this)?.() ?? fallback,
+      repoOf: (project) => (project === BOROS_SLUG ? (this.problemHome()?.repo.github ?? null) : null),
+      warn: (line) => this.d.log?.warn(line),
+    });
+    problemFollowUps.set(this, followUp);
+    return followUp;
+  }
+
+  /**
+   * A heart problem's incident changed after its opening: when its issue became the problem's FIX card, the change is
+   * commented there (`IncidentFollowUp.changed`, which never throws). The opening's issue is the FIX card's own, filed
+   * by `fileProblem`; a problem with no FIX card keeps no issue.
+   */
+  async followProblemIssue(this: Heart, event: IncidentChanged): Promise<void> {
+    const { data } = event;
+    if (data.detector !== HEART_PROBLEM_DETECTOR || data.from === null) return;
+    const followUp = this.problemIssues();
+    if (!followUp.cardOf(data.incident)) return;
+    const incident = this.incidents.get(data.incident);
+    if (incident) await followUp.changed({ incident, from: data.from, to: data.to });
+  }
+
+  /**
    * A producer's own alert that is its incident's opening notification (ADR 0096; the spend alarm): sent at the
    * incident's level, whatever `heart.problem` is set to, and never while that incident is open, when the problem
    * only repeats. The consumer finds it stored (`OWN_ALERTS`) and sends no second one.
@@ -227,6 +347,9 @@ registerHeartModule(HeartIncidents, {
       heart.d.db.kvSet(INCIDENT_POSTMORTEM_SINCE, heart.now().toISOString());
     heart.eventConsumers.register(INCIDENT_NOTIFY_CONSUMER, (event) =>
       event.kind === "incident.changed" ? heart.notifyIncidentChange(event) : undefined,
+    );
+    heart.eventConsumers.register(PROBLEM_ISSUE_CONSUMER, (event) =>
+      event.kind === "incident.changed" ? heart.followProblemIssue(event) : undefined,
     );
     heart.eventConsumers.register(INCIDENT_POSTMORTEM_CONSUMER, (event) =>
       event.kind === "incident.changed" ? heart.requestPostmortem(event) : undefined,

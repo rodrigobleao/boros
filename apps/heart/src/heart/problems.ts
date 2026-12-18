@@ -1,6 +1,13 @@
 import { createHash } from "node:crypto";
 import { join, relative, resolve, sep } from "node:path";
-import type { Card, EventName, Project } from "@boros/shared";
+import {
+  BOROS_SLUG,
+  type Card,
+  type EventName,
+  type Incident,
+  type OpenSignal,
+  type Project,
+} from "@boros/shared";
 import {
   ConversionError,
   caseFromProblem,
@@ -11,9 +18,11 @@ import {
 import type { ChecksRunner } from "../evals/run";
 import { evalTempIn } from "../evals/temp";
 import type { Heart } from "../heart";
+import type { IncidentChange } from "../incidents";
 import { type Candidate, ProblemMatcher } from "../pipeline/duplicates";
 import { environmentCode } from "../scheduler/environment";
 import { effectiveRisk } from "../scheduler/risk";
+import { HEART_PROBLEM_DETECTOR } from "./incidents";
 import { MACHINE_PROBLEM_EVERY_MS } from "./support";
 
 /** kv keys of the merged cards whose eval case is still to be made: a restart resumes them. */
@@ -36,6 +45,44 @@ const alerts = new WeakMap<Heart, Map<string, Alert>>();
  */
 export const heldProblemWatch = new WeakMap<Heart, { seen(text: string, at: Date): void }>();
 
+/** A problem's text without what varies between occurrences of one cause: its paths and its numbers. */
+export function causeShape(text: string): string {
+  return text.replace(/\S*\/\S+/g, "<path>").replace(/\d+/g, "#");
+}
+
+/**
+ * The key of a heart problem's cause: its incident's and its filing's (`problem.filed.<key>`). Paths and numbers vary
+ * between occurrences of one problem: the key ignores them.
+ */
+export function problemKey(where: string, message: string): string {
+  return createHash("sha1")
+    .update(`${where}|${causeShape(message)}`)
+    .digest("hex")
+    .slice(0, 16);
+}
+
+/** How much of an alert's body stays in front of its count of held repeats (`notify`). */
+const COUNTED_BODY = 250;
+
+/** The count `notify` appends to an alert that follows held repeats of its cause. */
+const COUNT_SUFFIX = / \(\d+ times since \d\d:\d\d UTC\)$/;
+
+/**
+ * Whether a stored `heart.problem` alert's body is of the same cause as `body`: the cause `notify` holds a repeat
+ * by (FIX-224), so two problems in the same place, which share their alert's title, are told apart. An alert that
+ * follows held repeats keeps only the start of its body before the count: a word that cut left unfinished is not
+ * compared.
+ */
+export function sameAlertCause(stored: string, body: string): boolean {
+  const shape = causeShape(body);
+  if (causeShape(stored) === shape) return true;
+  if (!COUNT_SUFFIX.test(stored)) return false;
+  const start = stored.replace(COUNT_SUFFIX, "");
+  const whole = start.length < COUNTED_BODY ? start : start.replace(/\S*$/, "");
+  const cut = causeShape(whole);
+  return start.length < COUNTED_BODY ? cut === shape : cut !== "" && shape.startsWith(cut);
+}
+
 /** Notifications and the problems the heart reports or files. */
 export class HeartProblems {
   // ---------- notifications ----------
@@ -48,7 +95,7 @@ export class HeartProblems {
       alerts.set(this, seen);
       for (const [k, a] of seen)
         if (now.getTime() - a.at >= MACHINE_PROBLEM_EVERY_MS && a.held === 0) seen.delete(k);
-      const key = `${title}|${body.replace(/\S*\/\S+/g, "<path>").replace(/\d+/g, "#")}`;
+      const key = `${title}|${causeShape(body)}`;
       const last = seen.get(key);
       if (last && now.getTime() - last.at < MACHINE_PROBLEM_EVERY_MS) {
         last.held += 1;
@@ -56,7 +103,7 @@ export class HeartProblems {
         return;
       }
       if (last?.held)
-        body = `${body.slice(0, 250)} (${last.held + 1} times since ${last.since.toISOString().slice(11, 16)} UTC)`;
+        body = `${body.slice(0, COUNTED_BODY)} (${last.held + 1} times since ${last.since.toISOString().slice(11, 16)} UTC)`;
       seen.set(key, { at: now.getTime(), since: now, held: 0 });
     }
     void this.notifier.emit(event, title, body, url).catch(() => {});
@@ -67,8 +114,14 @@ export class HeartProblems {
   }
 
   /**
-   * A problem of the heart itself: notified, and filed once as a FIX card in boros's own project for the source file
-   * it came from, so it gets fixed without anyone watching. Never throws.
+   * A problem of the heart itself (boros#1070): one incident per cause (`HEART_PROBLEM_DETECTOR`), so a burst of the
+   * same problem is one incident whose count rises. Its opening (or reopening) is told by one `heart.problem` alert,
+   * the incident's own notification (`OWN_ALERTS`), held back when the same cause was told within the hour (FIX-224),
+   * and then told by the incident consumer when that earlier alert of the same cause (`sameAlertCause`; another
+   * cause's alert in the same place never counts) does not tell it; a repeat while it is open tells nothing, and its
+   * later changes (resolved once quiet for `incidents.quietMinutes`) are the incident consumer's. A problem from a
+   * source file of the repository the heart runs from is filed once as a FIX card on the incident's issue. Never
+   * throws.
    */
   async reportProblem(this: Heart, e: unknown, where = "heart"): Promise<void> {
     const message = e instanceof Error ? e.message : String(e);
@@ -82,12 +135,63 @@ export class HeartProblems {
       this.machineProblem(code, where, message);
       return;
     }
-    this.notify("heart.problem", `Problem in ${where}`, message.slice(0, 300));
-    await this.fileProblem(e, where, message).catch((err: unknown) =>
+    const incident = this.raiseProblem(where, message);
+    await this.fileProblem(e, where, message, incident).catch((err: unknown) =>
       this.d.log?.warn(
         `could not file a card for a heart problem: ${err instanceof Error ? err.message : String(err)}`,
       ),
     );
+  }
+
+  /**
+   * Record one occurrence of a heart problem on its incident, and alert when that opened (or reopened) it. The
+   * occurrence is raised and cleared in one pass, so the next one counts as the problem occurring again and the
+   * incident resolves once none came for `incidents.quietMinutes`. A repeat feeds the burst watch of a heart that just
+   * updated (ADR 0076) and, when the incident's issue is its FIX card, its hourly comment. When the incidents cannot
+   * be written the problem is still told, as before them (FIX-224's alert). Returns the incident, null in that case.
+   */
+  raiseProblem(this: Heart, where: string, message: string): Incident | null {
+    const title = `Problem in ${where}`;
+    const body = message.slice(0, 300);
+    const now = this.now();
+    const at = now.toISOString();
+    const key = problemKey(where, message);
+    const signal: OpenSignal = {
+      detector: HEART_PROBLEM_DETECTOR,
+      key,
+      project: BOROS_SLUG,
+      card: null,
+      severity: "warning",
+      summary: `${where}: ${body}`,
+      evidence: { events: [], facts: { title, body, where } },
+      openedAt: at,
+      seenAt: at,
+    };
+    let changes: IncidentChange[];
+    try {
+      changes = this.incidents.follow({ raised: [signal], cleared: [signal] }, []);
+    } catch (err) {
+      this.d.log?.warn(
+        `could not record the incident of a heart problem in ${where}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      this.notify("heart.problem", title, body);
+      return null;
+    }
+    const change = changes.find(
+      (c) => c.incident.detector === HEART_PROBLEM_DETECTOR && c.incident.key === key,
+    );
+    if (change?.to === "open") {
+      this.notify("heart.problem", title, body);
+      return change.incident;
+    }
+    heldProblemWatch.get(this)?.seen(`${title}: ${body}`, now);
+    const incident = this.incidents
+      .open()
+      .find((i) => i.detector === HEART_PROBLEM_DETECTOR && i.key === key);
+    if (!incident) return null;
+    const issues = this.problemIssues();
+    if (issues.cardOf(incident.id)) this.inBackground(issues.repeated(incident), `the issue of ${title}`);
+    return incident;
   }
 
   /**
@@ -110,11 +214,30 @@ export class HeartProblems {
     this.notify(event, `Machine problem in ${where}: ${code}`, message.slice(0, 300));
   }
 
-  async fileProblem(this: Heart, e: unknown, where: string, message: string): Promise<void> {
+  /** The project and repository the heart runs from, where its own problems are filed; null when none is registered. */
+  problemHome(this: Heart): { project: Project; repo: Project["repos"][number] } | null {
     const root = resolve(this.d.paths.repo);
     const project = this.projects.list().find((p) => p.repos.some((r) => resolve(r.path) === root));
     const repo = project?.repos.find((r) => resolve(r.path) === root);
-    if (!project || !repo) return;
+    return project && repo ? { project, repo } : null;
+  }
+
+  /**
+   * File a heart problem once as a FIX card for the source file it came from (`problem.filed.<key>`, the key of its
+   * incident), or join it to the open card of the same problem. The new card is the incident's own issue, through
+   * the incidents service (`IncidentFollowUp.fixCard`), so the problem never has a second issue.
+   */
+  async fileProblem(
+    this: Heart,
+    e: unknown,
+    where: string,
+    message: string,
+    incident: Incident | null = null,
+  ): Promise<void> {
+    const root = resolve(this.d.paths.repo);
+    const home = this.problemHome();
+    if (!home) return;
+    const { project, repo } = home;
     const stack = e instanceof Error ? (e.stack ?? "") : "";
     const path = stack
       .split("\n")
@@ -122,9 +245,7 @@ export class HeartProblems {
       .find((f): f is string => !!f && f.startsWith(root + sep) && !f.includes("node_modules"));
     if (!path) return;
     const file = relative(root, path).split(sep).join("/");
-    // Paths and numbers vary between occurrences of one problem: the key ignores them.
-    const shape = `${where}|${message.replace(/\S*\/\S+/g, "<path>").replace(/\d+/g, "#")}`;
-    const key = `problem.filed.${createHash("sha1").update(shape).digest("hex").slice(0, 16)}`;
+    const key = `problem.filed.${problemKey(where, message)}`;
     if (this.d.db.kvGet(key)) return;
     const title = `${PROBLEM_TITLE}${where}: ${message.replace(/\s+/g, " ").slice(0, 80)}`;
     const candidate: Candidate = { title, paths: [file], evidence: message.slice(0, 300) };
@@ -176,10 +297,13 @@ export class HeartProblems {
         references: [],
         createdAt: this.now().toISOString(),
       };
-      const card = await this.backend.createCard(project, {
-        ...draft,
-        risk: effectiveRisk(draft, project.slug, this.d.settings.get()),
-      });
+      const fix: Card = { ...draft, risk: effectiveRisk(draft, project.slug, this.d.settings.get()) };
+      const card = incident
+        ? await this.problemIssues().fixCard(incident, fix, {
+            create: (c) => this.backend.createCard(project, c),
+            update: (c) => this.backend.updateCard(project, c),
+          })
+        : await this.backend.createCard(project, fix);
       this.d.db.kvSet(key, card.id);
       await this.backend
         .comment(
