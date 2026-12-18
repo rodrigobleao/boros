@@ -29,3 +29,4 @@ when it is no longer true.
 - On a retried card whose branch still carries an older squash of a merged sibling, `git rebase origin/main` drops it as already applied; then re-check docs/adr numbers, since main may have taken the card's ADR number meanwhile (boros#1069)
 - A card adding an ADR must re-check origin/main's docs/adr after every rebase: main took this card's number twice (0088, then 0089) while it ran (boros#1069)
 - A card that changes what follows a stalled or attempt_cap stop must update docs/operations/agent-supervision.md too (its ladder paragraph and closing advice) (boros#1278)
+- A change to a retention or disk setting must also update docs/operations/disk.md (the archive paragraph), not only docs/architecture.md (boros#1338)

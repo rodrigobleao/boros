@@ -86,3 +86,5 @@ when it is no longer true.
 - The tick promotes a backlog card that a Ready card depends on (HEART-148): to keep an unmerged dependency in place, depend on a blocked card (boros#1203)
 - update-drain.test.ts shares one FakeScript `writes` between cards of different scopes: a card changing how out-of-scope files held by a running card are handled needs that file in scope (FIX-222)
 - To test the real replan (heart.replan), answer FakeScript sessions whose opts.instructions include 'You are the boros replanner' with a boros-replan block, with scheduler.scopeCap low (3) and a write scope of explicit files (boros#1296)
+- In a heart test with several review rounds, the verifier is also an investigator-level session: tell it apart by 'You are the boros review verifier' in opts.instructions before counting reviews, or the count drifts and only one fix turn happens (boros#1283)
+- Since the tick's quota read runs in the background (heart/quota.ts backgroundReads, one round at a time), heart tests must until() on the usage reading, quotaReads or the logged failure after tick()/readQuotas(false), and let a round end before the next tick expects a new read (boros#1334)
