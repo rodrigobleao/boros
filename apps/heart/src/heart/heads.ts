@@ -200,20 +200,20 @@ export class HeartHeads {
         !this.scopePending(slug, c.id) &&
         !this.splitHeld(slug, c),
     );
-    const budget = this.budgetOf(slug);
-    const yields = budget ? this.budgetYield(slug) : null;
+    // While the error budget burns, how many features yielded to fixes and ran under the limit (boros#1399): shown
+    // once a feature did either, so a burn that held nothing yet names no error budget.
+    const yields = this.budgetOf(slug) ? this.budgetYield(slug) : null;
     return queuePicture(plan, input, {
       used: this.runningIn(slug).length,
       active: this.activeCount(),
       maxAgents,
-      // While the error budget burns, how many features yielded to fixes and ran under the limit (boros#1399).
-      ...(budget
+      ...(yields
         ? {
             budget: {
-              yielded: yields?.yielded.length ?? 0,
-              ran: yields?.ran.length ?? 0,
+              yielded: yields.yielded.length,
+              ran: yields.ran.length,
               limit: this.d.settings.get().slo.burnFeatureSlots,
-              since: yields?.since ?? null,
+              since: yields.since,
             },
           }
         : {}),
