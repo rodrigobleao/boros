@@ -15,6 +15,11 @@ export interface ReconcilerDeps {
    * older state never replaces the cache's newer one.
    */
   paused?: () => boolean;
+  /**
+   * Called when GitHub confirmed nothing changed (a successful conditional check that read no cards): the project's
+   * board is as fresh as a listing, so the heart records it as one (`board.listed`).
+   */
+  listed?: (project: Project) => void;
 }
 
 /**
@@ -101,7 +106,10 @@ export class Reconciler {
         const changes = await this.d.backend.changes(project, full ? {} : s.etags);
         s.pollSeconds = changes.pollSeconds;
         etags = changes.etags;
-        if (!changes.changed && !full) return;
+        if (!changes.changed && !full) {
+          this.d.listed?.(project);
+          return;
+        }
       }
       const cards = await this.d.backend.listCards(project);
       if (s.writes !== writes) {
