@@ -57,6 +57,9 @@ card (decisions, attempts, reviews, CI, sessions, their messages, events) with s
 card or data. When the round ends, its outcome, duration, brief size, tokens and number of history reads are recorded
 (kv `usage.rescue:<project>/<card>`); a value that could not be measured is recorded as unknown, never as 0. If the
 branch's head commit cannot be read, the round does not start and stays unspent. A normal review follows. If it still requests changes the card is blocked for `review_exhausted` and the digest lists it
-with the three rounds summed up; there is never a fourth round, also after a restart or a retry. Cards already blocked
+with the three rounds summed up; there is never a fourth round in that run, also after a restart or a retry. Blocked
+triage (#1278) then retries the card on its branch with the findings still open quoted in its brief, at most twice for
+that cause; past that it escalates once to the user with the cause, the attempts and the options, and the escalation
+ladder (ADR 0069) is the fallback. Cards already blocked
 for `review_exhausted` when this arrived are retried once automatically to get their rescue round. Reorder the rescue
 row to change which AI goes first.

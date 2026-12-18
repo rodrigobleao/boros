@@ -4,8 +4,20 @@ import { Card } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { approve, git, newCard, report, setup, stopHeart, until } from "../../test/heart-setup";
 import type { CardsBackend } from "../core/backend";
+import type { Heart } from "../heart";
+import { triageRows } from "../heart/blocked-triage";
 
 afterEach(stopHeart);
+
+/**
+ * Wait for blocked-card triage (#1278) to be done with the card's newest stop and take back the retry it scheduled:
+ * these tests are about the stop itself and the digest, which lists a card only while no retry is pending.
+ */
+async function pastTriage(heart: Heart, card = "APP-1"): Promise<void> {
+  const stop = heart.recovery.stops.list("app", card).at(-1)?.id;
+  await until(() => triageRows(heart, "app", card).some((r) => r.stopId === stop && r.step === "done"));
+  heart.recovery.clearPending("app", card);
+}
 
 describe("self-healing CI (HEART-29)", () => {
   const RED = "a".repeat(40);
@@ -221,6 +233,7 @@ describe("self-healing CI (HEART-29)", () => {
     expect(stop).toContain("CI still fails after 3 fix attempts");
     expect(stop).toContain("**Cause:** `ci_failed`");
     expect(stop).toContain("`src/a.test.ts > adds`");
+    await pastTriage(t.heart);
     expect(t.heart.recovery.get("app", "APP-1")?.dueAt).toBeNull();
     const digest = await t.heart.digestOf("app");
     expect(digest.items.some((i) => i.kind === "failure" && i.ref === "APP-1")).toBe(true);

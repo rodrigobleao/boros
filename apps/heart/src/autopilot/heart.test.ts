@@ -2,6 +2,7 @@ import { Card } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { approve, newCard, replaceHeart, report, setup, stopHeart, until } from "../../test/heart-setup";
 import { Heart } from "../heart";
+import { triageRows } from "../heart/blocked-triage";
 import type { FakeScript } from "../runtimes/fake";
 import { DbStepJournal } from "../supervision/journal";
 import { IDLE_ANOMALY_MS } from "./anomaly";
@@ -11,6 +12,16 @@ import { CARD_STALL_MINUTES } from "./stall";
 const STALL_MS = CARD_STALL_MINUTES * 60_000;
 
 afterEach(stopHeart);
+
+/**
+ * The ladder is the fallback once blocked-card triage (#1278) is done with a card: these tests take back the retry
+ * triage scheduled for its newest stop, as if its bound were reached, so the ladder's own steps are what they see.
+ */
+async function pastTriage(heart: Heart, card = "APP-1"): Promise<void> {
+  const stop = heart.recovery.stops.list("app", card).at(-1)?.id;
+  await until(() => triageRows(heart, "app", card).some((r) => r.stopId === stop && r.step === "done"));
+  heart.recovery.clearPending("app", card);
+}
 
 /** A heart with a clock the test moves, and APP-1 with `status`. */
 async function heartWith(script: FakeScript, status: Card["status"] = "ready") {
@@ -55,6 +66,7 @@ describe("autopilot in the heart's tick (FIX-61)", () => {
     await t.later(10_000);
     await t.bite();
     expect(t.status()).toBe("blocked");
+    await pastTriage(t.heart);
     expect(t.heart.recovery.get("app", "APP-1")?.dueAt).toBeNull();
 
     // Inside the grace the card stays where the user can still act on it.
@@ -194,6 +206,7 @@ describe("autopilot: stalled cards climb the supervision ladder (FIX-189)", () =
     await t.later(STALL_MS);
     expect(t.steps()).toEqual(["nudge", "kill-and-resume", "escalate"]);
     await until(() => t.status() === "blocked");
+    await pastTriage(t.heart);
     expect(t.heart.recovery.get("app", "APP-1")).toMatchObject({ cause: "stalled", dueAt: null });
 
     await t.later(LADDER_GRACE_MS);
