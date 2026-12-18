@@ -170,6 +170,11 @@ const Pending = z.object({
   baseBranch: z.string().optional(),
   /** A major release asked for by the user; absent: a daily or patch release. */
   kind: z.enum(["daily", "major"]).optional(),
+  /**
+   * The commits that make a patch release due among those this release ships (shas): they leave the batch when it goes
+   * out (boros#1350). Absent on a release prepared before they were recorded.
+   */
+  covered: z.array(z.string()).optional(),
 });
 type Pending = z.infer<typeof Pending>;
 
@@ -313,8 +318,8 @@ export class ReleaseService {
 
   /**
    * The patch release waiting for its batch window, or null when none waits (none due, or due at once). The window
-   * opens at the oldest merge in the batch, never before the last release: a merge still unreleased after a release
-   * waits a whole window from that release (boros#1350).
+   * runs from the oldest merge in the batch (ADR 0078), and the time is never earlier than the last release: a merge
+   * that a release left out is due right after it, never before it (boros#1350).
    */
   patchBatch(): PatchBatch | null {
     if (this.d.kvGet(KEY_PATCH)) return null;
@@ -323,18 +328,22 @@ export class ReleaseService {
     if (times.length === 0) return null;
     const batchMs = this.d.patchBatchMs?.() ?? PATCH_BATCH_MS;
     const last = new Date(this.d.kvGet(KEY_LAST) ?? "").getTime();
-    const opens = Math.max(Math.min(...times), Number.isNaN(last) ? 0 : last);
-    return { applyAt: new Date(opens + batchMs), merges: times.length };
+    const due = Math.min(...times) + batchMs;
+    return { applyAt: new Date(Number.isNaN(last) ? due : Math.max(due, last)), merges: times.length };
   }
 
   /**
-   * A release cut from main as it was at `startedAt` went out: the merges the batch saw by then are in it and leave
-   * the batch at once, not on the next look at main, so no stale batch is shown or made due (boros#1350).
+   * A release went out: the batched merges it shipped leave the batch at once, not on the next look at main, so no
+   * stale batch is shown or made due (boros#1350). What it shipped is the commits it was computed from; a release
+   * prepared before they were recorded drops the merges seen by the time it was prepared.
    */
-  private dropReleased(startedAt: string): void {
-    const cut = new Date(startedAt).getTime();
+  private dropReleased(p: Pending): void {
+    const covered = p.covered ? new Set(p.covered) : null;
+    const cut = new Date(p.startedAt).getTime();
     const seen = Object.fromEntries(
-      Object.entries(this.batch()?.seen ?? {}).filter(([, at]) => new Date(at).getTime() > cut),
+      Object.entries(this.batch()?.seen ?? {}).filter(([sha, at]) =>
+        covered ? !covered.has(sha) : new Date(at).getTime() > cut,
+      ),
     );
     this.d.kvSet(KEY_BATCH, Object.keys(seen).length > 0 ? JSON.stringify({ seen } satisfies Batch) : "");
   }
@@ -615,6 +624,7 @@ export class ReleaseService {
       base: head,
       baseBranch: branch,
       kind,
+      covered: commits.filter(patchWorthy).map((c) => c.sha),
     };
     this.d.kvSet(KEY_PENDING, JSON.stringify(pending));
     return pending;
@@ -728,7 +738,7 @@ export class ReleaseService {
     // A patch asked for while this release was prepared waits for the next one.
     if (patch && patch <= p.startedAt) this.d.kvSet(KEY_PATCH, "");
     // What this release shipped leaves the batch now; the next look at main confirms it, and what merged after it stays.
-    this.dropReleased(p.startedAt);
+    this.dropReleased(p);
     this.scanRequested = true;
     if (p.kind === "major") {
       this.d.kvSet(KEY_MAJOR, "");

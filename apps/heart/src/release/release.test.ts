@@ -840,10 +840,43 @@ describe("the patch batch after a release (boros#1350)", () => {
     fix(t, "fix(FIX-1): seen long ago", "a.md");
     await tick(t.release);
     expect(t.release.patchBatch()?.applyAt).toEqual(new Date(2026, 11, 9, 9, 0));
-    // A release went out at 9:30 without this merge (cut from an older main).
+    // A release went out at 9:30 without this merge (cut from an older main): it is due right after it.
     t.kv.set("release:last-at", new Date(2026, 11, 9, 9, 30).toISOString());
     at(t, 9, 45);
-    expect(t.release.patchBatch()?.applyAt).toEqual(new Date(2026, 11, 9, 10, 30));
+    expect(t.release.patchBatch()?.applyAt).toEqual(new Date(2026, 11, 9, 9, 30));
+  });
+
+  it("keeps the window of a fix first seen before an earlier release finished publishing", async () => {
+    const t = setup({ now: new Date(2026, 11, 9, 9, 37) });
+    fix(t, "fix(FIX-1): seen at 9:37", "a.md");
+    await tick(t.release);
+    // An earlier release, already merged without this fix, finished publishing at 9:47.
+    t.kv.set("release:last-at", new Date(2026, 11, 9, 9, 47).toISOString());
+    at(t, 9, 50);
+    expect(t.release.patchBatch()).toEqual({ applyAt: new Date(2026, 11, 9, 10, 37), merges: 1 });
+  });
+
+  it("drops a fix it shipped though a restart during its CI saw that fix only after it was prepared", async () => {
+    const t = setup({ now: new Date(2026, 11, 9, 17, 58) });
+    await tick(t.release);
+    at(t, 17, 59);
+    fix(t, "fix(FIX-1): merged a minute before the daily", "a.md");
+    // The daily release at 18:00 includes the fix without another look at main, and its CI never answers.
+    at(t, 18, 0);
+    t.host.hold = new Promise<never>(() => {});
+    t.release.maybeRelease();
+    await until(() => (t.kv.get("release:pending") ?? "") !== "");
+    expect(t.release.patchBatch()).toBeNull();
+
+    // The heart restarts at 18:01: its first tick looks at main before it continues the release.
+    t.host.hold = null;
+    at(t, 18, 1);
+    const restarted = t.service();
+    await tick(restarted);
+    expect([...t.host.releases.keys()]).toEqual(["v0.1.0"]);
+    expect(t.host.releases.get("v0.1.0")).toContain("merged a minute before the daily");
+    expect(restarted.patchBatch()).toBeNull();
+    expect(t.problems).toEqual([]);
   });
 
   it("drops the batch a release covered when it finishes, though its due time passed while it ran", async () => {

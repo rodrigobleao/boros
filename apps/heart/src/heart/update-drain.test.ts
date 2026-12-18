@@ -17,7 +17,7 @@ import { tempDir } from "../../test/temp";
 import { clock } from "../connectivity/connectivity";
 import type { CardsBackend } from "../core/backend";
 import { Heart } from "../heart";
-import type { ReleaseHost } from "../release/host";
+import type { CheckState, ReleaseHost } from "../release/host";
 import type { FakeAdapter, FakeScript } from "../runtimes/fake";
 import type { AgentSession } from "../runtimes/types";
 
@@ -381,14 +381,64 @@ describe("a batched patch release on the board and in status (FIX-230)", SLOW, (
   });
 });
 
+/**
+ * A GitHub stand-in for boros's releases: the pull request merges in name only (main does not move, so its base commit
+ * is tagged), and CI on the release pull request can run something while it is looked at.
+ */
+class StatusHost implements ReleaseHost {
+  main: CheckState = "success";
+  /** Runs once when CI on the release pull request is looked at (time passing while it runs). */
+  duringPrChecks: (() => void) | null = null;
+  states: Array<"open" | "closed" | "merged"> = [];
+  released: string[] = [];
+
+  constructor(private readonly mainSha: () => string) {}
+
+  async checks(_repo: string, ref: string): Promise<CheckState> {
+    if (!ref.startsWith("chore/release-")) return this.main;
+    const during = this.duringPrChecks;
+    this.duringPrChecks = null;
+    during?.();
+    return "success";
+  }
+  async openPullRequest(): Promise<{ number: number; url: string }> {
+    this.states.push("open");
+    return { number: this.states.length, url: `https://github.test/pull/${this.states.length}` };
+  }
+  async pullRequestState(_repo: string, number: number): Promise<"open" | "closed" | "merged"> {
+    return this.states[number - 1] ?? "closed";
+  }
+  async closePullRequest(_repo: string, number: number): Promise<void> {
+    this.states[number - 1] = "closed";
+  }
+  async merge(_repo: string, number: number): Promise<void> {
+    this.states[number - 1] = "merged";
+  }
+  async mergeCommit(): Promise<string> {
+    return this.mainSha();
+  }
+  async tagCommit(): Promise<string | null> {
+    return null;
+  }
+  async createTag(): Promise<void> {}
+  async hasRelease(_repo: string, tag: string): Promise<boolean> {
+    return this.released.includes(tag);
+  }
+  async createRelease(_repo: string, tag: string): Promise<void> {
+    this.released.push(tag);
+  }
+}
+
 describe("the patch batch in status after a release (boros#1350)", SLOW, () => {
-  /** A heart on boros's own checkout at 10:00, with a release host never reached (no batch is due). */
-  function releasingHeart() {
+  /** A heart on boros's own checkout whose clock the test moves, releasing through a StatusHost. */
+  function releasingHeart(start: Date) {
     const c = borosCheckout();
+    const time = { now: start };
+    const host = new StatusHost(() => c.latest());
     const t = setup({ respond: () => report("done") }, undefined, {
       repoDir: c.repo,
-      now: () => new Date(2026, 11, 9, 10, 0),
-      release: { host: {} as ReleaseHost },
+      now: () => time.now,
+      release: { host },
     });
     t.settings.update({ release: { patchBatchMinutes: 60 } });
     t.heart.projects.upsert({
@@ -397,11 +447,13 @@ describe("the patch batch in status after a release (boros#1350)", SLOW, () => {
       repos: [{ name: "boros", path: c.repo, github: "me/boros" }],
     });
     const kv = (key: string, value: string) => t.heart.d.db.kvSet(key, value);
-    return { c, t, kv };
+    return { c, t, kv, host, time };
   }
 
   it("never shows a patch batch time earlier than the last release", async () => {
-    const { c, t, kv } = releasingHeart();
+    const { c, t, kv, host } = releasingHeart(new Date(2026, 11, 9, 10, 0));
+    // main is not green: the batch due after the release cannot go out yet.
+    host.main = "pending";
     c.merge("fix: seen before the last release");
     kv(
       "release:patch-batch",
@@ -411,7 +463,7 @@ describe("the patch batch in status after a release (boros#1350)", SLOW, () => {
     await t.heart.tick();
     await t.heart.releases?.settled();
 
-    const applyAt = new Date(2026, 11, 9, 10, 50);
+    const applyAt = new Date(2026, 11, 9, 9, 50);
     expect((await t.heart.tick()).update).toEqual({
       state: "batched",
       applyAt: applyAt.toISOString(),
@@ -420,10 +472,33 @@ describe("the patch batch in status after a release (boros#1350)", SLOW, () => {
     expect(await t.heart.command("boros", "rattle")).toContain(
       `patch release batched: goes out at ${clock(applyAt)} (1 merge)`,
     );
+    expect(host.released).toEqual([]);
+  });
+
+  it("shows no batch as soon as a release that ran past the batch's due time finishes", async () => {
+    const { c, t, host, time } = releasingHeart(new Date(2026, 11, 9, 8, 0));
+    c.merge("fix: batched");
+    await t.heart.tick();
+    await t.heart.releases?.settled();
+    expect(t.heart.feastUpdate()?.applyAt).toBe(new Date(2026, 11, 9, 9, 0).toISOString());
+
+    // A critical merge makes a release due at 8:30; its CI runs until 9:30, past the batch's due time.
+    time.now = new Date(2026, 11, 9, 8, 30);
+    t.heart.releases?.patchDue();
+    host.duringPrChecks = () => {
+      time.now = new Date(2026, 11, 9, 9, 30);
+    };
+    await t.heart.tick();
+    await t.heart.releases?.settled();
+
+    expect(host.released).toHaveLength(1);
+    // No tick, so no look at main, between the release and status.
+    expect(t.heart.feastUpdate()).toBeNull();
+    expect(await t.heart.command("boros", "rattle")).not.toContain("patch release batched");
   });
 
   it("prints no patch batch line once a release covered every batched merge", async () => {
-    const { c, t, kv } = releasingHeart();
+    const { c, t, kv } = releasingHeart(new Date(2026, 11, 9, 10, 0));
     c.merge("fix: released already");
     kv(
       "release:patch-batch",
