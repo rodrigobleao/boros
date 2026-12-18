@@ -963,7 +963,9 @@ export class SessionManager {
   /**
    * A turn failed for availability: the session's AI rests until `resetsAt` (or `routing.cooldownMinutes`), and when
    * another eligible AI is awake the session starts again on it, under the same id (its history and chat carry on,
-   * its runtime session does not). Null when the work has nowhere else to go: the caller handles the failure as before.
+   * its runtime session does not). After a quota refusal an AI whose runtime's quota reading shows a used-up window is
+   * not eligible either (boros#1298): it rests like the one refused, and the session's log says why it was passed over.
+   * Null when the work has nowhere else to go: the caller handles the failure as before.
    */
   failOver(sessionId: string, unavailable: Unavailable): FailOver | null {
     const live = this.live.get(sessionId);
@@ -971,8 +973,20 @@ export class SessionManager {
     if (!live || !from) return null;
     const until = this.restUntil(unavailable.resetsAt);
     this.rest(from, until, unavailable.cause);
-    const to = this.awakeRoute(live.spec);
-    if (!to || to.ai === from.ai) return null;
+    let to = this.awakeRoute(live.spec);
+    // Each pass rests one more AI, so the catalogue bounds the loop.
+    for (let left = this.deps.settings.get().ais.length; left > 0; left--) {
+      if (!to || to.ai === from.ai || unavailable.cause !== "rate_limit" || !this.usedUp(to.runtime)) break;
+      this.rest(to, this.restUntil(null), "rate_limit");
+      this.record(
+        sessionId,
+        "system",
+        `${to.model} is passed over: ${to.runtime}'s quota reading shows a used-up window.`,
+      );
+      to = this.awakeRoute(live.spec);
+    }
+    if (!to || to.ai === from.ai || (unavailable.cause === "rate_limit" && this.usedUp(to.runtime)))
+      return null;
     const { resume: _resume, ...spec } = live.spec;
     this.record(
       sessionId,

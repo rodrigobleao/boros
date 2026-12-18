@@ -978,3 +978,89 @@ describe("routing on the AI list (ADR 0031)", () => {
     sessions.end(same.id);
   });
 });
+
+describe("fail-over after a quota refusal skips used-up runtimes (boros#1298)", () => {
+  const caps = {
+    toolUse: true,
+    contextWindow: 200_000,
+    reasoning: true,
+    sandbox: true,
+    web: true,
+    resume: true,
+  };
+  const ai = (id: string, runtime: "fake" | "codex") => ({
+    id,
+    runtime,
+    model: `${id}-model`,
+    family: "fakes",
+    authKind: "local" as const,
+    capabilities: caps,
+    roles: ["chew" as const],
+    riskCeiling: "high" as const,
+  });
+
+  /** Reviewers fake-a, then codex-b; `usedUp` lists the runtimes whose quota reading shows a used-up window. */
+  function reviewers(usedUp: ReadonlySet<string>) {
+    const home = tempDir("session-quota-failover");
+    const settings = new SettingsStore({
+      defaultsFile: join(brain, "defaults.yaml"),
+      userFile: join(home, "settings.yaml"),
+      changelogFile: join(home, "changelog.jsonl"),
+    });
+    settings.update({
+      runtimes: { fake: { enabled: true }, codex: { enabled: true } },
+      ais: [ai("fake-a", "fake"), ai("codex-b", "codex"), ...settings.get().ais],
+    });
+    const resetsAt = "2026-12-08T15:00:00.000Z";
+    const fake = new FakeAdapter({ quota: () => ({ resetsAt }) });
+    const codex = new FakeAdapter({ respond: () => "reviewed on codex" });
+    const pct = (runtime: string) => ({ usedPct: usedUp.has(runtime) ? 100 : 10 });
+    const sessions = new SessionManager({
+      db: new Db(":memory:"),
+      hub: new Hub(),
+      settings,
+      adapters: { fake, codex },
+      transcriptsDir: join(home, "transcripts"),
+      usage: {
+        onRateLimit: () => {},
+        get: (runtime) => ({ session: pct(runtime), weekly: { usedPct: null } }),
+      },
+      isolated: () => true,
+      brainVersion: "1.0.0",
+      now: () => new Date("2026-12-08T12:00:00Z"),
+    });
+    const s = sessions.start({
+      project: "app",
+      kind: "chew",
+      role: "chew",
+      risk: "high",
+      title: "chew",
+      cardId: "APP-1",
+      cwd: home,
+      level: "investigator",
+      instructions: "",
+      readDirs: [],
+      skillDirs: [],
+      allowWebSearch: false,
+    });
+    return { sessions, s, resetsAt };
+  }
+
+  it("moves a review refused for quota to a reviewer whose runtime has room", async () => {
+    const { sessions, s, resetsAt } = reviewers(new Set(["fake"]));
+    const turn = await sessions.send(s.id, "review", "heart");
+    const switched = sessions.failOver(s.id, turn.unavailable ?? { cause: "rate_limit", resetsAt });
+    expect(switched).toMatchObject({ from: { ai: "fake-a" }, to: { ai: "codex-b" } });
+    sessions.end(s.id);
+  });
+
+  it("returns null, so the caller pauses for quota, when every other reviewer's runtime is used up", async () => {
+    const { sessions, s, resetsAt } = reviewers(new Set(["fake", "codex"]));
+    const turn = await sessions.send(s.id, "review", "heart");
+    expect(sessions.failOver(s.id, turn.unavailable ?? { cause: "rate_limit", resetsAt })).toBeNull();
+    expect(sessions.messages(s.id).map((m) => m.text)).toContain(
+      "codex-b-model is passed over: codex's quota reading shows a used-up window.",
+    );
+    sessions.end(s.id);
+  });
+});

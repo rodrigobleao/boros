@@ -40,7 +40,7 @@ import {
   presentAnchor,
 } from "../review-findings";
 import type { CardRunner } from "../runner";
-import { sameFamilyComment } from "./failover";
+import { quotaFallbackNote, sameFamilyComment } from "./failover";
 import { type ReviewRoundFindings, rescueRound, roundsAppendix, roundsSummary } from "./rescue-round";
 import { CRASH_REASON, chewRestartMessage, freshSessionNote } from "./resume";
 import { type ChewReview, errorText, type Outcome, restartHead, withFacts } from "./support";
@@ -74,6 +74,26 @@ export async function atReviewGate(runner: CardRunner, project: Project, card: C
 
 /** How many times a review that failed for a runtime error (not quota) is sent again before the run fails (FIX-253). */
 export const MAX_REVIEW_ERRORS = 2;
+
+/**
+ * Thrown when the runtime refused a card's review for quota again within a minute of each of its last LOOP_CAP resumes
+ * (boros#1298): the review round stops the card with cause `quota_loop`, never `crash`, so it retries after the reset.
+ */
+export class ReviewQuotaLoop extends Error {
+  constructor(cardId: string) {
+    super(
+      `The runtime refused ${cardId}'s review for quota again within a minute of each of its last ${LOOP_CAP} resumes: its work is kept on its branch.`,
+    );
+  }
+}
+
+/** The review's quota loop as a value, so the round can stop the card for it; any other error goes on. */
+function quotaLooped<T>(review: Promise<T>): Promise<T | ReviewQuotaLoop> {
+  return review.catch((e: unknown) => {
+    if (e instanceof ReviewQuotaLoop) return e;
+    throw e;
+  });
+}
 
 /** A review cut short by the card's cancel while it waited: the round's caller sees the cancel and stops. */
 const CANCELLED_REVIEW: ChewReview = { kind: "unread", text: "The review stopped: the card was cancelled." };
@@ -224,8 +244,9 @@ export class RunnerReviewing {
   /**
    * The reviewer's turn as the runtime accepted it (FIX-253). A turn it refused or failed is never the review, so it
    * never reaches the fang as findings: an AI that could not review hands the review to the next eligible one
-   * (ADR 0031); a refusal for quota waits like the fang's (until the reset or the next `feast.quotaRetryMinutes` try,
-   * whichever comes first) and the same message goes again; any other runtime error is sent again, up to
+   * (ADR 0031), its session noting the quota window when that was the reason; a refusal for quota with no eligible AI
+   * left waits like the fang's (until the reset or the next `feast.quotaRetryMinutes` try, whichever comes first) and
+   * the same message goes again, and a quota loop throws ReviewQuotaLoop; any other runtime error is sent again, up to
    * MAX_REVIEW_ERRORS times, after which the run fails with that error. Null when the card was cancelled meanwhile.
    */
   async reviewAccepted(
@@ -250,8 +271,12 @@ export class RunnerReviewing {
         return turn;
       }
       if (this.cancelledWhy(project, card)) return null;
-      if (turn.unavailable && (await this.failOver(project, card, sessionId, turn.unavailable))) {
+      const switched = turn.unavailable
+        ? await this.failOver(project, card, sessionId, turn.unavailable)
+        : null;
+      if (switched) {
         // The next AI reviews: the same message goes to it.
+        if (turn.quota) this.d.tell(project.slug, sessionId, quotaFallbackNote(switched, turn.quota));
       } else if (turn.quota) {
         const firstPause = paused === null;
         paused ??= { window: turn.quota.window === "weekly" ? "weekly" : "session", since: this.clock() };
@@ -261,10 +286,16 @@ export class RunnerReviewing {
           tokens: turn.tokens,
         });
         if (waited === "cancelled") return null;
-        if (waited === "loop")
-          throw new Error(
-            `The runtime refused ${card.id}'s review for quota again within a minute of each of its last ${LOOP_CAP} resumes.`,
+        if (waited === "loop") {
+          // Its retry waits for the reset of the window that refused last, not of an earlier one (ADR 0086).
+          this.d.wakeups?.refusedOn(
+            project.slug,
+            card.id,
+            turn.quota.runtime ?? this.d.sessions.get(sessionId)?.runtime ?? null,
+            turn.quota.window,
           );
+          throw new ReviewQuotaLoop(card.id);
+        }
       } else if (++failures > MAX_REVIEW_ERRORS) {
         throw new Error(`${card.id}'s review failed ${failures} times: ${turn.text.trim().slice(0, 300)}`);
       }
@@ -402,19 +433,24 @@ export class RunnerReviewing {
               return [] as string[];
             })
           : null;
-      const reviewed = await this.reviewRound(
-        project,
-        card,
-        risk,
-        worktree,
-        base,
-        widened ? `${reviewBrief}\n\n${widened}` : reviewBrief,
-        r.pr,
-        fang,
-        round,
+      const reviewed = await quotaLooped(
+        this.reviewRound(
+          project,
+          card,
+          risk,
+          worktree,
+          base,
+          widened ? `${reviewBrief}\n\n${widened}` : reviewBrief,
+          r.pr,
+          fang,
+          round,
+        ),
       ).finally(() => checking);
+      // A cancel that came while the checks finished wins over the quota loop's stop (ADR 0040).
       if (this.cancelledWhy(project, card))
         return stopped(await this.cancelled(project, card, fang, worktree));
+      if (reviewed instanceof ReviewQuotaLoop)
+        return stopped(await this.stop(project, card, fang, worktree, reviewed.message, "quota_loop"));
       const failures = checking ? await checking : [];
       if (checking && failures.length === 0) checked = true;
       const findings = [
@@ -533,19 +569,26 @@ export class RunnerReviewing {
       r.proof ?? "",
     );
     const widened = await this.scopeSections(project, current, worktree, base);
-    const findings = await this.reviewRound(
-      project,
-      card,
-      risk,
-      worktree,
-      base,
-      widened ? `${reviewBrief}\n\n${widened}` : reviewBrief,
-      r.pr,
-      fang,
-      (asked.at(-1)?.round ?? 0) + 1,
+    const findings = await quotaLooped(
+      this.reviewRound(
+        project,
+        card,
+        risk,
+        worktree,
+        base,
+        widened ? `${reviewBrief}\n\n${widened}` : reviewBrief,
+        r.pr,
+        fang,
+        (asked.at(-1)?.round ?? 0) + 1,
+      ),
     );
     if (this.cancelledWhy(project, card))
       return { kind: "stopped", outcome: await this.cancelled(project, card, fang, worktree) };
+    if (findings instanceof ReviewQuotaLoop)
+      return {
+        kind: "stopped",
+        outcome: await this.stop(project, card, fang, worktree, findings.message, "quota_loop"),
+      };
     if (findings.length === 0) return { kind: "done", approved: true, report: fixed.report };
     const rounds = [...asked, { round: (asked.at(-1)?.round ?? 0) + 1, findings }];
     this.attempts.reviewed(project.slug, card.id, reviewReason(rounds.length, findings));

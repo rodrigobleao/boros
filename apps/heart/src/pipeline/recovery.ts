@@ -301,6 +301,14 @@ export class RecoveryStore {
   }
 
   /**
+   * Give back a rescue round that a quota park cut short before it could work (boros#1298): the card's next run may
+   * take it again, so the round is not lost to a pause.
+   */
+  refundRescue(project: string, card: string): void {
+    this.db.run("DELETE FROM kv WHERE key = ?", rescueKey(project, card));
+  }
+
+  /**
    * Cards blocked by an exhausted review before the rescue round existed (HEART-112): each gets one automatic retry,
    * due now, whose run ends in the rescue round. Counted as that cause's attempt, so it never happens twice. Returns
    * the cards scheduled.
