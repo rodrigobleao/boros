@@ -12,6 +12,7 @@ import { ApprovalBatch, useTrain } from "../components/ApprovalBatch";
 import { ModelChip } from "../components/BiteSplit";
 import { BoardBody } from "../components/BoardBody";
 import { boardShowsColumns, LickAll } from "../components/BoardColumns";
+import { BreakerClose } from "../components/BreakerClose";
 import {
   AttemptChip,
   BoardNotices,
@@ -169,15 +170,15 @@ export function ProjectChatPage() {
   );
   return (
     <>
-      {showSlo(project) ? (
-        // boros's SLOs (card 1201) above its own chat, collapsed to their headline.
-        <div className="flex h-full flex-col">
-          <SloPanel className="mx-4 mt-3" />
-          <div className="min-h-0 flex-1">{chat}</div>
+      <div className="flex h-full flex-col">
+        {/* An open or half-open circuit breaker, with its Close action (card 1428). */}
+        <div className="mx-4 mt-3 empty:hidden">
+          <BreakerClose key={project} project={project} />
         </div>
-      ) : (
-        chat
-      )}
+        {/* boros's SLOs (card 1201) above its own chat, collapsed to their headline. */}
+        {showSlo(project) && <SloPanel className="mx-4 mt-3" />}
+        <div className="min-h-0 flex-1">{chat}</div>
+      </div>
       {writingIn !== project && <HomeDigest key={project} project={project} />}
     </>
   );

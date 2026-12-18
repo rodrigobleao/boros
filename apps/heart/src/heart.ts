@@ -22,6 +22,7 @@ import type { UsageTracker } from "./feast/usage";
 import { QuotaWakeups } from "./feast/wakeups";
 import { Git } from "./git";
 import { MigrationStore } from "./github/migration-store";
+import { BREAKER_TRIAL_CONSUMER, settleTrialOn, trialFate } from "./heart/breaker-trial";
 import { mixins } from "./heart/mixins";
 import { type HeartMethods, heartModules, initHeartModules } from "./heart/registry";
 import { IdeaStore } from "./ideas/store";
@@ -391,7 +392,8 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
         this.hub.publish({ type: "digest.updated", project }, project);
       },
       notify: (e, t, b, u) => this.notify(e, t, b, u),
-      changed: () => this.wake(),
+      // After the current step: a breaker reconcile runs in a transaction, which a tick started inside it could nest.
+      changed: () => queueMicrotask(() => this.wake()),
       // A red run of only known-flaky or quarantined tests never moves a breaker (FIX-248).
       knownFlaky: (project, repo, test) => {
         const record = new CiRecord(d.db, this.now);
@@ -399,6 +401,10 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
           record.isFlakyTest(project, repo, test) || record.isQuarantined(project, repo, test, this.now())
         );
       },
+      // What became of a half-open try's card, read from the cache to settle the try (boros#1428).
+      trialFate: (project, card) => trialFate(this, project, card),
+      problem: (e, where) => this.problem(e, where),
+      atomic: (fn) => d.db.tx(fn),
     });
     // The kill switch survives a restart: its gate holds from the first write on (HEART-36). Held weakly, it goes
     // with the heart.
@@ -422,6 +428,9 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
     });
     // A blocked half-open try opens its project's circuit breaker again; a half-open try back in Ready lets another
     // try. A red main opens the breaker (FIX-248): main.red is told once per incident, whatever restarts come between.
+    // A try that ends otherwise (done without a merge, cancelled, gone from the board) is settled by a consumer of the
+    // event log (boros#1428).
+    this.eventConsumers.register(BREAKER_TRIAL_CONSUMER, (event) => settleTrialOn(this, event));
     this.hub.subscribe("*", (msg) => {
       if (msg.type === "notification" && msg.event === "main.red") {
         const project = msg.url?.match(/^\/p\/([^/?#]+)/)?.[1];
@@ -432,8 +441,7 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
       if (msg.status === "blocked") {
         const stop = this.recovery.get(msg.project, msg.cardId);
         if (stop) this.safety.blocked(msg.project, msg.cardId, stop.cause);
-      } else if (msg.status === "ready" || msg.status === "cancelled" || msg.status === "backlog")
-        this.safety.left(msg.project, msg.cardId);
+      } else if (msg.status === "ready") this.safety.left(msg.project, msg.cardId);
     });
     this.instructions = new Instructions(d.paths.brain);
     this.references = new References(d.paths.references, d.referenceUrl);

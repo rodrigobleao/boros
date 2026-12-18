@@ -62,6 +62,16 @@ describe("boros control commands", () => {
     expect(controlRequest(["kill", "boros", "extra"])).toBeNull();
   });
 
+  it("turns breaker close into closing a project's circuit breaker", () => {
+    expect(controlRequest(["breaker", "close", "boros"])).toEqual({
+      path: "/api/cli/breaker/close",
+      body: { project: "boros" },
+    });
+    expect(controlRequest(["breaker", "close"])).toBeNull();
+    expect(controlRequest(["breaker", "open", "boros"])).toBeNull();
+    expect(controlRequest(["breaker", "close", "boros", "extra"])).toBeNull();
+  });
+
   it("turns resume into the quota resume of a project", () => {
     expect(controlRequest(["resume", "boros"])).toEqual({
       path: "/api/cli/resume",

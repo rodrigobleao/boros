@@ -1,4 +1,4 @@
-import { SloReportView } from "@boros/shared";
+import { type BreakerView, SafetyState, SloReportView } from "@boros/shared";
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 
 export class ApiError extends Error {
@@ -97,4 +97,34 @@ export async function fetchSloReport(): Promise<SloReportView | null> {
     if (e instanceof ApiError && e.status === 503) return null;
     throw e;
   }
+}
+
+/** A project's circuit breaker in a safety state; a project the heart does not list reads as closed. */
+function breakerOf(state: SafetyState, project: string): BreakerView {
+  return (
+    state.projects.find((p) => p.project === project)?.breaker ?? {
+      state: "closed",
+      cause: null,
+      openedAt: null,
+      halfOpenAt: null,
+      trial: null,
+    }
+  );
+}
+
+/** A project's circuit breaker (GET /api/safety), checked against the shared schema. */
+export async function fetchBreaker(project: string): Promise<BreakerView> {
+  return breakerOf(SafetyState.parse(await api<unknown>("GET", "/api/safety")), project);
+}
+
+/**
+ * Close a project's circuit breaker by hand (POST /api/safety/breakers/:project/close, card 1428), as `boros breaker
+ * close` does; returns the breaker as the heart left it.
+ */
+export async function closeBreaker(project: string): Promise<BreakerView> {
+  const res = await api<{ safety: unknown }>(
+    "POST",
+    `/api/safety/breakers/${encodeURIComponent(project)}/close`,
+  );
+  return breakerOf(SafetyState.parse(res.safety), project);
 }

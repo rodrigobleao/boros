@@ -1,7 +1,14 @@
 import type { Card, EventName, Project, SafetyState, Settings } from "@boros/shared";
 import { type CiVerdict, onlyKnownFlaky } from "../ci/classify";
 import type { BlockCause } from "../pipeline/recovery";
-import { type BreakerEvent, type BreakerSettings, Breakers, type HeldCard } from "./breakers";
+import {
+  type BreakerEvent,
+  type BreakerSettings,
+  Breakers,
+  type HeldCard,
+  type TrialEnd,
+  type TrialFate,
+} from "./breakers";
 import { addRemoteGate, type RemoteGate } from "./gate";
 import { KillSwitch, type KvStore } from "./kill-switch";
 
@@ -26,6 +33,18 @@ export interface SafetyDeps {
   changed: () => void;
   /** Whether a test of a repository is known flaky or quarantined (FIX-139); absent: none is. */
   knownFlaky?: (project: string, repo: string, test: string) => boolean;
+  /** What became of a half-open try's card (boros#1428); absent: breakers never reconcile their try. */
+  trialFate?: (project: string, card: string) => TrialFate;
+  /**
+   * Told a breaker reconcile that failed (boros#1428), with where; absent: the failure is thrown, once the kill switch
+   * has aborted what it covers.
+   */
+  problem?: (e: unknown, where: string) => void;
+  /**
+   * Runs a breaker reconcile in one transaction (boros#1428), so the breaker's new state and its digest note commit
+   * together: a note that fails leaves the breaker as it was, for the retry. Absent: no transaction.
+   */
+  atomic?: <T>(fn: () => T) => T;
 }
 
 /** What reads a card's CI verdict: the runner's CI gate (FIX-97). */
@@ -48,6 +67,7 @@ export class Safety implements RemoteGate {
       now: d.now,
       settings: () => d.settings().breakers,
       event: (e) => this.breakerEvent(e),
+      ...(d.trialFate ? { trialFate: d.trialFate } : {}),
     });
   }
 
@@ -161,6 +181,14 @@ export class Safety implements RemoteGate {
     this.breakers.left(project, card);
   }
 
+  /**
+   * A card ended as `fate` (boros#1428): if it was the half-open try, done closes the breaker (also after a cancel freed
+   * it), blocked opens it again, any other end frees it.
+   */
+  ended(project: string, card: string, fate: TrialEnd): void {
+    this.breakers.ended(project, card, fate);
+  }
+
   /** Engage the kill switch of a project, or the global one; its running cards are aborted at once. */
   engage(project: string | null, reason: string): string {
     const at = this.d.now().toISOString();
@@ -197,7 +225,12 @@ export class Safety implements RemoteGate {
     return `Kill switch released ${what}: cards start again with the next tick.`;
   }
 
-  /** Abort the running cards a kill switch covers; returns them (project/card). The tick calls it each time. */
+  /**
+   * Abort the running cards a kill switch covers; returns them (project/card). The tick calls it each time, so it also
+   * reconciles each breaker's half-open try with its card (boros#1428): a missed event never leaves a finished try. The
+   * kill switch comes first, and each project's reconcile on its own: a failing one (an unreadable cached card) stops
+   * neither an abort nor another project's reconcile.
+   */
   enforce(): string[] {
     const aborted: string[] = [];
     for (const { project, card } of this.d.running()) {
@@ -206,7 +239,27 @@ export class Safety implements RemoteGate {
       this.d.abort(project, card, why);
       aborted.push(`${project}/${card}`);
     }
+    const failed: Error[] = [];
+    for (const project of this.d.projects()) {
+      try {
+        this.reconcile(project);
+      } catch (e) {
+        const where = `reconciling the circuit breaker of ${project}`;
+        if (this.d.problem) this.d.problem(e, where);
+        else failed.push(new Error(`${where}: ${e instanceof Error ? e.message : String(e)}`, { cause: e }));
+      }
+    }
+    if (failed.length > 0) throw new AggregateError(failed, failed.map((e) => e.message).join("; "));
     return aborted;
+  }
+
+  /**
+   * Settle a project's half-open try from what its card is now (boros#1428), in one transaction with its digest note:
+   * the tick runs it for every project, the event log's consumer on each card's end.
+   */
+  reconcile(project: string): void {
+    const atomic = this.d.atomic ?? (<T>(fn: () => T): T => fn());
+    atomic(() => this.breakers.reconcile(project));
   }
 
   /** Close a project's breaker by hand. */
