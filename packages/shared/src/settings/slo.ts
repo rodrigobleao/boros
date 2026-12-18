@@ -16,10 +16,13 @@ export const sloSection = z
     release: z
       .object({ target: ratio.default(0.99), maxLagMinutes: z.number().positive().default(60) })
       .default({ target: 0.99, maxLagMinutes: 60 }),
-    /** (3) The board is at most maxStaleSeconds behind GitHub. */
+    /**
+     * (3) The board is at most maxStaleSeconds behind GitHub. The default is three `github.reconcileSeconds` (60)
+     * intervals: listings land 60-65 s apart (the tick runs every 5 s), so one interval would burn the 99% target.
+     */
     board: z
-      .object({ target: ratio.default(0.99), maxStaleSeconds: z.number().positive().default(60) })
-      .default({ target: 0.99, maxStaleSeconds: 60 }),
+      .object({ target: ratio.default(0.99), maxStaleSeconds: z.number().positive().default(180) })
+      .default({ target: 0.99, maxStaleSeconds: 180 }),
     /** (4) No Ready card waits more than maxWaitMinutes with quota available while boros eats. */
     ready: z
       .object({ target: ratio.default(0.95), maxWaitMinutes: z.number().positive().default(2) })
@@ -33,7 +36,7 @@ export const sloSection = z
     windowDays: 7,
     decisions: { target: 1 },
     release: { target: 0.99, maxLagMinutes: 60 },
-    board: { target: 0.99, maxStaleSeconds: 60 },
+    board: { target: 0.99, maxStaleSeconds: 180 },
     ready: { target: 0.95, maxWaitMinutes: 2 },
     blocked: { target: 0.95, remedyMinutes: 15 },
   });

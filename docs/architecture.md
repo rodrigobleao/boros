@@ -305,11 +305,15 @@ current-state tables stay the source of truth: nothing is rebuilt by replaying.
 - **Vocabulary** (`packages/shared/src/events.ts`): the closed list of kinds, actors and the data of each. Card events
   (created, status changed, merged, phase changed) and system events (heart start and stop, eat state, quota, connectivity, holds,
   board listings, commands, user messages and notifications by reference). No free text, personal data or tokens.
-- **Board SLO** (boros#1374): each listing of a project's cards from GitHub appends a `board.listed` system event
+- **Board SLO** (boros#1374): each listing of a project's cards from GitHub, and each check that confirms nothing changed since the last one,
+  appends a `board.listed` system event
   naming the project in its data (subject project `""`, so a project's Activity is not one line per reconcile).
   `slo/sources.ts` reads back each project's listings of the SLO window, plus the last one before it, and
   `slo/board-samples.ts` samples every minute of the window: a sample holds the project's last listing at that minute
-  and is bad when it is older than `slo.board.maxStaleSeconds`. No sample is taken before a project's first recorded
+  and is bad when it is older than `slo.board.maxStaleSeconds`. That threshold defaults to 180 s, three
+  `github.reconcileSeconds` intervals (boros#1379): the heart lists a project every 60 s but only on its 5 s tick, so
+  listings land about 60-65 s apart, and a 60 s threshold made about 8% of the minute samples bad, burning the 99%
+  target with a healthy board; three intervals still catch a reconcile that stopped. No sample is taken before a project's first recorded
   listing nor while the user basked it (its `eat.changed` paused with reason `bask`: the heart does not list a basked
   project), and minutes GitHub was unreachable (`connectivity.changed`) are left out. Read from the log alone, the
   measure is the same after a restart.
@@ -489,6 +493,12 @@ One open problem is one incident (HEART-98, `apps/heart/src/incidents/`). After 
   minutes of the change, and sends its own only when there is none (the producer held it back, or never sent it).
   The spend alarm's alert goes out through `tellOpening`, so it is not sent while its incident is open. The culprit
   of a broken release keeps its one passive `card.handoff` for the whole incident (`TOLD_ELSEWHERE`, ADR 0082).
+- A non-critical incident, which never pushes, is also told in its project's digest (boros#1237): the consumer
+  `incident-digest` (`heart/digest.ts`) keeps one note per incident (ref `incident:<id>`) with its severity, state,
+  summary and count, updated by each later change and brought back to the inbox if the user acknowledged it. A
+  critical incident was pushed already and stays out (`incidentInDigest` in `notifications/route.ts`). It passes over
+  the same changes as the notifications: those before `incident-notifications.since` and `TOLD_ELSEWHERE` incidents. A circuit breaker's incident
+  adds none either (`NOTED_ELSEWHERE`): the breaker notes each of its states in the digest itself.
 
 ### boros's own agents
 

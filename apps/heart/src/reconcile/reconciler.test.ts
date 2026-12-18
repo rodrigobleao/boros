@@ -58,6 +58,7 @@ function setup(intervalSeconds = 60, paused?: () => boolean) {
   let now = new Date("2026-12-08T10:00:00Z").getTime();
   const cache: { cards: string[]; replaced: number } = { cards: [], replaced: 0 };
   const problems: string[] = [];
+  const listings: string[] = [];
   const reconciler = new Reconciler({
     backend,
     intervalSeconds: () => intervalSeconds,
@@ -68,8 +69,10 @@ function setup(intervalSeconds = 60, paused?: () => boolean) {
     problem: (e, where) => problems.push(`${where}: ${e instanceof Error ? e.message : String(e)}`),
     now: () => new Date(now),
     paused,
+    listed: (p) => listings.push(p.slug),
   });
   return {
+    listings,
     backend,
     reconciler,
     cache,
@@ -117,6 +120,26 @@ describe("Reconciler", () => {
     expect(t.backend.sent.at(-1)).toEqual({ "me/app": '"v1"' });
     expect(t.backend.listed).toBe(1);
     expect(t.cache.replaced).toBe(1);
+  });
+
+  it("records an unchanged check as a listing", async () => {
+    const t = setup();
+    await t.reconciler.refresh(project);
+    t.listings.length = 0;
+    t.advance(60);
+    await t.reconciler.refresh(project);
+    expect(t.backend.listed).toBe(1);
+    expect(t.listings).toEqual(["app"]);
+  });
+
+  it("does not record a listing when the check fails", async () => {
+    const t = setup();
+    await t.reconciler.refresh(project);
+    t.listings.length = 0;
+    t.backend.fail = new Error("boom");
+    t.advance(60);
+    await t.reconciler.refresh(project);
+    expect(t.listings).toEqual([]);
   });
 
   it("lists again when the ETag changed", async () => {

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { SettingsSchema } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import YAML from "yaml";
-import { incidentLevel, periodAt, pushes, route } from "./route";
+import { incidentInDigest, incidentLevel, periodAt, pushes, route } from "./route";
 
 const settings = SettingsSchema.parse(
   YAML.parse(readFileSync(join(import.meta.dirname, "../../../../brain/defaults.yaml"), "utf8")),
@@ -63,5 +63,11 @@ describe("incident routing (HEART-183)", () => {
       push: true,
     });
     expect(route("card.finished", at(3, 10), n)).toEqual({ period: "work", level: "passive", push: false });
+  });
+
+  it("puts only the incidents that never push in the digest", () => {
+    expect(incidentInDigest("warning")).toBe(true);
+    expect(incidentInDigest("info")).toBe(true);
+    expect(incidentInDigest("critical")).toBe(false);
   });
 });
