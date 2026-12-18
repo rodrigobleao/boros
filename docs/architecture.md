@@ -305,7 +305,8 @@ current-state tables stay the source of truth: nothing is rebuilt by replaying.
 - **Vocabulary** (`packages/shared/src/events.ts`): the closed list of kinds, actors and the data of each. Card events
   (created, status changed, merged, phase changed) and system events (heart start and stop, eat state, quota, connectivity, holds,
   board listings, commands, user messages and notifications by reference). No free text, personal data or tokens.
-- **Board SLO** (boros#1374): each listing of a project's cards from GitHub appends a `board.listed` system event
+- **Board SLO** (boros#1374): each listing of a project's cards from GitHub, and each check that confirms nothing changed since the last one,
+  appends a `board.listed` system event
   naming the project in its data (subject project `""`, so a project's Activity is not one line per reconcile).
   `slo/sources.ts` reads back each project's listings of the SLO window, plus the last one before it, and
   `slo/board-samples.ts` samples every minute of the window: a sample holds the project's last listing at that minute

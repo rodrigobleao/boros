@@ -315,6 +315,7 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
       backend: d.backend,
       intervalSeconds: () => d.settings.get().github.reconcileSeconds,
       replace: (project, cards) => this.replaceCards(project, cards),
+      listed: (project) => this.boardListed(project.slug),
       problem: (e, where) => this.problem(e, where),
       now: this.now,
       paused: () => this.connectivity.holdsWrites(),
