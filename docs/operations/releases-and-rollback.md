@@ -19,7 +19,10 @@ the checkouts.
 commit, or one touching `apps/heart/`, since the last tag, whether a card merged it or not (ADR 0078). The heart looks
 at `main` after every card merge into boros and every few minutes. A due patch release waits
 `release.patchBatchMinutes` (default 60) from the first such commit it saw, then goes out once for every merge in the
-window; the board and `boros status` show `patch release batched: goes out at HH:MM (N merges)`. A rescue, a
+window; the board and `boros status` show `patch release batched: goes out at HH:MM (N merges)`. The batch state lives
+in the database, so it survives a restart with its time. A release drops the merges it covered from the batch as soon as
+it goes out (the status line then disappears); a fix merged after it starts a new batch from its own merge, and a window
+never opens before the last release (boros#1350). A rescue, a
 `priority:critical` card of any type, or a change to `apps/heart/src/update/**` or `apps/heart/src/pipeline/recovery.ts`
 releases at once instead. Commits already released, or only `chore`/`docs` commits, make none due. Every release:
 

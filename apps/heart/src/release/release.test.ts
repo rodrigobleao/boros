@@ -794,3 +794,106 @@ describe("a fetch that meets another one", () => {
     expect(t.problems).toEqual([]);
   });
 });
+
+describe("the patch batch after a release (boros#1350)", () => {
+  /** A fix on main that changes `file`, merged by a card or not. */
+  const fix = (t: ReturnType<typeof setup>, subject: string, file: string) => {
+    git(t.seed, "pull", "-q", "--rebase", "origin", "main");
+    writeFileSync(join(t.seed, file), `${subject}\n`);
+    git(t.seed, "add", "-A");
+    git(t.seed, "commit", "-q", "-m", subject);
+    git(t.seed, "push", "-q", "origin", "main");
+  };
+  const tick = async (release: ReleaseService) => {
+    release.maybeRelease();
+    await release.settled();
+  };
+  const at = (t: ReturnType<typeof setup>, h: number, m: number) => {
+    t.clock.now = new Date(2026, 11, 9, h, m);
+  };
+
+  it("batches a fix merged 37 minutes after a release from its own merge time, and releases it then", async () => {
+    const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
+    fix(t, "fix(FIX-1): before the release", "a.md");
+    await tick(t.release);
+    at(t, 9, 0);
+    await tick(t.release);
+    expect([...t.host.releases.keys()]).toEqual(["v0.1.0"]);
+
+    at(t, 9, 37);
+    fix(t, "fix(FIX-2): after the release", "b.md");
+    t.release.merged();
+    await tick(t.release);
+    expect(t.release.patchBatch()).toEqual({ applyAt: new Date(2026, 11, 9, 10, 37), merges: 1 });
+    at(t, 10, 36);
+    await tick(t.release);
+    expect([...t.host.releases.keys()]).toEqual(["v0.1.0"]);
+    at(t, 10, 37);
+    await tick(t.release);
+    expect([...t.host.releases.keys()]).toEqual(["v0.1.0", "v0.1.1"]);
+    expect(t.host.releases.get("v0.1.1")).toContain("after the release");
+    expect(t.problems).toEqual([]);
+  });
+
+  it("never shows a batch time earlier than the last release", async () => {
+    const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
+    fix(t, "fix(FIX-1): seen long ago", "a.md");
+    await tick(t.release);
+    expect(t.release.patchBatch()?.applyAt).toEqual(new Date(2026, 11, 9, 9, 0));
+    // A release went out at 9:30 without this merge (cut from an older main).
+    t.kv.set("release:last-at", new Date(2026, 11, 9, 9, 30).toISOString());
+    at(t, 9, 45);
+    expect(t.release.patchBatch()?.applyAt).toEqual(new Date(2026, 11, 9, 10, 30));
+  });
+
+  it("drops the batch a release covered when it finishes, though its due time passed while it ran", async () => {
+    const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
+    fix(t, "fix(FIX-1): batched", "a.md");
+    await tick(t.release);
+    expect(t.release.patchBatch()?.applyAt).toEqual(new Date(2026, 11, 9, 9, 0));
+    at(t, 8, 30);
+    t.release.patchDue();
+    // The release's CI runs past the batch's due time.
+    t.host.duringPrChecks = () => at(t, 9, 30);
+    t.release.maybeRelease();
+    await t.release.settled();
+    expect([...t.host.releases.keys()]).toEqual(["v0.1.0"]);
+    expect(t.release.patchBatch()).toBeNull();
+    expect(t.release.due()).toBe(false);
+  });
+
+  it("has no batch after a release that covered every batched merge when no fix follows", async () => {
+    const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
+    fix(t, "fix(FIX-1): first", "a.md");
+    fix(t, "perf(FIX-2): second", "b.md");
+    await tick(t.release);
+    expect(t.release.patchBatch()?.merges).toBe(2);
+    at(t, 9, 0);
+    await tick(t.release);
+    expect([...t.host.releases.keys()]).toEqual(["v0.1.0"]);
+    expect(t.release.patchBatch()).toBeNull();
+    fix(t, "docs: a page", "c.md");
+    at(t, 12, 0);
+    t.release.merged();
+    await tick(t.release);
+    expect(t.release.patchBatch()).toBeNull();
+    expect(t.host.prs).toHaveLength(1);
+  });
+
+  it("keeps a pending batch and its due time across a restart, and drops it after the release that covers it", async () => {
+    const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
+    fix(t, "fix(FIX-1): batched", "a.md");
+    await tick(t.release);
+    const restarted = t.service();
+    expect(restarted.patchBatch()).toEqual({ applyAt: new Date(2026, 11, 9, 9, 0), merges: 1 });
+    at(t, 8, 59);
+    await tick(restarted);
+    expect(t.host.prs).toEqual([]);
+    expect(restarted.patchBatch()).toEqual({ applyAt: new Date(2026, 11, 9, 9, 0), merges: 1 });
+    at(t, 9, 0);
+    await tick(restarted);
+    expect([...t.host.releases.keys()]).toEqual(["v0.1.0"]);
+    expect(restarted.patchBatch()).toBeNull();
+    expect(t.service().patchBatch()).toBeNull();
+  });
+});

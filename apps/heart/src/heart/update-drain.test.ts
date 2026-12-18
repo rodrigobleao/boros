@@ -380,3 +380,63 @@ describe("a batched patch release on the board and in status (FIX-230)", SLOW, (
     );
   });
 });
+
+describe("the patch batch in status after a release (boros#1350)", SLOW, () => {
+  /** A heart on boros's own checkout at 10:00, with a release host never reached (no batch is due). */
+  function releasingHeart() {
+    const c = borosCheckout();
+    const t = setup({ respond: () => report("done") }, undefined, {
+      repoDir: c.repo,
+      now: () => new Date(2026, 11, 9, 10, 0),
+      release: { host: {} as ReleaseHost },
+    });
+    t.settings.update({ release: { patchBatchMinutes: 60 } });
+    t.heart.projects.upsert({
+      slug: "boros",
+      name: "boros",
+      repos: [{ name: "boros", path: c.repo, github: "me/boros" }],
+    });
+    const kv = (key: string, value: string) => t.heart.d.db.kvSet(key, value);
+    return { c, t, kv };
+  }
+
+  it("never shows a patch batch time earlier than the last release", async () => {
+    const { c, t, kv } = releasingHeart();
+    c.merge("fix: seen before the last release");
+    kv(
+      "release:patch-batch",
+      JSON.stringify({ seen: { [c.latest()]: new Date(2026, 11, 9, 7, 0).toISOString() } }),
+    );
+    kv("release:last-at", new Date(2026, 11, 9, 9, 50).toISOString());
+    await t.heart.tick();
+    await t.heart.releases?.settled();
+
+    const applyAt = new Date(2026, 11, 9, 10, 50);
+    expect((await t.heart.tick()).update).toEqual({
+      state: "batched",
+      applyAt: applyAt.toISOString(),
+      merges: 1,
+    });
+    expect(await t.heart.command("boros", "rattle")).toContain(
+      `patch release batched: goes out at ${clock(applyAt)} (1 merge)`,
+    );
+  });
+
+  it("prints no patch batch line once a release covered every batched merge", async () => {
+    const { c, t, kv } = releasingHeart();
+    c.merge("fix: released already");
+    kv(
+      "release:patch-batch",
+      JSON.stringify({ seen: { [c.latest()]: new Date(2026, 11, 9, 6, 0).toISOString() } }),
+    );
+    kv("release:last-at", new Date(2026, 11, 9, 9, 30).toISOString());
+    const origin = git(c.repo, "remote", "get-url", "origin").trim();
+    git(origin, "tag", "v0.4.60", c.latest());
+    await t.heart.tick();
+    await t.heart.releases?.settled();
+
+    expect(t.heart.releases?.patchBatch()).toBeNull();
+    expect((await t.heart.tick()).update).toBeNull();
+    expect(await t.heart.command("boros", "rattle")).not.toContain("patch release batched");
+  });
+});
