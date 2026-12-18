@@ -2,6 +2,7 @@ import type { Card, FeastUpdate, Project } from "@boros/shared";
 import { clock } from "../connectivity/connectivity";
 import type { Heart } from "../heart";
 import { reviewsAtGate } from "../pipeline/runner/reviewing";
+import type { BatchWait } from "../release/release";
 import type { RunSample } from "../scheduler/estimate";
 import { anyOverlap, parseScope, type Scope } from "../scheduler/scope";
 
@@ -78,8 +79,22 @@ export class HeartUpdateDrain {
     if (batch)
       return { state: "batched", applyAt: new Date(batch.applyAt).toISOString(), merges: batch.merges };
     // A heart running releases updates with the next release: a batched patch release is when it applies (FIX-230).
-    const patch = this.releases?.patchBatch();
-    return patch ? { state: "batched", applyAt: patch.applyAt.toISOString(), merges: patch.merges } : null;
+    const releases = this.releases;
+    const patch = releases?.patchBatch();
+    if (!releases || !patch) return null;
+    // Update now releases it early; once its window closed or it was asked for, the board says why it waits (boros#1390).
+    const wait = releases.batchWait();
+    return {
+      state: "batched",
+      applyAt: patch.applyAt.toISOString(),
+      merges: patch.merges,
+      release: {
+        requested: releases.nowRequested(),
+        waiting: wait
+          ? { reason: wait.reason, ...(wait.until ? { until: wait.until.toISOString() } : {}) }
+          : null,
+      },
+    };
   }
 
   /** A pending self-update: its batch window, or its drain; "" when none is due. */
@@ -92,8 +107,14 @@ export class HeartUpdateDrain {
       return `Update pending: it waits for ${waits.join(", ")}, past the drain deadline; new cards and interviews start meanwhile.`;
     if (!this.updater.holding()) {
       const patch = this.releases?.patchBatch();
-      if (patch)
-        return `patch release batched: goes out at ${clock(patch.applyAt)} (${patch.merges} merge${patch.merges === 1 ? "" : "s"}); cards keep starting meanwhile.`;
+      if (patch) {
+        const merges = `${patch.merges} merge${patch.merges === 1 ? "" : "s"}`;
+        // Past its window (or asked for now), a time already gone says nothing: the line says what it waits for.
+        const wait = this.releases?.batchWait();
+        if (wait)
+          return `patch release batched (${merges}): ${batchWaitText(wait)}; cards keep starting meanwhile.`;
+        return `patch release batched: goes out at ${clock(patch.applyAt)} (${merges}); cards keep starting meanwhile.`;
+      }
       // A version boros refused stays a state of the update until a newer one runs (HEART-159).
       const blocked = this.updater.blockedUpdate();
       if (!blocked) return "";
@@ -109,5 +130,20 @@ export class HeartUpdateDrain {
       return "Update: boros is updating itself; new cards and interviews start after it.";
     const left = Math.max(0, Math.ceil((drain.deadline - this.now().getTime()) / 60_000));
     return `Update pending: no new card or interview starts; draining ${running} running card(s). In ${left} min any still running are checkpointed and continue after the restart.`;
+  }
+}
+
+/** Why a batched patch release has not gone out yet, in words (boros#1390). */
+export function batchWaitText(wait: BatchWait): string {
+  const at = wait.until ? ` (next try at ${clock(wait.until)})` : "";
+  switch (wait.reason) {
+    case "main_ci":
+      return `waiting for main's CI to be green${at}`;
+    case "retry":
+      return `waiting for a retry after a failed step${at}`;
+    case "in_progress":
+      return "waiting for the release in progress";
+    case "starting":
+      return "going out now";
   }
 }

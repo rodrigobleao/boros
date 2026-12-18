@@ -1244,6 +1244,18 @@ export function createApp(d: AppDeps) {
   });
 
   releaseRoutes(app, { heart: h, elevated });
+  // Update now (boros#1390): the batched patch release goes out early, from the button next to the "update batched"
+  // line or `boros release now`. It goes through main's CI, the release pull request's CI and the safe drain like any
+  // release, so it needs no Face ID; asking again starts nothing more.
+  const releaseNow = (c: Context) => {
+    try {
+      return c.json({ reply: h.releaseNow() });
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 409);
+    }
+  };
+  app.post("/api/cli/release/now", releaseNow);
+  app.post("/api/release/now", releaseNow);
   activityRoutes(app, {
     db: () => h.d.db,
     hasProject: (slug) => h.projects.list().some((p) => p.slug === slug),

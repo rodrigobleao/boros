@@ -1,4 +1,4 @@
-import type { FeastUpdate } from "@boros/shared";
+import type { FeastUpdate, FeastUpdateWait } from "@boros/shared";
 
 /** A time of day on this device's clock, HH:MM. */
 export function clockTime(iso: string): string {
@@ -6,14 +6,72 @@ export function clockTime(iso: string): string {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
+/** Why a batched patch release has not gone out yet, in words. */
+export function waitText(wait: FeastUpdateWait): string {
+  const at = wait.until ? ` (next try at ${clockTime(wait.until)})` : "";
+  switch (wait.reason) {
+    case "main_ci":
+      return `waiting for main's CI to be green${at}`;
+    case "retry":
+      return `waiting for a retry after a failed step${at}`;
+    case "in_progress":
+      return "waiting for the release in progress";
+    case "starting":
+      return "going out now";
+  }
+}
+
 /**
  * The line the board shows for a self-update of boros waiting to apply (FIX-75), or null when none is due. Batched
- * merges say when they apply; a drain says when the cards still running are checkpointed.
+ * merges say when they apply, or, once that time passed or Update now was asked for, what they wait for; a drain says
+ * when the cards still running are checkpointed.
  */
 export function updateLine(update: FeastUpdate | null | undefined): string | null {
   if (!update) return null;
   const at = clockTime(update.applyAt);
-  if (update.state === "batched")
-    return `update batched: applies at ${at} (${update.merges} merge${update.merges === 1 ? "" : "s"})`;
+  if (update.state === "batched") {
+    const merges = `${update.merges} merge${update.merges === 1 ? "" : "s"}`;
+    const waiting = update.release?.waiting;
+    if (waiting) return `update batched (${merges}): ${waitText(waiting)}`;
+    return `update batched: applies at ${at} (${merges})`;
+  }
   return `boros is updating itself: new cards wait, except small ones that end before ${at}`;
+}
+
+/** The Update now button next to the "update batched" line: its label and whether it can be tapped. */
+export interface UpdateNowButton {
+  label: "Update now" | "updating…";
+  disabled: boolean;
+}
+
+/**
+ * The Update now button for a batched patch release, or null when there is none to release early (no batch, a drain, or
+ * a batch of a heart that follows main). Once asked for, by the button, `boros release now` or the endpoint, or while
+ * this device's request is under way (`sending`), it reads "updating…" and is disabled.
+ */
+export function updateNowButton(
+  update: FeastUpdate | null | undefined,
+  sending = false,
+): UpdateNowButton | null {
+  if (update?.state !== "batched" || !update.release) return null;
+  return update.release.requested || sending
+    ? { label: "updating…", disabled: true }
+    : { label: "Update now", disabled: false };
+}
+
+/** The path the app's Update now posts to. */
+export const UPDATE_NOW_PATH = "/api/release/now";
+
+/**
+ * Update now from the app: asks the heart to release the batched update early. Resolves with what to show: the heart's
+ * reply, or its error.
+ */
+export async function requestUpdateNow(
+  post: (path: string) => Promise<{ reply: string }>,
+): Promise<{ ok: boolean; text: string }> {
+  try {
+    return { ok: true, text: (await post(UPDATE_NOW_PATH)).reply };
+  } catch (e) {
+    return { ok: false, text: e instanceof Error ? e.message : String(e) };
+  }
 }

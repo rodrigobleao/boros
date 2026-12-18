@@ -46,6 +46,23 @@ export class HeartReleases {
     return `boros releases ${tag} once main is green; the digest records it.`;
   }
 
+  /**
+   * Update now (the button next to the "update batched" line, `boros release now`; boros#1390): the batched patch
+   * release goes out early through the same path as a closed batch window, so main's CI, the release pull request's CI
+   * and the updater's drain still run. A second request starts nothing more. Resolves with what the user is told.
+   */
+  releaseNow(this: Heart): string {
+    if (!this.releases) throw new Error("boros cuts no release here: no GitHub access is configured");
+    const outcome = this.releases.releaseNow();
+    if (outcome === "nothing") return "Nothing is batched: no patch release waits, so nothing starts.";
+    if (outcome === "already")
+      return "The batched update is already going out: boros opens no other release.";
+    // The next tick starts it, past the kill switch and the offline check like any due release; the board shows
+    // "updating…" at once.
+    this.hub.publish({ type: "feast.updated", feast: this.feastSnapshot() });
+    return "boros releases the batched update now: once main's CI is green its release pull request merges after green CI, and the update applies after the safe drain.";
+  }
+
   /** Undo a promotion from the digest: `ref` is the digest item's `release:<tag>`. */
   async undoRelease(this: Heart, ref: string): Promise<string> {
     if (!this.releases) throw new Error("boros cuts no release here: no GitHub access is configured");

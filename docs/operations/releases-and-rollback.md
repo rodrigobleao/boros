@@ -26,7 +26,27 @@ else merged the release pull request); a fix merged after that commit stays batc
 it. The time shown is never earlier than the last release: a fix a release left out whose
 window already closed goes out right after it, and one whose window is still open keeps its time (boros#1350). A rescue, a
 `priority:critical` card of any type, or a change to `apps/heart/src/update/**` or `apps/heart/src/pipeline/recovery.ts`
-releases at once instead. Commits already released, or only `chore`/`docs` commits, make none due. Every release:
+releases at once instead. Commits already released, or only `chore`/`docs` commits, make none due.
+
+**Update now** (boros#1390): next to the `update batched` line, the board offers **Update now**; `boros release now`
+on this Mac (`POST /api/cli/release/now`, the app's `POST /api/release/now`) does the same. It closes the batch window at
+once, through the same path as when the window closes by itself: main's CI must still be green, the release pull request
+still merges only after green CI, and the updater still applies the new tag at its safe drain. Once asked for, the button
+reads `updating…` and is disabled until the release goes out; asking again (button, CLI or endpoint) opens no other
+release and answers that the batch is already going out. With nothing batched, it answers `Nothing is batched` and
+starts nothing.
+
+Once the batch's time has passed (or Update now was asked for) and the release has not gone out, the line no longer
+shows a past time: it says why it waits, `update batched (N merges): …` on the board and `patch release batched
+(N merges): …` in `boros status`:
+
+- `waiting for main's CI to be green (next try at HH:MM)`: main's last commit was not green; boros looks again then.
+- `waiting for a retry after a failed step (next try at HH:MM)`: a release step failed (its CI, its merge, a git or
+  GitHub call); boros tries again then.
+- `waiting for the release in progress`: a release pull request is open and boros waits for its CI and merge.
+- `going out now`: nothing holds it; the next tick starts the release.
+
+Every release:
 
 1. It starts only from a `main` commit whose checks are all green.
 2. It needs a `feat`, `fix` or `perf` commit (breaking or not), or a change to `apps/heart/`, since the last tag; the version is

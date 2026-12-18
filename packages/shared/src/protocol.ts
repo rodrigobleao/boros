@@ -817,6 +817,24 @@ export interface FeastUpdate {
   applyAt: string;
   /** Merges and checkout moves collected in the batch. */
   merges: number;
+  /**
+   * Present when the batch is a patch release (boros#1390), which Update now can release early: whether it was asked
+   * for, and why it waits once its window closed or it was asked for (null while the window is open).
+   */
+  release?: {
+    requested: boolean;
+    waiting: FeastUpdateWait | null;
+  };
+}
+
+/**
+ * Why a batched patch release has not gone out yet: main's CI not green (`main_ci`), a retry after a failed step
+ * (`retry`), a release pull request under way (`in_progress`), or it starts on the next tick (`starting`). `until`
+ * is the ISO time of the next try.
+ */
+export interface FeastUpdateWait {
+  reason: "main_ci" | "retry" | "in_progress" | "starting";
+  until?: string;
 }
 
 export interface FeastState {

@@ -374,6 +374,7 @@ describe("a batched patch release on the board and in status (FIX-230)", SLOW, (
       state: "batched",
       applyAt: applyAt.toISOString(),
       merges: 1,
+      release: { requested: false, waiting: null },
     });
     expect(await t.heart.command("boros", "rattle")).toContain(
       `patch release batched: goes out at ${clock(applyAt)} (1 merge)`,
@@ -464,13 +465,15 @@ describe("the patch batch in status after a release (boros#1350)", SLOW, () => {
     await t.heart.releases?.settled();
 
     const applyAt = new Date(2026, 11, 9, 9, 50);
-    expect((await t.heart.tick()).update).toEqual({
+    // Past its due time, the line says what the release waits for instead of a time already gone (boros#1390).
+    expect((await t.heart.tick()).update).toMatchObject({
       state: "batched",
       applyAt: applyAt.toISOString(),
       merges: 1,
+      release: { requested: false, waiting: { reason: "main_ci" } },
     });
     expect(await t.heart.command("boros", "rattle")).toContain(
-      `patch release batched: goes out at ${clock(applyAt)} (1 merge)`,
+      "patch release batched (1 merge): waiting for main's CI to be green",
     );
     expect(host.released).toEqual([]);
   });
@@ -513,5 +516,52 @@ describe("the patch batch in status after a release (boros#1350)", SLOW, () => {
     expect(t.heart.releases?.patchBatch()).toBeNull();
     expect((await t.heart.tick()).update).toBeNull();
     expect(await t.heart.command("boros", "rattle")).not.toContain("patch release batched");
+  });
+});
+
+describe("Update now on a batched patch release (boros#1390)", SLOW, () => {
+  function releasingHeart(start: Date) {
+    const c = borosCheckout();
+    const time = { now: start };
+    const host = new StatusHost(() => c.latest());
+    const t = setup({ respond: () => report("done") }, undefined, {
+      repoDir: c.repo,
+      now: () => time.now,
+      release: { host },
+    });
+    t.settings.update({ release: { patchBatchMinutes: 60 } });
+    t.heart.projects.upsert({
+      slug: "boros",
+      name: "boros",
+      repos: [{ name: "boros", path: c.repo, github: "me/boros" }],
+    });
+    return { c, t, host, time };
+  }
+
+  it("marks the batch as requested, says why it waits and releases it on the next tick", async () => {
+    const { c, t, host } = releasingHeart(new Date(2026, 11, 9, 8, 0));
+    c.merge("fix: batched");
+    await t.heart.tick();
+    await t.heart.releases?.settled();
+    expect(t.heart.feastUpdate()?.release).toEqual({ requested: false, waiting: null });
+
+    expect(t.heart.releaseNow()).toContain("releases the batched update now");
+    expect(t.heart.feastUpdate()?.release).toEqual({ requested: true, waiting: { reason: "starting" } });
+    expect(t.heart.releaseNow()).toContain("already going out");
+
+    await t.heart.tick();
+    await t.heart.releases?.settled();
+    expect(host.released).toEqual(["v0.1.0"]);
+    expect(t.heart.feastUpdate()).toBeNull();
+  });
+
+  it("answers that nothing is batched and starts nothing", async () => {
+    const { t, host } = releasingHeart(new Date(2026, 11, 9, 8, 0));
+    await t.heart.tick();
+    await t.heart.releases?.settled();
+    expect(t.heart.releaseNow()).toBe("Nothing is batched: no patch release waits, so nothing starts.");
+    await t.heart.tick();
+    await t.heart.releases?.settled();
+    expect(host.states).toEqual([]);
   });
 });

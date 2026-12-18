@@ -25,7 +25,7 @@ import {
 import { keepsScroll } from "../lib/inbox";
 import { useCurrentProject, useSingleRepo } from "../lib/project";
 import { agentState } from "../lib/status";
-import { updateLine } from "../lib/update";
+import { requestUpdateNow, updateLine, updateNowButton } from "../lib/update";
 import { usageShort, usageText } from "../lib/usage";
 import { ApprovalModal } from "./ApprovalModal";
 import { ChatList } from "./ChatList";
@@ -36,11 +36,36 @@ import { RunStatus } from "./RunStatus";
 
 /** A self-update of boros waiting to apply (FIX-75): batched merges or a drain; nothing when none is due. */
 function UpdateBanner() {
-  const line = updateLine(useFeast().data?.update);
+  const qc = useQueryClient();
+  const update = useFeast().data?.update;
+  const [sending, setSending] = useState(false);
+  const [answer, setAnswer] = useState<string | null>(null);
+  const line = updateLine(update);
   if (!line) return null;
+  const button = updateNowButton(update, sending);
+  const updateNow = async () => {
+    setSending(true);
+    const r = await requestUpdateNow((path) => api<{ reply: string }>("POST", path));
+    setAnswer(r.text);
+    await qc.invalidateQueries({ queryKey: ["feast"] });
+    setSending(false);
+  };
   return (
     <section className="border-b border-border bg-surface px-3 py-2 text-sm text-muted" aria-label="Update">
-      <p>{line}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <p>{line}</p>
+        {button && (
+          <button
+            type="button"
+            className="rounded border border-border px-2 py-0.5 text-xs disabled:opacity-60"
+            disabled={button.disabled}
+            onClick={() => void updateNow()}
+          >
+            {button.label}
+          </button>
+        )}
+      </div>
+      {answer && <p className="text-xs">{answer}</p>}
     </section>
   );
 }

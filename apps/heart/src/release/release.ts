@@ -90,6 +90,20 @@ export interface PatchBatch {
   merges: number;
 }
 
+/**
+ * Why a batched patch release whose window closed (or that the user asked for now) has not gone out yet (boros#1390):
+ * main's CI was not green and the release waits for its next look (`main_ci`), a failed step waits for its retry
+ * (`retry`), a release pull request is under way (`in_progress`), or nothing holds it and it starts on the next tick
+ * (`starting`). `until` is when the next try is.
+ */
+export interface BatchWait {
+  reason: "main_ci" | "retry" | "in_progress" | "starting";
+  until?: Date;
+}
+
+/** What `boros release now` (or Update now) did: asked for, already asked for or going out, or nothing batched. */
+export type ReleaseNowOutcome = "requested" | "already" | "nothing";
+
 /** What the digest records about releases (HEART-110). */
 export type ReleaseEvent =
   | { kind: "promoted"; tag: string; from: string; detail: string }
@@ -114,6 +128,10 @@ const KEY_PENDING = "release:pending";
 const KEY_MAJOR = "release:major-due";
 const KEY_WINDOW = "release:window";
 const KEY_BATCH = "release:patch-batch";
+/** When the user asked for the batched patch release now (ISO; boros#1390): its window counts as closed. */
+const KEY_NOW = "release:batch-now";
+/** Why the last try ended in a retry pause: main's CI not green (`not_green`), or anything else. */
+const KEY_RETRY_WHY = "release:retry-why";
 /** The release step last abandoned past its deadline, until a release goes through again (FIX-246). */
 const KEY_ABANDONED = "release:abandoned";
 const DEFAULT_STEP_TIMEOUT_MINUTES = 20;
@@ -365,9 +383,52 @@ export class ReleaseService {
     }
   }
 
+  /**
+   * The user's Update now (boros#1390): the batched patch release goes out at once, through the same path as a closed
+   * batch window, so main's CI, the release pull request's CI and the updater's drain still apply. Asking again, or
+   * while a patch release is already due at once, starts nothing more; with nothing batched, nothing starts.
+   */
+  releaseNow(): ReleaseNowOutcome {
+    if (this.d.kvGet(KEY_PATCH)) return "already";
+    if (this.patchBatch() === null) {
+      this.d.kvSet(KEY_NOW, "");
+      return "nothing";
+    }
+    if (this.nowRequested()) return "already";
+    this.d.kvSet(KEY_NOW, this.d.now().toISOString());
+    // The user's request does not wait for a retry pause: the next tick tries again.
+    this.d.kvSet(KEY_RETRY, "");
+    this.d.kvSet(KEY_RETRY_WHY, "");
+    return "requested";
+  }
+
+  /** Whether the user asked for the batched patch release now and it has not gone out yet. */
+  nowRequested(): boolean {
+    return !!this.d.kvGet(KEY_NOW) && this.patchBatch() !== null;
+  }
+
+  /**
+   * Why the batched patch release waits once its window closed or the user asked for it now; null while the window is
+   * open or when nothing is batched (boros#1390).
+   */
+  batchWait(): BatchWait | null {
+    const batch = this.patchBatch();
+    if (!batch) return null;
+    const now = this.d.now().getTime();
+    if (!this.nowRequested() && now < batch.applyAt.getTime()) return null;
+    if (this.pending()) return { reason: "in_progress" };
+    const retryAt = Number(this.d.kvGet(KEY_RETRY) || 0);
+    if (now < retryAt)
+      return {
+        reason: this.d.kvGet(KEY_RETRY_WHY) === "not_green" ? "main_ci" : "retry",
+        until: new Date(retryAt),
+      };
+    return { reason: "starting" };
+  }
+
   private batchDue(): boolean {
     const batch = this.patchBatch();
-    return batch !== null && this.d.now().getTime() >= batch.applyAt.getTime();
+    return batch !== null && (this.nowRequested() || this.d.now().getTime() >= batch.applyAt.getTime());
   }
 
   private scanDue(): boolean {
@@ -398,6 +459,8 @@ export class ReleaseService {
       if (!known && urgentChange(c.files)) urgent = true;
     }
     this.d.kvSet(KEY_BATCH, worthy.length > 0 ? JSON.stringify({ seen }) : "");
+    // An Update now with nothing left to release must not make the next batch due at once.
+    if (worthy.length === 0) this.d.kvSet(KEY_NOW, "");
     if (urgent) this.patchDue();
   }
 
@@ -466,13 +529,13 @@ export class ReleaseService {
           outcome.kind !== "superseded" &&
           outcome.kind !== "promoted"
         )
-          this.retryLater();
+          this.retryLater(outcome.kind);
       })
       .catch((e: unknown) => {
         // Abandoned on the tick: that tick recorded it and started the next run.
         if (id !== this.runId) return;
         if (e instanceof StepTimeout) return this.recordAbandoned(e);
-        this.retryLater();
+        this.retryLater("failed");
         this.d.problem(e, "release");
       })
       .finally(() => {
@@ -527,8 +590,10 @@ export class ReleaseService {
     return this.deadlines.step(step, work);
   }
 
-  private retryLater(): void {
+  /** The next try waits `retryMs`; `why` (an outcome's kind) tells the update line what it waits for. */
+  private retryLater(why: string): void {
     this.d.kvSet(KEY_RETRY, String(this.d.now().getTime() + (this.d.retryMs ?? RETRY_MS)));
+    this.d.kvSet(KEY_RETRY_WHY, why);
   }
 
   private pending(): Pending | null {
@@ -567,6 +632,7 @@ export class ReleaseService {
       // Nothing to release: a patch request is answered; the daily release looks again later.
       this.d.kvSet(KEY_PATCH, "");
       this.d.kvSet(KEY_BATCH, "");
+      this.d.kvSet(KEY_NOW, "");
       return { kind: "nothing" };
     }
     const tag = `v${formatVersion(nextVersion(last?.version ?? null, kind))}`;
@@ -747,6 +813,9 @@ export class ReleaseService {
     // A patch asked for while this release was prepared waits for the next one.
     if (patch && patch <= p.startedAt) this.d.kvSet(KEY_PATCH, "");
     this.d.kvSet(KEY_BATCH, Object.keys(seen).length > 0 ? JSON.stringify({ seen } satisfies Batch) : "");
+    // An Update now this release answered is done; one asked for while it ran still holds for what it left out.
+    const now = this.d.kvGet(KEY_NOW);
+    if (now && (now <= p.startedAt || Object.keys(seen).length === 0)) this.d.kvSet(KEY_NOW, "");
     this.scanRequested = true;
     if (p.kind === "major") {
       this.d.kvSet(KEY_MAJOR, "");
@@ -758,6 +827,7 @@ export class ReleaseService {
     }
     this.d.kvSet(KEY_PENDING, "");
     this.d.kvSet(KEY_RETRY, "");
+    this.d.kvSet(KEY_RETRY_WHY, "");
     this.d.kvSet(KEY_ABANDONED, "");
     return { kind: "released", tag: p.tag };
   }

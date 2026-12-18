@@ -579,8 +579,20 @@ async function control(command: string, deps: Parameters<typeof runControl>[1]):
   }
 }
 
-/** The only release command: the user's major (HEART-110). Daily, patch and stable releases need no command. */
-const RELEASE_USAGE = "boros release major          release the next major version (only you can)";
+/**
+ * The release commands: the user's major (HEART-110), and the batched patch release now (Update now, boros#1390).
+ * Daily, patch and stable releases need no command.
+ */
+const RELEASE_USAGE = [
+  "boros release major          release the next major version (only you can)",
+  "boros release now            release the batched update now, as the Update now button does",
+].join("\n");
+
+/** The heart's endpoint for each `boros release` subcommand. */
+const RELEASE_PATHS = new Map([
+  ["major", "/api/cli/release/major"],
+  ["now", "/api/cli/release/now"],
+]);
 
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
@@ -619,8 +631,10 @@ async function main() {
       });
       return;
     case "release": {
-      // The major release happens only on the user's command (HEART-110, ADR 0061).
-      if (rest.length !== 1 || rest[0] !== "major") {
+      // The major release happens only on the user's command (HEART-110, ADR 0061); `now` closes the patch batch
+      // window early, through the same path as when it closes (boros#1390).
+      const path = rest.length === 1 && rest[0] ? RELEASE_PATHS.get(rest[0]) : undefined;
+      if (!path) {
         say(RELEASE_USAGE);
         process.exitCode = 1;
         return;
@@ -629,7 +643,7 @@ async function main() {
       return control("release", {
         homeProblem: target.homeProblem,
         waiting: () => readWaitStatus(waitStatusFile()),
-        send: async () => sendControl(target.deps(), { path: "/api/cli/release/major", body: {} }),
+        send: async () => sendControl(target.deps(), { path, body: {} }),
       });
     }
     case "inspect": {
