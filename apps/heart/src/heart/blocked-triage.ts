@@ -553,8 +553,10 @@ async function escalate(heart: Heart, project: Project, card: Card, row: TriageR
     }
     if (heart.recovery.get(project.slug, card.id)?.dueAt)
       heart.recovery.clearPending(project.slug, card.id, `boros triage escalated it: ${row.reason}`);
-    setStep(heart, row.seq, "acting");
+    // The row stays `decided` until the human was told: a restart during the post posts it again (at least once)
+    // instead of skipping both the comment and the notification.
     await tell(heart, project, card, row, text, "decided");
+    setStep(heart, row.seq, "acting");
   }
   heart.d.db.tx(() => {
     audit(heart, project.slug, row, `${card.id}: triage escalated it`, text);

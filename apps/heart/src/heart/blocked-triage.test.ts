@@ -567,6 +567,42 @@ describe("blocked-card triage of an irreversible step", () => {
     expect(asked[0]?.body).toContain(IRREVERSIBLE_OPTIONS);
   });
 
+  it("tells the human again when the heart restarts during the escalation's comment post", async () => {
+    const t = heartWith();
+    await addCard(t);
+    // The first heart dies while posting: its comment never returns.
+    const post = t.backend.comment.bind(t.backend);
+    let hung = 0;
+    t.backend.comment = (...args: Parameters<typeof post>) => {
+      if (args[2].startsWith("### boros needs one decision")) {
+        hung++;
+        return new Promise<never>(() => {});
+      }
+      return post(...args);
+    };
+    await block(
+      t,
+      "APP-1",
+      "fang_blocked",
+      "The migration must drop the users table, which deletes data",
+      RETRY,
+    );
+    await until(() => hung === 1);
+    // Still `decided`, not `acting`: the human was not told yet.
+    expect(triageRows(t.heart, "app", "APP-1")[0]?.step).toBe("decided");
+    expect(escalations(t)).toHaveLength(0);
+
+    stopHeart();
+    t.backend.comment = post;
+    const h = new Heart({ ...t.heart.d });
+    replaceHeart(h);
+    await h.cards(t.project);
+    await triaged({ heart: h });
+
+    expect(triageRows(h, "app", "APP-1")[0]).toMatchObject({ action: "escalate", outcome: "escalated" });
+    expect(escalations(t)).toHaveLength(1);
+  });
+
   it("drops the automatic retry of a second irreversible stop without telling the human again", async () => {
     const t = heartWith();
     await addCard(t);
