@@ -7,6 +7,7 @@ import {
   deferral,
   isEssential,
   plainPath,
+  presentAnchor,
   sameAnchor,
 } from "./review-findings";
 
@@ -17,17 +18,16 @@ const blocking = (summary: string, extra: Partial<ReviewFinding> = {}): ReviewFi
 });
 
 describe("a finding's class", () => {
-  it("blocks on every round for correctness, security, acceptance and no class at all", () => {
+  it("blocks on every round for correctness, security, acceptance, docs and no class at all", () => {
     expect(
-      [undefined, "correctness", "security", "acceptance"].map((c) =>
+      [undefined, "correctness", "security", "acceptance", "docs"].map((c) =>
         isEssential({ ...(c ? { class: c as ReviewFinding["class"] } : {}) }),
       ),
-    ).toEqual([true, true, true, true]);
+    ).toEqual([true, true, true, true, true]);
   });
 
-  it("does not block on later rounds for docs, tests, refactor and style", () => {
-    expect((["docs", "tests", "refactor", "style"] as const).map((c) => isEssential({ class: c }))).toEqual([
-      false,
+  it("does not block on later rounds for tests, refactor and style", () => {
+    expect((["tests", "refactor", "style"] as const).map((c) => isEssential({ class: c }))).toEqual([
       false,
       false,
       false,
@@ -61,17 +61,34 @@ describe("a finding's anchor", () => {
     expect(sameAnchor(a, blocking("y", { file: "src/a.ts", line: "1" }))).toBe(false);
   });
 
+  it("differs when two quotes share only a common line such as a return", () => {
+    const a = blocking("x", { file: "src/a.ts", evidence: "3: const r = parse(input);\n4: return result;" });
+    const b = blocking("y", { file: "src/a.ts", evidence: "9: log(token);\n10: return result;" });
+    expect(sameAnchor(a, b)).toBe(false);
+  });
+
   it("falls back to the line when neither finding quotes code", () => {
     const a = blocking("x", { file: "src/a.ts", line: "3", rule: "r" });
     expect(sameAnchor(a, blocking("y", { file: "src/a.ts", line: "3" }))).toBe(true);
   });
 
-  it("is gone when no quoted line is left in the file, or the file is deleted", () => {
-    const f = blocking("x", { file: "src/a.ts", evidence: "1: cards.filter(ok)" });
-    expect(anchorGone(f, "const cards = all;\n")).toBe(true);
-    expect(anchorGone(f, null)).toBe(true);
-    expect(anchorGone(f, "  cards.filter(ok)\n")).toBe(false);
-    expect(anchorGone(blocking("x", { file: "src/a.ts" }), "")).toBe(false);
+  it("records only quoted code that is in the file, whole lines or parts of one", () => {
+    expect(presentAnchor("12: list[0].id\nThe list may be empty.", "const id = list[0].id;\n")).toEqual([
+      "list[0].id",
+    ]);
+    expect(presentAnchor("12: list[0].id", null)).toEqual([]);
+  });
+
+  it("is gone when no anchor line is left in the file, or the file is deleted", () => {
+    const anchor = ["cards.filter(ok)"];
+    expect(anchorGone(anchor, "const cards = all;\n")).toBe(true);
+    expect(anchorGone(anchor, null)).toBe(true);
+    expect(anchorGone(anchor, "  cards.filter(ok)\n")).toBe(false);
+    expect(anchorGone([], "")).toBe(false);
+  });
+
+  it("is not gone while the quoted part of a line is still there", () => {
+    expect(anchorGone(["list[0].id"], "const id = list[0].id;\n")).toBe(false);
   });
 
   it("reads only plain paths inside the repository", () => {
@@ -79,18 +96,21 @@ describe("a finding's anchor", () => {
       plainPath("./src/a.ts"),
       plainPath("/etc/passwd"),
       plainPath("../x"),
+      plainPath("src/**"),
+      plainPath("src/{a,b}.ts"),
       plainPath(undefined),
-    ]).toEqual(["src/a.ts", null, null, null]);
+    ]).toEqual(["src/a.ts", null, null, null, null, null]);
   });
 });
 
 describe("the anchor check of earlier findings", () => {
   const earlier = [
-    { id: 1, state: "open", file: "src/a.ts", evidence: "1: old()" },
-    { id: 2, state: "open", file: "src/a.ts", evidence: "2: kept()" },
-    { id: 3, state: "resolved", file: "src/a.ts", evidence: "3: gone()" },
-    { id: 4, state: "open", file: "src/a.ts", evidence: "4: said()" },
-    { id: 5, state: "open", file: "src/b.ts", evidence: "5: unread()" },
+    { id: 1, state: "open", file: "src/a.ts", anchor: ["old()"] },
+    { id: 2, state: "open", file: "src/a.ts", anchor: ["kept()"] },
+    { id: 3, state: "resolved", file: "src/a.ts", anchor: ["gone()"] },
+    { id: 4, state: "open", file: "src/a.ts", anchor: ["said()"] },
+    { id: 5, state: "open", file: "src/b.ts", anchor: ["unread()"] },
+    { id: 6, state: "open", file: "src/a.ts" },
   ];
   const verdict: ChewVerdict = {
     verdict: "changes",

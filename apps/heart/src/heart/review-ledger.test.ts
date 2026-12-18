@@ -106,8 +106,14 @@ describe("review findings over two rounds (HEART-103)", () => {
 /**
  * APP-1 bitten with `rounds` review rounds allowed (the default 2 when absent): its reviews answer `reviews` in turn
  * (then approve), and each fix turn rewrites src/a.ts with the next of `fixedCode`, so earlier anchors change.
+ * `before` prepares the heart before the bite.
  */
-async function converging(reviews: string[], fixedCode: string[], rounds?: number) {
+async function converging(
+  reviews: string[],
+  fixedCode: string[],
+  rounds?: number,
+  before?: (t: ReturnType<typeof setup>) => Promise<void> | void,
+) {
   const reviewers: string[] = [];
   const fixes: string[] = [];
   const t = setup({
@@ -131,6 +137,7 @@ async function converging(reviews: string[], fixedCode: string[], rounds?: numbe
     project,
     Card.parse({ ...newCard("APP-1"), project: "app", createdAt: "2026-12-10T00:00:00Z", status: "ready" }),
   );
+  await before?.(t);
   await t.heart.command("app", "bite", "APP-1");
   await t.heart.idle();
   const tracked = () => new ReviewLedger(t.db).list({ project: "app", card: "APP-1", pr: 1 });
@@ -147,10 +154,16 @@ describe("review rounds converge (boros#1279)", () => {
     const t = await converging(
       [
         verdict([classed("correctness", "drops cancelled cards", { evidence: FILTER })]),
-        // Round 2 says nothing of F1 and raises something else the fix brought.
-        verdict([classed("correctness", "keeps no card at all", { evidence: "1: const cards = [];" })]),
+        // Round 2 says nothing of F1 and raises an independent problem of the fix.
+        verdict([
+          classed("correctness", "exports nothing for the board", { line: 2, evidence: "2: export {};" }),
+        ]),
       ],
-      ["const cards = [];\n", "const cards = all;\n"],
+      [
+        // The first fix keeps cancelled cards (F1's claim no longer holds) and drops the export.
+        "const cards = all.filter((c) => c.ok || c.cancelled);\nexport {};\n",
+        "const cards = all.filter((c) => c.ok || c.cancelled);\nexport { cards };\n",
+      ],
       3,
     );
     expect(t.status()).toBe("done");
@@ -203,6 +216,10 @@ describe("review rounds converge (boros#1279)", () => {
             }),
             classed("security", "logs the token", { file: "src/c.ts", evidence: "4: log(token)" }),
             classed("acceptance", "criterion 2 has no test", { file: "src/d.ts", evidence: "9: it.todo" }),
+            classed("docs", "settings.md still describes the old flow", {
+              file: "docs/s.md",
+              evidence: "3: old",
+            }),
           ],
           [{ finding: 1, state: "resolved" }],
         ),
@@ -214,6 +231,7 @@ describe("review rounds converge (boros#1279)", () => {
     expect(t.fixes[1]).toContain("src/b.ts:1: throws on an empty list [F2] (correctness)");
     expect(t.fixes[1]).toContain("src/c.ts:1: logs the token [F3] (security)");
     expect(t.fixes[1]).toContain("src/d.ts:1: criterion 2 has no test [F4] (acceptance)");
+    expect(t.fixes[1]).toContain("docs/s.md:1: settings.md still describes the old flow [F5] (docs)");
     expect(t.swept()).toEqual([]);
     expect(t.status()).toBe("done");
   });
@@ -234,6 +252,93 @@ describe("review rounds converge (boros#1279)", () => {
     expect(t.fixes[1]).toContain("the filter loses every card that is not ok [F1]");
     expect(t.tracked().map((f) => f.id)).toEqual([1]);
     expect(t.swept()).toEqual([]);
+  });
+
+  const refactorRound = (file = "src/b.ts") =>
+    verdict(
+      [classed("refactor", "extract the filter into a helper", { file, evidence: "3: x" })],
+      [{ finding: 1, state: "resolved" }],
+    );
+
+  it("does not defer a finding it cannot file: with the sweep ledger off, it still blocks", async () => {
+    const t = await converging(
+      [verdict([classed("correctness", "drops cancelled cards", { evidence: FILTER })]), refactorRound()],
+      ["const cards = all;\n"],
+      3,
+      (h) => {
+        h.settings.update({ sweep: { enabled: false } });
+      },
+    );
+    expect(t.fixes).toHaveLength(2);
+    expect(t.fixes[1]).toContain("extract the filter into a helper [F2] (refactor)");
+    expect(t.swept()).toEqual([]);
+    expect(t.status()).toBe("done");
+  });
+
+  it("never records a reviewer's glob as a sweep item's path", async () => {
+    const t = await converging(
+      [
+        verdict([classed("correctness", "drops cancelled cards", { evidence: FILTER })]),
+        refactorRound("src/**"),
+      ],
+      ["const cards = all;\n"],
+      3,
+    );
+    expect(t.swept()).toEqual([]);
+    expect(t.fixes[1]).toContain("extract the filter into a helper [F2] (refactor)");
+  });
+
+  it("joins an unfinished sweep item that already records the finding", async () => {
+    const t = await converging(
+      [verdict([classed("correctness", "drops cancelled cards", { evidence: FILTER })]), refactorRound()],
+      ["const cards = all;\n"],
+      undefined,
+      (h) => {
+        new SweepLedger(h.db).add(
+          "app",
+          "APP-9",
+          {
+            title: "Extract the filter into a helper.",
+            path: "src/b.ts",
+            detail: "found before",
+            kind: "cleanup",
+          },
+          { route: "sweep", decidedBy: "rule", reason: "a cleanup", kind: "cleanup" },
+        );
+      },
+    );
+    expect(t.status()).toBe("done");
+    expect(t.swept()).toHaveLength(1);
+    expect(t.swept()[0]?.detail).toContain("Also found by review round 2 of APP-1 (refactor)");
+    expect(t.tracked()[1]).toMatchObject({
+      state: "deferred",
+      why: `joined sweep item #${t.swept()[0]?.id}`,
+    });
+  });
+
+  it("comments on an open card that already tracks the finding instead of filing it again", async () => {
+    const t = await converging(
+      [verdict([classed("correctness", "drops cancelled cards", { evidence: FILTER })]), refactorRound()],
+      ["const cards = all;\n"],
+      undefined,
+      async (h) => {
+        await h.backend.createCard(
+          h.heart.projects.get("app"),
+          Card.parse({
+            ...newCard("APP-9", { title: "Extract the filter into a helper", writeScope: ["src/b.ts"] }),
+            project: "app",
+            createdAt: "2026-12-10T00:00:00Z",
+            status: "backlog",
+          }),
+        );
+      },
+    );
+    expect(t.status()).toBe("done");
+    expect(t.swept()).toEqual([]);
+    expect(
+      t.backend.comments.some((c) => c.card === "APP-9" && c.body.includes("review round 2 of APP-1")),
+    ).toBe(true);
+    expect(t.tracked()[1]).toMatchObject({ state: "deferred", why: "joined APP-9" });
   });
 });
 
@@ -257,7 +362,7 @@ describe("the boros#1256 and boros#1243 review rounds replayed (boros#1279)", ()
         firstRound,
         verdict(
           [
-            classed("docs", "the overview sentence is long", { file: "docs/s.md", evidence: "4: long" }),
+            classed("style", "the overview sentence is long", { file: "docs/s.md", evidence: "4: long" }),
             classed("tests", "no test for a third fallback", { file: "src/b.ts", evidence: "7: two" }),
             classed("style", "prefer a const for the label", { file: "src/c.ts", evidence: "2: let" }),
             classed("refactor", "split the card component", { file: "src/e.ts", evidence: "1: big" }),
@@ -282,7 +387,7 @@ describe("the boros#1256 and boros#1243 review rounds replayed (boros#1279)", ()
             // F1 reworded on the same anchor: still the same finding, still open.
             classed("correctness", "the empty role hint is missing", { line: 2, evidence: FILTER }),
             classed("style", "rename the hook", { file: "src/b.ts", evidence: "9: useX" }),
-            classed("docs", "typo in settings.md", { file: "docs/s.md", evidence: "6: teh" }),
+            classed("style", "typo in settings.md", { file: "docs/s.md", evidence: "6: teh" }),
             { severity: "nit", file: "src/c.ts", line: 2, summary: "trailing comma" },
           ],
           [2, 3, 4, 5].map((finding) => ({ finding, state: "resolved" })),
