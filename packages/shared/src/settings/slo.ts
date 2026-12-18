@@ -20,6 +20,11 @@ export const sloSection = z
      * burning and none as not burning.
      */
     shortWindowMinOutcomes: z.number().int().positive().default(10),
+    /**
+     * Feature cards that may run at once while the error budget burns (boros#1399): a feature yields its slot to a
+     * startable fix, perf or chore card, and with none left, up to this many features run, so boros is never idle.
+     */
+    burnFeatureSlots: z.number().int().positive().default(1),
     /** (1) No approval or user decision is lost. */
     decisions: z.object({ target: ratio.default(1) }).default({ target: 1 }),
     /** (2) While idle, the running heart is at most maxLagMinutes behind the newest release (ADR 0042). */
@@ -46,6 +51,7 @@ export const sloSection = z
     windowDays: 7,
     shortWindowHours: 24,
     shortWindowMinOutcomes: 10,
+    burnFeatureSlots: 1,
     decisions: { target: 1 },
     release: { target: 0.99, maxLagMinutes: 60 },
     board: { target: 0.99, maxStaleSeconds: 180 },

@@ -611,7 +611,7 @@ describe("boros's SLOs (boros#1200)", () => {
       ["blocked", true],
     ]);
     const text = digestText(view);
-    expect(text).toContain("SLOs (7-day window): error budget burned, features wait:");
+    expect(text).toContain("SLOs (7-day window): error budget burned, features yield to fixes:");
     expect(text).toContain(
       `  decisions 100% (target ${Math.round(defaults.slo.decisions.target * 1000) / 10}%), 0/1 bad, 100% budget left`,
     );
@@ -644,5 +644,21 @@ describe("boros's SLOs (boros#1200)", () => {
     const body = SloReportView.parse(await res.json());
     expect(body).toEqual(slo);
     expect(body.slos.find((s) => s.id === "blocked")?.burned).toBe(true);
+  });
+});
+
+describe("features under a burned error budget (boros#1399)", () => {
+  it("shows one note per burn with how many features yielded to fixes and ran under the limit, updated as they grow", async () => {
+    const t = setup();
+    const since = "2026-12-18T10:00:00.000Z";
+    t.digest.recordBudgetYield("app", { since, yielded: ["APP-1"], ran: [] }, 1);
+    t.digest.recordBudgetYield("app", { since, yielded: ["APP-1", "APP-3"], ran: ["APP-2"] }, 1);
+    const notes = (await t.digest.view("app")).items.filter((i) => i.kind === "note");
+    expect(notes.map((n) => [n.title, n.detail])).toEqual([
+      [
+        "Features yield to fixes while the error budget burns",
+        `2 feature(s) yielded to fixes, 1 ran under the limit of 1 (slo.burnFeatureSlots) since ${since}`,
+      ],
+    ]);
   });
 });

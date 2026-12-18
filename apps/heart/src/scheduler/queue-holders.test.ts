@@ -43,6 +43,8 @@ const emptyPlan = (blockedBy: Map<string, string[]>): BatchPlan => ({
   reserved: new Map(),
   reserving: new Set(),
   broken: [],
+  budgetHeld: new Map(),
+  budgetRan: [],
 });
 
 describe("files holding the queue", () => {
@@ -120,5 +122,15 @@ describe("files holding the queue", () => {
     expect(queuePictureLines(queuePicture(planBatch(i, 4), i, { used: 0, active: 0, maxAgents: 4 }))).toEqual(
       ["- slots: 0 used by this project, 0 in all, of scheduler.maxAgents 4"],
     );
+  });
+
+  it("shows how many features yielded to fixes and ran under the limit while the error budget burns (boros#1399)", () => {
+    const i = input([card("APP-1", ["src/a/**"])], []);
+    const budget = { yielded: 2, ran: 1, limit: 1, since: "2026-12-18T10:00:00.000Z" };
+    const picture = queuePicture(planBatch(i, 4), i, { used: 0, active: 0, maxAgents: 4, budget });
+    expect(queuePictureLines(picture)).toEqual([
+      "- slots: 0 used by this project, 0 in all, of scheduler.maxAgents 4",
+      "- error budget burned, features yield to fixes: 2 yielded to fixes, 1 ran under the limit of 1 (slo.burnFeatureSlots) since 2026-12-18T10:00:00.000Z",
+    ]);
   });
 });

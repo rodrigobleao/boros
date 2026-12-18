@@ -1,5 +1,12 @@
 import { type Card, type CardPriority, cardPriority } from "@boros/shared";
-import { type BudgetPolicy, budgetFirst, budgetHold } from "./budget-policy";
+import {
+  type BudgetPolicy,
+  budgetFirst,
+  budgetGated,
+  budgetLimitReason,
+  budgetYieldReason,
+  featureSlots,
+} from "./budget-policy";
 import {
   type ConcurrencyRules,
   conflictWith,
@@ -42,8 +49,9 @@ export interface SchedulingInput {
    */
   restructures?: ReadonlyMap<string, readonly string[]>;
   /**
-   * The error budget policy in force (boros#1199): while an SLO is burned, fix cards go first and feature cards wait
-   * (they compete for nothing and are never picked) until it recovers. Absent: no policy.
+   * The error budget policy in force (boros#1199): while an SLO is burned, fix cards go first and feature cards yield
+   * to them (boros#1399): a feature competes only once no non-feature card can take the slot, and only while fewer
+   * than the policy's featureSlots features run. Absent: no policy.
    */
   budget?: BudgetPolicy;
 }
@@ -209,7 +217,7 @@ function fixFirst(card: Card): number {
 
 /**
  * Selection order (ADR 0070, superseding ADR 0052's ordering): under a burned error budget (`budget`, boros#1199), a
- * fix before any other card; then priority level (critical → high → normal → low) →
+ * fix before any other card and a feature after every other type (boros#1399); then priority level (critical → high → normal → low) →
  * rank (ranked before unranked, lower first) → among critical cards, a fix first → critical path (cards it unblocks)
  * → lowest version → oldest. planBatch still lets a card that waited for its files more than AGED_ROUNDS go ahead
  * (FIX-99).
@@ -275,6 +283,19 @@ export interface BatchPlan {
    * `by` waits for) waits on `card` itself (FIX-110).
    */
   broken: Array<{ by: string; card: string; until: string }>;
+  /**
+   * Features the error budget holds in this plan (boros#1399), with why: a startable non-feature card takes the slot
+   * (`yield`), or slo.burnFeatureSlots features already run (`limit`). They compete for nothing: no file, no wait.
+   */
+  budgetHeld: Map<string, BudgetHeld>;
+  /** Features the error budget gates that this plan picks within the limit (boros#1399). */
+  budgetRan: string[];
+}
+
+/** Why the error budget holds a feature in a plan (boros#1399). */
+export interface BudgetHeld {
+  kind: "yield" | "limit";
+  why: string;
 }
 
 /** Files held for an aged card that waits for them: no later card takes them until it starts (FIX-99). */
@@ -311,8 +332,11 @@ export type Want = (c: Card) => boolean;
  * starts one given card passes the project's filter and that card as `want`, so it respects the reservations of the
  * cards ahead of it.
  *
- * Under a burned error budget (`input.budget`, boros#1199), a feature card does not compete: it waits until the SLOs
- * recover, while fix cards go first.
+ * Under a burned error budget (`input.budget`, boros#1199), features yield to fixes (boros#1399): the features the
+ * policy gates are planned after every other card, and one competes only when no non-feature card that could start
+ * takes the slot it would need (one left unpicked, or one picked into the last slot) and fewer than the policy's
+ * featureSlots gated features run (leases) or are picked. A
+ * held feature competes for nothing: it reserves no file and never enters `waiting` (budgetHeld says why).
  *
  * The lease of a card competing in this plan (a Ready card whose start is still in flight, or a lease kept over a
  * restart) is no writer for the other leased cards (FIX-190): such cards go first, in order, and each one holds its
@@ -334,8 +358,22 @@ export function planBatch(
   const blockedBy = new Map<string, string[]>();
   const reserved = new Map<string, Reservation>();
   const held: Reservation[] = [];
-  // A feature held by the error budget competes for nothing: it reserves no file and is never picked (boros#1199).
-  const ordered = selectionOrder(input, (c) => filter(c) && budgetHold(c, input.budget) === null);
+  // Features the error budget gates come after every other card: they yield to them (boros#1399).
+  const budget = input.budget;
+  const gated = (c: Card) => budgetGated(c, budget);
+  const all = selectionOrder(input, filter);
+  const ordered = [...all.filter((c) => !gated(c)), ...all.filter(gated)];
+  const budgetHeld = new Map<string, BudgetHeld>();
+  const budgetRan: string[] = [];
+  // Gated features running now: their leases, but those of Ready cards whose start is still in flight, counted below.
+  const runningFeatures = input.leased.filter(
+    (h) => h.card !== undefined && h.card.status !== "ready" && gated(h.card),
+  ).length;
+  let featuresStarting = 0;
+  // Non-feature cards that could start in this plan: one left unpicked (no slot left, or another card is wanted)
+  // takes the slot a gated feature would need, and so does one picked into the last free slot.
+  let nonFeatureLeft = false;
+  let nonFeaturePicked = false;
   const competing = new Set(ordered.map((c) => c.id));
   const leasedHere = new Set(input.leased.filter((h) => competing.has(h.id)).map((h) => h.id));
   const byId = new Map(ordered.map((c) => [c.id, c]));
@@ -348,7 +386,11 @@ export function planBatch(
   const mine = new Map(
     ordered.map((c) => [c.id, holder(c.id, scopesOf(c), c, observed(input, c.id, c.repo))]),
   );
-  const claims = claimsOf([...mine.values()], rules);
+  // A gated feature claims no file: it may never start under the budget, and a fix must not wait for it.
+  const claims = claimsOf(
+    [...mine.values()].filter((h) => h.card === undefined || !gated(h.card)),
+    rules,
+  );
   const rank = new Map(ordered.map((c, i) => [c.id, i]));
   const aged = (c: Card) => (waited.get(c.id) ?? 0) > AGED_ROUNDS;
   const starting = (c: Card) => leasedHere.has(c.id);
@@ -358,13 +400,25 @@ export function planBatch(
   const reserving = new Set<string>();
   const broken: BatchPlan["broken"] = [];
   const reserve = (card: Card, until: string | null) => {
-    if (released.has(card.id)) return;
+    // A gated feature reserves nothing: the cards it would hold back are the ones it yields to (boros#1399).
+    if (released.has(card.id) || gated(card)) return;
     reserving.add(card.id);
     const rounds = waited.get(card.id) ?? 0;
     for (const scope of scopesOf(card))
       if (!within(scope, rules.mergeable)) held.push({ by: card.id, region: scope, until, rounds });
   };
   for (const card of ordered) {
+    if (budget && gated(card)) {
+      // A gated feature whose start is in flight already runs: it holds its slot and its files.
+      if (starting(card)) featuresStarting++;
+      else if (nonFeatureLeft || (nonFeaturePicked && picked.length >= slots)) {
+        budgetHeld.set(card.id, { kind: "yield", why: budgetYieldReason(budget) });
+        continue;
+      } else if (runningFeatures + featuresStarting + budgetRan.length >= featureSlots(budget)) {
+        budgetHeld.set(card.id, { kind: "limit", why: budgetLimitReason(budget) });
+        continue;
+      }
+    }
     const me = mine.get(card.id) ?? holder(card.id, scopesOf(card), card);
     const conflict = conflictWith(me, starting(card) ? holders : [...holders, ...inFlight], rules);
     let behind = reservationOn(me, held, rules);
@@ -395,7 +449,9 @@ export function planBatch(
       if (starting(card)) inFlight.push(me);
       continue;
     }
+    const nonFeature = card.type !== "feat" && !starting(card);
     if (!want(card) || picked.length >= slots) {
+      if (nonFeature) nonFeatureLeft = true;
       // It could start but is not picked here: its files still wait for it, not for a card behind it.
       if (aged(card)) reserve(card, null);
       // A card whose start is in flight keeps the files its lease holds.
@@ -404,8 +460,10 @@ export function planBatch(
     }
     picked.push(card);
     holders.push(me);
+    if (nonFeature) nonFeaturePicked = true;
+    if (gated(card) && !starting(card)) budgetRan.push(card.id);
   }
-  return { picked, waiting, blockedBy, reserved, reserving, broken };
+  return { picked, waiting, blockedBy, reserved, reserving, broken, budgetHeld, budgetRan };
 }
 
 /** Whether any of `from` waits, directly or through the cards it waits for, on `target`. */

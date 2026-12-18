@@ -23,7 +23,14 @@ import { readRestructures } from "../pipeline/runner/scope";
 import { type Combined, testCombined } from "../queue/combined";
 import { resolveCell } from "../routing/resolve";
 import { diagnoseBreakers } from "../safety/breaker-diagnosis-heart";
-import { type BudgetPolicy, budgetPolicy } from "../scheduler/budget-policy";
+import {
+  addBudgetYield,
+  type BudgetPolicy,
+  type BudgetYield,
+  budgetPolicy,
+  budgetYieldKey,
+  readBudgetYield,
+} from "../scheduler/budget-policy";
 import { concurrencyRules, exclusiveFilesIn, exclusiveGlobs } from "../scheduler/concurrency";
 import { dependencyIds, dependencyResolver } from "../scheduler/dependencies";
 import { freeDiskGb } from "../scheduler/environment";
@@ -245,8 +252,8 @@ export class HeartScheduling {
 
   /**
    * The error budget policy the scheduler and the inspector apply to a project's cards: `budgetOf`, with the cards
-   * holding a budget pass (boros#1351) and the card a bite or a restart asks for now. Passes are read only while a
-   * policy is in force.
+   * holding a budget pass (boros#1351), the card a bite or a restart asks for now, and how many features may run at
+   * once (slo.burnFeatureSlots, boros#1399). Passes are read only while a policy is in force.
    */
   budgetFor(this: Heart, slug: string, requestedCard?: string): BudgetPolicy | undefined {
     const budget = this.budgetOf(slug);
@@ -254,6 +261,7 @@ export class HeartScheduling {
     const passes = this.budgetPasses(slug);
     return {
       ...budget,
+      featureSlots: this.d.settings.get().slo.burnFeatureSlots,
       ...(passes.size > 0 ? { passes } : {}),
       ...(requestedCard ? { requestedCard } : {}),
     };
@@ -329,6 +337,32 @@ export class HeartScheduling {
     }
     if (ended) this.d.db.kvSet(BUDGET_PASSES_KEY, JSON.stringify(passes));
     return held;
+  }
+
+  /** What features did under the current burn of the project's error budget (boros#1399), or null. */
+  budgetYield(this: Heart, slug: string): BudgetYield | null {
+    return readBudgetYield(this.d.db.kvGet(budgetYieldKey(slug)));
+  }
+
+  /**
+   * After a tick's starts (boros#1399): count the features that yielded their slot to a non-feature card and those
+   * that started under slo.burnFeatureSlots, once each per burn, and keep the digest's note of the burn up to date.
+   * Once the budget no longer burns, the record is forgotten (the digest keeps its note).
+   */
+  budgetYieldRound(this: Heart, slug: string, round: { yielded: Set<string>; ran: Set<string> }): void {
+    const budget = this.budgetOf(slug);
+    const key = budgetYieldKey(slug);
+    const prev = readBudgetYield(this.d.db.kvGet(key));
+    if (!budget) {
+      if (prev) this.d.db.kvSet(key, "");
+      return;
+    }
+    if (!prev && round.yielded.size === 0 && round.ran.size === 0) return;
+    const next = addBudgetYield(prev, this.now().toISOString(), round);
+    if (!next) return;
+    this.d.db.kvSet(key, JSON.stringify(next));
+    this.digest.recordBudgetYield(slug, next, this.d.settings.get().slo.burnFeatureSlots);
+    this.hub.publish({ type: "digest.updated", project: slug }, slug);
   }
 
   /**
@@ -461,8 +495,19 @@ export class HeartScheduling {
     want: Want = () => true,
     requestedCard?: string,
   ): Card | undefined {
+    return this.pickPlan(cards, filter, want, requestedCard).picked[0];
+  }
+
+  /** pick's plan: what it picks, with the features the error budget held or let run (boros#1399). */
+  pickPlan(
+    this: Heart,
+    cards: Card[],
+    filter: (c: Card) => boolean,
+    want: Want = () => true,
+    requestedCard?: string,
+  ): BatchPlan {
     const idle = (c: Card) => !this.running.has(`${c.project}/${c.id}`) && want(c);
-    return pickBatch(this.schedulingInput(cards, requestedCard), 1, this.startable(cards, filter), idle)[0];
+    return planBatch(this.schedulingInput(cards, requestedCard), 1, this.startable(cards, filter), idle);
   }
 
   /** The cards the heart may start, among those passing `filter`. */
@@ -495,7 +540,7 @@ export class HeartScheduling {
       !this.wakeups.holding(c.project, c.id, now) &&
       // Main is red: only the incident's fix starts (FIX-110).
       this.mainHold(c.project, c) === null &&
-      // planBatch applies the error budget to all competing cards, including reservations.
+      // planBatch applies the error budget: features yield to fixes, within slo.burnFeatureSlots (boros#1399).
       filter(c);
   }
 
@@ -1339,13 +1384,22 @@ export class HeartScheduling {
       : holding
         ? 0
         : this.startUrgent(projects, cardsBy, free);
+    // Features the error budget held for a non-feature card, and those it let run (boros#1399), by project.
+    const budgetRounds = new Map<string, { yielded: Set<string>; ran: Set<string> }>();
     while (slots > 0) {
       const slug = this.economy.next(states);
       if (!slug) break;
       const st = states.find((x) => x.project === slug);
       const eligible = this.dispatchable(slug);
-      const card = this.pick(cardsBy.get(slug) ?? [], (c) => eligible(c) && fits(c));
+      const picked = this.pickPlan(cardsBy.get(slug) ?? [], (c) => eligible(c) && fits(c));
+      const card = picked.picked[0];
       if (!st) break;
+      if (picked.budgetHeld.size > 0 || picked.budgetRan.length > 0) {
+        const round = budgetRounds.get(slug) ?? { yielded: new Set<string>(), ran: new Set<string>() };
+        for (const [id, held] of picked.budgetHeld) if (held.kind === "yield") round.yielded.add(id);
+        if (card && picked.budgetRan.includes(card.id)) round.ran.add(card.id);
+        budgetRounds.set(slug, round);
+      }
       if (!card) {
         st.hasStartable = false;
         continue;
@@ -1362,6 +1416,13 @@ export class HeartScheduling {
       slots--;
     }
     this.economy.endProbes();
+    // Features count once per burn (boros#1399): one that yielded and then took a later slot of this tick never
+    // waited. A project whose budget no longer burns forgets its record.
+    for (const slug of slugs) {
+      const round = budgetRounds.get(slug) ?? { yielded: new Set<string>(), ran: new Set<string>() };
+      for (const id of round.ran) round.yielded.delete(id);
+      this.budgetYieldRound(slug, round);
+    }
     // One scheduling round: the cards still waiting for a write scope count it, and age (FIX-87).
     if (!holding)
       for (const st of states.filter((x) => x.eating)) {

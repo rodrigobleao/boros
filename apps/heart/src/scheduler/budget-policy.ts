@@ -1,12 +1,14 @@
 import { BOROS_SLUG, type Card } from "@boros/shared";
+import { z } from "zod";
 import type { SloId, SloReport, SloResult } from "../slo/slo";
 
 /**
  * The error budget policy (boros#1199): while any of boros's SLOs (apps/heart/src/slo) is burned, the boros project's
- * Ready cards put fix cards first, and feature cards wait until every SLO recovers. An SLO holds only while it is
- * burned over its long window and still burning over its short one (boros#1375): one that is under target again over
- * the short window is recovering, and holds nothing. Other projects are untouched: the SLOs measure boros itself.
- * HEART-36's kill switch and circuit breakers stay separate.
+ * Ready cards put fix cards first and feature cards yield to fixes (boros#1399): a feature waits while a startable fix,
+ * perf or chore card takes the slot, and with none, at most `featureSlots` features run at once, so boros never idles
+ * on a burned budget. An SLO holds only while it is burned over its long window and still burning over its short one
+ * (boros#1375): one that is under target again over the short window is recovering, and holds nothing. Other projects
+ * are untouched: the SLOs measure boros itself. HEART-36's kill switch and circuit breakers stay separate.
  */
 export interface BudgetPolicy {
   /** The SLOs holding the policy, in their report order; never empty. */
@@ -20,7 +22,15 @@ export interface BudgetPolicy {
    * retries, until a stop waits for a human or they finish.
    */
   passes?: ReadonlySet<string>;
+  /**
+   * Feature cards that may run at once while the budget burns (slo.burnFeatureSlots, boros#1399); absent: 1. Features
+   * holding a pass or asked for by name neither count nor wait for it.
+   */
+  featureSlots?: number;
 }
+
+/** slo.burnFeatureSlots's default: one feature at a time while the error budget burns (boros#1399). */
+export const BURN_FEATURE_SLOTS = 1;
 
 /** One SLO holding the policy: burned over its `days`-day window and burning over its `hours`-hour one since `since`. */
 export interface BudgetBurn {
@@ -73,20 +83,93 @@ export function burnText(burn: BudgetBurn): string {
   return `${long}, burning over the last ${burn.hours} h${burn.since ? ` since ${burn.since}` : ""}`;
 }
 
-/** A card's place under the policy: a fix (0) goes before any other type (1); without a policy, all are equal. */
+/**
+ * A card's place under the policy: a fix (0) goes before the other non-feature types (1), and those before features
+ * (2), which yield to them (boros#1399); without a policy, all are equal.
+ */
 export function budgetFirst(card: Card, policy: BudgetPolicy | undefined): number {
-  return policy && card.type !== "fix" ? 1 : 0;
+  if (!policy || card.type === "fix") return 0;
+  return card.type === "feat" ? 2 : 1;
 }
 
 /**
- * Why a card waits for the error budget, or null: under the policy, a feature card waits until the SLOs recover,
- * unless a bite or a restart asked for it now, or it holds a budget pass (boros#1351).
+ * Whether the policy gates this card: a feature card, unless a bite or a restart asked for it now or it holds a budget
+ * pass (boros#1351). A gated feature yields to startable non-feature cards and runs within `featureSlots`.
  */
-export function budgetHold(card: Card, policy: BudgetPolicy | undefined): string | null {
-  if (!policy || card.type !== "feat" || policy.requestedCard === card.id || policy.passes?.has(card.id))
-    return null;
+export function budgetGated(card: Card, policy: BudgetPolicy | undefined): boolean {
+  return (
+    policy !== undefined &&
+    card.type === "feat" &&
+    policy.requestedCard !== card.id &&
+    !policy.passes?.has(card.id)
+  );
+}
+
+/** Features that may run at once under the policy (slo.burnFeatureSlots). */
+export function featureSlots(policy: BudgetPolicy): number {
+  return policy.featureSlots ?? BURN_FEATURE_SLOTS;
+}
+
+/** Why a gated feature waits for the startable non-feature card that takes the slot (boros#1399). */
+export function budgetYieldReason(policy: BudgetPolicy): string {
   const slos = policy.burns ? policy.burns.map(burnText).join("; ") : policy.burned.join(", ");
-  return `error budget burned (SLO ${slos}): fix cards go first and features wait until it recovers`;
+  return `error budget burned (SLO ${slos}): features yield to fixes`;
+}
+
+/** Why a gated feature waits for a running feature to end: the limit of slo.burnFeatureSlots holds it (boros#1399). */
+export function budgetLimitReason(policy: BudgetPolicy): string {
+  const n = featureSlots(policy);
+  return `${n === 1 ? "one feature" : `${n} features`} at a time while the error budget burns`;
+}
+
+/**
+ * What features did under one burn of the error budget (boros#1399), kept in the kv table under budgetYieldKey: the
+ * features that yielded their slot to a non-feature card, and those that ran under slo.burnFeatureSlots, since the
+ * burn was first seen.
+ */
+export const BudgetYield = z.object({
+  since: z.string(),
+  yielded: z.array(z.string()),
+  ran: z.array(z.string()),
+});
+export type BudgetYield = z.infer<typeof BudgetYield>;
+
+/** The kv key of a project's BudgetYield. */
+export function budgetYieldKey(project: string): string {
+  return `budget-yield:${project}`;
+}
+
+/** A stored BudgetYield; an unreadable value reads as none (it only counts, it holds nothing). */
+export function readBudgetYield(raw: string | null): BudgetYield | null {
+  if (!raw) return null;
+  try {
+    const parsed = BudgetYield.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    // Not JSON: the heart wrote it, so this never happens; the counts start again.
+    return null;
+  }
+}
+
+/**
+ * A scheduling round's features added to the burn's record: each feature counts once per burn, as yielded and as run.
+ * Null when the round changes nothing.
+ */
+export function addBudgetYield(
+  prev: BudgetYield | null,
+  now: string,
+  round: { yielded: Iterable<string>; ran: Iterable<string> },
+): BudgetYield | null {
+  const record = prev ?? { since: now, yielded: [], ran: [] };
+  const yielded = [...new Set([...record.yielded, ...round.yielded])];
+  const ran = [...new Set([...record.ran, ...round.ran])];
+  if (prev && yielded.length === prev.yielded.length && ran.length === prev.ran.length) return null;
+  return { since: record.since, yielded, ran };
+}
+
+/** The counts as one line, shared by the digest and inspect_scheduler. */
+export function budgetYieldText(y: BudgetYield, limit: number): string {
+  return `${y.yielded.length} feature(s) yielded to fixes, ${y.ran.length} ran under the limit of ${limit} (slo.burnFeatureSlots) since ${y.since}`;
 }
 
 export interface ErrorBudgetDeps {
