@@ -27,7 +27,10 @@ asked for; the rest is the SLO's error budget, and an SLO whose bad outcomes exc
 While any SLO is burned, the error budget policy (`apps/heart/src/scheduler/budget-policy.ts`, boros#1199) changes the
 boros project's scheduling: its fix cards go ahead of every other card, whatever their priority, and its feature cards
 wait until every SLO recovers (other types still start, after the fixes). Interrupted cards and cards the user
-names with `bite <project> <card>` can still start, including named bites waiting for dependencies. The exception
+names with `bite <project> <card>` can still start, including named bites waiting for dependencies. A card a named
+bite started keeps a budget pass through its own automatic retries, so its retry starts again without a new bite; the
+pass is kept in the heart's database (it survives a restart) and ends once a stop has no automatic retry (it waits
+for a human) or the card is done or cancelled (boros#1351). The exception
 applies only to the error budget. File reservations, dependency checks and safety holds still apply. `inspect_scheduler` says why a feature waits
 (`error budget burned (SLO …)`). The heart recomputes the SLOs in the background at most every five minutes; other
 projects are never affected, and the kill switch and circuit breakers stay separate.

@@ -10,6 +10,7 @@ import {
   RUNTIMES,
   type RuntimeId,
 } from "@boros/shared";
+import { z } from "zod";
 import { LocalMergeQueue } from "../connectivity/integration";
 import { resyncWrites, savedPullRequestNumber } from "../connectivity/resync";
 import type { ProjectFeastState } from "../feast/allocate";
@@ -63,6 +64,22 @@ const QUEUE_LIVE: ReadonlySet<CardStatus> = new Set<CardStatus>([
 ]);
 
 const CI_CAUSES: ReadonlySet<BlockCause> = new Set<BlockCause>(["ci_failed", "ci_cancelled"]);
+
+/** The kv key of the budget passes (boros#1351): `project/card` to the id of the card's last stop when it was bitten. */
+const BUDGET_PASSES_KEY = "budget-passes";
+const BudgetPasses = z.record(z.string(), z.number().int().nonnegative());
+
+/** The stored budget passes; an unreadable value reads as none (a pass only spares a feature the error budget). */
+function readBudgetPasses(raw: string | null): Record<string, number> {
+  if (!raw) return {};
+  try {
+    const parsed = BudgetPasses.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : {};
+  } catch {
+    // Not JSON: the heart wrote it, so this never happens; the error budget holds the cards as it would without one.
+    return {};
+  }
+}
 
 /** The statuses a card a restart interrupted keeps while it resumes (HEART-22). */
 const RESUMING: ReadonlySet<CardStatus> = new Set<CardStatus>([
@@ -179,7 +196,7 @@ export class HeartScheduling {
       exclusiveFiles,
     );
     const now = this.now().getTime();
-    const budget = this.budgetOf(slug);
+    const budget = this.budgetFor(slug, requestedCard);
     const released = new Set(
       [...this.reservedSince]
         .filter(([key, since]) => key.startsWith(`${slug}/`) && now - since > RESERVATION_MAX_MS)
@@ -195,7 +212,7 @@ export class HeartScheduling {
       waitsOn: this.runningWaits(),
       // Files cards' branches were seen to move or delete: each card holds them alone until it merges (HEART-169).
       restructures: readRestructures(this.d.db, slug),
-      ...(budget ? { budget: requestedCard ? { ...budget, requestedCard } : budget } : {}),
+      ...(budget ? { budget } : {}),
       queued: new Set(
         this.queue
           .view(slug)
@@ -219,6 +236,69 @@ export class HeartScheduling {
    */
   budgetOf(this: Heart, slug: string): BudgetPolicy | undefined {
     return slug === BOROS_SLUG ? budgetPolicy(slug, this.errorBudget.current()) : undefined;
+  }
+
+  /**
+   * The error budget policy the scheduler and the inspector apply to a project's cards: `budgetOf`, with the cards
+   * holding a budget pass (boros#1351) and the card a bite or a restart asks for now. Passes are read only while a
+   * policy is in force.
+   */
+  budgetFor(this: Heart, slug: string, requestedCard?: string): BudgetPolicy | undefined {
+    const budget = this.budgetOf(slug);
+    if (!budget) return undefined;
+    const passes = this.budgetPasses(slug);
+    return {
+      ...budget,
+      ...(passes.size > 0 ? { passes } : {}),
+      ...(requestedCard ? { requestedCard } : {}),
+    };
+  }
+
+  /**
+   * A named bite started this card (boros#1351): it keeps a budget pass through its own automatic retries, so the
+   * error budget never holds the retry of work the user asked for. Stored with the card's last stop so far, in the kv
+   * table, so it survives a restart.
+   */
+  grantBudgetPass(this: Heart, project: string, card: string): void {
+    const last =
+      this.d.db.get<{ id: number | null }>(
+        "SELECT MAX(id) AS id FROM card_stops WHERE project = ? AND card_id = ?",
+        project,
+        card,
+      )?.id ?? 0;
+    const passes = readBudgetPasses(this.d.db.kvGet(BUDGET_PASSES_KEY));
+    passes[`${project}/${card}`] = last;
+    this.d.db.kvSet(BUDGET_PASSES_KEY, JSON.stringify(passes));
+  }
+
+  /**
+   * The project's cards holding a budget pass (boros#1351). A pass ends, and is forgotten, once its card is done
+   * (merged) or cancelled, or once a stop since the bite has no automatic retry: it waits for a human, so a later Ready
+   * state is a new start the error budget holds. A card the cache does not know yet keeps its pass.
+   */
+  budgetPasses(this: Heart, slug: string): Set<string> {
+    const passes = readBudgetPasses(this.d.db.kvGet(BUDGET_PASSES_KEY));
+    const held = new Set<string>();
+    let ended = false;
+    for (const [key, since] of Object.entries(passes)) {
+      if (!key.startsWith(`${slug}/`)) continue;
+      const id = key.slice(slug.length + 1);
+      const card = this.cachedCard(slug, id);
+      const human = this.d.db.get<{ n: number }>(
+        "SELECT 1 AS n FROM card_stops WHERE project = ? AND card_id = ? AND id > ? AND plan != 'retry' LIMIT 1",
+        slug,
+        card?.id ?? id,
+        since,
+      );
+      if (card?.status === "done" || card?.status === "cancelled" || human) {
+        delete passes[key];
+        ended = true;
+        continue;
+      }
+      held.add(card?.id ?? id);
+    }
+    if (ended) this.d.db.kvSet(BUDGET_PASSES_KEY, JSON.stringify(passes));
+    return held;
   }
 
   /**
@@ -611,6 +691,8 @@ export class HeartScheduling {
         entry.source === "bite" ? entry.card : undefined,
       );
       if (!picked) continue;
+      // A deferred named bite keeps its pass through its automatic retries, like one started at once (boros#1351).
+      if (entry.source === "bite") this.grantBudgetPass(entry.project, entry.card);
       this.launch(project, picked);
       if (cardsBy.has(entry.project)) this.markStarted(cardsBy, entry.project, entry.card);
       free--;
