@@ -126,8 +126,10 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   state**: `working`, `running-tool`, `waiting-model`, `waiting-quota`, `waiting-network`, `waiting-user` or
   `stalled`. Progress is an agent event, a change of activity, a tool that used CPU or wrote output, or the end of a
   wait; waits never count toward a stall or the cap. `ladder.ts` decides on each sample: a stalled agent is nudged in
-  its own session, then killed and resumed in place, then escalated; a tool with no CPU and no output is killed with
-  its process tree; an attempt at its cap is checkpointed and resumes with a wrap-up, and a second cap escalates.
+  its own session, then killed and resumed in place, then escalated. If the runtime refuses the resume, the session
+  starts fresh under the same ID without its history and receives the message it was working on. A tool with no CPU
+  and no output is killed with its process tree. An attempt at its cap is checkpointed and resumes with a wrap-up,
+  and a second cap escalates.
   Each step is recorded in `supervision_steps` (`journal.ts`) before it is taken; `sessions.ts` drives each turn
   through the ladder for the SessionManager, and an escalation ends the turn for its caller (a fang's card is blocked
   as `stalled` or `attempt_cap`). `GET /api/projects/:slug/attempts` reports each card's attempt state
