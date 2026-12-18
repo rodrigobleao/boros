@@ -196,6 +196,37 @@ describe("criteria reconciliation recovery", () => {
   });
 });
 
+describe("criteria reconciliation racing the due retry", () => {
+  it("corrects the scope of a card whose due retry started before the consumer ran", async () => {
+    const t = setup({ respond: () => report("done") });
+    const project = t.heart.projects.get("app");
+    const card = Card.parse({
+      ...newCard("APP-1", { acceptance: [CRITERION], writeScope: ["src/**"] }),
+      project: "app",
+      createdAt: "2026-12-08T00:00:00Z",
+      status: "ready",
+    });
+    await t.backend.createCard(project, card);
+    await t.heart.boardCards(project);
+    t.heart.recovery.record("app", "APP-1", "fang_blocked", "the test file is outside the write scope", {
+      kind: "retry",
+      attempt: 1,
+      of: 1,
+      dueAt: "2026-12-08T00:00:00.000Z",
+    });
+    // The retry starts at once, with no wait for the consumer: it clears the due time and returns the card to Ready.
+    await t.heart.setCardStatus(project, card, "blocked");
+    await t.heart.startDueRetries([project]);
+    await t.heart.eventConsumers.idle();
+    await until(() => corrections(t).length === 1);
+    await t.heart.eventConsumers.idle();
+    expect(["ready", "in_progress"]).toContain(cached(t)?.status);
+    expect(cached(t)?.writeScope).toEqual(["src/**", TEST_FILE]);
+    expect(corrections(t)).toHaveLength(1);
+    expect(digestNotes(t)).toHaveLength(1);
+  });
+});
+
 describe("contradiction detection", () => {
   it("reads a criterion with the word constructor without throwing", () => {
     expect(findContradiction(["The constructor rejects an empty name", "toString is called"])).toBeNull();

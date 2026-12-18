@@ -364,8 +364,9 @@ export async function reconcileBlocked(heart: Heart, event: LoggedEvent): Promis
   }
 
   const card = heart.cachedCard(project.slug, event.card);
-  // A replay after the card moved on finds it no longer blocked.
-  if (card?.status !== "blocked") return;
+  // The card may have left blocked already: a due retry can run before this consumer does. Whether the stop had a
+  // retry is read from the stop itself below, so the correction still reaches a card that is Ready or running.
+  if (!card || card.status === "done" || card.status === "cancelled") return;
   const result = reconcile(card, protectedPatterns(heart.d.settings.get(), project.slug));
   if (result.kind === "none") return;
   if (result.kind !== "extend") {
@@ -375,8 +376,11 @@ export async function reconcileBlocked(heart: Heart, event: LoggedEvent): Promis
   }
 
   // The stop is recorded before the card's status changes, so it is the one of this event.
+  // A retry that already started cleared its due time but left no note (a stop without a retry keeps its reason in
+  // `note`), so both mean the stop had an automatic retry.
   const stop = heart.recovery.get(project.slug, card.id);
-  if (!stop || stop.dueAt === null) {
+  const retried = stop !== null && (stop.dueAt !== null || stop.note === null);
+  if (!stop || !retried) {
     const { paths, criteria } = result;
     escalate(heart, project.slug, card.id, {
       kind: "unretried",
