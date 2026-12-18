@@ -1,7 +1,9 @@
+import { execFileSync } from "node:child_process";
 import { Card } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { approve, newCard, replaceHeart, report, setup, stopHeart } from "../../test/heart-setup";
 import { Heart } from "../heart";
+import { ciLogKey } from "../pipeline/runner/support";
 import type { StartOptions } from "../runtimes/types";
 
 afterEach(stopHeart);
@@ -218,5 +220,45 @@ describe("the rescue round (HEART-112)", () => {
     expect(t.backend.cards.get("app/APP-1")?.writeScope).toContain("lib/retry.ts");
     expect(t.stops()).toEqual([]);
     expect(t.status()).toBe("done");
+  });
+
+  it("starts the rescue in a clean session that resumes nothing, with branch and PR in its brief", async () => {
+    const t = await rescuing({
+      review: (n, rescued) => (rescued ? approve : changes(`problem ${n}`)),
+    });
+    await t.bite();
+    const rescue = t.rescues()[0];
+    expect(rescue?.resume).toBeUndefined();
+    expect(rescue?.instructions).toContain("**Branch:**");
+    expect(rescue?.instructions).toContain("**Pull request:** #");
+  });
+
+  it("lands the rescue's commits on the card's existing pull request", async () => {
+    const t = await rescuing({
+      review: (n, rescued) => (rescued ? approve : changes(`problem ${n}`)),
+    });
+    const repo = t.project.repos[0]?.path ?? "";
+    let tip = "";
+    let subject = "";
+    const merge = t.backend.merge.bind(t.backend);
+    t.backend.merge = async (project, card, pr) => {
+      const branch = t.backend.prs.find((p) => p.number === pr)?.branch ?? "";
+      tip = execFileSync("git", ["-C", repo, "show", `${branch}:src/a.ts`]).toString();
+      subject = execFileSync("git", ["-C", repo, "log", "-1", "--format=%s", branch]).toString();
+      return merge(project, card, pr);
+    };
+    await t.bite();
+    expect(t.backend.prs).toHaveLength(1);
+    expect(tip).toBe("rescued\n");
+    expect(subject).toContain("rescue round");
+  });
+
+  it("gives the rescue session the card's saved CI failure log", async () => {
+    const t = await rescuing({
+      review: (n, rescued) => (rescued ? approve : changes(`problem ${n}`)),
+    });
+    t.db.kvSet(ciLogKey("app", "APP-1"), "### Failing CI log\n\nlint failed in src/a.ts");
+    await t.bite();
+    expect(t.rescues()[0]?.instructions).toContain("lint failed in src/a.ts");
   });
 });

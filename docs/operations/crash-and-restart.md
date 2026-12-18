@@ -47,8 +47,16 @@ becomes a sweep item linked to the card, and the round's review lists it with wh
 New `correctness`, `security`, `acceptance` and `docs` findings, or ones without a class, still send the card back.
 
 When the review still requests changes after `quality.maxReviewRounds` rounds, a stronger AI takes **one** third round
-(ADR 0053): the `rescue` role of the AI page (by default Fable, then Opus), briefed with every review's findings. A
-normal review follows. If it still requests changes the card is blocked for `review_exhausted` and the digest lists it
+(ADR 0053): the `rescue` role of the AI page (by default Fable, then Opus), briefed with every review's findings. It
+starts in a clean session that resumes none of the card's earlier ones and is given no transcript. Its brief holds the
+card (write scope and criteria), the branch, pull request and head commit, every unresolved finding with its evidence,
+the recorded decisions with their rationale, the earlier attempts with why they failed, and the CI evidence. Past its
+size limit only the history sections are cut, each cut replaced by the `rescue_history` call that returns the omitted
+text. That tool is the session's only one of boros's: read-only and paged, it reads the recorded history of its own
+card (decisions, attempts, reviews, CI, sessions, their messages, events) with secrets masked, and refuses any other
+card or data. When the round ends, its outcome, duration, brief size, tokens and number of history reads are recorded
+(kv `usage.rescue:<project>/<card>`); a value that could not be measured is recorded as unknown, never as 0. If the
+branch's head commit cannot be read, the round does not start and stays unspent. A normal review follows. If it still requests changes the card is blocked for `review_exhausted` and the digest lists it
 with the three rounds summed up; there is never a fourth round, also after a restart or a retry. Cards already blocked
 for `review_exhausted` when this arrived are retried once automatically to get their rescue round. Reorder the rescue
 row to change which AI goes first.

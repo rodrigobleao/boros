@@ -21,7 +21,7 @@ import { z } from "zod";
 import { Archive, archiveIn, type Filed } from "../archive/archive";
 import type { Hub } from "../core/hub";
 import type { Db } from "../db/database";
-import { inspects } from "../inspector/registry";
+import { inspects, rescueHistoryTools, rescueRound } from "../inspector/registry";
 import type { InspectorTool } from "../inspector/types";
 import { processPaths, statusIn, storesIn } from "../paths";
 import { type ResolvedRole, resolveCell, skippedText, toResolved } from "../routing/resolve";
@@ -569,6 +569,24 @@ export class SessionManager {
   }
 
   /**
+   * The tools of boros's a session gets, every time its runtime starts (a start, a move to another AI, a re-attach
+   * after a restart): the inspector's for the kinds that have it (ADR 0049), and for a card's rescue round only the
+   * history tool of its own card (#1281). Undefined: none.
+   */
+  private toolsOf(spec: StartSession, id: string): InspectorTool[] | undefined {
+    if (spec.inspector === false) return undefined;
+    if (rescueRound(spec)) {
+      const tools = spec.cardId
+        ? rescueHistoryTools({ db: this.deps.db, project: spec.project }, spec.cardId)
+        : [];
+      return tools.length > 0 ? tools : undefined;
+    }
+    return inspects(spec.kind) && this.deps.inspector
+      ? this.deps.inspector(spec.project, { id, kind: spec.kind })
+      : undefined;
+  }
+
+  /**
    * `readmit`: the same session again (a fail-over, a resume in place), which keeps its admission. `forced`: the AI it
    * runs on, already chosen (a head's fail-over after a quota refusal).
    */
@@ -625,6 +643,7 @@ export class SessionManager {
       tempDir: join(this.tempRoot, info.id),
     });
     const keyCheck = route ? this.grantKey(info.id, route.ai, sandbox) : null;
+    const tools = this.toolsOf(spec, info.id);
     const options = {
       cwd: spec.cwd,
       model,
@@ -636,9 +655,7 @@ export class SessionManager {
       sandbox,
       ...(spec.resume ? { resume: spec.resume } : {}),
       allowWebSearch: spec.allowWebSearch,
-      ...(inspects(spec.kind) && spec.inspector !== false && this.deps.inspector
-        ? { inspector: this.deps.inspector(spec.project, { id: info.id, kind: spec.kind }) }
-        : {}),
+      ...(tools ? { inspector: tools } : {}),
     };
     // Inspector tools still run in the heart's process: the supervisor relays the agent's calls to the attached heart.
     const supervisor = this.deps.supervisor;
@@ -868,12 +885,7 @@ export class SessionManager {
   private attachTo(info: SessionInfo, saved: SupervisedRecord, supervisor: SessionSupervisor): Reattached {
     const live: Live = {
       info,
-      agent: supervisor.attach(
-        info.id,
-        inspects(saved.spec.kind) && saved.spec.inspector !== false && this.deps.inspector
-          ? this.deps.inspector(saved.spec.project, { id: info.id, kind: saved.spec.kind })
-          : undefined,
-      ),
+      agent: supervisor.attach(info.id, this.toolsOf(saved.spec, info.id)),
       spec: saved.spec,
       runtimeSessionId:
         this.deps.db.get<{ runtime_session_id: string | null }>(
