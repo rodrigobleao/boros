@@ -21,7 +21,8 @@ refuses them: only you change them. `operator.restartMinIntervalMinutes` (defaul
 The `slo` section (boros#372) holds boros's own service level objectives, each measured over a rolling window of
 `slo.windowDays` (default 7) by `apps/heart/src/slo/`: no lost approval or user decision (`decisions`); while idle, the
 running heart at most `release.maxLagMinutes` (60) behind the newest release; the board at most
-`board.maxStaleSeconds` (60) behind GitHub; no Ready card waiting more than `ready.maxWaitMinutes` (2) with quota while
+`board.maxStaleSeconds` (60) behind GitHub, sampled each minute of the window from the board listings the event log
+records (a basked project and the minutes GitHub was unreachable are not counted); no Ready card waiting more than `ready.maxWaitMinutes` (2) with quota while
 boros eats; a blocked card remedied within `blocked.remedyMinutes` (15). Each `target` is the share of good outcomes
 asked for; the rest is the SLO's error budget, and an SLO whose bad outcomes exceed it is burned.
 While any SLO is burned, the error budget policy (`apps/heart/src/scheduler/budget-policy.ts`, boros#1199) changes the

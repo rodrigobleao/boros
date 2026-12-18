@@ -58,6 +58,12 @@ export const EVENT_DATA = {
   /** The runtime's plan or limits changed: its readings were cleared. */
   "quota.limits_changed": z.object({ runtime: RuntimeId }),
   "connectivity.changed": z.object({ state: z.enum(["online", "offline", "github_down"]) }),
+  /**
+   * The board of `project` was brought level with GitHub (boros#1374): its cards were listed, or GitHub confirmed
+   * nothing changed. The board SLO is measured from these. A system event (subject project ""), so a project's
+   * Activity is not flooded with one line per reconcile.
+   */
+  "board.listed": z.object({ project: z.string().min(1) }),
   /** GitHub's read budget holds new cards until `until`; null when the hold ends. */
   "budget.hold_changed": z.object({ until: z.iso.datetime().nullable() }),
   "command.run": z.object({ command: EventCommand, result: z.enum(["ok", "refused", "failed"]) }),

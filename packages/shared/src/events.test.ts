@@ -17,6 +17,14 @@ describe("EventSubject", () => {
   });
 });
 
+describe("board.listed", () => {
+  it("names the project whose board was listed", () => {
+    expect(EVENT_DATA["board.listed"].safeParse({ project: "boros" }).success).toBe(true);
+    expect(EVENT_DATA["board.listed"].safeParse({ project: "" }).success).toBe(false);
+    expect(EVENT_DATA["board.listed"].safeParse({}).success).toBe(false);
+  });
+});
+
 describe("card.phase_changed", () => {
   const data = (over: Record<string, unknown> = {}) =>
     EVENT_DATA["card.phase_changed"].safeParse({
