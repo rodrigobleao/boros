@@ -6,6 +6,21 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.63] - 2026-12-18
+
+### Added
+
+- Incidents, part 2b-1: one notification per incident state change (boros#1069)
+- Incidents, part 2b-2: non-critical incident notifications in the digest (boros#1237)
+
+### Fixed
+
+- The board SLO measures the 7-day window, not one sample at compute time (boros#1374)
+- slo.board.maxStaleSeconds 60 burns the board SLO against a 60 s reconcile interval (boros#1379)
+- Unchanged reconcile checks are not recorded as board listings (boros#1377)
+- Features wait only while the error budget is burning now (multi-window burn) (boros#1375)
+- Wire the Reconciler's listed dep to Heart.boardListed (boros#1378)
+
 ## [0.4.62] - 2026-12-18
 
 ### Fixed
