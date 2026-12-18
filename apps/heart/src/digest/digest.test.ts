@@ -495,6 +495,35 @@ describe("releases in the digest (HEART-110)", () => {
   });
 });
 
+describe("incidents in the digest (boros#1237)", () => {
+  it("keeps one note per incident, updated by its later changes and kept by a sync", async () => {
+    const t = setup();
+    t.digest.recordIncident("app", {
+      id: 7,
+      card: null,
+      title: "Incident (warning, open): Sessions fail to start",
+      detail: "the heart failed to start its sessions (1 occurrence)",
+    });
+    t.digest.recordIncident("app", {
+      id: 7,
+      card: null,
+      title: "Incident (warning, resolved): Sessions fail to start",
+      detail: "the heart failed to start its sessions (4 occurrences)",
+    });
+    await t.digest.sync("app");
+    const view = await t.digest.view("app");
+    expect(view.items.map((i) => [i.kind, i.ref, i.title, i.detail])).toEqual([
+      [
+        "note",
+        "incident:7",
+        "Incident (warning, resolved): Sessions fail to start",
+        "the heart failed to start its sessions (4 occurrences)",
+      ],
+    ]);
+    expect(digestText(view)).toContain("the heart failed to start its sessions (4 occurrences)");
+  });
+});
+
 describe("the sweep section (HEART-126)", () => {
   const sweep = {
     open: [

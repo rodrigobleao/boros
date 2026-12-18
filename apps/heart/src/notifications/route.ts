@@ -76,3 +76,11 @@ export function route(
 export function incidentLevel(severity: SignalSeverity): NotificationLevel {
   return severity === "critical" ? "time_sensitive" : "passive";
 }
+
+/**
+ * Whether an incident's notification goes in the project's digest (boros#1237): one that never pushes does, so the
+ * user still reads it; a critical one was pushed already and is not told a second time.
+ */
+export function incidentInDigest(severity: SignalSeverity): boolean {
+  return incidentLevel(severity) === "passive";
+}

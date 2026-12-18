@@ -481,6 +481,11 @@ One open problem is one incident (HEART-98, `apps/heart/src/incidents/`). After 
   minutes of the change, and sends its own only when there is none (the producer held it back, or never sent it).
   The spend alarm's alert goes out through `tellOpening`, so it is not sent while its incident is open. The culprit
   of a broken release keeps its one passive `card.handoff` for the whole incident (`TOLD_ELSEWHERE`, ADR 0082).
+- A non-critical incident, which never pushes, is also told in its project's digest (boros#1237): the consumer
+  `incident-digest` (`heart/digest.ts`) keeps one note per incident (ref `incident:<id>`) with its severity, state,
+  summary and count, updated by each later change and brought back to the inbox if the user acknowledged it. A
+  critical incident was pushed already and stays out (`incidentInDigest` in `notifications/route.ts`). It passes over
+  the same changes as the notifications: those before `incident-notifications.since` and `TOLD_ELSEWHERE` incidents.
 
 ### boros's own agents
 

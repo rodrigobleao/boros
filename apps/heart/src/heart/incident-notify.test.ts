@@ -447,3 +447,58 @@ describe("incident notifications and the alerts producers send on their own (HEA
     expect(told()).toHaveLength(1);
   });
 });
+
+describe("incident notifications in the digest (boros#1237)", () => {
+  const incidentItems = async (h: ReturnType<typeof harness>) =>
+    (await h.t.heart.digest.view("app")).items.filter((i) => i.ref.startsWith("incident:"));
+
+  it("puts a non-critical incident's notification in the digest, with its summary and count", async () => {
+    const h = harness();
+    await h.occur("info");
+    await h.occur("info");
+    await h.occur("warning");
+    await h.settle();
+    expect(await incidentItems(h)).toEqual([
+      expect.objectContaining({
+        kind: "note",
+        title: "Incident (warning, open, worse): Sessions fail to start",
+        detail: "the heart failed to start its sessions (3 occurrences)",
+      }),
+    ]);
+
+    await h.resolve();
+    expect(await incidentItems(h)).toEqual([
+      expect.objectContaining({
+        title: "Incident (warning, resolved): Sessions fail to start",
+        detail: "the heart failed to start its sessions (3 occurrences)",
+      }),
+    ]);
+  });
+
+  it("brings an acknowledged incident note back to the digest when the incident changes again", async () => {
+    const h = harness();
+    await h.occur("info");
+    await h.settle();
+    const [first] = await incidentItems(h);
+    expect(first).toBeDefined();
+    h.t.heart.digest.acknowledge("app", [first?.id ?? 0]);
+    expect(await incidentItems(h)).toEqual([]);
+
+    await h.occur("warning");
+    await h.settle();
+    expect(await incidentItems(h)).toEqual([
+      expect.objectContaining({ title: "Incident (warning, open, worse): Sessions fail to start" }),
+    ]);
+  });
+
+  it("leaves a critical incident, already pushed, out of the digest", async () => {
+    const h = harness();
+    await h.occur("critical");
+    await h.occur("critical");
+    await h.settle();
+    expect(h.notifications()).toEqual([expect.objectContaining({ level: "time_sensitive", pushed: 1 })]);
+    await h.resolve();
+    expect(h.notifications()).toHaveLength(2);
+    expect(await incidentItems(h)).toEqual([]);
+  });
+});
