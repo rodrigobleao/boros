@@ -54,3 +54,4 @@ when it is no longer true.
 - When merging origin/main into a branch that appends a describe block to apps/heart/src/scheduler/concurrency.test.ts, git's conflict hunk can swallow the closing ` });\n});` of your block: check the braces after removing the markers (boros#968)
 - Never put a card held for a non-file reason into planBatch's `waiting` (scheduler/select.ts): Heart.tick feeds it to scopeWaits.round, which ages the card into a file reservation; leave it out of the competing cards instead (boros#1199)
 - Heart.fitsBefore (heart/update-drain.ts) always returns false, so update-drain backfill is off: a drain already holds every new start in the tick (boros#1203)
+- readQuotas(false) is fire-and-forget since boros#1332 (heart/quota.ts backgroundReads WeakMap): tests that need a quota reading after tick() must wait for the usage reading to change, or call readQuotaOf directly (boros#1332)
