@@ -334,6 +334,7 @@ export class HeartCards {
       for (const c of cards) this.cacheCard(project.slug, c, before.get(renamed.get(c.id) ?? c.id) ?? null);
       this.d.db.kvSet(listedKey(project.slug), this.now().toISOString());
     });
+    this.boardListed(project.slug);
     // A running card's own run works from the edited card too.
     for (const c of changed) this.runner.amend(project.slug, c);
     // Open boards hear what changed on GitHub; a card gone from it reads as cancelled.
@@ -343,6 +344,20 @@ export class HeartCards {
         { type: "card.updated", project: project.slug, cardId: c.id, status: c.status },
         project.slug,
       );
+  }
+
+  /**
+   * The project's board was brought level with GitHub: recorded in the event log, which the board SLO is measured
+   * from (boros#1374). A system event, so it never fails the listing it reports.
+   */
+  boardListed(this: Heart, project: string): void {
+    this.systemEvents.record({
+      kind: "board.listed",
+      project: "",
+      card: null,
+      actor: "heart",
+      data: { project },
+    });
   }
 
   /** The versions boros's copies of each card were made from, kept across restarts (FIX-177). */

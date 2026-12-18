@@ -1,5 +1,7 @@
+import { join } from "node:path";
 import type { CardStatus, NewEvent } from "@boros/shared";
 import { beforeEach, describe, expect, it } from "vitest";
+import { tempDir } from "../../test/temp";
 import { LadderStore } from "../autopilot/ladder";
 import { Db } from "../db/database";
 import { EventLog } from "../events/log";
@@ -217,14 +219,6 @@ describe("SLO sources", () => {
     expect(ready).toMatchObject({ total: 1, bad: 1, burned: true });
   });
 
-  it("samples the board from each project's last listing", () => {
-    db.kvSet("cards-listed:p", new Date(NOW - 5 * MIN).toISOString());
-    expect(inputs({ projects: ["p", "q"] }).board.samples).toEqual([
-      { project: "p", at: NOW, listedAt: NOW - 5 * MIN },
-      { project: "q", at: NOW, listedAt: null },
-    ]);
-  });
-
   it("reads the heart's starts for the release SLO", () => {
     at(NOW - HOUR, {
       kind: "heart.started",
@@ -234,6 +228,94 @@ describe("SLO sources", () => {
       data: { version: "v0.4.48" },
     });
     expect(inputs().release.starts).toEqual([{ version: "v0.4.48", at: NOW - HOUR }]);
+  });
+});
+
+describe("board SLO from the recorded listings (boros#1374)", () => {
+  const DAY = 24 * HOUR;
+  const START = NOW - 7 * DAY;
+
+  /** Records a board listing of `project` at each of `times`, in one transaction. */
+  function listed(times: number[], project = "p", into: { db: Db; log: EventLog } = { db, log }): void {
+    into.db.tx(() => {
+      for (const when of times) {
+        clock = when;
+        into.log.append({ kind: "board.listed", project: "", card: null, actor: "heart", data: { project } });
+      }
+    });
+    clock = NOW;
+  }
+
+  /** Every `step` ms in [from, to). */
+  function every(step: number, from: number, to: number): number[] {
+    const out: number[] = [];
+    for (let t = from; t < to; t += step) out.push(t);
+    return out;
+  }
+
+  const board = (projects = ["p"], d: Db = db) =>
+    computeSlos(
+      sloInputs({ db: d, now: () => new Date(NOW), projects: () => projects, releases: () => [] }, T),
+      T,
+    ).slos.find((s) => s.id === "board");
+
+  it("adds no bad sample for a basked project whose last listing is hours old", () => {
+    listed(every(30_000, START - HOUR, NOW - 5 * HOUR), "basked");
+    listed(every(30_000, START - HOUR, NOW + 1));
+    at(NOW - 5 * HOUR, {
+      kind: "eat.changed",
+      project: "basked",
+      card: null,
+      actor: "user",
+      data: { state: "paused", reason: "bask" },
+    });
+    expect(board(["p", "basked"])).toMatchObject({ bad: 0, value: 1, burned: false });
+  });
+
+  it("reads 100% for an active project listed every 30 s for the whole window", () => {
+    listed(every(30_000, START - HOUR, NOW + 1));
+    expect(board()).toMatchObject({ total: 7 * 24 * 60 + 1, bad: 0, value: 1, burned: false });
+  });
+
+  it("counts about ten bad minute-samples when the listing stalls for ten minutes", () => {
+    const stall = NOW - 2 * DAY;
+    listed([...every(30_000, START - HOUR, stall), ...every(30_000, stall + 10 * MIN, NOW + 1)]);
+    const slo = board();
+    expect(slo?.bad).toBeGreaterThanOrEqual(9);
+    expect(slo?.bad).toBeLessThanOrEqual(11);
+  });
+
+  it("no longer counts a stall older than the window", () => {
+    const stall = START - DAY;
+    listed([...every(30_000, stall - HOUR, stall), ...every(30_000, stall + 10 * HOUR, NOW + 1)]);
+    expect(board()).toMatchObject({ bad: 0, value: 1 });
+  });
+
+  it("gives the same result after a restart, from the same recorded history", () => {
+    const file = join(tempDir("slo-board"), "state.db");
+    const first = new Db(file);
+    const stall = NOW - DAY;
+    listed([...every(30_000, START - HOUR, stall), ...every(30_000, stall + 30 * MIN, NOW + 1)], "p", {
+      db: first,
+      log: new EventLog(first, { now: () => new Date(clock) }),
+    });
+    const before = board(["p"], first);
+    first.close();
+    const reopened = new Db(file);
+    const after = board(["p"], reopened);
+    reopened.close();
+    expect(before?.bad).toBeGreaterThan(0);
+    expect(after).toEqual(before);
+  });
+
+  it("excludes the minutes inside an offline interval", () => {
+    const stall = NOW - 2 * DAY;
+    listed([...every(30_000, START - HOUR, stall), ...every(30_000, stall + HOUR, NOW + 1)]);
+    const connectivity = (when: number, state: "online" | "offline") =>
+      at(when, { kind: "connectivity.changed", project: "", card: null, actor: "heart", data: { state } });
+    connectivity(stall, "offline");
+    connectivity(stall + HOUR, "online");
+    expect(board()).toMatchObject({ total: 7 * 24 * 60 + 1 - 60, bad: 0 });
   });
 });
 
