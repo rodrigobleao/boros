@@ -67,10 +67,49 @@ export function withinCeiling(ceiling: Risk, risk: Risk | null): boolean {
   return risk === null || RISK_RANK[ceiling] >= RISK_RANK[risk];
 }
 
+/** Which implementer a review rule matches: every field set must equal the fang's AI. */
+export const ReviewRuleImplementer = z
+  .object({
+    runtime: RuntimeId.optional(),
+    model: z.string().trim().min(1).optional(),
+    family: z.string().trim().min(1).optional(),
+  })
+  .refine((m) => m.runtime !== undefined || m.model !== undefined || m.family !== undefined, {
+    message: "a review rule must match the implementer by runtime, model or family",
+  });
+export type ReviewRuleImplementer = z.infer<typeof ReviewRuleImplementer>;
+
+/**
+ * A review routing rule (#1280): a review of work by a matching implementer, on a card of one of `risks`, goes first
+ * to the catalogue's AI that plays `prefer` (its runtime and model, and effort when set). When no such AI is in the
+ * catalogue or it cannot take the work (resting after a used-up quota, its runtime off or not installed), the review
+ * goes down the row's chain as usual and the session's routing note says why.
+ */
+export const ReviewRule = z.object({
+  implementer: ReviewRuleImplementer,
+  risks: z.array(Risk).min(1),
+  prefer: z.object({
+    runtime: RuntimeId,
+    model: z.string().trim().min(1),
+    effort: Effort.optional(),
+  }),
+  /**
+   * Also keep the row's family rule: skip the preferred AI when it is of the implementer's family. Off by default: the
+   * rule names its reviewer on purpose.
+   */
+  otherFamily: z.boolean().default(false),
+});
+export type ReviewRule = z.infer<typeof ReviewRule>;
+
 /** `routing`: who plays each role at each risk. */
 export const routingSection = z.object({
   /** How long an AI that failed for availability rests when its runtime gives no reset time. */
   cooldownMinutes: z.number().positive(),
   /** Who plays each role at each risk, in order (ADR 0056). */
   matrix: RoutingMatrix,
+  /**
+   * Review routing rules by name (#1280), tried in order; the first that matches a review decides it. A rule set to
+   * null is removed (a settings file overrides the defaults key by key, so null is how it drops a default rule).
+   */
+  reviewRules: z.record(z.string().trim().min(1), ReviewRule.nullable()).default({}),
 });

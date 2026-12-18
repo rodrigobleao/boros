@@ -24,7 +24,14 @@ import type { Db } from "../db/database";
 import { inspects, rescueHistoryTools, rescueRound } from "../inspector/registry";
 import type { InspectorTool } from "../inspector/types";
 import { processPaths, statusIn, storesIn } from "../paths";
-import { type ResolvedRole, resolveCell, skippedText, toResolved } from "../routing/resolve";
+import {
+  type ResolvedRole,
+  type ReviewAuthor,
+  resolveCell,
+  reviewRuleFor,
+  skippedText,
+  toResolved,
+} from "../routing/resolve";
 import {
   type AgentEvent,
   type AgentSession,
@@ -87,6 +94,8 @@ export interface StartSession {
   modelOverride?: ModelOverride;
   /** A review: prefer an AI of another family than this one, the author's, when its row alternates (ADR 0056). */
   avoidFamily?: string | null;
+  /** A review: the AI whose work it reviews, which the review rules (`routing.reviewRules`, #1280) match on. */
+  author?: ReviewAuthor | null;
   resume?: string;
   /** Start again an existing session (a head chat after a restart or a model switch): same id, same history. */
   id?: string;
@@ -437,6 +446,7 @@ export class SessionManager {
       cooling: (e) => this.cooldowns.cooling(e.id),
       restingUntil: (e) => this.cooldowns.until(e.id),
       avoidFamily: spec.avoidFamily ?? null,
+      author: spec.author ?? null,
     });
   }
 
@@ -478,12 +488,16 @@ export class SessionManager {
       )
     )
       why = `${pin.model} rests after an availability failure`;
+    // A pin that takes the work wins over a review rule that matches too: the session's log says so (#1280).
+    const rule = why === null ? reviewRuleFor(settings, spec.role, spec.risk, spec.author ?? null) : null;
     return {
       usable: why === null,
       chosen,
       note: why
         ? `The card pins \`${pin.model}\` on ${pin.runtime}, which cannot take it (${why}): the routing matrix decides.`
-        : null,
+        : rule
+          ? `The model override \`${pin.model}\` on ${pin.runtime} wins over review rule "${rule.name}".`
+          : null,
     };
   }
 
@@ -552,9 +566,19 @@ export class SessionManager {
   /** The session's log line when its cell's first link did not take the work: who did, and why the others did not. */
   private routingNote(cell: CellResolution): string | null {
     const skipped = skippedText(cell);
-    if (skipped.length === 0 && !cell.waits) return null;
-    const where = `${cell.role}${cell.risk ? ` at ${cell.risk} risk` : ""} (${cell.source === "cell" ? "its cell" : "the row default"})`;
+    const rule = cell.rule;
+    if (skipped.length === 0 && !cell.waits && !rule) return null;
+    const source = rule?.applied
+      ? `review rule "${rule.name}", which prefers ${rule.prefers}`
+      : cell.source === "cell"
+        ? "its cell"
+        : "the row default";
+    const where = `${cell.role}${cell.risk ? ` at ${cell.risk} risk` : ""} (${source})`;
     const parts = [`Routing ${where}: \`${cell.pick}\` takes this.`];
+    if (rule && !rule.applied)
+      parts.unshift(
+        `Review rule "${rule.name}" prefers ${rule.prefers}, but ${rule.fallback}: the next reviewer in the chain takes it.`,
+      );
     if (skipped.length > 0) parts.push(`Skipped: ${skipped.join(", ")}.`);
     if (cell.waits) parts.push("Every usable AI rests: the work waits on this one.");
     return parts.join(" ");

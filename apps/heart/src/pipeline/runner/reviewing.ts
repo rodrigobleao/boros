@@ -1,4 +1,4 @@
-import type { Card, Project } from "@boros/shared";
+import { type Card, type Project, RuntimeId } from "@boros/shared";
 import { reviewReason } from "../../attempts/record";
 import type { QuotaWindow } from "../../feast/usage";
 import { LOOP_CAP } from "../../feast/wakeups";
@@ -103,6 +103,8 @@ export class RunnerReviewing {
     // Fetched first: the reviewer cannot fetch, and judges the branch against what the default branch is now.
     const facts = await this.relatedFacts(project, card, worktree);
     const diff = await new Git(worktree).run("diff", `${base}...HEAD`);
+    const fang = fangSession ? this.d.sessions.route(fangSession) : null;
+    const runtime = RuntimeId.safeParse(fang?.runtime);
     const spec: StartSession = {
       project: project.slug,
       kind: "chew",
@@ -116,7 +118,10 @@ export class RunnerReviewing {
       readDirs: [...project.repos.filter((r) => r.name !== card.repo).map((r) => r.path), this.d.preyDir],
       skillDirs: [],
       allowWebSearch: false,
-      avoidFamily: fangSession ? (this.d.sessions.route(fangSession)?.family ?? null) : null,
+      avoidFamily: fang?.family ?? null,
+      // The review rules (#1280) match the implementer's runtime, model and family.
+      author:
+        fang && runtime.success ? { runtime: runtime.data, model: fang.model, family: fang.family } : null,
     };
     // A review the heart's restart cut short resumes, with what the reviewer had already read and found.
     const previous = this.resumable.interrupted("chew", project.slug, card.id, worktree);

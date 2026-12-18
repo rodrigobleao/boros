@@ -7,6 +7,7 @@ import {
   EXECUTOR_ROLES,
   type LinkRule,
   missingCapabilities,
+  type ReviewRule,
   RISK_LEVELS,
   type Risk,
   ROLES,
@@ -44,6 +45,15 @@ export interface ResolveOptions {
   restingUntil?: (entry: AiEntry) => Date | null;
   /** The author's family (a review of this family's work): avoided only when the row alternates families. */
   avoidFamily?: string | null;
+  /** The AI whose work a review reviews: what the review rules (`routing.reviewRules`) match on. */
+  author?: ReviewAuthor | null;
+}
+
+/** The implementer of the work a review reviews, as the review rules match it. */
+export interface ReviewAuthor {
+  runtime: RuntimeId;
+  model: string;
+  family: string;
 }
 
 /** Every rule that keeps a link from playing the role, except the family rule, which depends on the other links. */
@@ -79,6 +89,18 @@ export function resolveCell(
   role: Role,
   risk: Risk | null,
   options: ResolveOptions = {},
+): CellResolution {
+  const cell = chainCell(settings, role, risk, options);
+  const matched = reviewRuleFor(settings, role, risk, options.author ?? null);
+  return matched ? withRule(settings, cell, matched, options) : cell;
+}
+
+/** The cell as its chain alone resolves it. */
+function chainCell(
+  settings: Settings,
+  role: Role,
+  risk: Risk | null,
+  options: ResolveOptions,
 ): CellResolution {
   const row = settings.routing.matrix[role];
   const { chain, source } = chainFor(row, risk);
@@ -122,6 +144,90 @@ export function resolveCell(
     pick: pick?.id ?? null,
     waits: pick !== undefined && pick.rules.length > 0,
     sameFamily,
+  };
+}
+
+/** A review rule by name, as the settings hold it. */
+export interface NamedReviewRule {
+  name: string;
+  rule: ReviewRule;
+}
+
+/**
+ * The first review rule (#1280) that matches a review of this author's work at this risk; null for any other role,
+ * for work without a risk or author, or when no rule matches. Rules set to null are removed ones.
+ */
+export function reviewRuleFor(
+  settings: Settings,
+  role: Role,
+  risk: Risk | null,
+  author: ReviewAuthor | null,
+): NamedReviewRule | null {
+  if (role !== "chew" || risk === null || author === null) return null;
+  for (const [name, rule] of Object.entries(settings.routing.reviewRules)) {
+    if (!rule?.risks.includes(risk)) continue;
+    const m = rule.implementer;
+    if (m.runtime !== undefined && m.runtime !== author.runtime) continue;
+    if (m.model !== undefined && m.model !== author.model) continue;
+    if (m.family !== undefined && m.family !== author.family) continue;
+    return { name, rule };
+  }
+  return null;
+}
+
+/** The preferred reviewer of a rule in words: `<model> (<effort>) on <runtime>`. */
+export function preferredText(rule: ReviewRule): string {
+  const p = rule.prefer;
+  return `${p.model}${p.effort ? ` (${p.effort})` : ""} on ${p.runtime}`;
+}
+
+/**
+ * A cell whose review rule matched: the catalogue's AI it prefers takes the work when it can (the other links follow
+ * as fallbacks); otherwise the chain's own pick stands and the cell says why the rule's AI could not.
+ */
+function withRule(
+  settings: Settings,
+  cell: CellResolution,
+  matched: NamedReviewRule,
+  options: ResolveOptions,
+): CellResolution {
+  const { name, rule } = matched;
+  const prefers = preferredText(rule);
+  const fallback = (why: string): CellResolution => ({
+    ...cell,
+    rule: { name, prefers, applied: false, fallback: why },
+  });
+  const p = rule.prefer;
+  const entry = settings.ais.find(
+    (e) =>
+      e.runtime === p.runtime && e.model === p.model && (p.effort === undefined || e.effort === p.effort),
+  );
+  if (!entry) return fallback(`no AI of the catalogue plays ${prefers}`);
+  const rules = linkRules(settings, cell.role, entry, options);
+  if (rules.length > 0)
+    return fallback(`\`${entry.id}\` cannot take it (${rules.map((r) => r.detail).join("; ")})`);
+  const avoid = cell.avoidFamily;
+  if (rule.otherFamily && avoid !== null && entry.family === avoid)
+    return fallback(`\`${entry.id}\` is of the author's family (${avoid})`);
+  const picked: ChainLink = {
+    ai: entry.id,
+    runtime: entry.runtime,
+    model: entry.model,
+    family: entry.family,
+    effort: effortOf(entry),
+    state: "picked",
+    rules: [],
+  };
+  const rest = cell.chain
+    .filter((l) => l.ai !== entry.id)
+    .map((l): ChainLink => ({ ...l, state: "fallback", rules: l.rules.filter((r) => r.rule !== "family") }));
+  return {
+    ...cell,
+    chain: [picked, ...rest],
+    pick: entry.id,
+    waits: false,
+    sameFamily: avoid !== null && entry.family === avoid,
+    rule: { name, prefers, applied: true, fallback: null },
   };
 }
 

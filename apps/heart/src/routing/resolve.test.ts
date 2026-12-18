@@ -1,9 +1,10 @@
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AiEntry, RoutingRow, Settings } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
 import { SettingsStore } from "../settings/store";
-import { resolveCell, resolveRisk, resolveRole, skippedText } from "./resolve";
+import { resolveCell, resolveRisk, resolveRole, reviewRuleFor, skippedText } from "./resolve";
 
 const brain = join(import.meta.dirname, "../../../../brain");
 
@@ -160,5 +161,101 @@ describe("the routing matrix (ADR 0056)", () => {
     expect(() => s.update({ routing: { matrix: { judge: row({ high: ["codex"] }) } } })).toThrow(
       /role "judge" at high risk has no AI on an enabled runtime/,
     );
+  });
+});
+
+describe("review routing rules (#1280)", () => {
+  const sol = { runtime: "codex" as const, model: "sol", family: "openai" };
+  const astraHigh = ai("codex-astra-high", {
+    runtime: "codex",
+    model: "astra",
+    effort: "high",
+    family: "openai",
+  });
+  /** The defaults (with their Sol rule) and an Astra High AI in the catalogue. */
+  const withAstra = () => settingsWith([astraHigh], {});
+
+  it("sends a medium-risk review of Sol's work to Astra High and names the rule", () => {
+    const cell = resolveCell(withAstra(), "chew", "medium", { author: sol, avoidFamily: "openai" });
+    expect(cell.pick).toBe("codex-astra-high");
+    expect(cell.rule).toEqual({
+      name: "astra-high-for-sol",
+      prefers: "astra (high) on codex",
+      applied: true,
+      fallback: null,
+    });
+    expect(cell.chain[0]).toMatchObject({ ai: "codex-astra-high", state: "picked" });
+    expect(cell.chain.slice(1).every((l) => l.state === "fallback")).toBe(true);
+  });
+
+  it("goes down the chain and says why when Astra is not in the catalogue", () => {
+    const cell = resolveCell(settingsWith([], {}), "chew", "medium", { author: sol });
+    expect(cell.pick).toBe("claude-opus");
+    expect(cell.rule?.applied).toBe(false);
+    expect(cell.rule?.fallback).toBe("no AI of the catalogue plays astra (high) on codex");
+  });
+
+  it("goes down the chain and says why when Astra rests after a used-up quota", () => {
+    const until = new Date("2026-12-18T10:00:00Z");
+    const cell = resolveCell(withAstra(), "chew", "medium", {
+      author: sol,
+      cooling: (e) => e.id === "codex-astra-high",
+      restingUntil: () => until,
+    });
+    expect(cell.pick).toBe("claude-opus");
+    expect(cell.rule?.applied).toBe(false);
+    expect(cell.rule?.fallback).toBe(
+      "`codex-astra-high` cannot take it (rests until 2026-12-18T10:00:00.000Z)",
+    );
+  });
+
+  it("does not apply to a low- or high-risk review", () => {
+    for (const risk of ["low", "high"] as const) {
+      const cell = resolveCell(withAstra(), "chew", risk, { author: sol });
+      expect(cell.rule).toBeUndefined();
+      expect(cell.pick).not.toBe("codex-astra-high");
+    }
+  });
+
+  it("does not apply to work by an implementer other than Sol", () => {
+    const author = { runtime: "claude" as const, model: "sonnet", family: "anthropic" };
+    const cell = resolveCell(withAstra(), "chew", "medium", { author });
+    expect(cell.rule).toBeUndefined();
+    expect(cell.pick).toBe("claude-opus");
+  });
+
+  it("does not apply to roles other than review", () => {
+    expect(reviewRuleFor(withAstra(), "fang", "medium", sol)).toBeNull();
+  });
+
+  it("keeps the family rule when the rule asks for another family", () => {
+    const s = store();
+    s.update({
+      runtimes: { codex: { enabled: true } },
+      ais: [...s.get().ais, astraHigh],
+      routing: { reviewRules: { "astra-high-for-sol": { otherFamily: true } } },
+    });
+    const cell = resolveCell(s.get(), "chew", "medium", { author: sol, avoidFamily: "openai" });
+    expect(cell.pick).toBe("claude-opus");
+    expect(cell.rule?.fallback).toBe("`codex-astra-high` is of the author's family (openai)");
+  });
+
+  it("prefers Astra nowhere once the rule is removed from settings", () => {
+    const s = store();
+    s.update({
+      runtimes: { codex: { enabled: true } },
+      ais: [...s.get().ais, astraHigh],
+      routing: { reviewRules: { "astra-high-for-sol": null } },
+    });
+    const cell = resolveCell(s.get(), "chew", "medium", { author: sol });
+    expect(cell.rule).toBeUndefined();
+    expect(cell.pick).toBe("claude-opus");
+  });
+
+  it("names no vendor model in the routing code: the preference lives only in the defaults", () => {
+    const code = ["routing/resolve.ts", "sessions/manager.ts", "pipeline/runner/reviewing.ts"].map((f) =>
+      readFileSync(join(import.meta.dirname, "..", f), "utf8"),
+    );
+    for (const text of code) expect(text).not.toMatch(/\b(astra|sol)\b/i);
   });
 });
