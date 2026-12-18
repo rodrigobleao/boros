@@ -309,7 +309,10 @@ current-state tables stay the source of truth: nothing is rebuilt by replaying.
   naming the project in its data (subject project `""`, so a project's Activity is not one line per reconcile).
   `slo/sources.ts` reads back each project's listings of the SLO window, plus the last one before it, and
   `slo/board-samples.ts` samples every minute of the window: a sample holds the project's last listing at that minute
-  and is bad when it is older than `slo.board.maxStaleSeconds`. No sample is taken before a project's first recorded
+  and is bad when it is older than `slo.board.maxStaleSeconds`. That threshold defaults to 180 s, three
+  `github.reconcileSeconds` intervals (boros#1379): the heart lists a project every 60 s but only on its 5 s tick, so
+  listings land about 60-65 s apart, and a 60 s threshold made about 8% of the minute samples bad, burning the 99%
+  target with a healthy board; three intervals still catch a reconcile that stopped. No sample is taken before a project's first recorded
   listing nor while the user basked it (its `eat.changed` paused with reason `bask`: the heart does not list a basked
   project), and minutes GitHub was unreachable (`connectivity.changed`) are left out. Read from the log alone, the
   measure is the same after a restart.
