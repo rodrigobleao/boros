@@ -6,6 +6,20 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.58] - 2026-12-18
+
+### Added
+
+- Blocked-card triage consumer: idempotent event cursor and retry on the card's branch (boros#1278)
+- Read Claude plan quota with a read-only reader, and read quotas periodically while work runs (boros#1300)
+- Blocked-card triage: retry limits, escalation, split/replan, irreversible guard and docs (boros#1296)
+
+### Fixed
+
+- Quota refusal during review is treated as quota, not crash (boros#1298)
+- Splitting a card that already has work never destroys it (boros#1299)
+- A card run whose fang never gets a turn is caught within minutes, not after hours (boros#1243)
+
 ## [0.4.57] - 2026-12-18
 
 ### Added
