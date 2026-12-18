@@ -349,7 +349,11 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
       report: (e) => this.problem(e, "archive"),
       now: this.now,
     });
-    this.events = new EventLog(d.db, { now: this.now, archive });
+    this.events = new EventLog(d.db, {
+      now: this.now,
+      archive,
+      systemRetentionDays: () => d.settings.get().disk.systemEventDays,
+    });
     this.eventConsumers = new EventConsumers({
       db: d.db,
       log: this.events,

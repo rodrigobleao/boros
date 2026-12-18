@@ -3,3 +3,4 @@
 # the oldest removable items first.
 budgetGb: 10
 logMaxMb: 50
+systemEventDays: 90

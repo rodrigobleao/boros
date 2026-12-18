@@ -19,10 +19,17 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 export interface EventLogOptions {
   now?: () => Date;
-  /** Days a system event (no card) is kept. */
-  systemRetentionDays?: number;
+  /** Days a system event (no card) is kept: a number, or a getter read at each prune (the `disk.systemEventDays` setting). */
+  systemRetentionDays?: number | (() => number);
   /** Where system events past their retention go before they are deleted (HEART-162). Absent: they are deleted. */
   archive?: Archive;
+}
+
+/** A valid retention age in days, or an error naming it. */
+function retentionDays(days: number): number {
+  const parsed = z.number().positive().safeParse(days);
+  if (!parsed.success) throw new Error(`invalid system event retention of ${String(days)} days`);
+  return parsed.data;
 }
 
 /** System events archived and deleted at once: enough for few appends, few enough to hold in memory. */
@@ -48,7 +55,7 @@ const EventRow = z.object({
 export class EventLog {
   private readonly listeners = new Set<() => void>();
   private readonly now: () => Date;
-  private readonly retentionDays: number;
+  private readonly retentionDays: () => number;
   private readonly archive: Archive | null;
 
   constructor(
@@ -56,10 +63,10 @@ export class EventLog {
     options: EventLogOptions = {},
   ) {
     this.now = options.now ?? (() => new Date());
-    this.retentionDays = z
-      .number()
-      .positive()
-      .parse(options.systemRetentionDays ?? DEFAULT_SYSTEM_EVENT_DAYS);
+    const days = options.systemRetentionDays ?? DEFAULT_SYSTEM_EVENT_DAYS;
+    this.retentionDays = typeof days === "function" ? days : () => days;
+    // A fixed number is checked at once; a getter at each prune, since the setting can change while the heart runs.
+    if (typeof days === "number") retentionDays(days);
     this.archive = options.archive ?? null;
   }
 
@@ -143,7 +150,8 @@ export class EventLog {
    * it first, and a batch it could not take stays in the log (HEART-162).
    */
   prune(): number {
-    const before = new Date(this.now().getTime() - this.retentionDays * DAY_MS).toISOString();
+    const days = retentionDays(this.retentionDays());
+    const before = new Date(this.now().getTime() - days * DAY_MS).toISOString();
     const archive = this.archive;
     if (!archive?.enabled())
       return this.db.all("DELETE FROM events WHERE card IS NULL AND at < ? RETURNING seq", before).length;
