@@ -99,13 +99,16 @@ describe("the blocked-card triage cursor (boros#1278)", () => {
     claim(first, 9, "retry");
     first.close();
     const second = new Db(file);
-    claim(second, 9, "retry");
+    expect(second.all("SELECT event_seq, action, step FROM blocked_triage")).toEqual([
+      { event_seq: 9, action: "retry", step: "decided" },
+    ]);
+    claim(second, 9, "escalate");
     second.run(
       "UPDATE blocked_triage SET step = 'done', done_at = ? WHERE event_seq = 9",
       "2026-12-18T00:01:00Z",
     );
-    expect(second.all("SELECT event_seq, step FROM blocked_triage")).toEqual([
-      { event_seq: 9, step: "done" },
+    expect(second.all("SELECT event_seq, action, step FROM blocked_triage")).toEqual([
+      { event_seq: 9, action: "retry", step: "done" },
     ]);
     second.close();
   });
