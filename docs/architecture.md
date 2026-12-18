@@ -211,7 +211,14 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   pieces and their write scopes are kept (kv `split-of:<project>/<card>`, FIX-222): a piece's fang brief lists them and
   says to leave their files alone, and files a piece's branch changed that a sibling owns (an earlier run did the whole
   card) are restored to the merge base's version and committed by the heart, which goes on instead of stopping
-  `out_of_scope`.
+  `out_of_scope`. A split never gives a file to two pieces (boros#1299): an answer whose pieces both write a file is
+  refused unless the piece that does not own it marks it `shared` with its owner (kept in the split record and named
+  in its brief). A card whose branch already holds work (its recorded branch, read against the default branch) splits
+  around it: the first piece, which keeps the branch, gets every file the branch changed, the later pieces lose them,
+  and the split record keeps them (`kept`): that piece's brief says the work is kept and what each later piece adds,
+  never to restore anything, and the heart never restores a kept file. A card without a branch splits as before.
+  A run that deletes a file an earlier run added on the card's branch, when the card's text does not name it, stops
+  `deleted_work` (one automatic retry) with the files put back on the branch, instead of going to review.
   Implied write scope (FIX-229, `scheduler/implied-scope.ts`): the rules of `scheduler.impliedScope` name the files
   every card of a kind needs (a changelog fragment for `brain/`, the migrations registry, any free number for an ADR
   path, sibling tests, the wiring files of a new heart or runner module). The cap check can leave implied entries out

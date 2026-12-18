@@ -1,10 +1,22 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Card, Project } from "@boros/shared";
 import { describe, expect, it } from "vitest";
+import { tempDir } from "../../test/temp";
 import { MemoryBackend } from "../core/backend";
 import { CardIds } from "../db/card-ids";
 import { Db } from "../db/database";
 import { frozenContracts, isReady } from "../scheduler/select";
-import { checkPieces, type ReplanDeps, readSplit, replanCard, siblingOwner, splitBrief } from "./replan";
+import {
+  branchWork,
+  checkPieces,
+  type ReplanDeps,
+  readSplit,
+  replanCard,
+  siblingOwner,
+  splitBrief,
+} from "./replan";
 
 const project: Project = {
   slug: "app",
@@ -236,5 +248,213 @@ describe("a split card's sibling pieces (FIX-222)", () => {
   it("keeps nothing for a card that was never split", () => {
     const t = setup([]);
     expect(readSplit(t.db, "app", "APP-7")).toBeNull();
+  });
+});
+
+describe("a split never gives a file to two pieces (boros#1299)", () => {
+  // A card of 21 entries split at a cap of 12.
+  const wide = () => card({ id: "APP-7", writeScope: files(0, 21) });
+
+  it("rejects a split answer that repeats a file without an owner, and saves one whose pieces share nothing", async () => {
+    const repeated = block([
+      { title: "A", acceptance: ["a"], writeScope: files(0, 11) },
+      { title: "B", acceptance: ["b"], writeScope: [...files(10, 21)] },
+    ]);
+    const clean = block([
+      { title: "A", acceptance: ["a"], writeScope: files(0, 10) },
+      { title: "B", acceptance: ["b"], writeScope: files(10, 21) },
+    ]);
+    const t = setup([repeated, clean]);
+    const big = wide();
+    await t.backend.createCard(project, big);
+
+    const r = await replanCard(t.deps, project, big, 12, "above the cap");
+
+    expect(t.fake.sent[1]).toContain("pieces 1 and 2 both write src/mod/f10.ts");
+    expect(r.ok).toBe(true);
+    const pieces = r.ok ? r.pieces : [];
+    const all = pieces.flatMap((p) => p.writeScope);
+    expect(new Set(all).size).toBe(all.length);
+    expect(all.sort()).toEqual(files(0, 21));
+  });
+
+  it("refuses a file in two pieces unless one marks it shared with the other as its owner", () => {
+    const big = wide();
+    const both = (shared?: Array<{ entry: string; owner: number }>) => [
+      { title: "A", acceptance: ["a"], writeScope: files(0, 11) },
+      { title: "B", acceptance: ["b"], writeScope: files(10, 21), ...(shared ? { shared } : {}) },
+    ];
+    expect(checkPieces(big, both(), 12)).toContain("pieces 1 and 2 both write src/mod/f10.ts");
+    expect(checkPieces(big, both([{ entry: "src/mod/f10.ts", owner: 1 }]), 12)).toBeNull();
+    expect(checkPieces(big, both([{ entry: "src/mod/f10.ts", owner: 2 }]), 12)).toContain(
+      "is not another piece",
+    );
+  });
+
+  it("refuses a file one piece names and another piece's glob covers", () => {
+    const big = card({ id: "APP-7", writeScope: ["lib/**", "src/a.ts"] });
+    expect(
+      checkPieces(
+        big,
+        [
+          { title: "A", acceptance: ["a"], writeScope: ["lib/x.ts", "src/a.ts"] },
+          { title: "B", acceptance: ["b"], writeScope: ["lib/**"] },
+        ],
+        5,
+      ),
+    ).toContain("pieces 1 and 2 both write lib/x.ts");
+  });
+
+  it("keeps a shared file's owner in the sharing piece's split record and brief", async () => {
+    const big = card({ id: "APP-7", writeScope: ["src/a.ts", "src/b.ts", "src/c.ts"] });
+    const t = setup([
+      block([
+        { title: "A", acceptance: ["a"], writeScope: ["src/a.ts", "src/c.ts"] },
+        {
+          title: "B",
+          acceptance: ["b"],
+          writeScope: ["src/b.ts", "src/c.ts"],
+          shared: [{ entry: "src/c.ts", owner: 1 }],
+        },
+      ]),
+    ]);
+    await t.backend.createCard(project, big);
+    await replanCard(t.deps, project, big, 2, "too wide");
+    const record = readSplit(t.db, "app", "APP-8");
+    expect(record?.shared).toEqual([{ entry: "src/c.ts", owner: "APP-7" }]);
+    expect(record ? splitBrief(record, "APP-8") : "").toContain("src/c.ts (owned by APP-7)");
+  });
+});
+
+describe("splitting a card whose branch already holds work (boros#1299)", () => {
+  /** APP-7's branch changes X (src/x.ts) and Y (src/y.ts); the session gives Y to the second piece. */
+  async function splitWithWork() {
+    const big = card({ id: "APP-7", writeScope: ["src/x.ts", "src/y.ts", "src/z.ts", "src/w.ts"] });
+    const t = setup([
+      block([
+        { title: "Consumer", acceptance: ["x"], writeScope: ["src/x.ts", "src/w.ts"] },
+        { title: "Settings page", acceptance: ["y"], writeScope: ["src/y.ts", "src/z.ts"] },
+      ]),
+    ]);
+    t.deps.branchFiles = async () => ["src/x.ts", "src/y.ts", "docs/outside.md"];
+    await t.backend.createCard(project, big);
+    const r = await replanCard(t.deps, project, big, 3, "too wide");
+    const record = readSplit(t.db, "app", "APP-7");
+    if (!record) throw new Error("no split record");
+    return { t, r, record, brief: splitBrief(record, "APP-7") };
+  }
+
+  it("puts X and Y in the piece that inherits the branch, and the brief keeps their work and names what the later piece adds", async () => {
+    const { t, r, brief } = await splitWithWork();
+    expect(r.ok).toBe(true);
+    expect(t.backend.cards.get("app/APP-7")?.writeScope).toEqual(["src/x.ts", "src/w.ts", "src/y.ts"]);
+    expect(t.backend.cards.get("app/APP-8")?.writeScope).toEqual(["src/z.ts"]);
+    expect(t.fake.sent[0]).toContain("already changes these files: src/x.ts, src/y.ts");
+    expect(brief).toContain(
+      "The existing work on these files is kept and is this piece's own: src/x.ts, src/y.ts",
+    );
+    expect(brief).toContain("- APP-8 (Settings page): src/z.ts");
+  });
+
+  it("never tells the inheriting piece's fang to restore or delete files already changed on the branch", async () => {
+    const { brief } = await splitWithWork();
+    expect(brief).not.toMatch(/restore them|git checkout|merge base|delete a file/i);
+  });
+
+  it("never restores a kept file as a sibling's", async () => {
+    const { record } = await splitWithWork();
+    expect(record.kept).toEqual(["src/x.ts", "src/y.ts"]);
+    expect(
+      siblingOwner(record, { repo: "web", writeScope: ["src/x.ts", "src/w.ts", "src/y.ts"] })("src/y.ts"),
+    ).toBeNull();
+  });
+
+  it("shares a later piece's glob over a kept file with the first piece instead of refusing the split", async () => {
+    const big = card({ id: "APP-7", writeScope: ["src/x.ts", "lib/**"] });
+    const t = setup([
+      block([
+        { title: "A", acceptance: ["a"], writeScope: ["src/x.ts"] },
+        { title: "B", acceptance: ["b"], writeScope: ["lib/**"] },
+      ]),
+    ]);
+    t.deps.branchFiles = async () => ["lib/kept.ts"];
+    await t.backend.createCard(project, big);
+    const r = await replanCard(t.deps, project, big, 3, "too wide");
+    expect(r.ok).toBe(true);
+    expect(t.backend.cards.get("app/APP-7")?.writeScope).toEqual(["src/x.ts", "lib/kept.ts"]);
+    expect(readSplit(t.db, "app", "APP-8")?.shared).toEqual([{ entry: "lib/**", owner: "APP-7" }]);
+  });
+
+  it("asks again, creating no card, when a later piece listed only files the branch already changed", async () => {
+    const big = card({ id: "APP-7", writeScope: ["src/x.ts", "src/y.ts", "src/z.ts"] });
+    const t = setup([
+      block([
+        { title: "A", acceptance: ["a"], writeScope: ["src/x.ts", "src/z.ts"] },
+        { title: "B", acceptance: ["b"], writeScope: ["src/y.ts"] },
+      ]),
+      block([
+        { title: "A", acceptance: ["a", "b"], writeScope: ["src/x.ts", "src/y.ts"] },
+        { title: "C", acceptance: ["c"], writeScope: ["src/z.ts"] },
+      ]),
+    ]);
+    t.deps.branchFiles = async () => ["src/y.ts"];
+    await t.backend.createCard(project, big);
+    const r = await replanCard(t.deps, project, big, 2, "too wide");
+    expect(r.ok).toBe(true);
+    expect(t.fake.sent[1]).toContain("piece 2 has no write scope left");
+    expect(t.backend.cards.get("app/APP-7")?.writeScope).toEqual(["src/x.ts", "src/y.ts"]);
+    expect(t.backend.cards.get("app/APP-8")?.title).toBe("C");
+    expect(t.backend.cards.get("app/APP-8")?.writeScope).toEqual(["src/z.ts"]);
+    expect(t.backend.cards.has("app/APP-9")).toBe(false);
+  });
+
+  it("splits a card without a branch as before: the same pieces, records and brief", async () => {
+    const big = card({ id: "APP-7", writeScope: ["src/a.ts", "src/b.ts", "lib/**"] });
+    const t = setup([
+      block([
+        { title: "A", acceptance: ["a"], writeScope: ["src/a.ts"] },
+        { title: "B", acceptance: ["b"], writeScope: ["src/b.ts", "lib/**"] },
+      ]),
+    ]);
+    await t.backend.createCard(project, big);
+    await replanCard(t.deps, project, big, 2, "too wide");
+
+    expect(t.backend.cards.get("app/APP-7")?.writeScope).toEqual(["src/a.ts"]);
+    expect(t.backend.cards.get("app/APP-8")?.writeScope).toEqual(["src/b.ts", "lib/**"]);
+    const record = readSplit(t.db, "app", "APP-7");
+    expect(record).toEqual({
+      from: "APP-7",
+      siblings: [{ id: "APP-8", writeScope: ["src/b.ts", "lib/**"] }],
+    });
+    expect(record ? splitBrief(record, "APP-7") : "").toBe(
+      [
+        "## Sibling pieces of this card's split",
+        "APP-7 was split into smaller cards (replan); APP-7 is one piece. These files moved to its sibling pieces, which implement them in their own runs:",
+        "- APP-8: src/b.ts, lib/**",
+        "Leave those files alone. If your branch already changed them (an earlier run did the whole card), restore them to the merge base's version, `git checkout $(git merge-base HEAD <default branch>) -- <file>` (or delete a file the merge base lacks), rather than finishing their work here. boros restores them by itself otherwise.",
+      ].join("\n"),
+    );
+  });
+
+  it("reads the files a card's recorded branch changed since it left the default branch", async () => {
+    const repo = tempDir("replan-branch");
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, stdio: "pipe" }).toString();
+    git("init", "-q", "-b", "main");
+    git("config", "user.name", "t");
+    git("config", "user.email", "t@t");
+    git("commit", "-q", "--allow-empty", "-m", "init");
+    git("checkout", "-q", "-b", "feat/APP-7");
+    mkdirSync(join(repo, "src"), { recursive: true });
+    writeFileSync(join(repo, "src/x.ts"), "x\n");
+    writeFileSync(join(repo, "src/y.ts"), "y\n");
+    git("add", "-A");
+    git("commit", "-q", "-m", "work");
+    git("checkout", "-q", "main");
+    const db = new Db(":memory:");
+    const big = card({ id: "APP-7", writeScope: ["src/**"] });
+    const p: Project = { ...project, repos: [{ name: "web", path: repo, github: "o/web" }] };
+    expect(await branchWork(db, p, big, () => {})).toEqual([]);
+    db.kvSet("branch:app/APP-7", "feat/APP-7");
+    expect(await branchWork(db, p, big, () => {})).toEqual(["src/x.ts", "src/y.ts"]);
   });
 });

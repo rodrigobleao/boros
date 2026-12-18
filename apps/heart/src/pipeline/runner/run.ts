@@ -21,6 +21,7 @@ import { answeredAfterRestart, lastReport, resumedPrompt, resumeSeed, seededProm
 import { verifierList } from "../review";
 import type { CardRunner } from "../runner";
 import { scopeMatcher } from "../write-request";
+import { deletedBranchWork } from "./branches";
 import { freshSessionNote } from "./resume";
 import {
   branchHasOnlyHeartLessons,
@@ -471,6 +472,8 @@ export class RunnerRun {
       const implementing = implemented(cause);
       let commitMessage = report.commitMessage ?? `${card.type}(${card.id}): ${card.title}`;
       let changed: string[] = [];
+      /** Files the heart restored to sibling pieces (FIX-222): their deletion is not the fang's. */
+      const heartRestored = new Set<string>();
       for (let asked = 0; ; asked++) {
         // Enforce the write scope: the fang may only change files inside the card's scope (safety rule).
         const wt = new Git(worktree);
@@ -504,6 +507,7 @@ export class RunnerRun {
         if (restored.length > 0) {
           changed = await wt.changedFiles(work);
           outside = outside.filter((f) => !restored.includes(f));
+          for (const f of restored) heartRestored.add(f);
         }
         if (outside.length > 0) {
           // Held only by running cards' scopes: wait for them to end, then widen and go on (FIX-222).
@@ -521,6 +525,21 @@ export class RunnerRun {
             `Changed files outside the write scope: ${outside.join(", ")}`,
             "out_of_scope",
             outside,
+          );
+        }
+        // Work an earlier run added on this branch is never deleted unless the card says so (boros#1299): such a run
+        // stops naming the files instead of going to review.
+        const lost = await deletedBranchWork(wt, startSha, work, card, heartRestored);
+        if (lost.length > 0) {
+          // The kept branch gets them back, so the retry starts from the earlier work, not from its deletion.
+          await wt.run("checkout", startSha, "--", ...lost.map((f) => `:(literal)${f}`));
+          return await this.stop(
+            project,
+            card,
+            fang.id,
+            worktree,
+            `This run deleted files an earlier run added on this branch, and the card does not say to delete them: ${lost.join(", ")}. boros put them back on the branch; build on that work instead of removing it.`,
+            "deleted_work",
           );
         }
         // A sweep card whose items all ended without a fix (obsolete, promoted, failed) has nothing to merge.
