@@ -6,6 +6,12 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.62] - 2026-12-18
+
+### Fixed
+
+- Add coverage for a severity increase while the detector signal remains continuously open. (boros#1368)
+
 ## [0.4.61] - 2026-12-18
 
 ### Fixed
