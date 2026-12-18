@@ -1,7 +1,7 @@
 import { type CardStatus, EVENT_DATA } from "@boros/shared";
 import { z } from "zod";
 import type { Db } from "../db/database";
-import { listedKey } from "../heart/support";
+import { type BoardHistory, boardSamples } from "./board-samples";
 import type {
   BlockedWait,
   DecisionWait,
@@ -16,10 +16,10 @@ import { sloWindow } from "./slo";
 
 /**
  * Gathers the SLOs' inputs (boros#372) from the event log, and from the heart's tables where the log has no data yet:
- * the decision ledger, the escalation ladder's questions (FIX-61), the cached cards and the time of each project's last listing.
+ * the decision ledger, the escalation ladder's questions (FIX-61) and the cached cards.
  */
 export interface SloSourceDeps {
-  db: Pick<Db, "all" | "kvGet">;
+  db: Pick<Db, "all">;
   now: () => Date;
   /** The registered projects' slugs: each gives a board sample. */
   projects: () => string[];
@@ -193,6 +193,73 @@ export function heartStarts(db: Pick<Db, "all">, now: number): HeartStart[] {
   });
 }
 
+const ListedRow = z.object({ at: z.string(), data: z.string() });
+const EatRow = z.object({ at: z.string(), project: z.string(), data: z.string() });
+
+/**
+ * Each project's board listings (`board.listed`) in `[from, to]`, with the last one before `from`: the board a
+ * window's first minutes held.
+ */
+export function boardListings(
+  db: Pick<Db, "all">,
+  projects: string[],
+  from: number,
+  to: number,
+): Map<string, number[]> {
+  const out = new Map<string, number[]>(projects.map((p) => [p, []]));
+  const add = (raw: unknown): void => {
+    const row = ListedRow.safeParse(raw);
+    const data = row.success ? EVENT_DATA["board.listed"].safeParse(json(row.data.data)) : null;
+    if (!row.success || !data?.success) return;
+    out.get(data.data.project)?.push(Date.parse(row.data.at));
+  };
+  for (const project of projects)
+    for (const raw of db.all<unknown>(
+      `SELECT at, data FROM events WHERE card IS NULL AND kind = 'board.listed' AND at < ?
+         AND json_extract(data, '$.project') = ? ORDER BY at DESC LIMIT 1`,
+      new Date(from).toISOString(),
+      project,
+    ))
+      add(raw);
+  for (const raw of db.all<unknown>(
+    "SELECT at, data FROM events WHERE card IS NULL AND kind = 'board.listed' AND at >= ? AND at <= ? ORDER BY seq",
+    new Date(from).toISOString(),
+    new Date(to).toISOString(),
+  ))
+    add(raw);
+  return out;
+}
+
+/** When the user basked each project (its eat paused with reason `bask`), from its eat.changed events. */
+export function baskedProjects(db: Pick<Db, "all">, now: number): Map<string, Interval[]> {
+  const changes = new Map<string, { at: number; on: boolean }[]>();
+  for (const raw of db.all<unknown>(
+    "SELECT at, project, data FROM events WHERE card IS NULL AND kind = 'eat.changed' AND at <= ? ORDER BY seq",
+    new Date(now).toISOString(),
+  )) {
+    const row = EatRow.safeParse(raw);
+    const data = row.success ? EVENT_DATA["eat.changed"].safeParse(json(row.data.data)) : null;
+    if (!row.success || !data?.success) continue;
+    const on = data.data.state === "paused" && data.data.reason === "bask";
+    changes.set(row.data.project, [
+      ...(changes.get(row.data.project) ?? []),
+      { at: Date.parse(row.data.at), on },
+    ]);
+  }
+  return new Map([...changes].map(([project, c]) => [project, intervalsOf(c)]));
+}
+
+/** What the board SLO of the window ending at `now` is measured from, read back from the event log. */
+export function boardHistory(
+  db: Pick<Db, "all">,
+  projects: string[],
+  t: SloThresholds,
+  now: number,
+): BoardHistory {
+  const w = sloWindow(now, t.windowDays);
+  return { projects, listings: boardListings(db, projects, w.from, w.to), basked: baskedProjects(db, now) };
+}
+
 /** Decisions recorded in the ledger, by card. */
 function decisionTimes(db: Pick<Db, "all">, since: number): Map<string, number[]> {
   const rows = db.all<{ project: string; card_id: string; created_at: string }>(
@@ -297,8 +364,8 @@ export function parseTagDates(output: string): Release[] {
 
 /**
  * The SLOs' inputs at `deps.now()`. The event log is read back two windows, so that a wait that began before the
- * window and ended in it is whole. The board is sampled now, from each project's last listing: the log records no
- * listing yet.
+ * window and ended in it is whole. The board is sampled each minute of the window from its recorded listings
+ * (boros#1374).
  */
 export function sloInputs(deps: SloSourceDeps, t: SloThresholds): SloInputs {
   const now = deps.now().getTime();
@@ -310,11 +377,7 @@ export function sloInputs(deps: SloSourceDeps, t: SloThresholds): SloInputs {
     decisions: decisionWaits(stints, decisionTimes(deps.db, since)),
     release: { releases: deps.releases(), starts: heartStarts(deps.db, now), busy: busyNow },
     board: {
-      samples: deps.projects().map((project) => {
-        const listed = deps.db.kvGet(listedKey(project));
-        const listedAt = listed === null ? Number.NaN : Date.parse(listed);
-        return { project, at: now, listedAt: Number.isNaN(listedAt) ? null : listedAt };
-      }),
+      samples: boardSamples(boardHistory(deps.db, deps.projects(), t, now), sloWindow(now, t.windowDays)),
       offline: offline(deps.db, now),
     },
     ready: {

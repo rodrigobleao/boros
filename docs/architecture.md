@@ -304,7 +304,15 @@ current-state tables stay the source of truth: nothing is rebuilt by replaying.
 
 - **Vocabulary** (`packages/shared/src/events.ts`): the closed list of kinds, actors and the data of each. Card events
   (created, status changed, merged, phase changed) and system events (heart start and stop, eat state, quota, connectivity, holds,
-  commands, user messages and notifications by reference). No free text, personal data or tokens.
+  board listings, commands, user messages and notifications by reference). No free text, personal data or tokens.
+- **Board SLO** (boros#1374): each listing of a project's cards from GitHub appends a `board.listed` system event
+  naming the project in its data (subject project `""`, so a project's Activity is not one line per reconcile).
+  `slo/sources.ts` reads back each project's listings of the SLO window, plus the last one before it, and
+  `slo/board-samples.ts` samples every minute of the window: a sample holds the project's last listing at that minute
+  and is bad when it is older than `slo.board.maxStaleSeconds`. No sample is taken before a project's first recorded
+  listing nor while the user basked it (its `eat.changed` paused with reason `bask`: the heart does not list a basked
+  project), and minutes GitHub was unreachable (`connectivity.changed`) are left out. Read from the log alone, the
+  measure is the same after a restart.
 - **Writer** (`events/log.ts`): `EventLog.append` is the only one. Inside a `Db.tx`, the event commits or rolls back
   with its change. Card events are kept with the card; system events are pruned by the janitor after the
   `disk.systemEventDays` setting (default 90, read at each prune, so a change applies without a restart), and first
