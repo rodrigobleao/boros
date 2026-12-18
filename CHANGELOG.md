@@ -6,6 +6,18 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.60] - 2026-12-18
+
+### Changed
+
+- Reduce prompt context per round with measured deltas (boros#1283)
+
+### Fixed
+
+- Quota and tick-step tests assume the tick awaits the quota read (boros#1334)
+- usage.weekly_reserve notification event is no longer sent (boros#1339)
+- Make the system event retention age a user setting (boros#1338)
+
 ## [0.4.59] - 2026-12-18
 
 ### Fixed
