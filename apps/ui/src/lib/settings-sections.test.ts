@@ -97,6 +97,12 @@ describe("settings sections", () => {
   });
 });
 
+describe("the sessions section", () => {
+  it("lists the sessions section so the start limits can be changed", () => {
+    expect(SETTINGS_SECTIONS.map((s) => s.key)).toContain("sessions");
+  });
+});
+
 describe("the self-consumption section", () => {
   it("lists self-consumption and no Always Feasting section", () => {
     const keys = SETTINGS_SECTIONS.map((s) => s.key);
