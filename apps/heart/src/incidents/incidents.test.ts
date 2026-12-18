@@ -113,6 +113,18 @@ describe("incidents", () => {
     expect(t.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM incidents")?.n).toBe(1);
   });
 
+  it("raises the severity of an incident whose signal stays open without raising its count", () => {
+    const t = setup();
+    const f = fake();
+    t.registry.register(f.detector);
+    t.tick(0);
+    f.state.severity = "critical";
+    t.tick(1);
+    const all = t.incidents.open();
+    expect(all).toHaveLength(1);
+    expect(all[0]).toMatchObject({ severity: "critical", count: 1, state: "open" });
+  });
+
   it("refuses a second open incident for the same detector and key in the database", () => {
     const t = setup();
     const f = fake();
