@@ -1,3 +1,8 @@
+import { once } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { describe, expect, it } from "vitest";
@@ -64,8 +69,25 @@ describe("Claude adapter inspector tools", () => {
   });
 });
 
+// The agent sandbox denies listening on a unix socket (EPERM), which the Codex relay needs.
+async function canListenOnUnixSocket(): Promise<boolean> {
+  const dir = mkdtempSync(join(tmpdir(), "br-probe-"));
+  const server = createServer();
+  try {
+    server.listen(join(dir, "s"));
+    await once(server, "listening");
+    return true;
+  } catch {
+    return false;
+  } finally {
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+const socketsAllowed = await canListenOnUnixSocket();
+
 describe("Codex adapter inspector tools", () => {
-  it("exposes only the tools supplied for the current turn", async () => {
+  it.skipIf(!socketsAllowed)("exposes only the tools supplied for the current turn", async () => {
     const bridge = await codexInspector([echo]);
     const client = new Client({ name: "test", version: "1" });
     try {
