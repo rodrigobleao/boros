@@ -16,3 +16,4 @@ when it is no longer true.
 - A card adding a migration needs apps/heart/src/db/migrations.ts (the registry) in its write scope too: scopeMatcher gives the registry no exemption (HEART-107)
 - A card adding a migration needs apps/heart/src/db/migrations.ts (the registry) in its write scope too; ask for it with a scope request up front (HEART-80)
 - To test a migration's backfill, open a Db file with { migrations: MIGRATIONS.filter((m) => m.version < N) }, insert the old rows, close it, then reopen with all migrations (HEART-163)
+- Project lessons live in .claude/rules/lessons/<area>.md by area rules in the `lessons` setting; `node scripts/split-lessons.mjs check <old-file>` verifies a migration kept every lesson once (boros#997)

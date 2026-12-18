@@ -64,10 +64,24 @@ export const CellResolution = z.object({
   waits: z.boolean(),
   /** The pick is of the author's family: no usable link of another family. */
   sameFamily: z.boolean(),
+  /**
+   * The review rule (#1280) that matched this review: `applied` when its preferred AI took the work, otherwise
+   * `fallback` says why it could not and the chain decided. Absent when no rule matched.
+   */
+  rule: z
+    .object({
+      name: z.string(),
+      prefers: z.string(),
+      applied: z.boolean(),
+      fallback: z.string().nullable(),
+    })
+    .optional(),
 });
 export type CellResolution = z.infer<typeof CellResolution>;
 
-/** A runtime as Settings > AI > Tools shows it. */
+const Quota = z.object({ session: UsageWindow, weekly: UsageWindow }).nullable();
+
+/** A runtime as the AI page's Tools tab shows it. */
 export const RuntimeTool = z.object({
   runtime: RuntimeId,
   enabled: z.boolean(),
@@ -79,7 +93,19 @@ export const RuntimeTool = z.object({
   /** Passed the isolation test: may run executor roles (fang, handoff). */
   isolated: z.boolean(),
   authKind: AuthKind,
-  /** The models it offers: its tiers' and the extra ones of its settings. */
+  setup: z
+    .array(
+      z.object({
+        step: z.enum(["install", "login", "isolate", "enable"]),
+        done: z.boolean(),
+        action: z.string().min(1),
+      }),
+    )
+    .optional(),
+  nextStep: z.string().nullable().optional(),
+  quota: Quota.optional(),
+  quotaPlain: z.string().optional(),
+  modelsSource: z.enum(["reported", "configured"]).optional(),
   models: z.array(z.string()),
 });
 export type RuntimeTool = z.infer<typeof RuntimeTool>;
@@ -95,7 +121,9 @@ export const CatalogueAi = z.object({
   ai: AiEntry,
   health: AiHealth,
   /** Its runtime's quota windows; null when the runtime reports none. */
-  quota: z.object({ session: UsageWindow, weekly: UsageWindow }).nullable(),
+  quota: Quota,
+  plain: z.string().min(1).optional(),
+  action: z.string().min(1).optional(),
 });
 export type CatalogueAi = z.infer<typeof CatalogueAi>;
 
@@ -123,6 +151,7 @@ export type AiPerformance = z.infer<typeof AiPerformance>;
 
 /** GET /api/routing */
 export const RoutingState = z.object({
+  revision: z.string().optional(),
   matrix: RoutingMatrix,
   catalogue: z.array(CatalogueAi),
   runtimes: z.array(RuntimeTool),

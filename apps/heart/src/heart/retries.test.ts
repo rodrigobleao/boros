@@ -2,13 +2,24 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Card } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
-import { approve, git, newCard, report, setup, stopHeart } from "../../test/heart-setup";
+import { approve, git, newCard, report, setup, stopHeart, until } from "../../test/heart-setup";
 import type { CardsBackend } from "../core/backend";
+import type { Heart } from "../heart";
 import type { LockfileExec } from "../pipeline/recovery";
 import type { FakeScript } from "../runtimes/fake";
 import { createApp } from "../server/app";
+import { triageRows } from "./blocked-triage";
 
 afterEach(stopHeart);
+
+/**
+ * Wait for blocked-card triage (#1278) to be done with the card's newest stop, and return what it decided.
+ */
+async function triaged(heart: Heart, card = "APP-1") {
+  const stop = heart.recovery.stops.list("app", card).at(-1)?.id;
+  await until(() => triageRows(heart, "app", card).some((r) => r.stopId === stop && r.step === "done"));
+  return triageRows(heart, "app", card).find((r) => r.stopId === stop);
+}
 
 describe("retrying a blocked card", () => {
   const BRANCH = "feat/APP-1-card-app-1";
@@ -535,6 +546,27 @@ describe("blocked-card recovery (ADR 0040)", () => {
     expect(brief).toContain("**Why it was blocked:** the build tool is missing");
   });
 
+  it("starts an automatic retry and the user's retry by self-consumption, without an eat or a bite (boros#1203)", async () => {
+    const t = await recovering(blockedFang("the build tool is missing"));
+    await t.bite();
+    expect(t.status()).toBe("blocked");
+    t.settings.update({ selfConsumption: { mode: "on", eligibleRisks: ["low"] } });
+    // The automatic retry moves the card to Ready; the next tick starts it by itself.
+    await t.later(10_000);
+    expect(t.status()).not.toBe("blocked");
+    await t.heart.idle();
+    await t.later(0);
+    await t.heart.idle();
+    expect(t.fangs()).toHaveLength(2);
+    expect(t.status()).toBe("blocked");
+    // Its retries used, the user retries it: the tick starts it again by itself.
+    await t.heart.retryCard("app", "APP-1", "the tool is installed now");
+    await t.later(0);
+    await t.heart.idle();
+    expect(t.fangs()).toHaveLength(3);
+    expect(t.heart.economy.eatState("app").state).toBe("idle");
+  });
+
   it("stores repeated agent failures as a crash, not as the fang reporting blocked", async () => {
     // Every turn repeats one tool call past quality.loopDetection (3), so the session stops it as a failed turn.
     const t = await recovering({
@@ -555,6 +587,9 @@ describe("blocked-card recovery (ADR 0040)", () => {
     await t.bite();
     expect(t.status()).toBe("blocked");
     expect(t.stops().at(-1)).toContain("No automatic retry");
+    // ADR 0040's plan defers this cause to the digest and triage adds no retry of its own: nothing is pending.
+    await triaged(t.heart);
+    expect(t.heart.recovery.get("app", "APP-1")?.dueAt).toBeNull();
     await t.later(3_600_000);
     expect(t.status()).toBe("blocked");
     const item = await t.failure();
@@ -906,7 +941,13 @@ describe("blocked-card recovery (ADR 0040)", () => {
     await t.bite();
     expect(t.status()).toBe("blocked");
     expect(t.stops().at(-1)).toContain("**Cause:** `review_exhausted`");
-    expect(t.heart.recovery.get("app", "APP-1")?.dueAt).toBeNull();
+    // ADR 0040 plans no retry for it; the one that follows is triage's (#1278), with the open findings quoted.
+    expect(t.stops().at(-1)).toContain("No automatic retry");
+    const row = await triaged(t.heart);
+    const record = t.heart.recovery.get("app", "APP-1");
+    expect(row?.action).toBe("retry");
+    expect(record?.dueAt).not.toBeNull();
+    expect(record?.reason).toContain("boros triage (#1278)");
   });
 
   it("has the live fang resolve a conflict found at merge, and merges once CI is green on the resolution (FIX-238)", async () => {

@@ -37,6 +37,18 @@ Whether another card is merged comes from the "Related cards" section in the bri
 card's branch commits never reach the default branch, and your sandbox cannot fetch: never judge a merge from commit
 ancestry or from local refs. A branch behind the default branch is not a finding: boros rebases it before merging.
 
+## Questions
+
+If you cannot judge the change without an answer from the boros chat, end with a `boros-question` block instead of the
+verdict:
+
+```boros-question
+{"question": "…"}
+```
+
+The answer comes back to you, then you give your verdict. When nobody answers in time, or you ask too often, judge
+with what you have.
+
 ## Verdict (always the last thing in your final message)
 
 ```boros-verdict
@@ -47,20 +59,33 @@ Use `"changes"` with findings, most severe first. Each finding is an object:
 
 - `severity`: `"blocking"` (this change breaks an acceptance criterion, the write scope, the Constitution or a project
   rule), `"nit"` (worth saying, not worth another round) or `"pre_existing"` (a real problem the change did not add).
+- `class`: what it is about: `"correctness"` (a bug), `"security"`, `"acceptance"` (a criterion not met, or not
+  covered by a test), `"docs"` (a document the change makes untrue, check 7), `"tests"` (tests beyond the criteria),
+  `"refactor"` or `"style"` (naming, layout, the wording of a document that is still true).
 - `file` and `line`: where it is.
 - `summary`: what is wrong, in one sentence.
 - `evidence`: the code you saw that proves it (quote the lines), and/or `rule`: the rule it breaks
   (`AGENTS.md: …`, `.claude/rules/testing.md: …`, `Constitution: Never 3`, an ADR, an acceptance criterion).
 
 ```boros-verdict
-{"verdict": "changes", "findings": [{"severity": "blocking", "file": "src/cards.ts", "line": 92, "summary": "a cancelled card is dropped from the board", "evidence": "92: cards.filter((c) => c.status !== \"cancelled\")", "rule": "AGENTS.md: ids are never reused"}, {"severity": "nit", "file": "src/cards.ts", "line": 40, "summary": "`list` would read better as `cards`"}]}
+{"verdict": "changes", "findings": [{"severity": "blocking", "class": "correctness", "file": "src/cards.ts", "line": 92, "summary": "a cancelled card is dropped from the board", "evidence": "92: cards.filter((c) => c.status !== \"cancelled\")", "rule": "AGENTS.md: ids are never reused"}, {"severity": "nit", "file": "src/cards.ts", "line": 40, "summary": "`list` would read better as `cards`"}]}
 ```
 
 **Earlier rounds.** When the brief lists "Findings of earlier review rounds" (`F1`, `F2`, …), check each open and
 disputed one against the code and say what you found in `previous`: `"resolved"` when it is fixed, or when the fang's
 dispute is right, `"open"` when it still holds. A finding that is about an earlier one names it with
 `"previous": <number>`. Never raise a resolved finding again, unless the code regressed: then add `"regressed": true`
-and the evidence you see now.
+and the evidence you see now. A finding that is about an earlier one keeps its `file` and quotes the same code in its
+`evidence` (or names it with `previous`), even when you word it differently: the heart matches it to the earlier
+number. A `deferred` finding was
+filed elsewhere (the brief says where): never raise it again unless it is a correctness, security or acceptance
+problem.
+
+**Later rounds converge.** On every review of a pull request after its first, a new finding that is a nit or is
+classed `tests`, `refactor` or `style` does not send the card back: the heart files it in the sweep ledger (or joins
+the sweep item or card that already tracks it) and lists it as deferred in the round's review. New `correctness`,
+`security`, `acceptance` and `docs` findings (or ones without a class) still request changes, so class every finding
+honestly: a stale document is `docs` and is fixed in this pull request (check 7), on any round.
 
 ```boros-verdict
 {"verdict": "changes", "previous": [{"finding": 1, "state": "resolved"}, {"finding": 2, "state": "open"}], "findings": [{"previous": 3, "regressed": true, "severity": "blocking", "file": "src/cards.ts", "line": 92, "summary": "a cancelled card is dropped again", "evidence": "92: cards.filter((c) => c.status !== \"cancelled\")"}]}

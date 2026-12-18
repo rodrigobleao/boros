@@ -8,18 +8,21 @@ import {
   type Project,
   type QueueEntryView,
   RUNTIMES,
+  type RuntimeId,
 } from "@boros/shared";
 import { LocalMergeQueue } from "../connectivity/integration";
 import { resyncWrites, savedPullRequestNumber } from "../connectivity/resync";
 import type { ProjectFeastState } from "../feast/allocate";
+import type { QuotaWakeup } from "../feast/wakeups";
 import type { Heart } from "../heart";
 import { footprintLine } from "../janitor/footprint";
 import { mergeHistory } from "../pipeline/card-stops";
 import { type BlockCause, FREE_RETRY } from "../pipeline/recovery";
 import { readRestructures } from "../pipeline/runner/scope";
 import { type Combined, testCombined } from "../queue/combined";
+import { resolveCell } from "../routing/resolve";
 import { diagnoseBreakers } from "../safety/breaker-diagnosis-heart";
-import { type BudgetPolicy, budgetHold, budgetPolicy } from "../scheduler/budget-policy";
+import { type BudgetPolicy, budgetPolicy } from "../scheduler/budget-policy";
 import { concurrencyRules, exclusiveFilesIn, exclusiveGlobs } from "../scheduler/concurrency";
 import { dependencyIds, dependencyResolver } from "../scheduler/dependencies";
 import { freeDiskGb } from "../scheduler/environment";
@@ -30,6 +33,7 @@ import { decideParallelism, diskLimit, type LoadSignals } from "../scheduler/par
 import { specHoldReason, unproducedContracts } from "../scheduler/preflight";
 import { type Promotion, planPromotions } from "../scheduler/promotion";
 import { type QueueLine, queueEntries } from "../scheduler/ready-queue";
+import { effectiveRisk } from "../scheduler/risk";
 import { parseScope, type Scope } from "../scheduler/scope";
 import { capReason, overCap } from "../scheduler/scope-cap";
 import {
@@ -145,7 +149,7 @@ export class HeartScheduling {
    * What the scheduler plans a project's cards from: the running cards' leases (every project's: repositories may be
    * shared), the overlap rules with the project's shared-file limit, and how long each card waited (FIX-87).
    */
-  schedulingInput(this: Heart, cards: Card[]): SchedulingInput {
+  schedulingInput(this: Heart, cards: Card[], requestedCard?: string): SchedulingInput {
     const slug = cards[0]?.project ?? "";
     const byKey = new Map(cards.map((c) => [`${c.project}/${c.id}`, c]));
     const leased = this.d.db
@@ -191,7 +195,7 @@ export class HeartScheduling {
       waitsOn: this.runningWaits(),
       // Files cards' branches were seen to move or delete: each card holds them alone until it merges (HEART-169).
       restructures: readRestructures(this.d.db, slug),
-      ...(budget ? { budget } : {}),
+      ...(budget ? { budget: requestedCard ? { ...budget, requestedCard } : budget } : {}),
       queued: new Set(
         this.queue
           .view(slug)
@@ -340,9 +344,15 @@ export class HeartScheduling {
    * respects the files reserved for the aged cards ahead of it (FIX-99). A card whose start is in flight is never
    * picked again (launch would start nothing and the slot would be spent), though its lease still holds its files.
    */
-  pick(this: Heart, cards: Card[], filter: (c: Card) => boolean, want: Want = () => true): Card | undefined {
+  pick(
+    this: Heart,
+    cards: Card[],
+    filter: (c: Card) => boolean,
+    want: Want = () => true,
+    requestedCard?: string,
+  ): Card | undefined {
     const idle = (c: Card) => !this.running.has(`${c.project}/${c.id}`) && want(c);
-    return pickBatch(this.schedulingInput(cards), 1, this.startable(cards, filter), idle)[0];
+    return pickBatch(this.schedulingInput(cards, requestedCard), 1, this.startable(cards, filter), idle)[0];
   }
 
   /** The cards the heart may start, among those passing `filter`. */
@@ -375,8 +385,7 @@ export class HeartScheduling {
       !this.wakeups.holding(c.project, c.id, now) &&
       // Main is red: only the incident's fix starts (FIX-110).
       this.mainHold(c.project, c) === null &&
-      // A burned error budget holds the boros project's features until its SLOs recover (boros#1199).
-      budgetHold(c, this.budgetOf(c.project)) === null &&
+      // planBatch applies the error budget to all competing cards, including reservations.
       filter(c);
   }
 
@@ -402,6 +411,52 @@ export class HeartScheduling {
   }
 
   /**
+   * Which of a project's cards the tick may start now: the economy's filter (an eat takes every risk, self-consumption
+   * only its eligible ones), and, for a start that comes from self-consumption alone, no card routed to a runtime that
+   * refused a card's turn for quota until that wake-up is due or a reading shows the window reset (ADR 0051,
+   * boros#1203). Cards routed to other runtimes keep starting. The pending wake-ups are read once per call.
+   */
+  dispatchable(this: Heart, project: string): (c: Card) => boolean {
+    const eligible = this.economy.eligible(project);
+    if (!this.economy.selfConsumed(project)) return eligible;
+    const held = this.quotaHeldRuntimes();
+    if (held.size === 0) return eligible;
+    return (c) => eligible(c) && !held.has(this.cardRuntime(project, c));
+  }
+
+  /**
+   * Why self-consumption starts no card of this one's runtime now, or null (boros#1203): another card of that runtime
+   * waits for a quota wake-up that is not due. Null whenever the start would come from an eat or a paused eat's try.
+   */
+  runtimeQuotaHold(this: Heart, project: string, card: Card): string | null {
+    if (!this.economy.selfConsumed(project)) return null;
+    const runtime = this.cardRuntime(project, card);
+    const w = this.quotaHeldRuntimes().get(runtime);
+    if (!w) return null;
+    return `quota: ${runtime} refused ${w.card}'s turn for its ${w.window} window; self-consumption starts no card of ${runtime} until ${w.wakeAt} or a reading shows the window reset`;
+  }
+
+  /** Runtimes with a pending quota wake-up not due yet, each with its soonest one (ADR 0051). */
+  quotaHeldRuntimes(this: Heart): Map<RuntimeId, QuotaWakeup> {
+    const now = this.now().toISOString();
+    const held = new Map<RuntimeId, QuotaWakeup>();
+    for (const w of this.wakeups.pending())
+      if (w.runtime !== null && w.wakeAt > now && !held.has(w.runtime)) held.set(w.runtime, w);
+    return held;
+  }
+
+  /** The runtime a card's fang would run on: its pinned model's (UI-50), or the routing matrix's pick (ADR 0056). */
+  cardRuntime(this: Heart, project: string, card: Card): RuntimeId {
+    if (card.modelOverride) return card.modelOverride.runtime;
+    const s = this.d.settings.get();
+    const cell = resolveCell(s, "fang", effectiveRisk(card, project, s), {
+      installed: (runtime) => this.d.adapters[runtime] !== undefined,
+      cooling: (entry) => this.sessions.cooldowns.cooling(entry.id),
+    });
+    return s.ais.find((e) => e.id === cell.pick)?.runtime ?? this.economy.runtime();
+  }
+
+  /**
    * Why a spec-backed card may not start yet: its spec folder is not on its repository's default branch, or that is not
    * known yet (ADR 0036). Null for any other card, and once the spec is there. Never waits: an unknown answer starts a
    * check in the background, which wakes the loop when it settles.
@@ -423,7 +478,12 @@ export class HeartScheduling {
 
   /** Why a card cannot take its files now because they are reserved for an aged card ahead of it, or null (FIX-99). */
   reservedReason(this: Heart, cards: Card[], id: string, filter: (c: Card) => boolean): string | null {
-    const plan = planBatch(this.schedulingInput(cards), 1, this.startable(cards, filter), (c) => c.id === id);
+    const plan = planBatch(
+      this.schedulingInput(cards, id),
+      1,
+      this.startable(cards, filter),
+      (c) => c.id === id,
+    );
     return plan.reserved.has(id) ? (plan.waiting.get(id) ?? null) : null;
   }
 
@@ -490,6 +550,7 @@ export class HeartScheduling {
         this.asPlanned(slug, cards),
         (c) => c.id === id || eligible(c),
         (c) => c.id === id,
+        id,
       );
       if (!picked) {
         left.push(key);
@@ -547,6 +608,7 @@ export class HeartScheduling {
         this.asPlanned(entry.project, cards),
         (c) => c.id === entry.card || eligible(c),
         (c) => c.id === entry.card,
+        entry.source === "bite" ? entry.card : undefined,
       );
       if (!picked) continue;
       this.launch(project, picked);
@@ -617,8 +679,13 @@ export class HeartScheduling {
       this.now().toISOString(),
     );
     // Every way a card starts (tick, bite, resume, express) refreshes its write scope first (FIX-107).
+    // A start on a runtime whose quota reading is unknown or expired reads it first, without a model call (boros#1300).
     const p = this.freshScope(project, card)
-      .then((fresh) => (fresh ? this.runner.run(project, fresh) : undefined))
+      .then(async (fresh) => {
+        if (!fresh) return undefined;
+        await this.readQuotasBeforeStart();
+        return this.runner.run(project, fresh);
+      })
       .catch((e) => this.problem(e, `${card.id}`))
       .finally(() => {
         this.running.delete(key);
@@ -840,7 +907,7 @@ export class HeartScheduling {
         continue;
       }
       if (left <= 0) continue;
-      const eligible = this.economy.eligible(slug);
+      const eligible = this.dispatchable(slug);
       const picked = this.pick(cards, eligible, (c) => c.id === id);
       if (!picked) continue;
       this.launch(project, picked);
@@ -859,7 +926,7 @@ export class HeartScheduling {
     for (const project of projects) {
       const cards = cardsBy.get(project.slug);
       if (!cards) continue;
-      const eligible = this.economy.eligible(project.slug);
+      const eligible = this.dispatchable(project.slug);
       const card = this.pick(cards, eligible, isCriticalFix);
       if (!card) continue;
       this.launch(project, card, true);
@@ -887,7 +954,7 @@ export class HeartScheduling {
         const [p, c] = asked.split("/") as [string, string];
         if (this.running.has(asked) && this.runner.pauseRequested(p, c)) continue;
       }
-      const eligible = this.economy.eligible(slug);
+      const eligible = this.dispatchable(slug);
       if (!this.pick(cards, eligible, (c) => c.id === id)) continue;
       const candidates = this.runner
         .pausable()
@@ -1084,11 +1151,11 @@ export class HeartScheduling {
       this.refreshScopesInBackground(p, cardsBy.get(p.slug) ?? cards);
     }
     const startableIn = (slug: string) =>
-      this.pick(cardsBy.get(slug) ?? [], this.economy.eligible(slug)) !== undefined;
+      this.pick(cardsBy.get(slug) ?? [], this.dispatchable(slug)) !== undefined;
     const states = this.economy.states(slugs, startableIn);
 
     const runnableIn = (slug: string, cards: Card[]) => {
-      const eligible = this.economy.eligible(slug);
+      const eligible = this.dispatchable(slug);
       const unproduced = unproducedContracts(cards);
       return (c: Card) =>
         !isHeartCard(c) &&
@@ -1164,7 +1231,7 @@ export class HeartScheduling {
       const slug = this.economy.next(states);
       if (!slug) break;
       const st = states.find((x) => x.project === slug);
-      const eligible = this.economy.eligible(slug);
+      const eligible = this.dispatchable(slug);
       const card = this.pick(cardsBy.get(slug) ?? [], (c) => eligible(c) && fits(c));
       if (!st) break;
       if (!card) {
@@ -1204,7 +1271,7 @@ export class HeartScheduling {
         this.lessons.publishDue(
           (c) =>
             this.economy.hungry(c.project) &&
-            this.economy.eligible(c.project)(c) &&
+            this.dispatchable(c.project)(c) &&
             // A lessons pull request only needs CI: it waits while a CI incident pauses the project (FIX-97).
             !this.ciHealth.paused(c.project),
         );

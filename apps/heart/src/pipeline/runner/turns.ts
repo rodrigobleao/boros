@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Card, CardPhase, Project } from "@boros/shared";
 import { Connectivity } from "../../connectivity/connectivity";
+import { withGitSignal } from "../../git";
 import { worktreeFolder } from "../../provisioning/worktrees";
 import type { Unavailable } from "../../sessions/availability";
 import type { FailOver, TurnResult } from "../../sessions/manager";
@@ -11,6 +12,20 @@ import { RESTART_CALLED_OFF } from "../resume";
 import type { CardRunner } from "../runner";
 import { switchedComment } from "./failover";
 import { errorText, HELD_NOTE, HeldOffline, OFFLINE_REASON } from "./support";
+
+/** A run can stall before the session supervisor has a turn to watch. */
+export class PreTurnStall extends Error {
+  constructor(step: string) {
+    super(
+      `The card stalled before sending a fang turn while ${step} (limit ${PRE_TURN_LIMIT_MS / 60_000} minutes).`,
+    );
+  }
+}
+
+const PRE_TURN_LIMIT_MS = 3 * 60_000;
+
+/** Keyed by the active run, so a retry starts its own watch even if it resumes the same fang session. */
+export const preparingRuns = new WeakSet<{ fang: string | null }>();
 
 /** The gate fang turns wait at while a self-update is about to restart (HEART-118). */
 export interface TurnGate {
@@ -23,9 +38,57 @@ export interface TurnGate {
 
 /**
  * Keeping a card's turns alive: the turn gate of a self-update (HEART-118), holds while boros is offline (FIX-77) and
- * the switch to the next AI after an availability failure (ADR 0031). Stalls are the session supervision's (HEART-122).
+ * the switch to the next AI after an availability failure (ADR 0031). Session supervision takes over after a turn
+ * is sent (HEART-122).
  */
 export class RunnerTurns {
+  /** Record a preparation step in the fang's chat and bound the wait independently of turn supervision. */
+  async prepareTurn<T>(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    step: string,
+    go: (signal?: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    const run = this.active.get(`${project.slug}/${card.id}`);
+    if (!run || !preparingRuns.has(run)) return go();
+    const { fang } = run;
+    if (fang) this.d.tell(project.slug, fang, `Preparing the fang turn: ${step}.`);
+    const controller = new AbortController();
+    let timer: NodeJS.Timeout | undefined;
+    const elapsed = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        const error = new PreTurnStall(step);
+        reject(error);
+        controller.abort(error);
+      }, PRE_TURN_LIMIT_MS);
+    });
+    try {
+      return await Promise.race([withGitSignal(controller.signal, go), elapsed]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** An intentional wait can span several preparation deadlines. Keep its reason visible until it ends. */
+  async waitBeforeTurn<T>(
+    this: CardRunner,
+    project: Project,
+    sessionId: string,
+    step: string,
+    go: () => Promise<T>,
+  ): Promise<T> {
+    const progress = () => this.d.tell(project.slug, sessionId, `Preparing the fang turn: ${step}.`);
+    progress();
+    const timer = setInterval(progress, PRE_TURN_LIMIT_MS);
+    timer.unref();
+    try {
+      return await go();
+    } finally {
+      clearInterval(timer);
+    }
+  }
+
   /** Who does a phase's work: the session, and the runtime and model it runs on (HEART-165). */
   phaseWho(this: CardRunner, sessionId: string | null): PhaseWho {
     if (!sessionId) return {};
@@ -91,7 +154,10 @@ export class RunnerTurns {
     const reply = await new Promise<string>((resolve) => this.replyWaiters.set(sessionId, resolve));
     this.questions.delete(sessionId);
     if (/^cancel\b/i.test(reply.trim()) || this.cancelledWhy(project, card)) return null;
-    await this.d.setCardStatus(project, card, "in_progress");
+    // Bounded like any preparation step: the resumed fang has no turn to supervise yet.
+    await this.prepareTurn(project, card, "resuming the card after the answer", () =>
+      this.d.setCardStatus(project, card, "in_progress"),
+    );
     return reply;
   }
 
@@ -108,13 +174,19 @@ export class RunnerTurns {
     sessionId: string,
     message: string,
   ): Promise<TurnResult> {
-    await this.atTurnGate();
+    const gate = () =>
+      this.turnGate
+        ? this.waitBeforeTurn(project, sessionId, "waiting for the turn gate", () => this.atTurnGate())
+        : this.atTurnGate();
+    await gate();
+    if (this.cancelledWhy(project, card)) return { text: "", isError: true, costUsd: 0, tokens: 0 };
     let turn = await this.untilCancelled(project, card, this.sendTracked(project, card, sessionId, message));
     while (!turn.escalated && this.abortedForRestart.delete(sessionId)) {
       // It ended just as it was interrupted: what it said stands.
       if (!turn.isError && parseFangReport(turn.text)) break;
       if (this.cancelledWhy(project, card)) break;
-      await this.atTurnGate();
+      await gate();
+      if (this.cancelledWhy(project, card)) break;
       // The restart did not happen: its checkpoint is not one to resume from.
       this.checkpoints.clear(project.slug, card.id);
       this.resumable.takeReason(project.slug, card.id);
@@ -177,6 +249,8 @@ export class RunnerTurns {
     sessionId: string,
     text: string,
   ): Promise<TurnResult> {
+    const run = this.active.get(`${project.slug}/${card.id}`);
+    if (run) preparingRuns.delete(run);
     const turn = this.d.sessions.send(sessionId, text, "heart");
     const mark = { key: `${project.slug}/${card.id}`, turn };
     this.inTurn.set(sessionId, mark);

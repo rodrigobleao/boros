@@ -19,6 +19,7 @@ import {
   type QueueEntry,
   RenameChatRequest,
   RuntimeId,
+  SelfConsumptionMode,
   type ServerMessage,
   SetChatModeRequest,
   SetModelOverrideRequest,
@@ -52,11 +53,12 @@ import { cardAttempts } from "../supervision/cards";
 import { cardTimeline } from "../timeline/read-model";
 import { maskSecrets } from "../transcripts/mask";
 import { catalogueModelFor, modelQuotaCosts, PHASES, QUOTA_RATE_DAYS } from "../usage/ledger";
+import { readModelPerformance } from "../usage-metrics/api";
 import { activityRoutes } from "./activity-routes";
 import { bearerMatches } from "./cli-token";
 import { projectStatus } from "./projectStatus";
 import { releaseRoutes } from "./release";
-import { routingRoutes } from "./routing";
+import { routingRevision, routingRoutes } from "./routing";
 
 const COOKIE = "boros_session";
 
@@ -72,7 +74,7 @@ export interface AppDeps {
   cliToken?: string;
   /** First-run checklist (decision G7): what is still missing on this Mac. */
   setup?: () => Promise<SetupItem[]>;
-  /** Each runtime's status on this Mac, for Settings > AI and the routing matrix (ADR 0056). */
+  /** Each runtime's status on this Mac, for the AI page and the routing matrix (ADR 0056). */
   runtimeStatus?: () => Promise<Partial<Record<RuntimeId, RuntimeStatus>>>;
   /** Runtimes that passed the isolation test: the same predicate the sessions use. */
   isolated?: (runtime: RuntimeId) => boolean;
@@ -533,6 +535,18 @@ export function createApp(d: AppDeps) {
       return cliFailed(c, e);
     }
   });
+  // Switches self-consumption off or on (boros#1204): the heart reads the mode again at its next tick.
+  app.post("/api/cli/self-consumption", async (c) => {
+    const body = z
+      .object({ mode: SelfConsumptionMode, reason: z.string().trim().min(1).max(2_000).optional() })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "self-consumption takes { mode: on | off, reason? }" }, 400);
+    try {
+      return c.json({ reply: await h.switchSelfConsumption(body.data.mode, body.data.reason) });
+    } catch (e) {
+      return cliFailed(c, e);
+    }
+  });
   // Runs the head inspector's read-only tools for the CLI (ADR 0049): the same handlers heads use, nothing written.
   // Without a tool it lists every registered tool with the arguments its input schema takes.
   app.post("/api/cli/inspect", async (c) => {
@@ -863,6 +877,18 @@ export function createApp(d: AppDeps) {
       return c.json({ error: e instanceof Error ? e.message : String(e) }, 404);
     }
     return c.json(h.digest.flow(slug));
+  });
+
+  // Actual model performance (boros#1282): what each model did in a role and risk, from the event history.
+  app.get("/api/projects/:slug/model-performance", (c) => {
+    let slug: string;
+    try {
+      slug = h.projects.get(c.req.param("slug")).slug;
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 404);
+    }
+    const read = readModelPerformance(h.d.db, slug, c.req.query(), new Date());
+    return read.ok ? c.json(read.body) : c.json({ error: read.error }, 400);
   });
 
   // boros's SLOs (boros#1200): the report the error budget policy reads (boros#1199), for the UI.
@@ -1252,6 +1278,14 @@ export function createApp(d: AppDeps) {
       /"(sandbox|roles|ais|routing|runtimes|quality|scope)"/,
     );
     if (touchesSecurity && !elevated(c)) return deny(c);
+    if (patch && typeof patch === "object" && "routingRevision" in patch) {
+      if (patch.routingRevision !== routingRevision(d.settings.get()))
+        return c.json(
+          { error: "AI settings changed in another tab. Review your draft and save again." },
+          409,
+        );
+      delete patch.routingRevision;
+    }
     try {
       return c.json({ values: d.settings.update(patch), overrides: d.settings.overrides() });
     } catch (e) {

@@ -49,3 +49,8 @@ when it is no longer true.
 - detectors/tick.test.ts builds TickDetectorDeps by hand and pins the detector names: a card adding a detector or a dep needs that file in its write scope (HEART-155)
 - The kill switch leaves eat rows as they are (Safety.engage only remembers which projects were eating): test a release by what resumes and by hunger, not by an eat state change (FIX-232)
 - Heart.tick releases lease rows of cards not in heart.running (reconcileLeases): a heart test that fakes a card under way with a leases row must also set t.heart.running.set(`app/<card>`, Promise.resolve()) (FIX-255)
+- A new card hold must be checked before launch (HeartScheduling.startable and the tick's runnableIn): freshScope returning null makes launch's finally call tickSoon, which picks the same Ready card again in a loop (boros#1152)
+- A new hold in HeartScheduling.startable also needs the eat kept (economy.finish in heart/scheduling.ts tick) when nothing else would restart the held card: an eat with nothing running ends and strands it (boros#870)
+- When merging origin/main into a branch that appends a describe block to apps/heart/src/scheduler/concurrency.test.ts, git's conflict hunk can swallow the closing ` });\n});` of your block: check the braces after removing the markers (boros#968)
+- Never put a card held for a non-file reason into planBatch's `waiting` (scheduler/select.ts): Heart.tick feeds it to scopeWaits.round, which ages the card into a file reservation; leave it out of the competing cards instead (boros#1199)
+- Heart.fitsBefore (heart/update-drain.ts) always returns false, so update-drain backfill is off: a drain already holds every new start in the tick (boros#1203)

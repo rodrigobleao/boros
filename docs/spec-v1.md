@@ -25,7 +25,7 @@ boros is a personal, local-first system that plans, builds and evolves software 
 | Commands | *(free text)* = **lick**, **hatch**, **coil**, **bite**, **eat**, **shed**, **evolve**, **strike**, **milk**, **rattle**, **bask** |
 | Internal stages | flick (triage), chew (review), swallow (merge), digest (lessons) |
 | Roles | head (orchestrator), fang (executor), chew (reviewer), heart (daemon) |
-| UI | **boros** tab, **Fangs**, **Trail** (history), **Board**, **Feast**, **Always Feasting**, toggle **Today we are feasting** |
+| UI | **boros** tab, **Fangs**, **Trail** (history), **Board**, **Feast** with the **self-consumption** switch |
 | Repositories | `boros` (tool and brain), `boros-prey` (validated solutions), `boros-settings` (global settings and project registry), project repos (unchanged by adoption) |
 
 ### Brain and versions
@@ -65,7 +65,7 @@ boros is a personal, local-first system that plans, builds and evolves software 
 | 19 | Heart in **TypeScript** with the **Claude Agent SDK** (streaming input mode: multi-turn, interrupt). |
 | 20 | Each fang runs in its own **git worktree**. Merges are always one at a time (merge queue). |
 | 21 | **Adaptive parallelism**: safe parallelism = independent ready cards (no dependency, disjoint write scopes, frozen contracts); reduced automatically on CPU/memory pressure, rate-limit errors or a long merge queue; **safety ceiling 6**. |
-| 22 | Card selection: critical cards first, a critical fix before any other critical card → critical path → lowest version → oldest (ADR 0052). Critical priority applies to every card type; only the express slot stays for critical fixes. |
+| 22 | Cards are ordered by priority (critical → high → normal → low), then rank (ranked before unranked, lowest rank first), then fixes first among critical cards, then critical path, lowest version, and oldest card ([ADR 0070](adr/0070-priority-levels.md)). Critical priority applies to every card type. The express slot is reserved for critical fixes. |
 | 23 | **Merge by risk**: low/medium merge automatically when gates, acceptance verification and review pass; **high risk** (security, payments, personal data, destructive migrations, infrastructure, boros sensitive areas) waits for your approval. |
 | 24 | **Escalation**: a fang stops (`needs-decision`) when it would change a contract or ADR, add a major dependency, run a destructive migration, touch auth/permissions/sensitive data, leave scope, resolve ambiguous acceptance criteria, or exceed its budget. Other cards keep running. |
 | 25 | Web search only for head and planning. A fang that needs it asks in the project chat; you approve the search, answer, or refuse. |
@@ -76,15 +76,15 @@ boros is a personal, local-first system that plans, builds and evolves software 
 | --- | --- |
 | 26 | **Feast** window: all running eats across projects, with linked sliders (sum = 100%) setting each project's share. |
 | 27 | Shares are measured in **cost-equivalent** (tokens weighted by price) over the **current usage window**. When an agent slot frees, it goes to the project furthest below its share. Idle shares are lent to others. Manual `bite` counts. |
-| 28 | Eat pauses at **90%** of the window and **resumes automatically** after reset, with a notification. |
-| 29 | **Always Feasting**: start time = reset − **1 h margin** − (remaining quota ÷ measured burn rate), recomputed every 10 min; runs only cards with no open questions and low/medium risk; respects Feast shares; starts only after **60 min** without your activity; keeps a **20% weekly reserve**. Conservative estimate until 10 measurements exist. |
-| 30 | Toggle **Today we are feasting** ignores the inactivity rule for the day (the weekly reserve still applies). |
+| 28 | Eat uses the whole window: it pauses only when the provider refuses for quota and **resumes automatically** after reset, with a notification (ADR 0090). |
+| 29 | **Self-consumption** (ADR 0090, which supersedes ADR 0033): while on, boros starts every dispatchable card whose risk is eligible (default low, medium and high) by itself, with no planned start, no reserve and no stop threshold; unknown usage does not stop it. Respects Feast shares; `eat` and `bask` override it per project. |
+| 30 | Self-consumption is one switch, on or off (default on), set from the Feast screen, Settings, the head or the CLI. |
 
 ### Models
 
 | # | Decision |
 | --- | --- |
-| 31 | Runtimes: Claude Code (subscription) and Codex (ChatGPT Free). **Role matrix** in settings: each model × each role (head, interview, planning, fang, chew, handoff fallback, mechanical), with model tier and filters (e.g. "high-risk only"). |
+| 31 | Runtimes: Claude Code (subscription) and Codex (ChatGPT Free; boros reads its login state from `codex login status` and its models from `codex app-server`, and passes the model and reasoning effort of each AI entry to `codex exec`). **Role matrix** in settings: each model × each role (head, interview, planning, fang, chew, handoff fallback, mechanical), with model tier and filters (e.g. "high-risk only"). |
 | 32 | Default roles: Claude everywhere; Codex reviews high-risk cards and is the handoff fallback. |
 | 33 | **Handoff pack** (card, diff, commits, decisions, summary, what is left) is used to resume, continue after running out of quota, or switch models. Near the limit the heart asks the fang to checkpoint. Raw transcripts are never the handoff. |
 | 34 | Switching model: head tab → next message, seeded with the conversation so far; fang tab → checkpoint → handoff → new session. |
@@ -113,7 +113,7 @@ boros is a personal, local-first system that plans, builds and evolves software 
 | # | Decision |
 | --- | --- |
 | 44 | Three periods with configurable hours per weekday: **Work** (high, medium, low push), **Awake** (high, medium), **Sleep** (high). |
-| 45 | Event list with a priority dropdown per event (card finished, needs decision, high-risk approval, blocked, heart problem, eat/feast events, usage thresholds, weekly reserve, shed ready, new brain version…). Non-pushed events go to the in-app notification center and a summary push when Sleep ends. |
+| 45 | Event list with a priority dropdown per event (card finished, needs decision, high-risk approval, blocked, heart problem, eat/feast events, usage thresholds, shed ready, new brain version…). Non-pushed events go to the in-app notification center and a summary push when Sleep ends. |
 
 ### Data
 
@@ -169,7 +169,7 @@ The first commit contains everything below. Built and tested here with a **fake 
 3. Heart core: state.db, event bus, WebSocket, runtime adapters (Claude Agent SDK, Codex, fake), sandbox profile generator.
 4. Project files and prey: native loading of project settings, card brief, prey loader, stack detection, reference checkouts, lessons file.
 5. Scheduler: dependency graph, write-scope leases, adaptive parallelism, merge queue, risk rules, escalation.
-6. Feast and Always Feasting: usage reader, cost accounting, share allocation, start-time estimator.
+6. Feast and self-consumption: usage reader, cost accounting, share allocation.
 7. GitHub: board sync, issues, PRs, labels.
 8. Brain and prey: Constitution, head rules, control skills (interview, plan-cards, shed, evolve, hatch, coil, strike, milk), fang and chew protocols, seed prey. `bite` and `eat` are heart commands, not skills.
 9. UI: routes, sidebar, chats with streaming, model selector + usage, Board, Feast, Settings, notifications center, PWA, passkey.

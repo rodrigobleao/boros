@@ -25,7 +25,7 @@ The runtime calls a proxy of the heart on `127.0.0.1` with a token of its sessio
 2. On the Mac, run `boros key set <id>` and paste the key when asked. It is not echoed, and it goes straight to the
    login Keychain (service `boros-api-key`, account `<id>`) through `security`'s stdin, never its arguments. Run it
    again to replace a key. To remove one: `security delete-generic-password -s boros-api-key -a <id>`.
-3. Put the entry in the routing matrix where it should play.
+3. On the AI page, open Routing and put the entry in the matrix where it should play.
 
 ## How a session uses the key
 

@@ -126,8 +126,10 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   state**: `working`, `running-tool`, `waiting-model`, `waiting-quota`, `waiting-network`, `waiting-user` or
   `stalled`. Progress is an agent event, a change of activity, a tool that used CPU or wrote output, or the end of a
   wait; waits never count toward a stall or the cap. `ladder.ts` decides on each sample: a stalled agent is nudged in
-  its own session, then killed and resumed in place, then escalated; a tool with no CPU and no output is killed with
-  its process tree; an attempt at its cap is checkpointed and resumes with a wrap-up, and a second cap escalates.
+  its own session, then killed and resumed in place, then escalated. If the runtime refuses the resume, the session
+  starts fresh under the same ID without its history and receives the message it was working on. A tool with no CPU
+  and no output is killed with its process tree. An attempt at its cap is checkpointed and resumes with a wrap-up,
+  and a second cap escalates.
   Each step is recorded in `supervision_steps` (`journal.ts`) before it is taken; `sessions.ts` drives each turn
   through the ladder for the SessionManager, and an escalation ends the turn for its caller (a fang's card is blocked
   as `stalled` or `attempt_cap`). `GET /api/projects/:slug/attempts` reports each card's attempt state
@@ -211,7 +213,14 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   pieces and their write scopes are kept (kv `split-of:<project>/<card>`, FIX-222): a piece's fang brief lists them and
   says to leave their files alone, and files a piece's branch changed that a sibling owns (an earlier run did the whole
   card) are restored to the merge base's version and committed by the heart, which goes on instead of stopping
-  `out_of_scope`.
+  `out_of_scope`. A split never gives a file to two pieces (boros#1299): an answer whose pieces both write a file is
+  refused unless the piece that does not own it marks it `shared` with its owner (kept in the split record and named
+  in its brief). A card whose branch already holds work (its recorded branch, read against the default branch) splits
+  around it: the first piece, which keeps the branch, gets every file the branch changed, the later pieces lose them,
+  and the split record keeps them (`kept`): that piece's brief says the work is kept and what each later piece adds,
+  never to restore anything, and the heart never restores a kept file. A card without a branch splits as before.
+  A run that deletes a file an earlier run added on the card's branch, when the card's text does not name it, stops
+  `deleted_work` (one automatic retry) with the files put back on the branch, instead of going to review.
   Implied write scope (FIX-229, `scheduler/implied-scope.ts`): the rules of `scheduler.impliedScope` name the files
   every card of a kind needs (a changelog fragment for `brain/`, the migrations registry, any free number for an ADR
   path, sibling tests, the wiring files of a new heart or runner module). The cap check can leave implied entries out
@@ -259,8 +268,11 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   A head's batch does not stall on one failure (FIX-242): `set_priority` changes the backlog or Ready cards it can and
   lists the skipped ones with their status; a `cancel_card` depends on a failed action only through its own card, not
   through a card its reason mentions; a batch that ends with a failed or not-run action gives the head one
-  heart-initiated turn with the failures; and a head chat message refused for quota is stored (kv `head-quota:<session>`)
-  and sent again by the tick after the window resets (`HeartQuota.pauseHead`, `continuePausedHeads`). Only the head's
+  heart-initiated turn with the failures; and a head chat message refused for quota first moves to the next eligible AI
+  of the head's routing chain (boros#1285, `SessionManager.send`: each AI once per turn, the chat's conversation as the
+  new head's seed, the refused turn's tool calls told and an action it already ran refused if repeated). Only when no
+  AI is left is it stored (kv `head-quota:<session>`, the global head's too) and sent again by the tick after the
+  runtime that refused last resets, also after a restart (`HeartQuota.pauseHead`, `continuePausedHeads`). Only the head's
   answer to that message ends the pause: a turn of the heart's meanwhile never replaces it, a further message of the
   user waits with it, and a lick all interview that gave up gets no failure turn (`interview.actionRetries` bounds it).
 - **Notifier** (`notifications/`): stores every event and pushes it by its level: `passive` never, `active` in the
@@ -290,8 +302,9 @@ current-state tables stay the source of truth: nothing is rebuilt by replaying.
   (created, status changed, merged, phase changed) and system events (heart start and stop, eat state, quota, connectivity, holds,
   commands, user messages and notifications by reference). No free text, personal data or tokens.
 - **Writer** (`events/log.ts`): `EventLog.append` is the only one. Inside a `Db.tx`, the event commits or rolls back
-  with its change. Card events are kept with the card; system events are pruned after 90 days by the janitor, which first appends them
-  to the analysis archive (`~/.boros/archive`, HEART-162).
+  with its change. Card events are kept with the card; system events are pruned by the janitor after the
+  `disk.systemEventDays` setting (default 90, read at each prune, so a change applies without a restart), and first
+  appended to the analysis archive (`~/.boros/archive`, HEART-162).
 - **Named consumers** (`events/consumers.ts`): each reads in `seq` order from its own cursor in `event_consumers`, at
   least once, so handlers are idempotent; a failing one is retried and reported without holding the others. A new
   feature that reacts to events registers one on `heart.eventConsumers`, as `card-story` does (the card story, below) and the problem watch
@@ -338,6 +351,58 @@ and `CardStories.rebuild` regenerates every story from the log.
 
 A status change the card cache sees that boros did not make itself (a move on GitHub, a reconcile) appends its own
 `card.status_changed` event (`recordStatusChange`), ending one status interval and starting the next at the same time.
+
+Criteria reconciliation (#1277, `heart/criteria-reconcile.ts`) is a consumer of the same events: when a card becomes
+Blocked and its acceptance criteria require tests in files outside its write scope, it adds only those exact paths to
+the scope and records the scope before and after in a comment on the card and in the digest. It never retries a card
+itself (ADR 0040): it corrects only a card whose stop has an automatic retry pending, and that retry returns the card
+to Ready with its brief. A card whose stop has none (a cause without remedy, retries used up, a stop the run sent to
+the digest, a card blocked by hand, whose older stop's retry already ran) is left unchanged and told once to the
+head, as are a spec-backed card (its write scope comes from the spec phase, ADR 0036, so a scope added here would
+vanish at the next read), two criteria asserting
+opposite outcomes of the same behaviour (compared without their test locations) and a path that is protected
+(Constitution, sandbox, settings schema, lessons, ADRs, the project's protected patterns, a path leaving the
+repository). The decided correction is kept in `kv` until its last step, so a failed step or a restart continues it
+(also after the card left Blocked) and a replayed event records nothing twice; the comment is marked as handed over
+before it is sent, and from then on the GitHub outbox (ADR 0067) delivers it once.
+
+Blocked-card triage (#1278, `heart/blocked-triage.ts`, ADR 0093) is another consumer of these events, so a blocked
+card whose fix is on record does not wait for a human. It classifies each blocked occurrence by the stop that caused
+it, read from the event itself (the card's last stop recorded at or before the event and not resumed before it),
+never from the card's current status or its pending retry, which a due retry may have changed before the consumer
+runs. One action follows, checked in this order:
+
+- **escalate**, never act, when the stop needs an irreversible step (deleting data, credentials, publishing, read from
+  its reason by `irreversibleStep`; #1296, ADR 0095): whatever else the stop allows, triage drops its pending
+  automatic retry (ADR 0040) and tells the human once per cause, with options to take the step themselves, narrow the
+  card or cancel it (an earlier escalation for the bound does not count); a later such stop is **held**: its
+  automatic retry is dropped and nothing else is done;
+- **split** when the stop shows the card's scope is too wide for one run (`scopeTooWide`: an `attempt_cap` stop, or
+  a reason that names the scope cap or asks for smaller cards), in place of any retry: the replan routine
+  (HEART-114) rewrites the card as its first piece (`update_card`) and creates the others (`create_cards`), chained by
+  `dependsOn`; the first piece keeps the card's id, branch and pull request and goes back to Ready with the split's
+  brief. Once per card: a piece of a split that stops as too wide again, or a split that cannot be made, escalates;
+- **retry** on the card's branch for `review_exhausted` after the rescue round (the causes in `RETRIED_CAUSES`), with
+  an instruction that quotes the open review findings of its pull request (from the review ledger) and the criteria
+  to check. At most 2 per card and cause and 4 per card. It is scheduled as the card's automatic retry (ADR 0040),
+  the instruction added to its stop reason, after a backoff of 5 minutes tripled at each further retry of the card
+  (at most an hour), so the tick's due retries start it with the same checks as any other;
+- **escalate** once to the human (a comment, a `card.needs_decision` notification and a note for the head) naming the
+  cause, the attempts and the options, when a bound is reached (no further automatic retry is taken for that cause) and the occurrence's stop is still the card's last;
+  the card stays blocked and the escalation ladder (ADR 0069) stays its fallback;
+- **defer** for everything else: a stop with an automatic retry (ADR 0040), a rescue round still to come (ADR 0053),
+  a cause of the ladder (ADR 0069) or one triage does not retry (`ci_failed`, `out_of_scope`…, which keep their
+  ADR 0040 plan), or a card blocked by hand.
+
+Triage waits for the criteria reconciler's cursor to pass the event before it decides: an occurrence the reconciler
+corrected (its correction kept in `kv` for that event) is its own, and triage records nothing for it; otherwise the
+reconciler escalated or declined it, and triage acts. Every action keeps the card's branch and pull request (never
+`from: "scratch"`). A retry, a split and an escalation write a digest note with their reason, in the transaction that marks
+their row done; a defer writes none, its reason staying in its row. Each occurrence is one row of `blocked_triage`,
+keyed by the event's `seq` and written before acting, whose step is marked as the action goes (a retry is scheduled,
+and audited, in the same transaction that marks its row done, and only while the occurrence's stop is still the
+card's last with nothing pending): a replayed event or a heart restarted between deciding and acting finishes that
+row and never acts twice. Events from before triage first ran on a database are left to the ladder.
 
 ### Detector registry
 
@@ -410,14 +475,17 @@ stays gated). The ADR maps HEART-130, HEART-33, HEART-83, HEART-132 and HEART-92
 
 ### Roles and runtimes
 
-Sessions have a role; the routing matrix in **Settings > AI > Routing** decides which AI of the catalogue
-(`settings.ais`: runtime, model, family, capabilities, effort) plays it (ADR 0056). Each role has a row: a default chain
+Sessions have a role; the routing matrix in **AI page > Routing** (`/ai`, [ADR 0091](adr/0091-ai-page.md)) decides which AI of the catalogue
+(`settings.ais`: runtime, model, family, capabilities, effort) plays it ([ADR 0056](adr/0056-routing-matrix.md)). Each role has a row: a default chain
 and a chain per card risk (empty: the row default), plus a family-alternation toggle. `routing/resolve.ts` takes the
 first link of the cell's chain that is on an enabled runtime, has what the role needs, is isolated (executor roles),
-installed and not resting; every link it skips carries the rule that skipped it, shown in the Settings cell, in "Who
+installed and not resting; every link it skips carries the rule that skipped it, shown in the routing cell, in "Who
 takes this?" (`POST /api/routing/explain`) and in the session's log. An AI may set an `effort` (low, medium, high,
-xhigh, max); it reaches runtimes that support it (`EFFORT_RUNTIMES` in `packages/shared`: Claude, as the SDK's `effort`
-option) and the others ignore it. A card may pin its fang's model (`modelOverride`: runtime, model, optional effort,
+xhigh, max). `EFFORT_RUNTIMES` in `packages/shared` lists Claude, Codex and the fake runtime. Claude passes the level
+through the SDK's `effort` option. Codex passes low, medium, high and xhigh through `model_reasoning_effort` and
+omits the option for max. Other runtimes ignore effort.
+
+A card may pin its fang's model (`modelOverride`: runtime, model, optional effort,
 UI-41): the fang starts on it instead of the matrix's pick, at bite and eat alike; reviews and the judge keep their own
 routing, and the card's `tokenBudget` is unchanged. The pin is set or removed from the UI (`PUT`/`DELETE
 /api/cards/:project/:id/model`), by a head (`update_card` with `modelOverride`, an object or `null`, audited and undone
@@ -440,6 +508,17 @@ later attempt in the same role followed; it fails when one followed or the card 
 availability failures and open cards count as neither. The success rate needs 3 finished attempts. Cost per merged card
 is all the model's cost in the role over the merged cards it took part in, unknown when any call's cost is.
 
+`GET /api/projects/:slug/model-performance?role=&risk=&days=` (boros#1282, `usage-metrics/api.ts`) answers what the
+models actually did, read from the ledger, `runs`, `card_stops` and the undo log. A cell is the sessions of one role,
+card risk and runtime that asked for one model and ran on one: a session counts under the model that answered
+(`response_model`) and the cell names the requested to observed pair. `review` is read as the reviewer's `chew` role. A
+cell gives its sample size; its outcomes (merged, model failures, quota failures, open); its automatic retries (stops
+planned to retry) and its manual ones (`retry_card` in the undo log), counted separately; its duration and its tokens,
+a session's tokens being the last of its cumulative totals and never their sum; and the quota failures. A session is a
+quota failure when it ended on a rate limit or its card was stopped by `quota_loop`, and a model failure when a later
+session followed or its card was blocked for another cause or cancelled. A figure no session could tell is null and
+listed in `unknown`. Every statement filters by project, card or session through an index (`hot-queries.test.ts`).
+
 | Role | Does | Permission level |
 | --- | --- | --- |
 | head | The project chat: interview, planning, commands | planner (reads every repository, writes nothing) |
@@ -459,8 +538,15 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
 
 - **Claude** — Claude Agent SDK. Loads the repository's own settings (`settingSources: ["project"]`), never your
   personal `~/.claude`. boros's control skills are mounted as a plugin into heads. The SDK sandbox is configured from the boros policy and fails
-  closed. `rate_limit_event` gives the 5-hour and weekly usage. A refusal is read only from an error result whose whole text is
-  the refusal sentence, never from the model's text in a successful turn.
+  closed. `rate_limit_event` gives the 5-hour and weekly usage; an accepted event without utilization keeps the
+  window's known, unexpired reading from the quota reader instead of erasing it, unless its reset time starts a new
+  window (boros#1347). Its read-only quota reader asks the SDK's experimental
+  usage control request of a Claude Code process that is never sent a message, so no model turn runs: `rate_limits`
+  `five_hour` and `seven_day` become the `session` and `weekly` windows (ADR 0094). A refusal is read only from an error result whose whole text is
+  the refusal sentence, never from the model's text in a successful turn. The one exception is the refusal wrapped
+  in a failed compaction ("Prompt is too long · automatic compaction failed: You've hit your … limit · resets …"):
+  when it is the whole text, even of a successful result, it is that quota refusal, and Claude Code's own copy of it
+  is never delivered as the assistant's answer (boros#1285).
 - **Codex** — `codex exec --json` with its own sandbox mode. Off by default; enabled after it passes the isolation
   test. Its `rate_limits` (primary and secondary) are mapped to the same `session` and `weekly` windows.
 - **Fake** — deterministic test double used by the test suite and demos.
@@ -612,11 +698,26 @@ is cleared when the card's run ends.
   project furthest below its share; a project with nothing to start lends its share.
 - Eating uses the whole window: it pauses only when the window is full and resumes automatically after the reset
   (`feast.stopAtUsage` no longer stops it, boros#1202).
-- **Self-consumption** (`selfConsumption.mode`, on or off) replaces Always Feasting: while on, every project not
+- **Self-consumption** (`selfConsumption.mode`, on or off, [ADR 0090](adr/0090-self-consumption-without-reserve.md)): while on, every project not
   eat-locked takes the ready cards whose risk is in `selfConsumption.eligibleRisks`, with no planned start, no
   reserve of the session or weekly window and no stop threshold: known, unknown, stale or high usage never holds it
   back (a refused window pauses the cards that hit it, as for any card). The Feast screen shows the mode with a switch
   and, when nothing starts, the current reason; a notification is sent only when it starts or stops dispatching.
+- While self-consumption is on, the tick starts every **dispatchable** card by itself, with no eat or bite
+  (boros#1203): Ready, its dependencies merged, its write scope not overlapping a lease, its risk eligible, its
+  project not basked, no pending quota wake-up of its own, no update drain under way, and never a backlog card. Due
+  quota wake-ups resume first ([ADR 0051](adr/0051-durable-quota-wake-ups.md)), then new cards follow the scheduler's
+  order. A card retried automatically, by the escalation ladder or by anyone becomes Ready and starts the same way.
+  When a provider refuses a card's turn for quota, the card pauses with its wake-up, and self-consumption starts no
+  other card routed to that runtime (its pinned model's, or the routing matrix's fang pick) until the wake-up is due
+  or a reading shows the window reset; cards routed to other runtimes keep starting (`dispatchable`,
+  `heart/scheduling.ts`). An eat still starts every Ready card of its project whatever its risk; bask stops
+  self-consumption in that project until the next eat.
+- Self-consumption is switched off and on from the Feast screen, by a head's `set_setting` of
+  `selfConsumption.mode` (only in a turn that answers the user's message, like the eat state; boros#1204) or by
+  `boros self-consumption on|off [reason]` (`POST /api/cli/self-consumption`), which makes the same audited change
+  under boros's own project. The tick reads the mode each time, so the switch applies at the next tick: off starts no
+  card by itself (running cards finish, an eat goes on), on starts the dispatchable cards again.
 - Parallelism is the number of independent ready cards, reduced on CPU or memory pressure, recent rate limits or a
   long merge queue, with a safety ceiling of 6. A long merge queue holds only new cards: cards a restart interrupted
   resume through it (they are often the queue's own entries, and only resuming them drains it).

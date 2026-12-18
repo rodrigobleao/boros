@@ -10,6 +10,7 @@ import {
   type UsageQuotaUtilization,
   type UsageRange,
 } from "@boros/shared";
+import { z } from "zod";
 import type { Db } from "../db/database";
 import { backfillPhases, kindOf, type PhaseDraft, type SessionSpan } from "../timeline/backfill";
 import { normalizeModel } from "../usage/prices";
@@ -72,6 +73,75 @@ const readyKey = (project: string, card: string) => `usage.ready:${project}/${ca
 export function recordReady(db: Db, project: string, card: string, status: CardStatus, at: Date): void {
   if (status !== "ready" || db.kvGet(readyKey(project, card)) !== null) return;
   db.kvSet(readyKey(project, card), at.toISOString());
+}
+
+/** How a card's rescue round (#1281) ended. */
+export const RESCUE_OUTCOMES = ["fixed", "stopped", "cancelled", "failed", "not_started"] as const;
+
+/**
+ * What a card's rescue round came to, measured once when it ends. A value that could not be measured is null
+ * (unknown), never 0: a round whose session reported no usage did not use zero tokens.
+ */
+export const RescueRoundMetrics = z.object({
+  at: z.string(),
+  /** The rescue session; null when it never started. */
+  session: z.string().nullable(),
+  outcome: z.enum(RESCUE_OUTCOMES),
+  durationMs: z.number().nullable(),
+  /** The size of the first-turn brief, in characters. */
+  briefChars: z.number().nullable(),
+  tokens: z.number().nullable(),
+  /** How many times the session read its card's history. */
+  historyRetrievals: z.number().nullable(),
+});
+export type RescueRoundMetrics = z.infer<typeof RescueRoundMetrics>;
+
+const rescueKey = (project: string, card: string) => `usage.rescue:${project}/${card}`;
+
+/** Record what a card's rescue round came to. A card has one rescue round, so one record. */
+export function recordRescueRound(db: Db, project: string, card: string, metrics: RescueRoundMetrics): void {
+  db.kvSet(rescueKey(project, card), JSON.stringify(RescueRoundMetrics.parse(metrics)));
+}
+
+/** What the card's rescue round came to; null when it had none, or its record cannot be read. */
+export function rescueRoundMetrics(
+  db: Pick<Db, "kvGet">,
+  project: string,
+  card: string,
+): RescueRoundMetrics | null {
+  const stored = db.kvGet(rescueKey(project, card));
+  if (!stored) return null;
+  try {
+    const read = RescueRoundMetrics.safeParse(JSON.parse(stored));
+    return read.success ? read.data : null;
+  } catch {
+    // Not JSON: a record another release wrote differently reads as none, like a shape this one does not know.
+    return null;
+  }
+}
+
+/**
+ * The tokens a session used (new work: input, output and cache writes), from its turns in the `runs` table; null
+ * when no turn of it reported any. A runtime reports a session's total so far with every turn, so the turns are
+ * never added up: the total is the last one, plus the last one before each restart of the count (a session moved to
+ * another AI starts again from zero). A turn that failed reports no usage and changes nothing.
+ */
+export function sessionTokens(db: Pick<Db, "all">, session: string): number | null {
+  const totals = db
+    .all<{ total: number }>(
+      `SELECT input_tokens + output_tokens + cache_write_tokens AS total FROM runs
+       WHERE session_id = ? ORDER BY started_at, rowid`,
+      session,
+    )
+    .map((r) => r.total)
+    .filter((total) => total > 0);
+  if (totals.length === 0) return null;
+  let sum = 0;
+  totals.forEach((total, i) => {
+    const next = totals[i + 1];
+    if (next === undefined || next < total) sum += total;
+  });
+  return sum;
 }
 
 /** The cost of a set of calls: unknown (null) when any call of it is, zero for no call. */

@@ -253,7 +253,25 @@ export class Economy {
    */
   hungry(project: string): boolean {
     if (this.locked(project)) return false;
-    return this.eatState(project).state === "eating" || this.selfConsuming() || this.probes.has(project);
+    const eat = this.eatState(project);
+    if (eat.state === "eating" || this.probes.has(project)) return true;
+    // A project the user basked starts nothing by itself: only a bite or an eat starts its cards (boros#1203).
+    return this.selfConsuming() && !this.basked(eat);
+  }
+
+  /**
+   * Does a start in this project come from self-consumption alone: it may take slots, yet it neither eats nor tries a
+   * card for a paused eat? Those starts are the ones a runtime refused for quota holds back (boros#1203).
+   */
+  selfConsumed(project: string): boolean {
+    if (this.locked(project) || this.probes.has(project) || !this.selfConsuming()) return false;
+    const eat = this.eatState(project);
+    return eat.state !== "eating" && !this.basked(eat);
+  }
+
+  /** An eat the user paused (bask): neither paused for quota nor running. */
+  private basked(eat: { state: EatState; reason: string | null }): boolean {
+    return eat.state === "paused" && eat.reason !== "usage";
   }
 
   /**

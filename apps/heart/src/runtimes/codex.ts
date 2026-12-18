@@ -1,20 +1,56 @@
 import { execa } from "execa";
 import { z } from "zod";
-import { readCodexLimits } from "./codex-limits";
+import { codexInspector } from "./codex-inspector";
+import { type AppServerConnect, readCodexLimits, spawnAppServer } from "./codex-limits";
+import { readCodexModels } from "./codex-models";
+import { CodexQuota, usageRefusal } from "./codex-quota";
 import {
   type AgentEvent,
   type AgentSession,
   Channel,
   type LlmCall,
+  type LoginState,
   type QuotaReading,
   type RuntimeAdapter,
+  type RuntimeStatus,
   type StartOptions,
 } from "./types";
 
+/** The effort levels Codex's `model_reasoning_effort` accepts; boros's `max` has no Codex equivalent. */
+const CODEX_EFFORTS: ReadonlySet<string> = new Set(["low", "medium", "high", "xhigh"]);
+
+/** What `codex login status` prints, as a login state. */
+function parseLogin(output: string, exitCode: number | undefined): { login: LoginState; detail: string } {
+  if (exitCode === 1 && /^\s*not logged in\s*$/im.test(output))
+    return { login: "signed_out", detail: "Not logged in" };
+  if (exitCode === 0 && /^\s*logged in using ChatGPT\b/im.test(output))
+    return { login: "chatgpt", detail: "Logged in using ChatGPT" };
+  if (exitCode === 0 && /^\s*logged in using (?:an )?API key\b/im.test(output))
+    return { login: "api_key", detail: "Logged in using an API key" };
+  return {
+    login: "unknown",
+    detail: output.trim().split(/[\r\n]/)[0] || "`codex login status` printed nothing",
+  };
+}
+
 /** Arguments of one `codex exec` turn, with the boros policy translated into Codex's own options. */
-export function codexArgs(opts: StartOptions, session: string | null, prompt: string): string[] {
+export function codexArgs(
+  opts: StartOptions,
+  session: string | null,
+  prompt: string,
+  inspector?: { command: string; args: string[] },
+): string[] {
   const sandbox = opts.level === "executor" ? "workspace-write" : "read-only";
   const args = ["exec", "--json", "--sandbox", sandbox, "--skip-git-repo-check", "-C", opts.cwd];
+  if (inspector)
+    args.push(
+      "-c",
+      `mcp_servers.inspector.command=${JSON.stringify(inspector.command)}`,
+      "-c",
+      `mcp_servers.inspector.args=${JSON.stringify(inspector.args)}`,
+      "-c",
+      "mcp_servers.inspector.required=true",
+    );
   // workspace-write already covers the working folder; every other writable path must be listed. JSON strings
   // and string arrays are valid TOML values.
   const extraRoots = opts.sandbox.writable.filter((p) => p !== opts.cwd);
@@ -24,6 +60,8 @@ export function codexArgs(opts: StartOptions, session: string | null, prompt: st
   for (const [name, value] of Object.entries(opts.sandbox.env))
     args.push("-c", `shell_environment_policy.set.${name}=${JSON.stringify(value)}`);
   if (opts.model && opts.model !== "default") args.push("-m", opts.model);
+  if (opts.effort && CODEX_EFFORTS.has(opts.effort))
+    args.push("-c", `model_reasoning_effort=${JSON.stringify(opts.effort)}`);
   return session ? [...args, "resume", session, prompt] : [...args, prompt];
 }
 
@@ -31,20 +69,25 @@ export function codexArgs(opts: StartOptions, session: string | null, prompt: st
  * Codex CLI adapter (spike S4). Each user message runs one non-interactive `codex exec` turn with JSON
  * events, resuming the same Codex session afterwards. Codex enforces the boros policy through its own
  * OS sandbox in `workspace-write` (executor) or `read-only` (planner/investigator) mode; `boros doctor`
- * must prove isolation before Codex may execute cards. Codex does not expose plan usage: its usage is
- * reported as unknown, never invented.
+ * must prove isolation before Codex may execute cards. Plan usage comes from the local app-server.
  */
 export class CodexAdapter implements RuntimeAdapter {
   readonly id = "codex" as const;
+  private readonly quota = new CodexQuota();
+
+  /** `command` and `connect` are the Codex launcher and its app-server transport; tests pass stand-ins. */
+  constructor(private readonly launch: { command?: string; connect?: AppServerConnect } = {}) {}
 
   catalogue() {
-    return { supportsEffort: false, models: [{ id: "default", label: "Codex default" }] };
+    return { supportsEffort: true, models: [{ id: "default", label: "Codex default" }] };
   }
 
-  async status() {
+  async status(): Promise<RuntimeStatus> {
+    const command = this.launch.command ?? "codex";
+    let version: string;
     try {
-      const { stdout } = await execa("codex", ["--version"], { timeout: 15_000 });
-      return { installed: true, version: stdout.trim(), detail: "Codex CLI found" };
+      const { stdout } = await execa(command, ["--version"], { timeout: 15_000 });
+      version = stdout.trim();
     } catch {
       return {
         installed: false,
@@ -52,11 +95,36 @@ export class CodexAdapter implements RuntimeAdapter {
         detail: "Codex CLI not found: `brew install codex`, then `codex login`",
       };
     }
+    const [login, listed] = await Promise.all([
+      this.login(command),
+      readCodexModels(this.launch.connect ?? spawnAppServer),
+    ]);
+    return {
+      installed: true,
+      version,
+      detail: "Codex CLI found",
+      login: login.login,
+      loginDetail: login.detail,
+      models: listed.models,
+      modelsReason: listed.reason,
+    };
+  }
+
+  /** The CLI's own answer: Codex's credential files are never read. */
+  private async login(command: string): Promise<{ login: LoginState; detail: string }> {
+    try {
+      const r = await execa(command, ["login", "status"], { timeout: 15_000, reject: false, all: true });
+      return parseLogin(r.all ?? "", r.exitCode);
+    } catch {
+      return { login: "unknown", detail: "`codex login status` failed" };
+    }
   }
 
   /** The plan's windows from `codex app-server` (account/rateLimits/read): no model turn runs. */
-  readQuota(): Promise<QuotaReading> {
-    return readCodexLimits();
+  async readQuota(): Promise<QuotaReading> {
+    const reading = await readCodexLimits(this.launch.connect);
+    this.quota.observe(reading);
+    return reading;
   }
 
   start(opts: StartOptions): AgentSession {
@@ -77,16 +145,40 @@ export class CodexAdapter implements RuntimeAdapter {
     };
 
     const runTurn = async (text: string) => {
+      const held = this.quota.current();
+      if (held) {
+        events.push(held);
+        events.push({
+          type: "result",
+          isError: true,
+          text: "Codex usage limit reached",
+          costUsd: 0,
+          durationMs: 0,
+          usage: { ...used },
+        });
+        return;
+      }
       const prompt = first ? `${opts.instructions}\n\n---\n\n${text}` : text;
       first = false;
-      const args = codexArgs(opts, codexSession, prompt);
       const started = Date.now();
+      let bridge: Awaited<ReturnType<typeof codexInspector>> | undefined;
       try {
-        running = execa("codex", args, { reject: false, timeout: 3_600_000, env: opts.sandbox.env });
+        if (!opts.noTools && opts.inspector?.length) {
+          bridge = await codexInspector(opts.inspector);
+        }
+        const args = codexArgs(opts, codexSession, prompt, bridge);
+        running = execa(this.launch.command ?? "codex", args, {
+          reject: false,
+          stdin: "ignore",
+          timeout: 3_600_000,
+          env: opts.sandbox.env,
+        });
         let last = "";
+        let refused = false;
         for await (const line of running.iterable()) {
           const evt = safeJson(String(line));
           if (!evt) continue;
+          refused ||= usageRefusal(evt);
           const id = findString(evt, ["session_id", "thread_id", "conversation_id"]);
           if (id && !codexSession) {
             codexSession = id;
@@ -96,6 +188,12 @@ export class CodexAdapter implements RuntimeAdapter {
           model = findString(evt, ["model"]) ?? model;
           const call = tokens.read(evt);
           if (call) report(call);
+          // Modern exec emits final text as a completed item, alongside shell and reasoning items.
+          const item = evt.type === "item.completed" ? findObject(evt, "item") : null;
+          if (item?.type === "agent_message" && typeof item.text === "string") {
+            last = item.text;
+            events.push({ type: "text", text: last });
+          }
           const msg = findString(evt, ["text", "message", "last_agent_message"]);
           if (msg && /agent_message|message/.test(JSON.stringify(evt.type ?? evt.msg ?? ""))) {
             last = msg;
@@ -103,13 +201,18 @@ export class CodexAdapter implements RuntimeAdapter {
           }
         }
         const result = await running;
+        const quota =
+          result.exitCode !== 0 && (refused || usageRefusal({ type: "error", message: result.stderr }));
+        if (quota) events.push(await this.quota.refused(() => this.readQuota()));
         const rest = tokens.endTurn();
         if (rest) report(rest);
         totalMs += Date.now() - started;
         events.push({
           type: "result",
           isError: result.exitCode !== 0,
-          text: last || (result.exitCode === 0 ? "" : `codex exited with ${result.exitCode}`),
+          text: quota
+            ? "Codex usage limit reached"
+            : last || (result.exitCode === 0 ? "" : `codex exited with ${result.exitCode}`),
           costUsd: 0,
           durationMs: totalMs,
           usage: { ...used },
@@ -119,6 +222,7 @@ export class CodexAdapter implements RuntimeAdapter {
         events.push({ type: "error", message: err instanceof Error ? err.message : String(err) });
       } finally {
         running = null;
+        await bridge?.close();
       }
     };
 

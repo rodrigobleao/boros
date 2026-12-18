@@ -9,6 +9,8 @@ import type { SloId, SloReport } from "../slo/slo";
 export interface BudgetPolicy {
   /** The burned SLOs, in their report order; never empty. */
   burned: readonly SloId[];
+  /** Only the target of a named bite or a restart recovery, for this scheduling pass. */
+  requestedCard?: string;
 }
 
 /** The policy in force for a project's cards under the SLO report, or undefined when none is (no SLO burned). */
@@ -25,7 +27,7 @@ export function budgetFirst(card: Card, policy: BudgetPolicy | undefined): numbe
 
 /** Why a card waits for the error budget, or null: under the policy, a feature card waits until the SLOs recover. */
 export function budgetHold(card: Card, policy: BudgetPolicy | undefined): string | null {
-  if (!policy || card.type !== "feat") return null;
+  if (!policy || card.type !== "feat" || policy.requestedCard === card.id) return null;
   return `error budget burned (SLO ${policy.burned.join(", ")}): fix cards go first and features wait until it recovers`;
 }
 

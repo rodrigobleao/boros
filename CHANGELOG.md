@@ -6,6 +6,96 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.60] - 2026-12-18
+
+### Changed
+
+- Reduce prompt context per round with measured deltas (boros#1283)
+
+### Fixed
+
+- Quota and tick-step tests assume the tick awaits the quota read (boros#1334)
+- usage.weekly_reserve notification event is no longer sent (boros#1339)
+- Make the system event retention age a user setting (boros#1338)
+
+## [0.4.59] - 2026-12-18
+
+### Fixed
+
+- Local Git subprocesses can outlive a runner deadline (boros#1274)
+- claude-tools.test.ts Codex inspector test fails inside the fang sandbox (boros#1288)
+- A hung GitHub status write blocks every later write of the card and no deadline frees it (boros#1297)
+- Runtime setup still directs users to Settings to enable a runtime (boros#1271)
+- Refresh the acceptance-test map after review fixes and rescue rounds (boros#1273)
+
+## [0.4.58] - 2026-12-18
+
+### Added
+
+- Blocked-card triage consumer: idempotent event cursor and retry on the card's branch (boros#1278)
+- Read Claude plan quota with a read-only reader, and read quotas periodically while work runs (boros#1300)
+- Blocked-card triage: retry limits, escalation, split/replan, irreversible guard and docs (boros#1296)
+
+### Fixed
+
+- Quota refusal during review is treated as quota, not crash (boros#1298)
+- Splitting a card that already has work never destroys it (boros#1299)
+- A card run whose fang never gets a turn is caught within minutes, not after hours (boros#1243)
+
+## [0.4.57] - 2026-12-18
+
+### Added
+
+- Record and expose actual model performance from event history (boros#1282)
+- Configurable review routing: prefer a stronger reviewer for medium-risk work (boros#1280)
+
+### Fixed
+
+- Reconcile contradictory acceptance criteria, write scope and required tests (boros#1277)
+
+## [0.4.56] - 2026-12-18
+
+### Added
+
+- Start rescue rounds in a clean session with a consolidated brief (boros#1281)
+
+### Fixed
+
+- Head falls back to the next eligible runtime when Claude context compaction fails due to quota (boros#1285)
+- Make review rounds converge with a stable findings ledger (boros#1279)
+
+## [0.4.55] - 2026-12-16
+
+### Fixed
+
+- improve AI setup, guard routing saves and recover sandboxed Sweep commits (#1270)
+
+## [0.4.54] - 2026-12-16
+
+### Fixed
+
+- pause Codex cards on usage limits and share quota recovery across models (#1267)
+
+## [0.4.53] - 2026-12-16
+
+### Added
+
+- AI gets its own top-level page out of Settings (boros#1255)
+- Codex runtime reports its real login state and the GPT models it offers, and passes model and effort through (boros#1253)
+- GET /api/routing explains runtimes, models and AI states in plain English with setup steps (boros#1254)
+
+## [0.4.52] - 2026-12-16
+
+### Fixed
+
+- resume interrupted cards and named bites with Codex fallback (#1258)
+
+## [0.4.51] - 2026-12-13
+
+### Fixed
+
+- eat-lock test pokes the removed feastingActive field (boros#1234)
+
 ## [0.4.50] - 2026-12-13
 
 ### Added

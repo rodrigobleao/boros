@@ -1,13 +1,22 @@
+import { z } from "zod";
 import type { Db } from "../db/database";
 import type { PullRequestReview } from "../github/github";
 import {
   type ChewVerdict,
   type Finding,
+  FindingClass,
   FindingDispute,
   findingText,
   type ReviewFinding,
   type Verification,
 } from "../sessions/protocol";
+import {
+  classLabel,
+  type DeferredFinding,
+  isEssential,
+  normalisedClaim,
+  sameAnchor,
+} from "./review-findings";
 
 /**
  * What the heart makes of a reviewer's findings (ADR 0048). Only blocking findings that cite evidence or a rule may
@@ -123,9 +132,11 @@ export function reviewComment(parts: {
 
 /**
  * Where a tracked finding stands (HEART-103): `open` was sent to the fang and not yet seen fixed, `resolved` a later
- * review found fixed, `disputed` the fang or the verifier disagrees with the reviewer.
+ * review found fixed, `disputed` the fang or the verifier disagrees with the reviewer, `deferred` a later round found
+ * it new and not essential and filed it elsewhere (boros#1279; `why` says where). A deferred finding is stored as
+ * `resolved` (it no longer concerns this pull request), so the card story and older releases read it unchanged.
  */
-export type FindingState = "open" | "resolved" | "disputed";
+export type FindingState = "open" | "resolved" | "disputed" | "deferred";
 
 /** A blocking finding followed across the review rounds of one pull request. */
 export interface TrackedFinding {
@@ -136,8 +147,12 @@ export interface TrackedFinding {
   line?: string;
   rule?: string;
   evidence?: string;
-  /** Why it is disputed. */
+  /** Why it is disputed, or where a deferred one was filed. */
   why?: string;
+  /** Its class, as the last round that raised it gave it. */
+  class?: FindingClass;
+  /** The quoted lines that were in its committed file when it was raised: what the anchor check looks for. */
+  anchor?: string[];
   openedRound: number;
   updatedRound: number;
 }
@@ -150,7 +165,7 @@ export interface LedgerKey {
 
 interface FindingRow {
   id: number;
-  state: FindingState;
+  state: Exclude<FindingState, "deferred">;
   file: string | null;
   line: string | null;
   summary: string;
@@ -159,6 +174,33 @@ interface FindingRow {
   why: string | null;
   opened_round: number;
   updated_round: number;
+}
+
+/**
+ * What the review_findings table has no column for (boros#1279): the class, whether a `resolved` row was deferred, and
+ * the anchor. Kept in the kv table, so no migration and no older release is affected; read leniently, since a row the
+ * heart wrote is all it holds.
+ */
+const Extras = z
+  .object({
+    class: FindingClass.optional().catch(undefined),
+    deferred: z.boolean().optional().catch(undefined),
+    anchor: z.array(z.string()).optional().catch(undefined),
+  })
+  .catch({});
+type Extras = z.infer<typeof Extras>;
+
+const extrasKey = (key: LedgerKey, id: number) => `review-finding:${key.project}/${key.card}/${key.pr}/${id}`;
+
+/** A finding's extras as stored; an unreadable value reads as none (it only held hints). */
+function readExtras(raw: string | null): Extras {
+  if (raw === null) return {};
+  try {
+    return Extras.parse(JSON.parse(raw));
+  } catch {
+    // Not JSON: the kv row was not written by the ledger, so it carries nothing the ledger needs.
+    return {};
+  }
 }
 
 /** The findings of each pull request's review, kept across rounds, runs and restarts. */
@@ -173,22 +215,33 @@ export class ReviewLedger {
         key.card,
         key.pr,
       )
-      .map((r) => ({
-        id: r.id,
-        state: r.state,
-        summary: r.summary,
-        ...(r.file !== null ? { file: r.file } : {}),
-        ...(r.line !== null ? { line: r.line } : {}),
-        ...(r.rule !== null ? { rule: r.rule } : {}),
-        ...(r.evidence !== null ? { evidence: r.evidence } : {}),
-        ...(r.why !== null ? { why: r.why } : {}),
-        openedRound: r.opened_round,
-        updatedRound: r.updated_round,
-      }));
+      .map((r): TrackedFinding => {
+        const extras = readExtras(this.db.kvGet(extrasKey(key, r.id)));
+        return {
+          id: r.id,
+          state: r.state === "resolved" && extras.deferred ? "deferred" : r.state,
+          summary: r.summary,
+          ...(extras.class !== undefined ? { class: extras.class } : {}),
+          ...(extras.anchor?.length ? { anchor: extras.anchor } : {}),
+          ...(r.file !== null ? { file: r.file } : {}),
+          ...(r.line !== null ? { line: r.line } : {}),
+          ...(r.rule !== null ? { rule: r.rule } : {}),
+          ...(r.evidence !== null ? { evidence: r.evidence } : {}),
+          ...(r.why !== null ? { why: r.why } : {}),
+          openedRound: r.opened_round,
+          updatedRound: r.updated_round,
+        };
+      });
   }
 
   save(key: LedgerKey, findings: TrackedFinding[]): void {
-    for (const f of findings)
+    for (const f of findings) {
+      const extras: Extras = {
+        ...(f.class !== undefined ? { class: f.class } : {}),
+        ...(f.state === "deferred" ? { deferred: true } : {}),
+        ...(f.anchor?.length ? { anchor: f.anchor } : {}),
+      };
+      this.db.kvSet(extrasKey(key, f.id), JSON.stringify(extras));
       this.db.run(
         `INSERT INTO review_findings
            (project, card, pr, id, state, file, line, summary, rule, evidence, why, opened_round, updated_round)
@@ -200,7 +253,7 @@ export class ReviewLedger {
         key.card,
         key.pr,
         f.id,
-        f.state,
+        f.state === "deferred" ? "resolved" : f.state,
         f.file ?? null,
         f.line ?? null,
         f.summary,
@@ -210,6 +263,7 @@ export class ReviewLedger {
         f.openedRound,
         f.updatedRound,
       );
+    }
   }
 
   /** Record the fang's disputes of open findings; unreadable ones and other numbers are ignored. */
@@ -225,17 +279,15 @@ export class ReviewLedger {
   }
 }
 
-const normalised = (summary: string) =>
-  summary
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .replace(/[.!\s]+$/, "");
-
-/** The earlier finding `f` is about: the one it names, else the one with its file and summary. */
+/**
+ * The earlier finding `f` is about: the one it names, else the one with its file and summary, else the one with its
+ * file and anchor (a reworded finding keeps its identity, boros#1279).
+ */
 function earlierOf(f: ReviewFinding, earlier: TrackedFinding[]): TrackedFinding | undefined {
   return (
     earlier.find((e) => e.id === f.previous) ??
-    earlier.find((e) => e.file === f.file && normalised(e.summary) === normalised(f.summary))
+    earlier.find((e) => e.file === f.file && normalisedClaim(e.summary) === normalisedClaim(f.summary)) ??
+    earlier.find((e) => sameAnchor(e, f))
   );
 }
 
@@ -244,6 +296,7 @@ function asRaised(e: TrackedFinding): ReviewFinding {
   return {
     severity: "blocking",
     summary: e.summary,
+    ...(e.class !== undefined ? { class: e.class } : {}),
     ...(file !== undefined ? { file } : {}),
     ...(line !== undefined ? { line } : {}),
     ...(rule !== undefined ? { rule } : {}),
@@ -254,8 +307,9 @@ function asRaised(e: TrackedFinding): ReviewFinding {
 
 /**
  * Read a verdict against the earlier rounds: what it raises (a finding about an earlier one carries its number) and
- * the resolved findings it repeats without saying the code regressed, which are never raised again. An open or
- * disputed finding the reviewer only lists as still open is raised too.
+ * the resolved findings it repeats without saying the code regressed, which are never raised again. A deferred
+ * finding repeated is not raised again either, unless the reviewer now finds it essential. An open or disputed finding
+ * the reviewer only lists as still open is raised too.
  */
 export function recheck(
   verdict: ChewVerdict,
@@ -267,14 +321,18 @@ export function recheck(
     const { previous: _, ...f } = finding;
     const old = earlierOf(finding, earlier);
     if (!old) raised.push(f);
-    else if (old.state !== "resolved") raised.push({ ...asRaised(old), ...f, previous: old.id });
+    else if (old.state === "deferred") {
+      if (f.severity === "blocking" && isEssential(f)) raised.push({ ...f, previous: old.id });
+      else repeated.push({ ...f, previous: old.id });
+    } else if (old.state !== "resolved") raised.push({ ...asRaised(old), ...f, previous: old.id });
     // A regression brings its own evidence: what was seen before it was fixed proves nothing now.
     else if (f.regressed) raised.push({ ...f, previous: old.id });
     else repeated.push({ ...f, previous: old.id });
   }
   if (verdict.verdict === "changes")
     for (const old of earlier) {
-      if (old.state === "resolved" || raised.some((f) => f.previous === old.id)) continue;
+      if (old.state === "resolved" || old.state === "deferred") continue;
+      if (raised.some((f) => f.previous === old.id)) continue;
       if (verdict.previous?.some((p) => p.finding === old.id && p.state === "open"))
         raised.push(asRaised(old));
     }
@@ -283,8 +341,9 @@ export function recheck(
 
 /**
  * The ledger after a round. A confirmed finding is open; one the verifier rejected is disputed (a rejected regression
- * stays resolved). Of the others, one the reviewer calls resolved is resolved, and so is every open one of a round
- * that sends nothing back. `sent` numbers the confirmed findings, in their order.
+ * stays resolved); a deferred one is deferred, with where it was filed. Of the others, one the reviewer calls
+ * resolved is resolved, and so is one whose anchor code is gone (`anchorsGone`, boros#1279) and every open one of a
+ * round that sends nothing back. `sent` numbers the confirmed findings, in their order.
  */
 export function settle(
   earlier: TrackedFinding[],
@@ -293,17 +352,28 @@ export function settle(
     verdict: ChewVerdict;
     confirmed: ReviewFinding[];
     rejected: Array<{ finding: ReviewFinding; why: string }>;
+    deferred?: DeferredFinding[];
+    /** Earlier findings whose quoted code is gone from their file. */
+    anchorsGone?: number[];
   },
-): { changed: TrackedFinding[]; sent: TrackedFinding[]; resolved: TrackedFinding[] } {
+): {
+  changed: TrackedFinding[];
+  sent: TrackedFinding[];
+  resolved: TrackedFinding[];
+  deferred: TrackedFinding[];
+} {
   const changed = new Map<number, TrackedFinding>();
   let last = Math.max(0, ...earlier.map((e) => e.id));
   const track = (f: ReviewFinding, state: FindingState, why?: string): TrackedFinding => {
     const old = earlier.find((e) => e.id === f.previous && !changed.has(e.id));
     const { summary, file, line, rule, evidence } = f;
+    const kind = f.class ?? old?.class;
     const next: TrackedFinding = {
       id: old?.id ?? ++last,
       state,
       summary,
+      ...(kind !== undefined ? { class: kind } : {}),
+      ...(old?.anchor && old.file === file ? { anchor: old.anchor } : {}),
       ...(file !== undefined ? { file } : {}),
       ...(line !== undefined ? { line } : {}),
       ...(rule !== undefined ? { rule } : {}),
@@ -320,17 +390,20 @@ export function settle(
     if (earlier.some((e) => e.id === finding.previous && e.state === "resolved")) continue;
     track(finding, "disputed", `the verifier did not confirm it: ${why}`);
   }
+  const deferred = (review.deferred ?? []).map(({ finding, filed }) => track(finding, "deferred", filed));
   const resolved: TrackedFinding[] = [];
   for (const old of earlier) {
-    if (old.state === "resolved" || changed.has(old.id)) continue;
-    const said = review.verdict.previous?.some((p) => p.finding === old.id && p.state === "resolved");
+    if (old.state === "resolved" || old.state === "deferred" || changed.has(old.id)) continue;
+    const said =
+      review.verdict.previous?.some((p) => p.finding === old.id && p.state === "resolved") ||
+      review.anchorsGone?.includes(old.id);
     if (!said && !(sent.length === 0 && old.state === "open")) continue;
     const { why: _, ...rest } = old;
     const next: TrackedFinding = { ...rest, state: "resolved", updatedRound: round };
     changed.set(next.id, next);
     resolved.push(next);
   }
-  return { changed: [...changed.values()], sent, resolved };
+  return { changed: [...changed.values()], sent, resolved, deferred };
 }
 
 /** A tracked finding in one line, with its number after it. */
@@ -338,11 +411,19 @@ export function trackedText(f: TrackedFinding): string {
   return `${findingText({ ...f, severity: "blocking" })} [F${f.id}]`;
 }
 
+/** A line followed by its evidence, indented. */
+function withEvidence(line: string, evidence: string | undefined): string {
+  return evidence ? `${line}\n   Evidence: ${evidence.replace(/\n/g, "\n   ")}` : line;
+}
+
 /** A finding as the fang is sent it: its line, numbered, then its evidence. */
 export function sentText(f: TrackedFinding): string {
-  return f.evidence
-    ? `${trackedText(f)}\n   Evidence: ${f.evidence.replace(/\n/g, "\n   ")}`
-    : trackedText(f);
+  return withEvidence(trackedText(f), f.evidence);
+}
+
+/** A finding as the fang is told to fix it: its line, numbered, with its class, then its evidence. */
+export function fixText(f: TrackedFinding): string {
+  return withEvidence(`${trackedText(f)} (${classLabel(f)})`, f.evidence);
 }
 
 /** What the next reviewer is told of the earlier rounds; empty on the first. */
@@ -350,14 +431,14 @@ export function earlierSection(earlier: TrackedFinding[]): string {
   if (earlier.length === 0) return "";
   const lines = earlier.map(
     (f) =>
-      `- F${f.id} (${f.state}) ${findingText({ ...f, severity: "blocking" })}${f.why ? ` — disputed because: ${f.why}` : ""}`,
+      `- F${f.id} (${f.state}) ${findingText({ ...f, severity: "blocking" })}${f.why ? (f.state === "deferred" ? ` — ${f.why}` : ` — disputed because: ${f.why}`) : ""}`,
   );
   return [
     "## Findings of earlier review rounds",
     "",
     ...lines,
     "",
-    "Check every open and disputed one against the code and give its state in the verdict's `previous`. Raise a resolved one again only if the code regressed.",
+    "Check every open and disputed one against the code and give its state in the verdict's `previous`. Raise a resolved one again only if the code regressed. A deferred one is tracked elsewhere: never raise it again unless it is a correctness, security or acceptance problem.",
   ].join("\n");
 }
 
@@ -408,6 +489,8 @@ export function batchedReview(round: {
   sent: TrackedFinding[];
   resolved: TrackedFinding[];
   repeated: ReviewFinding[];
+  /** New findings this round deferred instead of blocking on (boros#1279), with where they were filed. */
+  deferred?: TrackedFinding[];
   nits: ReviewFinding[];
   /** The notes of reviewComment. */
   notes: string | null;
@@ -426,12 +509,19 @@ export function batchedReview(round: {
     if (items.length > 0) sections.push(`#### ${title}\n\n${items.map((i) => `- ${i}`).join("\n")}`);
   };
   section(
-    "To fix",
-    round.sent.map((f) => (anchor(f.file, f.line, sentText(f)) ? trackedText(f) : sentText(f))),
+    "To fix (blocking)",
+    round.sent.map((f) => {
+      const line = `[${classLabel(f)}] ${trackedText(f)}`;
+      return anchor(f.file, f.line, sentText(f)) ? line : withEvidence(line, f.evidence);
+    }),
   );
   section("Resolved since the last round", round.resolved.map(trackedText));
   section(
-    "Not raised again: already resolved",
+    "Deferred: new and not essential, so they do not block this card",
+    (round.deferred ?? []).map((f) => `[${classLabel(f)}] ${trackedText(f)} — ${f.why ?? "not filed"}`),
+  );
+  section(
+    "Not raised again: already resolved or deferred",
     round.repeated.map((f) => `${findingText(f)} [F${f.previous}]`),
   );
   for (const nit of round.nits) anchor(nit.file, nit.line, `Nit: ${findingWithEvidence(nit)}`);

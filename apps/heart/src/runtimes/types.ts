@@ -113,10 +113,28 @@ export interface AgentSession {
   events: AsyncIterable<AgentEvent>;
 }
 
+/** How a runtime's CLI is logged in; read from the CLI's own status command, never from a credential file. */
+export const LOGIN_STATES = ["chatgpt", "api_key", "signed_out", "unknown"] as const;
+export type LoginState = (typeof LOGIN_STATES)[number];
+
+/** The models a runtime itself listed. */
+export interface ModelListing {
+  ids: string[];
+  source: "reported";
+}
+
 export interface RuntimeStatus {
   installed: boolean;
   version: string | null;
   detail: string;
+  /** How the runtime is logged in; absent for a runtime that does not report it. */
+  login?: LoginState;
+  /** One line about the login. */
+  loginDetail?: string;
+  /** The models the runtime lists; null when it cannot (see `modelsReason`); absent for a runtime that does not. */
+  models?: ModelListing | null;
+  /** Why `models` is null. */
+  modelsReason?: string | null;
 }
 
 /** One quota window as a runtime reports it, in the vendor-neutral shape; null = the runtime did not say. */
@@ -152,9 +170,10 @@ export interface RuntimeAdapter {
   start(opts: StartOptions): AgentSession;
   /**
    * Optional read-only quota reader (ADR 0055): reads the plan's windows without starting a model turn. It throws
-   * when it cannot read (binary missing, timeout, unknown shape); a runtime with no such source leaves it out.
+   * when it cannot read (binary missing, timeout, unknown shape); a runtime with no such source leaves it out. `signal`
+   * aborts when the heart gives up on the read: the reader then stops whatever it started (a process, a connection).
    */
-  readQuota?(): Promise<QuotaReading>;
+  readQuota?(signal?: AbortSignal): Promise<QuotaReading>;
 }
 
 /** A tiny async queue used to feed streaming input and to expose events as an async iterable. */

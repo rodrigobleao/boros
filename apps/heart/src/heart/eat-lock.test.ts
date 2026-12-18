@@ -57,10 +57,10 @@ describe("an eat-locked project (FIX-232)", () => {
     expect(t.heart.economy.eatState("app")).toEqual({ state: "paused", reason: "usage" });
   });
 
-  it("takes no agent slot while Always Feasting runs", async () => {
+  it("takes no agent slot while self-consumption is on", async () => {
     const t = await locked();
-    // Always Feasting on for every project (its plan is tested on its own).
-    Object.assign(t.heart.economy, { feastingActive: true });
+    // Self-consumption on for every project (its plan is tested on its own).
+    t.settings.update({ selfConsumption: { mode: "on" } });
     expect(t.heart.economy.hungry("app")).toBe(false);
   });
 

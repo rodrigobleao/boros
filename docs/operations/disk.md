@@ -41,7 +41,7 @@ while worktrees hold clones of it: they count in full from the next measurement.
 
 **The archive** (HEART-162) keeps for analysis what the retention removes from the live tables and folders. Before
 the hourly sweep deletes a session's messages and transcript past `transcripts.retentionDays`, or system events past
-the event log's retention (90 days), it appends them to the month's file in `~/.boros/archive` (a session by when it
+`disk.systemEventDays` (default 90, read at each sweep, so a change applies without a restart), it appends them to the month's file in `~/.boros/archive` (a session by when it
 ended, an event by when it happened) and syncs it to disk. When the append fails, nothing is deleted and one
 `heart.problem` says so (again only after an append has worked). `archive.enabled: false` deletes as before. The
 janitor never deletes the archive and it counts outside `disk.budgetGb`: remove old months by hand when you no longer

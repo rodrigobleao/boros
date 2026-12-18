@@ -642,3 +642,24 @@ describe("waitDependencies", () => {
     expect(waitDependencies(cards, "A-1", ["A-2"])).toEqual({ add: ["A-2"], cycles: [] });
   });
 });
+
+describe("arming a retry again after a late blocked-status write", () => {
+  it("keeps the scheduled time of a retry that is still pending", () => {
+    const { recovery, clock } = store();
+    const plan = block(recovery, "stalled");
+    clock.advance(6_000);
+    expect(recovery.rearm("app", "APP-1", "stalled")).toBe(false);
+    expect(recovery.get("app", "APP-1")?.dueAt).toBe(plan.kind === "retry" ? plan.dueAt : "");
+    expect(recovery.due()).toEqual([]);
+  });
+
+  it("makes a retry the tick dropped due now, keeping its attempt count", () => {
+    const { recovery, clock } = store();
+    block(recovery, "stalled");
+    clock.advance(20_000);
+    recovery.clearPending("app", "APP-1");
+    expect(recovery.rearm("app", "APP-1", "stalled")).toBe(true);
+    expect(recovery.due()).toHaveLength(1);
+    expect(recovery.get("app", "APP-1")?.attempts.stalled).toBe(1);
+  });
+});

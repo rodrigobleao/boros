@@ -19,6 +19,7 @@ import { Live } from "./lib/live";
 import { parseBoardSearch } from "./lib/notification";
 import { type CardStorage, forgetCards, persistCards } from "./lib/query-persist";
 import { ActivityPage } from "./routes/activity";
+import { AiPage } from "./routes/ai";
 import { FeastPage } from "./routes/feast";
 import { IncidentsPage } from "./routes/incidents";
 import {
@@ -107,6 +108,7 @@ const cardLink = createRoute({
 const feast = createRoute({ getParentRoute: () => shell, path: "/feast", component: FeastPage });
 const usage = createRoute({ getParentRoute: () => shell, path: "/usage", component: UsagePage });
 const settings = createRoute({ getParentRoute: () => shell, path: "/settings", component: SettingsPage });
+const ai = createRoute({ getParentRoute: () => shell, path: "/ai", component: AiPage });
 const inbox = createRoute({
   getParentRoute: () => shell,
   path: "/inbox",
@@ -146,6 +148,7 @@ const routeTree = rootRoute.addChildren([
     cardLink,
     feast,
     usage,
+    ai,
     settings,
     inbox.addChildren([notification]),
     notifications,

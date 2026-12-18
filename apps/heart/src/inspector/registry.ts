@@ -1,5 +1,13 @@
-import type { SessionKind } from "@boros/shared";
+import type { Role, SessionKind } from "@boros/shared";
 import { z } from "zod";
+import {
+  countRetrieval,
+  HISTORY_DESCRIPTION,
+  HISTORY_INPUT,
+  HISTORY_TOOL,
+  openRetrievals,
+  readHistory,
+} from "../pipeline/rescue-history";
 import { maskSecrets } from "../transcripts/mask";
 import { cardTools } from "./cards";
 import { ciTools } from "./ci";
@@ -39,6 +47,14 @@ export function inspects(kind: SessionKind): boolean {
   return INSPECTING.has(kind);
 }
 
+/**
+ * A card's rescue round (#1281): a fang session in the rescue role. It gets none of the inspector's tools, only the
+ * history tool of its own card (`rescueHistoryTools`).
+ */
+export function rescueRound(session: { kind: SessionKind; role: Role }): boolean {
+  return session.kind === "fang" && session.role === "rescue";
+}
+
 /** The sessions that also get action tools (HEART-133): heads, which otherwise write fenced blocks. */
 export function acts(kind: SessionKind): boolean {
   return kind === "head" || kind === "global";
@@ -76,6 +92,44 @@ function bind(def: InspectorToolDef<z.ZodRawShape>, ctx: InspectorContext): Insp
 /** The inspector tools for one session, reading what `ctx` gives. */
 export function inspectorTools(ctx: InspectorContext): InspectorTool[] {
   return GROUPS.flat().map((def) => bind(def, ctx));
+}
+
+/**
+ * The one tool of a card's rescue round (#1281): its own card's recorded history, read-only, masked and paged like
+ * every inspector answer. A read outside that card's permitted history is refused, never answered. Each answered
+ * read counts as a retrieval of the round.
+ */
+export function rescueHistoryTools(
+  ctx: Pick<InspectorContext, "db" | "project">,
+  card: string,
+): InspectorTool[] {
+  if (ctx.project === null) return [];
+  const scope = { project: ctx.project, card };
+  openRetrievals(scope);
+  const input = z.object({ ...HISTORY_INPUT, cursor });
+  return [
+    {
+      name: HISTORY_TOOL,
+      description: HISTORY_DESCRIPTION,
+      input,
+      handler: async (raw) => {
+        const parsed = input.safeParse(raw ?? {});
+        if (!parsed.success)
+          return maskSecrets(
+            `Invalid input for ${HISTORY_TOOL}: ${parsed.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ")}`,
+          );
+        const { cursor: at, ...rest } = parsed.data;
+        try {
+          const answer = readHistory(ctx.db, scope, rest);
+          if ("refused" in answer) return maskSecrets(answer.refused);
+          countRetrieval(scope);
+          return page(answer.text, at);
+        } catch (e) {
+          return maskSecrets(`${HISTORY_TOOL} failed: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      },
+    },
+  ];
 }
 
 /** Every registered tool's name. */

@@ -4,10 +4,23 @@ import { LOOP_CAP } from "../../feast/wakeups";
 import { Git } from "../../git";
 import { type RelatedCard, relatedCardIds, relatedCardsBrief } from "../../project/brief";
 import { type FangReport, parseFangReport } from "../../sessions/protocol";
+import { type DeltaContext, PromptDeltas } from "../prompt-delta";
 import type { BlockCause } from "../recovery";
 import type { CardRunner } from "../runner";
-import { switchedNote } from "./failover";
-import { blockedNote, onlyTheUser, questionText, withFacts } from "./support";
+import { quotaFallbackNote, switchedNote } from "./failover";
+import { blockedNote, onlyTheUser, questionText, SavedPullRequest, withFacts } from "./support";
+
+/** What each runner has already told its fang sessions (boros#1283), kept beside the runner like `preparingRuns`. */
+const deltas = new WeakMap<object, PromptDeltas>();
+
+function deltasOf(runner: object): PromptDeltas {
+  let d = deltas.get(runner);
+  if (!d) {
+    d = new PromptDeltas();
+    deltas.set(runner, d);
+  }
+  return d;
+}
 
 /** The fang's conversation: its turns, facts and token budget. */
 export class RunnerConversation {
@@ -53,6 +66,26 @@ export class RunnerConversation {
       });
     }
     return relatedCardsBrief(related, base);
+  }
+
+  /** What a delta turn must still say about the card: its branch, pull request, criteria and write scope. */
+  deltaContext(this: CardRunner, project: Project, card: Card): DeltaContext {
+    const key = `${project.slug}/${card.id}`;
+    const saved = this.d.db.kvGet(`pr:${key}`);
+    let pr: number | null = null;
+    if (saved) {
+      try {
+        pr = SavedPullRequest.parse(JSON.parse(saved)).number;
+      } catch {
+        // A record this version cannot read says nothing about the pull request: the turn leaves it out.
+      }
+    }
+    return {
+      branch: this.d.db.kvGet(`branch:${key}`),
+      pr,
+      acceptance: card.acceptance,
+      writeScope: card.writeScope,
+    };
   }
 
   /** One fang turn, handling escalations (needs decision / research) and the token budget until done or blocked. */
@@ -115,9 +148,15 @@ export class RunnerConversation {
         });
       }
       const sentAt = this.clock().getTime();
-      const turn = await this.inPhase(project, card, phase, sessionId, () =>
-        this.watchedTurn(project, card, sessionId, message),
+      const told = deltasOf(this).turn(
+        sessionId,
+        message,
+        this.deltaContext(project, this.current(project, card)),
       );
+      const turn = await this.inPhase(project, card, phase, sessionId, () =>
+        this.watchedTurn(project, card, sessionId, told.text),
+      );
+      if (!turn.isError) told.commit();
       if (this.cancelledWhy(project, card)) return null;
       if (turn.escalated) {
         this.freshStarts.delete(sessionId);
@@ -137,6 +176,7 @@ export class RunnerConversation {
       const fresh = turn.resumeRefused ? this.freshStarts.get(sessionId) : undefined;
       this.freshStarts.delete(sessionId);
       if (fresh) {
+        deltasOf(this).forget(sessionId);
         message = await fresh();
         continue;
       }
@@ -145,6 +185,10 @@ export class RunnerConversation {
       if (turn.isError && turn.unavailable) {
         const switched = await this.failOver(project, card, sessionId, turn.unavailable);
         if (switched) {
+          // The next AI starts without the session's earlier turns: it is told the whole turn again.
+          deltasOf(this).forget(sessionId);
+          // The session's routing note says why it fell back: the quota, with its window (boros#1298).
+          if (turn.quota) this.d.tell(project.slug, sessionId, quotaFallbackNote(switched, turn.quota));
           message = `${switchedNote(switched)} Then go on with this:\n\n${message}`;
           continue;
         }
@@ -162,6 +206,13 @@ export class RunnerConversation {
         if (waited === "cancelled") return null;
         if (waited === "loop") {
           this.freshStarts.delete(sessionId);
+          // Its retry waits for the reset of the window that refused last, not of an earlier one (ADR 0086).
+          this.d.wakeups?.refusedOn(
+            project.slug,
+            card.id,
+            turn.quota.runtime ?? this.d.sessions.get(sessionId)?.runtime ?? null,
+            turn.quota.window,
+          );
           return this.heartStop("quota_loop", {
             status: "blocked",
             summary: `The runtime refused the card for quota again within a minute of each of its last ${LOOP_CAP} resumes: its work is kept on its branch.`,

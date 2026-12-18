@@ -1,10 +1,23 @@
+import { execFileSync } from "node:child_process";
 import { Card } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
-import { approve, newCard, replaceHeart, report, setup, stopHeart } from "../../test/heart-setup";
+import { approve, newCard, replaceHeart, report, setup, stopHeart, until } from "../../test/heart-setup";
 import { Heart } from "../heart";
+import { ciLogKey } from "../pipeline/runner/support";
 import type { StartOptions } from "../runtimes/types";
+import { triageRows } from "./blocked-triage";
 
 afterEach(stopHeart);
+
+/**
+ * Blocked-card triage (#1278) retries a card whose review is exhausted, with the open findings quoted: these tests are
+ * about the rescue round and its stop, so they wait for triage to be done with the card's newest stop and leave the
+ * retry it scheduled to run like any other.
+ */
+async function pastTriage(heart: Heart, card = "APP-1"): Promise<void> {
+  const stop = heart.recovery.stops.list("app", card).at(-1)?.id;
+  await until(() => triageRows(heart, "app", card).some((r) => r.stopId === stop && r.step === "done"));
+}
 
 const RESCUE = "### Third review round (rescue)";
 const RESCUE_MODEL = "rescue-model";
@@ -137,7 +150,21 @@ describe("the rescue round (HEART-112)", () => {
     expect(stop).toContain("after 3 rounds, the last by the rescue AI");
     expect(stop).toContain("**Review round 3 (after the rescue round):**");
     expect(stop).toContain("No automatic retry");
+    await pastTriage(t.heart());
+    expect(triageRows(t.heart(), "app", "APP-1")[0]).toMatchObject({
+      action: "retry",
+      cause: "review_exhausted",
+    });
+    // Triage's retry is scheduled, not taken back, and a card waiting for it stays out of the digest.
+    expect(t.heart().recovery.get("app", "APP-1")?.dueAt).not.toBeNull();
+    // Once its retries are spent (each run reviews again, never rescuing a second time) the digest sums up the rounds.
+    for (let i = 0; i < 6 && t.heart().recovery.get("app", "APP-1")?.dueAt; i++) {
+      await t.later(3_600_000);
+      await t.bite();
+      await pastTriage(t.heart());
+    }
     expect(t.heart().recovery.get("app", "APP-1")?.dueAt).toBeNull();
+    expect(t.rescues()).toHaveLength(1);
     const item = (await t.heart().digestOf("app")).items.find((i) => i.ref === "APP-1");
     expect(item?.detail ?? item?.title ?? "").toContain("round 1 asked 1 change, round 2 asked 1 change");
   });
@@ -146,6 +173,7 @@ describe("the rescue round (HEART-112)", () => {
     const t = await rescuing({ review: (n) => changes(`problem ${n}`) });
     await t.bite();
     expect(t.status()).toBe("blocked");
+    await pastTriage(t.heart());
     await t.restart();
     await t.later(3_600_000);
     await t.heart().idle();
@@ -194,9 +222,13 @@ describe("the rescue round (HEART-112)", () => {
     await t.bite();
     expect(t.status()).toBe("blocked");
     expect(t.rescues()).toHaveLength(1);
+    await pastTriage(t.heart());
+    // Triage's retry brings the card back to Ready; its run reviews again but the rescue round stays spent.
     await t.later(3_600_000);
+    expect(t.status()).toBe("ready");
+    await t.bite();
     expect(t.status()).toBe("blocked");
-    expect(t.heart().recovery.get("app", "APP-1")?.dueAt).toBeNull();
+    expect(t.rescues()).toHaveLength(1);
   });
 
   it("lets the rescue round widen the write scope through the usual widening rules", async () => {
@@ -218,5 +250,45 @@ describe("the rescue round (HEART-112)", () => {
     expect(t.backend.cards.get("app/APP-1")?.writeScope).toContain("lib/retry.ts");
     expect(t.stops()).toEqual([]);
     expect(t.status()).toBe("done");
+  });
+
+  it("starts the rescue in a clean session that resumes nothing, with branch and PR in its brief", async () => {
+    const t = await rescuing({
+      review: (n, rescued) => (rescued ? approve : changes(`problem ${n}`)),
+    });
+    await t.bite();
+    const rescue = t.rescues()[0];
+    expect(rescue?.resume).toBeUndefined();
+    expect(rescue?.instructions).toContain("**Branch:**");
+    expect(rescue?.instructions).toContain("**Pull request:** #");
+  });
+
+  it("lands the rescue's commits on the card's existing pull request", async () => {
+    const t = await rescuing({
+      review: (n, rescued) => (rescued ? approve : changes(`problem ${n}`)),
+    });
+    const repo = t.project.repos[0]?.path ?? "";
+    let tip = "";
+    let subject = "";
+    const merge = t.backend.merge.bind(t.backend);
+    t.backend.merge = async (project, card, pr) => {
+      const branch = t.backend.prs.find((p) => p.number === pr)?.branch ?? "";
+      tip = execFileSync("git", ["-C", repo, "show", `${branch}:src/a.ts`]).toString();
+      subject = execFileSync("git", ["-C", repo, "log", "-1", "--format=%s", branch]).toString();
+      return merge(project, card, pr);
+    };
+    await t.bite();
+    expect(t.backend.prs).toHaveLength(1);
+    expect(tip).toBe("rescued\n");
+    expect(subject).toContain("rescue round");
+  });
+
+  it("gives the rescue session the card's saved CI failure log", async () => {
+    const t = await rescuing({
+      review: (n, rescued) => (rescued ? approve : changes(`problem ${n}`)),
+    });
+    t.db.kvSet(ciLogKey("app", "APP-1"), "### Failing CI log\n\nlint failed in src/a.ts");
+    await t.bite();
+    expect(t.rescues()[0]?.instructions).toContain("lint failed in src/a.ts");
   });
 });

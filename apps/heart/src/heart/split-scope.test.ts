@@ -76,6 +76,65 @@ describe("a split card and the files of its sibling pieces", () => {
   });
 });
 
+describe("a card split after its branch already holds work (boros#1299)", () => {
+  it("keeps the branch's files in the piece that inherits it, tells its fang the work is kept, and finishes on it", async () => {
+    const fangInstructions: string[] = [];
+    let fangRuns = 0;
+    const t = setup({
+      respond: (opts, text) => {
+        if (text.startsWith("Split APP-1"))
+          return replanBlock([
+            { title: "Piece A", acceptance: ["a works"], writeScope: ["src/a.ts"] },
+            { title: "Piece B", acceptance: ["b works"], writeScope: ["src/b.ts", "src/c.ts"] },
+          ]);
+        if (opts.level === "investigator") return approve;
+        if (opts.level !== "executor") return "ok";
+        fangInstructions.push(opts.instructions ?? "");
+        fangRuns++;
+        return fangRuns === 1 ? report("blocked", { summary: "a tool is missing" }) : report("done");
+      },
+      // The first run implements the whole card: a.ts and b.ts.
+      writes: (opts: StartOptions): Record<string, string> =>
+        opts.cwd.endsWith("APP-1") && fangRuns === 0
+          ? { "src/a.ts": "export const a = 1;\n", "src/b.ts": "export const b = 2;\n" }
+          : {},
+    });
+    const project = t.heart.projects.get("app");
+    await t.backend.createCard(
+      project,
+      Card.parse({
+        ...newCard("APP-1", { writeScope: ["src/a.ts", "src/b.ts", "src/c.ts"] }),
+        project: "app",
+        createdAt: "2026-12-08T00:00:00Z",
+        status: "ready",
+      }),
+    );
+    await t.heart.command("app", "bite", "APP-1");
+    await t.heart.idle();
+    const blocked = t.backend.cards.get("app/APP-1");
+    expect(blocked?.status).toBe("blocked");
+    if (!blocked) throw new Error("no card");
+
+    const split = await t.heart.replan(project, blocked, "too wide");
+    expect(split.ok).toBe(true);
+    expect(t.backend.cards.get("app/APP-1")?.writeScope).toContain("src/b.ts");
+    expect(t.backend.cards.get("app/APP-2")?.writeScope).not.toContain("src/b.ts");
+
+    await t.heart.retryCard("app", "APP-1", "the tool is installed");
+    await t.heart.command("app", "bite", "APP-1");
+    await t.heart.idle();
+
+    const brief = fangInstructions.at(-1) ?? "";
+    expect(brief).toContain("## Work kept from before this card's split");
+    expect(brief).toContain("src/a.ts, src/b.ts");
+    expect(brief).toContain("- APP-2 (Piece B): src/c.ts");
+    expect(brief).not.toContain("restore them to the merge base");
+    const branch = t.db.kvGet("branch:app/APP-1") ?? "";
+    expect(git(t.code, "show", `${branch}:src/b.ts`)).toBe("export const b = 2;\n");
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+  });
+});
+
 describe("a card whose files outside its scope only a running card holds", () => {
   const both = { "src/a.ts": "export const a = 1;\n", "lib/x.ts": "export const x = 1;\n" };
   const ready = (id: string, writeScope: string[], status: "ready" | "in_progress" = "ready") =>

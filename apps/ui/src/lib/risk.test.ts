@@ -14,11 +14,15 @@ describe("a card's risk on the board", () => {
   });
 
   it.each([
-    ["high", /merge waits for your approval.*Always Feasting does not start it.*reviewer/],
-    ["medium", /merges without your approval.*Always Feasting may start it/],
-    ["low", /merges without your approval.*Always Feasting may start it.*same as medium/],
+    ["high", /merge waits for your approval.*self-consumption may start it.*reviewer/],
+    ["medium", /merges without your approval.*self-consumption may start it/],
+    ["low", /merges without your approval.*self-consumption may start it.*same as medium/],
   ] as const)("explains what %s risk changes", (risk, explanation) => {
     expect(riskLook(risk).tooltip).toMatch(explanation);
+  });
+
+  it("never names Always Feasting", () => {
+    for (const risk of Risk.options) expect(riskLook(risk).tooltip).not.toMatch(/Always Feasting/i);
   });
 
   it("has a look for every risk a card can have", () => {

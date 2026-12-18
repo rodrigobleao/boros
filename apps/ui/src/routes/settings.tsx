@@ -6,12 +6,19 @@ import {
   type Settings,
   WEEKDAYS,
 } from "@boros/shared";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useState } from "react";
 import { ReleaseMajor } from "../components/ReleaseMajor";
-import { SettingsAi } from "../components/SettingsAi";
+import { AI_PATH, consumeSavedAiPage, hashOpensAiPage } from "../lib/ai-links";
 import { api } from "../lib/api";
-import { AI_SECTION, loadOpenSections, sectionFromHash, toggleSection } from "../lib/settings-sections";
+import {
+  loadOpenSections,
+  SETTING_CHOICES,
+  SETTINGS_SECTIONS,
+  sectionFromHash,
+  toggleSection,
+} from "../lib/settings-sections";
 
 interface SettingsResponse {
   values: Settings;
@@ -19,34 +26,7 @@ interface SettingsResponse {
   overrides: Record<string, unknown>;
 }
 
-const SECTIONS: Array<{ key: keyof Settings; title: string; help: string }> = [
-  { key: "feast", title: "Feast", help: "When eating stops and resumes." },
-  { key: "alwaysFeasting", title: "Always Feasting", help: "Using leftover quota before each reset." },
-  {
-    key: "scheduler",
-    title: "Agents",
-    help: "Parallel agents adapt to your Mac and the queue; the ceiling is a safety stop.",
-  },
-  { key: "quality", title: "Quality", help: "Review rounds, failures, and which risks need your approval." },
-  { key: "cards", title: "Cards", help: "How long a card's agent may go without progress." },
-  {
-    key: "interview",
-    title: "Interview",
-    help: "How the boros chat asks questions, and how many interview chats lick all keeps open at once when the judge answers (autonomous) or you do (manual).",
-  },
-  { key: "commands", title: "Commands", help: "Confirmations for command buttons." },
-  { key: "transcripts", title: "Transcripts", help: "How long full agent transcripts are kept." },
-  { key: "projects", title: "Projects", help: "Where new projects are created." },
-  { key: "sandbox", title: "Sandbox", help: "What agents may reach. Changes ask for Face ID." },
-  {
-    key: "scope",
-    title: "Write scope",
-    help: "Protected paths: a fang's request to widen its write scope with one of them goes to the judge instead of being granted at once. Projects add their own patterns.",
-  },
-  { key: "web", title: "Web", help: "Port of the local server (restart needed)." },
-];
-
-const RATIO_KEYS = new Set(["stopAtUsage", "weeklyReserve", "cpuLimit", "memoryLimit", "budgetAlert"]);
+const RATIO_KEYS = new Set(["stopAtUsage", "cpuLimit", "memoryLimit", "budgetAlert"]);
 
 /** Settings of a card that are token budgets: kept in the settings schema, never shown. */
 const HIDDEN_CARD_KEYS = new Set(["defaultTokenBudget", "budgetAlert"]);
@@ -55,7 +35,7 @@ function setAt(path: string[], value: unknown): Record<string, unknown> {
   return path.reduceRight<unknown>((acc, k) => ({ [k]: acc }), value) as Record<string, unknown>;
 }
 
-function Leaf({
+export function Leaf({
   path,
   value,
   fallback,
@@ -69,14 +49,29 @@ function Leaf({
   overridden: boolean;
   onSave: (v: unknown) => void;
   onReset: () => void;
-}) {
+}): React.JSX.Element {
   const key = path[path.length - 1] ?? "";
   const [draft, setDraft] = useState<string>(
     Array.isArray(value) ? (value as unknown[]).join(", ") : String(value),
   );
   const label = key.replace(/([A-Z])/g, " $1").toLowerCase();
+  const choices = SETTING_CHOICES[path.join(".")];
   let input: React.ReactNode;
-  if (typeof value === "boolean") {
+  if (choices && typeof value === "string") {
+    input = (
+      <select
+        value={value}
+        onChange={(e) => onSave(e.target.value)}
+        className="rounded-lg border border-border bg-input px-2 py-1"
+      >
+        {choices.map((c) => (
+          <option key={c} value={c}>
+            {c}
+          </option>
+        ))}
+      </select>
+    );
+  } else if (typeof value === "boolean") {
     input = (
       <input
         type="checkbox"
@@ -351,34 +346,18 @@ function CollapsibleSection({
   );
 }
 
-export function SettingsPage() {
+export function useSettingsEditor(): {
+  q: UseQueryResult<SettingsResponse>;
+  error: string | null;
+  save: (patch: unknown) => Promise<boolean>;
+  reset: (path: string) => Promise<void>;
+} {
   const qc = useQueryClient();
   const q = useQuery({
     queryKey: ["settings"],
     queryFn: () => api<SettingsResponse>("GET", "/api/settings"),
   });
-  const log = useQuery({
-    queryKey: ["settings-log"],
-    queryFn: () =>
-      api<Array<{ at: string; path: string; from: unknown; to: unknown }>>("GET", "/api/settings/changelog"),
-  });
   const [error, setError] = useState<string | null>(null);
-  const [openSections, setOpenSections] = useState(() => loadOpenSections());
-  // A link to a section (#ai, or one of the sections the AI tab replaced: #ais, #roles, #runtimes) opens it.
-  useEffect(() => {
-    const open = () => {
-      const id = sectionFromHash(window.location.hash);
-      if (id) setOpenSections((current) => (current.has(id) ? current : toggleSection(current, id)));
-    };
-    open();
-    window.addEventListener("hashchange", open);
-    return () => window.removeEventListener("hashchange", open);
-  }, []);
-  const collapsible = (id: string) => ({
-    open: openSections.has(id),
-    onToggle: () => setOpenSections(toggleSection(openSections, id)),
-  });
-
   /** Saves a change; false when the heart refused it (the error shows at the top). */
   async function save(patch: unknown): Promise<boolean> {
     let ok = true;
@@ -399,6 +378,39 @@ export function SettingsPage() {
     await qc.invalidateQueries({ queryKey: ["settings"] });
     await qc.invalidateQueries({ queryKey: ["settings-log"] });
   }
+
+  return { q, error, save, reset };
+}
+
+export function SettingsPage() {
+  const { q, error, save, reset } = useSettingsEditor();
+  const log = useQuery({
+    queryKey: ["settings-log"],
+    queryFn: () =>
+      api<Array<{ at: string; path: string; from: unknown; to: unknown }>>("GET", "/api/settings/changelog"),
+  });
+  const [openSections, setOpenSections] = useState(() => loadOpenSections());
+  const navigate = useNavigate();
+  // A link to a section opens it; one to what the AI page now holds (#ai, #ais, #roles, #runtimes) goes there.
+  useEffect(() => {
+    const open = () => {
+      if (hashOpensAiPage(window.location.hash)) {
+        void navigate({ to: AI_PATH, replace: true });
+        return;
+      }
+      const id = sectionFromHash(window.location.hash);
+      if (id) setOpenSections((current) => (current.has(id) ? current : toggleSection(current, id)));
+    };
+    const saved = consumeSavedAiPage();
+    if (saved && !window.location.hash) void navigate({ to: saved, replace: true });
+    else open();
+    window.addEventListener("hashchange", open);
+    return () => window.removeEventListener("hashchange", open);
+  }, [navigate]);
+  const collapsible = (id: string) => ({
+    open: openSections.has(id),
+    onToggle: () => setOpenSections(toggleSection(openSections, id)),
+  });
 
   if (!q.data) return <p className="p-6 text-muted">Loading…</p>;
   const { values, defaults, overrides } = q.data;
@@ -449,22 +461,17 @@ export function SettingsPage() {
         <Notifications n={values.notifications} onSave={(p) => void save(p)} />
       </CollapsibleSection>
 
-      <CollapsibleSection
-        title="AI"
-        help="Tools: each AI runtime, whether it is installed, logged in and isolated, and the AIs it offers. Routing: who plays each role at each card risk, in order, and why a cell's first choice is passed over. Changes ask for Face ID."
-        {...collapsible(AI_SECTION)}
-      >
-        <SettingsAi save={save} />
-        <div className="mt-4 divide-y divide-border">
-          {leaves(
-            { routing: { cooldownMinutes: values.routing.cooldownMinutes } },
-            { routing: { cooldownMinutes: defaults.routing.cooldownMinutes } },
-            [],
-          )}
-        </div>
-      </CollapsibleSection>
+      <section className="mb-4 rounded-2xl bg-surface p-4">
+        <h2 className="text-lg font-semibold">AI</h2>
+        <p className="text-sm text-muted">
+          The runtimes, the AIs, the routing matrix and who takes a card have their own page.{" "}
+          <Link to="/ai" className="underline hover:text-hover transition-colors">
+            Open the AI page
+          </Link>
+        </p>
+      </section>
 
-      {SECTIONS.map((s) => (
+      {SETTINGS_SECTIONS.map((s) => (
         <CollapsibleSection key={s.key} title={s.title} help={s.help} {...collapsible(s.key)}>
           <div className="divide-y divide-border">
             {leaves(

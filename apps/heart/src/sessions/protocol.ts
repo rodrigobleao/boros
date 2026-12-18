@@ -119,6 +119,7 @@ export type BugBlocks = z.infer<typeof BugBlocks>;
 export const SweepOutcome = z
   .object({
     item: z.number().int().positive(),
+    hunks: z.array(z.number().int().positive()).min(1).max(500).optional(),
     outcome: z.enum(["done", "obsolete", "promoted", "failed"]),
     reason: z.string().trim().max(1_000).optional(),
   })
@@ -222,11 +223,29 @@ const optionalText = (max: number) =>
     .transform((t) => t?.trim().slice(0, max).trim() || undefined);
 
 /**
+ * What a review finding is about (boros#1279). `correctness`, `security` and `acceptance` (a criterion not met or not
+ * tested) are essential: they block on every round. The others (`docs`, `tests` beyond the criteria, `refactor`,
+ * `style`) block only on a pull request's first review; later rounds defer new ones to the sweep ledger.
+ */
+export const FindingClass = z.enum([
+  "correctness",
+  "security",
+  "acceptance",
+  "docs",
+  "tests",
+  "refactor",
+  "style",
+]);
+export type FindingClass = z.infer<typeof FindingClass>;
+
+/**
  * A finding as reviewers write it. A plain string is a legacy finding: read as a nit, it never starts a round.
  * An object without a severity is blocking; `evidence` (the code it saw) or `rule` (the rule it breaks) supports it.
  */
 export interface ReviewFinding {
   severity: FindingSeverity;
+  /** What it is about; absent or unknown, the heart treats it as essential. */
+  class?: FindingClass;
   summary: string;
   file?: string;
   line?: string;
@@ -247,6 +266,7 @@ const VerdictFinding = z.union([
   z
     .looseObject({
       severity: FindingSeverity.default("blocking").catch("blocking"),
+      class: FindingClass.optional().catch(undefined),
       file: optionalText(300),
       line: z.union([z.number(), z.string()]).optional().catch(undefined),
       rule: optionalText(1_000),
@@ -256,8 +276,20 @@ const VerdictFinding = z.union([
       regressed: z.boolean().optional().catch(undefined),
     })
     .transform(
-      ({ severity, file, line, rule, summary, evidence, previous, regressed, ...rest }): ReviewFinding => ({
+      ({
         severity,
+        class: kind,
+        file,
+        line,
+        rule,
+        summary,
+        evidence,
+        previous,
+        regressed,
+        ...rest
+      }): ReviewFinding => ({
+        severity,
+        ...(kind ? { class: kind } : {}),
         // An object with no summary keeps what it said, read as JSON.
         summary: summary ?? JSON.stringify(rest).slice(0, 2_000),
         ...(file ? { file } : {}),

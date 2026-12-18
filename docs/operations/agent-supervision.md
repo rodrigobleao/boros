@@ -21,7 +21,10 @@ waiting states never count toward a stall or the cap.
 **Ladder.** A stalled agent is (a) interrupted and nudged in its own session, (b) if it stalls again, killed and its
 session resumed in place with its history, (c) if it stalls once more, given up (escalated). A tool with no CPU and no
 new output is killed with its processes and the agent goes on. An agent whose process exited is killed and resumed
-at once. An attempt that reaches the cap is checkpointed (a fang's work is committed on its branch) and resumes with
+at once. If the runtime refuses to resume the session, boros starts it fresh under the same ID without its earlier
+history and sends it the message it was working on.
+
+An attempt that reaches the cap is checkpointed (a fang's work is committed on its branch) and resumes with
 a wrap-up brief; a second cap escalates. An escalated fang blocks its card as `stalled` or `attempt_cap`, with no
 automatic retry; an escalated interview leaves its `lick all` slot, says why in its chat and is listed in the digest.
 Each step is written to the `supervision_steps` table of `state.db` before it is taken, and each one is a system
@@ -36,5 +39,6 @@ line in the session's transcript.
 | `supervision.attemptCapMinutes` | 240 | Active minutes (waits excluded) one attempt may take before it must wrap up |
 
 Raise `stallMinutes` when a project's agents legitimately think long without events; raise `toolStallMinutes` for
-long silent builds or tests. A card blocked as `stalled` or `attempt_cap` is usually too large: split it, or retry it
-after raising the limit.
+long silent builds or tests. A card blocked as `attempt_cap` is usually too large: blocked-card triage (ADR 0095) splits
+it by itself with the replan routine, its first piece continuing on its branch, and asks you only if the split fails
+or a piece is too large again. A card blocked as `stalled` can be split by hand, or retried after raising the limit.

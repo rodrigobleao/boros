@@ -26,7 +26,9 @@ boros eats; a blocked card remedied within `blocked.remedyMinutes` (15). Each `t
 asked for; the rest is the SLO's error budget, and an SLO whose bad outcomes exceed it is burned.
 While any SLO is burned, the error budget policy (`apps/heart/src/scheduler/budget-policy.ts`, boros#1199) changes the
 boros project's scheduling: its fix cards go ahead of every other card, whatever their priority, and its feature cards
-wait until every SLO recovers (other types still start, after the fixes). `inspect_scheduler` says why a feature waits
+wait until every SLO recovers (other types still start, after the fixes). Interrupted cards and cards the user
+names with `bite <project> <card>` can still start, including named bites waiting for dependencies. The exception
+applies only to the error budget. File reservations, dependency checks and safety holds still apply. `inspect_scheduler` says why a feature waits
 (`error budget burned (SLO …)`). The heart recomputes the SLOs in the background at most every five minutes; other
 projects are never affected, and the kill switch and circuit breakers stay separate.
 
@@ -72,25 +74,58 @@ sessions of the last `detectors.promptGrowth.recentHours` (default 24) average m
 percent (default 20) over its sessions of the `detectors.promptGrowth.days` before (default 7, at least three
 sessions), boros sends one heart.problem for that role; it is sent again only after the growth stopped holding.
 
+A fang session keeps everything it was told, so its later turns are deltas (boros#1283): a `### ` section of a turn
+(such as the related cards) that the session already received unchanged is left out with a one-line note, a changed
+acceptance criterion or write scope is sent whole, and every delta turn still names the branch, the pull request and
+the hard constraints (write scope, Constitution). A session with no record of what it was told (a new one, a restart
+or rescue, a switch to another AI) gets the full turn. The record is in memory only, so a heart restart sends full
+turns again.
+
 An eating project promotes backlog cards by itself (ADR 0073): a backlog card a Ready card depends on, and the next
 milestone's near-term backlog once the lowest milestone with open work has fewer open cards than
 `scheduler.wavePromoteAt` (default 3; 0 never promotes a wave). Each promotion comments on the issue why and is in the
 digest's undo log. To hold a card back from its wave, move it to the `long-term` lane or a later milestone.
 
-**AI** has two tabs. **Tools** lists each runtime (enabled, installed, logged in, isolated, the models it offers) and
-the AIs of the catalogue with their health and quota; **Add AI** offers installed subscription or local runtimes only,
-and removing an AI names the cells that use it. **Routing** is the role × risk matrix: tap a cell to edit its chain; a
-cell says whether it is set here or inherited from the row default, and shows every rule that passed over its first
-choice (resting, not installed, not isolated, a missing capability, a runtime that is off, the author's family).
-Saving asks for Face ID and warns when a role is left with no usable AI. **Who takes this?** shows each role's chain
-for a card (`project/CARD-1`) or a risk. Settings files of the AI list or the older roles matrix still load: they are
-converted to the matrix with the same picks.
+Codex is a fallback in every default role once enabled. Custom chains keep their own choices. The Head uses a
+private, per-turn MCP connection for its assigned tools. Quota comes from the authenticated Codex app-server.
+A missing reading stays unknown.
+
+**AI** opens with the model and runtime picked for each role, the fallback order and why earlier choices were
+skipped. Each role has a default and may have separate choices by risk. The runtime is the program that runs
+the model. **Runtime setup** shows the next step and quota for each runtime. Missing readings show as unknown.
+Enabling a runtime asks you to confirm its name. **Add AI** adds a model to the catalogue without assigning it
+to a role.
+
+Expand **Advanced** to edit routing, effort, models offered and cooldown. **Tools** lists the status of each runtime
+and the health and quota of each AI. **Add AI** offers models from installed subscription or local runtimes.
+The page saves additions, effort changes and removals in order. Each uses the latest catalogue. Before removing
+an AI, the page names the cells that use it.
+
+**Routing** is the role × risk matrix. Tap a cell to edit its chain. Each cell says whether it has its own chain
+or inherits the row default. It shows why the first choice was skipped (resting, not installed, not isolated,
+a missing capability, a runtime that is off, the author's family). **Save** checks your edits against the latest
+matrix, including any row defaults changed in another tab. If a role would have no usable AI, you can cancel
+and keep editing. Saving asks for Face ID and sends only the fields you changed plus a revision.
+If AI settings change after the preview, the heart refuses the stale save. Review the draft and save again.
+
+**Who takes this?** shows each role's chain for a card (`project/CARD-1`) or a risk. Settings files that use
+the AI list or the older roles matrix still load with the same picks.
 
 A review costs about as much as the fang it reviews, so the default matrix routes it by the card's risk (HEART-171):
 a low-risk card's review goes to the cheaper `claude-sonnet`, a medium-risk one to `claude-opus` and a high-risk one to
 Codex first (once enabled), then `claude-opus`. The verifier, which checks a review's blocking findings, plays the
 review role at the same risk and starts only when the review raised a blocking finding; a review without one starts
 no verifier session.
+
+**Review rules** (`routing.reviewRules`, #1280) prefer a given reviewer for some work, by name and in order. A rule
+matches a review when the implementer's AI has its `implementer` runtime, model or family and the card's risk is one of
+its `risks`. The review then goes first to the catalogue's AI that plays `prefer` (runtime, model and effort when set).
+If no such AI is in the catalogue, or it cannot take the work (resting after a used-up quota, its runtime off or not
+installed), the review row's chain decides as usual. A rule ignores the row's `alternateFamily` unless it sets
+`otherFamily: true`. A model override on the review session wins over any rule. Each case is written in the review
+session's routing note: the rule that matched, the override that won or why the rule fell back. The defaults ship one
+rule, `astra-high-for-sol`: medium-risk work written by `sol` is reviewed by `astra` at high effort on Codex, once an
+AI like that is in the catalogue. Set a rule to `null` in your settings to remove it.
 
 ## Cards that share files
 
@@ -193,15 +228,27 @@ alike, and a card whose scope was edited meanwhile is refreshed again at the nex
 ## Quota readings
 
 boros never calls a model only to read quota. It reads the quota from the work agents already do: Claude's rate limit
-events and its refusals, and Codex's rate limits. Each reading is stored as a fraction of the window (0..1), with its
+events and its refusals, and Codex's rate limits. A Codex AI entry's model (`-m`) and effort (`model_reasoning_effort`: low, medium, high, xhigh; `max` is not passed) go to `codex exec`. Each reading is stored as a fraction of the window (0..1), with its
 time and its source.
 
 - A window's reading expires at its reset time, or once it is older than the window. With no newer reading, the
   window shows "unknown since <time>" in the app, the digest and the head's status file. Eats then resume as after
-  a reset, and Always Feasting does not run while the weekly window is unknown that way.
+  a reset, and self-consumption keeps starting cards: unknown usage never stops dispatch
+  ([ADR 0090](../adr/0090-self-consumption-without-reserve.md)).
 - `runtimes.<runtime>.plan`: your subscription plan, e.g. `max-20x`. Change it when you switch plans: boros
   clears that runtime's readings and notes "plan or limits changed" in every project's digest. boros does the same
   when the runtime's use drops without a reset, or when it accepts work while its window is stored as used up.
+- A Codex usage-limit error pauses work for quota without spending crash retries. The adapter checks the
+  account windows over the local app-server. Concurrent cards and models share that refusal until the reset
+  or an earlier reading shows capacity. If the window is unknown, the adapter suppresses duplicate launches
+  for one minute and the normal quota retry schedule applies. A nonzero exit alone is still a failure.
+  While a card waits, the heart checks stale quota readings even when no eat is active.
+- Runtimes with a read-only quota reader (Codex, and Claude since ADR 0094) are read without a model turn: at boot, on
+  the tick for the runtimes cards run on (and every runtime while work is paused for quota) once their reading is
+  older than `feast.quotaReadMaxAgeMinutes` (5), and before a card or its review starts when the reading is unknown or
+  that old. The boot read is awaited; the tick's read runs in the background, one round at a time, so a slow reader
+  never holds the tick up (the next tick plans on the reading as it stands). A read that has not answered after `feast.quotaReadTimeoutSeconds` (30) is abandoned; the reading stays as
+  it was, and the heart log warns once per cause until a read succeeds.
 - A refusal for quota names when the window resets. Claude names only a clock time ("resets 1:30pm"), so boros reads
   it as the reset happening now when that time passed less than `feast.quotaResetGraceMinutes` (15) ago, or lies
   within a window's length of the last reset the runtime reported: the work tries again a minute later, never the
@@ -214,5 +261,25 @@ time and its source.
   retried by itself: it goes back to Ready on its branch when the window resets (plus a minute), or after
   `feast.quotaRetryMinutes` when no reset ahead is known. A retry refused again waits for the next reset the same way,
   so it is retried at most once per reset, and the Waiting on a human detector leaves it alone while that retry is pending.
-- A review the runtime refused for quota waits like the card's fang and is then run again; a review that failed for
-  any other runtime error is run again too. Neither is ever sent to the fang as review findings.
+- A head chat's turn the runtime refused for quota (a project's chats, a card's chat and the global head) moves to
+  the next eligible AI of the `head` routing chain at once (ADR 0031): the AI that refused rests until its reset, and
+  the same message (kept once in the chat) goes to the next AI that is enabled, installed, passed the isolation test,
+  is not resting and whose runtime's quota reading shows no used-up window, seeded with the chat's last messages. A
+  model chosen for the chat by hand rests like any other. The new AI is told which tool calls the refused turn had
+  already made, and an action it already ran is not run again. Each AI of the chain is tried at most once per turn,
+  and the chat's log names every AI passed over and why. When none is left, the chat says when the window resets and
+  boros sends the message again by itself after it (plus a minute), also across a restart. Claude's "Prompt is too
+  long · automatic compaction failed: You've hit your … limit · resets …" is read as that quota refusal, not as a
+  context overflow, and never shows as the head's answer.
+- A review or a rescue round the runtime refused for quota is a quota event, never a crash (boros#1298): the refusal
+  is recorded once in the event log as `quota.refused` (its window, `session` or `weekly`, and its reset when known),
+  (a runtime that replays the same refusal, or a retry refused again against the same reset, adds none) and the work
+  moves at once to the next eligible AI of its role, the session's log saying it fell back for quota and naming the
+  window. An AI whose runtime's quota reading shows a used-up window is not eligible. With no eligible AI left, the
+  card pauses for quota like its fang, with the reset recorded, and resumes the same review by itself after it.
+  Refused again within a minute of each of its last three resumes, it stops with cause `quota_loop`, retried after the
+  reset of the window that refused last as above. A resume refused at once (no tokens, under 5 seconds) is not such a
+  refusal: it backs off (1 minute doubling, 30 at most, plus up to a minute of jitter) and never counts toward
+  `quota_loop` (ADR 0051). A rescue round parked for a reset more than a day away keeps its round: the card's next run
+  may take it again. None of this counts as a crash attempt. A review that failed for any other runtime error is run
+  again. Neither is ever sent to the fang as review findings.

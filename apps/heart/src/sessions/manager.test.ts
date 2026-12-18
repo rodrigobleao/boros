@@ -408,7 +408,7 @@ describe("session cost", () => {
 });
 
 describe("models and efforts per action", () => {
-  function manager() {
+  function manager(runtime: "codex" | "acp" = "codex") {
     const home = tempDir("session-models");
     const settings = new SettingsStore({
       defaultsFile: join(brain, "defaults.yaml"),
@@ -416,7 +416,7 @@ describe("models and efforts per action", () => {
       changelogFile: join(home, "changelog.jsonl"),
     });
     settings.update({
-      runtimes: { fake: { enabled: true }, codex: { enabled: true } },
+      runtimes: { fake: { enabled: true }, codex: { enabled: true }, acp: { enabled: true } },
       roles: {
         judge: [{ runtime: "fake", tier: "reasoning", model: "fable", effort: "high" }],
         chew: [
@@ -427,18 +427,18 @@ describe("models and efforts per action", () => {
           { runtime: "fake", tier: "reasoning", model: "opus", effort: "high", risks: ["high"] },
           { runtime: "fake", tier: "standard" },
         ],
-        handoff: [{ runtime: "codex", tier: "standard", model: "gpt-5", effort: "max" }],
+        handoff: [{ runtime, tier: "standard", model: "gpt-5", effort: "high" }],
       },
     });
     const fake = new FakeAdapter({ calls: () => [call] });
-    // A runtime without effort support, played by the fake so nothing runs for real.
+    const acp = new FakeAdapter();
     const codex = new FakeAdapter();
     const db = new Db(":memory:");
     const sessions = new SessionManager({
       db,
       hub: new Hub(),
       settings,
-      adapters: { fake, codex },
+      adapters: { fake, acp, codex },
       transcriptsDir: join(home, "transcripts"),
       usage: { onRateLimit: () => {} },
       isolated: () => true,
@@ -459,7 +459,7 @@ describe("models and efforts per action", () => {
         skillDirs: [],
         allowWebSearch: false,
       });
-    return { sessions, fake, codex, db, start, settings };
+    return { sessions, fake, acp, codex, db, start, settings };
   }
   const call = {
     provider: "anthropic",
@@ -496,10 +496,17 @@ describe("models and efforts per action", () => {
     for (const id of ids) sessions.end(id);
   });
 
-  it("never passes an effort to a runtime without effort support", () => {
+  it("passes the selected model and effort to Codex", () => {
     const { codex, start, sessions } = manager();
     const info = start("handoff", null);
-    expect(codex.sessions.map(invoked)).toEqual([{ model: "gpt-5", effort: undefined }]);
+    expect(codex.sessions.map(invoked)).toEqual([{ model: "gpt-5", effort: "high" }]);
+    sessions.end(info.id);
+  });
+
+  it("never passes an effort to a runtime without effort support", () => {
+    const { acp, start, sessions } = manager("acp");
+    const info = start("handoff", null);
+    expect(acp.sessions.map(invoked)).toEqual([{ model: "gpt-5", effort: undefined }]);
     sessions.end(info.id);
   });
 
@@ -969,5 +976,91 @@ describe("routing on the AI list (ADR 0031)", () => {
     const same = start("chew", "openers");
     expect(sessions.route(same.id)).toMatchObject({ ai: "fake-a", sameFamily: false });
     sessions.end(same.id);
+  });
+});
+
+describe("fail-over after a quota refusal skips used-up runtimes (boros#1298)", () => {
+  const caps = {
+    toolUse: true,
+    contextWindow: 200_000,
+    reasoning: true,
+    sandbox: true,
+    web: true,
+    resume: true,
+  };
+  const ai = (id: string, runtime: "fake" | "codex") => ({
+    id,
+    runtime,
+    model: `${id}-model`,
+    family: "fakes",
+    authKind: "local" as const,
+    capabilities: caps,
+    roles: ["chew" as const],
+    riskCeiling: "high" as const,
+  });
+
+  /** Reviewers fake-a, then codex-b; `usedUp` lists the runtimes whose quota reading shows a used-up window. */
+  function reviewers(usedUp: ReadonlySet<string>) {
+    const home = tempDir("session-quota-failover");
+    const settings = new SettingsStore({
+      defaultsFile: join(brain, "defaults.yaml"),
+      userFile: join(home, "settings.yaml"),
+      changelogFile: join(home, "changelog.jsonl"),
+    });
+    settings.update({
+      runtimes: { fake: { enabled: true }, codex: { enabled: true } },
+      ais: [ai("fake-a", "fake"), ai("codex-b", "codex"), ...settings.get().ais],
+    });
+    const resetsAt = "2026-12-08T15:00:00.000Z";
+    const fake = new FakeAdapter({ quota: () => ({ resetsAt }) });
+    const codex = new FakeAdapter({ respond: () => "reviewed on codex" });
+    const pct = (runtime: string) => ({ usedPct: usedUp.has(runtime) ? 100 : 10 });
+    const sessions = new SessionManager({
+      db: new Db(":memory:"),
+      hub: new Hub(),
+      settings,
+      adapters: { fake, codex },
+      transcriptsDir: join(home, "transcripts"),
+      usage: {
+        onRateLimit: () => {},
+        get: (runtime) => ({ session: pct(runtime), weekly: { usedPct: null } }),
+      },
+      isolated: () => true,
+      brainVersion: "1.0.0",
+      now: () => new Date("2026-12-08T12:00:00Z"),
+    });
+    const s = sessions.start({
+      project: "app",
+      kind: "chew",
+      role: "chew",
+      risk: "high",
+      title: "chew",
+      cardId: "APP-1",
+      cwd: home,
+      level: "investigator",
+      instructions: "",
+      readDirs: [],
+      skillDirs: [],
+      allowWebSearch: false,
+    });
+    return { sessions, s, resetsAt };
+  }
+
+  it("moves a review refused for quota to a reviewer whose runtime has room", async () => {
+    const { sessions, s, resetsAt } = reviewers(new Set(["fake"]));
+    const turn = await sessions.send(s.id, "review", "heart");
+    const switched = sessions.failOver(s.id, turn.unavailable ?? { cause: "rate_limit", resetsAt });
+    expect(switched).toMatchObject({ from: { ai: "fake-a" }, to: { ai: "codex-b" } });
+    sessions.end(s.id);
+  });
+
+  it("returns null, so the caller pauses for quota, when every other reviewer's runtime is used up", async () => {
+    const { sessions, s, resetsAt } = reviewers(new Set(["fake", "codex"]));
+    const turn = await sessions.send(s.id, "review", "heart");
+    expect(sessions.failOver(s.id, turn.unavailable ?? { cause: "rate_limit", resetsAt })).toBeNull();
+    expect(sessions.messages(s.id).map((m) => m.text)).toContain(
+      "codex-b-model is passed over: codex's quota reading shows a used-up window.",
+    );
+    sessions.end(s.id);
   });
 });

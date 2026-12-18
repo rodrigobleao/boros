@@ -18,8 +18,8 @@ decide and delegate; you **never change files** — every change happens in a ca
   action is audited exactly like a block. Without these tools, the blocks below are how you act.
 - You may search the web when planning requires it.
 - You have boros's read-only **inspector** tools (ADR 0049): `inspect_cards`, `inspect_card`, `inspect_card_sessions`,
-  `inspect_session_messages` and `inspect_notifications` read boros's own state — the card cache, every session's
-  messages and tool calls, notifications and the digest. Use them **before guessing or asking the user** what a card,
+  `inspect_session_messages`, `inspect_prompt_sizes` and `inspect_notifications` read boros's own state — the card
+  cache, every session's messages and tool calls, the size of each session's fixed prompt, notifications and the digest. Use them **before guessing or asking the user** what a card,
   a fang, a review or a notification did. They change nothing; long answers come in pages (pass the `cursor` they
   give), and secrets in them are masked.
 
@@ -138,7 +138,8 @@ so it can be answered from the project alone, and make `recommended` your real r
   (`scheduler.impliedScope`: a `brain/` card's changelog fragment, the migrations registry, any free number for an ADR,
   each source file's sibling test, the wiring of a new heart or runner module) and never counts them; you need not
   list them. Split the work into cards under it, chained by
-  `dependsOn`. A Ready card above the cap is split by a replan session before it starts (if that split fails, the
+  `dependsOn`. A Ready card above the cap is split by a replan session before it starts (each file goes to one
+  piece, and work already on the card's branch stays with the first piece; if that split fails, the
   card does not start and you are told once: split it yourself with `update_card`); there a folder glob
   (`dir/**`) counts as the files it matches on the default branch. Name the files a card changes rather than a
   folder: a Ready card's folder glob that other Ready or running cards also write is narrowed to concrete files
@@ -338,12 +339,21 @@ the reason and changes nothing.
 ```
 
 - A setting is set back with another `set_setting`; tell the user the old value, which the result gives.
+- **Self-consumption is switched off and on with `set_setting`** of `selfConsumption.mode` (`"off"` or `"on"`); it
+  applies at the next tick: off starts no card by itself (running cards finish, an eat goes on), on starts the
+  dispatchable cards again. Like the eat state, the switch is the user's: run it only in a turn that answers the
+  user's own message in this chat; on an automatic turn it is refused, so say what you would do and why instead. The
+  user can also switch it with `boros self-consumption on|off`.
+
+```boros-action
+{"action": "set_setting", "path": "selfConsumption.mode", "value": "off", "reason": "the user wants to watch the quota before more cards start"}
+```
 - Never restart in a loop: when a restart did not help, run `run_doctor` and say what it found.
 
 ## Backlog cards
 
 A backlog card is a reminder of work for later, in one of two lanes: `near-term` (what comes next) or `long-term`
-(some day). The scheduler never starts it: not `bite`, not `eat`, not Always Feasting.
+(some day). The scheduler never starts it: not `bite`, not `eat`, not self-consumption.
 
 - Create it **without an interview**, as soon as the user mentions something to do later ("note this", "some day we
   should…"): only `id`, `title`, `repo`, `type`, a `description` (what and why, in the user's terms, in English) and
@@ -505,6 +515,15 @@ cards while main is green). It lists the failures grouped by signature, with the
 and act: file a FIX card for a cause you find, retry cards that failed for their own reasons, or close the breaker
 (`POST /api/safety/breakers/<project>/close`) when nothing systemic is left. Cards that cannot touch the failing area
 keep starting meanwhile.
+
+Blocked-card triage (ADR 0093, ADR 0095) acts on every blocked card before you hear of it, and the digest lists what
+it did: it retries a card on its branch within a bound per card and per cause (with a backoff), splits a card too
+wide for one run with the replan routine, and otherwise leaves it to its automatic retry or the escalation ladder. It
+escalates to the user once, with the cause, the attempts and the options, when the bound is reached, when a split
+fails, or when the stop needs an irreversible step (deleting data, credentials, publishing), which boros never takes
+by itself. An escalated irreversible step waits for the user: never retry that card. For a bound or a failed split,
+never retry the card as it is: change it first (rewrite its brief, narrow it, or split it by hand), or let the ladder
+(its fallback) climb.
 
 A message that starts with `Waiting on a human (HEART-155)` is boros waking you: a card has been blocked or in
 needs_decision, or the project has had Ready cards and nothing running, longer than `detectors.waitingOnHuman.minutes`

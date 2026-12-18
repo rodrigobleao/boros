@@ -5,12 +5,14 @@ import { eatLockedReason } from "../feast/economy";
 import { type QuotaWindow, windowText } from "../feast/usage";
 import type { Heart } from "../heart";
 import type { PauseMatch, QuotaPause } from "../interviews/queue";
-import type { QuotaReading, RuntimeAdapter } from "../runtimes/types";
+import type { RuntimeAdapter } from "../runtimes/types";
 import type { SessionManager } from "../sessions/manager";
-import { QUOTA_READ_MAX_AGE_MS, type ResearchRun } from "./support";
+import type { ResearchRun } from "./support";
 
 /** kv key prefix of a head chat's message waiting for quota (FIX-242). */
 const HEAD_PAUSE = "head-quota:";
+/** The tick's quota read round that is still running in the background, per heart. */
+const backgroundReads = new WeakMap<Heart, Promise<void>>();
 const StoredHeadPause = z.object({
   runtime: z.string(),
   window: z.enum(["session", "weekly"]),
@@ -210,29 +212,72 @@ export class HeartQuota {
   }
 
   /**
-   * Read the quota of every runtime that has a read-only reader (ADR 0055). At boot all of them; later, only when an
-   * eat is paused for quota and the stored reading is older than five minutes. Never starts a model turn; failures
-   * are logged and the tick goes on.
+   * Read the quota of every runtime that has a read-only reader (ADR 0055). At boot read all of them. Later, refresh
+   * readings older than `feast.quotaReadMaxAgeMinutes` of the runtimes cards run on (boros#1300), and of every runtime
+   * while an eat or a card is paused for quota. Never starts a model turn; a read that does not answer within
+   * `feast.quotaReadTimeoutSeconds` is abandoned, failures are logged once per cause. The boot read is awaited; the
+   * tick's read runs in the background (one round at a time), so the tick never waits for a reader.
    */
   async readQuotas(this: Heart, boot: boolean): Promise<void> {
-    if (!boot) {
-      const paused = this.projects.list().some((p) => {
+    const waiting = new Set(this.wakeups.pending().map((w) => w.runtime));
+    const paused =
+      !boot &&
+      this.projects.list().some((p) => {
         const e = this.economy.eatState(p.slug);
         return e.state === "paused" && e.reason === "usage";
       });
-      if (!paused) return;
+    const working = new Set<string>();
+    for (const id of this.sessions.liveIds()) {
+      const info = this.sessions.get(id);
+      if (info?.cardId) working.add(info.runtime);
     }
-    for (const [runtime, adapter] of Object.entries(this.d.adapters) as Array<[RuntimeId, RuntimeAdapter]>) {
-      if (!adapter.readQuota) continue;
-      await this.usage
-        .refresh(
-          runtime,
-          () => adapter.readQuota?.() as Promise<QuotaReading>,
-          (m) => this.d.log?.warn(m),
-          boot ? undefined : QUOTA_READ_MAX_AGE_MS,
-        )
-        .catch((e: unknown) => this.problem(e, "quota reader"));
+    const reads = (Object.entries(this.d.adapters) as Array<[RuntimeId, RuntimeAdapter]>)
+      .filter(([runtime]) => boot || paused || waiting.has(runtime) || working.has(runtime))
+      .map(([runtime]) => this.readQuotaOf(runtime, !boot));
+    if (boot) {
+      await Promise.all(reads);
+      return;
     }
+    // Later reads can spawn a process and last up to the timeout: the tick never waits for them, and a new round
+    // starts only once the previous one is over. Reads that were started above run on in the background.
+    if (backgroundReads.has(this)) return;
+    const round = Promise.all(reads)
+      .then(() => undefined)
+      .catch((e: unknown) => this.problem(e, "quota reader"))
+      .finally(() => {
+        backgroundReads.delete(this);
+      });
+    backgroundReads.set(this, round);
+  }
+
+  /**
+   * Before a card or its review starts (boros#1300): every enabled runtime with a reader whose reading is unknown or
+   * older than `feast.quotaReadMaxAgeMinutes` is read first, so the start is planned on a current reading. No model
+   * call; a read that fails or does not answer in time leaves the start to go on with what was known.
+   */
+  async readQuotasBeforeStart(this: Heart): Promise<void> {
+    const enabled = this.d.settings.get().runtimes;
+    const reads = (Object.keys(this.d.adapters) as RuntimeId[])
+      .filter((runtime) => enabled[runtime]?.enabled !== false)
+      .map((runtime) => this.readQuotaOf(runtime, true));
+    await Promise.all(reads);
+  }
+
+  /** One runtime's read-only quota read, if it has a reader; `aged`: only when its reading is past the max age. */
+  async readQuotaOf(this: Heart, runtime: RuntimeId, aged: boolean): Promise<void> {
+    const adapter = this.d.adapters[runtime];
+    const reader = adapter?.readQuota?.bind(adapter);
+    if (!reader) return;
+    const feast = this.d.settings.get().feast;
+    await this.usage
+      .refresh(
+        runtime,
+        reader,
+        (m) => this.d.log?.warn(m),
+        aged ? feast.quotaReadMaxAgeMinutes * 60_000 : undefined,
+        feast.quotaReadTimeoutSeconds * 1000,
+      )
+      .catch((e: unknown) => this.problem(e, "quota reader"));
   }
 
   /**
@@ -251,8 +296,8 @@ export class HeartQuota {
 
   /**
    * A head chat's message the runtime refused for quota (FIX-242): kept in the state database until the window
-   * resets or the next try (`feast.quotaRetryMinutes`), then sent again by the heart. Only the chat's heads: an
-   * interview of lick all has its own pause. False when the chat is no head's.
+   * resets or the next try (`feast.quotaRetryMinutes`), then sent again by the heart. A project's head chats and the
+   * global head (boros#1285): an interview of lick all has its own pause. False for any other session.
    *
    * A message already waiting stays: only its own answer ends the pause (`answeredHead`). A refused turn of the
    * heart's (a brief, command results) never takes its place, and a further message of the user waits with it.
@@ -266,7 +311,7 @@ export class HeartQuota {
     /** The refused turn: who sent it, and whether it was the heart sending the waiting message again. */
     turn: { from: "user" | "heart"; resuming: boolean } = { from: "user", resuming: false },
   ): boolean {
-    if (info.kind !== "head") return false;
+    if (info.kind !== "head" && info.kind !== "global") return false;
     const now = this.now().getTime();
     const minutes = this.d.settings.get().feast.quotaRetryMinutes;
     const resets = refusal.resetsAt ? Date.parse(refusal.resetsAt) : Number.NaN;
@@ -288,10 +333,10 @@ export class HeartQuota {
     };
     this.d.db.kvSet(`${HEAD_PAUSE}${info.id}`, JSON.stringify(pause));
     if (!waiting && !previous) {
-      const at = new Date(now + untilReset).toLocaleTimeString(undefined, {
-        hour: "2-digit",
-        minute: "2-digit",
-      });
+      // The reset itself, as the provider named it: the margin boros waits after it is its own.
+      const at = new Date(
+        Number.isFinite(resets) ? Math.max(resets, now) : now + untilReset,
+      ).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
       this.sessionMessage(
         info.project,
         info.id,
@@ -368,21 +413,38 @@ export class HeartQuota {
     return woken.map((p) => p.sessionId);
   }
 
-  /** Send every head chat whose quota pause is due its message again, in the background; it answers once. */
+  /**
+   * Send every head chat whose quota pause is due its message again, in the background; it answers once. A chat whose
+   * session a restart ended is started again from its own messages (its row reads ended after boot recovery, so only an
+   * archived chat, or one boros no longer knows, drops its waiting message). The global head starts a new session, which
+   * the waiting message moves to.
+   */
   continuePausedHeads(this: Heart): void {
     const now = this.now().getTime();
     for (const { sessionId, ...pause } of this.headPauses()) {
       if (Date.parse(pause.retryAt) > now || this.unpausing.has(sessionId)) continue;
       const info = this.sessions.get(sessionId);
-      if (!info || info.state === "ended" || info.chat?.archivedAt) {
+      if (!info || info.chat?.archivedAt || (info.kind !== "head" && info.kind !== "global")) {
         this.d.db.run("DELETE FROM kv WHERE key = ?", `${HEAD_PAUSE}${sessionId}`);
         continue;
       }
       this.unpausing.add(sessionId);
+      let target = sessionId;
       const send = async () => {
         try {
+          let head = info;
+          if (!this.sessions.isLive(sessionId)) {
+            if (info.kind === "global") {
+              head = this.head(null);
+              if (head.id !== sessionId) {
+                this.d.db.run("DELETE FROM kv WHERE key = ?", `${HEAD_PAUSE}${sessionId}`);
+                this.d.db.kvSet(`${HEAD_PAUSE}${head.id}`, JSON.stringify(pause));
+                target = head.id;
+              }
+            } else head = this.reviveChat(sessionId);
+          }
           await this.headTurn(
-            this.sessions.isLive(sessionId) ? info : this.reviveChat(sessionId),
+            head,
             `The runtime's quota stopped your last turn: continue it where it stopped. The message you were answering:\n\n${pause.message}`,
             "heart",
             { resuming: pause },
@@ -391,9 +453,9 @@ export class HeartQuota {
           // Tried again later, not on every tick; what waits now may hold a later message of the user too.
           const retry = this.d.settings.get().feast.quotaRetryMinutes * 60_000;
           this.d.db.kvSet(
-            `${HEAD_PAUSE}${sessionId}`,
+            `${HEAD_PAUSE}${target}`,
             JSON.stringify({
-              ...(this.headPause(sessionId) ?? pause),
+              ...(this.headPause(target) ?? pause),
               retryAt: new Date(now + retry).toISOString(),
             }),
           );

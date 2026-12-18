@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import {
   copyFileSync,
   existsSync,
@@ -12,7 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { execa } from "execa";
+import { execa, type Result } from "execa";
 import { z } from "zod";
 import { assertRemoteWrite, remoteRefusal } from "./safety/gate";
 
@@ -34,6 +35,8 @@ const SnapshotNote = z.object({
   sides: Sides,
   /** Conflicted paths nobody had resolved yet: their kept content is never given back. */
   undecided: z.array(z.string()),
+  /** Paths still unmerged in the real index before the snapshot staged the worktree's contents. */
+  unmerged: z.array(z.string()).optional(),
 });
 export type KeptWork = z.infer<typeof SnapshotNote> & { ref: string };
 
@@ -170,6 +173,8 @@ function removeDependencies(dir: string): void {
 const LOCKED_REF_RETRY_MS = [100, 500, 2000];
 /** A command moving commits to or from a remote that takes this long is hung: it is killed so the ones behind it run. */
 const TRANSFER_TIMEOUT_MS = 10 * 60_000;
+/** A local command (checkout, worktree, commit and their hooks) running this long is hung and is killed. */
+const LOCAL_TIMEOUT_MS = 10 * 60_000;
 /** A command that only asks a remote what it holds (`ls-remote`, `remote show`) is hung after this long. */
 const QUERY_TIMEOUT_MS = 60_000;
 
@@ -224,6 +229,60 @@ function killGroup(pid: number | undefined): boolean {
   }
 }
 
+const gitSignal = new AsyncLocalStorage<AbortSignal>();
+
+/** Scope cancellation to one operation, including Git instances its helpers create and fetches queued behind others. */
+export function withGitSignal<T>(signal: AbortSignal, go: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  return gitSignal.run(signal, go, signal);
+}
+
+/** Run a command with a deadline, killing its process group on timeout or cancellation. */
+export async function runBoundedCommand(
+  command: string,
+  args: string[],
+  options: {
+    cwd: string;
+    timeout: number | null;
+    signal?: AbortSignal;
+    git?: boolean;
+    env?: NodeJS.ProcessEnv;
+  },
+): Promise<{ r: Result<{ reject: false }>; timedOut: boolean }> {
+  const { cwd, timeout, signal, git } = options;
+  signal?.throwIfAborted();
+  const ownGroup = signal !== undefined || (timeout !== null && OWN_GROUP);
+  const child = execa(command, args, {
+    cwd,
+    reject: false,
+    detached: ownGroup,
+    env: { ...options.env, ...(git && ownGroup ? { GIT_TERMINAL_PROMPT: "0" } : {}) },
+    ...(git ? {} : { maxBuffer: 16 * 1024 * 1024 }),
+  });
+  const kill = () => {
+    if (!ownGroup || !killGroup(child.pid)) child.kill("SIGKILL");
+    // A hook can pass these pipes to a detached process outside the group. Do not wait for that process.
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+  };
+  let timedOut = false;
+  const timer =
+    timeout === null
+      ? undefined
+      : setTimeout(() => {
+          timedOut = true;
+          kill();
+        }, timeout);
+  signal?.addEventListener("abort", kill, { once: true });
+  try {
+    const r = await child;
+    signal?.throwIfAborted();
+    return { r, timedOut };
+  } finally {
+    signal?.removeEventListener("abort", kill);
+    clearTimeout(timer);
+  }
+}
+
 /** The last fetch queued of each repository, by its common git folder. */
 const fetches = new Map<string, Promise<unknown>>();
 
@@ -266,6 +325,8 @@ export class Git {
       fetchTimeoutMs?: number;
       /** How long any command talking to a remote may take (FIX-223); by default 10 minutes, 1 for a query. */
       remoteTimeoutMs?: number;
+      /** How long a command that does not talk to a remote may take; by default 10 minutes. */
+      localTimeoutMs?: number;
     } = {},
   ) {}
 
@@ -287,37 +348,23 @@ export class Git {
     return { ok: r.exitCode === 0, out: `${r.stdout}\n${r.stderr}`.trim() };
   }
 
-  /** How long `args` may run, or null for a command that does not talk to a remote. */
-  private timeoutOf(args: readonly string[]): number | null {
+  /** How long `args` may run: a local command has a deadline too, so one the runner abandoned cannot run on. */
+  private timeoutOf(args: readonly string[]): number {
     const kind = remoteKind(args);
-    if (kind === null) return null;
+    if (kind === null) return this.options.localTimeoutMs ?? LOCAL_TIMEOUT_MS;
     if (commandOf(args).command === "fetch" && this.options.fetchTimeoutMs !== undefined)
       return this.options.fetchTimeoutMs;
     return this.options.remoteTimeoutMs ?? (kind === "query" ? QUERY_TIMEOUT_MS : TRANSFER_TIMEOUT_MS);
   }
 
-  /** Runs git once; a remote command past its timeout is killed with its whole process tree (FIX-223). */
-  private async once(args: string[]) {
-    const timeout = this.timeoutOf(args);
-    if (timeout === null)
-      return { r: await execa("git", args, { cwd: this.cwd, reject: false }), timedOut: false };
-    const child = execa("git", args, {
+  private once(args: string[], env?: NodeJS.ProcessEnv) {
+    return runBoundedCommand("git", args, {
       cwd: this.cwd,
-      reject: false,
-      // Without a terminal nobody could answer a prompt: git fails at once instead of waiting.
-      ...(OWN_GROUP ? { detached: true, env: { GIT_TERMINAL_PROMPT: "0" } } : {}),
+      timeout: this.timeoutOf(args),
+      signal: gitSignal.getStore(),
+      git: true,
+      env,
     });
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      // With a terminal git keeps its group: its own kill is all there is (its children may outlive it).
-      if (!OWN_GROUP || !killGroup(child.pid)) child.kill("SIGKILL");
-    }, timeout);
-    try {
-      return { r: await child, timedOut };
-    } finally {
-      clearTimeout(timer);
-    }
   }
 
   /**
@@ -556,7 +603,7 @@ export class Git {
   }
 
   /** Conflicted paths still as git left them: with markers, one side deleted, or one side's content untouched. */
-  private async undecided(): Promise<string[]> {
+  private async conflictState(): Promise<{ undecided: string[]; unmerged: string[] }> {
     const stages = new Map<string, Map<string, string>>();
     for (const entry of (await this.run("ls-files", "-u", "-z")).split("\0")) {
       const [info, path] = entry.split("\t");
@@ -576,7 +623,7 @@ export class Git {
       const now = await this.run("hash-object", `--path=${path}`, "--", path);
       if (now === ours || now === theirs) out.push(path);
     }
-    return out;
+    return { undecided: out, unmerged: [...stages.keys()] };
   }
 
   /** Commit the worktree's content on the branch's kept ref, leaving the index, HEAD and files as they are. */
@@ -587,13 +634,16 @@ export class Git {
     let tree: string;
     try {
       if (existsSync(join(dir, "index"))) copyFileSync(join(dir, "index"), index);
-      await execa("git", ["add", "-A"], { cwd: this.cwd, env });
-      tree = (await execa("git", ["write-tree"], { cwd: this.cwd, env })).stdout.trim();
+      const add = await this.once(["add", "-A"], env);
+      if (add.r.failed) throw add.r;
+      const write = await this.once(["write-tree"], env);
+      if (write.r.failed) throw write.r;
+      tree = write.r.stdout.trim();
     } finally {
       rmSync(index, { force: true });
     }
     const sides = await this.sides();
-    const note = SnapshotNote.parse({ op, sides, undecided: await this.undecided() });
+    const note = SnapshotNote.parse({ op, sides, ...(await this.conflictState()) });
     const previous = await this.tryRun("rev-parse", "--verify", "--quiet", keptRef(branch));
     // The work kept before stays reachable, as a parent.
     const parents = new Set([sides.main, sides.card, sides.base, ...(previous.ok ? [previous.out] : [])]);
