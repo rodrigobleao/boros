@@ -39,6 +39,19 @@ the plist, the config file or the default).
 
 To move the data or projects folder, use [`boros move`](#moving-the-data-or-projects-folder).
 
+## Card runs before the first fang turn
+
+The heart gives each preparation step three minutes. This includes fetching origin, opening a worktree and
+rebasing a conflict retry. A cancelled CI run can restart without a fang turn, so the same limit covers its
+empty commit and push. Once a fang session exists, its chat names the current step. During intentional waits
+for a self-update, an overlapping write scope or the local merge queue, the chat repeats the reason every
+three minutes.
+
+When a step times out, the heart blocks the card as `stalled`, names the step and schedules an automatic
+retry under the usual [recovery policy](../adr/0040-blocked-card-recovery.md). It kills the Git or package
+manager process group and leaves the worktree for the next run to recover. That run continues the pending
+conflict or CI remedy and regenerates any lockfile interrupted before staging.
+
 ## Moving the data or projects folder
 
 `boros move --data-dir <dir>` and/or `--dev-root <dir>` relocates the folders, for example to an external volume:

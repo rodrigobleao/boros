@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Card } from "@boros/shared";
@@ -6,7 +5,7 @@ import { z } from "zod";
 import type { Db } from "../db/database";
 import { numberMigrations, type Renumbering, touchedRegistries } from "../db/migration-numbering";
 import { QUOTA_MARGIN_MS } from "../feast/wakeups";
-import { CONFLICT_MARKER, type Git } from "../git";
+import { CONFLICT_MARKER, type Git, runBoundedCommand } from "../git";
 import { CardStops } from "./card-stops";
 
 /** Why the runner stopped a card (ADR 0040). A closed union: every stop names exactly one. */
@@ -75,7 +74,7 @@ export const REMEDY: Record<BlockCause, string> = {
   quota_loop: "The run kept being refused for quota.",
   budget_exhausted: "The run used its token budget and its one extension.",
   stalled:
-    "The run made no progress for too long, even after a nudge, so boros stopped it and kept its work on the branch. Check what is there and continue from it; avoid whatever hung (a command that never ends, a watcher, a prompt waiting for input).",
+    "The run made no progress for too long, so boros stopped it. Check the work already there and continue from it. Avoid whatever hung (a command that never ends, a watcher, a prompt waiting for input).",
   attempt_cap:
     "The run reached the attempt cap twice, even after a wrap-up: the card is likely too big for one attempt. Finish only what is closest to done, or report blocked with the smaller cards it needs.",
   broke_self_update:
@@ -365,6 +364,23 @@ export class RecoveryStore {
   }
 
   /**
+   * Make the retry planned for a stop of `cause` due now, when the tick dropped it before the card read as blocked.
+   * A retry still pending keeps its scheduled time (ADR 0040: the backoff counts from the stop), so it is never made
+   * due earlier. The attempt it was charged stays counted: nothing is refunded and no stop past its cap is revived.
+   */
+  rearm(project: string, card: string, cause: BlockCause): boolean {
+    const record = this.get(project, card);
+    if (!record || record.cause !== cause || record.dueAt !== null) return false;
+    this.db.run(
+      "UPDATE card_recovery SET due_at = ? WHERE project = ? AND card_id = ?",
+      this.now().toISOString(),
+      project,
+      card,
+    );
+    return true;
+  }
+
+  /**
    * Retry at once, without spending an attempt, a card stopped for one of `causes` at or after `since`: a stop main's
    * red CI caused, not the card (FIX-110). The attempt its pending retry was charged is given back. Returns whether
    * the card was retried.
@@ -562,6 +578,9 @@ export async function restoreKept(git: Git, branch: string): Promise<string[]> {
   const restored: string[] = [];
   for (const path of paths) {
     if (kept.undecided.includes(path)) continue;
+    // A package manager can be interrupted after writing marker-free bytes. Only a successful regeneration
+    // stages the lockfile in the real index. Leave unfinished ones to the package manager on this attempt.
+    if (kept.unmerged?.includes(path) && Object.hasOwn(LOCKFILE_COMMANDS, basename(path))) continue;
     let same = true;
     for (const side of ["main", "card", "base"] as const)
       same &&= (await blob(kept.sides[side], path)) === (await blob(now[side], path));
@@ -593,21 +612,17 @@ export type LockfileExec = (
   cmd: string,
   args: string[],
   cwd: string,
+  signal?: AbortSignal,
 ) => Promise<{ ok: boolean; out: string }>;
 
 const LOCKFILE_TIMEOUT_MS = 10 * 60_000;
 
 /** The real package managers, with a time limit. */
-export const runPackageManager: LockfileExec = (cmd, args, cwd) =>
-  new Promise((resolve) => {
-    execFile(
-      cmd,
-      args,
-      { cwd, timeout: LOCKFILE_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 },
-      (err, stdout, stderr) =>
-        resolve({ ok: !err, out: `${stdout}${stderr}${err ? `\n${err.message}` : ""}`.trim() }),
-    );
-  });
+export const runPackageManager: LockfileExec = async (cmd, args, cwd, signal) => {
+  const { r, timedOut } = await runBoundedCommand(cmd, args, { cwd, timeout: LOCKFILE_TIMEOUT_MS, signal });
+  const failure = timedOut ? `${cmd} timed out` : r.failed ? r.shortMessage : "";
+  return { ok: !r.failed && !timedOut, out: [r.stdout, r.stderr, failure].filter(Boolean).join("\n").trim() };
+};
 
 /**
  * During a stopped rebase, resolve each conflicted lockfile by regenerating it: the default branch's lockfile, then
@@ -619,6 +634,7 @@ export async function regenerateLockfiles(
   worktree: string,
   conflicts: string[],
   exec: LockfileExec = runPackageManager,
+  signal?: AbortSignal,
 ): Promise<{ regenerated: string[]; left: string[]; failures: string[] }> {
   const regenerated: string[] = [];
   const failures: string[] = [];
@@ -639,7 +655,9 @@ export async function regenerateLockfiles(
     }
     // In a rebase, "ours" is the branch being rebased onto: the default branch.
     await git.run("checkout", "--ours", "--", file);
-    const r = await exec(head, command.slice(1), join(worktree, dirname(file)));
+    signal?.throwIfAborted();
+    const r = await exec(head, command.slice(1), join(worktree, dirname(file)), signal);
+    signal?.throwIfAborted();
     if (!r.ok) {
       // Back to the conflict, for the fang.
       await git.tryRun("checkout", "-m", "--", file);

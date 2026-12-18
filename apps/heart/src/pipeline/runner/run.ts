@@ -15,7 +15,7 @@ import type { StartSession } from "../../sessions/manager";
 import { type FangReport, parseVerification } from "../../sessions/protocol";
 import type { Commit, ItemResult } from "../../sweep/outcome";
 import { proofMessage, proofSection, provenByMergeGate } from "../proof";
-import { type BlockCause, stopComment } from "../recovery";
+import { type BlockCause, type RecoveryPlan, stopComment } from "../recovery";
 import { readSplit, splitBrief } from "../replan";
 import { answeredAfterRestart, lastReport, resumedPrompt, resumeSeed, seededPrompt } from "../resume";
 import { verifierList } from "../review";
@@ -39,6 +39,7 @@ import {
   STOPPED,
   unchangedReport,
 } from "./support";
+import { PreTurnStall, preparingRuns } from "./turns";
 
 /** A fang's claim that the card is already satisfied: the evidence per criterion. */
 const AlreadyDone = z.array(
@@ -89,6 +90,11 @@ async function branchCommits(git: Git, base: string): Promise<Commit[]> {
 }
 
 /** Running a card from start to its outcome, and stopping it. */
+const STALL_STATUS_WAIT_MS = 5_000;
+
+/** The stop a stalled preparation recorded, by `project/card`: put back when a scope widening that outlived it lands. */
+const stalledStops = new Map<string, { why: string; plan: RecoveryPlan }>();
+
 export class RunnerRun {
   /** Run `go` as (part of) the card's attempt, recorded however it ends (HEART-145). */
   async recorded(
@@ -120,7 +126,7 @@ export class RunnerRun {
 
   async runCard(this: CardRunner, project: Project, card: Card): Promise<Outcome> {
     const key = `${project.slug}/${card.id}`;
-    this.active.set(key, {
+    const run = {
       card,
       fang: null,
       cancelled: null,
@@ -128,7 +134,9 @@ export class RunnerRun {
       extendedTo: null,
       conversing: false,
       pauseFor: null,
-    });
+    };
+    this.active.set(key, run);
+    preparingRuns.add(run);
     let outcome: Outcome | null = null;
     try {
       outcome = await this.execute(project, card);
@@ -245,22 +253,9 @@ export class RunnerRun {
     const s = this.d.settings.get();
     const repo = project.repos.find((r) => r.name === card.repo);
     if (!repo) throw new Error(`unknown repo ${card.repo}`);
-    // The run an automatic retry follows may have failed after its merge landed (FIX-59): nothing is left to do. A
-    // retry the user or the head asked for runs, and opens a new pull request.
-    if (this.retryOf(project.slug, card.id)?.cause) {
-      const merged = await this.mergedPullRequest(project, card);
-      if (merged) return await this.finishMerged(project, card, repo.path, merged);
-    }
     const risk = effectiveRisk(card, project.slug, s);
     const git = new Git(repo.path);
     const worktree = join(this.d.worktreesDir, project.slug, worktreeFolder(card.id));
-    const hasRemote = (await git.tryRun("remote", "get-url", "origin")).ok;
-    // Pruned: a branch deleted on the remote (its pull request closed) must not count as the card's.
-    if (hasRemote) await git.tryRun("fetch", "--prune", "origin");
-    const branch = await this.runBranch(project.slug, card, git);
-    const defaultBranch = await git.defaultBranch();
-    const base = hasRemote ? `origin/${defaultBranch}` : defaultBranch;
-
     this.d.db.run(
       "INSERT OR REPLACE INTO leases (project, card_id, scopes, started_at) VALUES (?, ?, ?, ?)",
       project.slug,
@@ -268,26 +263,55 @@ export class RunnerRun {
       JSON.stringify(card.writeScope.map((w) => parseScope(w, card.repo))),
       new Date().toISOString(),
     );
+    const prepare = <T>(step: string, go: (signal?: AbortSignal) => Promise<T>) =>
+      this.prepareTurn(project, card, step, go);
     let merged = false;
+    let startedWorktree = false;
+    let preparationStalled = false;
     // A card checkpointed while it waited for the user keeps waiting for the answer (HEART-22).
     const checkpoint = this.checkpoints.get(project.slug, card.id);
     try {
-      if (!checkpoint?.question) await this.d.setCardStatus(project, card, "in_progress");
+      // The run an automatic retry follows may have failed after its merge landed (FIX-59): nothing is left to do. A
+      // retry the user or the head asked for runs, and opens a new pull request.
+      if (this.retryOf(project.slug, card.id)?.cause) {
+        const merged = await prepare("checking the previous pull request", () =>
+          this.mergedPullRequest(project, card),
+        );
+        if (merged) return await this.finishMerged(project, card, repo.path, merged);
+      }
+      const hasRemote = (
+        await prepare("checking for origin", () => git.tryRun("remote", "get-url", "origin"))
+      ).ok;
+      // Pruned: a branch deleted on the remote (its pull request closed) must not count as the card's.
+      if (hasRemote) await prepare("fetching origin", () => git.tryRun("fetch", "--prune", "origin"));
+      const branch = await prepare("locating the card branch", () => this.runBranch(project.slug, card, git));
+      const defaultBranch = await prepare("reading the default branch", () => git.defaultBranch());
+      const base = hasRemote ? `origin/${defaultBranch}` : defaultBranch;
+      if (!checkpoint?.question)
+        await prepare("marking the card in progress", () =>
+          this.d.setCardStatus(project, card, "in_progress"),
+        );
       this.holdWhileGitHubFails();
       this.d.db.kvSet(`branch:${project.slug}/${card.id}`, branch);
       // A card whose dependency waits in the merge queue starts from that card's branch (FIX-57).
-      const from = await this.queueStart(project, card, git, hasRemote, base);
-      const start = await this.openWorktree(project, card, git, worktree, branch, from?.ref ?? base);
+      const from = await prepare("checking the dependency branch", () =>
+        this.queueStart(project, card, git, hasRemote, base),
+      );
+      startedWorktree = true;
+      const start = await prepare("opening the worktree", (signal) =>
+        this.openWorktree(project, card, git, worktree, branch, from?.ref ?? base, signal),
+      );
       if (from && !start.resumed) this.recordQueueBase(project.slug, card.id, from);
       // What the card itself changed is read against where it started: its queued dependency's work is not its own.
       const work = this.queueBaseOf(project.slug, card.id)?.sha ?? base;
       const retry = this.retryOf(project.slug, card.id);
-      const startSha = await new Git(worktree).head();
+      const wt = new Git(worktree);
+      const startSha = await prepare("reading the worktree HEAD", () => wt.head());
       // Read in every run, so a reason recorded for a run that never restarted does not outlive it.
       const restartReason = this.resumable.takeReason(project.slug, card.id);
       if (start.interrupted) this.restarts.set(`${project.slug}/${card.id}`, restartReason);
       const cause = start.resumed ? retry?.cause : undefined;
-      const keptWork = await new Git(worktree).readKept(branch);
+      const keptWork = await prepare("reading unfinished work", () => wt.readKept(branch));
       // A run the heart's restart cut short resumes its fang with its whole context. A retry for a cause the heart
       // remedies first (a rebase) starts a fresh fang, as any retry does.
       const previous =
@@ -300,13 +324,22 @@ export class RunnerRun {
       // The fang session the interrupted run used, whose last report seeds a fresh one (read before it is replaced).
       const earlier = start.interrupted ? this.lastFangSession(project.slug, card.id) : null;
       const question = previous ? (checkpoint?.question ?? null) : null;
-      if (checkpoint?.question && !question) await this.d.setCardStatus(project, card, "in_progress");
+      // The question's session could not be resumed: a fresh fang starts, so the card goes in progress, bounded like
+      // the write above (no turn supervises the run yet).
+      if (checkpoint?.question && !question)
+        await prepare("marking the card in progress", () =>
+          this.d.setCardStatus(project, card, "in_progress"),
+        );
       this.d.notify("card.started", `${card.id} started`, card.title, `/p/${project.slug}`);
 
       // The docs the card's text points at join its write scope before the fang starts (BRAIN-6).
-      const planned = await this.widenForDocs(project, card, worktree, work, true);
+      const planned = await prepare("checking documentation scope", () =>
+        this.widenForDocs(project, card, worktree, work, true),
+      );
       card = planned.card;
-      const references = await this.d.references.checkoutAll(card.references);
+      const references = await prepare("checking out references", () =>
+        this.d.references.checkoutAll(card.references),
+      );
       const splitOf = readSplit(this.d.db, project.slug, card.id);
       const brief = cardBrief(project, { ...card, risk }, { references, preyDir: this.d.preyDir });
       const readDirs = [
@@ -328,7 +361,9 @@ export class RunnerRun {
           [
             brief,
             // Fetched just above, once for the whole start of the run.
-            await this.relatedFacts(project, card, worktree, { fetch: false }),
+            await prepare("reading related cards", () =>
+              this.relatedFacts(project, card, worktree, { fetch: false }),
+            ),
             fangDocs(planned.plan),
             retry
               ? retryBrief(retry, start, branch, defaultBranch)
@@ -362,7 +397,7 @@ export class RunnerRun {
       const implement = "Implement this card now. Finish with the boros-report block.";
       /** The user's answer to the question the card waited on across the restart, once given. */
       let answered: string | null = null;
-      const seed = async () => {
+      const seed = async (signal?: AbortSignal) => {
         const said = this.d.sessions
           .messages(earlier ?? fang.id)
           .filter((m) => m.role === "assistant")
@@ -372,6 +407,7 @@ export class RunnerRun {
           implement,
           await resumeSeed(worktree, base, lastReport(said)),
         );
+        signal?.throwIfAborted();
         this.freshened.add(fang.id);
         return answered === null
           ? prompt
@@ -403,7 +439,9 @@ export class RunnerRun {
       let heartLessonDiffs: string[] = [];
       // A resolution an earlier run left unfinished needs its rebase again, whatever brought the card back.
       if (cause === "conflict" || cause === "ci_failed" || (keptWork && keptWork.op !== null)) {
-        heartLessonDiffs = await lessonDiffs(new Git(worktree), card.id, base);
+        heartLessonDiffs = await prepare("reading earlier lesson commits", () =>
+          lessonDiffs(wt, card.id, base),
+        );
         const step = await this.rebaseRetry(project, card, fang.id, worktree, base, defaultBranch);
         if (step.kind === "cancelled") return await cancelled();
         if (step.kind === "stopped")
@@ -412,7 +450,8 @@ export class RunnerRun {
         resolution = step.report;
         // Publish the rebase at once: a run that stops later keeps its work on top of it, so the next retry finds
         // the local branch ahead of the remote one instead of resetting it to the pre-rebase remote branch.
-        if (hasRemote && rebased) await new Git(worktree).push(branch, { rewritten: true });
+        if (hasRemote && rebased)
+          await prepare("publishing the rebased branch", () => wt.push(branch, { rewritten: true }));
       }
       // A card checkpointed while it waited for the user resumes its session with the answer.
       if (question !== null) {
@@ -421,14 +460,16 @@ export class RunnerRun {
       }
       let first = implement;
       if (previous) {
-        const head = await restartHead(worktree, branch, base);
+        const head = await prepare("reading the resumed branch", () => restartHead(worktree, branch, base));
         first =
           answered === null
             ? resumedPrompt(restartReason, head)
             : answeredAfterRestart(restartReason, head, answered);
-      } else if (seeded) first = await seed();
+      } else if (seeded) first = await prepare("preparing the resumed prompt", seed);
       // A card that waited for others starts with their work (FIX-218).
-      const waited = await this.takeWaited(project, card, worktree);
+      const waited = await prepare("bringing in awaited dependencies", () =>
+        this.takeWaited(project, card, worktree),
+      );
       if (waited) first = `${first}\n\n${waited}`;
       // A conflict or a cancelled CI says nothing against the change: it is not implemented again.
       let report =
@@ -470,48 +511,63 @@ export class RunnerRun {
       let proof = "";
       // A report the heart wrote, or a resolution alone, implemented nothing: there is nothing new to prove.
       const implementing = implemented(cause);
+      // A conflict or cancelled-CI retry can reach review without ever sending a turn to supervise.
+      const waitBeforeReview = <T>(step: string, go: () => Promise<T>) =>
+        entry && preparingRuns.has(entry) ? this.waitBeforeTurn(project, fang.id, step, go) : go();
       let commitMessage = report.commitMessage ?? `${card.type}(${card.id}): ${card.title}`;
       let changed: string[] = [];
       /** Files the heart restored to sibling pieces (FIX-222): their deletion is not the fang's. */
       const heartRestored = new Set<string>();
       for (let asked = 0; ; asked++) {
         // Enforce the write scope: the fang may only change files inside the card's scope (safety rule).
-        const wt = new Git(worktree);
-        await wt.commitAll(commitMessage);
+        await prepare("committing the retry branch before integration", () => wt.commitAll(commitMessage));
         // Early integration (ADR 0062): the pull request opens on the current default branch, its conflicts resolved
         // by this fang. Before the scope check, so a resolution is held to the write scope too. A squash loses the
         // heart's lessons commits: keep their diffs first.
         if (start.resumed && heartLessonDiffs.length === 0)
-          heartLessonDiffs = await lessonDiffs(wt, card.id, base);
+          heartLessonDiffs = await prepare("reading earlier lesson commits", () =>
+            lessonDiffs(wt, card.id, base),
+          );
         const integrated = await this.integrate(project, card, fang.id, worktree, {
           base,
           defaultBranch,
           hasRemote,
         });
         if (integrated.kind === "stopped") return integrated.outcome;
-        changed = await wt.changedFiles(work);
+        const readChanges = () => prepare("reading the retry branch changes", () => wt.changedFiles(work));
+        changed = await readChanges();
         // The docs that mention what the diff changed are part of the card (BRAIN-6).
-        card = (await this.widenForDocs(project, card, worktree, work)).card;
+        card = (
+          await prepare("checking documentation scope", () =>
+            this.widenForDocs(project, card, worktree, work),
+          )
+        ).card;
         const inScope = scopeMatcher(card);
         // Lessons the heart committed to this branch, before they left card branches, are not the fang's changes.
         const heartLessons =
           start.resumed &&
           changed.includes(LESSONS_FILE) &&
-          (await branchHasOnlyHeartLessons(wt, card.id, work, heartLessonDiffs));
+          (await prepare("checking the changes to lessons", () =>
+            branchHasOnlyHeartLessons(wt, card.id, work, heartLessonDiffs),
+          ));
         let outside = changed.filter((f) => !inScope(f) && !(heartLessons && f === LESSONS_FILE));
         // Files the card's sibling pieces own go back to the merge base (FIX-222): they are their work, not a stop.
         const restored =
           outside.length > 0
-            ? await this.restoreSiblingFiles(project, card, fang.id, worktree, work, outside)
+            ? await prepare("restoring sibling cards' files", () =>
+                this.restoreSiblingFiles(project, card, fang.id, worktree, work, outside),
+              )
             : [];
         if (restored.length > 0) {
-          changed = await wt.changedFiles(work);
+          changed = await readChanges();
           outside = outside.filter((f) => !restored.includes(f));
           for (const f of restored) heartRestored.add(f);
         }
         if (outside.length > 0) {
           // Held only by running cards' scopes: wait for them to end, then widen and go on (FIX-222).
-          const waited = await this.waitForOverlap(project, card, fang.id, worktree, outside);
+          const waited = await waitBeforeReview("waiting for overlapping write scopes", () =>
+            this.waitForOverlap(project, card, fang.id, worktree, outside),
+          );
           if (waited.kind === "cancelled" || this.cancelledWhy(project, card)) return await cancelled();
           if (waited.kind === "widened") {
             card = waited.card;
@@ -618,21 +674,23 @@ export class RunnerRun {
         };
         commitMessage = next.commitMessage ?? `fix(${card.id}): prove the acceptance criteria`;
       }
-      const wt = new Git(worktree);
       // Only a report whose work stands: a card stopped for its scope keeps no decisions.
       await this.recordDecisions(project, card, report, fang.id);
       this.keepLessons(project, card, report);
 
       // CI only runs again on a new commit, also when the retry changed nothing.
-      if (start.resumed && (await wt.head()) === startSha)
-        await wt.run("commit", "--allow-empty", "-m", `chore(${card.id}): retry`);
+      if (start.resumed && (await prepare("checking the retry branch HEAD", () => wt.head())) === startSha)
+        await prepare("creating the empty commit to restart CI", () =>
+          wt.run("commit", "--allow-empty", "-m", `chore(${card.id}): retry`),
+        );
 
       // A fang may rebase the card's branch on the default branch (e.g. to resolve a conflict on a retry).
       // GitHub unreachable (boros#695): the finished card waits in the local merge queue, nothing is pushed.
       if (hasRemote && this.offline()) this.queueLocally(card, branch);
-      if (hasRemote) await this.awaitQueueTurn(project, card);
-      if (hasRemote) await wt.push(branch, { rewritten: true });
-      const pr = await this.pullRequest(project, card, git, start, {
+      if (hasRemote)
+        await waitBeforeReview("waiting in the local merge queue", () => this.awaitQueueTurn(project, card));
+      if (hasRemote) await prepare("pushing the retry branch", () => wt.push(branch, { rewritten: true }));
+      const open = {
         branch,
         base: defaultBranch,
         title: pullRequestTitle(card),
@@ -644,16 +702,25 @@ export class RunnerRun {
             references,
             this.d.decisions?.assumptions(project.slug, card.id) ?? [],
           ),
-          this.sweeps?.checklist(project.slug, card, await branchCommits(wt, work)) ?? "",
+          this.sweeps?.checklist(
+            project.slug,
+            card,
+            await prepare("reading the retry commits", () => branchCommits(wt, work)),
+          ) ?? "",
           proof,
         ]
           .filter((x) => x !== "")
           .join("\n\n"),
-      });
+      };
+      const pr = await prepare("opening the retry pull request", (signal) =>
+        this.pullRequest(project, card, git, start, open, signal),
+      );
       this.localQueue().opened(project.slug, card.id);
       this.d.notify("card.pr_opened", `${card.id}: PR opened`, pr.url, `/p/${project.slug}`);
-      await this.d.setCardStatus(project, card, "review");
+      // Bounded like every preparation step: a write that never returns stops the run, which is retried.
+      await prepare("moving the card to review", () => this.d.setCardStatus(project, card, "review"));
 
+      if (entry) preparingRuns.delete(entry);
       const reviewed = await this.reviewRounds({
         project,
         card,
@@ -714,6 +781,13 @@ export class RunnerRun {
       merged = outcome === "merged";
       return outcome;
     } catch (e) {
+      if (e instanceof PreTurnStall) {
+        preparationStalled = true;
+        const fang = this.active.get(`${project.slug}/${card.id}`)?.fang ?? null;
+        if (this.cancelledWhy(project, card))
+          return await this.cancelled(project, card, fang, worktree, true);
+        return await this.stop(project, card, fang, worktree, e.message, "stalled", [], "", undefined, true);
+      }
       // Parked for a quota reset more than a day away, or offline: the run ends held, keeping its worktree.
       if (e instanceof QuotaParked || (await this.holdOffline(project, card, e)))
         this.heldRuns.add(`${project.slug}/${card.id}`);
@@ -728,14 +802,15 @@ export class RunnerRun {
         this.localQueue().leave(project.slug, card.id);
         // Merged work is on the default branch; anything else is kept before the worktree goes.
         const message = `wip(${card.id}): kept at the end of its run`;
-        await (merged
-          ? git.removeWorktree(worktree)
-          : this.cancelledWhy(project, card) && !this.abortedWhy(project.slug, card.id)
-            ? this.releaseWorktree(project, card, git, worktree, message)
-            : this.restWorktree(project, card, git, worktree, message)
-        ).catch((e: unknown) =>
-          this.d.notify("heart.problem", `Could not tidy up ${card.id}'s worktree`, errorText(e)),
-        );
+        if (startedWorktree && !preparationStalled)
+          await (merged
+            ? git.removeWorktree(worktree)
+            : this.cancelledWhy(project, card) && !this.abortedWhy(project.slug, card.id)
+              ? this.releaseWorktree(project, card, git, worktree, message)
+              : this.restWorktree(project, card, git, worktree, message)
+          ).catch((e: unknown) =>
+            this.d.notify("heart.problem", `Could not tidy up ${card.id}'s worktree`, errorText(e)),
+          );
       }
     }
   }
@@ -949,33 +1024,89 @@ ${list}`,
     this: CardRunner,
     project: Project,
     card: Card,
-    sessionId: string,
+    sessionId: string | null,
     worktree: string,
+    /** A timed-out preparation: nothing supervises the run, so its writes are bounded and its worktree is left alone. */
+    preparationStalled = false,
   ): Promise<Outcome> {
     // A kill switch's abort ends in Ready, not Cancelled (HEART-36).
     if (this.abortedWhy(project.slug, card.id)) return this.aborted(project, card, sessionId);
     const why = this.cancelledWhy(project, card) ?? "The user cancelled it.";
     // Keep the fang's work on its branch: the worktree is removed next.
-    const kept = await this.keepStopped(project, card, worktree, `wip(${card.id}): cancelled`);
+    const kept = preparationStalled
+      ? ""
+      : await this.keepStopped(project, card, worktree, `wip(${card.id}): cancelled`);
     this.saveRetry(project.slug, card.id, null);
     this.d.db.kvSet(ciLogKey(project.slug, card.id), "");
     this.attempts.note(project.slug, card.id, "cancelled", why);
-    await this.d.setCardStatus(project, card, "cancelled");
-    await this.d.backend.comment(
-      project,
-      card,
-      `### boros cancelled this card\n\n${why}${kept ? `\n\n${kept}` : ""}`,
-    );
-    this.d.tell(project.slug, sessionId, `Card cancelled: ${why}`);
-    this.d.sessions.end(sessionId);
+    const status = this.d.setCardStatus(project, card, "cancelled");
+    const comment = `### boros cancelled this card\n\n${why}${kept ? `\n\n${kept}` : ""}`;
+    if (preparationStalled) {
+      // A stalled preparation may hold the serial GitHub queue: the write can wait behind it, so the run is released
+      // after a short wait and the write lands when the queue moves.
+      void status
+        .then(() => this.d.backend.comment(project, card, comment))
+        .catch((e: unknown) =>
+          this.d.notify("heart.problem", `Could not cancel ${card.id} after its stall`, errorText(e)),
+        );
+      const landed = await Promise.race([
+        status.then(
+          () => true,
+          () => true,
+        ),
+        new Promise<boolean>((r) => setTimeout(() => r(false), STALL_STATUS_WAIT_MS).unref()),
+      ]);
+      if (!landed && sessionId)
+        this.d.tell(
+          project.slug,
+          sessionId,
+          "Preparing the fang turn: cancelling the card is waiting on GitHub; the run is released and the cancellation lands once it does.",
+        );
+    } else {
+      await status;
+      await this.d.backend.comment(project, card, comment);
+    }
+    if (sessionId) {
+      this.d.tell(project.slug, sessionId, `Card cancelled: ${why}`);
+      this.d.sessions.end(sessionId);
+    }
     return "cancelled";
+  }
+
+  /**
+   * The scope widening of an out-of-scope stop, bounded like every pre-turn step. When it outlives the bound its late
+   * result must not replace the stalled stop's record: that would drop the retry the stall armed, so it is put back.
+   */
+  async widenInBound(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    outside: string[],
+    why: string,
+  ): Promise<RecoveryPlan | null> {
+    const key = `${project.slug}/${card.id}`;
+    let abandoned = false;
+    try {
+      return await this.prepareTurn(project, card, "widening the write scope", async () => {
+        const plan = await this.planScopeRecovery(project, card, outside, why);
+        const stall = abandoned ? stalledStops.get(key) : undefined;
+        if (stall) this.d.recovery?.record(project.slug, card.id, "stalled", stall.why, stall.plan);
+        return plan;
+      });
+    } catch (e) {
+      if (e instanceof PreTurnStall) {
+        abandoned = true;
+        stalledStops.delete(key);
+      }
+      throw e;
+    }
   }
 
   async stop(
     this: CardRunner,
     project: Project,
     card: Card,
-    sessionId: string,
+    sessionId: string | null,
     worktree: string,
     why: string,
     cause: BlockCause,
@@ -984,26 +1115,71 @@ ${list}`,
     appendix = "",
     /** Why the card goes to the digest at once, without the automatic retry its cause may have left. */
     digest?: string,
+    /** Leave a timed-out preparation's worktree for the next run to recover. */
+    preparationStalled = false,
   ): Promise<Outcome> {
-    // Keep the fang's work for a retry: the worktree is removed next.
-    const kept = await this.keepStopped(project, card, worktree, `wip(${card.id}): blocked`);
-    // Before the status changes: from then on a new retry may be recorded.
-    this.saveRetry(project.slug, card.id, null);
+    const kept = preparationStalled
+      ? ""
+      : await this.prepareTurn(project, card, "keeping the work before stopping", () =>
+          this.keepStopped(project, card, worktree, `wip(${card.id}): blocked`),
+        );
+    // Preserve the remedy that was under way when preparation stalled.
+    if (!preparationStalled) this.saveRetry(project.slug, card.id, null);
     const plan =
       digest !== undefined
         ? this.digestRecovery(project, card, cause, why, digest)
         : cause === "out_of_scope"
-          ? await this.planScopeRecovery(project, card, outside, why)
+          ? await this.widenInBound(project, card, outside, why)
           : this.planRecovery(project, card, cause, why);
+    if (preparationStalled && plan) stalledStops.set(`${project.slug}/${card.id}`, { why, plan });
     this.attempts.note(project.slug, card.id, stopOutcome(cause), why);
-    await this.d.setCardStatus(project, card, "blocked");
+    const status = this.d.setCardStatus(project, card, "blocked");
+    // Before the first fang turn nothing supervises the run, so its writes are bounded as well (not only after a stall).
+    const run = this.active.get(`${project.slug}/${card.id}`);
+    const bounded = preparationStalled || (run !== undefined && preparingRuns.has(run));
+    // A stalled preparation may hold the serial GitHub queue, so the write can wait behind it: let the run go
+    // after a short wait. The retry may fall due before the card reads as blocked and be dropped then, so once the
+    // write lands late the retry is armed again, due at once and without spending another attempt.
+    if (bounded) {
+      let late = false;
+      void status
+        .then(() => {
+          // Only a stop that planned a retry is armed again, and its attempt stays counted.
+          if (late && plan?.kind === "retry") this.d.recovery?.rearm(project.slug, card.id, cause);
+        })
+        .catch((e: unknown) =>
+          this.d.notify("heart.problem", `Could not block ${card.id} after its stall`, errorText(e)),
+        );
+      const landed = await Promise.race([
+        status.then(
+          () => true,
+          () => true,
+        ),
+        new Promise<boolean>((r) => setTimeout(() => r(false), STALL_STATUS_WAIT_MS).unref()),
+      ]);
+      late = true;
+      if (!landed && sessionId)
+        this.d.tell(
+          project.slug,
+          sessionId,
+          "Preparing the fang turn: marking the card blocked is waiting on GitHub; the run is released and the retry follows once it lands.",
+        );
+    } else await status;
     // The handoff lives on the issue, where the next run (or a person) will look.
     const comment = [stopComment(cause, why, plan), kept].filter((x) => x !== "").join("\n\n");
-    await this.d.backend.comment(project, card, appendix ? `${comment}\n\n${appendix}` : comment);
+    const posted = this.d.backend.comment(project, card, appendix ? `${comment}\n\n${appendix}` : comment);
+    // A due retry cannot start while this run holds its slot. The stop is already recorded on the card.
+    if (bounded)
+      void posted.catch((e: unknown) =>
+        this.d.notify("heart.problem", `Could not comment on ${card.id}'s stall`, errorText(e)),
+      );
+    else await posted;
     // Kept in the chat too, so the head's status file shows why the card stopped.
-    this.d.tell(project.slug, sessionId, `${STOPPED}${why}`);
-    if (kept) this.d.tell(project.slug, sessionId, kept);
-    this.d.sessions.end(sessionId);
+    if (sessionId) {
+      this.d.tell(project.slug, sessionId, `${STOPPED}${why}`);
+      if (kept) this.d.tell(project.slug, sessionId, kept);
+      this.d.sessions.end(sessionId);
+    }
     const body = [why.slice(0, 200), kept].filter((x) => x !== "").join("\n");
     this.d.notify("card.blocked", `${card.id} blocked`, body, `/p/${project.slug}`);
     return "blocked";
