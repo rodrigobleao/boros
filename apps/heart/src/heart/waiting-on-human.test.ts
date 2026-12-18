@@ -173,7 +173,8 @@ describe("waiting on a human never changes the user's eat state (FIX-232)", () =
     await t.heart.idle();
     expect(t.heard).toEqual([]);
     expect(t.notes()).toEqual([]);
-  });
+    // Five ticks of a full heart take about a minute on a loaded machine: leave headroom over the 60 s default.
+  }, 180_000);
 
   it("refuses the eat a head sends on the detector's wake-up, as an operator action or a command", async () => {
     const t = await waiting(
