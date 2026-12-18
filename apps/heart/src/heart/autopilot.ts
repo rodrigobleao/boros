@@ -7,8 +7,6 @@ import { decideParallelism, type LoadSignals } from "../scheduler/parallel";
 import { unproducedContracts } from "../scheduler/preflight";
 import { planBatch, readyQueue } from "../scheduler/select";
 import { HEART_CARD } from "./support";
-// The autopilot's triage of blocked cards (boros#1278) registers itself as a heart module and an event consumer.
-import "./blocked-triage";
 
 /**
  * The autopilot's heart side (FIX-189): what the stall watch reads of a card and the supervision steps it takes on it,
