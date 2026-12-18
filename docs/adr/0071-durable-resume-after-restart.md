@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Supersedes: [0005](0005-restart-recovery.md)
+- Supersedes in part: [0038](0038-self-update-drains-and-checkpoints.md) (a checkpointed card gets a new fang)
 - Date: 2026-12-11
 
 ## Context
