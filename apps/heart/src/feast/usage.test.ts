@@ -221,3 +221,70 @@ describe("a change of plan or limits", () => {
     expect(t.changes).toHaveLength(1);
   });
 });
+
+describe("an event without utilization", () => {
+  const known = () => {
+    const t = setup();
+    t.usage.onRateLimit("claude", reading({ utilization: 0.42, source: "quota_reader" }));
+    t.advance(10);
+    return t;
+  };
+  const blank = (over: Partial<RateLimit> = {}) => reading({ utilization: null, ...over });
+
+  it("keeps the known reading of the same window", () => {
+    const t = known();
+    t.usage.onRateLimit("claude", blank({ resetsAt: iso(NOW + 122 * MIN) }));
+    expect(t.usage.get("claude").session).toMatchObject({
+      usedPct: 42,
+      source: "quota_reader",
+      readAt: iso(NOW),
+    });
+  });
+
+  it("reads unknown when its reset time starts a new window", () => {
+    const t = known();
+    t.usage.onRateLimit("claude", blank({ resetsAt: iso(NOW + 420 * MIN) }));
+    expect(t.usage.get("claude").session).toMatchObject({
+      usedPct: null,
+      resetsAt: iso(NOW + 420 * MIN),
+      source: "rate_limit_event",
+    });
+  });
+
+  it("is a refusal that replaces the known reading and is recorded", () => {
+    const t = known();
+    const mark = t.usage.refusalMark();
+    t.usage.onRateLimit("claude", blank({ rejected: true }));
+    expect(t.usage.refusalSince(mark)).toEqual({
+      runtime: "claude",
+      window: "session",
+      resetsAt: iso(NOW + 120 * MIN),
+    });
+    expect(t.usage.rateLimitedRecently()).toBe(true);
+    expect(t.usage.get("claude").session).toMatchObject({ usedPct: null, readAt: iso(NOW + 10 * MIN) });
+  });
+
+  it("does not stop a real utilization from replacing the known reading", () => {
+    const t = known();
+    t.usage.onRateLimit("claude", reading({ utilization: 0.55 }));
+    expect(t.usage.get("claude").session).toMatchObject({ usedPct: 55, source: "rate_limit_event" });
+  });
+
+  it("never reads as a drop or a change of limits", () => {
+    const t = known();
+    t.usage.onRateLimit("claude", reading({ window: "weekly", windowMinutes: 10080, utilization: 0.3 }));
+    t.usage.onRateLimit("claude", blank());
+    t.usage.onRateLimit("claude", blank({ window: "weekly", windowMinutes: 10080 }));
+    expect(t.changes).toEqual([]);
+    expect(t.usage.get("claude").session.usedPct).toBe(42);
+    expect(t.usage.get("claude").weekly.usedPct).toBe(30);
+  });
+
+  it("does not keep a reading that expired", () => {
+    const t = setup();
+    t.usage.onRateLimit("claude", reading({ resetsAt: iso(NOW + 30 * MIN), source: "quota_reader" }));
+    t.advance(31);
+    t.usage.onRateLimit("claude", blank({ resetsAt: iso(NOW + 32 * MIN) }));
+    expect(t.usage.get("claude").session).toMatchObject({ usedPct: null, source: "rate_limit_event" });
+  });
+});
