@@ -42,6 +42,11 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     title: "Agents",
     help: "Parallel agents adapt to your Mac and the queue; the ceiling is a safety stop.",
   },
+  {
+    key: "sessions",
+    title: "Sessions",
+    help: "How many agent sessions may start per minute, and how many that are not fangs may work at once.",
+  },
   { key: "quality", title: "Quality", help: "Review rounds, failures, and which risks need your approval." },
   { key: "cards", title: "Cards", help: "How long a card's agent may go without progress." },
   {
