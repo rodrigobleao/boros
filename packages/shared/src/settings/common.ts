@@ -88,6 +88,11 @@ export const EVENTS = [
   "usage.50",
   "usage.75",
   "usage.90",
+  /**
+   * Retired: nothing sends it since the weekly reserve left UsageTracker (boros#1202, ADR 0090). It stays listed so
+   * settings files that still set its level under notifications.events load, and so NOTIFICATION_KIND_OF and the
+   * defaults keep their key.
+   */
   "usage.weekly_reserve",
   /** A runtime's quota window reset (on time or early): work paused for it resumes. */
   "usage.reset",
