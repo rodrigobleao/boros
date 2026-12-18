@@ -18,6 +18,7 @@ import { titleOf } from "../incidents/follow-up";
 import { postmortemReasons, postmortemRequest } from "../incidents/postmortem";
 import { incidentLevel } from "../notifications/route";
 import { CULPRIT_DETECTOR } from "../update/culprit";
+import { sameAlertCause } from "./problems";
 import { registerHeartModule } from "./registry";
 import { RELEASE_LAG_DETECTOR, RELEASE_LAG_EVENT } from "./release-lag";
 import { SPEND_ALARM_TITLE, SPEND_ESCALATED_TITLE } from "./spend-alarm";
@@ -85,6 +86,12 @@ export interface OwnAlert {
    * holds a repeat of the same alert back for a while (FIX-224's hour); `OWN_ALERT_WINDOW_MS` when absent.
    */
   heldFor?: number;
+  /**
+   * Whether a stored alert with one of those titles, given its body, is this incident's. For a producer whose
+   * different problems share a title (a heart problem's `Problem in <where>`, one per cause in that place); absent,
+   * the title alone tells.
+   */
+  tells?: (incident: Incident, body: string) => boolean;
 }
 
 /**
@@ -93,11 +100,16 @@ export interface OwnAlert {
  * is looked up, never assumed: when the producer's alert was held back or never sent, the consumer tells the change.
  */
 export const OWN_ALERTS: Readonly<Record<string, OwnAlert>> = {
-  // A heart problem's `Problem in <where>` alert (`reportProblem`, boros#1070), held back for an hour per cause.
+  // A heart problem's `Problem in <where>` alert (`reportProblem`, boros#1070), held back for an hour per cause:
+  // every cause in the same place has that title, so the alert is the incident's only when its body is of its cause.
   [HEART_PROBLEM_DETECTOR]: {
     event: "heart.problem",
     titles: (i) => [titleOf(i)],
     heldFor: MACHINE_PROBLEM_EVERY_MS,
+    tells: (i, body) => {
+      const mine = i.evidence.facts.body;
+      return typeof mine === "string" && sameAlertCause(body, mine);
+    },
   },
   "spend-rate": { event: "heart.problem", titles: () => [SPEND_ALARM_TITLE, SPEND_ESCALATED_TITLE] },
   breakers: { event: "breaker.opened", titles: (i) => [`${i.key}: circuit breaker opened`] },
@@ -146,7 +158,8 @@ export class HeartIncidents {
    * incident of `TOLD_ELSEWHERE`, or a problem raised (opened, worse, open again) whose own alert is stored
    * (`OWN_ALERTS`). An opening whose producer held its alert back as a repeat (`heldFor`) is told by the same alert
    * stored within that time, unless an earlier incident of the same problem ended after it: then the alert told that
-   * one, and the consumer tells this opening.
+   * one, and the consumer tells this opening. A heart problem's alert counts only when it is of the incident's own
+   * cause (`OwnAlert.tells`): another cause's alert in the same place has the same title and tells nothing of it.
    */
   async notifyIncidentChange(this: Heart, event: IncidentChanged): Promise<void> {
     const since = this.d.db.kvGet(INCIDENT_NOTIFY_SINCE);
@@ -163,8 +176,7 @@ export class HeartIncidents {
       const back = data.from === null && own.heldFor ? own.heldFor : OWN_ALERT_WINDOW_MS;
       const ended = data.from === null ? this.endedBefore(incident) : null;
       const start = Math.max(at - back, ended === null ? Number.NEGATIVE_INFINITY : Date.parse(ended));
-      const window = [new Date(start), new Date(at + OWN_ALERT_WINDOW_MS)] as const;
-      if (this.notifier.sent(own.event, own.titles(incident), ...window)) return;
+      if (this.ownAlertStored(own, incident, new Date(start), new Date(at + OWN_ALERT_WINDOW_MS))) return;
     }
     const slug = incident.project === "" ? BOROS_SLUG : incident.project;
     const { title, body } = incidentNotification(incident, data);
@@ -172,6 +184,26 @@ export class HeartIncidents {
       level: incidentLevel(data.severity),
       key: `incident-change:${event.seq}`,
     });
+  }
+
+  /**
+   * Whether the producer's own alert of this incident was stored between two moments, both included: by its event
+   * and title, and by its body too when the producer's problems share a title (`OwnAlert.tells`).
+   */
+  ownAlertStored(this: Heart, own: OwnAlert, incident: Incident, from: Date, to: Date): boolean {
+    const titles = own.titles(incident);
+    const { tells } = own;
+    if (!tells) return this.notifier.sent(own.event, titles, from, to);
+    if (titles.length === 0) return false;
+    const rows = this.d.db.all<{ body: string }>(
+      `SELECT body FROM notifications WHERE event = ? AND title IN (${titles.map(() => "?").join(",")})
+         AND at >= ? AND at <= ?`,
+      own.event,
+      ...titles,
+      from.toISOString(),
+      to.toISOString(),
+    );
+    return rows.some((row) => tells(incident, row.body));
   }
 
   /** When the latest earlier incident of the same problem (detector and key) was resolved; null when none was. */

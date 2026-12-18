@@ -12,4 +12,5 @@
 - A problem of the heart itself is an incident (boros#1070): each cause is one incident, so a burst of the same
   problem is one issue (the FIX card, filed once on the incident's own issue) and only the notifications of its state
   changes: its `Problem in …` alert when it opens, none for a repeat, and one passive notification when it resolves.
-  A cause that comes back after it resolved is told again, even within the hour. No setting changes.
+  A cause that comes back after it resolved is told again, even within the hour, and so is one whose alert was held
+  back while another problem in the same place was alerted. No setting changes.

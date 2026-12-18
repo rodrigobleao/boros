@@ -45,13 +45,42 @@ const alerts = new WeakMap<Heart, Map<string, Alert>>();
  */
 export const heldProblemWatch = new WeakMap<Heart, { seen(text: string, at: Date): void }>();
 
+/** A problem's text without what varies between occurrences of one cause: its paths and its numbers. */
+export function causeShape(text: string): string {
+  return text.replace(/\S*\/\S+/g, "<path>").replace(/\d+/g, "#");
+}
+
 /**
  * The key of a heart problem's cause: its incident's and its filing's (`problem.filed.<key>`). Paths and numbers vary
  * between occurrences of one problem: the key ignores them.
  */
 export function problemKey(where: string, message: string): string {
-  const shape = `${where}|${message.replace(/\S*\/\S+/g, "<path>").replace(/\d+/g, "#")}`;
-  return createHash("sha1").update(shape).digest("hex").slice(0, 16);
+  return createHash("sha1")
+    .update(`${where}|${causeShape(message)}`)
+    .digest("hex")
+    .slice(0, 16);
+}
+
+/** How much of an alert's body stays in front of its count of held repeats (`notify`). */
+const COUNTED_BODY = 250;
+
+/** The count `notify` appends to an alert that follows held repeats of its cause. */
+const COUNT_SUFFIX = / \(\d+ times since \d\d:\d\d UTC\)$/;
+
+/**
+ * Whether a stored `heart.problem` alert's body is of the same cause as `body`: the cause `notify` holds a repeat
+ * by (FIX-224), so two problems in the same place, which share their alert's title, are told apart. An alert that
+ * follows held repeats keeps only the start of its body before the count: a word that cut left unfinished is not
+ * compared.
+ */
+export function sameAlertCause(stored: string, body: string): boolean {
+  const shape = causeShape(body);
+  if (causeShape(stored) === shape) return true;
+  if (!COUNT_SUFFIX.test(stored)) return false;
+  const start = stored.replace(COUNT_SUFFIX, "");
+  const whole = start.length < COUNTED_BODY ? start : start.replace(/\S*$/, "");
+  const cut = causeShape(whole);
+  return start.length < COUNTED_BODY ? cut === shape : cut !== "" && shape.startsWith(cut);
 }
 
 /** Notifications and the problems the heart reports or files. */
@@ -66,7 +95,7 @@ export class HeartProblems {
       alerts.set(this, seen);
       for (const [k, a] of seen)
         if (now.getTime() - a.at >= MACHINE_PROBLEM_EVERY_MS && a.held === 0) seen.delete(k);
-      const key = `${title}|${body.replace(/\S*\/\S+/g, "<path>").replace(/\d+/g, "#")}`;
+      const key = `${title}|${causeShape(body)}`;
       const last = seen.get(key);
       if (last && now.getTime() - last.at < MACHINE_PROBLEM_EVERY_MS) {
         last.held += 1;
@@ -74,7 +103,7 @@ export class HeartProblems {
         return;
       }
       if (last?.held)
-        body = `${body.slice(0, 250)} (${last.held + 1} times since ${last.since.toISOString().slice(11, 16)} UTC)`;
+        body = `${body.slice(0, COUNTED_BODY)} (${last.held + 1} times since ${last.since.toISOString().slice(11, 16)} UTC)`;
       seen.set(key, { at: now.getTime(), since: now, held: 0 });
     }
     void this.notifier.emit(event, title, body, url).catch(() => {});
@@ -88,9 +117,11 @@ export class HeartProblems {
    * A problem of the heart itself (boros#1070): one incident per cause (`HEART_PROBLEM_DETECTOR`), so a burst of the
    * same problem is one incident whose count rises. Its opening (or reopening) is told by one `heart.problem` alert,
    * the incident's own notification (`OWN_ALERTS`), held back when the same cause was told within the hour (FIX-224),
-   * and then told by the incident consumer when that earlier alert does not tell it; a repeat while it is open tells
-   * nothing, and its later changes (resolved once quiet for `incidents.quietMinutes`) are the incident consumer's. A problem from a source file of
-   * the repository the heart runs from is filed once as a FIX card on the incident's issue. Never throws.
+   * and then told by the incident consumer when that earlier alert of the same cause (`sameAlertCause`; another
+   * cause's alert in the same place never counts) does not tell it; a repeat while it is open tells nothing, and its
+   * later changes (resolved once quiet for `incidents.quietMinutes`) are the incident consumer's. A problem from a
+   * source file of the repository the heart runs from is filed once as a FIX card on the incident's issue. Never
+   * throws.
    */
   async reportProblem(this: Heart, e: unknown, where = "heart"): Promise<void> {
     const message = e instanceof Error ? e.message : String(e);

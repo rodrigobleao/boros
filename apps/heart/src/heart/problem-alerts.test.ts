@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { report, setup, stopHeart } from "../../test/heart-setup";
 import { MemoryIncidentIssues } from "../incidents";
 import { HEART_PROBLEM_DETECTOR, useProblemIssues } from "./incidents";
-import { heldProblemWatch } from "./problems";
+import { heldProblemWatch, sameAlertCause } from "./problems";
 
 afterEach(stopHeart);
 
@@ -92,6 +92,82 @@ describe("heart.problem alerts (FIX-224)", () => {
     ]);
   });
 
+  it("tells a cause that is back within the hour when another cause in the same place was alerted since", async () => {
+    const a = alerts();
+    await a.t.heart.reportProblem(new Error("write of card APP-1 failed"), "outbox");
+    a.advance(31 * 60 * 1000);
+    a.t.heart.incidents.follow({ raised: [], cleared: [] }, []);
+    // Another cause in the same place: its alert has the same title, and is stored after the first incident ended.
+    await a.t.heart.reportProblem(new Error("the queue file is locked"), "outbox");
+    a.advance(60 * 1000);
+    await a.t.heart.reportProblem(new Error("write of card APP-2 failed"), "outbox");
+    await a.t.heart.eventConsumers.idle();
+    expect(
+      a
+        .count()
+        .map((n) => `${n.title}: ${n.body}`.replace(/^(Incident resolved: [^:]+): .*$/, "$1"))
+        .sort(),
+    ).toEqual([
+      "Incident (warning): Problem in outbox: outbox: write of card APP-2 failed",
+      "Incident resolved: Problem in outbox",
+      "Problem in outbox: the queue file is locked",
+      "Problem in outbox: write of card APP-1 failed",
+    ]);
+  });
+
+  it("tells a cause reopened from mitigated when another cause in the same place was alerted just before", async () => {
+    const a = alerts();
+    await a.t.heart.reportProblem(new Error("write of card APP-1 failed"), "outbox");
+    const [incident] = a.t.heart.incidents.open().filter((i) => i.detector === HEART_PROBLEM_DETECTOR);
+    a.t.heart.incidents.mark(incident?.id ?? 0, "mitigated");
+    a.advance(5 * 60 * 1000);
+    await a.t.heart.reportProblem(new Error("the queue file is locked"), "outbox");
+    await a.t.heart.reportProblem(new Error("write of card APP-2 failed"), "outbox");
+    await a.t.heart.eventConsumers.idle();
+    expect(
+      a
+        .count()
+        .map((n) => n.title)
+        .sort(),
+    ).toEqual([
+      "Incident mitigated: Problem in outbox",
+      "Incident open: Problem in outbox",
+      "Problem in outbox",
+      "Problem in outbox",
+    ]);
+  });
+
+  it("takes an alert that counts the held repeats as its own cause's, so the opening is told once", async () => {
+    const a = alerts();
+    // Longer than the part of the body an alert with a count keeps, with a number and a path that vary.
+    const failure = (n: number) =>
+      new Error(
+        `write of card APP-${n} failed: ${"the board refused the change ".repeat(8)}at /x/${n}/board.json again`,
+      );
+    const back = async (n: number, ms: number) => {
+      a.advance(ms);
+      a.t.heart.incidents.follow({ raised: [], cleared: [] }, []);
+      await a.t.heart.reportProblem(failure(n), "outbox");
+      await a.t.heart.eventConsumers.idle();
+    };
+    await a.t.heart.reportProblem(failure(1), "outbox");
+    // Back within the hour: the alert is held, and the consumer tells the opening.
+    await back(20, 31 * 60 * 1000);
+    // Back after the hour: the alert is sent with the count of the held repeat, and it is the opening's notification.
+    await back(300, 31 * 60 * 1000);
+    const all = a.count();
+    expect(
+      all.filter((n) => n.title === "Problem in outbox").map((n) => n.body.includes("(2 times since")),
+    ).toEqual(expect.arrayContaining([true, false]));
+    expect(all.map((n) => n.title).sort()).toEqual([
+      "Incident (warning): Problem in outbox",
+      "Incident resolved: Problem in outbox",
+      "Incident resolved: Problem in outbox",
+      "Problem in outbox",
+      "Problem in outbox",
+    ]);
+  });
+
   it("keeps different causes apart", async () => {
     const a = alerts();
     await a.t.heart.reportProblem(new Error("first thing broke"), "outbox");
@@ -157,5 +233,29 @@ describe("heart problems through the incidents service (boros#1070)", () => {
       "Incident resolved: Problem in status files",
       "Problem in status files",
     ]);
+  });
+});
+
+describe("the cause of a stored heart.problem alert (boros#1070)", () => {
+  it("is the same whatever the paths and numbers of the occurrence", () => {
+    expect(
+      sameAlertCause("write of card APP-1 to /a/b failed", "write of card APP-22 to /c/d/e failed"),
+    ).toBe(true);
+  });
+
+  it("differs for another problem", () => {
+    expect(sameAlertCause("the queue file is locked", "write of card APP-1 failed")).toBe(false);
+  });
+
+  it("differs for another problem whose alert counts its held repeats", () => {
+    expect(
+      sameAlertCause("the queue file is locked (3 times since 10:00 UTC)", "write of card APP-1 failed"),
+    ).toBe(false);
+  });
+
+  it("is the same for a short alert that counts its held repeats", () => {
+    expect(
+      sameAlertCause("write of card APP-1 failed (3 times since 10:00 UTC)", "write of card APP-22 failed"),
+    ).toBe(true);
   });
 });
