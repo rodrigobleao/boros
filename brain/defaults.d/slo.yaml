@@ -8,10 +8,11 @@ decisions:
 release:
   target: 0.99
   maxLagMinutes: 60
-# (3) The board is at most maxStaleSeconds behind GitHub.
+# (3) The board is at most maxStaleSeconds behind GitHub: three github.reconcileSeconds intervals,
+# since listings land 60-65 s apart (boros#1379).
 board:
   target: 0.99
-  maxStaleSeconds: 60
+  maxStaleSeconds: 180
 # (4) No Ready card waits more than maxWaitMinutes with quota available while boros eats.
 ready:
   target: 0.95
