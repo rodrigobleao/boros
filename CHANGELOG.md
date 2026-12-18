@@ -6,6 +6,16 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.64] - 2026-12-18
+
+### Added
+
+- Incidents, part 2b-3: postmortem rule for incidents (boros#1238)
+
+### Fixed
+
+- Update now: the batched update can be applied at once (boros#1390)
+
 ## [0.4.63] - 2026-12-18
 
 ### Added
