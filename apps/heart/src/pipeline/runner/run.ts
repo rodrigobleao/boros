@@ -89,12 +89,13 @@ async function branchCommits(git: Git, base: string): Promise<Commit[]> {
     });
 }
 
-/** Running a card from start to its outcome, and stopping it. */
+/** How long a stalled preparation waits for its status write before the stop goes on. */
 const STALL_STATUS_WAIT_MS = 5_000;
 
 /** The stop a stalled preparation recorded, by `project/card`: put back when a scope widening that outlived it lands. */
 const stalledStops = new Map<string, { why: string; plan: RecoveryPlan }>();
 
+/** Running a card from start to its outcome, and stopping it. */
 export class RunnerRun {
   /** Run `go` as (part of) the card's attempt, recorded however it ends (HEART-145). */
   async recorded(
