@@ -6,6 +6,17 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.57] - 2026-12-18
+
+### Added
+
+- Record and expose actual model performance from event history (boros#1282)
+- Configurable review routing: prefer a stronger reviewer for medium-risk work (boros#1280)
+
+### Fixed
+
+- Reconcile contradictory acceptance criteria, write scope and required tests (boros#1277)
+
 ## [0.4.56] - 2026-12-18
 
 ### Added
