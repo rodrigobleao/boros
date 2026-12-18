@@ -6,6 +6,19 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.65] - 2026-12-18
+
+### Added
+
+- Incidents, part 2c: heart problems file through the incidents service, and the docs (boros#1070)
+
+### Fixed
+
+- waiting-on-human quota test runs at the edge of its 60 s timeout (boros#1409)
+- A burned error budget never leaves boros idle: features yield to fixes instead of stopping (boros#1399)
+- ownAlertStored duplicates Notifier.sent's notifications query instead of the notifier exposing a body-aware lookup (boros#1413)
+- Add the board.listed expression index migration (boros#1417)
+
 ## [0.4.64] - 2026-12-18
 
 ### Added
