@@ -82,10 +82,6 @@ const QUEUE_LIVE: ReadonlySet<CardStatus> = new Set<CardStatus>([
 const CI_CAUSES: ReadonlySet<BlockCause> = new Set<BlockCause>(["ci_failed", "ci_cancelled"]);
 
 /**
- * The kv key of the budget passes (boros#1351): `project/card` to the id of the card's last stop (`stop`) and the event
- * log's last event (`seq`) when it was bitten.
- */
-/**
  * Each leased card's place in the runner's timeline (project/card → phase state, boros#1426), from the last
  * `card.phase_changed` event of each phase, under the card's id or any old id it had (ADR 0035): one query for every
  * lease, read through the events_card index. An open quota pause also tells what it paused: the phase that ended last
@@ -156,6 +152,10 @@ function otherLeasedCards(db: Heart["d"]["db"], slug: string): Map<string, Card>
   return out;
 }
 
+/**
+ * The kv key of the budget passes (boros#1351): `project/card` to the id of the card's last stop (`stop`) and the event
+ * log's last event (`seq`) when it was bitten.
+ */
 const BUDGET_PASSES_KEY = "budget-passes";
 const BudgetPass = z.object({ stop: z.number().int().nonnegative(), seq: z.number().int().nonnegative() });
 type BudgetPass = z.infer<typeof BudgetPass>;
@@ -351,7 +351,8 @@ export class HeartScheduling {
 
   /**
    * The error budget policy in force for a project (boros#1199): while one of boros's SLOs is burned, the boros
-   * project's fix cards go first and its feature cards wait. Other projects are never read.
+   * project's fix cards go first and its feature cards yield to them, within slo.burnFeatureSlots (boros#1399). Other
+   * projects are never read.
    */
   budgetOf(this: Heart, slug: string): BudgetPolicy | undefined {
     return slug === BOROS_SLUG ? budgetPolicy(slug, this.errorBudget.current()) : undefined;

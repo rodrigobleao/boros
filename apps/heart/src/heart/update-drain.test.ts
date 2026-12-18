@@ -185,6 +185,31 @@ describe("batched self-updates (FIX-75)", SLOW, () => {
     expect((await t.heart.tick()).update).toMatchObject({ state: "batched", merges: 3 });
   });
 
+  it("says no card starts while the kill switch holds a batched update (boros#1441)", async () => {
+    const t = borosHeart({
+      respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
+      writes: { "notes/a.md": "a\n" },
+    });
+    t.settings.update({ scheduler: { updateBatchMinutes: 45 } });
+    await t.add("BOR-1");
+    await t.heart.command("boros", "bite", "BOR-1");
+    await until(() => t.status("BOR-1") === "done", WAIT);
+    await t.heart.idle();
+    const batch = t.heart.updater.batch();
+    expect(batch?.merges).toBe(1);
+    t.heart.safety.engage(null, "test hold");
+    try {
+      const status = await t.heart.command("boros", "rattle");
+      expect(status).toContain(
+        `update batched: applies at ${clock(new Date(batch?.applyAt ?? 0))} (1 merge); no card starts while the kill switch holds.`,
+      );
+      expect(status).not.toContain("cards keep starting");
+    } finally {
+      // The remote-write gate is process-wide: the next test must not start under it.
+      t.heart.safety.release(null);
+    }
+  });
+
   it("applies a critical fix's merge at once, without waiting for the window", async () => {
     const t = borosHeart({
       respond: (opts) => (opts.level === "investigator" ? approve : report("done")),

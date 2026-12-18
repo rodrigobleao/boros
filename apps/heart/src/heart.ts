@@ -273,7 +273,10 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
   lastTickAt: Date | null = null;
   /** The kill switch and each project's circuit breaker (HEART-36); the global kill switch gates remote writes. */
   readonly safety: Safety;
-  /** boros's SLO report for the error budget policy (boros#1199): fix cards first, features wait while one is burned. */
+  /**
+   * boros's SLO report for the error budget policy (boros#1199): while one is burned, fix cards go first and features
+   * yield to them, within slo.burnFeatureSlots (boros#1399).
+   */
   readonly errorBudget: ErrorBudget;
   /** The version and commit this process booted on: read at once, as the checkout may move later. */
   readonly build: Promise<Build>;
