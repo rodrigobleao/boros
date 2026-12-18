@@ -343,10 +343,16 @@ A status change the card cache sees that boros did not make itself (a move on Gi
 `card.status_changed` event (`recordStatusChange`), ending one status interval and starting the next at the same time.
 
 Criteria reconciliation (#1277, `heart/criteria-reconcile.ts`) is a consumer of the same events: when a card becomes
-Blocked and one of its acceptance criteria requires a test file outside its write scope, it adds only that exact path
-to the scope, records the before and after in the card's comment and the digest, and returns the card to Ready. Two
-criteria asserting opposite outcomes, or a path that is protected (Constitution, sandbox, settings schema, lessons,
-ADRs, the project's protected patterns), change nothing and are told once to the head. It is idempotent per event.
+Blocked and its acceptance criteria require tests in files outside its write scope, it adds only those exact paths to
+the scope and records the scope before and after in a comment on the card and in the digest. It never retries a card
+itself (ADR 0040): it corrects only a card whose stop has an automatic retry pending, and that retry returns the card
+to Ready with its brief. A card whose stop has none (a cause without remedy, retries used up, a stop the run sent to
+the digest, a card blocked by hand) is left unchanged and told once to the head, as are two criteria asserting
+opposite outcomes of the same behaviour (compared without their test locations) and a path that is protected
+(Constitution, sandbox, settings schema, lessons, ADRs, the project's protected patterns, a path leaving the
+repository). The decided correction is kept in `kv` until its last step, so a failed step or a restart continues it
+(also after the card left Blocked) and a replayed event records nothing twice; the comment is marked as handed over
+before it is sent, and from then on the GitHub outbox (ADR 0067) delivers it once.
 
 ### Detector registry
 
