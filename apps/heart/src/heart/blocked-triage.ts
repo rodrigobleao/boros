@@ -324,18 +324,20 @@ function setStep(heart: Heart, seq: number, step: TriageRow["step"], outcome?: s
   );
 }
 
-function history(heart: Heart, project: string, card: string, cause: string): TriageHistory {
+export function history(heart: Heart, project: string, card: string, cause: string): TriageHistory {
   const rows = triageRows(heart, project, card);
   const acted = (r: TriageRow) => r.outcome === null || !r.outcome.startsWith("skipped");
+  const failedSplit = (r: TriageRow) => r.action === "split" && r.outcome === "escalated: the split failed";
   const retries = rows.filter((r) => r.action === "retry" && acted(r));
   return {
     retriesOfCause: retries.filter((r) => r.cause === cause).length,
     retriesOfCard: retries.length,
-    escalated: rows.some((r) => r.action === "escalate" && r.cause === cause),
+    // A skipped row (its stop superseded before triage acted) told nobody; a split that failed and escalated did.
+    escalated: rows.some((r) => r.cause === cause && acted(r) && (r.action === "escalate" || failedSplit(r))),
     escalatedIrreversible: rows.some(
-      (r) => r.action === "escalate" && r.cause === cause && r.brief === IRREVERSIBLE_OPTIONS,
+      (r) => r.action === "escalate" && r.cause === cause && acted(r) && r.brief === IRREVERSIBLE_OPTIONS,
     ),
-    split: rows.some((r) => r.action === "split" && r.outcome === "split"),
+    split: rows.some((r) => r.action === "split" && (r.outcome === "split" || failedSplit(r))),
   };
 }
 
