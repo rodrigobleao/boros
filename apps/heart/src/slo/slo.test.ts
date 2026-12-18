@@ -23,6 +23,7 @@ const T: SloThresholds = {
   windowDays: 7,
   shortWindowHours: 24,
   shortWindowMinOutcomes: 10,
+  burnFeatureSlots: 1,
   decisions: { target: 1 },
   release: { target: 0.99, maxLagMinutes: 60 },
   board: { target: 0.99, maxStaleSeconds: 60 },

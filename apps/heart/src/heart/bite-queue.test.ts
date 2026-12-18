@@ -45,7 +45,8 @@ describe("a bite answers started, refused or deferred (FIX-69)", () => {
     t.heart.updater.holding = () => false;
     const cards = await t.heart.cards(t.project);
     const by = new Map([["app", cards]]);
-    expect(t.heart.pick(cards, () => true)).toBeUndefined();
+    // Features yield to fixes, never stop (boros#1399): with only features Ready, one runs within slo.burnFeatureSlots.
+    expect(t.heart.pick(cards, () => true)?.id).toBe("APP-1");
     t.heart.saveResumeList(["app/APP-1"]);
     await t.heart.resumeRecovered([t.project], by, 2);
     await t.heart.startQueued([t.project], by, 2);

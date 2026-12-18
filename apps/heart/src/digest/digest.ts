@@ -19,6 +19,7 @@ import {
 import type { Db } from "../db/database";
 import { flowMetrics, flowText, recordUserTap, type UserTap } from "../metrics/flow";
 import { periodAt } from "../notifications/route";
+import { type BudgetYield, budgetYieldText } from "../scheduler/budget-policy";
 
 /** What a project's digest is built from, read fresh each time. */
 export interface DigestSources {
@@ -100,6 +101,8 @@ export const RELEASE_REF = "release:";
 export const QUARANTINE_REF = "quarantine:";
 /** Refs of cards an interview kept in the backlog (FIX-51): notes, recorded when it happens. */
 const KEPT_REF = "kept:";
+/** Refs of a burn of the error budget's feature counts (boros#1399): one note per burn, by when it was first seen. */
+export const BUDGET_YIELD_REF = "budget-yield:";
 /** Refs of non-critical incidents (boros#1237): notes, recorded when the incident changes. */
 export const INCIDENT_REF = "incident:";
 const recorded = (ref: string) => ref.startsWith(EXTENSION_REF) || ref.startsWith(RELEASE_REF);
@@ -263,6 +266,23 @@ export class DigestService {
       incident.card,
       incident.title,
       incident.detail,
+      this.d.now().toISOString(),
+    );
+  }
+
+  /**
+   * What features did under a burned error budget (boros#1399): one note per burn, with how many features yielded to
+   * fixes and how many ran under slo.burnFeatureSlots, updated as the counts grow. A change brings it back to the inbox
+   * if the user acknowledged it.
+   */
+  recordBudgetYield(project: string, y: BudgetYield, limit: number): void {
+    this.d.db.run(
+      `INSERT INTO digest_items (project, kind, ref, card_id, title, detail, created_at) VALUES (?, 'note', ?, NULL, ?, ?, ?)
+       ON CONFLICT(project, kind, ref) DO UPDATE SET detail = excluded.detail, acknowledged_at = NULL, expired_at = NULL, resolved = 0`,
+      project,
+      `${BUDGET_YIELD_REF}${y.since}`,
+      "Features yield to fixes while the error budget burns",
+      budgetYieldText(y, limit),
       this.d.now().toISOString(),
     );
   }
@@ -703,9 +723,9 @@ const percent = (share: number): string => `${Math.round(share * 1000) / 10}%`;
 
 /**
  * boros's SLOs as text (boros#1200): one line each over its window, with its target, the bad outcomes and the error
- * budget left; a burned SLO says so, and which window holds features (boros#1199): an SLO burned over its long window
- * holds them only while it is still burning over its short one, since its first bad outcome there; one under target
- * there is recovering, and features start (boros#1375).
+ * budget left; a burned SLO says so, and which window holds the policy (boros#1199): an SLO burned over its long
+ * window holds it only while it is still burning over its short one, since its first bad outcome there, and features
+ * then yield to fixes (boros#1399); one under target there is recovering, and features start (boros#1375).
  */
 export function sloText(report: SloReportView): string[] {
   const first = report.slos[0];
@@ -715,7 +735,7 @@ export function sloText(report: SloReportView): string[] {
   const state = !report.burned
     ? ""
     : holding
-      ? ": error budget burned, features wait"
+      ? ": error budget burned, features yield to fixes"
       : ": error budget burned, recovering, features start";
   const lines = [`SLOs (${days}-day window)${state}:`];
   for (const s of report.slos)
@@ -725,13 +745,13 @@ export function sloText(report: SloReportView): string[] {
   return lines;
 }
 
-/** What a burned SLO's short window says (boros#1375): it holds features since when, or it is recovering. */
+/** What a burned SLO's short window says (boros#1375): it holds the policy since when, or it is recovering. */
 function burnText(s: SloResultView): string {
   const short = s.short;
   if (!short) return "";
   if (!short.burning)
     return `, recovering: under target over the last ${short.hours} h (${short.bad}/${short.total} bad)`;
-  return `, burning over the last ${short.hours} h${short.since ? ` since ${short.since}` : ""}: holds features`;
+  return `, burning over the last ${short.hours} h${short.since ? ` since ${short.since}` : ""}: features yield to fixes`;
 }
 
 /**

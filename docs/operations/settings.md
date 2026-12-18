@@ -30,8 +30,12 @@ Each SLO is also measured over a short window, `slo.shortWindowHours` (default 2
 as burning and none as not burning; otherwise it is judged against the same target. A still-open late wait counts there
 from when it became late. While any SLO is burned over its long window and still burning over the short one, the error
 budget policy (`apps/heart/src/scheduler/budget-policy.ts`, boros#1199) changes the boros project's scheduling: its fix
-cards go ahead of every other card, whatever their priority, and its feature cards wait until no SLO burns over both
-windows (other types still start, after the fixes). A burned SLO under target over the short window is recovering: it
+cards go ahead of every other card, whatever their priority, other non-feature types (perf, chore…) next, and its
+feature cards yield to them (boros#1399, ADR 0099): a feature waits while a startable fix, perf or chore card takes the
+free slot, and once none can start, at most `slo.burnFeatureSlots` (default 1) features run at the same time while the
+budget burns, the next one waiting until one ends. So an eat with only features Ready never ends idle on a burned budget.
+A feature a named bite started, holding a budget pass or resumed after a restart neither waits for this rule nor counts
+against the limit. A burned SLO under target over the short window is recovering: it
 holds nothing, and the digest says so. Interrupted cards and cards the user
 names with `bite <project> <card>` can still start, including named bites waiting for dependencies. A card a named
 bite started keeps a budget pass through its own automatic retries, so its retry starts again without a new bite; the
@@ -39,7 +43,9 @@ pass is kept in the heart's database (it survives a restart) and ends once a sto
 for a human) or the card is done or cancelled (boros#1351). The exception
 applies only to the error budget. File reservations, dependency checks and safety holds still apply. `inspect_scheduler` (and `Heart.cardHold`) says why a feature waits,
 naming the windows that hold it and since when (`error budget burned (SLO ready: burned over 7 days, burning over the
-last 24 h since …)`), and the digest's SLO lines say the same. The heart recomputes the SLOs in the background at most every five minutes; other
+last 24 h since …): features yield to fixes`) when a non-feature card takes the slot, or `one feature at a time while
+the error budget burns` when the limit holds it, and the digest's SLO lines say the same. The digest keeps one note per
+burn, and `inspect_scheduler` one line, with how many features yielded to fixes and how many ran under the limit. The heart recomputes the SLOs in the background at most every five minutes; other
 projects are never affected, and the kill switch and circuit breakers stay separate.
 
 `scheduler.maxAgents` caps the cards that eat starts; `boros bite <project> <card>` starts a card beside that cap

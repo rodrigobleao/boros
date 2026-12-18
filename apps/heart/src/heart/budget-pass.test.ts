@@ -62,6 +62,25 @@ async function burned(ids: string[]) {
 }
 
 describe("a named bite's budget pass (boros#1351)", () => {
+  /**
+   * A Ready fix in the one free slot of an eating project: a feature without a pass yields to it, so the error budget
+   * holds that feature (features yield to fixes, boros#1399).
+   */
+  const withFix = async (t: Awaited<ReturnType<typeof burned>>) => {
+    await t.backend.createCard(
+      t.project,
+      Card.parse({
+        ...newCard("APP-9", { title: "Fix APP-9", writeScope: ["src/APP-9/**"] }),
+        type: "fix",
+        project: "app",
+        status: "ready",
+        createdAt: "2026-12-09T00:00:00Z",
+      }),
+    );
+    t.settings.update({ scheduler: { maxAgents: 1 } });
+    t.heart.economy.setEat("app", "eating", null);
+  };
+
   it("starts a bitten feature again on its automatic retry without a new bite", async () => {
     const t = await burned(["APP-1"]);
     await t.biteToBlocked("APP-1");
@@ -79,9 +98,16 @@ describe("a named bite's budget pass (boros#1351)", () => {
     const t = await burned(["APP-1", "APP-2"]);
     await t.biteToBlocked("APP-1");
     await t.retryDue("APP-1");
+    await withFix(t);
     const cards = await t.heart.cards(t.project);
     // Only the bitten card may start: APP-2 waits on the error budget.
-    expect(t.heart.pick(cards, (c) => c.id === "APP-2")).toBeUndefined();
+    expect(
+      t.heart.pick(
+        cards,
+        () => true,
+        (c) => c.id === "APP-2",
+      ),
+    ).toBeUndefined();
     expect(t.heart.cardHold("app", await t.card("APP-2"))).toMatch(/^error budget burned \(SLO board\)/);
   });
 
@@ -113,8 +139,15 @@ describe("a named bite's budget pass (boros#1351)", () => {
     expect(t.heart.recovery.pending("app", "APP-1")).toBe(false);
     // Retried by hand, it is a new start: the error budget holds it.
     await t.heart.setCardStatus(t.project, await t.card("APP-1"), "ready");
+    await withFix(t);
     const cards = await t.heart.cards(t.project);
-    expect(t.heart.pick(cards, () => true)).toBeUndefined();
+    expect(
+      t.heart.pick(
+        cards,
+        () => true,
+        (c) => c.id === "APP-1",
+      ),
+    ).toBeUndefined();
     expect(t.heart.cardHold("app", await t.card("APP-1"))).toMatch(/^error budget burned/);
   });
 
@@ -126,6 +159,7 @@ describe("a named bite's budget pass (boros#1351)", () => {
     // Reopened later, it waits on the error budget like any new start.
     t.heart.recovery.clearPending("app", "APP-1");
     await t.heart.setCardStatus(t.project, await t.card("APP-1"), "ready");
+    await withFix(t);
     expect(t.heart.cardHold("app", await t.card("APP-1"))).toMatch(/^error budget burned/);
   });
 
@@ -139,8 +173,15 @@ describe("a named bite's budget pass (boros#1351)", () => {
     // Reopened, then a burned budget again: the pass no longer applies.
     await t.heart.setCardStatus(t.project, await t.card("APP-1"), "ready");
     t.heart.budgetOf = () => BURNED;
+    await withFix(t);
     const cards = await t.heart.cards(t.project);
-    expect(t.heart.pick(cards, () => true)).toBeUndefined();
+    expect(
+      t.heart.pick(
+        cards,
+        () => true,
+        (c) => c.id === "APP-1",
+      ),
+    ).toBeUndefined();
     expect(t.heart.cardHold("app", await t.card("APP-1"))).toMatch(/^error budget burned/);
   });
 

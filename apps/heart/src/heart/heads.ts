@@ -16,7 +16,7 @@ import { acts, inspectorTools } from "../inspector/registry";
 import type { InspectorContext, InspectorTool } from "../inspector/types";
 import { memoryFor } from "../memory/inject";
 import { projectContext } from "../project/context";
-import { budgetHold } from "../scheduler/budget-policy";
+import { budgetGated } from "../scheduler/budget-policy";
 import { unproducedContracts } from "../scheduler/preflight";
 import { type QueuePicture, queuePicture, queuePictureLines } from "../scheduler/queue-holders";
 import { planBatch } from "../scheduler/select";
@@ -144,13 +144,13 @@ export class HeartHeads {
     const main = this.mainHold(project, card);
     if (main) return main;
     // A card holding a budget pass (bitten, on its automatic retry) is not held by the error budget (boros#1351).
-    const budget = budgetHold(card, this.budgetFor(project));
     if (
-      budget &&
       !this.resumeList().includes(key) &&
       !this.biteQueue.list(project).some((e) => e.source === "bite" && e.card === card.id)
-    )
-      return budget;
+    ) {
+      const budget = this.budgetHoldOf(project, card);
+      if (budget) return budget;
+    }
     const github = this.d.settings.get().github;
     if (this.connectivity.isOffline() && !this.connectivity.startsAllowed(github.offlineStartHours))
       return "offline: nothing new starts until the connection is back";
@@ -158,6 +158,26 @@ export class HeartHeads {
     if (reserve) return `GitHub's read budget is low: nothing new starts until ${reserve.toISOString()}`;
     if (this.updater.holding()) return "a self-update is due: new cards wait for the restart";
     return null;
+  }
+
+  /**
+   * Why the error budget holds a Ready feature now, or null (boros#1399): the plan the tick makes over the project's
+   * cards, in the slots free now (at least one), says whether a startable non-feature card takes the slot or
+   * slo.burnFeatureSlots features already run.
+   */
+  budgetHoldOf(this: Heart, project: string, card: Card): string | null {
+    const budget = this.budgetFor(project);
+    if (!budget || !budgetGated(card, budget)) return null;
+    const known = this.cachedCards(project).filter((c) => c.id !== card.id);
+    const cards = this.asPlanned(project, [...known, card]);
+    const slots = Math.max(1, this.d.settings.get().scheduler.maxAgents - this.activeCount());
+    const plan = planBatch(
+      this.schedulingInput(cards),
+      slots,
+      this.startable(cards, this.dispatchable(project)),
+      (c) => !this.running.has(`${c.project}/${c.id}`),
+    );
+    return plan.budgetHeld.get(card.id)?.why ?? null;
   }
 
   /**
@@ -180,10 +200,23 @@ export class HeartHeads {
         !this.scopePending(slug, c.id) &&
         !this.splitHeld(slug, c),
     );
+    // While the error budget burns, how many features yielded to fixes and ran under the limit (boros#1399): shown
+    // once a feature did either, so a burn that held nothing yet names no error budget.
+    const yields = this.budgetOf(slug) ? this.budgetYield(slug) : null;
     return queuePicture(plan, input, {
       used: this.runningIn(slug).length,
       active: this.activeCount(),
       maxAgents,
+      ...(yields
+        ? {
+            budget: {
+              yielded: yields.yielded.length,
+              ran: yields.ran.length,
+              limit: this.d.settings.get().slo.burnFeatureSlots,
+              since: yields.since,
+            },
+          }
+        : {}),
     });
   }
 

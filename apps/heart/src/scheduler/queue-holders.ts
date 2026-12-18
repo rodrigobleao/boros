@@ -27,6 +27,18 @@ export interface QueuePicture {
   files: HeldFile[];
   /** How many more files hold cards beyond those listed. */
   more: number;
+  /** While the error budget burns (boros#1399): features that yielded to fixes and ran under the limit, since when. */
+  budget?: QueueBudget;
+}
+
+/** What features did under the burned error budget (boros#1399), as the queue picture shows it. */
+export interface QueueBudget {
+  yielded: number;
+  ran: number;
+  /** slo.burnFeatureSlots. */
+  limit: number;
+  /** When the burn was first seen to hold a feature; null before. */
+  since: string | null;
 }
 
 /**
@@ -66,7 +78,7 @@ export function heldFiles(plan: BatchPlan, input: SchedulingInput): HeldFile[] {
 export function queuePicture(
   plan: BatchPlan,
   input: SchedulingInput,
-  slots: { used: number; active: number; maxAgents: number },
+  slots: { used: number; active: number; maxAgents: number; budget?: QueueBudget },
   top = TOP_HELD_FILES,
 ): QueuePicture {
   const files = heldFiles(plan, input);
@@ -78,6 +90,10 @@ export function queuePictureLines(p: QueuePicture): string[] {
   const lines = [
     `- slots: ${p.used} used by this project, ${p.active} in all, of scheduler.maxAgents ${p.maxAgents}`,
   ];
+  if (p.budget)
+    lines.push(
+      `- error budget burned, features yield to fixes: ${p.budget.yielded} yielded to fixes, ${p.budget.ran} ran under the limit of ${p.budget.limit} (slo.burnFeatureSlots)${p.budget.since ? ` since ${p.budget.since}` : ""}`,
+    );
   if (p.files.length === 0) return lines;
   lines.push(`- files holding the queue${p.more > 0 ? ` (${p.more} more)` : ""}:`);
   for (const f of p.files)
