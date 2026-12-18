@@ -11,7 +11,7 @@
 | `boros move [--data-dir <dir>] [--dev-root <dir>]` | Moves the data and/or projects folder, with verification and rollback ([moving folders](config-file.md#moving-the-data-or-projects-folder)) |
 | `boros kill [project]` / `boros revive [project]` | Engage or release the [kill switch](kill-switch-and-circuit-breakers.md), of a project or global |
 | `boros archive cat <session>` / `boros archive events <from> <to>` | Print an archived session's messages, or the archived system events between two dates (`YYYY-MM-DD` or ISO, both days included, one JSON line each), from the [archive](disk.md) |
-| `boros watchdog status` / `restart` / `install` | The [watchdog](watchdog.md)'s last health reading, last ladder steps and the heart's crash count; ask it to restart the heart; reinstall its copy and agent |
+| `boros watchdog status` / `restart` / `install` / `rollback` / `backups` / `restore <name>` | The [watchdog](watchdog.md)'s last health reading, last ladder steps and the heart's crash count; ask it to restart the heart; reinstall its copy and agent; roll the running release back by hand; list the state backups; restore one of them |
 
 The commands that control the running heart (`boros status|eat|bite|bask|resume|say|reply|retry|model|decisions …`)
 name a card by its id, `#12`, `repo#12` or its old `AREA-N` id. A bare `12` is `#12`: bash
