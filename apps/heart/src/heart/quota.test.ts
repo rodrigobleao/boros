@@ -527,8 +527,8 @@ describe("quota without probes (HEART-14)", () => {
     const t = readerSetup(laterWindow);
     t.advance(6 * 60_000);
     await t.heart.tick();
+    await until(() => t.heart.usage.get("fake").session.usedPct === 5);
     expect(t.fake.quotaReads).toBe(1);
-    expect(t.heart.usage.get("fake").session.usedPct).toBe(5);
     expect(t.heart.notifier.list().filter((n) => n.event === "usage.reset")).toHaveLength(1);
     expect(t.fake.sessions).toHaveLength(0);
   });
@@ -555,6 +555,7 @@ describe("quota without probes (HEART-14)", () => {
     });
     t.advance(6 * 60000);
     await t.heart.readQuotas(false);
+    await until(() => t.heart.usage.get("fake").session.usedPct === 5);
     expect(t.fake.quotaReads).toBe(1);
     expect(t.heart.usage.get("fake").session.usedPct).toBe(5);
     expect(t.fake.sessions).toHaveLength(0);
@@ -574,6 +575,7 @@ describe("quota without probes (HEART-14)", () => {
     });
     t.advance(6 * 60_000);
     await t.heart.tick();
+    await until(() => t.logged.some((l) => l.includes("codex: command not found")));
     expect(t.heart.usage.get("fake").session.usedPct).toBe(100);
     expect(t.logged.some((l) => l.includes("fake") && l.includes("codex: command not found"))).toBe(true);
     expect(t.heart.notifier.list().filter((n) => n.event === "usage.reset")).toHaveLength(0);
@@ -585,11 +587,16 @@ describe("quota without probes (HEART-14)", () => {
     });
     t.advance(6 * 60_000);
     await t.heart.tick();
+    await until(() => t.fake.quotaReads === 1);
+    await until(() => t.logged.some((l) => l.includes("codex: command not found")));
+    // The tick's read round runs in the background: let it end before the next tick can start one.
+    await new Promise((r) => setTimeout(r, 20));
     t.advance(10_000);
     await t.heart.tick();
     expect(t.fake.quotaReads).toBe(1);
     t.advance(5 * 60_000);
     await t.heart.tick();
+    await until(() => t.fake.quotaReads === 2);
     expect(t.fake.quotaReads).toBe(2);
   });
 
@@ -1000,6 +1007,7 @@ describe("quota read while work runs (boros#1300)", () => {
     expect(t.fake.quotaReads).toBe(1);
     t.advance(6 * 60_000);
     await t.heart.tick();
+    await until(() => t.fake.quotaReads === 2);
     expect(t.fake.quotaReads).toBe(2);
   });
 
@@ -1027,6 +1035,7 @@ describe("quota read while work runs (boros#1300)", () => {
     t.heart.economy.setEat("app", "paused", "usage");
     clock += 6 * 60_000;
     await t.heart.tick();
+    await until(() => t.logged.some((l) => l.includes("quota reader of fake failed")));
     expect(reads).toBe(1);
     expect(
       t.logged.some((l) => l.includes("quota reader of fake failed") && l.includes("did not answer")),
