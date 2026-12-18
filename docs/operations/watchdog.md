@@ -120,6 +120,18 @@ passes the integrity check, starts the heart and notifies which backup it used. 
 database untouched, writes an incident file to `<data folder>/watchdog/incidents/`, starts the heart again and
 notifies. It tries this again at most every 30 minutes.
 
+**Incidents.** Every step the ladder takes for an unhealthy heart (a restart, a forced restart, giving up, a crash, an
+automatic rollback) goes in the incident file of its episode, `<data folder>/watchdog/incidents/<episode>.json`,
+rewritten at each step with when the episode began, the steps taken, the last 40 lines of each heart log its plist
+names (tokens, secrets and e-mail addresses masked) and the versions (the heart's, the one before it, the watchdog's
+Node). A step the user asked for (`boros watchdog restart`, a rollback by hand) only joins an episode under way; the
+episode ends once the heart stayed healthy 30 minutes after its last step. Once the heart ticks again it looks at the
+folder every minute: each episode is filed once through the incidents service (detector `watchdog`, critical), its
+issue becomes a critical FIX card in boros's own project with the steps and log tail as a comment, and the file is
+removed. A file written again for the same episode only raises the incident's count, so one incident never yields two
+issues; a file whose card could not be filed stays for the next round, and a file that is no incident is kept as
+`<file>.invalid`.
+
 **Commands.** `boros watchdog status` reads `<data folder>/watchdog/status.json`, so it works while the heart is
 down. `boros watchdog restart` leaves a request the watchdog takes within 5 seconds: a graceful restart, followed by
 the forced one if the heart is still unhealthy 2 minutes later. `boros watchdog rollback` rolls the running release
