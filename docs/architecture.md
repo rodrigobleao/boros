@@ -356,6 +356,33 @@ repository). The decided correction is kept in `kv` until its last step, so a fa
 (also after the card left Blocked) and a replayed event records nothing twice; the comment is marked as handed over
 before it is sent, and from then on the GitHub outbox (ADR 0067) delivers it once.
 
+Blocked-card triage (#1278, `heart/blocked-triage.ts`, ADR 0093) is another consumer of these events, so a blocked
+card whose fix is on record does not wait for a human. It classifies each blocked occurrence by the stop that caused
+it, read from the event itself (the card's last stop recorded at or before the event and not resumed before it),
+never from the card's current status or its pending retry, which a due retry may have changed before the consumer
+runs. One action follows:
+
+- **retry** on the card's branch for `review_exhausted` after the rescue round (the causes in `RETRIED_CAUSES`), with
+  an instruction that quotes the open review findings of its pull request (from the review ledger) and the criteria
+  to check. At most 2 per card and cause and 4 per card. It is scheduled as the card's automatic retry (ADR 0040),
+  the instruction added to its stop reason, after a backoff of 5 minutes tripled at each further retry of the card
+  (at most an hour), so the tick's due retries start it with the same checks as any other;
+- **replan** with the replan routine when the stop shows the scope is too wide for `scheduler.scopeCap` or the run hit
+  the attempt cap; the first piece keeps the card's id and its branch;
+- **escalate** once to the human (a comment, a `card.needs_decision` notification and a note for the head) naming the
+  cause, the attempts and the options, for a one-way door in the stop reason and when a bound is reached;
+- **defer** for everything else: a stop with an automatic retry (ADR 0040), a rescue round still to come (ADR 0053),
+  a cause of the ladder (ADR 0069) or one triage does not retry (`ci_failed`, `out_of_scope`…, which keep their
+  ADR 0040 plan), or a card blocked by hand.
+
+The criteria reconciler goes first: an occurrence it corrects is its own, and triage records nothing for it;
+otherwise triage waits for the reconciler's cursor to pass the event, so it acts only after the reconciler escalated
+or declined it. Every action keeps the card's branch and pull request (never `from: "scratch"`) and is written to the
+digest with its reason. Each occurrence is one row of `blocked_triage`, keyed by the event's `seq` and written before
+acting, whose step is marked as the action goes (a retry is scheduled in the same transaction that marks its row
+done): a replayed event or a heart restarted between deciding and acting finishes that row and never acts twice.
+Events from before triage first ran on a database are left to the ladder.
+
 ### Detector registry
 
 What boros watches about itself runs through one registry (HEART-129, `apps/heart/src/detectors/`), called once per
