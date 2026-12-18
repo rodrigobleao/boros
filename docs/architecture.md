@@ -342,6 +342,12 @@ and `CardStories.rebuild` regenerates every story from the log.
 A status change the card cache sees that boros did not make itself (a move on GitHub, a reconcile) appends its own
 `card.status_changed` event (`recordStatusChange`), ending one status interval and starting the next at the same time.
 
+Criteria reconciliation (#1277, `heart/criteria-reconcile.ts`) is a consumer of the same events: when a card becomes
+Blocked and one of its acceptance criteria requires a test file outside its write scope, it adds only that exact path
+to the scope, records the before and after in the card's comment and the digest, and returns the card to Ready. Two
+criteria asserting opposite outcomes, or a path that is protected (Constitution, sandbox, settings schema, lessons,
+ADRs, the project's protected patterns), change nothing and are told once to the head. It is idempotent per event.
+
 ### Detector registry
 
 What boros watches about itself runs through one registry (HEART-129, `apps/heart/src/detectors/`), called once per
