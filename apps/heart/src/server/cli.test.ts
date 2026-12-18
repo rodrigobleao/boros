@@ -403,3 +403,92 @@ describe("the CLI token", () => {
     expect(readFileSync(file, "utf8").trim()).toBe(token);
   });
 });
+
+describe("POST /api/cli/release/now and /api/release/now (boros#1390)", () => {
+  /** An app over a heart whose batch is released once: a second request is answered, never a second release. */
+  function releasing(batched: boolean, authDisabled = false) {
+    let released = 0;
+    let requested = false;
+    const releaseNow = vi.fn((_batch?: string) => {
+      if (!batched)
+        return "Nothing is batched: no patch release waits for its batch window, so nothing starts.";
+      if (requested) return "The batched update is already going out: boros opens no other release.";
+      requested = true;
+      released++;
+      return "boros releases the batched update now";
+    });
+    const { app } = createApp({
+      heart: { releaseNow } as unknown as Heart,
+      settings: {} as never,
+      passkeys: { valid: () => false, elevated: () => false } as never,
+      uiDist: join(tmpdir(), "no-ui"),
+      settingsRepo: tmpdir(),
+      cliToken: TOKEN,
+      ...(authDisabled ? { authDisabled: true } : {}),
+    });
+    const post = (path: string, headers: Record<string, string> = {}, body = "{}") =>
+      app.request(path, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body,
+      });
+    return { post, releaseNow, released: () => released };
+  }
+
+  it("releases the batch early with the CLI token, and a second request opens no other release", async () => {
+    const t = releasing(true);
+    const auth = { authorization: `Bearer ${TOKEN}` };
+    const first = await t.post("/api/cli/release/now", auth);
+    expect(first.status).toBe(200);
+    expect(await first.json()).toEqual({ reply: "boros releases the batched update now" });
+    const again = await t.post("/api/cli/release/now", auth);
+    expect(await again.json()).toEqual({
+      reply: "The batched update is already going out: boros opens no other release.",
+    });
+    expect(t.released()).toBe(1);
+  });
+
+  it("answers that nothing is batched", async () => {
+    const t = releasing(false);
+    const r = await t.post("/api/cli/release/now", { authorization: `Bearer ${TOKEN}` });
+    expect(await r.json()).toEqual({
+      reply: "Nothing is batched: no patch release waits for its batch window, so nothing starts.",
+    });
+    expect(t.released()).toBe(0);
+  });
+
+  it("refuses the CLI endpoint without the token", async () => {
+    const t = releasing(true);
+    expect((await t.post("/api/cli/release/now")).status).toBe(401);
+    expect(t.releaseNow).not.toHaveBeenCalled();
+  });
+
+  it("takes the app's button from a session, without Face ID, and shares the idempotence", async () => {
+    const t = releasing(true, true);
+    expect(await (await t.post("/api/release/now")).json()).toEqual({
+      reply: "boros releases the batched update now",
+    });
+    await t.post("/api/release/now");
+    expect(t.released()).toBe(1);
+  });
+
+  it("passes the batch the button was shown to the heart, and takes no batch from the CLI", async () => {
+    const t = releasing(true, true);
+    await t.post("/api/release/now", {}, JSON.stringify({ batch: "abc1234" }));
+    await t.post("/api/cli/release/now", { authorization: `Bearer ${TOKEN}` }, "");
+    expect(t.releaseNow.mock.calls).toEqual([["abc1234"], [undefined]]);
+  });
+
+  it("refuses a malformed batch without asking the heart", async () => {
+    const t = releasing(true, true);
+    expect((await t.post("/api/release/now", {}, JSON.stringify({ batch: 7 }))).status).toBe(400);
+    expect((await t.post("/api/release/now", {}, "{not json")).status).toBe(400);
+    expect(t.releaseNow).not.toHaveBeenCalled();
+  });
+
+  it("refuses the app's endpoint without a session", async () => {
+    const t = releasing(true);
+    expect((await t.post("/api/release/now")).status).toBe(401);
+    expect(t.releaseNow).not.toHaveBeenCalled();
+  });
+});

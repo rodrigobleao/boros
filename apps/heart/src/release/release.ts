@@ -90,6 +90,24 @@ export interface PatchBatch {
   merges: number;
 }
 
+/**
+ * Why a batched patch release whose window closed (or that the user asked for now) has not gone out yet (boros#1390):
+ * main's CI was not green and the release waits for its next look (`main_ci`), a failed step waits for its retry
+ * (`retry`), a release pull request is under way (`in_progress`), or nothing in the release service holds it and it
+ * starts on the next tick (`starting`). `until` is when the next try is. The heart may name a hold of its own instead of
+ * `starting` (`kill_switch`, `offline`): the tick starts no release then.
+ */
+export interface BatchWait {
+  reason: "main_ci" | "retry" | "in_progress" | "starting" | "kill_switch" | "offline";
+  until?: Date;
+}
+
+/**
+ * What `boros release now` (or Update now) did: asked for, already asked for, nothing batched (no patch release waits
+ * for its batch window), or the batch the request named is no longer the one batched (it went out or was replaced).
+ */
+export type ReleaseNowOutcome = "requested" | "already" | "nothing" | "changed";
+
 /** What the digest records about releases (HEART-110). */
 export type ReleaseEvent =
   | { kind: "promoted"; tag: string; from: string; detail: string }
@@ -114,6 +132,16 @@ const KEY_PENDING = "release:pending";
 const KEY_MAJOR = "release:major-due";
 const KEY_WINDOW = "release:window";
 const KEY_BATCH = "release:patch-batch";
+/**
+ * The user's Update now (boros#1390): when it was asked for and the batched commits it asked for. The batch window
+ * counts as closed while one of those commits is still unreleased; a commit that is not in the released commit keeps its
+ * own window.
+ */
+const KEY_NOW = "release:batch-now";
+const NowRequest = z.object({ at: z.string(), shas: z.array(z.string()) });
+type NowRequest = z.infer<typeof NowRequest>;
+/** Why the last try ended in a retry pause: main's CI not green (`not_green`), or anything else. */
+const KEY_RETRY_WHY = "release:retry-why";
 /** The release step last abandoned past its deadline, until a release goes through again (FIX-246). */
 const KEY_ABANDONED = "release:abandoned";
 const DEFAULT_STEP_TIMEOUT_MINUTES = 20;
@@ -188,6 +216,8 @@ export type ReleaseOutcome =
   | { kind: "not_green"; state: CheckState }
   /** main moved while the release pull request waited: it was closed, and the next tick prepares it again. */
   | { kind: "superseded"; tag: string }
+  /** The release was due only by an Update now whose commits were released meanwhile: nothing is opened or retried. */
+  | { kind: "answered" }
   | { kind: "failed"; why: string };
 
 function minutes(hhmm: string): number {
@@ -365,9 +395,91 @@ export class ReleaseService {
     }
   }
 
+  /**
+   * The user's Update now (boros#1390): the batched patch release goes out at once, through the same path as a closed
+   * batch window, so main's CI, the release pull request's CI and the updater's drain still apply. Asking again starts
+   * nothing more. With no patch release waiting for its window, nothing starts: that is also so while a patch release
+   * is due at once (a rescue, a critical card, a change to the update or recovery code), which is no batch, whatever
+   * commits the look at main collected (`patchBatch()` is null then, and the board shows no batch).
+   */
+  releaseNow(batch?: string): ReleaseNowOutcome {
+    if (this.patchBatch() === null) return "nothing";
+    // A tap on a board that still showed a batch already gone must not close the window of the batch that replaced it.
+    if (batch !== undefined && batch !== this.batchId()) return "changed";
+    if (this.nowRequested()) return "already";
+    const shas = Object.keys(this.batch()?.seen ?? {});
+    this.d.kvSet(KEY_NOW, JSON.stringify({ at: this.d.now().toISOString(), shas } satisfies NowRequest));
+    // The user's request does not wait for a retry pause: the next tick tries again.
+    this.d.kvSet(KEY_RETRY, "");
+    this.d.kvSet(KEY_RETRY_WHY, "");
+    return "requested";
+  }
+
+  /**
+   * Which batch is waiting, for Update now to name the one it was shown (boros#1390): the commit of its oldest merge,
+   * the one its window runs from (ADR 0078); null when no patch release waits for its window. A merge joining the batch
+   * keeps it; a release that ships that merge ends it, and what is batched next has another.
+   */
+  batchId(): string | null {
+    if (this.patchBatch() === null) return null;
+    const seen = Object.entries(this.batch()?.seen ?? {}).map(([sha, at]) => ({
+      sha,
+      at: new Date(at).getTime(),
+    }));
+    seen.sort((a, b) => a.at - b.at || a.sha.localeCompare(b.sha));
+    return seen[0]?.sha ?? null;
+  }
+
+  private nowRequest(): NowRequest | null {
+    const raw = this.d.kvGet(KEY_NOW);
+    if (!raw) return null;
+    try {
+      const parsed = NowRequest.safeParse(JSON.parse(raw));
+      return parsed.success ? parsed.data : null;
+    } catch {
+      // An unreadable request is dropped by the next look at the batch.
+      return null;
+    }
+  }
+
+  /** Whether the user asked for the batched patch release now and a commit it asked for is still unreleased. */
+  nowRequested(): boolean {
+    const req = this.nowRequest();
+    if (!req || this.patchBatch() === null) return false;
+    const seen = this.batch()?.seen ?? {};
+    return req.shas.some((sha) => sha in seen);
+  }
+
+  /** The Update now request ends once none of the commits it asked for is among the `unreleased` ones. */
+  private settleNow(unreleased: (sha: string) => boolean): void {
+    const req = this.nowRequest();
+    if (this.d.kvGet(KEY_NOW) && !req?.shas.some(unreleased)) this.d.kvSet(KEY_NOW, "");
+  }
+
+  /**
+   * Why the batched patch release waits once its window closed or the user asked for it now; null while the window is
+   * open or when nothing is batched (boros#1390).
+   */
+  batchWait(): BatchWait | null {
+    const batch = this.patchBatch();
+    if (!batch) return null;
+    const now = this.d.now().getTime();
+    if (!this.nowRequested() && now < batch.applyAt.getTime()) return null;
+    // A pause before the next try comes first: a failed step can leave its release pull request recorded, and nothing
+    // looks at it until the pause ends.
+    const retryAt = Number(this.d.kvGet(KEY_RETRY) || 0);
+    if (now < retryAt)
+      return {
+        reason: this.d.kvGet(KEY_RETRY_WHY) === "not_green" ? "main_ci" : "retry",
+        until: new Date(retryAt),
+      };
+    if (this.pending()) return { reason: "in_progress" };
+    return { reason: "starting" };
+  }
+
   private batchDue(): boolean {
     const batch = this.patchBatch();
-    return batch !== null && this.d.now().getTime() >= batch.applyAt.getTime();
+    return batch !== null && (this.nowRequested() || this.d.now().getTime() >= batch.applyAt.getTime());
   }
 
   private scanDue(): boolean {
@@ -398,6 +510,8 @@ export class ReleaseService {
       if (!known && urgentChange(c.files)) urgent = true;
     }
     this.d.kvSet(KEY_BATCH, worthy.length > 0 ? JSON.stringify({ seen }) : "");
+    // An Update now whose commits were released must not make a later batch due at once.
+    this.settleNow((sha) => sha in seen);
     if (urgent) this.patchDue();
   }
 
@@ -464,15 +578,16 @@ export class ReleaseService {
           outcome !== null &&
           outcome.kind !== "released" &&
           outcome.kind !== "superseded" &&
+          outcome.kind !== "answered" &&
           outcome.kind !== "promoted"
         )
-          this.retryLater();
+          this.retryLater(outcome.kind);
       })
       .catch((e: unknown) => {
         // Abandoned on the tick: that tick recorded it and started the next run.
         if (id !== this.runId) return;
         if (e instanceof StepTimeout) return this.recordAbandoned(e);
-        this.retryLater();
+        this.retryLater("failed");
         this.d.problem(e, "release");
       })
       .finally(() => {
@@ -527,8 +642,10 @@ export class ReleaseService {
     return this.deadlines.step(step, work);
   }
 
-  private retryLater(): void {
+  /** The next try waits `retryMs`; `why` (an outcome's kind) tells the update line what it waits for. */
+  private retryLater(why: string): void {
     this.d.kvSet(KEY_RETRY, String(this.d.now().getTime() + (this.d.retryMs ?? RETRY_MS)));
+    this.d.kvSet(KEY_RETRY_WHY, why);
   }
 
   private pending(): Pending | null {
@@ -555,18 +672,20 @@ export class ReleaseService {
     const branch = await this.at("reading the default branch", () => git.defaultBranch());
     const base = `origin/${branch}`;
     const head = await this.at("reading main", () => git.run("rev-parse", base));
-    const state = await this.at("reading main's CI", () => this.d.host.checks(target.github, head));
-    if (state !== "success") return { kind: "not_green", state };
-
     const tagList = await this.at("listing tags", () => git.run("tag", "--list", "v*", "--merged", head));
     const last = latestTag(tagList ? tagList.split("\n") : []);
     const commits = await this.commits(git, last ? `${last.tag}..${head}` : head);
+    if (this.answered(commits)) return { kind: "answered" };
+    const state = await this.at("reading main's CI", () => this.d.host.checks(target.github, head));
+    if (state !== "success") return { kind: "not_green", state };
+
     // Only the user's command makes a major; what the commits contain never decides the number (HEART-110).
     const kind = this.d.kvGet(KEY_MAJOR) ? "major" : "daily";
     if (kind === "daily" && !releasable(commits) && !commits.some(patchWorthy)) {
       // Nothing to release: a patch request is answered; the daily release looks again later.
       this.d.kvSet(KEY_PATCH, "");
       this.d.kvSet(KEY_BATCH, "");
+      this.d.kvSet(KEY_NOW, "");
       return { kind: "nothing" };
     }
     const tag = `v${formatVersion(nextVersion(last?.version ?? null, kind))}`;
@@ -633,6 +752,26 @@ export class ReleaseService {
     };
     this.d.kvSet(KEY_PENDING, JSON.stringify(pending));
     return pending;
+  }
+
+  /**
+   * Whether an Update now was answered by someone else since the last look at main, leaving nothing due (boros#1390).
+   * The batch is as old as that look (up to `scanMs`); `unreleased` is main since the last tag, freshly fetched. When
+   * none of the requested commits is among them, the request ends, and what was released leaves the batch with it, so
+   * neither the request nor the stale batch's window releases what merged after them early: with nothing else due, no
+   * release is opened, and the next tick looks at main and batches what is there, each fix with its own window.
+   */
+  private answered(unreleased: MainCommit[]): boolean {
+    if (!this.nowRequested()) return false;
+    const left = new Set(unreleased.map((c) => c.sha));
+    this.settleNow((sha) => left.has(sha));
+    if (this.nowRequested()) return false;
+    const seen = Object.fromEntries(
+      Object.entries(this.batch()?.seen ?? {}).filter(([sha]) => left.has(sha)),
+    );
+    this.d.kvSet(KEY_BATCH, Object.keys(seen).length > 0 ? JSON.stringify({ seen } satisfies Batch) : "");
+    this.scanRequested = true;
+    return !this.due();
   }
 
   /**
@@ -747,6 +886,8 @@ export class ReleaseService {
     // A patch asked for while this release was prepared waits for the next one.
     if (patch && patch <= p.startedAt) this.d.kvSet(KEY_PATCH, "");
     this.d.kvSet(KEY_BATCH, Object.keys(seen).length > 0 ? JSON.stringify({ seen } satisfies Batch) : "");
+    // An Update now this release answered is done; one whose commits it left out still holds for them only.
+    this.settleNow((sha) => sha in seen);
     this.scanRequested = true;
     if (p.kind === "major") {
       this.d.kvSet(KEY_MAJOR, "");
@@ -758,6 +899,7 @@ export class ReleaseService {
     }
     this.d.kvSet(KEY_PENDING, "");
     this.d.kvSet(KEY_RETRY, "");
+    this.d.kvSet(KEY_RETRY_WHY, "");
     this.d.kvSet(KEY_ABANDONED, "");
     return { kind: "released", tag: p.tag };
   }

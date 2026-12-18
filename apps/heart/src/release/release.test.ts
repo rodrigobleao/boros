@@ -962,3 +962,242 @@ describe("the patch batch after a release (boros#1350)", () => {
     expect(t.service().patchBatch()).toBeNull();
   });
 });
+
+describe("Update now: the batched patch release goes out early (boros#1390)", () => {
+  const fix = (t: ReturnType<typeof setup>, subject: string, file: string) => {
+    git(t.seed, "pull", "-q", "--rebase", "origin", "main");
+    writeFileSync(join(t.seed, file), `${subject}\n`);
+    git(t.seed, "add", "-A");
+    git(t.seed, "commit", "-q", "-m", subject);
+    git(t.seed, "push", "-q", "origin", "main");
+  };
+  const tick = async (t: ReturnType<typeof setup>) => {
+    t.release.maybeRelease();
+    await t.release.settled();
+  };
+
+  it("releases a batch whose window is still open at once, through main's CI and the release pull request", async () => {
+    const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
+    fix(t, "fix: batched", "a.md");
+    await tick(t);
+    expect(t.release.patchBatch()?.applyAt).toEqual(new Date(2026, 11, 9, 9, 0));
+    expect(t.release.due()).toBe(false);
+    expect(t.release.releaseNow()).toBe("requested");
+    expect(t.release.due()).toBe(true);
+    expect(t.release.nowRequested()).toBe(true);
+    await tick(t);
+    expect([...t.host.releases.keys()]).toEqual(["v0.1.0"]);
+    expect(t.host.prChecksAsked).toBeGreaterThan(0);
+    expect(t.release.patchBatch()).toBeNull();
+    expect(t.release.nowRequested()).toBe(false);
+  });
+
+  it("still waits for main's CI when asked now", async () => {
+    const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
+    fix(t, "fix: batched", "a.md");
+    await tick(t);
+    t.host.main = "pending";
+    t.release.releaseNow();
+    await tick(t);
+    expect(t.host.prs).toEqual([]);
+    expect(t.release.batchWait()).toEqual({ reason: "main_ci", until: new Date(2026, 11, 9, 8, 1) });
+  });
+
+  it("opens no other release on a second request", async () => {
+    const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
+    fix(t, "fix: batched", "a.md");
+    await tick(t);
+    expect(t.release.releaseNow()).toBe("requested");
+    t.host.hold = new Promise<never>(() => {});
+    t.release.maybeRelease();
+    await until(() => !!t.kv.get("release:pending"));
+    expect(t.release.releaseNow()).toBe("already");
+    t.release.maybeRelease();
+    expect(t.host.prs).toHaveLength(1);
+    expect(t.release.batchWait()).toEqual({ reason: "in_progress" });
+  });
+
+  it("answers that nothing is batched and starts nothing", async () => {
+    const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
+    await tick(t);
+    expect(t.release.releaseNow()).toBe("nothing");
+    expect(t.release.due()).toBe(false);
+    await tick(t);
+    expect(t.host.prs).toEqual([]);
+  });
+
+  it("tags nothing when the release pull request's CI fails after Update now", async () => {
+    const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
+    fix(t, "fix: batched", "a.md");
+    await tick(t);
+    t.host.pr = "failure";
+    expect(t.release.releaseNow()).toBe("requested");
+    await tick(t);
+    expect(t.host.prs).toHaveLength(1);
+    expect(t.host.prs[0]?.state).toBe("closed");
+    expect(t.host.releases.size).toBe(0);
+    expect(t.host.tagsCreated).toBe(0);
+  });
+
+  it("never releases a fix merged after the request early, across a restart and an outside merge", async () => {
+    const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
+    fix(t, "fix(FIX-1): batched", "a.md");
+    await tick(t);
+    // The batch's window closed: its release pull request is prepared, and its CI never answers.
+    t.clock.now = new Date(2026, 11, 9, 9, 0);
+    t.host.hold = new Promise<never>(() => {});
+    t.release.maybeRelease();
+    await until(() => (t.kv.get("release:pending") ?? "") !== "");
+    // The user asks for the visible batch while its release runs; someone merges that pull request, then a fix lands.
+    t.clock.now = new Date(2026, 11, 9, 9, 5);
+    expect(t.release.releaseNow()).toBe("requested");
+    await t.host.merge("", 1, "chore(release): v0.1.0 (#1)");
+    fix(t, "fix(FIX-2): merged after the release", "b.md");
+
+    // The heart restarts: its first tick sees the later fix, then publishes the merged release.
+    t.host.hold = null;
+    t.clock.now = new Date(2026, 11, 9, 9, 10);
+    const restarted = t.service();
+    restarted.maybeRelease();
+    await restarted.settled();
+    expect([...t.host.releases.keys()]).toEqual(["v0.1.0"]);
+    // The request is answered: the later fix waits for its own window.
+    expect(restarted.nowRequested()).toBe(false);
+    expect(restarted.due()).toBe(false);
+    expect(restarted.patchBatch()).toEqual({ applyAt: new Date(2026, 11, 9, 10, 10), merges: 1 });
+    restarted.maybeRelease();
+    await restarted.settled();
+    expect(t.host.prs).toHaveLength(1);
+  });
+
+  it("says a failed step's retry, not a release in progress, while its pull request stays recorded", async () => {
+    const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
+    fix(t, "fix: batched", "a.md");
+    await tick(t);
+    const pullRequestState = t.host.pullRequestState.bind(t.host);
+    t.host.pullRequestState = async () => {
+      throw new Error("GitHub is down");
+    };
+    expect(t.release.releaseNow()).toBe("requested");
+    await tick(t);
+    expect(t.kv.get("release:pending")).toBeTruthy();
+    expect(t.release.batchWait()).toEqual({ reason: "retry", until: new Date(2026, 11, 9, 8, 1) });
+    t.host.pullRequestState = pullRequestState;
+  });
+
+  it("answers that nothing is batched for an urgent patch due at once", async () => {
+    const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
+    t.release.patchDue();
+    expect(t.release.patchBatch()).toBeNull();
+    expect(t.release.releaseNow()).toBe("nothing");
+  });
+
+  it("answers that nothing is batched when the look at main found only an urgent change", async () => {
+    const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
+    // main's CI is not green yet: the urgent patch is due at once, and waits for it.
+    t.host.main = "pending";
+    mkdirSync(join(t.seed, "apps/heart/src/update"), { recursive: true });
+    fix(t, "fix: the updater", "apps/heart/src/update/updater.ts");
+    await tick(t);
+    expect(t.kv.get("release:patch-due")).toBeTruthy();
+    expect(t.kv.get("release:patch-batch")).toBeTruthy();
+    expect(t.release.patchBatch()).toBeNull();
+    expect(t.release.releaseNow()).toBe("nothing");
+    expect(t.kv.get("release:batch-now") ?? "").toBe("");
+    expect(t.release.nowRequested()).toBe(false);
+  });
+
+  it("never releases a later fix early when someone else released the requested one since the last look at main", async () => {
+    const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
+    fix(t, "fix(FIX-1): batched", "a.md");
+    await tick(t);
+    expect(t.release.releaseNow()).toBe("requested");
+    // Before the next tick, and with no look at main due, someone else tags the requested fix and another one lands.
+    t.tag("v0.1.0");
+    fix(t, "fix(FIX-2): merged after the outside release", "b.md");
+    await tick(t);
+    // The request is answered by the outside release: no release pull request is opened for the later fix.
+    expect(t.host.prs).toEqual([]);
+    expect(t.release.nowRequested()).toBe(false);
+    expect(t.kv.get("release:retry-at") ?? "").toBe("");
+    // The next tick looks at main: the later fix waits for its own window.
+    await tick(t);
+    expect(t.release.patchBatch()).toEqual({ applyAt: new Date(2026, 11, 9, 9, 0), merges: 1 });
+    expect(t.release.due()).toBe(false);
+    expect(t.release.releaseNow()).toBe("requested");
+    await tick(t);
+    expect([...t.host.releases.keys()]).toEqual(["v0.1.1"]);
+  });
+
+  it("refuses a late tap for a batch that was replaced, and leaves the new batch's window intact", async () => {
+    const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
+    fix(t, "fix(FIX-1): batched", "a.md");
+    await tick(t);
+    // The board shows batch A; before the tap lands, someone else releases it and another fix starts batch B.
+    const shown = t.release.batchId();
+    expect(shown).toMatch(/^[0-9a-f]{40}$/);
+    t.tag("v0.1.0");
+    fix(t, "fix(FIX-2): merged after the outside release", "b.md");
+    t.release.merged();
+    await tick(t);
+    const window = t.release.patchBatch();
+    expect(window?.merges).toBe(1);
+    expect(t.release.batchId()).not.toBe(shown);
+    expect(t.release.releaseNow(shown ?? "")).toBe("changed");
+    expect(t.release.nowRequested()).toBe(false);
+    expect(t.release.due()).toBe(false);
+    expect(t.kv.get("release:batch-now") ?? "").toBe("");
+    await tick(t);
+    expect(t.host.prs).toEqual([]);
+    expect(t.release.patchBatch()).toEqual(window);
+  });
+
+  it("keeps the batch's identity when a merge joins it, so the tap still releases it", async () => {
+    const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
+    fix(t, "fix(FIX-1): batched", "a.md");
+    await tick(t);
+    const shown = t.release.batchId();
+    t.clock.now = new Date(2026, 11, 9, 8, 10);
+    fix(t, "fix(FIX-2): joins the batch", "b.md");
+    t.release.merged();
+    await tick(t);
+    expect(t.release.patchBatch()?.merges).toBe(2);
+    expect(t.release.batchId()).toBe(shown);
+    expect(t.release.releaseNow(shown ?? "")).toBe("requested");
+    await tick(t);
+    expect([...t.host.releases.keys()]).toEqual(["v0.1.0"]);
+  });
+
+  it("opens no release for a request answered from outside, even past the stale batch's window", async () => {
+    const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
+    fix(t, "fix(FIX-1): batched", "a.md");
+    await tick(t);
+    // The window closed while main's CI was not green: the release waits, and the user asks for it now.
+    t.host.main = "pending";
+    t.clock.now = new Date(2026, 11, 9, 9, 0);
+    await tick(t);
+    expect(t.release.batchWait()?.reason).toBe("main_ci");
+    expect(t.release.releaseNow()).toBe("requested");
+    t.tag("v0.1.0");
+    fix(t, "fix(FIX-2): merged after the outside release", "b.md");
+    t.host.main = "success";
+    await tick(t);
+    expect(t.host.prs).toEqual([]);
+    expect(t.release.nowRequested()).toBe(false);
+    await tick(t);
+    expect(t.host.prs).toEqual([]);
+    expect(t.release.patchBatch()).toEqual({ applyAt: new Date(2026, 11, 9, 10, 0), merges: 1 });
+  });
+
+  it("says why a batch past its window has not gone out: a retry after a failed step", async () => {
+    const t = setup({ now: new Date(2026, 11, 9, 8, 0) });
+    fix(t, "fix: batched", "a.md");
+    await tick(t);
+    expect(t.release.batchWait()).toBeNull();
+    t.clock.now = new Date(2026, 11, 9, 9, 0);
+    expect(t.release.batchWait()).toEqual({ reason: "starting" });
+    t.host.pr = "failure";
+    await tick(t);
+    expect(t.release.batchWait()).toEqual({ reason: "retry", until: new Date(2026, 11, 9, 9, 1) });
+  });
+});

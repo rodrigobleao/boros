@@ -60,6 +60,7 @@ import { INSTALL_USAGE, install, HEART_LABEL as LABEL, migrateInstall, plistPath
 import { type IsolatedRuntime, runIsolationTest } from "./isolation";
 import { KEY_USAGE, readHidden, runKeyCommand } from "./keys";
 import { MOVE_USAGE, move, parseMoveArgs, type ServiceController } from "./move";
+import { RELEASE_USAGE, releasePath } from "./release-command";
 import {
   formatStateBackups,
   formatWatchdogStatus,
@@ -579,9 +580,6 @@ async function control(command: string, deps: Parameters<typeof runControl>[1]):
   }
 }
 
-/** The only release command: the user's major (HEART-110). Daily, patch and stable releases need no command. */
-const RELEASE_USAGE = "boros release major          release the next major version (only you can)";
-
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
   const paths = loadPaths();
@@ -619,8 +617,10 @@ async function main() {
       });
       return;
     case "release": {
-      // The major release happens only on the user's command (HEART-110, ADR 0061).
-      if (rest.length !== 1 || rest[0] !== "major") {
+      // The major release happens only on the user's command (HEART-110, ADR 0061); `now` closes the patch batch
+      // window early, through the same path as when it closes (boros#1390).
+      const path = releasePath(rest);
+      if (!path) {
         say(RELEASE_USAGE);
         process.exitCode = 1;
         return;
@@ -629,7 +629,7 @@ async function main() {
       return control("release", {
         homeProblem: target.homeProblem,
         waiting: () => readWaitStatus(waitStatusFile()),
-        send: async () => sendControl(target.deps(), { path: "/api/cli/release/major", body: {} }),
+        send: async () => sendControl(target.deps(), { path, body: {} }),
       });
     }
     case "inspect": {
@@ -682,7 +682,7 @@ async function main() {
         say(`       ${INSTALL_USAGE}`);
         say(`       ${MOVE_USAGE}`);
         say(`       ${KEY_USAGE}`);
-        say(`       ${RELEASE_USAGE}`);
+        say(`       ${RELEASE_USAGE.replaceAll("\n", "\n       ")}`);
         say(`       ${WATCHDOG_USAGE}`);
         say(`       ${ARCHIVE_USAGE.replaceAll("\n", "\n       ")}`);
         say(`\nControl the running heart from this Mac:\n${CONTROL_USAGE}`);

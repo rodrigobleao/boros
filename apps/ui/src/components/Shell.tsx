@@ -25,7 +25,13 @@ import {
 import { keepsScroll } from "../lib/inbox";
 import { useCurrentProject, useSingleRepo } from "../lib/project";
 import { agentState } from "../lib/status";
-import { updateLine } from "../lib/update";
+import {
+  requestUpdateNow,
+  shownAnswer,
+  type UpdateNowAnswer,
+  updateLine,
+  updateNowButton,
+} from "../lib/update";
 import { usageShort, usageText } from "../lib/usage";
 import { ApprovalModal } from "./ApprovalModal";
 import { ChatList } from "./ChatList";
@@ -36,11 +42,43 @@ import { RunStatus } from "./RunStatus";
 
 /** A self-update of boros waiting to apply (FIX-75): batched merges or a drain; nothing when none is due. */
 function UpdateBanner() {
-  const line = updateLine(useFeast().data?.update);
+  const qc = useQueryClient();
+  const update = useFeast().data?.update;
+  const [sending, setSending] = useState(false);
+  const [answer, setAnswer] = useState<UpdateNowAnswer | null>(null);
+  const line = updateLine(update);
   if (!line) return null;
+  const button = updateNowButton(update, sending);
+  const shown = shownAnswer(answer, update);
+  const updateNow = async () => {
+    if (!update?.release) return;
+    // The batch on the board now: the heart starts nothing when another one is batched by the time the tap lands.
+    const { applyAt } = update;
+    setSending(true);
+    const r = await requestUpdateNow(
+      (path, body) => api<{ reply: string }>("POST", path, body),
+      update.release.batch,
+    );
+    setAnswer({ text: r.text, applyAt });
+    await qc.invalidateQueries({ queryKey: ["feast"] });
+    setSending(false);
+  };
   return (
     <section className="border-b border-border bg-surface px-3 py-2 text-sm text-muted" aria-label="Update">
-      <p>{line}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <p>{line}</p>
+        {button && (
+          <button
+            type="button"
+            className="rounded border border-border px-2 py-0.5 text-xs disabled:opacity-60"
+            disabled={button.disabled}
+            onClick={() => void updateNow()}
+          >
+            {button.label}
+          </button>
+        )}
+      </div>
+      {shown && <p className="text-xs">{shown}</p>}
     </section>
   );
 }
