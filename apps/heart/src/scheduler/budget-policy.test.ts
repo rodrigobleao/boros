@@ -1,6 +1,6 @@
 import { type Card, withCardPriority } from "@boros/shared";
 import { describe, expect, it } from "vitest";
-import { type SloReport, sloResult } from "../slo/slo";
+import { type SloReport, shortWindow, sloResult } from "../slo/slo";
 import { budgetFirst, budgetHold, budgetPolicy, ErrorBudget } from "./budget-policy";
 import { frozenContracts, planBatch, readyQueue, type SchedulingInput } from "./select";
 
@@ -63,8 +63,8 @@ describe("error budget policy (boros#1199)", () => {
 
   it("names the burned SLOs in why a feature waits", () => {
     const policy = budgetPolicy("boros", report(20));
-    expect(policy).toEqual({ burned: ["ready"] });
-    expect(budgetHold(feature, policy)).toMatch(/error budget burned \(SLO ready\)/);
+    expect(policy).toEqual({ burned: ["ready"], burns: [{ id: "ready", days: 7 }] });
+    expect(budgetHold(feature, policy)).toMatch(/error budget burned \(SLO ready: burned over 7 days\)/);
     expect(budgetHold(fix, policy)).toBeNull();
     expect(budgetHold(feature, undefined)).toBeNull();
   });
@@ -144,5 +144,46 @@ describe("ErrorBudget", () => {
     await budget.settled();
     expect(budget.current()?.burned).toBe(true);
     expect(warnings).toEqual([expect.stringContaining("events table locked")]);
+  });
+});
+
+describe("multi-window burn (boros#1375)", () => {
+  const T = { shortWindowHours: 24, shortWindowMinOutcomes: 10 };
+  /** The burned `ready` report, with `bad` of `total` outcomes in the last 24 h (each an hour before the window's end). */
+  function withShort(total: number, bad: number): SloReport {
+    const outcomes = Array.from({ length: total }, (_, i) => ({ at: WINDOW.to - 60 * 60_000, bad: i < bad }));
+    const r = report(20);
+    const slos = r.slos.map((s) =>
+      s.id === "ready" ? { ...s, short: shortWindow(0.95, outcomes, T, WINDOW.to) } : s,
+    );
+    return { ...r, slos };
+  }
+  const feature = card({ id: "HEART-1", type: "feat" });
+  const fix = card({ id: "FIX-1", type: "fix" });
+
+  it("lets features start while the burned SLO is under target over the short window", () => {
+    expect(budgetPolicy("boros", withShort(12, 0))).toBeUndefined();
+    expect(planBatch(input([feature, fix], withShort(12, 0)), 2).picked.map((c) => c.id)).toEqual([
+      "HEART-1",
+      "FIX-1",
+    ]);
+  });
+
+  it("holds features and puts fixes first while the SLO burns over both windows", () => {
+    const r = withShort(12, 3);
+    expect(budgetPolicy("boros", r)?.burned).toEqual(["ready"]);
+    expect(planBatch(input([feature, fix], r), 2).picked.map((c) => c.id)).toEqual(["FIX-1"]);
+  });
+
+  it("burns on one bad outcome when the short window has fewer outcomes than the minimum, and not without one", () => {
+    expect(budgetPolicy("boros", withShort(3, 0))).toBeUndefined();
+    expect(budgetPolicy("boros", withShort(3, 1))?.burned).toEqual(["ready"]);
+  });
+
+  it("names the windows holding the policy and since when", () => {
+    const since = new Date(WINDOW.to - 60 * 60_000).toISOString();
+    expect(budgetHold(feature, budgetPolicy("boros", withShort(3, 1)))).toBe(
+      `error budget burned (SLO ready: burned over 7 days, burning over the last 24 h since ${since}): fix cards go first and features wait until it recovers`,
+    );
   });
 });
