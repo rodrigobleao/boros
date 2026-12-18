@@ -8,12 +8,15 @@ import {
   Command,
   type CommandReply,
   CreateChatRequest,
+  CreateIdeaRequest,
   DEFAULT_USAGE_RANGE,
   DropSweepItemRequest,
   EditCardRequest,
   EventSubject,
   EventsQuery,
+  IdeaId,
   InboxQuery,
+  ideaTitle,
   MemoryName,
   MemoryType,
   type QueueEntry,
@@ -406,6 +409,78 @@ export function createApp(d: AppDeps) {
       return c.json(await h.openCardChat(slug, card, body.data.message));
     } catch (e) {
       return chatFailed(c, e);
+    }
+  });
+  // Ideas: quick captures kept apart from cards; the device's id makes a resend harmless (ADR 0100). A device drops
+  // a capture the heart refuses (4xx) and keeps one it could not store (500), so each answer says which it was.
+  const ideaProject = (c: Context): string | null => {
+    const slug = c.req.param("slug");
+    return h.projects.list().find((p) => p.slug === slug)?.slug ?? null;
+  };
+  const noProject = (c: Context) => c.json({ error: "unknown project" }, 404);
+  const ideaFailed = (c: Context, e: unknown, what: string) => {
+    h.problem(e, what);
+    return c.json({ error: `${what} failed` }, 500);
+  };
+  app.get("/api/projects/:slug/ideas", (c) => {
+    const slug = ideaProject(c);
+    return slug ? c.json(h.ideas.open(slug)) : noProject(c);
+  });
+  app.post("/api/projects/:slug/ideas", async (c) => {
+    const body = CreateIdeaRequest.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "an idea needs an id and non-empty text" }, 400);
+    try {
+      const slug = ideaProject(c);
+      if (!slug) return noProject(c);
+      const idea = h.ideas.create(slug, body.data.id, maskSecrets(body.data.text));
+      if (idea.project !== slug) return c.json({ error: "this idea id belongs to another project" }, 409);
+      return c.json(idea);
+    } catch (e) {
+      return ideaFailed(c, e, "storing an idea");
+    }
+  });
+  app.delete("/api/projects/:slug/ideas/:id", (c) => {
+    const id = IdeaId.safeParse(c.req.param("id"));
+    if (!id.success) return c.json({ error: "invalid idea id" }, 400);
+    try {
+      const slug = ideaProject(c);
+      if (!slug) return noProject(c);
+      return h.ideas.delete(slug, id.data) ? c.json({ ok: true }) : c.json({ error: "no such idea" }, 404);
+    } catch (e) {
+      return ideaFailed(c, e, "deleting an idea");
+    }
+  });
+  // Interview: a new free chat opens with the idea's text, and the idea leaves the column.
+  app.post("/api/projects/:slug/ideas/:id/interview", (c) => {
+    const id = IdeaId.safeParse(c.req.param("id"));
+    if (!id.success) return c.json({ error: "invalid idea id" }, 400);
+    try {
+      const slug = ideaProject(c);
+      if (!slug) return noProject(c);
+      const idea = h.ideas.get(id.data);
+      if (!idea || idea.project !== slug || idea.status !== "open")
+        return c.json({ error: "no such open idea" }, 404);
+      const session = h.createChat(slug, ideaTitle(idea.text));
+      h.ideas.interview(slug, idea.id, session.id);
+      // The idea is a message for the head, never a typed command (`lick stop` as an idea must not run it): it goes
+      // straight to the head's turn, past the chat's command shortcut.
+      const info = h.sessions.get(session.id) ?? session;
+      void h.systemEvents
+        .userMessage(h.hub, info, () => h.headTurn(info, idea.text, "user"))
+        .catch((e) => {
+          // A chat that never got the idea's text is no interview: the idea goes back on the column.
+          try {
+            if (!h.sessions.messages(session.id).some((m) => m.role === "user")) {
+              h.ideas.reopen(idea.id, session.id);
+              h.archiveChat(session.id);
+            }
+          } finally {
+            h.problem(e, "the opening message of an idea's chat");
+          }
+        });
+      return c.json({ session, idea: h.ideas.get(idea.id) });
+    } catch (e) {
+      return ideaFailed(c, e, "opening an idea's chat");
     }
   });
   // lick all: the project's interview queue (ADR 0030).
