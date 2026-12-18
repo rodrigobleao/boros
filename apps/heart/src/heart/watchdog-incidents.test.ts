@@ -1,9 +1,10 @@
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { approve, report, setup, stopHeart } from "../../test/heart-setup";
 import { MemoryIncidentIssues } from "../incidents";
 import { isCriticalFix } from "../scheduler/express";
+import { useProblemIssues } from "./incidents";
 import { fileWatchdogIncidents, WATCHDOG_INCIDENT, watchdogIncidentsDir } from "./watchdog-incidents";
 
 afterEach(stopHeart);
@@ -27,7 +28,7 @@ function watchdogHeart() {
       issue: { number: issue.number, url: issue.url },
     });
   });
-  t.heart.incidentIssues = () => issues;
+  useProblemIssues(t.heart, () => issues);
   const created: string[] = [];
   const create = t.backend.createCard.bind(t.backend);
   t.backend.createCard = async (...args: Parameters<typeof create>) => {
@@ -35,10 +36,11 @@ function watchdogHeart() {
     return create(...args);
   };
   const dir = watchdogIncidentsDir(t.paths.home);
-  mkdirSync(dir, { recursive: true });
+  const episodes = join(dir, "episodes");
+  mkdirSync(episodes, { recursive: true });
   const episode = (id: string, kinds: string[]) =>
     writeFileSync(
-      join(dir, `${id}.json`),
+      join(episodes, `${id}.json`),
       JSON.stringify({
         version: 1,
         source: "watchdog",
@@ -61,6 +63,8 @@ function watchdogHeart() {
     created,
     dir,
     episode,
+    /** The files left in the incidents folder and its episodes. */
+    left: () => [...readdirSync(episodes), ...readdirSync(dir).filter((f) => f !== "episodes")],
     fixes: () =>
       [...t.backend.cards.values()].filter((c) => c.project === "boros" && c.id.startsWith("FIX-")),
     incidents: () => t.heart.incidents.open().filter((i) => i.detector === WATCHDOG_INCIDENT),
@@ -89,7 +93,7 @@ describe("watchdog incidents (HEART-172)", () => {
     const removed = await h.file();
 
     expect(removed).toHaveLength(2);
-    expect(readdirSync(h.dir)).toEqual([]);
+    expect(h.left()).toEqual([]);
     expect(h.incidents().map((i) => [i.severity, i.count])).toEqual([
       ["critical", 1],
       ["critical", 1],
@@ -116,7 +120,7 @@ describe("watchdog incidents (HEART-172)", () => {
     expect(h.incidents().map((i) => i.count)).toEqual([2]);
     expect(h.issues.issues).toHaveLength(1);
     expect(h.fixes()).toHaveLength(1);
-    expect(existsSync(h.dir) && readdirSync(h.dir)).toEqual([]);
+    expect(h.left()).toEqual([]);
   });
 
   it("files nothing before the heart ticked, and leaves the file for later", async () => {
@@ -125,7 +129,7 @@ describe("watchdog incidents (HEART-172)", () => {
 
     expect(await h.file()).toEqual([]);
 
-    expect(readdirSync(h.dir)).toHaveLength(1);
+    expect(h.left()).toHaveLength(1);
     expect(h.incidents()).toEqual([]);
   });
 
@@ -140,7 +144,7 @@ describe("watchdog incidents (HEART-172)", () => {
       return list(...args);
     };
     expect(await h.file()).toEqual([]);
-    expect(readdirSync(h.dir)).toHaveLength(1);
+    expect(h.left()).toHaveLength(1);
     down = false;
 
     expect(await h.file()).toHaveLength(1);
@@ -157,7 +161,7 @@ describe("watchdog incidents (HEART-172)", () => {
 
     await h.file();
 
-    expect(readdirSync(h.dir)).toEqual(["broken.json.invalid"]);
+    expect(h.left()).toEqual(["broken.json.invalid"]);
     expect(h.incidents()).toEqual([]);
   });
 });

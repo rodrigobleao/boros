@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "no
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { HealthResult } from "./health";
-import { heartLogFiles, type IncidentFile, logTail, maskSecrets } from "./incident-file";
+import { EPISODES_DIR, heartLogFiles, type IncidentFile, logTail, maskSecrets } from "./incident-file";
 import { INCIDENTS_DIR } from "./restore";
 import { emptyStatus } from "./status";
 import { tempDir } from "./test-support";
@@ -46,7 +46,7 @@ function setup() {
     logFiles: [heartLog],
   });
   const files = (): IncidentFile[] => {
-    const folder = join(dir, INCIDENTS_DIR);
+    const folder = join(dir, INCIDENTS_DIR, EPISODES_DIR);
     if (!existsSync(folder)) return [];
     return readdirSync(folder)
       .sort()
@@ -124,7 +124,7 @@ describe("the watchdog's incident files (HEART-172)", () => {
     const t = setup();
     await t.watchdog.check();
     const id = t.files()[0]?.id;
-    const folder = join(t.dir, INCIDENTS_DIR);
+    const folder = join(t.dir, INCIDENTS_DIR, EPISODES_DIR);
     for (const f of readdirSync(folder)) rmSync(join(folder, f));
     t.advance(RUNG_WAIT_MS);
     await t.watchdog.check();

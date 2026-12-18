@@ -13,6 +13,12 @@ import { basename, join } from "node:path";
 import { INCIDENTS_DIR } from "./restore";
 import type { Step } from "./status";
 
+/**
+ * The subfolder of the incidents folder holding ladder episodes, apart from the database repair's and the repair
+ * agent's incident files (restore.ts recordIncident), which the repair agent reads and appends to.
+ */
+export const EPISODES_DIR = "episodes";
+
 /** How many lines of each heart log an incident file keeps. */
 export const LOG_TAIL_LINES = 40;
 /** How much of the end of a log is read to find its last lines. */
@@ -23,7 +29,8 @@ const LINE_CHARS = 400;
 /**
  * One episode of the ladder as an incident (HEART-172): from the first step the watchdog took for an unhealthy heart
  * until it is healthy again. The heart reads these files from `<stateDir>/incidents` when it is healthy, files each
- * episode once through its incidents service (a critical FIX card) and removes the file. The heart reads them with its
+ * episode once through its incidents service (a critical FIX card) and removes the file. They live in
+ * `<stateDir>/incidents/episodes`. The heart reads them with its
  * own copy of this shape (apps/heart/src/heart/watchdog-incidents.ts): only add fields.
  */
 export interface IncidentFile {
@@ -52,7 +59,7 @@ export interface IncidentFile {
 
 /** Writes (or rewrites) the episode's file atomically, named after its id. Returns the file. */
 export function writeIncidentFile(stateDir: string, incident: IncidentFile): string {
-  const dir = join(stateDir, INCIDENTS_DIR);
+  const dir = join(stateDir, INCIDENTS_DIR, EPISODES_DIR);
   mkdirSync(dir, { recursive: true });
   const file = join(dir, `${incident.id}.json`);
   const tmp = `${file}.${process.pid}.tmp`;

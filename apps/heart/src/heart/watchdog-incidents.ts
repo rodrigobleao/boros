@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { type Card, type Incident, withCardPriority } from "@boros/shared";
+import { BOROS_SLUG, type Card, type Incident, type OpenSignal, withCardPriority } from "@boros/shared";
 import { z } from "zod";
 import { watchdogDir } from "../cli/watchdog";
 import type { Heart } from "../heart";
@@ -123,12 +123,17 @@ async function fileAll(heart: Heart): Promise<string[]> {
   const last = heart.lastTickAt;
   if (!last || heart.now().getTime() - last.getTime() > HEALTHY_TICK_MS) return [];
   const dir = watchdogIncidentsDir(heart.d.paths.home);
-  if (!existsSync(dir)) return [];
+  // The ladder's episodes (apps/watchdog/src/incident-file.ts EPISODES_DIR), then the repairs' incidents.
+  const files = [join(dir, "episodes"), dir].flatMap((folder) =>
+    existsSync(folder)
+      ? readdirSync(folder)
+          .filter((f) => f.endsWith(".json"))
+          .sort()
+          .map((name) => ({ name, file: join(folder, name) }))
+      : [],
+  );
   const removed: string[] = [];
-  for (const name of readdirSync(dir)
-    .filter((f) => f.endsWith(".json"))
-    .sort()) {
-    const file = join(dir, name);
+  for (const { name, file } of files) {
     const incident = parseWatchdogIncident(readFileSync(file, "utf8"), name);
     if (!incident) {
       // A file the heart cannot read would be read again forever: it is kept aside for whoever looks.
@@ -156,15 +161,18 @@ async function fileOne(heart: Heart, w: WatchdogIncident): Promise<boolean> {
   const raw = heart.d.db.kvGet(key);
   let filed: Filed | null = raw ? Filed.parse(JSON.parse(raw)) : null;
   if (!filed) {
-    const reported = heart.incidents.report(problemOf(w));
-    filed = { incident: reported.incident.id, steps: w.steps.length, card: null };
+    const incident = raise(heart, w);
+    filed = { incident: incident.id, steps: w.steps.length, card: null };
     heart.d.db.kvSet(key, JSON.stringify(filed));
-    if (reported.change) heart.followIncident(reported.change);
-    else heart.followRepeat(reported.incident);
   } else if (w.steps.length > filed.steps) {
     // The episode went on after the heart filed it: the same incident, seen again while it is open.
     const open = heart.incidents.get(filed.incident);
-    if (open && open.state !== "resolved") heart.followRepeat(heart.incidents.report(problemOf(w)).incident);
+    if (open && open.state !== "resolved") {
+      const incident = raise(heart, w);
+      const issues = heart.problemIssues();
+      if (issues.cardOf(incident.id))
+        heart.inBackground(issues.repeated(incident), `the issue of watchdog incident ${incident.id}`);
+    }
     filed = { ...filed, steps: w.steps.length };
     heart.d.db.kvSet(key, JSON.stringify(filed));
   }
@@ -177,23 +185,41 @@ async function fileOne(heart: Heart, w: WatchdogIncident): Promise<boolean> {
   return true;
 }
 
-function problemOf(w: WatchdogIncident) {
+/**
+ * Records one occurrence of the episode on its incident (detector `watchdog`, keyed by the episode id), raised and
+ * cleared in one pass like a heart problem (`raiseProblem`): the episode is over by the time the heart reads it, so
+ * the incident resolves once no new step came for `incidents.quietMinutes`. Its opening is told by the incident
+ * consumer. Returns the incident.
+ */
+function raise(heart: Heart, w: WatchdogIncident): Incident {
+  const signal = signalOf(heart, w);
+  const change = heart.incidents
+    .follow({ raised: [signal], cleared: [signal] }, [])
+    .find((c) => c.incident.detector === WATCHDOG_INCIDENT && c.incident.key === w.id);
+  const incident =
+    change?.incident ??
+    heart.incidents.open().find((i) => i.detector === WATCHDOG_INCIDENT && i.key === w.id);
+  if (!incident) throw new Error(`the incident of watchdog episode ${w.id} was not recorded`);
+  return incident;
+}
+
+function signalOf(heart: Heart, w: WatchdogIncident): OpenSignal {
   const last = w.steps.at(-1);
   const title = `Watchdog: ${w.kind} of the heart`;
   const body = (last?.detail ?? w.kind).slice(0, 300);
+  const at = heart.now().toISOString();
   return {
     detector: WATCHDOG_INCIDENT,
     key: w.id,
-    project: "",
+    project: BOROS_SLUG,
     card: null,
-    severity: "critical" as const,
+    severity: "critical",
     summary: `${title}: ${body}`.replace(/\s+/g, " ").slice(0, 300),
     evidence: {
       events: [],
       facts: {
         title,
         body,
-        url: null,
         began: w.at,
         steps: w.steps.map((s) => s.kind).join(", "),
         heartVersion: w.versions.heart,
@@ -201,17 +227,20 @@ function problemOf(w: WatchdogIncident) {
         node: w.versions.node,
       },
     },
+    openedAt: at,
+    seenAt: at,
   };
 }
 
 /**
- * The critical FIX card of the incident, on its own issue (Heart.fixCard), filed once per incident. Undefined when
- * boros has no project of its own to file it in (nothing to retry).
+ * The critical FIX card of the incident, on its own issue through the incidents service
+ * (`IncidentFollowUp.fixCard`), filed once per incident. Undefined when boros has no project of its own to file it in
+ * (nothing to retry).
  */
 async function fixCardOf(heart: Heart, w: WatchdogIncident, incident: Incident): Promise<Card | undefined> {
-  const own = heart.borosRepo();
-  if (!own) return undefined;
-  const { project, repo } = own;
+  const home = heart.problemHome();
+  if (!home) return undefined;
+  const { project, repo } = home;
   return heart.filing(project, async () => {
     const all = await heart.backend.listCards(project);
     const [id = ""] = heart.cardIds.assign(
@@ -248,7 +277,10 @@ async function fixCardOf(heart: Heart, w: WatchdogIncident, incident: Incident):
       "critical",
     );
     const fix = { ...draft, risk: effectiveRisk(draft, project.slug, heart.d.settings.get()) };
-    const card = await heart.fixCard(project, fix, incident);
+    const card = await heart.problemIssues().fixCard(incident, fix, {
+      create: (c) => heart.backend.createCard(project, c),
+      update: (c) => heart.backend.updateCard(project, c),
+    });
     await heart.backend.comment(project, card, evidenceComment(w)).catch((e: unknown) => {
       heart.d.log?.warn(
         `could not comment on ${card.id} with the watchdog's evidence: ${e instanceof Error ? e.message : String(e)}`,
