@@ -110,7 +110,8 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   quota readings) fires when sessions that are not fangs raise the session window more than `spend.alarm.windowPct`
   points within `spend.alarm.minutes`, or a role of theirs spends more than `spend.alarm.roleUsdPerHour` in an hour
   for each card under way (a lease row; FIX-255). It sends one `time_sensitive` heart.problem saying what it paused
-  and the background spend per hour that holds, pauses background sessions for `spend.alarm.coolMinutes` (unless
+  and the background spend per hour that holds (its incident's opening notification, ADR 0096: `time_sensitive`
+  whatever `heart.problem` is set to, and not sent when the alarm fires again while that incident is open), pauses background sessions for `spend.alarm.coolMinutes` (unless
   `spend.alarm.keep`) and wakes the head with the facts. The pause (`StartPause.holds`) never holds what a card under
   way needs to finish (its reviews, verifications, rescues, judge answers), fangs or chats; it holds scope questions,
   research and sessions for no card or a card not under way. Spend still rising during the pause escalates it once:
@@ -118,8 +119,10 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   Each session's fixed prompt is measured at its start (HEART-179, `sessions/prompt-size.ts`): the approximate tokens
   of every part boros controls go to `session_prompts` and `session_prompt_parts`, never pruned, and the first
   `llm_calls` row's input tokens join them once the session's first call is recorded. The `prompt-growth` detector
-  (`detectors/prompt-growth.ts`) reads them every ten minutes and sends one heart.problem per role whose recent
-  sessions average more than `detectors.promptGrowth.pct` over the days before.
+  (`detectors/prompt-growth.ts`) reads them every ten minutes and raises one warning signal per role whose recent
+  sessions average more than `detectors.promptGrowth.pct` over the days before. Its incident tells it (ADR 0096):
+  one `passive` heart.problem when it opens, stored in the inbox and never pushed, and none when the role grows
+  again while that incident is open.
 - **Supervision** (`supervision/`, HEART-107, HEART-122, HEART-123): a heartbeat per agent attempt of fangs, chews,
   judges, rescues and interviews. `attempt.ts` hears the session's events and samples its agent's and tool's processes
   (`processes.ts`, a pid told apart from a reused one by its start time) and classifies the attempt into an **attempt
@@ -464,6 +467,20 @@ One open problem is one incident (HEART-98, `apps/heart/src/incidents/`). After 
   block onto that same issue, so the problem never has a second issue; a fix card owns the issue from then on (it is
   not closed on resolve). Without GitHub, incidents have no issue and the FIX card is created as usual. The heart's
   wiring of it comes with HEART-184.
+- Notifications follow the incident (HEART-183, ADR 0096): the consumer `incident-notifications` of the event log,
+  registered when the heart is built (before a tick, an operator or the culprit service can change an incident),
+  sends one `heart.problem` notification per `incident.changed` event, whoever made the change. A repeat records no
+  event, so it sends nothing; a severity that rises records a change from the state to itself (the incident got
+  worse). Only a critical incident pushes (`incidentLevel`, `time_sensitive`); any other is stored as `passive`, never
+  pushed. The notification's id comes from the event's `seq` (`Notifier.emit`'s `key`), so an event delivered again
+  is never stored or pushed twice. The consumer reads every retained event but tells only the changes made since it
+  first ran on the database (kv `incident-notifications.since`). A producer that alerts on its own keeps that alert as
+  the change's one notification (`OWN_ALERTS`: the breaker's `breaker.opened`, the release lag's Needs you alert,
+  the `heart.problem` of an idle anomaly or a waiting case the heart caused, the spend alarm's): for a problem
+  raised (opened, worse, open again) the consumer looks that alert up among the stored notifications, within two
+  minutes of the change, and sends its own only when there is none (the producer held it back, or never sent it).
+  The spend alarm's alert goes out through `tellOpening`, so it is not sent while its incident is open. The culprit
+  of a broken release keeps its one passive `card.handoff` for the whole incident (`TOLD_ELSEWHERE`, ADR 0082).
 
 ### boros's own agents
 

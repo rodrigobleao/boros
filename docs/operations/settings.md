@@ -60,7 +60,9 @@ A spend-rate alarm watches what sessions that are not fangs spend (HEART-168): w
 window more than `spend.alarm.windowPct` points (default 10) within `spend.alarm.minutes` (default 15), or one of their
 roles spends more than `spend.alarm.roleUsdPerHour` USD (default 15) in an hour for each card under way (at least
 one; FIX-255, so five cards' reviews are normal traffic), boros sends one time-sensitive heart.problem saying what it
-paused, the background spend per hour that holds, and the top roles with their cards and session counts. It pauses
+paused, the background spend per hour that holds, and the top roles with their cards and session counts. That alert is
+its spend-rate incident's opening notification (ADR 0096): when the alarm fires again while that incident is open,
+boros sends nothing and only logs it. It pauses
 only background work: scope questions, research, and sessions for no card or a card not under way. What a card under
 way needs to finish still starts (its reviews, verifications, rescues and judge answers; CI fixes and conflicts are
 its fang's own turns), and so do fangs and the chats. If spend keeps rising during the pause (what was spent since the
@@ -75,7 +77,9 @@ inspector tool definitions) and, once known, the real input tokens of its first 
 the project's status file show each role's average over the last 7 days with its heaviest parts. When a role's
 sessions of the last `detectors.promptGrowth.recentHours` (default 24) average more than `detectors.promptGrowth.pct`
 percent (default 20) over its sessions of the `detectors.promptGrowth.days` before (default 7, at least three
-sessions), boros sends one heart.problem for that role; it is sent again only after the growth stopped holding.
+sessions), boros opens a warning incident for that role, which sends one passive heart.problem (stored in the inbox,
+never pushed; ADR 0096). A role that grows again while its incident is open only raises the incident's count; it is
+told again only after that incident resolved, once the growth stopped holding for `incidents.quietMinutes`.
 
 A fang session keeps everything it was told, so its later turns are deltas (boros#1283): a `### ` section of a turn
 (such as the related cards) that the session already received unchanged is left out with a one-line note, a changed

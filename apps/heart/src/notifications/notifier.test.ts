@@ -200,3 +200,51 @@ describe("the inbox", () => {
     expect(n.get("nope")).toBeNull();
   });
 });
+
+describe("a level for one notification (HEART-183)", () => {
+  beforeEach(() => {
+    sent.reply = [];
+    sent.payloads = [];
+  });
+
+  it("stores and pushes by the level given over the event's configured one", async () => {
+    const { n } = setup();
+    // heart.problem is time_sensitive by default: a passive one is stored, never pushed.
+    await n.emit("heart.problem", "Incident (warning): x", "warning", "/p/app/board", { level: "passive" });
+    expect(sent.payloads).toEqual([]);
+    expect(n.list()[0]).toMatchObject({ event: "heart.problem", level: "passive", pushed: 0 });
+    await n.emit("card.finished", "Incident (critical): y", "critical", "/p/app/board", {
+      level: "time_sensitive",
+    });
+    expect(sent.payloads).toHaveLength(1);
+    expect(n.list().find((r) => r.title === "Incident (critical): y")).toMatchObject({
+      level: "time_sensitive",
+      pushed: 1,
+    });
+  });
+
+  it("stores and pushes a keyed notification once, however often it is emitted", async () => {
+    const { n } = setup();
+    for (let i = 0; i < 2; i++)
+      await n.emit("heart.problem", "Incident (critical): z", "critical", "/p/app/board", {
+        level: "time_sensitive",
+        key: "incident-change:7",
+      });
+    expect(sent.payloads).toHaveLength(1);
+    expect(n.list().filter((r) => r.title === "Incident (critical): z")).toHaveLength(1);
+  });
+
+  it("finds a stored notification by its event, one of its titles and the time it was stored", async () => {
+    const { n } = setup();
+    await n.emit("breaker.opened", "app: circuit breaker opened", "3 failures");
+    const at = Date.parse(n.list()[0]?.at ?? "");
+    const around = [new Date(at - 1_000), new Date(at + 1_000)] as const;
+    expect(n.sent("breaker.opened", ["other", "app: circuit breaker opened"], ...around)).toBe(true);
+    expect(n.sent("heart.problem", ["app: circuit breaker opened"], ...around)).toBe(false);
+    expect(n.sent("breaker.opened", ["web: circuit breaker opened"], ...around)).toBe(false);
+    expect(n.sent("breaker.opened", ["app: circuit breaker opened"], new Date(at + 1), around[1])).toBe(
+      false,
+    );
+    expect(n.sent("breaker.opened", [], ...around)).toBe(false);
+  });
+});

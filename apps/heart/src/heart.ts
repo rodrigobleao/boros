@@ -25,7 +25,7 @@ import { MigrationStore } from "./github/migration-store";
 import { mixins } from "./heart/mixins";
 import { type HeartMethods, heartModules, initHeartModules } from "./heart/registry";
 import "./heart/registry-modules";
-import { SpendAlarm, wakeHeadWith } from "./heart/spend-alarm";
+import { SPEND_ALARM_TITLE, SpendAlarm, wakeHeadWith } from "./heart/spend-alarm";
 import {
   defaultAgentTempDirs,
   type HeartDeps,
@@ -693,7 +693,11 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
           settings: () => d.settings.get().spend.alarm,
           usage: () => this.usage.all(),
           limiter: this.sessions.limiter,
-          notify: (event, title, body) => this.notify(event, title, body),
+          // The alarm's alert is its incident's opening notification (ADR 0096); the escalation is an alert of its own.
+          notify: (event, title, body) =>
+            title === SPEND_ALARM_TITLE
+              ? this.tellOpening({ detector: "spend-rate", key: "spend", severity: "critical" }, title, body)
+              : this.notify(event, title, body),
           wake: (project, brief) => wakeHeadWith(this, project, brief),
           log: (m) => d.log?.warn(m),
         }).deps(),
@@ -703,7 +707,9 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
           growth: (limits) => this.sessions.promptSizes.growth(limits),
           raised: () => this.sessions.promptSizes.raised(),
           setRaised: (roles) => this.sessions.promptSizes.setRaised(roles),
-          problem: (title, body) => this.notify("heart.problem", title, body),
+          // Its warning incident tells it (ADR 0096): one passive notification when the incident opens, and none
+          // when the role grows again while that incident is open.
+          problem: (title, body) => d.log?.warn(`prompt growth, told by its incident: ${title}: ${body}`),
         },
       },
       () => d.settings.get().detectors,
