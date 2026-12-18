@@ -1019,6 +1019,20 @@ export const SloResultView = z.object({
   burned: z.boolean(),
   /** The window, as ISO 8601 instants. */
   window: z.object({ from: z.string(), to: z.string() }),
+  /**
+   * The same SLO over its short window (`slo.shortWindowHours`, boros#1375): the error budget policy holds features
+   * only while an SLO is burned and still burning there. `since`: the short window's first bad outcome while burning.
+   */
+  short: z
+    .object({
+      hours: z.number().positive(),
+      total: z.number().int().nonnegative(),
+      bad: z.number().int().nonnegative(),
+      burning: z.boolean(),
+      since: z.string().nullable(),
+      window: z.object({ from: z.string(), to: z.string() }),
+    })
+    .optional(),
 });
 export type SloResultView = z.infer<typeof SloResultView>;
 

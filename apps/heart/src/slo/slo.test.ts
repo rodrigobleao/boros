@@ -1,3 +1,4 @@
+import { SETTINGS_SECTIONS } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import {
   blockedSlo,
@@ -8,6 +9,7 @@ import {
   releaseSlo,
   type SloInputs,
   type SloThresholds,
+  shortWindow,
   sloResult,
   uncoveredMs,
 } from "./slo";
@@ -19,6 +21,8 @@ const NOW = Date.parse("2026-12-13T12:00:00.000Z");
 
 const T: SloThresholds = {
   windowDays: 7,
+  shortWindowHours: 24,
+  shortWindowMinOutcomes: 10,
   decisions: { target: 1 },
   release: { target: 0.99, maxLagMinutes: 60 },
   board: { target: 0.99, maxStaleSeconds: 60 },
@@ -244,5 +248,78 @@ describe("computeSlos", () => {
     expect(report.slos.map((s) => s.id)).toEqual(["decisions", "release", "board", "ready", "blocked"]);
     expect(report.burned).toBe(true);
     expect(report.at).toBe("2026-12-13T12:00:00.000Z");
+  });
+});
+
+describe("short window (boros#1375)", () => {
+  it("defaults to a 24 h window judged against the target from 10 outcomes, with the targets unchanged", () => {
+    const slo = SETTINGS_SECTIONS.slo.parse(undefined);
+    expect(slo).toMatchObject({ windowDays: 7, shortWindowHours: 24, shortWindowMinOutcomes: 10 });
+    expect([
+      slo.decisions.target,
+      slo.release.target,
+      slo.board.target,
+      slo.ready.target,
+      slo.blocked.target,
+    ]).toEqual([1, 0.99, 0.99, 0.95, 0.95]);
+  });
+
+  const good = (n: number, at: number) => Array.from({ length: n }, () => ({ at, bad: false }));
+
+  it("counts a short window with fewer outcomes than the minimum and no bad one as not burning", () => {
+    const r = shortWindow(0.9, good(3, NOW - HOUR), T, NOW);
+    expect(r).toMatchObject({ hours: 24, total: 3, bad: 0, burning: false, since: null });
+  });
+
+  it("counts a short window with fewer outcomes than the minimum and one bad outcome as burning", () => {
+    const r = shortWindow(0.5, [...good(3, NOW - HOUR), { at: NOW - 2 * HOUR, bad: true }], T, NOW);
+    expect(r).toMatchObject({
+      total: 4,
+      bad: 1,
+      burning: true,
+      since: new Date(NOW - 2 * HOUR).toISOString(),
+    });
+  });
+
+  it("judges a short window with enough outcomes against the target", () => {
+    const one = shortWindow(0.9, [...good(19, NOW - HOUR), { at: NOW - HOUR, bad: true }], T, NOW);
+    expect(one.burning).toBe(false);
+    const three = shortWindow(
+      0.9,
+      [...good(17, NOW - HOUR), ...Array.from({ length: 3 }, () => ({ at: NOW - HOUR, bad: true }))],
+      T,
+      NOW,
+    );
+    expect(three.burning).toBe(true);
+  });
+
+  it("leaves out outcomes older than shortWindowHours", () => {
+    const r = shortWindow(0.9, [{ at: NOW - 2 * DAY, bad: true }, ...good(2, NOW - HOUR)], T, NOW);
+    expect(r).toMatchObject({ total: 2, bad: 0, burning: false });
+  });
+
+  it("measures each SLO over the short window too: a late blocked card long ago is burned but recovering", () => {
+    const r = blockedSlo(
+      [
+        { project: "p", card: "p#1", blockedAt: NOW - 3 * DAY, remediedAt: NOW - 3 * DAY + HOUR },
+        { project: "p", card: "p#2", blockedAt: NOW - 2 * HOUR, remediedAt: NOW - 2 * HOUR + MIN },
+      ],
+      T,
+      NOW,
+    );
+    expect(r.burned).toBe(true);
+    expect(r.short).toMatchObject({ total: 1, bad: 0, burning: false });
+  });
+
+  it("counts a still-open late wait in the short window from when it became late", () => {
+    const r = blockedSlo([{ project: "p", card: "p#1", blockedAt: NOW - HOUR, remediedAt: null }], T, NOW);
+    expect(r.short).toMatchObject({ total: 1, bad: 1, burning: true });
+    expect(r.short?.since).toBe(new Date(NOW - HOUR + 15 * MIN).toISOString());
+    const old = blockedSlo(
+      [{ project: "p", card: "p#1", blockedAt: NOW - 3 * DAY, remediedAt: null }],
+      T,
+      NOW,
+    );
+    expect(old.short?.since).toBe(new Date(NOW - DAY).toISOString());
   });
 });

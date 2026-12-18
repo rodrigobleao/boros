@@ -168,8 +168,10 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
 - **Scheduler** (`scheduler/`): ready cards (dependencies done, contracts frozen), ordering (priority level
   critical → high → normal → low → rank, ranked before unranked and lower first → among critical cards a fix first →
   critical path → lowest version → oldest; ADR 0070, superseding ADR 0052's ordering; the express slot stays for
-  critical fixes); while one of boros's SLOs is burned, the error budget policy puts the boros project's fix cards before
-  all others and holds its feature cards until the SLOs recover, except a card a named bite started, which keeps a budget
+  critical fixes); while one of boros's SLOs is burned over its long window and still burning over its short one
+  (`slo.shortWindowHours`, boros#1375, ADR 0097), the error budget policy puts the boros project's fix cards before
+  all others and holds its feature cards until no SLO burns over both (`inspect_scheduler` names the windows holding
+  it and since when), except a card a named bite started, which keeps a budget
   pass through its automatic retries (boros#1351), `scheduler/budget-policy.ts`, boros#1199), the queue in that order (`GET /api/projects/:slug/queue`, the next five in rattle), effective risk, and adaptive parallelism. Write scopes are optimistic (FIX-87,
   `scheduler/concurrency.ts`): overlaps in lockfiles, changelogs, boros's heart module registry
   (`heart/registry-modules.ts`, built in, HEART-176) and `scheduler.mergeablePaths` never block; any other

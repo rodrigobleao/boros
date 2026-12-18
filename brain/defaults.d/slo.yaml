@@ -1,6 +1,10 @@
 # boros's own SLOs (boros#372), each over a rolling window of windowDays. A target is the share of good outcomes asked
 # for (0..1); the rest is the error budget, and an SLO whose bad outcomes exceed it is burned.
 windowDays: 7
+# Error budget policy (boros#1375): features wait only while an SLO is burned over windowDays and still burning
+# over the last shortWindowHours; with fewer than shortWindowMinOutcomes outcomes there, any bad one burns.
+shortWindowHours: 24
+shortWindowMinOutcomes: 10
 # (1) No approval or user decision is lost.
 decisions:
   target: 1
