@@ -385,7 +385,9 @@ branch and pull request (never `from: "scratch"`) and is written to the digest w
 row of `blocked_triage`, keyed by the event's `seq` and written before acting, whose step is marked as the action goes
 (a retry is scheduled in the same transaction that marks its row done, and only while the occurrence's stop is still
 the card's last one with nothing pending): a replayed event or a heart restarted between deciding and acting finishes
-that row and never acts twice. Events from before triage first ran on a database are
+that row and never acts twice. A split keeps the card's split record as it was before the replan began (kv
+`blocked-triage.split-before.<seq>`): a restart skips the replan only when the record changed since, so a card that
+is already a piece of an earlier split is still split. Events from before triage first ran on a database are
 left to the ladder.
 
 ### Detector registry

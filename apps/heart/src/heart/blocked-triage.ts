@@ -2,7 +2,7 @@ import type { Card, LoggedEvent, Project } from "@boros/shared";
 import type { Heart } from "../heart";
 import type { CardStop } from "../pipeline/card-stops";
 import { REMEDY } from "../pipeline/recovery";
-import { readSplit } from "../pipeline/replan";
+import { splitKey } from "../pipeline/replan";
 import { ReviewLedger, sentText, type TrackedFinding } from "../pipeline/review";
 import { SavedPullRequest } from "../pipeline/runner/support";
 import { protectedPatterns } from "../pipeline/scope-widening";
@@ -457,19 +457,45 @@ async function retry(heart: Heart, project: Project, card: Card, row: TriageRow)
   );
 }
 
+/**
+ * The kv key under which a row keeps the card's split record as it was before its replan began (`NO_SPLIT` for none).
+ * The record itself says nothing of this replan: a piece of any earlier split has one for good (replan.ts saveSplit).
+ */
+const splitBeforeKey = (seq: number): string => `blocked-triage.split-before.${seq}`;
+const NO_SPLIT = "none";
+
+/**
+ * Whether the row's replan already saved its pieces: the heart was killed in it, after the replan routine wrote the
+ * card's split record. Only a record that differs from the one kept before the replan began says so; a record of an
+ * earlier split (the card is one of its pieces) is unchanged and the card is still to be split.
+ */
+function replanSaved(heart: Heart, project: string, card: string, row: TriageRow): boolean {
+  if (row.step !== "acting") return false;
+  const before = heart.d.db.kvGet(splitBeforeKey(row.seq));
+  if (before === null) return false;
+  return (heart.d.db.kvGet(splitKey(project, card)) ?? NO_SPLIT) !== before;
+}
+
 /** Split with the replan routine (update_card, create_cards); the first piece keeps the card's id and its branch. */
 async function replan(heart: Heart, project: Project, card: Card, row: TriageRow): Promise<void> {
+  const db = heart.d.db;
   if (row.step === "decided" || row.step === "acting") {
-    // A replan the heart was killed in may have saved its pieces: their split record says so.
-    if (!readSplit(heart.d.db, project.slug, card.id)) {
-      setStep(heart, row.seq, "acting");
+    if (!replanSaved(heart, project.slug, card.id, row)) {
+      // The record as it is now and the step, together: a restart compares the record with this one.
+      db.tx(() => {
+        db.kvSet(splitBeforeKey(row.seq), db.kvGet(splitKey(project.slug, card.id)) ?? NO_SPLIT);
+        setStep(heart, row.seq, "acting");
+      });
       const r = await heart.replan(project, card, `boros triage (#1278): ${row.reason}`);
       if (!r.ok) {
-        heart.d.db.run(
-          "UPDATE blocked_triage SET action = 'escalate', reason = ?, step = 'decided' WHERE event_seq = ?",
-          `its split failed (${r.reason})`,
-          row.seq,
-        );
+        db.tx(() => {
+          db.run("DELETE FROM kv WHERE key = ?", splitBeforeKey(row.seq));
+          db.run(
+            "UPDATE blocked_triage SET action = 'escalate', reason = ?, step = 'decided' WHERE event_seq = ?",
+            `its split failed (${r.reason})`,
+            row.seq,
+          );
+        });
         const next = rowOf(heart, row.seq);
         if (next) await escalate(heart, project, card, next);
         return;
@@ -483,7 +509,10 @@ async function replan(heart: Heart, project: Project, card: Card, row: TriageRow
         `boros triage (#1278) split this card: ${row.reason}. It continues on its branch with its narrower scope.`,
         "branch",
       );
-    setStep(heart, row.seq, "prepared");
+    db.tx(() => {
+      db.run("DELETE FROM kv WHERE key = ?", splitBeforeKey(row.seq));
+      setStep(heart, row.seq, "prepared");
+    });
   }
   const head = (await heart.cards(project)).find((c) => c.id === card.id) ?? card;
   if (head.status === "blocked") await heart.setCardStatus(project, head, "ready");
