@@ -500,7 +500,13 @@ describe("blocked-card triage of a card too wide for one run", () => {
 
 describe("blocked-card triage of an irreversible step", () => {
   const card = { id: "APP-1", acceptance: ["it works"] };
-  const fresh: TriageHistory = { retriesOfCause: 0, retriesOfCard: 0, escalated: false, split: false };
+  const fresh: TriageHistory = {
+    retriesOfCause: 0,
+    retriesOfCard: 0,
+    escalated: false,
+    escalatedIrreversible: false,
+    split: false,
+  };
   const decide = (reason: string, history = fresh) =>
     classify({
       card,
@@ -526,8 +532,10 @@ describe("blocked-card triage of an irreversible step", () => {
       expect(decision.action).toBe("escalate");
       expect(decision.reason).toContain(`irreversible step (${step})`);
       expect(decision.brief).toBe(IRREVERSIBLE_OPTIONS);
-      // Told once: a second stop for it is left to the ladder, still without an action.
-      expect(decide(reason, { ...fresh, escalated: true }).action).toBe("defer");
+      // An escalation for the bound said nothing of the step: the human is told of it now.
+      expect(decide(reason, { ...fresh, retriesOfCause: 2, escalated: true }).action).toBe("escalate");
+      // Told once: a second stop for it is held, still without an action.
+      expect(decide(reason, { ...fresh, escalated: true, escalatedIrreversible: true }).action).toBe("hold");
     }
     expect(irreversibleStep("Review still requests changes after the rescue round")).toBeNull();
     expect(scopeTooWide({ cause: "review_exhausted", reason: "drop the users table" })).toBe(false);
@@ -557,6 +565,56 @@ describe("blocked-card triage of an irreversible step", () => {
     expect(asked).toHaveLength(1);
     expect(asked[0]?.body).toContain("irreversible step (deleting data)");
     expect(asked[0]?.body).toContain(IRREVERSIBLE_OPTIONS);
+  });
+
+  it("drops the automatic retry of a second irreversible stop without telling the human again", async () => {
+    const t = heartWith();
+    await addCard(t);
+    const reason = "The migration must drop the users table, which deletes data";
+    await block(t, "APP-1", "fang_blocked", reason, RETRY);
+    await triaged(t);
+    await t.heart.setCardStatus(t.project, t.heart.cachedCard("app", "APP-1") ?? FAIL(), "ready");
+    await block(t, "APP-1", "fang_blocked", reason, RETRY);
+    await triaged(t, "APP-1", 2);
+    await t.later(60 * 60_000);
+
+    expect(triageRows(t.heart, "app", "APP-1").map((r) => [r.action, r.outcome])).toEqual([
+      ["escalate", "escalated"],
+      ["hold", "held"],
+    ]);
+    expect(t.heart.recovery.get("app", "APP-1")?.dueAt).toBeNull();
+    expect(status(t)).toBe("blocked");
+    expect(retryComments(t)).toHaveLength(0);
+    expect(escalations(t)).toHaveLength(1);
+  });
+
+  it("escalates an irreversible stop of a card already escalated for reaching the bound of its cause", async () => {
+    const t = heartWith();
+    await exhaustedReview(t);
+    for (let n = 1; n <= 3; n++) {
+      if (n > 1) await block(t, "APP-1", "review_exhausted", "Review still requests changes after 2 rounds");
+      await triaged(t, "APP-1", n);
+      await t.later(n < 3 ? triageBackoffMs(n - 1) : 60 * 60_000);
+    }
+    await t.heart.setCardStatus(t.project, t.heart.cachedCard("app", "APP-1") ?? FAIL(), "ready");
+    await block(
+      t,
+      "APP-1",
+      "review_exhausted",
+      "The fix needs the production API key, which only the user holds",
+    );
+    await triaged(t, "APP-1", 4);
+
+    expect(triageRows(t.heart, "app", "APP-1").map((r) => r.action)).toEqual([
+      "retry",
+      "retry",
+      "escalate",
+      "escalate",
+    ]);
+    const asked = escalations(t);
+    expect(asked).toHaveLength(2);
+    expect(asked[1]?.body).toContain("irreversible step (credentials)");
+    expect(retryComments(t)).toHaveLength(2);
   });
 });
 

@@ -21,6 +21,8 @@ import { registerHeartModule } from "./registry";
  * - **escalate** once to the human, naming the cause, the attempts and the options, when the bound is reached or the
  *   stop needs an irreversible step (deleting data, credentials, publishing), which triage never takes; the
  *   autopilot's ladder (ADR 0069) stays the fallback after it;
+ * - **hold** a stop that needs an irreversible step the human was already told of: no action on the card, only its
+ *   pending automatic retry dropped, so nothing acts on that stop;
  * - **defer**: the stop already has an automatic retry (ADR 0040), its rescue round is pending (ADR 0053), its cause
  *   is not one triage retries (its ADR 0040 plan and the ladder stand), or it was blocked by hand.
  *
@@ -53,7 +55,7 @@ const RECONCILED = "criteria-reconcile.pending.";
 /** When triage first ran on this database: older blocked events are the ladder's, never replayed into actions. */
 const SINCE = "blocked-triage.since";
 
-export const TRIAGE_ACTIONS = ["retry", "split", "escalate", "defer"] as const;
+export const TRIAGE_ACTIONS = ["retry", "split", "escalate", "hold", "defer"] as const;
 export type TriageAction = (typeof TRIAGE_ACTIONS)[number];
 
 /** What triage decided for one blocked occurrence. */
@@ -121,6 +123,8 @@ export interface TriageHistory {
   retriesOfCard: number;
   /** Whether the card was already escalated to the human for this cause. */
   escalated: boolean;
+  /** Whether the card was already escalated to the human for an irreversible step of this cause. */
+  escalatedIrreversible: boolean;
   /** Whether triage already split the card. */
   split: boolean;
 }
@@ -191,12 +195,15 @@ export function classify(input: {
     history.escalated
       ? { action: "defer", reason: `${why}; the human was already told, the ladder is the fallback` }
       : { action: "escalate", reason: why, brief: options };
+  // An irreversible step is never acted on, and the human hears of it once per cause, whatever they were told of
+  // before (an escalation for the bound says nothing of it). Later stops for it are held: no retry runs on them.
   const step = irreversibleStep(stop.reason);
-  if (step)
-    return bound(
-      `its stop needs an irreversible step (${step}), which boros never takes by itself`,
-      IRREVERSIBLE_OPTIONS,
-    );
+  if (step) {
+    const why = `its stop needs an irreversible step (${step}), which boros never takes by itself`;
+    return history.escalatedIrreversible
+      ? { action: "hold", reason: `${why}; the human was already told, so its automatic retry is dropped` }
+      : { action: "escalate", reason: why, brief: IRREVERSIBLE_OPTIONS };
+  }
   if (scopeTooWide(stop)) {
     if (history.split || input.alreadySplit)
       return bound(`it stopped as too wide for one run again, after it was already split`);
@@ -325,6 +332,9 @@ function history(heart: Heart, project: string, card: string, cause: string): Tr
     retriesOfCause: retries.filter((r) => r.cause === cause).length,
     retriesOfCard: retries.length,
     escalated: rows.some((r) => r.action === "escalate" && r.cause === cause),
+    escalatedIrreversible: rows.some(
+      (r) => r.action === "escalate" && r.cause === cause && r.brief === IRREVERSIBLE_OPTIONS,
+    ),
     split: rows.some((r) => r.action === "split" && r.outcome === "split"),
   };
 }
@@ -434,6 +444,10 @@ function openFindings(heart: Heart, project: string, card: string): TrackedFindi
 
 /** Carry out a row's action from its step, then mark it done. A step that fails throws: the event comes again. */
 async function act(heart: Heart, project: Project, row: TriageRow): Promise<void> {
+  if (row.action === "hold") {
+    hold(heart, project.slug, row);
+    return;
+  }
   if (row.action === "defer") {
     setStep(heart, row.seq, "done", "deferred");
     return;
@@ -498,6 +512,20 @@ async function retry(heart: Heart, project: Project, card: Card, row: TriageRow)
     project.slug,
     `${card.id} was blocked: boros triage retries it on its branch at ${dueAt} (${row.reason}).`,
   );
+}
+
+/**
+ * Hold a stop that needs an irreversible step the human was already told of: its pending automatic retry (ADR 0040)
+ * is dropped while the stop is still the card's last, and nothing else is done. Synchronous: one transaction.
+ */
+function hold(heart: Heart, project: string, row: TriageRow): void {
+  heart.d.db.tx(() => {
+    const record = heart.recovery.get(project, row.card);
+    const last = heart.recovery.stops.list(project, row.card).at(-1);
+    if (record?.dueAt && last?.id === row.stopId)
+      heart.recovery.clearPending(project, row.card, `boros triage holds it: ${row.reason}`);
+    setStep(heart, row.seq, "done", "held");
+  });
 }
 
 /** Whether the occurrence's own stop still owns the card: Blocked, and no newer stop recorded since. */

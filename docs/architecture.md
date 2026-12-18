@@ -371,8 +371,9 @@ runs. One action follows, checked in this order:
 
 - **escalate**, never act, when the stop needs an irreversible step (deleting data, credentials, publishing, read from
   its reason by `irreversibleStep`; #1296, ADR 0095): whatever else the stop allows, triage drops its pending
-  automatic retry (ADR 0040) and tells the human once, with options to take the step themselves, narrow the card or
-  cancel it;
+  automatic retry (ADR 0040) and tells the human once per cause, with options to take the step themselves, narrow the
+  card or cancel it (an earlier escalation for the bound does not count); a later such stop is **held**: its
+  automatic retry is dropped and nothing else is done;
 - **split** when the stop shows the card's scope is too wide for one run (`scopeTooWide`: an `attempt_cap` stop, or
   a reason that names the scope cap or asks for smaller cards), in place of any retry: the replan routine
   (HEART-114) rewrites the card as its first piece (`update_card`) and creates the others (`create_cards`), chained by

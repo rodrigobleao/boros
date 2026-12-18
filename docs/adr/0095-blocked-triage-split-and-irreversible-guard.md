@@ -17,7 +17,9 @@ Triage (`heart/blocked-triage.ts`) checks each blocked occurrence in this order:
 
 1. **Irreversible step** (`irreversibleStep`, read from the stop reason): triage never acts. It drops the stop's
    pending automatic retry (ADR 0040) and escalates once, with options to take the step by hand, narrow the card or
-   cancel it. A second stop for the same cause is left to the ladder (ADR 0069), still without an action.
+   cancel it, even when the card was escalated before for reaching its bound (that told the user nothing of the
+   step). A later stop that needs such a step, once the user was told of it for that cause, is **held**: its pending
+   automatic retry is dropped and nothing else is done, so the ladder (ADR 0069) stays the only fallback.
 2. **Scope too wide** (`scopeTooWide`: an `attempt_cap` stop, or a reason naming the scope cap or asking for smaller
    cards): triage **splits** the card with the replan routine (HEART-114), in place of any retry. The card becomes
    its first piece (`update_card`), the others are created (`create_cards`), chained by `dependsOn`; the first piece
