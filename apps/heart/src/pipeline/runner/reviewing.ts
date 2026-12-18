@@ -7,26 +7,38 @@ import { cardBrief } from "../../project/brief";
 import type { StartSession, TurnResult } from "../../sessions/manager";
 import {
   type FangReport,
+  type Finding,
   parseReviewerQuestion,
   parseVerdict,
   parseVerification,
   type ReviewFinding,
   type Verification,
 } from "../../sessions/protocol";
+import { SweepLedger } from "../../sweep/ledger";
+import { triageRule } from "../../sweep/triage";
 import type { CheckedOutReferences } from "../ci-heal";
 import {
   batchedReview,
   confirmed,
   earlierSection,
+  fixText,
   followUpsOf,
   ReviewLedger,
   recheck,
   reviewComment,
-  sentText,
   settle,
   triage,
   verifierList,
 } from "../review";
+import {
+  anchorsGone,
+  classLabel,
+  type DeferredFinding,
+  deferral,
+  normalisedClaim,
+  plainPath,
+  presentAnchor,
+} from "../review-findings";
 import type { CardRunner } from "../runner";
 import { sameFamilyComment } from "./failover";
 import { type ReviewRoundFindings, rescueRound, roundsAppendix, roundsSummary } from "./rescue-round";
@@ -568,9 +580,11 @@ export class RunnerReviewing {
   /**
    * One review round of a card run (ADR 0048). Resolves with the findings that send the card back to its fang:
    * blocking ones that cite evidence or a rule and that the verifier confirmed. They are tracked across rounds
-   * (HEART-103): a resolved one is not raised again unless it regressed. The round posts one review on the pull
-   * request, anchored to lines, with nits and set-aside findings; pre-existing problems become follow-up cards. An
-   * unreadable verdict still goes to the fang as text, so no change merges unreviewed.
+   * (HEART-103): a resolved one is not raised again unless it regressed, and an earlier one whose quoted code is gone
+   * is resolved. After a pull request's first review, new findings that are not essential (not correctness, security
+   * or acceptance) are deferred to the sweep ledger instead of sending the card back (boros#1279, ADR 0092). The round
+   * posts one review on the pull request, anchored to lines, with nits and set-aside findings; pre-existing problems
+   * become follow-up cards. An unreadable verdict still goes to the fang as text, so no change merges unreviewed.
    */
   async reviewRound(
     this: CardRunner,
@@ -599,7 +613,10 @@ export class RunnerReviewing {
     );
     if (review.kind === "unread") return [review.text];
     const { raised, repeated } = recheck(review.verdict, earlier);
-    const sorted = triage(review.verdict.verdict, raised);
+    const split = deferral(round === 1 && earlier.length === 0, raised);
+    // A finding the heart cannot file durably is not deferred: it takes the path it takes on a first review.
+    const filing = await this.deferFindings(project, card, round, split.deferred);
+    const sorted = triage(review.verdict.verdict, [...split.kept, ...filing.kept]);
     const verified =
       sorted.blocking.length > 0
         ? confirmed(
@@ -607,8 +624,24 @@ export class RunnerReviewing {
             await this.verify(project, card, risk, worktree, brief, review.diff, sorted.blocking),
           )
         : { confirmed: [], rejected: [] };
-    const settled = settle(earlier, round, { verdict: review.verdict, ...verified });
-    ledger.save(key, settled.changed);
+    const read = committedFile(worktree);
+    const gone = await anchorsGone(earlier, review.verdict, raised, read);
+    const settled = settle(earlier, round, {
+      verdict: review.verdict,
+      ...verified,
+      deferred: filing.deferred,
+      anchorsGone: gone,
+    });
+    // What each open finding quotes of the committed code is its anchor, checked in the next rounds.
+    const changed = await Promise.all(
+      settled.changed.map(async (f) => {
+        const path = plainPath(f.file);
+        if ((f.state !== "open" && f.state !== "disputed") || !path || !f.evidence) return f;
+        const anchor = presentAnchor(f.evidence, await read(path));
+        return anchor.length > 0 ? { ...f, anchor } : f;
+      }),
+    );
+    ledger.save(key, changed);
     const followUps = followUpsOf(sorted.preExisting);
     if (followUps.filed.length > 0)
       // Pre-existing problems are not this change's drift: none is refused, and none starts a round (ADR 0048).
@@ -619,6 +652,7 @@ export class RunnerReviewing {
       sent: settled.sent,
       resolved: settled.resolved,
       repeated,
+      deferred: settled.deferred,
       nits: sorted.nits,
       notes: reviewComment({
         nits: sorted.nits,
@@ -640,7 +674,111 @@ export class RunnerReviewing {
         fangId,
         `Set aside ${set} review finding(s): ${sorted.unsupported.length} without evidence or a rule, ${verified.rejected.length} the verifier did not confirm. They are on the pull request.`,
       );
-    return settled.sent.map(sentText);
+    if (settled.deferred.length > 0)
+      this.d.tell(
+        project.slug,
+        fangId,
+        `Deferred ${settled.deferred.length} new review finding(s) that are not essential: ${settled.deferred.map((f) => `F${f.id} ${f.why ?? ""}`).join("; ")}.`,
+      );
+    return settled.sent.map(fixText);
+  }
+
+  /**
+   * File the findings a later review round may defer (boros#1279). One that repeats an open card (same file and claim)
+   * becomes a comment on it; one that repeats an unfinished sweep item joins it; one the sweep rules take (the ledger
+   * on and not full, a detail short enough) becomes a sweep item linked to the card. Any other (no literal file, too
+   * big for the sweep, a filing that failed) is kept, and the round judges it as it would on a first review.
+   */
+  async deferFindings(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    round: number,
+    findings: ReviewFinding[],
+  ): Promise<{ deferred: DeferredFinding[]; kept: ReviewFinding[] }> {
+    const deferred: DeferredFinding[] = [];
+    const kept: ReviewFinding[] = [];
+    if (findings.length === 0) return { deferred, kept };
+    const settings = this.d.settings.get().sweep;
+    const sweep = new SweepLedger(this.d.db, () => this.clock());
+    const open = await this.d.backend.listCards(project).then(
+      (cards) => cards.filter((c) => c.id !== card.id && c.status !== "done" && c.status !== "cancelled"),
+      (e: unknown) => {
+        this.d.notify(
+          "heart.problem",
+          `Could not list ${project.slug}'s cards to file ${card.id}'s deferred review findings`,
+          errorText(e),
+        );
+        return null;
+      },
+    );
+    // Without the open cards a repeat cannot be told: nothing is deferred.
+    if (open === null) return { deferred, kept: findings };
+    for (const finding of findings) {
+      const path = plainPath(finding.file);
+      if (!path) {
+        kept.push(finding);
+        continue;
+      }
+      const title = finding.summary.slice(0, 120);
+      const note = `Also found by review round ${round} of ${card.id} (${classLabel(finding)}): ${finding.summary}`;
+      const repeats = open.find(
+        (c) => c.writeScope.includes(path) && normalisedClaim(c.title) === normalisedClaim(title),
+      );
+      if (repeats) {
+        const commented = await this.d.backend
+          .comment(project, repeats, `### ${note}`)
+          .then(() => true)
+          .catch((e: unknown) => {
+            this.d.notify("heart.problem", `Could not comment on ${repeats.id}`, errorText(e));
+            return false;
+          });
+        if (commented) deferred.push({ finding, filed: `joined ${repeats.id}` });
+        else kept.push(finding);
+        continue;
+      }
+      const item = sweep
+        .unfinished(project.slug)
+        .find((i) => i.path === path && normalisedClaim(i.title) === normalisedClaim(title));
+      if (item) {
+        sweep.alsoFound(project.slug, item.id, note);
+        deferred.push({ finding, filed: `joined sweep item #${item.id}` });
+        continue;
+      }
+      const followUp: Finding = {
+        title,
+        path,
+        detail: [
+          `Deferred by review round ${round} of ${card.id} (${classLabel(finding)})${finding.line !== undefined ? ` at line ${finding.line}` : ""}: ${finding.summary}`,
+          finding.rule ? `Rule: ${finding.rule}` : "",
+          finding.evidence ? `Evidence: ${finding.evidence}` : "",
+        ]
+          .filter(Boolean)
+          .join("\n")
+          .slice(0, 2_000),
+        kind: "cleanup",
+      };
+      const routed = triageRule(followUp, "none", settings, sweep.open(project.slug).length);
+      if (routed?.route !== "sweep") {
+        kept.push(finding);
+        continue;
+      }
+      try {
+        const added = sweep.add(project.slug, card.id, followUp, {
+          ...routed,
+          reason: `a later review round of ${card.id} found it new and not essential (${classLabel(finding)})`,
+        });
+        deferred.push({ finding, filed: `filed as sweep item #${added.id}` });
+      } catch (e) {
+        this.d.notify(
+          "heart.problem",
+          `Could not record ${card.id}'s deferred review finding in the sweep ledger`,
+          `${path}: ${errorText(e)}`,
+        );
+        kept.push(finding);
+      }
+    }
+    return { deferred, kept };
   }
 
   /**
@@ -687,4 +825,19 @@ export class RunnerReviewing {
       if (id) this.d.sessions.end(id);
     }
   }
+}
+
+/**
+ * A reader of the files committed at the worktree's HEAD (never the disk, so a symlink cannot lead outside the
+ * repository): a file's text, null when the tree has no such file, undefined when git cannot read it.
+ */
+function committedFile(worktree: string): (file: string) => Promise<string | null | undefined> {
+  const git = new Git(worktree);
+  return async (file) => {
+    const listed = await git.tryRun("ls-tree", "--name-only", "HEAD", "--", file);
+    if (!listed.ok) return undefined;
+    if (listed.out.trim() === "") return null;
+    const blob = await git.tryRun("show", `HEAD:${file}`);
+    return blob.ok ? blob.out : undefined;
+  };
 }

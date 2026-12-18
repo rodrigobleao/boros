@@ -435,6 +435,20 @@ describe("review verdicts (ADR 0048)", () => {
     expect(found?.findings.map((f) => f.severity)).toEqual(["blocking", "blocking"]);
   });
 
+  it("reads a finding's class and drops an unknown one", () => {
+    const found = verdict({
+      verdict: "changes",
+      findings: [
+        { summary: "a", class: "security" },
+        { summary: "b", class: "cosmetic" },
+      ],
+    });
+    expect(found?.findings).toEqual([
+      { severity: "blocking", class: "security", summary: "a" },
+      { severity: "blocking", summary: "b" },
+    ]);
+  });
+
   it("drops blank evidence and rules, so they never count as evidence", () => {
     expect(
       verdict({ verdict: "changes", findings: [{ summary: "a", evidence: " ", rule: "" }] })?.findings,

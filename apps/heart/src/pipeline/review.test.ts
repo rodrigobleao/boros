@@ -1,3 +1,4 @@
+import { StoryFinding } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import { Db } from "../db/database";
 import type { ChewVerdict, ReviewFinding } from "../sessions/protocol";
@@ -5,6 +6,8 @@ import {
   anchorableLines,
   batchedReview,
   confirmed,
+  earlierSection,
+  fixText,
   followUpsOf,
   hasEvidence,
   ReviewLedger,
@@ -225,6 +228,150 @@ describe("findings tracked across two rounds (HEART-103)", () => {
   });
 });
 
+describe("finding identity and deferral across rounds (boros#1279)", () => {
+  const key = { project: "app", card: "APP-1", pr: 1 };
+  const quoted = "12: cards.filter((c) => c.ok)";
+  const changes = (findings: ReviewFinding[], previous?: ChewVerdict["previous"]): ChewVerdict => ({
+    verdict: "changes",
+    findings,
+    previous,
+  });
+  let db = new Db(":memory:");
+  const first = (): ReviewLedger => {
+    db = new Db(":memory:");
+    const ledger = new ReviewLedger(db);
+    const verdict = changes([
+      blocking("drops a card", { file: "src/a.ts", line: "12", evidence: quoted, class: "correctness" }),
+    ]);
+    const settled = settle([], 1, { verdict, confirmed: recheck(verdict, []).raised, rejected: [] });
+    ledger.save(key, settled.changed);
+    return ledger;
+  };
+
+  it("matches a reworded finding with the same file and anchor to the same identity", () => {
+    const ledger = first();
+    const reworded = blocking("the filter loses every cancelled card", {
+      file: "src/a.ts",
+      line: "14",
+      evidence: "14: cards.filter((c) => c.ok)",
+    });
+    const { raised } = recheck(changes([reworded]), ledger.list(key));
+    expect(raised.map((f) => [f.previous, f.summary])).toEqual([
+      [1, "the filter loses every cancelled card"],
+    ]);
+    const settled = settle(ledger.list(key), 2, {
+      verdict: changes([reworded]),
+      confirmed: raised,
+      rejected: [],
+    });
+    expect(settled.sent.map((f) => f.id)).toEqual([1]);
+    expect(settled.changed.map((f) => f.id)).toEqual([1]);
+  });
+
+  it("resolves a finding whose anchor code is gone under its own number", () => {
+    const ledger = first();
+    const other = blocking("a new bug", { file: "src/b.ts", evidence: "3: x", class: "correctness" });
+    const settled = settle(ledger.list(key), 2, {
+      verdict: changes([other]),
+      confirmed: [other],
+      rejected: [],
+      anchorsGone: [1],
+    });
+    ledger.save(key, settled.changed);
+    expect(ledger.list(key).map((f) => [f.id, f.state, f.openedRound, f.updatedRound])).toEqual([
+      [1, "resolved", 1, 2],
+      [2, "open", 2, 2],
+    ]);
+  });
+
+  it("records a deferred finding with where it was filed and never raises it again", () => {
+    const ledger = first();
+    const style = blocking("rename the filter", {
+      file: "src/a.ts",
+      line: "20",
+      evidence: "20: f()",
+      class: "style",
+    });
+    const settled = settle(ledger.list(key), 2, {
+      verdict: changes([style], [{ finding: 1, state: "resolved" }]),
+      confirmed: [],
+      rejected: [],
+      deferred: [{ finding: style, filed: "filed as sweep item #7" }],
+    });
+    ledger.save(key, settled.changed);
+    expect(ledger.list(key)[1]).toMatchObject({ id: 2, state: "deferred", why: "filed as sweep item #7" });
+    const third = recheck(changes([{ ...style, summary: "Rename the filter." }]), ledger.list(key));
+    expect(third.raised).toEqual([]);
+    expect(third.repeated.map((f) => f.previous)).toEqual([2]);
+    const essential = recheck(changes([{ ...style, class: "correctness" }]), ledger.list(key));
+    expect(essential.raised.map((f) => f.previous)).toEqual([2]);
+  });
+
+  it("stores a deferred finding in a state the card story and older releases read", () => {
+    const ledger = first();
+    const style = blocking("rename the filter", { file: "src/a.ts", evidence: "20: f()", class: "style" });
+    const settled = settle(ledger.list(key), 2, {
+      verdict: changes([style]),
+      confirmed: [],
+      rejected: [],
+      deferred: [{ finding: style, filed: "filed as sweep item #7" }],
+    });
+    ledger.save(key, settled.changed);
+    const rows = db.all<Record<string, unknown>>("SELECT * FROM review_findings ORDER BY id");
+    expect(rows.map((r) => [r.id, r.state])).toEqual([
+      [1, "resolved"],
+      [2, "resolved"],
+    ]);
+    expect(ledger.list(key)[1]).toMatchObject({ id: 2, state: "deferred", class: "style" });
+    for (const r of rows)
+      expect(() =>
+        StoryFinding.parse({
+          pr: r.pr,
+          id: r.id,
+          state: r.state,
+          file: r.file,
+          line: r.line,
+          summary: r.summary,
+          rule: r.rule,
+          evidence: r.evidence,
+          why: r.why,
+          openedRound: r.opened_round,
+          updatedRound: r.updated_round,
+        }),
+      ).not.toThrow();
+  });
+
+  it("keeps a finding's class when a later reviewer only says it is still open", () => {
+    const ledger = first();
+    const second = recheck(changes([], [{ finding: 1, state: "open" }]), ledger.list(key));
+    expect(second.raised).toMatchObject([{ previous: 1, class: "correctness" }]);
+    const settled = settle(ledger.list(key), 2, {
+      verdict: changes([], [{ finding: 1, state: "open" }]),
+      confirmed: second.raised,
+      rejected: [],
+    });
+    expect(
+      fixText(settled.sent[0] ?? { id: 0, state: "open", summary: "", openedRound: 0, updatedRound: 0 }),
+    ).toContain("drops a card [F1] (correctness)");
+  });
+
+  it("tells the next reviewer where a deferred finding was filed", () => {
+    expect(
+      earlierSection([
+        {
+          id: 2,
+          state: "deferred",
+          summary: "rename",
+          file: "src/a.ts",
+          why: "filed as sweep item #7",
+          openedRound: 2,
+          updatedRound: 2,
+        },
+      ]),
+    ).toContain("- F2 (deferred) src/a.ts: rename — filed as sweep item #7");
+  });
+});
+
 describe("the one review of a round (HEART-103)", () => {
   const diff = [
     "diff --git a/src/a.ts b/src/a.ts",
@@ -270,6 +417,54 @@ describe("the one review of a round (HEART-103)", () => {
     expect(posted?.comments[0]?.body).toContain("2: two");
     expect(posted?.body).toContain("off the diff [F2]\n   Evidence: 50: x");
     expect(posted?.body).not.toContain("2: two");
+  });
+
+  it("lists blocking findings with their class and deferred findings with where they were filed", () => {
+    const tracked = { openedRound: 2, updatedRound: 2 };
+    const posted = batchedReview({
+      round: 2,
+      diff,
+      sent: [
+        {
+          ...tracked,
+          id: 3,
+          state: "open",
+          summary: "throws on empty",
+          file: "src/b.ts",
+          class: "correctness",
+        },
+      ],
+      resolved: [],
+      repeated: [],
+      deferred: [
+        {
+          ...tracked,
+          id: 4,
+          state: "deferred",
+          summary: "rename x",
+          file: "src/a.ts",
+          class: "style",
+          why: "filed as sweep item #9",
+        },
+        {
+          ...tracked,
+          id: 5,
+          state: "deferred",
+          summary: "one more edge case",
+          file: "src/b.test.ts",
+          class: "tests",
+          why: "joined sweep item #3",
+        },
+      ],
+      nits: [],
+      notes: null,
+    });
+    expect(posted?.body).toContain(
+      "#### To fix (blocking)\n\n- [correctness] src/b.ts: throws on empty [F3]",
+    );
+    expect(posted?.body).toContain(
+      "#### Deferred: new and not essential, so they do not block this card\n\n- [style] src/a.ts: rename x [F4] — filed as sweep item #9\n- [tests] src/b.test.ts: one more edge case [F5] — joined sweep item #3",
+    );
   });
 
   it("posts nothing when there is nothing to say", () => {
