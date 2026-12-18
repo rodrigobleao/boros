@@ -134,16 +134,21 @@ export class Notifier {
 
   /** Whether a notification of this event with one of these titles was stored between two moments, both included. */
   sent(event: EventName, titles: readonly string[], from: Date, to: Date): boolean {
-    if (titles.length === 0) return false;
-    const row = this.db.get<{ id: string }>(
-      `SELECT id FROM notifications WHERE event = ? AND title IN (${titles.map(() => "?").join(",")})
-         AND at >= ? AND at <= ? LIMIT 1`,
+    return this.sentBodies(event, titles, from, to).length > 0;
+  }
+
+  /** The bodies of the notifications of this event with one of these titles stored between two moments, both included. */
+  sentBodies(event: EventName, titles: readonly string[], from: Date, to: Date): string[] {
+    if (titles.length === 0) return [];
+    const rows = this.db.all<{ body: string }>(
+      `SELECT body FROM notifications WHERE event = ? AND title IN (${titles.map(() => "?").join(",")})
+         AND at >= ? AND at <= ?`,
       event,
       ...titles,
       from.toISOString(),
       to.toISOString(),
     );
-    return row !== undefined;
+    return rows.map((row) => row.body);
   }
 
   /**

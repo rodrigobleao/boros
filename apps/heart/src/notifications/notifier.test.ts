@@ -144,6 +144,22 @@ describe("the subscriptions snapshot for the watchdog", () => {
   });
 });
 
+describe("looking up stored notifications", () => {
+  it("returns the bodies stored for the titles inside the window", async () => {
+    const { n } = setup();
+    await n.emit("heart.problem", "Disk full", "first");
+    await n.emit("heart.problem", "Disk full", "second");
+    await n.emit("heart.problem", "Other", "third");
+    const from = new Date(2000, 0, 1);
+    const to = new Date(2100, 0, 1);
+    expect(n.sentBodies("heart.problem", ["Disk full"], from, to).sort()).toEqual(["first", "second"]);
+    expect(n.sentBodies("heart.problem", ["Disk full"], new Date(2100, 0, 1), to)).toEqual([]);
+    expect(n.sentBodies("heart.problem", [], from, to)).toEqual([]);
+    expect(n.sent("heart.problem", ["Other"], from, to)).toBe(true);
+    expect(n.sent("heart.problem", ["Missing"], from, to)).toBe(false);
+  });
+});
+
 describe("the inbox", () => {
   async function seeded() {
     const t = setup();
