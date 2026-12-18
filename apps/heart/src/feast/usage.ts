@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Hub } from "../core/hub";
 import type { Db } from "../db/database";
 import type { AgentEvent, QuotaReading } from "../runtimes/types";
+import { maskSecrets } from "../transcripts/mask";
 import { WindowCapacity } from "./capacity";
 import { ResetPhrases, resetBody } from "./reset-phrases";
 
@@ -84,7 +85,7 @@ export function readerFailures(db: Pick<Db, "all">): ReaderFailure[] {
       const parsed = StoredFailure.safeParse(raw);
       const runtime = RuntimeId.safeParse(row.key.slice(READER_FAILURE.length));
       if (!parsed.success || !runtime.success) return [];
-      return [{ runtime: runtime.data, ...parsed.data }];
+      return [{ runtime: runtime.data, cause: maskSecrets(parsed.data.cause), at: parsed.data.at }];
     });
 }
 
@@ -125,6 +126,8 @@ export class UsageTracker {
   private lastRefusal: QuotaRefusal | null = null;
   /** When the quota reader of each runtime last ran, whatever its outcome. */
   private lastReadAt = new Map<RuntimeId, number>();
+  /** Each runtime's quota read under way, which a later caller joins instead of reading again. */
+  private pendingReads = new Map<RuntimeId, Promise<boolean>>();
   /** The causes of each runtime's reader failures already warned about since its last good read (boros#1300). */
   private warnedCauses = new Map<RuntimeId, Set<string>>();
   private resetListeners: Array<(runtime: RuntimeId, window: QuotaWindow) => void> = [];
@@ -317,13 +320,32 @@ export class UsageTracker {
     maxAgeMs?: number,
     timeoutMs?: number,
   ): Promise<boolean> {
+    // A read already under way (the tick's, in the background) is joined, never taken as a current reading: a start
+    // waits for the reading it fetches (boros#1349).
+    const pending = this.pendingReads.get(runtime);
+    if (pending) return pending;
     if (maxAgeMs !== undefined && !this.readDue(runtime, maxAgeMs)) return false;
     this.lastReadAt.set(runtime, this.now().getTime());
+    const read = this.read(runtime, reader, warn, timeoutMs).finally(() => {
+      this.pendingReads.delete(runtime);
+    });
+    this.pendingReads.set(runtime, read);
+    return read;
+  }
+
+  /** One call of the reader, and what its answer or failure changes. */
+  private async read(
+    runtime: RuntimeId,
+    reader: (signal: AbortSignal) => Promise<QuotaReading>,
+    warn: (message: string) => void,
+    timeoutMs?: number,
+  ): Promise<boolean> {
     let reading: QuotaReading;
     try {
       reading = await withTimeout(reader, timeoutMs);
     } catch (err) {
-      const cause = err instanceof Error ? err.message : String(err);
+      // A provider's error message is shown in the status and the economy view: masked before it is kept or logged.
+      const cause = maskSecrets(err instanceof Error ? err.message : String(err));
       this.db.kvSet(
         `${READER_FAILURE}${runtime}`,
         JSON.stringify({ cause, at: this.now().toISOString() } satisfies z.infer<typeof StoredFailure>),

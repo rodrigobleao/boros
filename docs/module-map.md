@@ -96,7 +96,7 @@ The shared setup (`setup`, `newCard`, `until`, `chatSays`, `createCards`, `repor
 | `heart/head-cards.test.ts` | 1102 | the head sees and acts on cards (ADR 0012); backlog cards (ADR 0020); a failed action stops the ones that depend on it (FIX-49) |
 | `heart/heart-cards.test.ts` | 711 | the lessons pull request; rescue sessions (ADR 0014); adopting prey items without agents (ADR 0016); card ids; cancelling a card; card branches |
 | `heart/lick-all.test.ts` | 519 | lick all: an interview queue over the backlog (ADR 0030); lick all when a head action fails (FIX-25) |
-| `heart/quota.test.ts` | 1212 | a runtime quota exhausted while a card's question is researched; a runtime quota exhausted while a card runs; lick all across a quota pause (principle 5); quota without probes (HEART-14); quota readings that expire or belong to an old plan (FIX-90); codex quota read while it matters (boros#1349) |
+| `heart/quota.test.ts` | 1323 | a runtime quota exhausted while a card's question is researched; a runtime quota exhausted while a card runs; lick all across a quota pause (principle 5); quota without probes (HEART-14); quota readings that expire or belong to an old plan (FIX-90); codex quota read while it matters (boros#1349) |
 | `heart/retries.test.ts` | 1075 | retrying a blocked card; blocked-card recovery (ADR 0040) |
 | `heart/turns.test.ts` | 600 | a fang that makes no progress (HEART-66); losing the internet (FIX-77); routing on the AI list (ADR 0031) |
 | `heart/board-storage.test.ts` | 229 | a card storage migration under way (FIX-48); the board's cards never wait on GitHub (FIX-59) |
