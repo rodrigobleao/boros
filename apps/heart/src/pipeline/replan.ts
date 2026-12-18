@@ -247,6 +247,11 @@ export function checkPieces(
   const inScope = withinScope(card);
   const problems: string[] = [];
   for (const [i, p] of pieces.entries()) {
+    // A later piece that listed only the branch's files has nothing left once the first piece keeps them (boros#1299).
+    if (p.writeScope.length === 0)
+      problems.push(
+        `piece ${i + 1} has no write scope left: every file it listed is already changed on the card's branch, which the first piece keeps; give its work to the first piece or give it files still to do`,
+      );
     // Implied entries (FIX-229) never count toward the cap, even when the piece lists them.
     const counted = implied
       ? implied.countable({ id: `${pieceArea(card)}-?${i + 1}`, repo: card.repo, writeScope: p.writeScope })

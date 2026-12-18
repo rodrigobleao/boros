@@ -385,6 +385,29 @@ describe("splitting a card whose branch already holds work (boros#1299)", () => 
     expect(readSplit(t.db, "app", "APP-8")?.shared).toEqual([{ entry: "lib/**", owner: "APP-7" }]);
   });
 
+  it("asks again, creating no card, when a later piece listed only files the branch already changed", async () => {
+    const big = card({ id: "APP-7", writeScope: ["src/x.ts", "src/y.ts", "src/z.ts"] });
+    const t = setup([
+      block([
+        { title: "A", acceptance: ["a"], writeScope: ["src/x.ts", "src/z.ts"] },
+        { title: "B", acceptance: ["b"], writeScope: ["src/y.ts"] },
+      ]),
+      block([
+        { title: "A", acceptance: ["a", "b"], writeScope: ["src/x.ts", "src/y.ts"] },
+        { title: "C", acceptance: ["c"], writeScope: ["src/z.ts"] },
+      ]),
+    ]);
+    t.deps.branchFiles = async () => ["src/y.ts"];
+    await t.backend.createCard(project, big);
+    const r = await replanCard(t.deps, project, big, 2, "too wide");
+    expect(r.ok).toBe(true);
+    expect(t.fake.sent[1]).toContain("piece 2 has no write scope left");
+    expect(t.backend.cards.get("app/APP-7")?.writeScope).toEqual(["src/x.ts", "src/y.ts"]);
+    expect(t.backend.cards.get("app/APP-8")?.title).toBe("C");
+    expect(t.backend.cards.get("app/APP-8")?.writeScope).toEqual(["src/z.ts"]);
+    expect(t.backend.cards.has("app/APP-9")).toBe(false);
+  });
+
   it("splits a card without a branch as before: the same pieces, records and brief", async () => {
     const big = card({ id: "APP-7", writeScope: ["src/a.ts", "src/b.ts", "lib/**"] });
     const t = setup([

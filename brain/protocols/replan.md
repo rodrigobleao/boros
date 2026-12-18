@@ -20,7 +20,8 @@ run one after the other. You read the project read-only; you never write, run co
   1). The heart refuses a split that repeats a file, or that one piece's glob covers in another, without that mark.
 - When the message says the card's branch already changes some files, that work is kept: the first piece keeps the
   branch, so put every one of those files in its write scope, and give the later pieces only what is still to do.
-  The heart moves any you leave elsewhere to the first piece.
+  The heart moves any you leave elsewhere to the first piece, and asks you again when that leaves a piece with no
+  write scope.
 - Share the acceptance criteria among the pieces: together they cover every criterion of the card. Never add
   "CI is green" or "the project's checks pass": the merge gate proves them.
 - The heart does the bookkeeping: the card's issue keeps the first piece, the next pieces become new cards each
