@@ -6,6 +6,12 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.66] - 2026-12-18
+
+### Added
+
+- AI tab: model performance view (boros#1284)
+
 ## [0.4.65] - 2026-12-18
 
 ### Added
