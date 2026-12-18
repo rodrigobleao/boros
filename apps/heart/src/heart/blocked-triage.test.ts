@@ -231,6 +231,30 @@ describe("blocked-card triage", () => {
     expect(t.closed()).toBe(0);
     expect(t.froms).toEqual(["branch", "branch"]);
   });
+
+  it("keeps the card's branch and pull request for every action", async () => {
+    const t = heartWith();
+    // APP-1 is retried twice, then escalated past the bound.
+    await exhaustedReview(t);
+    for (let n = 1; n <= 3; n++) {
+      if (n > 1) await block(t, "APP-1", "review_exhausted", "Review still requests changes after 2 rounds");
+      await triaged(t, "APP-1", n);
+      await t.later(n < 3 ? triageBackoffMs(n - 1) : 60 * 60_000);
+    }
+    // APP-2, with its own pull request, stops for a cause triage defers.
+    await addCard(t, "APP-2", { title: "Card APP-2 other" });
+    t.db.kvSet("pr:app/APP-2", pr(8, "APP-2"));
+    await block(t, "APP-2", "ci_failed", "CI still fails after 3 fix attempts");
+    await triaged(t, "APP-2");
+
+    expect(triageRows(t.heart, "app", "APP-1").map((r) => r.action)).toEqual(["retry", "retry", "escalate"]);
+    expect(triageRows(t.heart, "app", "APP-2").map((r) => r.action)).toEqual(["defer"]);
+    // Every retry started on the card's branch, no pull request was closed, and both are still recorded.
+    expect(t.froms).toEqual(["branch", "branch"]);
+    expect(t.closed()).toBe(0);
+    expect(t.db.kvGet("pr:app/APP-1")).toBe(pr(7, "APP-1"));
+    expect(t.db.kvGet("pr:app/APP-2")).toBe(pr(8, "APP-2"));
+  });
 });
 
 describe("blocked-card triage beside the criteria reconciler", () => {
