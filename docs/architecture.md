@@ -325,8 +325,8 @@ current-state tables stay the source of truth: nothing is rebuilt by replaying.
   appended to the analysis archive (`~/.boros/archive`, HEART-162).
 - **Named consumers** (`events/consumers.ts`): each reads in `seq` order from its own cursor in `event_consumers`, at
   least once, so handlers are idempotent; a failing one is retried and reported without holding the others. A new
-  feature that reacts to events registers one on `heart.eventConsumers`, as `card-story` does (the card story, below) and the problem watch
-  (`heart.problem` notifications).
+  feature that reacts to events registers one on `heart.eventConsumers`, as `card-story` does (the card story, below), the problem watch
+  (`heart.problem` notifications) and the incidents' consumers (`incident-notifications`, `heart-problem-issues`…).
 - **Readers.** `GET /api/projects/:slug/events` and `GET /api/cards/:project/:id/events` page by `seq`
   (`?after=<seq>&limit=<1..500>`, answering `{events, next, more}`). The live socket's `events.subscribe`
   (`{project, after}`) sends a project's events past `after`, then each new one (`events/stream.ts`); a client that
@@ -479,8 +479,18 @@ One open problem is one incident (HEART-98, `apps/heart/src/incidents/`). After 
   `incidents/issues.ts`), titled `[<severity>] <title>`: a rise of the count gets at most one comment an hour, a state
   change a comment, and resolving closes the issue. When the incident needs a fix, `fixCard` writes the FIX card's
   block onto that same issue, so the problem never has a second issue; a fix card owns the issue from then on (it is
-  not closed on resolve). Without GitHub, incidents have no issue and the FIX card is created as usual. The heart's
-  wiring of it comes with HEART-184.
+  not closed on resolve). Without GitHub, incidents have no issue and the FIX card is created as usual. The release
+  lag and the heart's own problems use it (below); the rest of the heart's wiring comes with HEART-184.
+- The heart's own problems are incidents (boros#1070, `reportProblem` in `heart/problems.ts`): each cause (its place
+  and its message without paths and numbers, hashed by `problemKey`) is one incident of the `heart-problem` detector,
+  raised and cleared in one pass, so a repeat raises its count and it resolves once the problem stayed away for
+  `incidents.quietMinutes`. The same key files its FIX card once (kv `problem.filed.<key>`), on the incident's own
+  issue (`problemIssues().fixCard`), so a burst of one problem is one incident, one issue and one card. Its opening
+  (or reopening) is told by the producer's `Problem in <where>` alert alone (`RAISED_BY_PRODUCER`), held back when
+  the same cause was told within the hour (FIX-224); a repeat tells nothing (it still feeds the burst watch, ADR
+  0076, and the issue's hourly comment); its later changes are the `incident-notifications` consumer's, and the
+  consumer `heart-problem-issues` comments them on the issue once it is the FIX card. A problem joined to an open
+  card of the same problem, or with no source file of the repository the heart runs from, keeps no issue.
 - Notifications follow the incident (HEART-183, ADR 0096): the consumer `incident-notifications` of the event log,
   registered when the heart is built (before a tick, an operator or the culprit service can change an incident),
   sends one `heart.problem` notification per `incident.changed` event, whoever made the change. A repeat records no

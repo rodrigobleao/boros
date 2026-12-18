@@ -24,8 +24,9 @@ windows are not touched by an outage.
 A write GitHub refuses is never lost silently (FIX-224). A refusal that passes (a rate limit, 429, a timeout) is the
 same kind of outage as a server error: the write stays in the outbox, in order, and is sent again after the cause
 clears or after a restart. A refusal that would never succeed (404, 422…) is reported once, with the write's kind,
-card and content, and dropped. Repeats of one `heart.problem` cause collapse into one notification per hour; the next
-one says how many times it happened since. The collapsed repeats still count for the burst rollback
+card and content, and dropped. Each cause of a heart problem is one incident (boros#1070): you are told when it
+opens and when it resolves (it stayed away for `incidents.quietMinutes`), and a repeat in between only raises its
+count. A cause told within the hour is not told again when it reopens. The repeats still count for the burst rollback
 ([proving a new release](releases-and-rollback.md), ADR 0076).
 
 A network error while the probe answers is a blip: it is handled as before (a `machine.problem` at most once per hour).
