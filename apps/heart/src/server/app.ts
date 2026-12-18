@@ -74,7 +74,7 @@ export interface AppDeps {
   cliToken?: string;
   /** First-run checklist (decision G7): what is still missing on this Mac. */
   setup?: () => Promise<SetupItem[]>;
-  /** Each runtime's status on this Mac, for Settings > AI and the routing matrix (ADR 0056). */
+  /** Each runtime's status on this Mac, for the AI page and the routing matrix (ADR 0056). */
   runtimeStatus?: () => Promise<Partial<Record<RuntimeId, RuntimeStatus>>>;
   /** Runtimes that passed the isolation test: the same predicate the sessions use. */
   isolated?: (runtime: RuntimeId) => boolean;
