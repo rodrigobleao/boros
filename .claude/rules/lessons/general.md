@@ -61,3 +61,4 @@ an area without touching its paths, read its file yourself.
 - There is no 'review' role in ROLES (the reviewer is chew); a card quoting role=review needs it read as an alias of chew (boros#1282)
 - A recovery record is dropped when the card is done: tests of 'crash attempts unchanged' must read the counter during the run (e.g. inside the fake respond) or count card_stops/card_attempts history (boros#1298)
 - Tests that listen on a unix socket (codex-inspector.ts) fail with EPERM in the fang sandbox: guard them with it.skipIf using a socket-listen probe, as in apps/heart/src/runtimes/claude-tools.test.ts (boros#1288)
+- When consolidating a lessons file (.claude/rules/lessons/<area>.md), grep every file and identifier a lesson names before keeping it, and merge only lines that state the same rule: appending an unrelated rule to reach the cap is rejected in review as a bundle (boros#1396)
