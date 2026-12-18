@@ -11,12 +11,12 @@ afterEach(stopHeart);
 
 /**
  * Blocked-card triage (#1278) retries a card whose review is exhausted, with the open findings quoted: these tests are
- * about the rescue round and its stop, so they take back the retry triage scheduled for the card's newest stop.
+ * about the rescue round and its stop, so they wait for triage to be done with the card's newest stop and leave the
+ * retry it scheduled to run like any other.
  */
 async function pastTriage(heart: Heart, card = "APP-1"): Promise<void> {
   const stop = heart.recovery.stops.list("app", card).at(-1)?.id;
   await until(() => triageRows(heart, "app", card).some((r) => r.stopId === stop && r.step === "done"));
-  heart.recovery.clearPending("app", card);
 }
 
 const RESCUE = "### Third review round (rescue)";
@@ -155,7 +155,16 @@ describe("the rescue round (HEART-112)", () => {
       action: "retry",
       cause: "review_exhausted",
     });
+    // Triage's retry is scheduled, not taken back, and a card waiting for it stays out of the digest.
+    expect(t.heart().recovery.get("app", "APP-1")?.dueAt).not.toBeNull();
+    // Once its retries are spent (each run reviews again, never rescuing a second time) the digest sums up the rounds.
+    for (let i = 0; i < 6 && t.heart().recovery.get("app", "APP-1")?.dueAt; i++) {
+      await t.later(3_600_000);
+      await t.bite();
+      await pastTriage(t.heart());
+    }
     expect(t.heart().recovery.get("app", "APP-1")?.dueAt).toBeNull();
+    expect(t.rescues()).toHaveLength(1);
     const item = (await t.heart().digestOf("app")).items.find((i) => i.ref === "APP-1");
     expect(item?.detail ?? item?.title ?? "").toContain("round 1 asked 1 change, round 2 asked 1 change");
   });
@@ -214,9 +223,12 @@ describe("the rescue round (HEART-112)", () => {
     expect(t.status()).toBe("blocked");
     expect(t.rescues()).toHaveLength(1);
     await pastTriage(t.heart());
+    // Triage's retry brings the card back to Ready; its run reviews again but the rescue round stays spent.
     await t.later(3_600_000);
+    expect(t.status()).toBe("ready");
+    await t.bite();
     expect(t.status()).toBe("blocked");
-    expect(t.heart().recovery.get("app", "APP-1")?.dueAt).toBeNull();
+    expect(t.rescues()).toHaveLength(1);
   });
 
   it("lets the rescue round widen the write scope through the usual widening rules", async () => {
