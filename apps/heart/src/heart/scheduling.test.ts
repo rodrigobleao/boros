@@ -11,6 +11,7 @@ import type { StartOptions } from "../runtimes/types";
 import { parseScope } from "../scheduler/scope";
 import { lines, text } from "../scheduler/scope-refresh-testing";
 import { holder, planBatch, RESERVATION_MAX_MS } from "../scheduler/select";
+import { type Hold, holdLine, holdReportKey, readHoldReport } from "../scheduler/waits";
 
 afterEach(stopHeart);
 
@@ -428,5 +429,137 @@ describe("cards in CI, the merge or a review wait share files without counting (
     expect(plan.picked).toEqual([]);
     expect(plan.waiting.get("NEW-1")).toContain("O-1 moves, splits or deletes src/a.ts");
     expect(plan.waiting.get("NEW-2")).toContain("O-2 moves, splits or deletes src/b.ts");
+  });
+});
+
+describe("a hold nothing is fixing degrades to one slot (boros#1424)", () => {
+  const ready = (id: string, writeScope: string[]) =>
+    Card.parse({
+      ...newCard(id, { writeScope }),
+      title: `Degraded ${id}`,
+      project: "app",
+      status: "ready",
+      createdAt: "2026-01-01T00:00:00Z",
+    });
+
+  /** Three independent Ready cards behind an open circuit breaker; a started card stays in freshScope. */
+  async function behindBreaker(halfOpenAt: (now: Date) => string | null) {
+    const t = setup({ respond: () => report("done", { lessons: [] }) });
+    const project = t.heart.projects.get("app");
+    for (const c of [
+      ready("APP-1", ["src/a.ts"]),
+      ready("APP-2", ["src/b.ts"]),
+      ready("APP-3", ["src/c.ts"]),
+    ])
+      await t.backend.createCard(project, c);
+    await t.heart.cards(project);
+    const now = t.heart.now();
+    t.heart.d.db.kvSet(
+      "safety.breaker.app",
+      JSON.stringify({
+        cause: "3 code failures",
+        openedAt: now.toISOString(),
+        halfOpenAt: halfOpenAt(now),
+        coolDownMs: null,
+        trial: null,
+      }),
+    );
+    let release = () => {};
+    const held = new Promise<null>((resolve) => {
+      release = () => resolve(null);
+    });
+    Object.assign(t.heart, { freshScope: () => held });
+    t.heart.economy.setEat("app", "eating", null);
+    const finish = async () => {
+      t.heart.economy.setEat("app", "paused", "bask");
+      release();
+      await waitFor("the runs to end", () => t.heart.running.size === 0);
+    };
+    return { ...t, finish };
+  }
+
+  it("starts one card, and only one, when the open breaker has no half-open try", async () => {
+    const t = await behindBreaker(() => null);
+
+    await t.heart.tick();
+    await t.heart.tick();
+
+    expect([...t.heart.running.keys()]).toEqual(["app/APP-1"]);
+    const reported = readHoldReport(t.heart.d.db.kvGet(holdReportKey("app")));
+    expect(reported?.holds.map((h) => [h.kind, h.remedy.inFlight])).toEqual([["circuit-breaker", false]]);
+    expect(holdLine(reported?.holds[0] as Hold)).toContain(
+      "nothing is fixing it now, so it degrades to one slot",
+    );
+    await t.finish();
+  });
+
+  it("still holds every card while the breaker's half-open try is due", async () => {
+    const t = await behindBreaker((now) => new Date(now.getTime() + 60 * 60_000).toISOString());
+
+    await t.heart.tick();
+
+    expect(t.heart.running.size).toBe(0);
+    const reported = readHoldReport(t.heart.d.db.kvGet(holdReportKey("app")));
+    expect(reported?.holds.map((h) => [h.kind, h.remedy.inFlight, h.cards])).toEqual([
+      ["circuit-breaker", true, ["APP-1", "APP-2", "APP-3"]],
+    ]);
+    // Held only until the half-open try, the eat waits instead of ending.
+    expect(t.heart.economy.eatState("app").state).toBe("eating");
+    await t.finish();
+  });
+});
+
+describe("the heart's idle-with-work alert (boros#1424)", () => {
+  it("notes it once to the head and adds one digest item after scheduler.idleAlertMinutes with Ready cards held", async () => {
+    let clock = new Date("2026-12-18T10:00:00Z");
+    const t = setup({ respond: () => report("done", { lessons: [] }) }, undefined, { now: () => clock });
+    const project = t.heart.projects.get("app");
+    await t.backend.createCard(
+      project,
+      Card.parse({
+        ...newCard("APP-1", { writeScope: ["src/a.ts"] }),
+        title: "Idle APP-1",
+        project: "app",
+        status: "ready",
+        createdAt: "2026-01-01T00:00:00Z",
+      }),
+    );
+    await t.heart.cards(project);
+    // An open breaker whose half-open try is hours away holds the card: nothing starts, and the eat waits.
+    t.heart.d.db.kvSet(
+      "safety.breaker.app",
+      JSON.stringify({
+        cause: "3 code failures",
+        openedAt: clock.toISOString(),
+        halfOpenAt: new Date(clock.getTime() + 3 * 60 * 60_000).toISOString(),
+        coolDownMs: null,
+        trial: null,
+      }),
+    );
+    const notes: string[] = [];
+    Object.assign(t.heart, {
+      noteForHead: (slug: string | null, note: string) => {
+        if (slug === "app" && note.includes("started nothing")) notes.push(note);
+      },
+    });
+    t.heart.economy.setEat("app", "eating", null);
+    const idleItems = async () =>
+      (await t.heart.digest.view("app")).items.filter((i) => i.title === "Idle with Ready work");
+
+    await t.heart.tick();
+    clock = new Date(clock.getTime() + 10 * 60_000);
+    await t.heart.tick();
+    expect(notes).toEqual([]);
+    clock = new Date(clock.getTime() + 5 * 60_000);
+    await t.heart.tick();
+    clock = new Date(clock.getTime() + 5 * 60_000);
+    await t.heart.tick();
+
+    expect(t.heart.running.size).toBe(0);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toContain("circuit breaker 15 min");
+    const items = await idleItems();
+    expect(items).toHaveLength(1);
+    expect(items[0]?.detail).toBe(notes[0]);
   });
 });

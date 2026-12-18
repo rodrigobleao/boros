@@ -84,4 +84,10 @@ export const schedulerSection = z.object({
    * backlog cards are promoted to Ready (HEART-148, delivery waves of ADR 0066). 0 never promotes a wave.
    */
   wavePromoteAt: z.number().int().min(0).default(3),
+  /**
+   * After this many minutes with free agent slots, quota available and Ready cards but no card started, the
+   * idle-with-work detector notes it for the head and adds one digest item naming each hold and how long it held
+   * (boros#1424). Once per idle stretch.
+   */
+  idleAlertMinutes: z.number().int().min(1).default(15),
 });

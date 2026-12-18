@@ -11,6 +11,10 @@ tick: an origin that does not answer within 30 seconds makes that reading fail, 
   push, no new card starts on that repository (automatic retries wait too), and a critical fix card is filed with the
   failing jobs' log (on its issue and in its fang's brief) and the commits since the last green main. It starts first,
   by an eat or a bite, beside the slots and past any reservation or shared-file limit.
+- While the fix card is being filed, runs or can start, the hold stays whole. Once nothing is fixing main (the fix
+  card is done, blocked or cancelled and main is still red), the hold degrades to one slot (ADR 0101, boros#1424): in
+  an eating project, one card the red main alone holds starts at a time, and `inspect_scheduler` lists the hold with
+  its remedy and `nothing is fixing it now, so it degrades to one slot`.
 - A card whose CI fails while main is red is not blocked and is charged no attempt: it waits, then CI runs again on its
   branch rebased on the fixed main.
 - If the fix card ends blocked or cancelled, boros reverts the culprit merge (the first commit since the last green

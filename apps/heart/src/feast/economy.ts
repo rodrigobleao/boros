@@ -7,6 +7,15 @@ import { type QuotaWindow, type UsageTracker, windowLabel } from "./usage";
 
 export type EatState = "eating" | "paused" | "idle";
 
+/**
+ * When a project's Ready cards are free again, if every one is held only by a hold with a known expiry (boros#1424):
+ * the earliest expiry, or null when there is no Ready card or one of them is held without a known expiry (null).
+ */
+export function heldOnlyUntil(expiries: ReadonlyArray<string | null>): string | null {
+  if (expiries.length === 0 || expiries.some((e) => e === null)) return null;
+  return [...(expiries as string[])].sort()[0] ?? null;
+}
+
 /** A window this full refuses work: eats pause here, never earlier (the whole window is used, boros#1202). */
 const FULL = 100;
 
@@ -319,11 +328,21 @@ export class Economy {
     return nextProject(states);
   }
 
-  /** An eat ends when nothing runs and nothing more can start. */
-  finish(projects: string[], busy: (project: string) => boolean, states: ProjectFeastState[]): void {
+  /**
+   * An eat ends when nothing runs and nothing more can start. One whose Ready cards are held only by holds with a known
+   * expiry (`heldUntil`: a breaker's halfOpenAt, a quota wake-up; boros#1424) does not end: it waits, and its cards
+   * start at the tick after the expiry.
+   */
+  finish(
+    projects: string[],
+    busy: (project: string) => boolean,
+    states: ProjectFeastState[],
+    heldUntil: (project: string) => string | null = () => null,
+  ): void {
     for (const p of projects) {
       if (this.eatState(p).state !== "eating" || busy(p)) continue;
       if (states.find((x) => x.project === p)?.hasStartable) continue;
+      if (heldUntil(p) !== null) continue;
       this.setEat(p, "idle", null);
       if (this.d.finished) this.d.finished(p);
       else this.d.notify("eat.finished", `Eat finished for ${p}`, "No more ready cards", `/p/${p}/board`);
