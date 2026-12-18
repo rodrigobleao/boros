@@ -259,8 +259,11 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   A head's batch does not stall on one failure (FIX-242): `set_priority` changes the backlog or Ready cards it can and
   lists the skipped ones with their status; a `cancel_card` depends on a failed action only through its own card, not
   through a card its reason mentions; a batch that ends with a failed or not-run action gives the head one
-  heart-initiated turn with the failures; and a head chat message refused for quota is stored (kv `head-quota:<session>`)
-  and sent again by the tick after the window resets (`HeartQuota.pauseHead`, `continuePausedHeads`). Only the head's
+  heart-initiated turn with the failures; and a head chat message refused for quota first moves to the next eligible AI
+  of the head's routing chain (boros#1285, `SessionManager.send`: each AI once per turn, the chat's conversation as the
+  new head's seed, the refused turn's tool calls told and an action it already ran refused if repeated). Only when no
+  AI is left is it stored (kv `head-quota:<session>`, the global head's too) and sent again by the tick after the
+  runtime that refused last resets, also after a restart (`HeartQuota.pauseHead`, `continuePausedHeads`). Only the head's
   answer to that message ends the pause: a turn of the heart's meanwhile never replaces it, a further message of the
   user waits with it, and a lick all interview that gave up gets no failure turn (`interview.actionRetries` bounds it).
 - **Notifier** (`notifications/`): stores every event and pushes it by its level: `passive` never, `active` in the
@@ -463,7 +466,10 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
 - **Claude** — Claude Agent SDK. Loads the repository's own settings (`settingSources: ["project"]`), never your
   personal `~/.claude`. boros's control skills are mounted as a plugin into heads. The SDK sandbox is configured from the boros policy and fails
   closed. `rate_limit_event` gives the 5-hour and weekly usage. A refusal is read only from an error result whose whole text is
-  the refusal sentence, never from the model's text in a successful turn.
+  the refusal sentence, never from the model's text in a successful turn. The one exception is the refusal wrapped
+  in a failed compaction ("Prompt is too long · automatic compaction failed: You've hit your … limit · resets …"):
+  when it is the whole text, even of a successful result, it is that quota refusal, and Claude Code's own copy of it
+  is never delivered as the assistant's answer (boros#1285).
 - **Codex** — `codex exec --json` with its own sandbox mode. Off by default; enabled after it passes the isolation
   test. Its `rate_limits` (primary and secondary) are mapped to the same `session` and `weekly` windows.
 - **Fake** — deterministic test double used by the test suite and demos.

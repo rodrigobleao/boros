@@ -157,7 +157,8 @@ function zoneOffsetMinutes(utcMs: number, zone: string): number {
   );
   const n = (k: string) => Number(parts[k] ?? 0);
   const wall = Date.UTC(n("year"), n("month") - 1, n("day"), n("hour"), n("minute"));
-  return Math.round((wall - utcMs) / 60_000);
+  // The wall time is read to the minute: so is the instant it is compared with, or seconds skew the offset.
+  return Math.round((wall - Math.floor(utcMs / 60_000) * 60_000) / 60_000);
 }
 
 /** Claude's windows, in minutes: the 5-hour session and the 7-day week. */
@@ -189,10 +190,18 @@ const MAX_REFUSAL_LENGTH = 200;
 /** The wrapper a failed compaction puts around a quota refusal (boros#1285), anchored at the start of the text. */
 const COMPACTION_WRAPPER = /^prompt is too long\s*[·:\u2013-]\s*automatic compaction failed:\s*/i;
 
+/**
+ * The whole of a wrapped refusal: the limit, then at most its reset clause ("· resets 9pm (America/Fortaleza)"), and
+ * nothing after it, so an answer that starts with the sentence and goes on explaining it is the model's own text.
+ */
+const WRAPPED_REFUSAL =
+  /^you(?:'|’)ve hit your [^·\n]*?limit(?:\s*·\s*resets\s+(?:[a-z]{3}\s+\d{1,2},?\s*)?(?:\d{1,2}(?::\d{2})?\s*(?:am|pm))?(?:\s*\([^()\n]*\))?)?\s*\.?$/i;
+
 /** Whether the whole text is a quota refusal wrapped in a failed compaction: no model answers with exactly that. */
 export function compactionRefusal(text: string): boolean {
   const trimmed = text.trim();
-  return COMPACTION_WRAPPER.test(trimmed) && quotaRefusal(trimmed) !== null;
+  if (!COMPACTION_WRAPPER.test(trimmed)) return false;
+  return WRAPPED_REFUSAL.test(trimmed.replace(COMPACTION_WRAPPER, "")) && quotaRefusal(trimmed) !== null;
 }
 
 export function quotaRefusal(
@@ -240,7 +249,9 @@ function refusalReset(today: number, now: number, windowMs: number, context: Ref
   for (const at of candidates) {
     if (at > now) continue;
     if (now - at <= graceMs) return now;
-    if (Number.isFinite(last) && Math.abs(at - last) <= windowMs && now - at <= windowMs) return now;
+    // Only a reset that already came can be the one happening now: a reported reset still ahead is the next one.
+    if (Number.isFinite(last) && last <= now && Math.abs(at - last) <= windowMs && now - at <= windowMs)
+      return now;
   }
   const ahead = candidates.find((at) => at > now);
   return ahead !== undefined && ahead - now <= windowMs ? ahead : null;

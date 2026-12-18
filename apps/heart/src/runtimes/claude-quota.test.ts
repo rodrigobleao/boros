@@ -198,6 +198,38 @@ describe("Claude quota refusals wrapped in a failed compaction (boros#1285)", ()
     expect(events.at(-1)).toMatchObject({ type: "result", isError: false });
   });
 
+  it("emits no quota event for an answer that starts with the sentence and goes on explaining it", () => {
+    const answer = `${WEEKLY} — that is the error in your log.`;
+    const events = translate(assistant(answer), result(answer, false));
+    expect(events.filter((e) => e.type === "rate_limit")).toEqual([]);
+    expect(events.filter((e) => e.type === "text")).toEqual([{ type: "text", text: answer }]);
+    expect(events.at(-1)).toMatchObject({ type: "result", isError: false });
+  });
+
+  it("reads the next 9pm after a weekly reading that names that same reset", () => {
+    const stream = new ClaudeStream({}, () => now);
+    stream.translate({
+      type: "rate_limit_event",
+      rate_limit_info: {
+        status: "allowed_warning",
+        rateLimitType: "seven_day",
+        utilization: 0.97,
+        resetsAt: Date.parse("2026-12-05T00:00:00Z") / 1000,
+      },
+    } as unknown as Message);
+    expect(stream.translate(result(WEEKLY, false))[0]).toMatchObject({
+      window: "weekly",
+      resetsAt: "2026-12-05T00:00:00.000Z",
+    });
+  });
+
+  it("reads the next 9pm on a clock that is not on the minute", () => {
+    const events = new ClaudeStream({}, () => Date.parse("2026-12-04T16:57:45Z")).translate(
+      result(WEEKLY, false),
+    );
+    expect(events[0]).toMatchObject({ window: "weekly", resetsAt: "2026-12-05T00:00:00.000Z" });
+  });
+
   it("emits no quota event for a plain context overflow with no quota cause", () => {
     const events = translate(result("Prompt is too long", true));
     expect(events.map((e) => e.type)).toEqual(["result"]);

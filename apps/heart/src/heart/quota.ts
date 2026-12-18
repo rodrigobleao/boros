@@ -252,8 +252,8 @@ export class HeartQuota {
 
   /**
    * A head chat's message the runtime refused for quota (FIX-242): kept in the state database until the window
-   * resets or the next try (`feast.quotaRetryMinutes`), then sent again by the heart. Only the chat's heads: an
-   * interview of lick all has its own pause. False when the chat is no head's.
+   * resets or the next try (`feast.quotaRetryMinutes`), then sent again by the heart. A project's head chats and the
+   * global head (boros#1285): an interview of lick all has its own pause. False for any other session.
    *
    * A message already waiting stays: only its own answer ends the pause (`answeredHead`). A refused turn of the
    * heart's (a brief, command results) never takes its place, and a further message of the user waits with it.
@@ -267,7 +267,7 @@ export class HeartQuota {
     /** The refused turn: who sent it, and whether it was the heart sending the waiting message again. */
     turn: { from: "user" | "heart"; resuming: boolean } = { from: "user", resuming: false },
   ): boolean {
-    if (info.kind !== "head") return false;
+    if (info.kind !== "head" && info.kind !== "global") return false;
     const now = this.now().getTime();
     const minutes = this.d.settings.get().feast.quotaRetryMinutes;
     const resets = refusal.resetsAt ? Date.parse(refusal.resetsAt) : Number.NaN;
@@ -289,10 +289,10 @@ export class HeartQuota {
     };
     this.d.db.kvSet(`${HEAD_PAUSE}${info.id}`, JSON.stringify(pause));
     if (!waiting && !previous) {
-      const at = new Date(now + untilReset).toLocaleTimeString(undefined, {
-        hour: "2-digit",
-        minute: "2-digit",
-      });
+      // The reset itself, as the provider named it: the margin boros waits after it is its own.
+      const at = new Date(
+        Number.isFinite(resets) ? Math.max(resets, now) : now + untilReset,
+      ).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
       this.sessionMessage(
         info.project,
         info.id,
@@ -369,21 +369,38 @@ export class HeartQuota {
     return woken.map((p) => p.sessionId);
   }
 
-  /** Send every head chat whose quota pause is due its message again, in the background; it answers once. */
+  /**
+   * Send every head chat whose quota pause is due its message again, in the background; it answers once. A chat whose
+   * session a restart ended is started again from its own messages (its row reads ended after boot recovery, so only an
+   * archived chat, or one boros no longer knows, drops its waiting message). The global head starts a new session, which
+   * the waiting message moves to.
+   */
   continuePausedHeads(this: Heart): void {
     const now = this.now().getTime();
     for (const { sessionId, ...pause } of this.headPauses()) {
       if (Date.parse(pause.retryAt) > now || this.unpausing.has(sessionId)) continue;
       const info = this.sessions.get(sessionId);
-      if (!info || info.state === "ended" || info.chat?.archivedAt) {
+      if (!info || info.chat?.archivedAt || (info.kind !== "head" && info.kind !== "global")) {
         this.d.db.run("DELETE FROM kv WHERE key = ?", `${HEAD_PAUSE}${sessionId}`);
         continue;
       }
       this.unpausing.add(sessionId);
+      let target = sessionId;
       const send = async () => {
         try {
+          let head = info;
+          if (!this.sessions.isLive(sessionId)) {
+            if (info.kind === "global") {
+              head = this.head(null);
+              if (head.id !== sessionId) {
+                this.d.db.run("DELETE FROM kv WHERE key = ?", `${HEAD_PAUSE}${sessionId}`);
+                this.d.db.kvSet(`${HEAD_PAUSE}${head.id}`, JSON.stringify(pause));
+                target = head.id;
+              }
+            } else head = this.reviveChat(sessionId);
+          }
           await this.headTurn(
-            this.sessions.isLive(sessionId) ? info : this.reviveChat(sessionId),
+            head,
             `The runtime's quota stopped your last turn: continue it where it stopped. The message you were answering:\n\n${pause.message}`,
             "heart",
             { resuming: pause },
@@ -392,9 +409,9 @@ export class HeartQuota {
           // Tried again later, not on every tick; what waits now may hold a later message of the user too.
           const retry = this.d.settings.get().feast.quotaRetryMinutes * 60_000;
           this.d.db.kvSet(
-            `${HEAD_PAUSE}${sessionId}`,
+            `${HEAD_PAUSE}${target}`,
             JSON.stringify({
-              ...(this.headPause(sessionId) ?? pause),
+              ...(this.headPause(target) ?? pause),
               retryAt: new Date(now + retry).toISOString(),
             }),
           );
