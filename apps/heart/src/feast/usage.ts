@@ -283,10 +283,14 @@ export class UsageTracker {
    * reader last ran in this process: the reading tells nothing any more, however young it is (boros#1349).
    */
   expiredSinceRead(runtime: RuntimeId): boolean {
+    return this.expiredAfter(runtime, this.lastReadAt.get(runtime) ?? Number.NEGATIVE_INFINITY);
+  }
+
+  /** Whether a window of the runtime's reading expired after `tried` (ms) and by now. */
+  private expiredAfter(runtime: RuntimeId, tried: number): boolean {
     const known = this.raw(runtime);
     if (!known) return false;
     const now = this.now().getTime();
-    const tried = this.lastReadAt.get(runtime) ?? Number.NEGATIVE_INFINITY;
     return [known.session, known.weekly].some((w) => {
       const expiry = w.at ? readingExpiry(w) : null;
       return expiry !== null && expiry <= now && expiry > tried;
@@ -340,10 +344,13 @@ export class UsageTracker {
   ): Promise<boolean> {
     // A read already under way (the tick's, in the background) is joined, never taken as a current reading: a start
     // waits for the reading it fetches (boros#1349). A joined read that began before a window's reset passed may
-    // answer with the old window: then the reading is still expired, and it is read again here.
+    // answer with the old window: then the reading is still expired, and it is read again here. Expiry is judged
+    // against when the joined read began, never the newest `lastReadAt`: another caller that joined the same read may
+    // already have started the next one, and this caller must wait for that one too (boros#1349).
     for (let pending = this.pendingReads.get(runtime); pending; pending = this.pendingReads.get(runtime)) {
+      const began = this.lastReadAt.get(runtime) ?? Number.NEGATIVE_INFINITY;
       const answered = await pending;
-      if (!this.expiredSinceRead(runtime)) return answered;
+      if (!this.expiredAfter(runtime, began)) return answered;
     }
     if (maxAgeMs !== undefined && !this.readDue(runtime, maxAgeMs)) return false;
     this.lastReadAt.set(runtime, this.now().getTime());

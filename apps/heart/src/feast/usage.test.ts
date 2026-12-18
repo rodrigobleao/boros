@@ -365,6 +365,47 @@ describe("a quota reader read while it matters (boros#1349)", () => {
     expect(t.usage.get("codex").session).toMatchObject({ usedPct: 4, unknownSince: null });
   });
 
+  it("makes every caller that joined a read begun before the reset wait for the read after it", async () => {
+    const t = setup();
+    const resetsAt = iso(NOW + 2 * MIN);
+    t.usage.onRateLimit("codex", reading({ utilization: 1, resetsAt, source: "quota_reader" }));
+    t.advance(1);
+    const gates: Array<() => void> = [];
+    let reads = 0;
+    const reader = (): ReturnType<typeof fresh> => {
+      reads++;
+      const old = reads === 1;
+      return new Promise((resolve) => {
+        gates.push(() =>
+          old
+            ? resolve({ session: { usedPct: 100, windowMinutes: 300, resetsAt }, weekly: null })
+            : resolve(fresh()),
+        );
+      });
+    };
+    const early = t.usage.refresh("codex", reader, () => {});
+    t.advance(2);
+    // The tick's read and a before-start read both join the read that began before the reset.
+    const tick = t.usage.refresh("codex", reader, () => {}, 5 * MIN);
+    let startAnswered = false;
+    const beforeStart = t.usage
+      .refresh("codex", reader, () => {}, 5 * MIN)
+      .then((changed) => {
+        startAnswered = true;
+        return changed;
+      });
+    gates[0]?.();
+    await early;
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    expect(reads).toBe(2);
+    expect(startAnswered).toBe(false);
+    gates[1]?.();
+    expect(await tick).toBe(true);
+    expect(await beforeStart).toBe(true);
+    expect(reads).toBe(2);
+    expect(t.usage.get("codex").session).toMatchObject({ usedPct: 4, unknownSince: null });
+  });
+
   it("joins a read that began after the reset without reading a second time", async () => {
     const t = setup();
     t.usage.onRateLimit("codex", reading({ utilization: 1, resetsAt: iso(NOW + 2 * MIN) }));
