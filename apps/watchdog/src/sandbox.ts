@@ -124,6 +124,19 @@ export const DENIED_PROGRAMS = [
   "/usr/bin/automator",
 ];
 
+/** The configured incidents folder's real path (config.ts linkIncidentsFolder); null until the watchdog sets it. */
+let incidentsWritable: string | null = null;
+
+/**
+ * Lets every repair profile write to the watchdog's incidents folder, and to nothing new besides it (nothing in it may
+ * be executed, like the other writable folders). Set once from the config at start (main.ts); repair.ts builds a
+ * profile per run, so this is a process-wide setting. Pass the folder's real path: Seatbelt matches real paths.
+ */
+export function allowIncidentsWrites(realPath: string | null): void {
+  if (realPath !== null) seatbeltPath(realPath);
+  incidentsWritable = realPath;
+}
+
 export interface RepairSandbox {
   /** The only folders it may write: the agent's working copy and temporary folder. */
   writable: string[];
@@ -132,7 +145,8 @@ export interface RepairSandbox {
 }
 
 /**
- * The repair agent's Seatbelt profile. It writes only to its working copy and its temporary folder and reads no
+ * The repair agent's Seatbelt profile. It writes only to its working copy, its temporary folder and the watchdog's
+ * incidents folder (allowIncidentsWrites), and reads no
  * credential. Network stays open (its model's API); without credentials it cannot push to GitHub.
  *
  * It acts on the heart only through the watchdog's operations. Seatbelt cannot filter what a process says to launchd,
@@ -144,7 +158,7 @@ export interface RepairSandbox {
 export function repairProfile(s: RepairSandbox): string {
   const list = (paths: string[], kind: "subpath" | "literal") =>
     paths.map((p) => `(${kind} ${seatbeltPath(p)})`).join(" ");
-  const writable = list(s.writable, "subpath");
+  const writable = list(incidentsWritable ? [...s.writable, incidentsWritable] : s.writable, "subpath");
   return [
     "(version 1)",
     "(allow default)",

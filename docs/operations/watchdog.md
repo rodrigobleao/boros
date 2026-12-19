@@ -47,11 +47,11 @@ marked `repairing` while the agent works, and the heart leaves it alone until th
 - **Command.** `repairCommand` in the watchdog's `config.json` (a list: program and arguments); without it, Claude
   Code headless (`claude -p --permission-mode bypassPermissions`). It runs in the working copy for at most 60
   minutes, then it is killed with everything it started.
-- **Sandbox.** `sandbox-exec` with a profile that writes only to the working copy and the repair's temporary folder
-  (`$TMPDIR`, `<data folder>/watchdog/repair/<time>/tmp`); denies reading `~/.ssh`, `~/.config/gh`, `~/.netrc`,
+- **Sandbox.** `sandbox-exec` with a profile that writes only to the working copy, the repair's temporary folder
+  (`$TMPDIR`, `<data folder>/watchdog/repair/<time>/tmp`) and a configured incidents folder (`incidentsDir`); denies reading `~/.ssh`, `~/.config/gh`, `~/.netrc`,
   git's stored credentials, the CLI token, the VAPID keys and the push subscriptions; denies the keychain and the
   SSH agent. Seatbelt cannot filter what a process says to launchd, so the profile limits which code runs: no file
-  in the two writable folders can be executed or loaded as native code (a copy of `launchctl`, a program the agent
+  in the writable folders can be executed or loaded as native code (a copy of `launchctl`, a program the agent
   built or downloaded), and `launchctl`, `security`, `osascript`, `open`, `shortcuts` and `automator` cannot run. The
   agent can signal and inspect only its own processes (never the heart or the watchdog), start no launchd job, and
   send no Apple Event or LaunchServices request, which would run something outside the sandbox. The cost: scripts
@@ -135,6 +135,13 @@ for the same episode only raises the incident's count, so one incident never yie
 could not be filed stays for the next round, and a file that is no incident is kept as `<file>.invalid`. A file still
 marked `repairing` waits for the repair agent's report; a mark older than 2 hours (a watchdog that never finished its
 agent) is filed without it.
+
+**Incidents folder.** `incidentsDir` in the watchdog's `config.json` (an absolute path; optional) moves the incident
+files elsewhere. At start the watchdog creates that folder, moves into it what a previous run left in
+`<data folder>/watchdog/incidents/` and replaces that folder with a link to it, so every writer (the ladder's episodes,
+the database repair, the repair agent's report) and the heart's reader keep using `<data folder>/watchdog/incidents/`.
+The repair agent's sandbox may also write to the folder's real path, and nothing in it may run. Without the setting
+nothing changes. When the link cannot be made, the watchdog logs why and keeps the incidents in its own folder.
 
 **Commands.** `boros watchdog status` reads `<data folder>/watchdog/status.json`, so it works while the heart is
 down. `boros watchdog restart` leaves a request the watchdog takes within 5 seconds: a graceful restart, followed by
