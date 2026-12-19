@@ -53,6 +53,15 @@ describe("analysis proposals", () => {
       expect(AnalysisProposal.safeParse(proposal).success, name).toBe(true);
     }
   });
+  it("refuses a set_priority with a priority or rank the heart would refuse", () => {
+    const base = { action: "set_priority", reason: "x" };
+    expect(AnalysisProposal.safeParse({ ...base, cards: [{ card: "#1", priority: "urgent" }] }).success).toBe(
+      false,
+    );
+    expect(
+      AnalysisProposal.safeParse({ ...base, cards: [{ card: "#1", priority: "high", rank: 0 }] }).success,
+    ).toBe(false);
+  });
   it("refuses an action that is not a command shape", () => {
     expect(AnalysisProposal.safeParse({ action: "drop_database", reason: "x" }).success).toBe(false);
     expect(AnalysisProposal.safeParse({ action: "cancel_card", card: "#12" }).success).toBe(false);

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CARD_REF } from "./card-ref";
+import { CardPriority, CardRank } from "./domain";
 import { HeartAction, OperatorAction, RunCommandAction } from "./protocol";
 
 /**
@@ -79,8 +80,8 @@ export const AnalysisProposal = z.lazy(() =>
         .array(
           z.strictObject({
             card: CardRef,
-            priority: z.string().min(1),
-            rank: z.number().int().optional(),
+            priority: CardPriority,
+            rank: CardRank.optional(),
           }),
         )
         .min(1)
