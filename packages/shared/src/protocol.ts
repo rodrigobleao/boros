@@ -12,6 +12,7 @@ import {
   Project,
 } from "./domain";
 import type { LoggedEvent } from "./events";
+import { ReviewState } from "./review";
 import {
   Effort,
   type EventName,
@@ -321,6 +322,8 @@ export const ChatMessage = z.object({
   at: z.string(),
   /** Parsed by the heart from a head message's ```boros-questions block; never stored (ADR 0021). */
   questions: z.array(QuestionGroup).optional(),
+  /** The analysis report this message carries (HEART-83): a backlog review the user may apply finding by finding. */
+  review: z.lazy(() => ReviewState).optional(),
 });
 export type ChatMessage = z.infer<typeof ChatMessage>;
 
@@ -770,6 +773,8 @@ export type ServerMessage =
   | { type: "digest.updated"; project: string }
   /** The project's `lick all` queue changed (ADR 0030): fetch it again. */
   | { type: "interviews.updated"; project: string }
+  /** A chat's review changed (findings applied or skipped): fetch it again. */
+  | { type: "review.updated"; sessionId: string; project: string }
   | { type: "usage.updated"; usage: UsageSnapshot }
   | { type: "feast.updated"; feast: FeastState }
   /** boros went offline or came back (FIX-77). */
