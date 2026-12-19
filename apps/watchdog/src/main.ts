@@ -48,7 +48,8 @@ function start(config: WatchdogConfig): void {
   const log = logger(config.logFile);
   const now = () => new Date();
   try {
-    // Every incident writer goes through <stateDir>/incidents, linked to the configured folder.
+    // Every incident writer goes through <stateDir>/incidents, linked to the configured folder. Only a configured
+    // folder opens to the repair sandbox: the default one stays out of its reach.
     allowIncidentsWrites(linkIncidentsFolder(config));
   } catch (e) {
     // The watchdog must keep supervising the heart: its incidents stay in <stateDir>/incidents meanwhile.

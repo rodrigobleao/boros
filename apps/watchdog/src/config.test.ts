@@ -80,7 +80,7 @@ describe("linkIncidentsFolder", () => {
 
   it("leaves the default incidents folder a real folder", () => {
     const stateDir = join(tempDir("config"), "watchdog");
-    linkIncidentsFolder(config(stateDir));
+    expect(linkIncidentsFolder(config(stateDir))).toBeNull();
     expect(lstatSync(join(stateDir, "incidents")).isDirectory()).toBe(true);
   });
 });

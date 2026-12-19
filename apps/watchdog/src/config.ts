@@ -112,23 +112,25 @@ export function incidentsFolder(config: WatchdogConfig): string {
 /**
  * Points `<stateDir>/incidents`, where every incident writer and the heart's reader look, at the configured
  * incidents folder: creates the folder, moves into it the files a previous run left in a real `<stateDir>/incidents`,
- * and replaces that one with a link. Returns the folder's real path (the sandbox matches real paths). Does nothing but
- * create the folder when none is configured. Throws with the path that failed.
+ * and replaces that one with a link. Returns the configured folder's real path (the sandbox matches real paths), for
+ * the repair sandbox to write to; null when none is configured (or it is the default), where it only creates the
+ * default folder and the sandbox gains nothing. Throws with the path that failed.
  */
-export function linkIncidentsFolder(config: WatchdogConfig): string {
+export function linkIncidentsFolder(config: WatchdogConfig): string | null {
   const target = incidentsFolder(config);
   const link = join(config.stateDir, DEFAULT_INCIDENTS);
   try {
     mkdirSync(target, { recursive: true });
     const real = realpathSync(target);
     mkdirSync(config.stateDir, { recursive: true });
-    if (resolve(target) === resolve(link)) return real;
+    if (resolve(target) === resolve(link)) return null;
     if (existsSync(link) || isLink(link)) {
       if (isLink(link)) {
         if (resolve(config.stateDir, readlinkSync(link)) === resolve(target)) return real;
         unlinkSync(link);
       } else if (realpathSync(link) === real) {
-        return real;
+        // The configured path is the default folder under another name: nothing new for the sandbox.
+        return null;
       } else {
         for (const name of readdirSync(link)) moveInto(join(link, name), join(real, name));
         rmdirSync(link);
