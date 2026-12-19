@@ -3,6 +3,7 @@ import type { Card, Project } from "@boros/shared";
 import { z } from "zod";
 import type { Db } from "../../db/database";
 import { Git } from "../../git";
+import { type HealInput, type HealOutcome, RunnerCi } from "../ci-heal";
 import type { CardRunner } from "../runner";
 
 /**
@@ -191,5 +192,27 @@ export class RunnerLoopGuard {
     const { nextAt: _, ...started } = step.record;
     this.d.db.kvSet(loopKey(project.slug, card.id), JSON.stringify(started));
     return null;
+  }
+
+  /**
+   * One merge round (HEART-29), gated by the card's merge and CI loop: a round that starts on the same commit and the
+   * same CI run as the one before waits its backoff first, and past `pipeline.loopLimit` rounds the card blocks with
+   * cause no_progress_loop instead. A merge forgets the loop.
+   */
+  async loopedMergeHealing(this: CardRunner, m: HealInput): Promise<HealOutcome> {
+    const state = {
+      commit: await this.headOf(m.worktree),
+      ci: this.latestCiRun(m.project, m.card),
+      review: null,
+    };
+    const blocked = await this.loopGate(m.project, m.card, MERGE_LOOP, state);
+    if (blocked !== null)
+      return {
+        kind: "ended",
+        outcome: await this.stop(m.project, m.card, m.fang, m.worktree, blocked, "no_progress_loop"),
+      };
+    const healed = await RunnerCi.prototype.mergeHealing.call(this, m);
+    if (healed.kind === "merged") forgetLoop(this.d.db, m.project.slug, m.card.id);
+    return healed;
   }
 }

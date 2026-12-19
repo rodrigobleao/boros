@@ -23,6 +23,7 @@ import { Git } from "../git";
 import type { Heart } from "../heart";
 import { blockedWhy } from "../pipeline/recovery";
 import { infraRerunOf } from "../pipeline/runner/ci-gate";
+import { loopOf } from "../pipeline/runner/loop-guard";
 import { worktreeFolder } from "../provisioning/worktrees";
 import type { CardVersions } from "../reconcile/cached-backend";
 import { parseScope } from "../scheduler/scope";
@@ -124,8 +125,9 @@ export class HeartCards {
           : null;
       const running = c.status === "in_progress" || c.status === "review";
       const lastAt = lastMessages.get(c.id) ?? attempt?.startedAt;
+      const loop = loopOf(this.d.db, project.slug, c.id);
       const waiting =
-        running || c.status === "merging"
+        running || c.status === "merging" || (c.status === "blocked" && loop?.blocked)
           ? cardWaiting({
               card: c,
               now: this.now().getTime(),
@@ -133,6 +135,7 @@ export class HeartCards {
               wait: this.cardWait(project.slug, c),
               breaker,
               infraRerun: infraRerunOf(this.d.db, project.slug, c.id),
+              loop,
             })
           : null;
       return {

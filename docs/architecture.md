@@ -241,7 +241,7 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   session or turn starts meanwhile), and once `pipeline.loopLimit` rounds ran with no change the card stops
   `no_progress_loop` (one automatic retry) naming the loop and its phases. The loop is kept in kv
   `phase-loop:<project>/<card>`, so a restart goes on counting and the board shows the loop, its phases and the next
-  try time.
+  try time, or, once it blocked the card, the block cause.
   Implied write scope (FIX-229, `scheduler/implied-scope.ts`): the rules of `scheduler.impliedScope` name the files
   every card of a kind needs (a changelog fragment for `brain/`, the migrations registry, any free number for an ADR
   path, sibling tests, the wiring files of a new heart or runner module). The cap check can leave implied entries out

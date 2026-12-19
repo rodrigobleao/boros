@@ -46,7 +46,12 @@ describe("a phase loop with no state change (boros#1425)", () => {
     const steps = repeat(7);
     const last = steps.at(-1);
     expect(last?.kind).toBe("block");
-    expect(last?.record).toMatchObject({ loop: "merge and CI", phases: ["merge", "ci"], rounds: 6, blocked: true });
+    expect(last?.record).toMatchObject({
+      loop: "merge and CI",
+      phases: ["merge", "ci"],
+      rounds: 6,
+      blocked: true,
+    });
   });
 
   it("starts counting again on a new commit, a new CI run or a new review result", () => {
@@ -127,14 +132,18 @@ describe("a merge loop that makes no progress, through the heart (boros#1425)", 
 
     expect(rounds).toHaveLength(6);
     const gaps = rounds.slice(1).map((at, i) => at - (rounds[i] ?? 0));
-    for (const [i, least] of [60, 120, 240, 480, 480].entries()) expect(gaps[i]).toBeGreaterThanOrEqual(least);
+    for (const [i, least] of [60, 120, 240, 480, 480].entries())
+      expect(gaps[i]).toBeGreaterThanOrEqual(least);
     // No session opened between the first merge round and the block.
     expect(new Set(sessionsAt).size).toBe(1);
     expect(t.heart.recovery.get("app", id)?.cause).toBe("no_progress_loop");
-    expect(t.heart.recovery.get("app", id)?.reason).toContain("The merge and CI loop (merge, ci) ran 6 rounds");
+    expect(t.heart.recovery.get("app", id)?.reason).toContain(
+      "The merge and CI loop (merge, ci) ran 6 rounds",
+    );
     const shown = (await t.heart.boardView(project)).find((c) => c.id === id);
     expect(shown?.attemptNote).toContain("cause no_progress_loop");
     expect(loopOf(t.db, "app", id)?.blocked).toBe(true);
+    expect(shown?.waiting?.reason).toContain("The merge and CI loop (merge, ci) ran 6 rounds");
     expect(waiting ?? "").toContain("The merge and CI loop (merge, ci) repeats");
   });
 });

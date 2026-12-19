@@ -59,7 +59,8 @@ export function cardWaiting(i: WaitingInput): NonNullable<Card["waiting"]> | nul
   )
     return { reason: loopWaitText(loop), since: loop.since };
   // A loop that reached its limit blocked the card: the block cause names it.
-  if (loop?.blocked && i.card.status === "blocked") return { reason: loopBlockedText(loop), since: loop.since };
+  if (loop?.blocked && i.card.status === "blocked")
+    return { reason: loopBlockedText(loop), since: loop.since };
   const infra = i.infraRerun;
   if (
     infra &&
