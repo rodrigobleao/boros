@@ -3,7 +3,9 @@ import { join } from "node:path";
 import {
   AcceptDigestRequest,
   AcknowledgeDigestRequest,
+  AnalysisType,
   ApproveBatchRequest,
+  ChatMode,
   ClientMessage,
   Command,
   type CommandReply,
@@ -50,6 +52,7 @@ import type { Heart } from "../heart";
 import { idleReason } from "../heart/idle-reason";
 import type { UserTap } from "../metrics/flow";
 import type { OperatorShadow } from "../operator/shadow";
+import { lastCostText, requestAnalysis } from "../review/run";
 import { resolveCell } from "../routing/resolve";
 import type { RuntimeStatus } from "../runtimes/types";
 import { safetyRoutes } from "../safety/routes";
@@ -434,6 +437,22 @@ export function createApp(d: AppDeps) {
       return chatFailed(c, e);
     }
   });
+  // Analyses (HEART-83): start one, or read what the last one of a type measurably cost.
+  const StartAnalysisRequest = z.strictObject({ type: AnalysisType, mode: ChatMode.optional() });
+  app.post("/api/projects/:slug/analyses", async (c) => {
+    const body = StartAnalysisRequest.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "an analysis takes { type, mode? }" }, 400);
+    try {
+      return c.json(requestAnalysis(h, c.req.param("slug"), body.data.type, body.data.mode));
+    } catch (e) {
+      return chatFailed(c, e);
+    }
+  });
+  app.get("/api/projects/:slug/analyses/:type/last", (c) => {
+    const type = c.req.param("type");
+    const last = h.lastAnalysis(c.req.param("slug"), type);
+    return c.json({ last, reply: lastCostText(type, last) });
+  });
   app.post("/api/projects/:slug/chats/boros", (c) => {
     try {
       return c.json(h.newBorosHead(c.req.param("slug")));
@@ -627,6 +646,18 @@ export function createApp(d: AppDeps) {
     }
   });
   // Ends every quota pause of a project at once (principle 5): its paused cards and a paused eat resume.
+  // Starts an analysis (HEART-83) and says what the last one of its type measurably cost.
+  app.post("/api/cli/analyze", async (c) => {
+    const body = z
+      .object({ project: z.string().min(1), type: AnalysisType })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "analyze takes a project and a type" }, 400);
+    try {
+      return c.json(requestAnalysis(h, body.data.project, body.data.type));
+    } catch (e) {
+      return cliFailed(c, e);
+    }
+  });
   app.post("/api/cli/resume", async (c) => {
     const body = z.object({ project: z.string().min(1) }).safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "resume needs a project" }, 400);

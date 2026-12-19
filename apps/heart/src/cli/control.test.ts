@@ -500,3 +500,18 @@ describe("CONTROL_USAGE", () => {
     expect(CONTROL_USAGE).toContain("boros inspect");
   });
 });
+
+describe("boros analyze", () => {
+  it("starts an analysis of a type and prints the heart's reply with the last measured cost", async () => {
+    expect(controlRequest(["analyze", "boros", "backlog"])).toEqual({
+      path: "/api/cli/analyze",
+      body: { project: "boros", type: "backlog" },
+    });
+    expect(controlRequest(["analyze", "boros"])).toBeNull();
+    const reply = "The backlog analysis runs. The last backlog analysis cost $0.50 (1200 tokens).";
+    const fetch = vi.fn(async () => new Response(JSON.stringify({ reply }), { status: 200 }));
+    const request = controlRequest(["analyze", "boros", "backlog"]);
+    if (!request) throw new Error("no request");
+    expect(await sendControl({ token: "t", port: 1, fetch }, request)).toBe(reply);
+  });
+});

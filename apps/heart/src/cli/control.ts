@@ -18,6 +18,7 @@ export const CONTROL_USAGE = [
   "boros bask <project>               stop starting cards",
   "boros lick-all <project> [--long-term]  interview the backlog, a few chats at a time",
   "boros lick-stop <project>          open no new interview; lick all ends with the open ones",
+  "boros analyze <project> <type>     start an analysis (backlog, throughput, architecture, messages, incidents, open); prints the measured cost of the last one",
   "boros resume <project>             end every quota pause now: paused cards and a paused eat resume",
   "boros self-consumption on|off [reason]  start ready cards by themselves, or stop; applies at the next tick",
   "boros say <project|global> <text>  write to the boros chat; prints its answer",
@@ -133,6 +134,10 @@ export function controlRequest(argv: string[]): ControlRequest | null {
   if (cmd === "lick-stop")
     return rest.length === 0
       ? { path: "/api/cli/command", body: { project, command: "lick", arg: "stop" } }
+      : null;
+  if (cmd === "analyze")
+    return rest.length === 1 && rest[0]
+      ? { path: "/api/cli/analyze", body: { project, type: rest[0] } }
       : null;
   if (cmd === "resume") return rest.length === 0 ? { path: "/api/cli/resume", body: { project } } : null;
   const command = COMMANDS[cmd];
