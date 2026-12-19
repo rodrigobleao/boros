@@ -15,7 +15,16 @@ import {
   revertBranch,
   testFilesIn,
 } from "../ci/incident";
-import type { MainFailure, MainState, RedState, RerunState, Revert } from "../ci/main-health";
+import {
+  type InfraState,
+  MAIN_INFRA_HOLD,
+  type MainFailure,
+  type MainState,
+  mainBlamed,
+  type RedState,
+  type RerunState,
+  type Revert,
+} from "../ci/main-health";
 import { Git } from "../git";
 import { readCiFailure } from "../github/ci-log";
 import type { Heart } from "../heart";
@@ -81,13 +90,24 @@ export class HeartMainHealth {
       // No remote, or no such branch on it: nothing to watch.
       if (!sha) return null;
       const checks = await backend.refChecks(project, repo.name, sha);
-      // CI that did not run (billing, no runner) is not a red main: the CI health's incident covers it (FIX-97).
-      const event = this.mainHealth.observe(
-        project.slug,
-        repo.name,
-        sha,
-        checks === "failure" && (await this.ciDidNotRun(repo, sha)) ? "none" : checks,
-      );
+      // A failure for infrastructure reasons only (no runner, a GitHub 5xx, a failed checkout) is not the project's:
+      // its failed jobs run again a few times, no incident opens and no card is held until they are spent (boros#1449).
+      // An open incident goes on as before: it reads such a failure as nothing new.
+      // CI that did not run at all (billing, no runner) stays the CI health's incident (FIX-97): nothing to re-run.
+      const infra = checks === "failure" ? await this.mainInfraFailure(repo, sha) : null;
+      const settings = this.d.settings.get();
+      const event =
+        infra === null
+          ? this.mainHealth.observe(project.slug, repo.name, sha, checks)
+          : infra.didNotRun || this.mainHealth.get(project.slug, repo.name).phase === "red"
+            ? this.mainHealth.observe(project.slug, repo.name, sha, "none")
+            : this.mainHealth.observeInfra(
+                project.slug,
+                repo.name,
+                sha,
+                infra.detail,
+                settings.ci.infraReruns,
+              );
       switch (event.kind) {
         case "suspect":
           await this.suspectMain(project, repo, event.sha, event.lastGreen);
@@ -99,13 +119,19 @@ export class HeartMainHealth {
           await this.fileFlaky(project, repo, event.state);
           break;
         case "green":
-          if (event.closed) await this.closeIncident(project, repo, event.closed);
+          if (event.closed) await this.closeIncident(project, repo, event.closed, sha);
+          break;
+        case "infra_rerun":
+          await this.rerunMainInfra(project, repo, event.state, settings.ci.infraReruns);
+          break;
+        case "infra_exhausted":
+          this.holdForMainInfra(project, repo, event.state);
           break;
         case "none":
           break;
       }
       const state = this.mainHealth.get(project.slug, repo.name);
-      if (state.phase === "green") {
+      if (!mainBlamed(state)) {
         const waiting = this.mainWaiters.get(key) ?? [];
         this.mainWaiters.delete(key);
         for (const wake of waiting) wake();
@@ -121,14 +147,65 @@ export class HeartMainHealth {
     }
   }
 
-  /** Whether a failed CI on a commit of main ran no job at all (infrastructure, FIX-97); false when it cannot tell. */
-  async ciDidNotRun(this: Heart, repo: Repo, sha: string): Promise<boolean> {
+  /**
+   * What a failed CI on a commit of main says when it failed for infrastructure reasons only (boros#1421's
+   * classification: a GitHub 5xx, a failed checkout, a lost runner, a platform cancellation…), or null: a project
+   * failure, or one it cannot tell. `didNotRun`: no job ran at all (billing, no runner, FIX-97), which a re-run cannot
+   * change.
+   */
+  async mainInfraFailure(
+    this: Heart,
+    repo: Repo,
+    sha: string,
+  ): Promise<{ detail: string; didNotRun: boolean } | null> {
     try {
-      return classify((await this.d.backend.inspectCi?.(repo, sha)) ?? null).kind === "infrastructure";
+      const verdict = classify((await this.d.backend.inspectCi?.(repo, sha)) ?? null);
+      if (verdict.kind !== "infrastructure") return null;
+      const neverRan = ["billing", "no_runner", "not_started"].includes(verdict.cause) && !verdict.cancelled;
+      return { detail: `${verdict.cause}: ${verdict.detail}`, didNotRun: neverRan };
     } catch (e) {
       this.d.log?.warn(`CI of ${repo.name}@${sha.slice(0, 12)} could not be classified: ${String(e)}`);
-      return false;
+      return null;
     }
+  }
+
+  /**
+   * Main failed for infrastructure reasons: its failed jobs run again (boros#1449). A re-run that cannot be asked
+   * counts all the same, so a GitHub that refuses them ends in the hold rather than in asking forever.
+   */
+  async rerunMainInfra(
+    this: Heart,
+    project: Project,
+    repo: Repo,
+    state: InfraState,
+    max: number,
+  ): Promise<void> {
+    const where = `main of ${project.slug}/${repo.name}`;
+    try {
+      if (!this.d.backend.rerunFailedJobs) throw new Error("the backend cannot run failed jobs again");
+      await this.d.backend.rerunFailedJobs(project, repo.name, state.sha);
+      this.d.log?.warn(
+        `${where} failed CI for infrastructure reasons at ${state.sha.slice(0, 12)} (${state.detail}): its failed jobs run again (${state.reruns + 1} of ${max}); no fix card, no card held`,
+      );
+    } catch (e) {
+      this.d.log?.warn(
+        `${where}: the failed jobs could not run again (${e instanceof Error ? e.message : String(e)}); counted as re-run ${state.reruns + 1} of ${max}`,
+      );
+    }
+    this.mainHealth.infraRerunning(project.slug, repo.name, state.sha);
+  }
+
+  /** Main's infrastructure re-runs are spent and it still fails: new cards wait until its CI passes (boros#1449). */
+  holdForMainInfra(this: Heart, project: Project, repo: Repo, state: InfraState): void {
+    const detail = `CI of main failed at ${state.sha.slice(0, 12)} for infrastructure reasons since ${state.since} (${state.detail}), and still failed after ${state.reruns} re-run${state.reruns === 1 ? "" : "s"}. No fix card is filed: no code change fixes it. New cards wait until main's CI passes.`;
+    this.d.log?.warn(`main of ${project.slug}/${repo.name}: ${MAIN_INFRA_HOLD}. ${detail}`);
+    this.digest.recordNote(project.slug, {
+      ref: `main-infra:${repo.name}:${state.sha}`,
+      title: `${MAIN_INFRA_HOLD} (${repo.name})`,
+      detail,
+    });
+    this.noteForHead(project.slug, `${MAIN_INFRA_HOLD} (${repo.name}). ${detail}`);
+    this.tickSoon();
   }
 
   /** A failure on a green main: its failed jobs run again first. Without a re-run, main is red at once. */
@@ -338,9 +415,17 @@ export class HeartMainHealth {
 
   /**
    * Main is green again: the incident closes. Cards it blocked for CI or a conflict are retried without spending an
-   * attempt, and its fix card, if it has not started, is no longer needed.
+   * attempt, and its fix card, if it has not started, is no longer needed. When main is green at the commit it was red
+   * at (`greenAt`, no new code commit: its CI passed on a re-run), the failure was never the code's: the fix card is
+   * closed whatever its status, its running fang stopped (boros#1449).
    */
-  async closeIncident(this: Heart, project: Project, repo: Repo, closed: RedState): Promise<void> {
+  async closeIncident(
+    this: Heart,
+    project: Project,
+    repo: Repo,
+    closed: RedState,
+    greenAt: string | null = null,
+  ): Promise<void> {
     const cards = await this.cards(project).catch(() => [] as Card[]);
     const retried: string[] = [];
     for (const c of cards) {
@@ -348,7 +433,15 @@ export class HeartMainHealth {
       if (this.recovery.retryFree(project.slug, c.id, MAIN_CAUSES, closed.since)) retried.push(c.id);
     }
     const fix = closed.fixCard ? cards.find((c) => c.id === closed.fixCard) : undefined;
-    if (fix && (fix.status === "ready" || fix.status === "blocked" || fix.status === "awaiting_approval")) {
+    const noNewCommit = greenAt !== null && greenAt === closed.head;
+    if (fix && noNewCommit && fix.status !== "done" && fix.status !== "cancelled") {
+      this.recovery.drop(project.slug, fix.id);
+      const why = `Main of ${repo.name} is green again at ${greenAt.slice(0, 12)}, the commit it was red at, with no new code commit: its CI passed when it ran again. The failure was not the code's (CI infrastructure or a flaky run), so this fix is no longer needed.`;
+      await this.cancelCard(project, fix, why).catch((e) => this.problem(e, `closing ${fix.id}`));
+    } else if (
+      fix &&
+      (fix.status === "ready" || fix.status === "blocked" || fix.status === "awaiting_approval")
+    ) {
       this.recovery.drop(project.slug, fix.id);
       await this.setCardStatus(project, fix, "cancelled").catch((e) => this.problem(e, `closing ${fix.id}`));
       await this.backend
@@ -568,7 +661,13 @@ export class HeartMainHealth {
 
   /** Why a card may not start because its repository's main is red, or null. The incident's own fix always may. */
   mainHold(this: Heart, project: string, card: Card): string | null {
-    const incident = this.mainHealth.incident(project, card.repo);
+    const state = this.mainHealth.get(project, card.repo);
+    // Main's CI infrastructure keeps failing (re-runs spent): no card starts, none is a fix (boros#1449).
+    if (state.phase === "infra")
+      return state.exhausted
+        ? `${MAIN_INFRA_HOLD} (${card.repo}) since ${state.since}: ${state.reruns} re-run${state.reruns === 1 ? "" : "s"} failed; cards start again once main's CI passes`
+        : null;
+    const incident = state.phase === "red" ? state : null;
     if (!incident || incident.fixCard === card.id) return null;
     const fix = incident.fixCard
       ? `its critical fix ${incident.fixCard} runs first`
@@ -610,19 +709,19 @@ export class HeartMainHealth {
     const repo = project.repos.find((r) => r.name === card.repo);
     if (!repo || this.mainFixes(project.slug).includes(card.id)) return false;
     const state = (await this.observeMain(project, repo)) ?? this.mainHealth.get(project.slug, repo.name);
-    return state.phase !== "green";
+    return mainBlamed(state);
   }
 
   /** For the runner: whether the card's main was red at its last reading (no new reading); never for its own fix. */
   mainKnownRedFor(this: Heart, project: Project, card: Card): boolean {
     if (this.mainFixes(project.slug).includes(card.id)) return false;
-    return this.mainHealth.get(project.slug, card.repo).phase !== "green";
+    return mainBlamed(this.mainHealth.get(project.slug, card.repo));
   }
 
   /** For the runner: resolves once the card's main is green again; meanwhile the card waits on the incident's fix. */
   mainGreenFor(this: Heart, project: Project, card: Card): Promise<void> {
     const key = `${project.slug}/${card.id}`;
-    if (this.mainHealth.get(project.slug, card.repo).phase === "green") return Promise.resolve();
+    if (!mainBlamed(this.mainHealth.get(project.slug, card.repo))) return Promise.resolve();
     this.mainWaiting.set(key, card.repo);
     const repo = repoKey(project.slug, card.repo);
     return new Promise<void>((resolve) =>

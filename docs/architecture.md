@@ -702,7 +702,12 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
    (HEART-29). The same infrastructure failure or failing test on 2+ cards within 30 minutes is systemic: merges and
    CI-only retries pause while cards keep coding up to their PR. The tick probes the open incident every 5 minutes:
    when jobs start again it closes, waiting PRs re-run CI and cards blocked because CI never ran resume. A red main is
-   FIX-110's incident (critical fix first, then a revert of the culprit merge).
+   judged by its cause (ADR 0102, boros#1449): a *project* failure is FIX-110's incident (one re-run, then a critical
+   fix first, then a revert of the culprit merge); an *infrastructure* failure in a run that did run re-runs main's
+   failed jobs up to `ci.infraReruns` times with a growing wait, files no fix card and holds nothing, and once those
+   re-runs are spent holds new cards (`CI infrastructure failing on main`, with a digest note) until main's CI passes,
+   still with no fix card. A fix card of an incident is cancelled, its fang stopped, when main turns green at the
+   commit it was red at.
 10. The heart comments the card report on the issue, turns general lessons into a prey card, and moves the card
     to done. Project lessons are not in the card branch's diff: the PR description lists those the fang had reported
     when the PR was opened, and they reach the repository in a later lessons PR (see **Lessons** above).
