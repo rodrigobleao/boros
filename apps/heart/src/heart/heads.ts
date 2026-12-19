@@ -51,12 +51,15 @@ export class HeartHeads {
   ): InspectorTool[] {
     const reads = this.inspectorTools(project);
     // An analysis chat only reads (HEART-83): its proposals are applied by the user, never by the session.
-    if (!acts(session.kind) || this.analyses.chat(session.id)) return reads;
+    if (this.analyses.chat(session.id)) return reads;
     const run = (action: HeadAction) =>
       onceInTurn(this, session.id, action, () => this.toolAction(project, session.id, action));
-    // An operator's run (HEART-130) gets only its own tool set, each with its incident as reason.
+    // An operator's run (HEART-130) gets only its own tool set, each with its incident as reason. It is stored as
+    // a rescue session, which acts() does not cover.
     const operator = this.operator.toolsFor(session.id, run);
-    return [...reads, ...(operator ?? actionTools(run))];
+    if (operator) return [...reads, ...operator];
+    if (!acts(session.kind)) return reads;
+    return [...reads, ...actionTools(run)];
   }
 
   /**
@@ -71,7 +74,9 @@ export class HeartHeads {
     this.sessions.start({
       id: spec.id,
       project: spec.project,
-      kind: "head",
+      // Not "head": it has no chat, so after a restart carryOn must finish its turn and end it, and the chats
+      // listing must never show it.
+      kind: "rescue",
       role: "operator",
       risk: null,
       title: spec.title,

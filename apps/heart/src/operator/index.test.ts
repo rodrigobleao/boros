@@ -95,7 +95,7 @@ describe("the operator's wake-up (HEART-130)", () => {
     expect(sessions).toHaveLength(1);
     expect(sessions[0]?.instructions).toContain("# Runbook: bursts");
     expect(sessions[0]?.instructions).toContain("A burst of blocked cards");
-    expect(t.operatorRows()).toEqual([expect.objectContaining({ role: "operator", kind: "head" })]);
+    expect(t.operatorRows()).toEqual([expect.objectContaining({ role: "operator", kind: "rescue" })]);
     // Its first turn is the incident.
     const first = t.fake.messages.find((m) => m.text.includes(`Incident: #${incident.id}`))?.text;
     expect(first).toContain("Type (detector): bursts");
