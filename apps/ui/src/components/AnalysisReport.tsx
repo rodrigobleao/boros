@@ -1,4 +1,4 @@
-import type { ReviewState } from "@boros/shared";
+import { BUILTIN_ANALYSIS_TYPES, type ReviewState } from "@boros/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import {
@@ -130,5 +130,45 @@ export function AnalysisReport({ chatId, review }: { chatId: string; review: Rev
         })}
       </ol>
     </section>
+  );
+}
+
+/** Starts an analysis of the chosen type, with the measured cost of the last one of that type shown first. */
+export function StartAnalysis({ project, onNotice }: { project: string; onNotice: (text: string) => void }) {
+  const [type, setType] = useState<string>("backlog");
+  const [open, setOpen] = useState(false);
+  const start = useMutation({
+    mutationFn: () => api("POST", `/api/projects/${encodeURIComponent(project)}/analyses`, { type }),
+    onSuccess: () => setOpen(false),
+    onError: (e) => onNotice(e instanceof Error ? e.message : String(e)),
+  });
+  if (!open)
+    return (
+      <button type="button" className={ACTION} onClick={() => setOpen(true)}>
+        Analyze
+      </button>
+    );
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <select
+        aria-label="Analysis type"
+        value={type}
+        onChange={(e) => setType(e.target.value)}
+        className="rounded-lg border border-border bg-surface px-2 py-1"
+      >
+        {BUILTIN_ANALYSIS_TYPES.map((t) => (
+          <option key={t} value={t}>
+            {t}
+          </option>
+        ))}
+      </select>
+      <AnalysisCostLine key={type} project={project} type={type} />
+      <button type="button" disabled={start.isPending} className={ACTION} onClick={() => start.mutate()}>
+        Start
+      </button>
+      <button type="button" className={ACTION} onClick={() => setOpen(false)}>
+        Cancel
+      </button>
+    </div>
   );
 }

@@ -597,9 +597,9 @@ take the room); once a quota window of a runtime its turn may run on (the pick o
 
 An analysis session (HEART-83, ADR 0087) is a planning-role agent that reads boros's own data read-only and answers one
 question with a report of findings, each with its evidence and proposals. It runs in a chat of its own, started from the
-operator, the API (`POST /api/projects/:slug/analyses`) or the CLI. Nothing changes until the user applies a finding in
+operator, the API (`POST /api/projects/:slug/analyses`) or the CLI. In an ordinary chat nothing changes until the user applies a finding in
 the UI (`POST /api/chats/:id/review/apply`, `/skip`): each proposal is applied on its own through the audited actions,
-and the report exports as a PDF. Before an analysis starts the UI shows what the last analysis of its type measurably
+and the report exports as a PDF. In an autonomous chat the proposals of an accepted report apply at once. Before an analysis starts the UI shows what the last analysis of its type measurably
 cost (`GET /api/projects/:slug/analyses/:type/last`), never an estimate.
 
 A new analysis type is added by one file in `brain/analyses/` (its question, sources and checklist); the file name is the

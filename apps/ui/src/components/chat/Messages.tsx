@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { heartGroupLabel } from "../../lib/chat-groups";
 import { type OutboxEntry, sendMark } from "../../lib/chat-outbox";
 import { stripQuestionsBlocks } from "../../lib/questions";
+import { AnalysisReport } from "../AnalysisReport";
 import { CardText } from "../CardLink";
 import { Questions } from "../QuestionsForm";
 import { Markdown } from "./Markdown";
@@ -64,6 +65,15 @@ function UserBubble({
 
 /** A stored message; tool calls are rendered together, by ToolGroup. */
 export function StoredMessage({ message: m, ended }: { message: ChatMessage; ended: boolean }) {
+  // An analysis report is shown as itself, with its findings to apply one by one.
+  if (m.review)
+    return (
+      <Message at={m.at} text={m.text}>
+        <div className="w-full max-w-[min(44rem,100%)]">
+          <AnalysisReport chatId={m.sessionId} review={m.review} />
+        </div>
+      </Message>
+    );
   switch (m.role) {
     case "tool":
       return null;
