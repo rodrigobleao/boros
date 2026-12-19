@@ -6,6 +6,19 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.68] - 2026-12-19
+
+### Added
+
+- Operator role, incident wake-up, runbooks and four-step report acting through head tools (boros#793)
+
+### Fixed
+
+- The interview calls headTurn directly, skipping steps a typed chat message takes: it never records activity.last or refr (boros#1444)
+- CI infrastructure failures are classified as infrastructure, with the ci.infraReruns setting (boros#1421)
+- A card PR red on CI infrastructure reruns instead of looping merge sessions, then blocks with ci_infrastructure (boros#1450)
+- An infrastructure failure on main reruns CI instead of filing a FIX card and holding the queue (boros#1449)
+
 ## [0.4.67] - 2026-12-19
 
 ### Added
