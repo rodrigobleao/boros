@@ -6,6 +6,21 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.69] - 2026-12-19
+
+### Added
+
+- Operator verification and shadow mode: quiet-check close, proposal scoring, promotion and GET /api/operator (boros#1454)
+
+### Fixed
+
+- Main infrastructure hold shows the red-main remedy 'its critical fix, being filed' (boros#1463)
+- Infrastructure CI failures never feed the breaker or SLOs, and a main-red breaker closes when main is green (boros#1451)
+- Operator does not use shadow mode or verification yet (boros#1478)
+- OperatorShadow and OperatorVerifier are not built or registered in the heart (boros#1479)
+- GET /api/operator is not mounted in createApp (boros#1481)
+- A phase that repeats without a state change backs off, then blocks (boros#1425)
+
 ## [0.4.68] - 2026-12-19
 
 ### Added
