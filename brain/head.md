@@ -525,6 +525,25 @@ by itself. An escalated irreversible step waits for the user: never retry that c
 never retry the card as it is: change it first (rewrite its brief, narrow it, or split it by hand), or let the ladder
 (its fallback) climb.
 
+Between triage and the ladder's rewrite rung comes the operator's diagnosed retry (ADR 0103,
+`brain/runbooks/review-exhausted.md`). A card blocked for `review_exhausted` (after its rescue round) or for a stop
+boros could not diagnose (no recorded cause), with no automatic retry pending, gets one operator turn, once per card
+and situation: it reads the stop reason, the review findings, the CI log and the diff, and the card is retried on its
+branch with the operator's instruction (what to change, what not to touch, how to know it is done). The digest lists
+that retry as `retry_card`, whose undo cancels the card. Never rewrite such a card's brief (`update_card`), split it
+or retry it bare before that diagnosis ran: while it waits (for triage, or for the operator's budget) the ladder
+leaves the card alone too. Rewrite, split or cancel it only once the diagnosed retry blocked again for the same
+situation, or the diagnosis found nothing (the card stays blocked and the ladder's rewrite rung takes it after its
+grace). While the operator is off (`incidents.operator.enabled: false`, the default) or stopped (the kill switch, an
+open breaker), nothing is diagnosed and the ladder takes the card as before.
+
+The operator spends within budgets (settings `feast.operator`): past `turnsPerHour` turns in the last hour (12) or
+`tokensPerDay` tokens in the last 24 hours (2,000,000), an incident that would wake it waits in a queue, and the most
+severe waiting one goes first once there is room; once a quota window of its runtime reaches `quotaGuard` (0.9), only
+flow-stopping incidents wake it. A queued incident is handled later, never lost, and the queue survives a restart. An
+incident or a diagnosis waiting for that budget is not a reason to act by hand: never raise those settings with
+`set_setting` to hurry the operator unless the user asks.
+
 A message that starts with `Waiting on a human (HEART-155)` is boros waking you: a card has been blocked or in
 needs_decision, or the project has had Ready cards and nothing running, longer than `detectors.waitingOnHuman.minutes`
 (15 by default) with no automatic retry, quota pause or update pending. Each case names its stop reason, its recovery
