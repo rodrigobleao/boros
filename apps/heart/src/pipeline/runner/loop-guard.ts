@@ -5,6 +5,7 @@ import type { Db } from "../../db/database";
 import { Git } from "../../git";
 import { type HealInput, type HealOutcome, RunnerCi } from "../ci-heal";
 import type { CardRunner } from "../runner";
+import { RunnerApproval } from "./approval";
 
 /**
  * A card phase loop (boros#1425): phases that run again and again, such as merge and CI, or fix and review. A round
@@ -176,7 +177,12 @@ export class RunnerLoopGuard {
     state: LoopState,
   ): Promise<string | null> {
     const settings = this.d.settings?.get()?.pipeline ?? DEFAULT_LOOP_SETTINGS;
-    const before = loopOf(this.d.db, project.slug, card.id);
+    // The first round of a run (a new run, a run resumed after a restart or once back online) starts counting again:
+    // only rounds of the same run follow each other with nothing in between.
+    const run = this.active.get(`${project.slug}/${card.id}`);
+    const first = run !== undefined && !this.loopRuns.has(run);
+    if (run) this.loopRuns.add(run);
+    const before = first ? null : loopOf(this.d.db, project.slug, card.id);
     const step = nextLoopStep(before, loop, state, settings, this.clock());
     this.d.db.kvSet(loopKey(project.slug, card.id), JSON.stringify(step.record));
     if (step.kind === "go") return null;
@@ -214,5 +220,22 @@ export class RunnerLoopGuard {
     const healed = await RunnerCi.prototype.mergeHealing.call(this, m);
     if (healed.kind === "merged") forgetLoop(this.d.db, m.project.slug, m.card.id);
     return healed;
+  }
+
+  /**
+   * Wait for a red main to be green (FIX-110). A main that was red, so that the wait did not end at once, changed under
+   * the card when it turned green: its loops start counting again. One that reads green at once changed nothing.
+   */
+  async loopedWaitForMain(this: CardRunner, project: Project, card: Card): Promise<boolean> {
+    const health = this.d.mainHealth;
+    const waits = health
+      ? await Promise.race([
+          health.green(project, card).then(() => false),
+          new Promise<boolean>((r) => setImmediate(() => r(true))),
+        ])
+      : false;
+    const green = await RunnerApproval.prototype.waitForMain.call(this, project, card);
+    if (waits) forgetLoop(this.d.db, project.slug, card.id);
+    return green;
   }
 }

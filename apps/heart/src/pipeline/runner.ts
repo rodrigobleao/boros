@@ -122,6 +122,8 @@ export class CardRunner extends mixins<RunnerMethods>(
   scopes = new Map<string, PendingScope>();
   /** Cards paused until their runtime's quota resets (project/card -> what they wait on, wake them early). */
   pauses = new Map<string, QuotaPause>();
+  /** Runs whose phase loops already passed their first gate (boros#1425): a new run's first round never waits. */
+  loopRuns = new WeakSet<object>();
   /** Runs that ended held because boros went offline (project/card): their worktree and sessions stay. */
   heldRuns = new Set<string>();
   /** Cards parked until other cards end (project/card -> what they wait for). Their agent slots are free. */
@@ -181,6 +183,11 @@ export class CardRunner extends mixins<RunnerMethods>(
   /** One merge round (HEART-29), gated by the card's merge and CI loop (boros#1425, runner/loop-guard.ts). */
   override mergeHealing(m: HealInput): Promise<HealOutcome> {
     return this.loopedMergeHealing(m);
+  }
+
+  /** Wait for a red main to be green (FIX-110); a green main is a new state for the card's loops (boros#1425). */
+  override waitForMain(project: Project, card: Card): Promise<boolean> {
+    return this.loopedWaitForMain(project, card);
   }
 
   /** Wait for the user's approval of a high-risk merge; the card's run holds nothing else meanwhile. */

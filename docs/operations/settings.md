@@ -41,7 +41,8 @@ before each such repeated round, the last entry repeating past the end; no sessi
 the board shows `The merge and CI loop (merge, ci) repeats with no new commit, CI run or review result: round 3 of 6,
 next try at 14:05 UTC`. `pipeline.loopLimit` (default 6, a whole number from 2) is how many rounds a loop may run with
 no state change: the next one blocks the card with cause `no_progress_loop` (one automatic retry), whose reason names
-the loop and its phases. A new commit, a new CI run or a new review result resets both the wait and the count.
+the loop and its phases. A new commit, a new CI run or a new review result resets both the wait and the count, and so do a
+new run of the card (also one resumed after a restart), a red main turning green and a closed CI incident.
 
 The `slo` section (boros#372) holds boros's own service level objectives, each measured over a rolling window of
 `slo.windowDays` (default 7) by `apps/heart/src/slo/`: no lost approval or user decision (`decisions`); while idle, the

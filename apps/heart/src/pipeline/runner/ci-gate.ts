@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { CiVerdict, InfraCause } from "../../ci/classify";
 import type { Db } from "../../db/database";
 import type { CardRunner } from "../runner";
+import { forgetLoop } from "./loop-guard";
 import { CI_INCIDENT_WAIT, CI_RUNS, NO_CHECKS_POLLS } from "./support";
 
 /**
@@ -223,8 +224,13 @@ export class RunnerCiGate {
     const leave = health.wait(project, card, branch);
     this.d.tell(project.slug, fang, CI_INCIDENT_WAIT);
     try {
-      while (holding() && !this.cancelledWhy(project, card))
+      let held = false;
+      while (holding() && !this.cancelledWhy(project, card)) {
+        held = true;
         await new Promise((r) => setTimeout(r, this.d.checksPollMs ?? 20_000));
+      }
+      // The incident closed: CI runs again on a new state, so the card's loops start counting again (boros#1425).
+      if (held) forgetLoop(this.d.db, project.slug, card.id);
     } finally {
       leave();
     }
