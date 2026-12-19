@@ -27,3 +27,5 @@ when it is no longer true.
 - A change to the error budget policy (apps/heart/src/scheduler/budget-policy.ts) must also reword docs/operations/kill-switch-and-circuit-breakers.md and docs/module-map.md, which describe it: grep docs for the old wording and ask for them up front (boros#1399)
 - A card changing a red main's hold must update docs/operations/a-red-main.md, which describes it (boros#1424)
 - Before reporting a card that adds an ADR, list origin/main's docs/adr (`git ls-tree origin/main docs/adr/ --name-only`): its number can be taken while the card waits for a retry, and the rename must update every 'ADR NNNN' mention in code and docs (boros#1424)
+- A card that renames or adds methods of a heart module must update that module's row in docs/module-map.md (method list and line count): the reviewer checks it (boros#1449)
+- A card that builds one of boros's own agents (ADR 0087) must ship it off by default when its shadow mode or budget is in a sibling piece: the reviewer applies ADR 0087's gating and budget to every piece that can act (boros#793)
