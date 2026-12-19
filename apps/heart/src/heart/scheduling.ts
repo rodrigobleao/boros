@@ -26,6 +26,7 @@ import { mergeHistory } from "../pipeline/card-stops";
 import { type BlockCause, FREE_RETRY } from "../pipeline/recovery";
 import { readRestructures } from "../pipeline/runner/scope";
 import { type Combined, testCombined } from "../queue/combined";
+import { runScheduledAnalyses } from "../review/schedule";
 import { resolveCell } from "../routing/resolve";
 import { diagnoseBreakers } from "../safety/breaker-diagnosis-heart";
 import {
@@ -1714,6 +1715,12 @@ export class HeartScheduling {
       await this.startDueRetries(projects);
       // Incidents that waited for the operator's budget wake it once there is room (boros#1455).
       this.operator.drain();
+      // The operator's schedule of analyses (HEART-83): each built-in type starts once its cadence has passed.
+      try {
+        runScheduledAnalyses(this, projects);
+      } catch (e) {
+        this.problem(e, "scheduled analyses");
+      }
       // Blocked cards with no automatic retry left climb the escalation ladder, in the background (FIX-61); the
       // operator diagnoses the ones it owns first, in that same pass, before the ladder's rewrite (boros#1455).
       void this.autopilot.climb(projects, (p) => this.diagnosedCards(p));

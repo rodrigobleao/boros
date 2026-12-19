@@ -10,7 +10,7 @@ import {
   type SessionInfo,
   withCardPriority,
 } from "@boros/shared";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { setup as heartSetup, newCard, report, stopHeart } from "../../test/heart-setup";
 import type { Heart } from "../heart";
 import { createApp } from "./app";
@@ -617,5 +617,62 @@ describe("the model performance route (boros#1282)", () => {
   it("answers 400 to an unknown risk and 404 to an unknown project", async () => {
     expect((await get("/api/projects/app/model-performance?risk=huge")).status).toBe(400);
     expect((await get("/api/projects/nope/model-performance")).status).toBe(404);
+  });
+});
+
+describe("analyses from the API and the CLI (HEART-83)", () => {
+  const TOKEN = "a".repeat(64);
+  const last = {
+    type: "backlog",
+    project: "app",
+    session: "s1",
+    costUsd: 0.5,
+    tokens: 1200,
+    at: "2026-12-18T00:00:00Z",
+  };
+  function analysing(measured: typeof last | null = last) {
+    const startAnalysis = vi.fn((_p: string, type: string) => ({ id: "c1", title: `Analysis: ${type}` }));
+    const heart = { startAnalysis, lastAnalysis: vi.fn(() => measured) };
+    const { app } = createApp({
+      heart: heart as unknown as Heart,
+      settings: {} as never,
+      passkeys: {} as never,
+      uiDist: join(tmpdir(), "no-ui"),
+      settingsRepo: tmpdir(),
+      authDisabled: true,
+      cliToken: TOKEN,
+    });
+    const call = (path: string, body?: unknown) =>
+      app.request(path, {
+        method: body === undefined ? "GET" : "POST",
+        headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    return { call, startAnalysis };
+  }
+
+  it("starts an analysis from the CLI and returns the measured cost of the last one", async () => {
+    const t = analysing();
+    const r = await t.call("/api/cli/analyze", { project: "app", type: "backlog" });
+    expect(r.status).toBe(200);
+    const body = (await r.json()) as { reply: string; last: unknown };
+    expect(body.last).toEqual(last);
+    expect(body.reply).toContain("$0.50 (1200 tokens)");
+    expect(t.startAnalysis).toHaveBeenCalledWith("app", "backlog", undefined);
+  });
+
+  it("starts an analysis from the API and returns the measured cost of the last one", async () => {
+    const t = analysing();
+    const r = await t.call("/api/projects/app/analyses", { type: "throughput" });
+    expect(r.status).toBe(200);
+    expect(((await r.json()) as { last: unknown }).last).toEqual(last);
+    const cost = await t.call("/api/projects/app/analyses/backlog/last");
+    expect(((await cost.json()) as { last: unknown }).last).toEqual(last);
+  });
+
+  it("says no cost was measured when no analysis of the type has finished", async () => {
+    const t = analysing(null);
+    const r = await t.call("/api/cli/analyze", { project: "app", type: "backlog" });
+    expect(((await r.json()) as { reply: string }).reply).toContain("no measured cost");
   });
 });

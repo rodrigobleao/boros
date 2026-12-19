@@ -100,7 +100,9 @@ its grace; a brake that engages while a card is being diagnosed, or while its re
 instruction, and nothing is retried. Its own budget (`feast.operator`, see
 [settings](settings.md#the-operators-budget)) only delays it: an incident past the budget waits in a queue and wakes
 the operator on a later tick, and is forgotten only when it is resolved first; a blocked card whose diagnosis waits
-for the budget is kept from the ladder's rewrite meanwhile.
+for the budget is kept from the ladder's rewrite meanwhile. The operator's schedule of analyses (HEART-83) is held the
+same way: with the kill switch engaged, a breaker open or the operator off, no scheduled analysis starts in the project
+(see [settings](settings.md#the-operators-budget)).
 
 The error budget policy is separate from both (boros#1199): it reads boros's SLOs, not CI or failures, and only
 reorders and holds the boros project's cards (fixes first, and features yield to them while an SLO is burned over its long window and still burning over the last

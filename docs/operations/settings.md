@@ -387,3 +387,10 @@ sent, and waits for it like a warning: past the budget, or at the quota guard, n
 kept from the ladder's rewrite until it is (the ladder takes it only once the diagnosis failed).
 `incidents.operator.enabled` (false) turns the operator, and with it the diagnosis, on; while it is off, the ladder
 takes such cards after its grace, as before.
+
+The same switch starts the operator's schedule of analyses (HEART-83): while the operator may act (enabled, no kill
+switch, no open breaker), each built-in analysis type starts by itself once its cadence has passed, one analysis per
+project per tick: `backlog`, `throughput`, `incidents` and `open` every 24 hours, `messages` and `architecture` every
+168 hours (the start of each is kept in the kv table, so a restart repeats none). A scheduled analysis runs in an
+autonomous chat, so its proposals (a `cancel_card` among them) apply at once and are audited with undo. The API and
+`boros analyze <project> <type>` start one on demand and return the measured cost of the last analysis of the type.
