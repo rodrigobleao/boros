@@ -1,9 +1,10 @@
-import type { ChatMessage } from "@boros/shared";
+import type { ChatMessage, ReviewState } from "@boros/shared";
 import clsx from "clsx";
 import type { ReactNode } from "react";
 import { heartGroupLabel } from "../../lib/chat-groups";
 import { type OutboxEntry, sendMark } from "../../lib/chat-outbox";
 import { stripQuestionsBlocks } from "../../lib/questions";
+import { AnalysisReport } from "../AnalysisReport";
 import { CardText } from "../CardLink";
 import { Questions } from "../QuestionsForm";
 import { Markdown } from "./Markdown";
@@ -62,8 +63,20 @@ function UserBubble({
   );
 }
 
+/** A message that carries an analysis report: the report itself, with its findings to apply one by one. */
+function ReportMessage({ message: m, review }: { message: ChatMessage; review: ReviewState }) {
+  return (
+    <Message at={m.at} text={m.text}>
+      <div className="w-full max-w-[min(44rem,100%)]">
+        <AnalysisReport chatId={m.sessionId} review={review} />
+      </div>
+    </Message>
+  );
+}
+
 /** A stored message; tool calls are rendered together, by ToolGroup. */
 export function StoredMessage({ message: m, ended }: { message: ChatMessage; ended: boolean }) {
+  if (m.review) return <ReportMessage message={m} review={m.review} />;
   switch (m.role) {
     case "tool":
       return null;
@@ -123,19 +136,28 @@ export function TypingBubble() {
   );
 }
 
-/** The heart's lines in a head chat, collapsed to one row: they are listed in Activity. */
+/**
+ * The heart's lines in a head chat, collapsed to one row: they are listed in Activity. A line that carries an analysis
+ * report is never collapsed: its report is shown in the chat, after the row of the other lines.
+ */
 export function HeartLines({ lines }: { lines: ChatMessage[] }) {
+  const plain = lines.filter((m) => !m.review);
   return (
-    <details className="w-full rounded-lg bg-accent-soft px-3 py-2 text-sm">
-      <summary className="cursor-pointer text-muted">{heartGroupLabel(lines.length)}</summary>
-      <ul className="mt-2 flex flex-col gap-1">
-        {lines.map((m) => (
-          <li key={m.id} className="whitespace-pre-wrap">
-            <CardText text={m.text} />
-          </li>
-        ))}
-      </ul>
-    </details>
+    <>
+      {plain.length > 0 && (
+        <details className="w-full rounded-lg bg-accent-soft px-3 py-2 text-sm">
+          <summary className="cursor-pointer text-muted">{heartGroupLabel(plain.length)}</summary>
+          <ul className="mt-2 flex flex-col gap-1">
+            {plain.map((m) => (
+              <li key={m.id} className="whitespace-pre-wrap">
+                <CardText text={m.text} />
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {lines.map((m) => m.review && <ReportMessage key={m.id} message={m} review={m.review} />)}
+    </>
   );
 }
 

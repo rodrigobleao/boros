@@ -35,6 +35,7 @@ import {
 import { type PendingAction, unread, useCards, useHeart, useMessages } from "../lib/hooks";
 import { HEAD_UNAVAILABLE, ideaOutbox, saveIdeaAction, withFailedSends } from "../lib/idea-outbox";
 import { startRescue } from "../lib/rescue";
+import { StartAnalysis, useReviewUpdates } from "./AnalysisReport";
 import { CardIntro } from "./CardIntro";
 import { CardLinks } from "./CardLink";
 import { CommandChip, optionId, SlashMenu } from "./chat/ComposerCommand";
@@ -355,6 +356,7 @@ export function Chat(props: ChatProps) {
 
 function ChatView({ session, project, commands, starter, onStarted }: ChatProps) {
   const messages = useMessages(session?.id);
+  useReviewUpdates(session?.id);
   const heart = useHeart();
   const [composer, setComposer] = useComposer(session?.id);
   const menuId = useId();
@@ -517,6 +519,7 @@ function ChatView({ session, project, commands, starter, onStarted }: ChatProps)
               Stop
             </button>
           )}
+          {project && commands && <StartAnalysis project={project} onNotice={setNotice} />}
           {project && (commands || session?.kind === "rescue") && (
             <RescueControls session={session} project={project} />
           )}
