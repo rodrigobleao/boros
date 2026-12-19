@@ -90,6 +90,18 @@ project's digest. `GET /api/safety` returns the global and per-project kill swit
 - An open or half-open breaker is also a signal of the [detector registry](../architecture.md#detector-registry): the
   heart's log names it once when it opens and once when it closes.
 
+**The operator** (HEART-130, [ADR 0103](../adr/0103-operator-loop.md)) stops for both brakes: an incident whose
+project's kill switch is engaged (or the global one) or whose breaker is open wakes no operator session, and every action
+tool a running operator session calls in that project is refused with the reason (its read-only inspector tools stay
+available, as they do to the read-only diagnosis session). `incidents.operator.enabled: false`
+stops it everywhere. Its blocked-card diagnosis (boros#1455) is held the same way: while the operator may not run for
+a project, its blocked cards are not diagnosed and wait for the hold to lift, or for the ladder's rewrite rung after
+its grace; a brake that engages while a card is being diagnosed, or while its retry is prepared, drops the
+instruction, and nothing is retried. Its own budget (`feast.operator`, see
+[settings](settings.md#the-operators-budget)) only delays it: an incident past the budget waits in a queue and wakes
+the operator on a later tick, and is forgotten only when it is resolved first; a blocked card whose diagnosis waits
+for the budget is kept from the ladder's rewrite meanwhile.
+
 The error budget policy is separate from both (boros#1199): it reads boros's SLOs, not CI or failures, and only
 reorders and holds the boros project's cards (fixes first, and features yield to them while an SLO is burned over its long window and still burning over the last
 `slo.shortWindowHours`, boros#1375: with no startable fix, perf or chore card, at most `slo.burnFeatureSlots` features run

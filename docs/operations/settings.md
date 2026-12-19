@@ -361,3 +361,29 @@ time and its source.
   `quota_loop` (ADR 0051). A rescue round parked for a reset more than a day away keeps its round: the card's next run
   may take it again. None of this counts as a crash attempt. A review that failed for any other runtime error is run
   again. Neither is ever sent to the fang as review findings.
+
+## The operator's budget
+
+The operator (HEART-130, [ADR 0103](../adr/0103-operator-loop.md)) works within a budget, `feast.operator`
+(boros#1455):
+
+- `turnsPerHour` (12) and `tokensPerDay` (2,000,000): each operator turn is charged as it is sent, and its tokens
+  once it ends. Past either one, over the last hour or the last 24 hours, an incident that would wake the operator
+  waits in a queue (kv `operator.budget.queue`) instead; every tick looks at the queue, and once there is room the most
+  severe waiting incident goes first (by the severity it has then), the oldest among equals. The spend ledger is kv
+  `operator.budget.ledger`, so a restart forgets neither.
+- `quotaGuard` (0.9): once the session or weekly quota window of the operator's runtime is used past this fraction,
+  only flow-stopping (critical) incidents wake it; the others wait until the window has room. An unknown use never
+  holds.
+
+A new incident never takes a room that a waiting incident as severe or more could use: it queues behind it. A run asks
+once more for a missing report only while the budget has room for that turn. The quota guard reads every runtime a
+turn of the `operator` row may run on now: the AI a session would start on (one cooling down or resting is passed
+over, as at a session's start) and each later usable link, since a turn its quota refuses fails over at once.
+
+The blocked-card diagnosis (a card blocked for `review_exhausted` or for a stop boros could not diagnose, retried
+once with the operator's instruction before the ladder's rewrite) is charged to the same budget, its turn as it is
+sent, and waits for it like a warning: past the budget, or at the quota guard, no card is diagnosed, and the card is
+kept from the ladder's rewrite until it is (the ladder takes it only once the diagnosis failed).
+`incidents.operator.enabled` (false) turns the operator, and with it the diagnosis, on; while it is off, the ladder
+takes such cards after its grace, as before.
