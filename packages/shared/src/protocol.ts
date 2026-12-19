@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CARD_REF } from "./card-ref";
 import {
+  Acceptance,
   AttemptState,
   BacklogLane,
   Card,
@@ -10,6 +11,7 @@ import {
   DigestItem,
   ModelOverride,
   Project,
+  WriteScope,
 } from "./domain";
 import type { LoggedEvent } from "./events";
 import { ReviewState } from "./review";
@@ -685,6 +687,69 @@ export const EditCardRequest = z
     "give priority or priorityCritical, not both",
   );
 export type EditCardRequest = z.infer<typeof EditCardRequest>;
+
+/** The card of cancel_card, retry_card and update_card, as the head may write it; the heart resolves it. */
+export const CardRefInput = z.string().trim().regex(CARD_REF, "#12, repo#12 or an old AREA-N id");
+
+/** Why a blocked card is retried (head action and endpoint). */
+export const RetryReason = z.string().min(1).max(2_000);
+/** Where retry_card runs from: the existing branch, or a new one from scratch. */
+export const RetryFrom = z.enum(["branch", "scratch"]).optional();
+/** What the fang must do differently this time (HEART-156): its retry brief carries it next to the reason. */
+export const RetryInstruction = z.string().trim().min(1).max(4_000).optional();
+
+/** A card's version as update_card sets it (HEART-156): one word, such as `v0.4`, the milestone of its issue. */
+export const CardVersion = z.string().trim().min(1).max(64).regex(/^\S+$/, "one word, such as v0.4");
+
+/** The cards of set_priority: each a card's own id (the heart does not resolve it), at most once. */
+export const SetPriorityCards = z
+  .array(z.object({ card: Card.shape.id, priority: CardPriority, rank: CardRank.optional() }))
+  .min(1)
+  .max(50)
+  .refine((cards) => new Set(cards.map((c) => c.card)).size === cards.length, "each card at most once");
+
+/**
+ * What update_card may change: title, description (replaced, or added to with descriptionAppend), criteria, dependencies, contracts, scope, budget, priority and a
+ * backlog card's lane, so a wrong field is fixed on the same card and issue, never by cancelling and recreating it.
+ * Never the risk, repo or type. Which of these a card takes depends on its status, checked by the heart.
+ */
+export const CardChanges = z
+  .strictObject({
+    // The same rules as the user's own edits: one line, and no heading that would split the issue body.
+    title: EditCardRequest.shape.title,
+    description: EditCardRequest.shape.description,
+    // Added after the current description, which the head need not know (FIX-93).
+    descriptionAppend: EditCardRequest.shape.description,
+    acceptance: Acceptance.optional(),
+    dependsOn: Card.shape.dependsOn.optional(),
+    consumes: Card.shape.consumes.optional(),
+    produces: Card.shape.produces.optional(),
+    writeScope: WriteScope.optional(),
+    tokenBudget: Card.shape.tokenBudget.optional(),
+    priority: EditCardRequest.shape.priority,
+    rank: EditCardRequest.shape.rank,
+    /** @deprecated give `priority`. */
+    priorityCritical: EditCardRequest.shape.priorityCritical,
+    lane: EditCardRequest.shape.lane,
+    /** The card's version, its issue's milestone (HEART-156): which release it belongs to. */
+    version: CardVersion.optional(),
+    /** The model the card's fang runs on (UI-52): a pin, or null to remove it. Given alone, on a backlog or Ready card. */
+    modelOverride: ModelOverride.nullable().optional(),
+  })
+  .refine((c) => Object.keys(c).length > 0, "give at least one change")
+  .refine(
+    (c) => c.modelOverride === undefined || Object.keys(c).length === 1,
+    "give modelOverride alone, without other changes",
+  )
+  .refine(
+    (c) => c.description === undefined || c.descriptionAppend === undefined,
+    "give description or descriptionAppend, not both",
+  )
+  .refine(
+    (c) => c.priority === undefined || c.priorityCritical === undefined,
+    "give priority or priorityCritical, not both",
+  );
+export type CardChanges = z.infer<typeof CardChanges>;
 
 /** One AI (a runtime) in the model catalogue the heart serves (UI-51): its models, and the efforts it takes. */
 export const ModelCatalogueAi = z.object({
