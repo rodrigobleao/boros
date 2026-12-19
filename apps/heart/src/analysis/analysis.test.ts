@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { brain, newCard, replaceHeart, setup, stopHeart, until } from "../../test/heart-setup";
 import { Heart } from "../heart";
 import type { StartOptions } from "../runtimes/types";
-import { analysisTypes } from "./analysis";
+import { analysisTypes, readReport } from "./analysis";
 
 afterEach(stopHeart);
 
@@ -204,5 +204,15 @@ describe("analysis sessions in the heart (HEART-83)", () => {
     // A restarted heart still has it.
     replaceHeart(new Heart({ ...t.heart.d }));
     expect(t.heart.lastAnalysis("app", "backlog")?.session).toBe(second.id);
+  });
+});
+
+describe("reading a reply as a report", () => {
+  it("reads a reply that only names boros-analysis, with no fenced block, as an ordinary answer", () => {
+    expect(readReport("I will send the boros-analysis block next.", "backlog")).toEqual({ kind: "none" });
+  });
+
+  it("refuses a fenced block that is not a valid report", () => {
+    expect(readReport("```boros-analysis\nnot json\n```", "backlog").kind).toBe("refused");
   });
 });
