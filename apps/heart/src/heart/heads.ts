@@ -10,6 +10,8 @@ import {
   type SessionKind,
   type Tier,
 } from "@boros/shared";
+import { analysisInstructions } from "../analysis/analysis";
+import { applyFindings, skipFindings, startAnalysis } from "../analysis/session";
 import { Git, hasOrigin } from "../git";
 import type { Heart } from "../heart";
 import { acts, inspectorTools } from "../inspector/registry";
@@ -48,7 +50,8 @@ export class HeartHeads {
     session: { id: string; kind: SessionKind },
   ): InspectorTool[] {
     const reads = this.inspectorTools(project);
-    if (!acts(session.kind)) return reads;
+    // An analysis chat only reads (HEART-83): its proposals are applied by the user, never by the session.
+    if (!acts(session.kind) || this.analyses.chat(session.id)) return reads;
     const run = (action: HeadAction) =>
       onceInTurn(this, session.id, action, () => this.toolAction(project, session.id, action));
     // An operator's run (HEART-130) gets only its own tool set, each with its incident as reason.
@@ -318,23 +321,27 @@ export class HeartHeads {
     const project = this.projects.get(projectSlug);
     const [main, ...others] = project.repos;
     if (!main) throw new Error(`project ${projectSlug} has no repository`);
-    const instructions = this.instructions.head(
-      project,
-      this.d.settings.get(),
-      `${projectContext(project, this.prey, this.d.paths.references)}\n\n${this.statusFacts(projectSlug)}`,
-      memoryFor(this, projectSlug),
-    );
+    // An analysis chat keeps its type's sources whenever it is revived, so follow-up questions go on with them.
+    const analysis = this.analyses.chat(opts.id);
+    const instructions = analysis
+      ? analysisInstructions(this.d.paths.brain, project, analysis.type)
+      : this.instructions.head(
+          project,
+          this.d.settings.get(),
+          `${projectContext(project, this.prey, this.d.paths.references)}\n\n${this.statusFacts(projectSlug)}`,
+          memoryFor(this, projectSlug),
+        );
     const info = this.sessions.start({
       id: opts.id,
       project: projectSlug,
       kind: "head",
-      role: "head",
+      role: analysis ? "planning" : "head",
       risk: null,
       title: opts.title,
       cardId: null,
       // The head runs in the project's main repository (read-only), so the runtime loads its own rules.
       cwd: main.path,
-      level: "planner",
+      level: analysis ? "investigator" : "planner",
       instructions: withConversation(instructions, opts.seed),
       // A head moved to another AI after a quota refusal is seeded again from the chat (boros#1285).
       baseInstructions: instructions,
@@ -350,6 +357,31 @@ export class HeartHeads {
     });
     this.status.schedule(project);
     return this.sessions.get(info.id) ?? info;
+  }
+
+  /** Start an analysis session (HEART-83) in its own chat; see analysis/session.ts. */
+  startAnalysis(this: Heart, projectSlug: string, type: string, mode?: ChatMode): SessionInfo {
+    return startAnalysis(this, projectSlug, type, { mode });
+  }
+
+  /** Apply the proposals of findings of an analysis chat's report, each as an audited command. */
+  applyFindings(this: Heart, sessionId: string, findings: number[], asked = true) {
+    return applyFindings(this, sessionId, findings, asked);
+  }
+
+  /** Mark findings of an analysis chat's report as not wanted. */
+  skipFindings(this: Heart, sessionId: string, findings: number[]) {
+    return skipFindings(this, sessionId, findings);
+  }
+
+  /** The report an analysis chat holds, with what was applied or skipped; null for any other chat. */
+  reviewOf(this: Heart, sessionId: string) {
+    return this.analyses.review(sessionId);
+  }
+
+  /** What the last analysis of a type in a project measurably cost; null when none ran. */
+  lastAnalysis(this: Heart, projectSlug: string, type: string) {
+    return this.analyses.last(projectSlug, type);
   }
 
   /**

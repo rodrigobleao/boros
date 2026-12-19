@@ -619,3 +619,21 @@ describe("a reviewer's question (HEART-156)", () => {
     expect(parseReviewerQuestion("No block at all.")).toBeNull();
   });
 });
+
+describe("the analyze head action (HEART-83)", () => {
+  const block = (action: unknown) => `\`\`\`boros-action\n${JSON.stringify(action)}\n\`\`\``;
+
+  it("reads an analysis of a type, in a project's chat or named from a global one", () => {
+    expect(parseActions(block({ action: "analyze", type: "backlog" })).actions).toEqual([
+      { action: "analyze", type: "backlog" },
+    ]);
+    expect(
+      parseActions(block({ action: "analyze", type: "incidents", project: "app" })).actions,
+    ).toHaveLength(1);
+  });
+
+  it("rejects a type that is not a slug and unknown fields", () => {
+    expect(parseActions(block({ action: "analyze", type: "Back Log" })).actions).toEqual([]);
+    expect(parseActions(block({ action: "analyze", type: "backlog", apply: true })).actions).toEqual([]);
+  });
+});

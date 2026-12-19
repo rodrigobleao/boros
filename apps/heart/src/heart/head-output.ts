@@ -1,4 +1,5 @@
 import { commandLine, type RunCommandAction } from "@boros/shared";
+import { handleAnalysisOutput } from "../analysis/session";
 import type { Heart } from "../heart";
 import { type HeadAction, parseQuestions } from "../sessions/protocol";
 import { replacing } from "./actions";
@@ -25,6 +26,8 @@ export class HeartHeadOutput {
     /** The head is answering the result of its own commands: it runs no further one. */
     reporting = false,
   ): Promise<void> {
+    // An analysis chat's session never acts: its reply is a report, or a follow-up answer (HEART-83).
+    if (sessionId && (await handleAnalysisOutput(this, sessionId, text, round))) return;
     const questions = parseQuestions(text);
     if (questions && "error" in questions)
       this.noteForHead(projectSlug, `Questions block rejected: ${questions.error}`, sessionId);

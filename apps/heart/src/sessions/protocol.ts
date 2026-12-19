@@ -1,5 +1,6 @@
 import {
   Acceptance,
+  AnalysisType,
   BacklogLane,
   CARD_REF,
   Card,
@@ -517,6 +518,16 @@ export const HeadAction = z.discriminatedUnion("action", [
    * pull request, and one card per phase of its tasks.md is created at once, waiting for that pull request.
    */
   CreateSpecHeadAction,
+  /**
+   * Start an analysis session (HEART-83): its own chat of this project, on the planning role, that reads boros's data
+   * and ends with a boros-analysis report. It changes nothing by itself; the user applies its proposals one by one.
+   */
+  z.strictObject({
+    action: z.literal("analyze"),
+    type: AnalysisType,
+    /** Only a global chat names it; a project's chat analyses its own project. */
+    project: z.string().optional(),
+  }),
   /** Clone a repository at a commit (read-only) so the head can study it for strike or milk. */
   z.object({
     action: z.literal("fetch_reference"),
