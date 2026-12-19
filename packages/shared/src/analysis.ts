@@ -1,7 +1,14 @@
 import { z } from "zod";
-import { CARD_REF } from "./card-ref";
-import { Acceptance, Card, CardPriority, CardRank, ModelOverride, WriteScope } from "./domain";
-import { EditCardRequest, HeartAction, OperatorAction, RunCommandAction } from "./protocol";
+import {
+  CardChanges,
+  CardRefInput,
+  HeartAction,
+  OperatorAction,
+  RetryFrom,
+  RetryInstruction,
+  RunCommandAction,
+  SetPriorityCards,
+} from "./protocol";
 
 /**
  * Analysis sessions (HEART-83, ADR 0087): a planning-role agent reads boros's own data read-only and answers one
@@ -45,49 +52,7 @@ export const AnalysisEvidence = z.strictObject({
 });
 export type AnalysisEvidence = z.infer<typeof AnalysisEvidence>;
 
-/** The card of cancel_card, retry_card and update_card, as the head may write it; the heart resolves it. */
-const CardRef = z.string().trim().regex(CARD_REF, "#12, repo#12 or an old AREA-N id");
-/** The card of set_priority: the card's own id (`repo#12` or an old `AREA-N`), which the heart does not resolve. */
-const CardId = Card.shape.id;
 const Reason = z.string().trim().min(1).max(2_000);
-
-/**
- * What an update_card proposal may change: the fields, and the rules between them, of the head's own update_card
- * (`CardChanges` in the heart's `sessions/protocol.ts`). Built lazily, as it reads `EditCardRequest` from protocol.ts.
- */
-const cardChanges = () =>
-  z
-    .strictObject({
-      title: EditCardRequest.shape.title,
-      description: EditCardRequest.shape.description,
-      descriptionAppend: EditCardRequest.shape.description,
-      acceptance: Acceptance.optional(),
-      dependsOn: Card.shape.dependsOn.optional(),
-      consumes: Card.shape.consumes.optional(),
-      produces: Card.shape.produces.optional(),
-      writeScope: WriteScope.optional(),
-      tokenBudget: Card.shape.tokenBudget.optional(),
-      priority: EditCardRequest.shape.priority,
-      rank: EditCardRequest.shape.rank,
-      /** @deprecated give `priority`. */
-      priorityCritical: EditCardRequest.shape.priorityCritical,
-      lane: EditCardRequest.shape.lane,
-      version: z.string().trim().min(1).max(64).regex(/^\S+$/, "one word, such as v0.4").optional(),
-      modelOverride: ModelOverride.nullable().optional(),
-    })
-    .refine((c) => Object.keys(c).length > 0, "give at least one change")
-    .refine(
-      (c) => c.modelOverride === undefined || Object.keys(c).length === 1,
-      "give modelOverride alone, without other changes",
-    )
-    .refine(
-      (c) => c.description === undefined || c.descriptionAppend === undefined,
-      "give description or descriptionAppend, not both",
-    )
-    .refine(
-      (c) => c.priority === undefined || c.priorityCritical === undefined,
-      "give priority or priorityCritical, not both",
-    );
 
 /**
  * A change an analysis proposes. Each is a head action as the heart already parses it: the commands of the head
@@ -99,33 +64,23 @@ export const AnalysisProposal = z.lazy(() =>
     RunCommandAction,
     OperatorAction,
     HeartAction,
-    z.strictObject({ action: z.literal("cancel_card"), card: CardRef, reason: Reason }),
+    z.strictObject({ action: z.literal("cancel_card"), card: CardRefInput, reason: Reason }),
     z.strictObject({
       action: z.literal("retry_card"),
-      card: CardRef,
+      card: CardRefInput,
       reason: Reason,
-      from: z.enum(["branch", "scratch"]).optional(),
-      instruction: z.string().trim().min(1).max(4_000).optional(),
+      from: RetryFrom,
+      instruction: RetryInstruction,
     }),
     z.strictObject({
       action: z.literal("update_card"),
-      card: CardRef,
+      card: CardRefInput,
       reason: Reason,
-      changes: cardChanges(),
+      changes: CardChanges,
     }),
     z.strictObject({
       action: z.literal("set_priority"),
-      cards: z
-        .array(
-          z.strictObject({
-            card: CardId,
-            priority: CardPriority,
-            rank: CardRank.optional(),
-          }),
-        )
-        .min(1)
-        .max(50)
-        .refine((cards) => new Set(cards.map((c) => c.card)).size === cards.length, "each card at most once"),
+      cards: SetPriorityCards,
       reason: Reason,
     }),
   ]),

@@ -2,28 +2,32 @@ import {
   Acceptance,
   AnalysisType,
   BacklogLane,
-  CARD_REF,
   Card,
+  CardChanges,
   CardPriority,
   CardRank,
+  CardRefInput,
+  CardVersion,
   type ChatMessage,
   Confidence,
   CreateSpecHeadAction,
   DoorType,
-  EditCardRequest,
   fileSafeCardRef,
   HEART_ACTION_SCHEMAS,
   InterviewQuestions,
   MemoryName,
   MemoryType,
-  ModelOverride,
   OPERATOR_ACTION_SCHEMAS,
   type QuestionGroup,
   Reference,
+  RetryFrom,
+  RetryInstruction,
+  RetryReason,
   ReversalCost,
   Risk,
   RunCommandAction,
   type SessionKind,
+  SetPriorityCards,
   WriteScope,
 } from "@boros/shared";
 import { z } from "zod";
@@ -394,7 +398,7 @@ const CardId = Card.shape.id;
  * The card a head action acts on, as the head may write it: `#12`, `repo#12` or an old `AREA-N` id. The heart resolves
  * it to the card's own id before the action runs (HEART-152).
  */
-const CardRefField = z.string().trim().regex(CARD_REF, "#12, repo#12 or an old AREA-N id");
+const CardRefField = CardRefInput;
 
 /**
  * What promote_card gives a backlog card to make it Ready: what the interview decided. Absent lists keep the
@@ -420,54 +424,8 @@ export const PromoteFields = z.strictObject({
 });
 export type PromoteFields = z.infer<typeof PromoteFields>;
 
-/** Why a blocked card is retried (head action and endpoint). */
-export const RetryReason = z.string().min(1).max(2_000);
-
-/** A card's version as update_card sets it (HEART-156): one word, such as `v0.4`, the milestone of its issue. */
-export const CardVersion = z.string().trim().min(1).max(64).regex(/^\S+$/, "one word, such as v0.4");
-
-/**
- * What update_card may change: title, description (replaced, or added to with descriptionAppend), criteria, dependencies, contracts, scope, budget, priority and a
- * backlog card's lane, so a wrong field is fixed on the same card and issue, never by cancelling and recreating it.
- * Never the risk, repo or type. Which of these a card takes depends on its status, checked by the heart.
- */
-export const CardChanges = z
-  .strictObject({
-    // The same rules as the user's own edits: one line, and no heading that would split the issue body.
-    title: EditCardRequest.shape.title,
-    description: EditCardRequest.shape.description,
-    // Added after the current description, which the head need not know (FIX-93).
-    descriptionAppend: EditCardRequest.shape.description,
-    acceptance: Acceptance.optional(),
-    dependsOn: Card.shape.dependsOn.optional(),
-    consumes: Card.shape.consumes.optional(),
-    produces: Card.shape.produces.optional(),
-    writeScope: WriteScope.optional(),
-    tokenBudget: Card.shape.tokenBudget.optional(),
-    priority: EditCardRequest.shape.priority,
-    rank: EditCardRequest.shape.rank,
-    /** @deprecated give `priority`. */
-    priorityCritical: EditCardRequest.shape.priorityCritical,
-    lane: EditCardRequest.shape.lane,
-    /** The card's version, its issue's milestone (HEART-156): which release it belongs to. */
-    version: CardVersion.optional(),
-    /** The model the card's fang runs on (UI-52): a pin, or null to remove it. Given alone, on a backlog or Ready card. */
-    modelOverride: ModelOverride.nullable().optional(),
-  })
-  .refine((c) => Object.keys(c).length > 0, "give at least one change")
-  .refine(
-    (c) => c.modelOverride === undefined || Object.keys(c).length === 1,
-    "give modelOverride alone, without other changes",
-  )
-  .refine(
-    (c) => c.description === undefined || c.descriptionAppend === undefined,
-    "give description or descriptionAppend, not both",
-  )
-  .refine(
-    (c) => c.priority === undefined || c.priorityCritical === undefined,
-    "give priority or priorityCritical, not both",
-  );
-export type CardChanges = z.infer<typeof CardChanges>;
+// Shared with the analysis proposals (packages/shared/src/analysis.ts): one definition, so the two cannot drift.
+export { CardChanges, CardVersion, RetryReason };
 
 /**
  * Head actions that always wait for the user's tap: an adoption opens a pull request in the project. Every card
@@ -590,9 +548,9 @@ export const HeadAction = z.discriminatedUnion("action", [
     action: z.literal("retry_card"),
     card: CardRefField,
     reason: RetryReason,
-    from: z.enum(["branch", "scratch"]).optional(),
+    from: RetryFrom,
     /** What the fang must do differently this time (HEART-156): its retry brief carries it next to the reason. */
-    instruction: z.string().trim().min(1).max(4_000).optional(),
+    instruction: RetryInstruction,
   }),
   /** Change a card that is not done; the issue is rewritten and a running card picks it up. Needs a tap. */
   z.object({
@@ -613,11 +571,7 @@ export const HeadAction = z.discriminatedUnion("action", [
    */
   z.object({
     action: z.literal("set_priority"),
-    cards: z
-      .array(z.object({ card: CardId, priority: CardPriority, rank: CardRank.optional() }))
-      .min(1)
-      .max(50)
-      .refine((cards) => new Set(cards.map((c) => c.card)).size === cards.length, "each card at most once"),
+    cards: SetPriorityCards,
     reason: z.string().min(1).max(2_000),
   }),
   /** End a backlog card's interview without promoting it: the card stays in the backlog, with why (FIX-51). */
