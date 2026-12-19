@@ -148,6 +148,8 @@ describe("an infrastructure failure on main (boros#1449)", () => {
 
     const refused = await t.heart.command("app", "bite", "APP-2");
     expect(refused).toContain(MAIN_INFRA_HOLD);
+    expect(refused).toContain("once main's CI passes");
+    expect(refused).not.toContain("Follow the fix on the board");
     await t.heart.command("app", "eat");
     await t.later(5_000);
     expect(t.heart.runningCards()).toEqual([]);

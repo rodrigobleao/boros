@@ -424,7 +424,8 @@ export function createApp(d: AppDeps) {
     const open = new Set(h.sessions.chats.open(slug).map((x) => x.sessionId));
     const all = h.sessions
       .list(slug)
-      .filter((s) => s.kind === "head")
+      // An operator's session is stored as a head but is no chat of the user's (boros#793).
+      .filter((s) => s.kind === "head" && s.role !== "operator")
       .filter((s) => (c.req.query("archived") === "1" ? !open.has(s.id) : open.has(s.id)));
     return c.json(all);
   });
@@ -449,9 +450,11 @@ export function createApp(d: AppDeps) {
     }
   });
   app.get("/api/projects/:slug/analyses/:type/last", (c) => {
-    const type = c.req.param("type");
-    const last = h.lastAnalysis(c.req.param("slug"), type);
-    return c.json({ last, reply: lastCostText(type, last) });
+    const parsed = AnalysisType.safeParse(c.req.param("type"));
+    if (!parsed.success)
+      return c.json({ error: "the analysis type is a lower-case slug such as backlog" }, 400);
+    const last = h.lastAnalysis(c.req.param("slug"), parsed.data);
+    return c.json({ last, reply: lastCostText(parsed.data, last) });
   });
   app.post("/api/projects/:slug/chats/boros", (c) => {
     try {
@@ -645,7 +648,6 @@ export function createApp(d: AppDeps) {
       return cliFailed(c, e);
     }
   });
-  // Ends every quota pause of a project at once (principle 5): its paused cards and a paused eat resume.
   // Starts an analysis (HEART-83) and says what the last one of its type measurably cost.
   app.post("/api/cli/analyze", async (c) => {
     const body = z
@@ -658,6 +660,7 @@ export function createApp(d: AppDeps) {
       return cliFailed(c, e);
     }
   });
+  // Ends every quota pause of a project at once (principle 5): its paused cards and a paused eat resume.
   app.post("/api/cli/resume", async (c) => {
     const body = z.object({ project: z.string().min(1) }).safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "resume needs a project" }, 400);

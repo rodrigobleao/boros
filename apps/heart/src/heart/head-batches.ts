@@ -476,7 +476,8 @@ export class HeartHeadBatches {
 
   reviveForResult(this: Heart, sessionId: string): void {
     const info = this.sessions.get(sessionId);
-    if (info?.kind === "head" && !info.chat?.archivedAt) this.reviveChat(sessionId);
+    if (info?.kind === "head" && info.role !== "operator" && !info.chat?.archivedAt)
+      this.reviveChat(sessionId);
   }
 
   /**

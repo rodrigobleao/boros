@@ -360,7 +360,8 @@ export class HeartLifecycle {
    */
   carryOn(this: Heart, r: Reattached): void {
     const { info, turn } = r;
-    if (info.kind === "head" || info.kind === "global") {
+    // An operator's session is stored as a head but is no chat: it finishes its turn and ends (boros#793).
+    if ((info.kind === "head" && info.role !== "operator") || info.kind === "global") {
       if (info.kind === "global") this.heads.set("", info.id);
       if (turn)
         this.inBackground(

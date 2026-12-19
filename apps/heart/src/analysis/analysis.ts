@@ -56,7 +56,8 @@ export type ReportReading =
 
 /** The report in a session's reply, checked against the type the chat runs. */
 export function readReport(text: string, type: string): ReportReading {
-  if (!text.includes("boros-analysis")) return { kind: "none" };
+  // Only a fenced block is a report: a reply that merely names boros-analysis is an ordinary answer.
+  if (!/```boros-analysis/.test(text)) return { kind: "none" };
   const parsed = parseAnalysisReport(text);
   if (!parsed.ok) return { kind: "refused", why: parsed.error };
   if (parsed.report.type !== type)

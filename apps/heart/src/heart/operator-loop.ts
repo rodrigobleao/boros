@@ -2,6 +2,7 @@ import type { Card, Project, RuntimeId } from "@boros/shared";
 import { Git } from "../git";
 import { ciFailure } from "../github/ci-log";
 import type { Heart } from "../heart";
+import { OPERATOR_WAKE_CONSUMER } from "../operator";
 import { BlockedRetry, failureKind } from "../operator/blocked-retry";
 import { OperatorBudget, type QuotaUse } from "../operator/budget";
 import { findCardBranch } from "../pipeline/recovery";
@@ -139,6 +140,10 @@ registerHeartModule(HeartOperatorLoop, {
       warn,
     });
     heart.operator.useBudget(heart.operatorBudget);
+    // An incident's opening wakes the operator (HEART-130).
+    heart.eventConsumers.register(OPERATOR_WAKE_CONSUMER, (event) =>
+      event.kind === "incident.changed" ? heart.operator.wake(event) : undefined,
+    );
     heart.blockedRetry = new BlockedRetry({
       kv,
       now: heart.now,

@@ -670,6 +670,33 @@ describe("analyses from the API and the CLI (HEART-83)", () => {
     expect(((await cost.json()) as { last: unknown }).last).toEqual(last);
   });
 
+  it("answers 400 to a last-cost type that is not a lower-case slug", async () => {
+    const t = analysing();
+    const r = await t.call("/api/projects/app/analyses/Not%20A%20Type/last");
+    expect(r.status).toBe(400);
+  });
+
+  it("lists no operator session among the chats of a project", async () => {
+    const session = (id: string, role: string) => ({ id, kind: "head", role });
+    const heart = {
+      sessions: {
+        chats: { open: () => [{ sessionId: "chat" }, { sessionId: "op" }] },
+        list: () => [session("chat", "head"), session("op", "operator")],
+      },
+    };
+    const { app } = createApp({
+      heart: heart as unknown as Heart,
+      settings: {} as never,
+      passkeys: {} as never,
+      uiDist: join(tmpdir(), "no-ui"),
+      settingsRepo: tmpdir(),
+      authDisabled: true,
+      cliToken: TOKEN,
+    });
+    const r = await app.request("/api/projects/app/chats", { headers: { authorization: `Bearer ${TOKEN}` } });
+    expect(((await r.json()) as Array<{ id: string }>).map((x) => x.id)).toEqual(["chat"]);
+  });
+
   it("says no cost was measured when no analysis of the type has finished", async () => {
     const t = analysing(null);
     const r = await t.call("/api/cli/analyze", { project: "app", type: "backlog" });
