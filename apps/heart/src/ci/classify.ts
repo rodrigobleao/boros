@@ -76,6 +76,12 @@ export interface CiJob {
   /** When the job started and ended: an aggregate job starts only once the jobs it needs ended (boros#1421). */
   startedAt?: string;
   completedAt?: string;
+  /**
+   * Whether the job checked out the project's code (an `actions/checkout` step): an aggregate job that only reads the
+   * results of the jobs it needs never does, so it cannot fail on the project's own code (boros#1421). Unknown when
+   * the job ran no step.
+   */
+  checkedOut?: boolean;
 }
 
 /** A job that ran this long before it was cancelled hit its timeout; a shorter one was stopped from outside. */
@@ -136,6 +142,7 @@ export function inspectionFrom(raw: unknown): CiInspection {
         ...(timeout ? { timeout } : {}),
         ...(j.started_at ? { startedAt: j.started_at } : {}),
         ...(j.completed_at ? { completedAt: j.completed_at } : {}),
+        ...(steps.length > 0 ? { checkedOut: steps.some((s) => CHECKOUT_STEP.test(s.name)) } : {}),
         messages: texts.filter((m) => m !== ""),
         failures: notes
           .filter(
@@ -223,6 +230,8 @@ const GENERIC =
  */
 const SETUP_STEP =
   /^(Set up job|Complete job|Initialize containers|Stop containers|(Post )?Run (actions\/(checkout|setup-[\w-]+|cache|download-artifact)|pnpm\/action-setup)@)/i;
+/** The step that checks out the project's code: a job without one never ran the project's code. */
+const CHECKOUT_STEP = /\bactions\/checkout@/i;
 /** Steps that fetch dependencies: the project's failure (a stale lockfile), unless the network failed under them. */
 const INSTALL_STEP = /\b(pnpm|npm|yarn|bun) (install|ci)\b/i;
 
@@ -309,16 +318,19 @@ export function classify(inspection: CiInspection | null): CiVerdict {
   // An aggregate job ("ci" needing the others) fails only because jobs of its run were cancelled: it names no test and
   // carries no failure of its own, so the cancelled jobs are the cause, not the code.
   const cancelledRuns = new Set(bad.filter((j) => j.conclusion === "cancelled").map((j) => j.run));
-  // The same for jobs of its run that failed for infrastructure reasons (boros#1421), told from a project job that also
-  // names no test by when it started: an aggregate starts only after every job it needs ended.
+  // The same for jobs of its run that failed for infrastructure reasons (boros#1421). A project job can also name no
+  // test (its only note is the generic exit code) and start after an infrastructure failure when it was queued, so an
+  // aggregate is told apart by two facts together: it never checked out the project's code, and it started only after
+  // every other job of its run ended.
   const infraJobs = bad.filter((j) => j.conclusion !== "cancelled" && infraCause(j) !== null);
   const afterInfra = (j: CiJob) => {
-    const before = infraJobs.filter((i) => i.run === j.run && i !== j);
+    if (j.checkedOut !== false) return false;
     const start = j.startedAt ? Date.parse(j.startedAt) : Number.NaN;
+    if (!Number.isFinite(start)) return false;
+    const others = current.filter((o) => o.run === j.run && o !== j);
     return (
-      before.length > 0 &&
-      Number.isFinite(start) &&
-      before.every((i) => i.completedAt !== undefined && Date.parse(i.completedAt) <= start)
+      infraJobs.some((i) => i.run === j.run && i !== j) &&
+      others.every((o) => o.completedAt !== undefined && Date.parse(o.completedAt) <= start)
     );
   };
   const downstream = (j: CiJob) =>

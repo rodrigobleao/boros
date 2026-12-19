@@ -265,7 +265,11 @@ describe("CI infrastructure failures are not the project's (boros#1421)", () => 
       completedAt: `2026-12-11T10:${String(to).padStart(2, "0")}:00Z`,
       ...over,
     });
-  const aggregate = timed({ name: "CI passed", failedSteps: ["Every check succeeded"] }, 10, 11);
+  const aggregate = timed(
+    { name: "CI passed", failedSteps: ["Every check succeeded"], checkedOut: false },
+    10,
+    11,
+  );
 
   it("reads main's run 50378593969, every failed job failing in actions/checkout with a 503, as infrastructure", () => {
     const v = classify(recorded("checkout-503"));
@@ -385,6 +389,26 @@ describe("CI infrastructure failures are not the project's (boros#1421)", () => 
       ]),
     );
     expect(v).toMatchObject({ kind: "code" });
+  });
+
+  it("calls a queued project job that started after a checkout 503 and names no test a project failure", () => {
+    const v = classify(
+      at([
+        timed({ name: "unit", failedSteps: [CHECKOUT], messages: [E503], checkedOut: true }, 0, 1),
+        timed(
+          {
+            name: "lint + typecheck",
+            failedSteps: ["Run pnpm typecheck"],
+            messages: ["Process completed with exit code 2."],
+            checkedOut: true,
+          },
+          2,
+          5,
+        ),
+        aggregate,
+      ]),
+    );
+    expect(v).toMatchObject({ kind: "code", failing: ["lint + typecheck › Run pnpm typecheck"] });
   });
 
   it("calls a project job that failed beside a checkout 503 a project failure", () => {
