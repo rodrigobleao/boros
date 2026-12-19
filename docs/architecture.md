@@ -439,6 +439,16 @@ and audited, in the same transaction that marks its row done, and only while the
 card's last with nothing pending): a replayed event or a heart restarted between deciding and acting finishes that
 row and never acts twice. Events from before triage first ran on a database are left to the ladder.
 
+Between triage and the ladder's rewrite rung sits the operator's diagnosis (boros#1455, ADR 0103,
+`operator/blocked-retry.ts`; not applied yet: a follow-up card runs its pass in the tick before the ladder). A card
+blocked for `review_exhausted` after its rescue round, or with no recorded cause (`unrecorded`, a stop boros could
+not diagnose), with no automatic retry pending, gets one operator session with `brain/runbooks/review-exhausted.md`.
+It reads the stop reason, the last review findings in full, the CI log (`inspect_ci`) and the diff, all quoted as
+data, and answers with a `boros-instruction` block (`change`, `keep`, `done`); the card is then retried on its branch
+with that instruction (`retry_card`). Once per card and situation (kv `operator.blocked-retry.<project>/<card>/<situation>`,
+written before the session starts). A diagnosis that fails retries nothing, so the ladder's rewrite rung takes the
+card after its grace; a card that blocks again for the same situation goes to the ladder too.
+
 ### Detector registry
 
 What boros watches about itself runs through one registry (HEART-129, `apps/heart/src/detectors/`), called once per
@@ -562,6 +572,16 @@ loop, the watchdog's repair agent), share one shape (ADR 0087): a **runbook** in
 **routing role**, **actions as tools** that run in the same turn (ADR 0077), **audit** (audited actions, undo, the
 run's events) and **gating** (reversible acts run at once; shadow mode before a new agent acts; what ADR 0026 gates
 stays gated). The ADR maps HEART-130, HEART-33, HEART-83, HEART-132 and HEART-92 onto it.
+
+The operator (HEART-130, `apps/heart/src/operator/`) is the first of them inside the heart, on a loop (ADR 0103): an
+incident's opening wakes it (`operator-wake`, a consumer of the event log) unless its type's remedy is code; it
+diagnoses, mitigates, fixes and verifies through the head's action tools, in shadow mode until its type is promoted
+(`operator/shadow.ts`), and its mitigation is verified by the detector's quiet check (`operator/verify.ts`). Its
+budget (`operator/budget.ts`, settings `feast.operator`) charges each turn with its tokens: past `turnsPerHour` turns
+in the last hour or `tokensPerDay` tokens in the last 24 hours, incidents wait in a kv queue and the most severe goes
+first once there is room; once a quota window of its runtime (session or weekly) reaches `quotaGuard`, only critical
+(flow-stopping) incidents wake it. The budget is not applied to the wake-up yet: a follow-up card wires it. The kill
+switch, an open breaker and `incidents.operator.enabled: false` stop it.
 
 ### Roles and runtimes
 

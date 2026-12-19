@@ -36,7 +36,12 @@ added here (see ADR 0028). Each one cites when it was set and the cards that car
    each blocked card from its stop: it retries, within a bound per card and per cause, or splits a card too wide for
    one run, and asks the user once, with the cause, the attempts and the options, only when the bound is reached or
    the next step is irreversible (deleting data, credentials, publishing), which boros never takes by itself.
-   (2026-12-06; HEART-24, HEART-29, FIX-13; 2026-12-18, #1296)
+   (2026-12-06; HEART-24, HEART-29, FIX-13; 2026-12-18, #1296) Before a blocked card's brief is rewritten, someone
+   reads why it stopped: a card blocked for `review_exhausted`, or for a stop boros could not diagnose, is first
+   retried once with the operator's instruction, written from the stop reason, the findings, the CI log and the diff;
+   only a failed diagnosis, or a second stop, climbs to the rewrite. The operator that does it works within a budget
+   of turns and tokens, and near the end of a quota window wakes only for what stops the flow (ADR 0103; 2026-12-19,
+   boros#1455).
 7. **Errors are fixed proactively.** An error in boros's own code becomes a FIX card and runs unattended; an
    environment problem (disk, memory, network) becomes a machine warning, and the heart protects itself (it stops
    starting cards, cleans what it can). Nothing repeats silently. (2026-12-06; PR #183, HEART-36, HEART-40)
