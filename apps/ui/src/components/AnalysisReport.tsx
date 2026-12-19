@@ -1,0 +1,134 @@
+import type { ReviewState } from "@boros/shared";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import {
+  applicableFindings,
+  findingState,
+  findingsBody,
+  type LastAnalysis,
+  lastCostLine,
+  pdfFileName,
+  proposalLine,
+  reportPdf,
+  reviewPath,
+} from "../lib/analysis";
+import { api } from "../lib/api";
+
+const ACTION = "text-link underline hover:text-hover transition-colors";
+
+function downloadPdf(review: ReviewState): void {
+  const blob = new Blob([reportPdf(review)], { type: "application/pdf" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = pdfFileName(review);
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/** The measured cost of the last analysis of a type, shown before a new one starts. */
+export function AnalysisCostLine({ project, type }: { project: string; type: string }) {
+  const last = useQuery({
+    queryKey: ["analysis-last", project, type],
+    queryFn: () =>
+      api<LastAnalysis>(
+        "GET",
+        `/api/projects/${encodeURIComponent(project)}/analyses/${encodeURIComponent(type)}/last`,
+      ),
+  });
+  return <p className="text-sm text-muted">{lastCostLine(type, last.data)}</p>;
+}
+
+/** An analysis report in the chat: every finding with its evidence and proposals, each applied or skipped on its own. */
+export function AnalysisReport({ chatId, review }: { chatId: string; review: ReviewState }) {
+  const qc = useQueryClient();
+  const [error, setError] = useState<string | null>(null);
+  const act = useMutation({
+    mutationFn: ({ verb, findings }: { verb: "apply" | "skip"; findings: number[] }) =>
+      api("POST", reviewPath(chatId, verb), findingsBody(findings)),
+    onSuccess: () => {
+      setError(null);
+      void qc.invalidateQueries({ queryKey: ["messages", chatId] });
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : String(e)),
+  });
+  const open = applicableFindings(review);
+  return (
+    <section className="rounded-xl border border-border bg-surface px-4 py-3 text-sm">
+      <h3 className="font-medium">{review.report.type} analysis</h3>
+      <p className="mt-1">{review.report.summary}</p>
+      <div className="mt-2 flex flex-wrap gap-x-3">
+        {open.length > 0 && (
+          <button
+            type="button"
+            disabled={act.isPending}
+            className={ACTION}
+            onClick={() => act.mutate({ verb: "apply", findings: open })}
+          >
+            Apply all
+          </button>
+        )}
+        <button type="button" className={ACTION} onClick={() => downloadPdf(review)}>
+          Export PDF
+        </button>
+      </div>
+      {error && (
+        <p role="alert" className="mt-1 text-danger">
+          {error}
+        </p>
+      )}
+      <ol className="mt-3 space-y-3">
+        {review.report.findings.map((f, i) => {
+          const state = findingState(review, i);
+          return (
+            // biome-ignore lint/suspicious/noArrayIndexKey: findings are addressed by position and never reorder
+            <li key={`${i}-${f.title}`} className="border-t border-border pt-2">
+              <p>
+                <span className="font-medium">{f.title}</span>{" "}
+                <span className="text-muted">({f.severity})</span>
+                {state !== "open" && <span className="ml-2 text-muted">{state}</span>}
+              </p>
+              <p>{f.detail}</p>
+              <ul className="mt-1 text-muted">
+                {f.evidence.map((e) => (
+                  <li key={`${e.source}-${e.ref}`}>
+                    {e.source} {e.ref}: {e.quote}
+                  </li>
+                ))}
+              </ul>
+              {f.proposals.length > 0 && (
+                <ul className="mt-1">
+                  {f.proposals.map((p) => (
+                    <li key={proposalLine(p)}>Proposal: {proposalLine(p)}</li>
+                  ))}
+                </ul>
+              )}
+              {state === "open" && (
+                <p className="mt-1 flex gap-x-3">
+                  {f.proposals.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={act.isPending}
+                      className={ACTION}
+                      onClick={() => act.mutate({ verb: "apply", findings: [i] })}
+                    >
+                      Apply
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={act.isPending}
+                    className={ACTION}
+                    onClick={() => act.mutate({ verb: "skip", findings: [i] })}
+                  >
+                    Skip
+                  </button>
+                </p>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
