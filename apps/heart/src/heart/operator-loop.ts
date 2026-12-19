@@ -1,0 +1,187 @@
+import type { Card, Project } from "@boros/shared";
+import { Git } from "../git";
+import { ciFailure } from "../github/ci-log";
+import type { Heart } from "../heart";
+import { BlockedRetry } from "../operator/blocked-retry";
+import { OperatorBudget, type QuotaUse } from "../operator/budget";
+import { ReviewLedger, type TrackedFinding } from "../pipeline/review";
+import { SavedPullRequest } from "../pipeline/runner/support";
+import { resolveRole } from "../routing/resolve";
+import { irreversibleStep } from "./blocked-triage";
+import { registerHeartModule } from "./registry";
+
+/** One review finding as the diagnosis reads it: everything the review recorded, nothing summed up. */
+function findingText(f: TrackedFinding): string {
+  const where = f.file ? ` ${f.file}${f.line ? `:${f.line}` : ""}:` : "";
+  return [
+    `F${f.id} [${f.state}]${where} ${f.summary}`,
+    f.rule ? `  Rule: ${f.rule}` : null,
+    f.evidence ? `  Evidence: ${f.evidence}` : null,
+    f.why ? `  Answer: ${f.why}` : null,
+  ]
+    .filter((line) => line !== null)
+    .join("\n");
+}
+
+/** The card's saved pull request (the runner's `pr:` record), or null when none was opened or it does not hold. */
+function savedPullRequest(heart: Heart, project: string, card: string): SavedPullRequest | null {
+  const raw = heart.d.db.kvGet(`pr:${project}/${card}`);
+  if (!raw) return null;
+  try {
+    const saved = SavedPullRequest.safeParse(JSON.parse(raw));
+    return saved.success ? saved.data : null;
+  } catch (e) {
+    heart.d.log?.warn(`the saved pull request of ${project}/${card} is unreadable: ${String(e)}`);
+    return null;
+  }
+}
+
+function branchOf(heart: Heart, project: string, card: string): string | null {
+  return savedPullRequest(heart, project, card)?.branch || heart.d.db.kvGet(`branch:${project}/${card}`);
+}
+
+/** The quota of the runtime the operator's role routes to now; null when no AI plays it or nothing was read. */
+function operatorQuota(heart: Heart): QuotaUse {
+  try {
+    const { runtime } = resolveRole(heart.d.settings.get(), "operator", null);
+    const { session, weekly } = heart.usage.get(runtime);
+    return { session: { usedPct: session.usedPct }, weekly: { usedPct: weekly.usedPct } };
+  } catch {
+    // No usable AI for the role: its sessions cannot start either, so there is no window to guard.
+    return null;
+  }
+}
+
+/**
+ * The operator's budget and its blocked-card diagnosis in the running heart (boros#1455). The budget is handed to the
+ * operator, whose wake-up admits each incident through it; the tick drains its queue (`operator.drain`) and reads each
+ * project's cards for the escalation ladder through `diagnosedCards`, so a blocked card the diagnosis owns is diagnosed
+ * and retried before the ladder can rewrite it.
+ */
+export class HeartOperatorLoop {
+  /** The operator's turn and token budgets and its quota guard. */
+  operatorBudget!: OperatorBudget;
+  /** The operator's diagnosis of blocked cards, before the ladder's rewrite rung. */
+  blockedRetry!: BlockedRetry;
+
+  /**
+   * A project's cards for the ladder's pass, after the operator diagnosed the blocked ones it owns: a card it retried
+   * is Ready in what the ladder reads, and one whose diagnosis failed is still blocked there, for the rewrite rung.
+   */
+  async diagnosedCards(this: Heart, project: Project): Promise<Card[]> {
+    const cards = await this.cards(project);
+    if (!cards.some((c) => c.status === "blocked")) return cards;
+    const outcomes = await this.blockedRetry.pass(project, cards);
+    return outcomes.some((o) => o.outcome === "retried") ? this.cards(project) : cards;
+  }
+}
+
+declare module "./registry" {
+  interface HeartMethods extends HeartOperatorLoop {}
+}
+
+registerHeartModule(HeartOperatorLoop, {
+  init: (heart) => {
+    const db = heart.d.db;
+    const kv = {
+      get: (key: string) => db.kvGet(key),
+      set: (key: string, value: string) => db.kvSet(key, value),
+    };
+    const warn = (line: string) => heart.d.log?.warn(line);
+    heart.operatorBudget = new OperatorBudget({
+      kv,
+      now: heart.now,
+      settings: () => heart.d.settings.get().feast.operator,
+      quota: () => operatorQuota(heart),
+      warn,
+    });
+    heart.operator.useBudget(heart.operatorBudget);
+    heart.blockedRetry = new BlockedRetry({
+      kv,
+      now: heart.now,
+      brain: heart.d.paths.brain,
+      recovery: (project, card) => heart.recovery.get(project, card),
+      rescueUsed: (project, card) => heart.recovery.rescueUsed(project, card),
+      running: (project, card) => heart.running.has(`${project}/${card}`),
+      hold: (project) => heart.operator.holdOf(project),
+      // A diagnosis is never flow-stopping: the quota guard holds it like a warning.
+      budget: () => heart.operatorBudget.hold({ severity: "warning" }),
+      irreversible: irreversibleStep,
+      current: async (project, card) => (await heart.cards(project)).find((c) => c.id === card) ?? null,
+      findings: async (project, card) => {
+        const pr = savedPullRequest(heart, project.slug, card.id);
+        if (!pr) return null;
+        const findings = new ReviewLedger(db).list({ project: project.slug, card: card.id, pr: pr.number });
+        return findings.length > 0 ? findings.map(findingText).join("\n\n") : null;
+      },
+      ci: async (project, card) => {
+        const branch = branchOf(heart, project.slug, card.id);
+        const read = heart.inspectorContext(project.slug).ciJobs;
+        if (!branch || !read) return null;
+        try {
+          const failure = ciFailure(await read(project.slug, { kind: "branch", card, branch }));
+          return `${failure.summary}\n\n${failure.details}`;
+        } catch (e) {
+          warn(`operator: the CI log of ${project.slug}/${card.id} could not be read: ${String(e)}`);
+          return null;
+        }
+      },
+      diff: async (project, card) => {
+        const repo = project.repos.find((r) => r.name === card.repo);
+        const branch = branchOf(heart, project.slug, card.id);
+        if (!repo || !branch) return null;
+        const git = new Git(repo.path);
+        const base = await git.defaultBranch();
+        for (const from of [`origin/${base}`, base]) {
+          const diff = await git.tryRun("diff", "--no-color", "--no-ext-diff", `${from}...${branch}`);
+          if (diff.ok) return diff.out;
+        }
+        return null;
+      },
+      diagnose: async (spec) => {
+        const project = heart.projects.get(spec.project);
+        const [main, ...others] = project.repos;
+        if (!main) throw new Error(`project ${spec.project} has no repository`);
+        // A read-only session (a judge's kind: no action tools), routed by the `operator` row of the matrix.
+        const session = heart.sessions.start({
+          id: spec.id,
+          project: spec.project,
+          kind: "judge",
+          role: "operator",
+          risk: null,
+          title: spec.title,
+          cardId: null,
+          cwd: main.path,
+          level: "investigator",
+          instructions: spec.instructions,
+          readDirs: others.map((r) => r.path),
+          skillDirs: [],
+          allowWebSearch: false,
+        });
+        try {
+          const turn = await heart.sessions.send(session.id, spec.text, "heart");
+          if (turn.quota)
+            return { text: "its runtime's quota refused the turn", isError: true, tokens: turn.tokens };
+          return { text: turn.text, isError: turn.isError, tokens: turn.tokens };
+        } finally {
+          heart.sessions.end(session.id);
+        }
+      },
+      charge: (tokens) => heart.operatorBudget.charge(tokens),
+      // As the ladder's rewrite rung retries a card (ADR 0069): on its branch, its recovery kept, so a second stop for
+      // the same situation still counts and goes to the rewrite rung.
+      retry: async (project, card, instruction, record) => {
+        await heart.runner.prepareRetry(
+          project,
+          card,
+          instruction,
+          "branch",
+          record ? { cause: record.cause, blocked: record.reason } : undefined,
+        );
+        await heart.setCardStatus(project, card, "ready");
+      },
+      note: (project, text) => heart.noteForHead(project, text),
+      warn,
+    });
+  },
+});

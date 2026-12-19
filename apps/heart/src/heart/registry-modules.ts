@@ -38,6 +38,7 @@ import { HeartWaitingOnHuman } from "./waiting-on-human";
 // Self-registered modules: one import line each, kept in alphabetical order.
 import "./blocked-triage";
 import "./criteria-reconcile";
+import "./operator-loop";
 
 declare module "./registry" {
   interface HeartMethods

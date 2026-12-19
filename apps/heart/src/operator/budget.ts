@@ -11,7 +11,8 @@ const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
 
 /** Severity order, most severe first: the queue hands out a critical incident before a warning. */
-const RANK: Readonly<Record<SignalSeverity, number>> = { critical: 0, warning: 1, info: 2 };
+export const SEVERITY_RANK: Readonly<Record<SignalSeverity, number>> = { critical: 0, warning: 1, info: 2 };
+const RANK = SEVERITY_RANK;
 
 /**
  * Whether an incident stops the flow (boros#1455): a critical one, as a red main, an open breaker or a stalled
@@ -29,7 +30,12 @@ export interface QuotaWindowUse {
 /** The operator's runtime's quota, as `UsageSnapshot` holds it; null when there is no reading. */
 export type QuotaUse = { session: QuotaWindowUse; weekly: QuotaWindowUse } | null;
 
-const Turn = z.object({ at: z.string(), tokens: z.number().int().nonnegative() });
+/** One charge: a turn (or, with `turns` 0, tokens reported after a turn already counted when it was sent). */
+const Turn = z.object({
+  at: z.string(),
+  tokens: z.number().int().nonnegative(),
+  turns: z.number().int().nonnegative().default(1),
+});
 const Ledger = z.array(Turn);
 type Ledger = z.infer<typeof Ledger>;
 
@@ -71,10 +77,17 @@ export interface BudgetView {
 export class OperatorBudget {
   constructor(private readonly d: BudgetDeps) {}
 
-  /** Charges one operator turn with the tokens it used. */
-  charge(tokens: number): void {
+  /**
+   * Charges one operator turn with the tokens it used. A turn whose tokens are only known once it ends is charged
+   * twice: `charge(0)` as it is sent, so the turn counts at once, then `charge(tokens, 0)` with what it used.
+   */
+  charge(tokens: number, turns = 1): void {
     const ledger = this.ledger();
-    ledger.push({ at: this.d.now().toISOString(), tokens: Math.max(0, Math.round(tokens)) });
+    ledger.push({
+      at: this.d.now().toISOString(),
+      tokens: Math.max(0, Math.round(tokens)),
+      turns: Math.max(0, Math.round(turns)),
+    });
     this.d.kv.set(OPERATOR_LEDGER_KEY, JSON.stringify(ledger));
   }
 
@@ -94,7 +107,9 @@ export class OperatorBudget {
 
   /**
    * An incident that would wake the operator: `wake` when the budget has room for it, else it is queued (once) with
-   * why. A queued incident is handed out later by `next`.
+   * why. A queued incident is handed out later by `next`. An incident already waiting takes the severity it has now
+   * (an incident's severity follows its last reading), keeping its place among equals: a critical one that became a
+   * warning no longer passes the quota guard.
    */
   admit(incident: Pick<Incident, "id" | "severity">): Admission {
     const why = this.hold(incident);
@@ -103,12 +118,16 @@ export class OperatorBudget {
       return { kind: "wake" };
     }
     const queue = this.queue();
-    if (!queue.some((w) => w.incident === incident.id)) {
+    const waiting = queue.find((w) => w.incident === incident.id);
+    if (!waiting) {
       queue.push({
         incident: incident.id,
         severity: incident.severity,
         queuedAt: this.d.now().toISOString(),
       });
+      this.saveQueue(queue);
+    } else if (waiting.severity !== incident.severity) {
+      waiting.severity = incident.severity;
       this.saveQueue(queue);
     }
     return { kind: "queued", why };
@@ -141,7 +160,9 @@ export class OperatorBudget {
     const now = this.d.now().getTime();
     const ledger = this.ledger();
     return {
-      turnsLastHour: ledger.filter((t) => now - Date.parse(t.at) < HOUR_MS).length,
+      turnsLastHour: ledger
+        .filter((t) => now - Date.parse(t.at) < HOUR_MS)
+        .reduce((sum, t) => sum + t.turns, 0),
       tokensLastDay: ledger.reduce((sum, t) => sum + t.tokens, 0),
     };
   }

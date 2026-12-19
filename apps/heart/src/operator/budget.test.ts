@@ -90,6 +90,14 @@ describe("the operator's turn and token budgets", () => {
     ]);
   });
 
+  it("counts a turn as it is sent and its tokens once they are known", () => {
+    const w = world();
+    w.budget.charge(0);
+    expect(w.budget.view()).toMatchObject({ turnsLastHour: 1, tokensLastDay: 0 });
+    w.budget.charge(400, 0);
+    expect(w.budget.view()).toMatchObject({ turnsLastHour: 1, tokensLastDay: 400 });
+  });
+
   it("keeps its ledger and queue across a restart (kv)", () => {
     const w = world();
     for (let i = 0; i < 3; i++) w.budget.charge(10);
@@ -124,6 +132,21 @@ describe("the operator's quota guard", () => {
     w.advance(5 * 60 * MINUTE);
     w.setQuota({ session: { usedPct: 5 }, weekly: { usedPct: 31 } });
     expect(w.budget.next()).toBe(2);
+  });
+
+  it("a queued critical incident that became a warning no longer passes the quota guard", () => {
+    const w = world();
+    for (let i = 0; i < 3; i++) w.budget.charge(10);
+    expect(w.budget.admit(incident(1, "critical")).kind).toBe("queued");
+    // Its severity follows its last reading (Incidents.follow): it is offered again as a warning.
+    expect(w.budget.admit(incident(1, "warning")).kind).toBe("queued");
+    expect(w.budget.view().queued.map((q) => [q.incident, q.severity])).toEqual([[1, "warning"]]);
+    // The hourly cap frees up while the session window is at the guard: a warning waits for the window's room.
+    w.advance(61 * MINUTE);
+    w.setQuota({ session: { usedPct: 90 }, weekly: { usedPct: 30 } });
+    expect(w.budget.next()).toBeNull();
+    w.setQuota({ session: { usedPct: 10 }, weekly: { usedPct: 30 } });
+    expect(w.budget.next()).toBe(1);
   });
 
   it("guards the weekly window too, and never holds on an unknown use", () => {

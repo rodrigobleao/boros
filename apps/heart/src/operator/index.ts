@@ -3,6 +3,7 @@ import type { Incident, IncidentState, Settings } from "@boros/shared";
 import type { ActionRunner } from "../heart/action-tools";
 import type { InspectorTool } from "../inspector/types";
 import { operatorTools } from "./actions";
+import { type OperatorBudget, SEVERITY_RANK } from "./budget";
 import {
   failedReportText,
   incidentName,
@@ -60,7 +61,7 @@ export interface OperatorDeps {
   /** Start the operator's session (routing role `operator`), with the given id. */
   start(spec: OperatorStart): void;
   /** One turn of the session, from the heart; resolves to the reply. */
-  send(sessionId: string, text: string): Promise<{ text: string; isError: boolean }>;
+  send(sessionId: string, text: string): Promise<{ text: string; isError: boolean; tokens?: number }>;
   end(sessionId: string): void;
   /** The report, in the project's Boros Head chat. */
   tell(project: string, text: string): void;
@@ -71,7 +72,12 @@ interface Run {
   incident: Incident;
   project: string;
   acted: OperatorActed[];
+  /** The session's tokens charged to the budget so far: a turn reports the session's total. */
+  charged: number;
 }
+
+/** What the operator needs of its budget (boros#1455). */
+export type OperatorBudgetPort = Pick<OperatorBudget, "admit" | "hold" | "charge" | "drop" | "view">;
 
 /**
  * The operator (HEART-130, ADR 0043 and 0087): an incident's opening wakes it. A mechanical type applies its remedy in
@@ -80,12 +86,24 @@ interface Run {
  * which also refuse every tool it calls later, or an operator run of that project is in progress. A run takes at most
  * two turns. The session acts through the head's action tools, with the incident as reason,
  * and ends with a four-step report (diagnose, mitigate, fix, verify) told in the project's Boros Head chat.
+ *
+ * With a budget (boros#1455, `useBudget`), an incident that would start a session is admitted by it first: past the
+ * turn or token budget, or at the quota guard for an incident that does not stop the flow, it waits in the budget's
+ * queue and `drain`, called on every tick, starts it once there is room, most severe first. Every turn sent is charged.
  */
 export class Operator {
   private readonly runs = new Map<string, Run>();
   private readonly pending = new Set<Promise<void>>();
+  private budget: OperatorBudgetPort | null = null;
+  /** Why a queued incident gets another run (the verifier's `again`); a plain wake-up has none. In memory only. */
+  private readonly againWhy = new Map<number, string>();
 
   constructor(private readonly d: OperatorDeps) {}
+
+  /** Gives the operator its budget; the heart module that builds it calls this once, as the heart is built. */
+  useBudget(budget: OperatorBudgetPort): void {
+    this.budget = budget;
+  }
 
   /** Records when the wake-ups began, the first time they run on this database. */
   init(): void {
@@ -124,19 +142,71 @@ export class Operator {
       this.d.warn(`operator: ${incidentName(incident)} has no registered project to act in`);
       return;
     }
+    const admission = this.budget?.admit(incident);
+    if (admission?.kind === "queued") {
+      // Not marked handled: `drain` starts it once the budget has room.
+      this.d.warn(`operator: ${incidentName(incident)} waits for the operator's budget: ${admission.why}`);
+      return;
+    }
+    this.open(incident, project);
+  }
+
+  /**
+   * The incidents waiting for the budget (boros#1455), on every tick: each one the budget admits now starts its run,
+   * most severe first by the severity the incident has now, the oldest among equals. One that was resolved meanwhile is
+   * forgotten; one whose project is held or busy, or that the budget still holds, keeps waiting.
+   */
+  drain(): void {
+    const budget = this.budget;
+    if (!budget) return;
+    const waiting: Incident[] = [];
+    for (const w of budget.view().queued) {
+      const incident = this.d.incidents.get(w.incident);
+      if (!incident || incident.state === "resolved") {
+        budget.drop(w.incident);
+        this.againWhy.delete(w.incident);
+      } else waiting.push(incident);
+    }
+    // A stable sort: the queue's own order (oldest first) is kept among equals.
+    waiting.sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
+    for (const incident of waiting) {
+      if (budget.hold(incident) !== null) {
+        // Still waiting, under the severity it has now.
+        budget.admit(incident);
+        continue;
+      }
+      const project = this.d.projectOf(incident);
+      if (!project) {
+        budget.drop(incident.id);
+        this.d.warn(`operator: ${incidentName(incident)} has no registered project to act in`);
+        continue;
+      }
+      if (this.holdOf(project) !== null || [...this.runs.values()].some((r) => r.project === project))
+        continue;
+      budget.drop(incident.id);
+      const why = this.againWhy.get(incident.id);
+      this.againWhy.delete(incident.id);
+      // Its first turn is charged as it is sent, before the next waiting incident is looked at.
+      this.open(incident, project, why);
+    }
+  }
+
+  /** Starts an incident's run, marked handled with its session; a start that fails is told and not retried. */
+  private open(incident: Incident, project: string, why?: string): void {
+    const handled = `${OPERATOR_HANDLED}${incident.id}`;
     let id: string;
     try {
       id = this.startRun(incident, project);
     } catch (e) {
       // Not retried: a routing or start failure would repeat on every delivery. The chat says why it did not run.
-      const why = e instanceof Error ? e.message : String(e);
+      const reason = e instanceof Error ? e.message : String(e);
       this.d.kv.set(handled, "failed");
-      this.d.warn(`operator: could not start for ${incidentName(incident)}: ${why}`);
-      this.d.tell(project, failedReportText(incident, `its session could not start: ${why}`, []));
+      this.d.warn(`operator: could not start for ${incidentName(incident)}: ${reason}`);
+      this.d.tell(project, failedReportText(incident, `its session could not start: ${reason}`, []));
       return;
     }
     this.d.kv.set(handled, id);
-    const run = this.run(id).finally(() => this.pending.delete(run));
+    const run = this.run(id, why).finally(() => this.pending.delete(run));
     this.pending.add(run);
   }
 
@@ -181,6 +251,12 @@ export class Operator {
       this.d.warn(`operator: no further run for ${incidentName(incident)}: ${held}`);
       return;
     }
+    const admission = this.budget?.admit(incident);
+    if (admission?.kind === "queued") {
+      this.againWhy.set(incident.id, why);
+      this.d.warn(`operator: the further run for ${incidentName(incident)} waits: ${admission.why}`);
+      return;
+    }
     let id: string;
     try {
       id = this.startRun(incident, project);
@@ -212,7 +288,7 @@ export class Operator {
   private startRun(incident: Incident, project: string): string {
     const id = randomUUID();
     // Known before the session starts: its tools are built as it starts.
-    this.runs.set(id, { incident, project, acted: [] });
+    this.runs.set(id, { incident, project, acted: [], charged: 0 });
     try {
       this.d.start({
         id,
@@ -236,13 +312,14 @@ export class Operator {
     if (!known) return;
     const { incident, project, acted } = known;
     try {
-      let reply = await this.d.send(
+      let reply = await this.turn(
         id,
+        known,
         why === undefined ? incidentBrief(incident) : `${why}\n\n${incidentBrief(incident)}`,
       );
       let parsed = parseOperatorReport(reply.text);
       if (!parsed.ok && !reply.isError) {
-        reply = await this.d.send(id, reportAgain(parsed.why));
+        reply = await this.turn(id, known, reportAgain(parsed.why));
         parsed = parseOperatorReport(reply.text);
       }
       if (!parsed.ok) {
@@ -259,6 +336,21 @@ export class Operator {
       this.runs.delete(id);
       this.d.end(id);
     }
+  }
+
+  /**
+   * One turn of a run, charged to the budget: the turn as it is sent, so the next admission counts it, and its tokens
+   * once the reply says what the session used so far.
+   */
+  private async turn(id: string, run: Run, text: string): Promise<{ text: string; isError: boolean }> {
+    this.budget?.charge(0);
+    const reply = await this.d.send(id, text);
+    const total = reply.tokens ?? 0;
+    if (total > run.charged) {
+      this.budget?.charge(total - run.charged, 0);
+      run.charged = total;
+    }
+    return reply;
   }
 
   /** A verified mitigation makes the incident mitigated; an action without one, mitigating. Resolving stays the quiet check's. */

@@ -367,15 +367,16 @@ time and its source.
 The operator (HEART-130, [ADR 0103](../adr/0103-operator-loop.md)) works within a budget, `feast.operator`
 (boros#1455):
 
-- `turnsPerHour` (12) and `tokensPerDay` (2,000,000): each operator turn is charged with its tokens. Past either one,
-  over the last hour or the last 24 hours, an incident that would wake the operator waits in a queue (kv
-  `operator.budget.queue`) instead; once there is room the most severe waiting incident goes first, the oldest among
-  equals. The spend ledger is kv `operator.budget.ledger`, so a restart forgets neither.
+- `turnsPerHour` (12) and `tokensPerDay` (2,000,000): each operator turn is charged as it is sent, and its tokens
+  once it ends. Past either one, over the last hour or the last 24 hours, an incident that would wake the operator
+  waits in a queue (kv `operator.budget.queue`) instead; every tick looks at the queue, and once there is room the most
+  severe waiting incident goes first (by the severity it has then), the oldest among equals. The spend ledger is kv
+  `operator.budget.ledger`, so a restart forgets neither.
 - `quotaGuard` (0.9): once the session or weekly quota window of the operator's runtime is used past this fraction,
   only flow-stopping (critical) incidents wake it; the others wait until the window has room. An unknown use never
   holds.
 
 The blocked-card diagnosis (a card blocked for `review_exhausted` or for a stop boros could not diagnose, retried
-once with the operator's instruction before the ladder's rewrite) is charged to the same budget. Neither is applied
-yet: a follow-up card wires the budget into the operator's wake-up and the diagnosis into the tick.
-`incidents.operator.enabled` (false) turns the operator on.
+once with the operator's instruction before the ladder's rewrite) is charged to the same budget and waits for it
+like a warning: past the budget, or at the quota guard, no card is diagnosed, and the ladder takes the card after its
+grace. `incidents.operator.enabled` (false) turns the operator, and with it the diagnosis, on.

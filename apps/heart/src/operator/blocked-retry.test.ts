@@ -5,7 +5,18 @@ import { climb, LADDER_GRACE_MS, type LadderDeps, LadderStore } from "../autopil
 import { Db } from "../db/database";
 import { type BlockCause, RecoveryStore } from "../pipeline/recovery";
 import { FakeAdapter } from "../runtimes/fake";
-import { BlockedRetry, type BlockedRetryDeps, INSTRUCTION_FENCE, parseInstruction } from "./blocked-retry";
+import {
+  BlockedRetry,
+  type BlockedRetryDeps,
+  capped,
+  diagnosisBrief,
+  INSTRUCTION_FENCE,
+  INSTRUCTION_FIELD_MAX,
+  instructionText,
+  parseInstruction,
+  READING_CAP,
+  RETRY_INSTRUCTION_MAX,
+} from "./blocked-retry";
 
 const brain = join(import.meta.dirname, "..", "..", "..", "..", "brain");
 
@@ -51,7 +62,16 @@ const GOOD = [
  * FIX-61's world (autopilot/ladder.test.ts) with the operator's diagnosis in front of the ladder: the recovery store,
  * an injected clock, the real ladder, and the diagnosis session played by the fake runtime.
  */
-function world(opts: { reply?: string; fail?: string; hold?: () => string | null } = {}) {
+function world(
+  opts: {
+    reply?: string;
+    fail?: string;
+    hold?: () => string | null;
+    /** Runs while the diagnosis turn is being answered: what happens to the card meanwhile. */
+    during?: () => void;
+    findings?: () => Promise<string | null>;
+  } = {},
+) {
   const db = new Db(":memory:");
   let now = new Date("2026-12-10T10:00:00.000Z");
   const clock = () => now;
@@ -59,7 +79,10 @@ function world(opts: { reply?: string; fail?: string; hold?: () => string | null
   const statuses = new Map<string, Card["status"]>();
   const calls: Array<{ what: string; card: string; text: string }> = [];
   const runtime = new FakeAdapter({
-    respond: () => opts.reply ?? GOOD,
+    respond: () => {
+      opts.during?.();
+      return opts.reply ?? GOOD;
+    },
     fail: () => opts.fail,
   });
   const ladder: LadderDeps = {
@@ -93,6 +116,8 @@ function world(opts: { reply?: string; fail?: string; hold?: () => string | null
     },
   };
   const charged: number[] = [];
+  const warnings: string[] = [];
+  const notes: string[] = [];
   const deps: BlockedRetryDeps = {
     kv: { get: (k) => db.kvGet(k), set: (k, v) => db.kvSet(k, v) },
     now: clock,
@@ -101,7 +126,12 @@ function world(opts: { reply?: string; fail?: string; hold?: () => string | null
     rescueUsed: (p, c) => recovery.rescueUsed(p, c),
     running: () => false,
     hold: () => opts.hold?.() ?? null,
-    findings: async () => "F1: the parser accepts an empty header.\nF2: no test covers an empty header.",
+    // The triage's own reading of a stop reason (heart/blocked-triage.ts irreversibleStep), in short.
+    irreversible: (reason) => (/credentials?|api key/i.test(reason) ? "credentials" : null),
+    current: async (_p, id) => card(id, statuses.get(id) ?? "blocked"),
+    findings:
+      opts.findings ??
+      (async () => "F1: the parser accepts an empty header.\nF2: no test covers an empty header."),
     ci: async () => "FAIL src/parse.test.ts > rejects an empty header",
     diff: async () => "diff --git a/src/parse.ts b/src/parse.ts\n+export function parse() {}",
     diagnose: async (spec) => {
@@ -138,8 +168,8 @@ function world(opts: { reply?: string; fail?: string; hold?: () => string | null
       calls.push({ what: "retry", card: c.id, text: instruction });
       statuses.set(c.id, "ready");
     },
-    note: () => {},
-    warn: () => {},
+    note: (_p, text) => notes.push(text),
+    warn: (line) => warnings.push(line),
   };
   const diagnosis = new BlockedRetry(deps);
   /** Stop a card for `cause` with no automatic retry left, as the runner records it. */
@@ -157,7 +187,21 @@ function world(opts: { reply?: string; fail?: string; hold?: () => string | null
   const advance = (ms: number) => {
     now = new Date(now.getTime() + ms);
   };
-  return { db, recovery, statuses, calls, runtime, charged, diagnosis, ladder, block, tick, advance };
+  return {
+    db,
+    recovery,
+    statuses,
+    calls,
+    runtime,
+    charged,
+    warnings,
+    notes,
+    diagnosis,
+    ladder,
+    block,
+    tick,
+    advance,
+  };
 }
 
 const REASON = "The review still requests changes after the rescue round: F1, F2.";
@@ -259,6 +303,149 @@ describe("the operator's blocked-card diagnosis (boros#1455)", () => {
     expect(w.runtime.sessions).toEqual([]);
     hold = null;
     expect((await w.diagnosis.pass(project, [card("APP-1")])).map((o) => o.outcome)).toEqual(["retried"]);
+  });
+});
+
+describe("what the diagnosis never acts on (boros#1455)", () => {
+  it("never diagnoses a stop that needs an irreversible step: it stays the user's and the ladder's", async () => {
+    const w = world();
+    w.recovery.spendRescue("app", "APP-1");
+    // The triage held this stop (ADR 0095): its retry was dropped, so no retry is pending.
+    w.block("APP-1", "review_exhausted", "The review asks for production credentials to finish the check.");
+    const first = await w.tick(["APP-1"]);
+    expect(first.diagnosed).toEqual([]);
+    expect(w.runtime.sessions).toEqual([]);
+    expect(w.calls).toEqual([]);
+    expect(w.diagnosis.tried("app", "APP-1", "review_exhausted")).toBe(false);
+    // The ladder is still its fallback.
+    expect(first.climbed.map((o) => o.outcome)).toEqual(["waiting"]);
+  });
+
+  it("drops the instruction when the card stopped again while it was diagnosed", async () => {
+    const w = world({
+      during: () => {
+        w.advance(60_000);
+        w.block("APP-1", "review_exhausted", "A newer review found other problems: F7.");
+      },
+    });
+    w.recovery.spendRescue("app", "APP-1");
+    w.block("APP-1", "review_exhausted", REASON);
+    const [outcome] = await w.diagnosis.pass(project, [card("APP-1")]);
+    expect(outcome).toMatchObject({ outcome: "failed", why: "the card changed while it was diagnosed" });
+    expect(w.calls).toEqual([]);
+  });
+
+  it("drops the instruction when the user retried the card while it was diagnosed", async () => {
+    const w = world({ during: () => w.statuses.set("APP-1", "in_progress") });
+    w.recovery.spendRescue("app", "APP-1");
+    w.block("APP-1", "review_exhausted", REASON);
+    const [outcome] = await w.diagnosis.pass(project, [card("APP-1")]);
+    expect(outcome).toMatchObject({ outcome: "failed", why: "the card changed while it was diagnosed" });
+    expect(w.calls).toEqual([]);
+  });
+
+  it("applies no retry when the operator is stopped while it diagnoses", async () => {
+    let hold: string | null = null;
+    const w = world({
+      hold: () => hold,
+      during: () => {
+        hold = "the kill switch is engaged";
+      },
+    });
+    w.recovery.spendRescue("app", "APP-1");
+    w.block("APP-1", "review_exhausted", REASON);
+    const [outcome] = await w.diagnosis.pass(project, [card("APP-1")]);
+    expect(outcome).toMatchObject({
+      outcome: "failed",
+      why: "the operator was stopped meanwhile (the kill switch is engaged)",
+    });
+    expect(w.calls).toEqual([]);
+    expect(w.statuses.get("APP-1")).toBe("blocked");
+  });
+
+  it("starts no session when the operator is stopped while the readings are fetched, and diagnoses later", async () => {
+    let hold: string | null = null;
+    const w = world({
+      hold: () => hold,
+      findings: async () => {
+        hold = "the circuit breaker of app is open";
+        return "F1";
+      },
+    });
+    w.recovery.spendRescue("app", "APP-1");
+    w.block("APP-1", "review_exhausted", REASON);
+    expect((await w.diagnosis.pass(project, [card("APP-1")])).map((o) => o.outcome)).toEqual(["held"]);
+    expect(w.runtime.sessions).toEqual([]);
+    expect(w.diagnosis.tried("app", "APP-1", "review_exhausted")).toBe(false);
+  });
+});
+
+describe("what the diagnosis writes (boros#1455)", () => {
+  it("keeps the retry instruction within retry_card's limit for a long stop reason", async () => {
+    const w = world();
+    const long = `The review still requests changes: ${"evidence ".repeat(1_000)}`;
+    expect(long.length).toBeGreaterThan(RETRY_INSTRUCTION_MAX);
+    w.recovery.spendRescue("app", "APP-1");
+    w.block("APP-1", "review_exhausted", long);
+    const [outcome] = await w.diagnosis.pass(project, [card("APP-1")]);
+    expect(outcome?.outcome).toBe("retried");
+    const text = w.calls.find((c) => c.what === "retry")?.text ?? "";
+    expect(text.length).toBeLessThanOrEqual(RETRY_INSTRUCTION_MAX);
+    expect(text).toContain("[…cut: the whole reason is in the card's last stop comment]");
+    // The operator's own instruction is never what is cut.
+    expect(text).toContain("**Change:** Answer F2 in src/parse.ts: reject an empty header");
+    expect(text).toContain("**Done when:** the test 'rejects an empty header' passes");
+  });
+
+  it("holds the limit with the longest instruction the operator may write", () => {
+    const field = "x".repeat(INSTRUCTION_FIELD_MAX);
+    const text = instructionText("review_exhausted", "r".repeat(9_000), {
+      change: field,
+      keep: field,
+      done: field,
+    });
+    expect(text.length).toBeLessThanOrEqual(RETRY_INSTRUCTION_MAX);
+    const tooLong = parseInstruction(
+      `\`\`\`${INSTRUCTION_FENCE}\n${JSON.stringify({ change: `${field}x`, keep: "k", done: "d" })}\n\`\`\``,
+    );
+    expect(tooLong.ok).toBe(false);
+  });
+
+  it("masks secrets in what a failed diagnosis logs and notes", async () => {
+    const w = world({
+      fail: "401 from the API with api_key=sk-live-0123456789abcdef and Bearer abcdefghijklmnopqrstuvwxyz012345",
+    });
+    w.recovery.spendRescue("app", "APP-1");
+    w.block("APP-1", "review_exhausted", REASON);
+    const [outcome] = await w.diagnosis.pass(project, [card("APP-1")]);
+    expect(outcome?.outcome).toBe("failed");
+    const written = [
+      ...w.warnings,
+      ...w.notes,
+      w.db.kvGet("operator.blocked-retry.app/APP-1/review_exhausted") ?? "",
+      JSON.stringify(outcome),
+    ].join("\n");
+    expect(w.warnings.length).toBe(1);
+    expect(written).toContain("[REDACTED]");
+    expect(written).not.toContain("sk-live-0123456789abcdef");
+    expect(written).not.toContain("abcdefghijklmnopqrstuvwxyz012345");
+  });
+
+  it("says where a reading too long for the brief was cut", () => {
+    const findings = `${"f".repeat(READING_CAP)}TAIL`;
+    const ci = `HEAD${"c".repeat(READING_CAP)}`;
+    const brief = diagnosisBrief(card("APP-1"), "review_exhausted", {
+      reason: REASON,
+      findings,
+      ci,
+      diff: "short diff",
+    });
+    expect(brief).toContain("[cut here: 4 more characters were left out of this brief]");
+    expect(brief).not.toContain("TAIL");
+    // A log's failure is at its end: the start is what is left out.
+    expect(brief).toContain("[cut here: the first 4 characters were left out of this brief]");
+    expect(brief).not.toContain("HEAD");
+    expect(capped("short diff", "start")).toBe("short diff");
   });
 });
 

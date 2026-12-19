@@ -311,3 +311,183 @@ describe("the operator's routing (HEART-130)", () => {
     expect(Object.keys(t.settings.get().routing.matrix)).toContain("operator");
   });
 });
+
+describe("the operator's budget in its wake-up (boros#1455)", () => {
+  const HOUR = 60 * 60_000;
+
+  /** A heart on a clock the test moves, with the operator on and one turn an hour; incidents open as signals do. */
+  function budgetHeart(operator: { turnsPerHour?: number; tokensPerDay?: number } = { turnsPerHour: 1 }) {
+    let clock = new Date("2026-12-19T10:00:00.000Z");
+    const t = setup(
+      {
+        respond: (opts) =>
+          isOperator(opts)
+            ? goodReport(true)
+            : opts.level === "planner"
+              ? "ok"
+              : opts.level === "investigator"
+                ? approve
+                : report("done", { lessons: [] }),
+      },
+      undefined,
+      { now: () => clock },
+    );
+    t.settings.update({
+      routing: { matrix: { operator: t.settings.get().routing.matrix.head } },
+      incidents: { operator: { enabled: true } },
+      feast: { operator },
+    });
+    const signal = (detector: string, severity: SignalSeverity) => {
+      const now = t.heart.now().toISOString();
+      return {
+        detector,
+        key: "app",
+        project: "app",
+        card: null,
+        severity,
+        summary: `${detector} saw a problem in app`,
+        evidence: { events: [], facts: { blocked: 3 } },
+        openedAt: now,
+        seenAt: now,
+      };
+    };
+    const open = (detector: string, severity: SignalSeverity) => {
+      const [change] = t.heart.incidents.follow({ raised: [signal(detector, severity)], cleared: [] }, []);
+      if (!change) throw new Error("no incident opened");
+      return change.incident;
+    };
+    /** The detector's signal clears and stays quiet past `incidents.quietMinutes`: its incident is resolved. */
+    const resolve = (detector: string, severity: SignalSeverity) => {
+      t.heart.incidents.follow({ raised: [], cleared: [signal(detector, severity)] }, []);
+      clock = new Date(clock.getTime() + (t.settings.get().incidents.quietMinutes + 1) * 60_000);
+      t.heart.incidents.follow({ raised: [], cleared: [] }, []);
+    };
+    const settle = async () => {
+      await t.heart.eventConsumers.idle();
+      await t.heart.operator.idle();
+    };
+    /** The incidents the operator's sessions were started for, in order, from each session's first message. */
+    const woken = () =>
+      t.fake.messages
+        .map((m) => /Incident: #(\d+)/.exec(m.text)?.[1])
+        .filter((id) => id !== undefined)
+        .map(Number);
+    const advance = (ms: number) => {
+      clock = new Date(clock.getTime() + ms);
+    };
+    const queued = () => t.heart.operatorBudget.view().queued.map((q) => q.incident);
+    return { ...t, open, resolve, settle, woken, advance, queued };
+  }
+
+  it("charges each operator turn to the budget", async () => {
+    const t = budgetHeart({ turnsPerHour: 5 });
+    t.open("bursts", "warning");
+    await t.settle();
+    expect(t.heart.operatorBudget.view().turnsLastHour).toBe(1);
+  });
+
+  it("queues an incident past the turn budget and wakes the operator for it on a tick an hour later", async () => {
+    const t = budgetHeart();
+    const first = t.open("bursts", "warning");
+    await t.settle();
+    const second = t.open("throughput", "warning");
+    await t.settle();
+    expect(t.woken()).toEqual([first.id]);
+    expect(t.queued()).toEqual([second.id]);
+    expect(t.db.kvGet(`${OPERATOR_HANDLED}${second.id}`)).toBeNull();
+    expect(t.logged.some((line) => line.includes("waits for the operator's budget"))).toBe(true);
+
+    // Still inside the hour: the tick wakes nobody.
+    t.advance(30 * 60_000);
+    t.heart.operator.drain();
+    await t.settle();
+    expect(t.woken()).toEqual([first.id]);
+
+    t.advance(31 * 60_000);
+    await t.heart.tick();
+    await t.settle();
+    expect(t.woken()).toEqual([first.id, second.id]);
+    expect(t.queued()).toEqual([]);
+    expect(t.db.kvGet(`${OPERATOR_HANDLED}${second.id}`)).not.toBeNull();
+  });
+
+  it("queues an incident past the token budget", async () => {
+    const t = budgetHeart({ turnsPerHour: 12, tokensPerDay: 1_000 });
+    t.heart.operatorBudget.charge(1_000);
+    const incident = t.open("bursts", "critical");
+    await t.settle();
+    expect(t.woken()).toEqual([]);
+    expect(t.queued()).toEqual([incident.id]);
+    expect(t.logged.some((line) => line.includes("feast.operator.tokensPerDay"))).toBe(true);
+  });
+
+  it("wakes the operator for the most severe waiting incident first", async () => {
+    const t = budgetHeart();
+    t.heart.operatorBudget.charge(0);
+    const warning = t.open("bursts", "warning");
+    t.advance(60_000);
+    const critical = t.open("throughput", "critical");
+    await t.settle();
+    expect(t.woken()).toEqual([]);
+    expect(t.queued()).toEqual([critical.id, warning.id]);
+
+    // An hour on there is room for one turn: the critical incident takes it, and the warning waits for the next.
+    t.advance(HOUR);
+    t.heart.operator.drain();
+    await t.settle();
+    expect(t.woken()).toEqual([critical.id]);
+    expect(t.queued()).toEqual([warning.id]);
+
+    t.advance(HOUR + 60_000);
+    t.heart.operator.drain();
+    await t.settle();
+    expect(t.woken()).toEqual([critical.id, warning.id]);
+  });
+
+  it("at 90% of the quota window wakes the operator only for a flow-stopping incident", async () => {
+    const t = budgetHeart({ turnsPerHour: 12 });
+    const reading = (utilization: number) =>
+      t.heart.usage.onRateLimit("fake", {
+        type: "rate_limit",
+        window: "session",
+        windowMinutes: 300,
+        utilization,
+        resetsAt: new Date(t.heart.now().getTime() + 5 * HOUR).toISOString(),
+        rejected: false,
+        source: "test",
+      });
+    reading(0.9);
+    const warning = t.open("bursts", "warning");
+    await t.settle();
+    expect(t.woken()).toEqual([]);
+    expect(t.queued()).toEqual([warning.id]);
+    expect(t.logged.some((line) => line.includes("only flow-stopping incidents wake the operator"))).toBe(
+      true,
+    );
+
+    const critical = t.open("throughput", "critical");
+    await t.settle();
+    expect(t.woken()).toEqual([critical.id]);
+
+    // The window has room again: the warning wakes the operator at the next drain.
+    reading(0.2);
+    t.heart.operator.drain();
+    await t.settle();
+    expect(t.woken()).toEqual([critical.id, warning.id]);
+  });
+
+  it("forgets a waiting incident that was resolved meanwhile", async () => {
+    const t = budgetHeart();
+    t.heart.operatorBudget.charge(0);
+    const incident = t.open("bursts", "warning");
+    await t.settle();
+    expect(t.queued()).toEqual([incident.id]);
+    t.resolve("bursts", "warning");
+    expect(t.heart.incidents.get(incident.id)?.state).toBe("resolved");
+    t.advance(HOUR + 60_000);
+    t.heart.operator.drain();
+    await t.settle();
+    expect(t.woken()).toEqual([]);
+    expect(t.queued()).toEqual([]);
+  });
+});
