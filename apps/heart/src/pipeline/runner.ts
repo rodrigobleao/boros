@@ -16,7 +16,7 @@ import { RunnerControl } from "./runner/control";
 import { RunnerConversation } from "./runner/conversation";
 import { RunnerDecisions } from "./runner/decisions";
 import { RunnerFindings } from "./runner/findings";
-import { forgetLoop, MERGE_LOOP, RunnerLoopGuard } from "./runner/loop-guard";
+import { RunnerLoopGuard } from "./runner/loop-guard";
 import { RunnerParking } from "./runner/parking";
 import { RunnerQueueing } from "./runner/queueing";
 import { ResumableSessions } from "./runner/resume";
@@ -178,26 +178,9 @@ export class CardRunner extends mixins<RunnerMethods>(
     );
   }
 
-  /**
-   * One merge round (HEART-29), gated by the card's merge and CI loop (boros#1425): a round that starts on the same
-   * commit and the same CI run as the one before waits its backoff first, and past `pipeline.loopLimit` rounds the
-   * card blocks with cause no_progress_loop instead.
-   */
-  override async mergeHealing(m: HealInput): Promise<HealOutcome> {
-    const state = {
-      commit: await this.headOf(m.worktree),
-      ci: this.latestCiRun(m.project, m.card),
-      review: null,
-    };
-    const blocked = await this.loopGate(m.project, m.card, MERGE_LOOP, state);
-    if (blocked !== null)
-      return {
-        kind: "ended",
-        outcome: await this.stop(m.project, m.card, m.fang, m.worktree, blocked, "no_progress_loop"),
-      };
-    const healed = await RunnerCi.prototype.mergeHealing.call(this, m);
-    if (healed.kind === "merged") forgetLoop(this.d.db, m.project.slug, m.card.id);
-    return healed;
+  /** One merge round (HEART-29), gated by the card's merge and CI loop (boros#1425, runner/loop-guard.ts). */
+  override mergeHealing(m: HealInput): Promise<HealOutcome> {
+    return this.loopedMergeHealing(m);
   }
 
   /** Wait for the user's approval of a high-risk merge; the card's run holds nothing else meanwhile. */

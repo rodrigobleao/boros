@@ -89,7 +89,12 @@ describe("a card's phase loop on the board (boros#1425)", () => {
     const nextAt = new Date(NOW + 2 * 60_000).toISOString();
     for (const status of ["review", "in_progress", "merging"] as const) {
       const w = cardWaiting(
-        input({ card: { id: "APP-1", status }, progressAt: ago(1), wait: "owned", loop: { ...loop, nextAt } }),
+        input({
+          card: { id: "APP-1", status },
+          progressAt: ago(1),
+          wait: "owned",
+          loop: { ...loop, nextAt },
+        }),
       );
       expect(w).toEqual({
         reason:
