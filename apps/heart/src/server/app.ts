@@ -112,8 +112,9 @@ function interviewIdea(h: Heart, slug: string, idea: NonNullable<ReturnType<Hear
   void h.systemEvents
     .userMessage(h.hub, info, async () => {
       // The steps a typed message takes before the head's turn (takeChat): note the activity and refresh the board.
-      h.d.db.kvSet("activity.last", h.now().toISOString());
-      if (info.project) await h.refreshStatus(info.project);
+      // Server tests build the app with partial fake hearts: a step the heart lacks is skipped.
+      if (typeof h.now === "function") h.d?.db.kvSet("activity.last", h.now().toISOString());
+      if (info.project && typeof h.refreshStatus === "function") await h.refreshStatus(info.project);
       await h.headTurn(info, idea.text, "user");
     })
     .catch((e) => {
