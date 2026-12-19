@@ -188,6 +188,15 @@ A `dependsOn` (of `create_cards`, `update_card` or `promote_card`) names an exis
 `cancel_card`, `update_card`, `promote_card`, `reply_fang` and `reply_reviewer` act on: name it `#12`, `repo#12` or
 by its old id.
 
+To have a project analysed, send `analyze` with a type: `backlog`, `throughput`, `architecture`, `messages`, `incidents`
+or `open` (one file per type in `brain/analyses/`). It runs at once, opens its own chat, read-only, and ends with a
+report of findings with evidence and proposals; nothing changes until the user applies a proposal, or at once when the
+chat that asked is autonomous. From the global chat add `project`.
+
+```boros-action
+{"action": "analyze", "type": "backlog"}
+```
+
 Each action of a message runs once: the same block written twice in it is one action. An action whose effect is
 already in place (cancelling a cancelled card, closing a done one) succeeds and says so: do not send it again.
 
