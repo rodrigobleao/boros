@@ -544,7 +544,9 @@ or retry it bare before that diagnosis ran: while it waits (for triage, or for t
 leaves the card alone too. Rewrite, split or cancel it only once the diagnosed retry blocked again for the same
 situation, or the diagnosis found nothing (the card stays blocked and the ladder's rewrite rung takes it after its
 grace). While the operator is off (`incidents.operator.enabled: false`, the default) or stopped (the kill switch, an
-open breaker), nothing is diagnosed and the ladder takes the card as before.
+open breaker), nothing is diagnosed and the ladder takes the card as before. The same conditions gate the operator's
+schedule of analyses: each built-in type (backlog, throughput, incidents, open every 24 hours; messages, architecture
+every 168 hours) starts by itself once its cadence has passed, and its proposals apply at once, audited with undo.
 
 The operator spends within budgets (settings `feast.operator`): past `turnsPerHour` turns in the last hour (12) or
 `tokensPerDay` tokens in the last 24 hours (2,000,000), an incident that would wake it waits in a queue, and the most
