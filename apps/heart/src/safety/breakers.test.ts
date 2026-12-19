@@ -765,3 +765,107 @@ describe("the tick's breaker reconcile beside the kill switch (boros#1428)", () 
     expect(t.aborted).toEqual(["app/APP-9"]);
   });
 });
+
+describe("CI infrastructure and a green main (boros#1451)", () => {
+  /** A red main's breaker whose main reads red while `main.red` is true; `fates` says what became of each card. */
+  function redMain() {
+    const kv = new Map<string, string>();
+    const notes: Array<{ title: string; detail: string }> = [];
+    const fates = new Map<string, TrialFate>();
+    const main = { red: true };
+    const s = new Safety({
+      kv: { get: (k) => kv.get(k) ?? null, set: (k, v) => void kv.set(k, v) },
+      now: () => new Date("2026-12-18T20:00:00Z"),
+      settings: () => shipped(),
+      projects: () => ["app"],
+      running: () => [],
+      abort: () => {},
+      eating: () => false,
+      resumeEat: () => {},
+      record: (_project, note) => notes.push({ title: note.title, detail: note.detail }),
+      notify: () => {},
+      changed: () => {},
+      trialFate: (_project, card) => fates.get(card) ?? "live",
+      mainRed: () => main.red,
+    });
+    s.mainRed("app", "Main is red: app/app");
+    return { s, notes, fates, main };
+  }
+
+  const infra: CiVerdict = {
+    kind: "infrastructure",
+    cause: "github_5xx",
+    detail: "GitHub answered 502",
+    action: "rerun",
+    signature: "infra:github_5xx",
+    startedAt: null,
+  };
+
+  it("never counts an infrastructure failure on a card's pull request toward the breaker", () => {
+    const { s } = safety();
+    for (const id of ["APP-1", "APP-2", "APP-3", "APP-4"]) s.verdict("app", card(id), infra);
+    expect(s.breakers.counted("app")).toEqual([]);
+    expect(s.breakers.view("app").state).toBe("closed");
+  });
+
+  it("frees a half-open try blocked for CI infrastructure instead of opening the breaker again", () => {
+    const { s } = safety();
+    failOn(s, "APP-1", "APP-2", "APP-3");
+    const opened = s.breakers.view("app");
+    // Half-open: the first card to start is the try; its infrastructure block says nothing of the change.
+    s.breakers.diagnosed("app", opened.openedAt ?? "", null, null, { trial: "APP-9" });
+    s.blocked("app", "APP-9", "ci_infrastructure");
+    expect(s.breakers.view("app")).toMatchObject({ state: "half_open", trial: null, openedAt: opened.openedAt });
+  });
+
+  it("reads a main failing only on CI infrastructure as not red: a red main's breaker closes, none opens", () => {
+    // An infrastructure failure on main opens no incident (boros#1449): the main-red state the breaker reads is false.
+    const t = redMain();
+    t.s.enforce();
+    expect(t.s.breakers.view("app").state).toBe("half_open");
+    t.main.red = false;
+    t.s.enforce();
+    expect(t.s.breakers.view("app").state).toBe("closed");
+    t.s.enforce();
+    expect(t.s.breakers.view("app").state).toBe("closed");
+  });
+
+  it("closes a red main's breaker at once when main reads green again, and the digest says why", () => {
+    const t = redMain();
+    t.s.started("app", "FIX-1");
+    t.main.red = false;
+    t.s.enforce();
+    expect(t.s.breakers.view("app").state).toBe("closed");
+    expect(t.notes.at(-1)).toEqual({
+      title: "Circuit breaker closed",
+      detail: "main of app is green again, so the red main that opened it is gone. Cards start again.",
+    });
+  });
+
+  it("counts a half-open try ending no_changes on a green main as a success and closes the breaker", () => {
+    // FIX-299 (boros#1419): a re-run turned main green, the fix ended no_changes, and the breaker reopened until 21:16Z.
+    const t = redMain();
+    t.s.started("app", "FIX-299");
+    t.main.red = false;
+    t.s.blocked("app", "FIX-299", "no_changes");
+    expect(t.s.breakers.view("app").state).toBe("closed");
+    expect(t.notes.at(-1)?.detail).toMatch(/FIX-299, its half-open try, ended no_changes while main of app is green again: it counts as a success/);
+  });
+
+  it("closes rather than reopens when the reconcile finds a red main's try blocked on a green main", () => {
+    const t = redMain();
+    t.s.started("app", "FIX-299");
+    t.main.red = false;
+    t.s.ended("app", "FIX-299", "blocked");
+    expect(t.s.breakers.view("app").state).toBe("closed");
+  });
+
+  it("still opens again with a doubled cool-down when a red main's try is blocked while main is red", () => {
+    const t = redMain();
+    t.s.started("app", "FIX-1");
+    t.s.blocked("app", "FIX-1", "no_changes");
+    const v = t.s.breakers.view("app");
+    expect(v.state).toBe("open");
+    expect(v.cause).toBe("FIX-1, its half-open try, was blocked (no_changes)");
+  });
+});

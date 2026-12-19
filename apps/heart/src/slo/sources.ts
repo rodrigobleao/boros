@@ -320,7 +320,39 @@ export function busy(stints: StatusStint[]): Interval[] {
 }
 
 /**
- * (5) Each blocked stint with its remedy: the first of leaving blocked and the escalation ladder's question to the
+ * The stop causes of a CI that failed on infrastructure (boros#1421's classification) rather than on the change: a card
+ * blocked for one is not boros's failure to remedy, so it is no sample of the blocked SLO (boros#1451).
+ */
+const INFRA_STOPS = ["ci_infrastructure", "ci_cancelled"];
+
+/** How far a stop row may be from the blocked status it caused: both are written by the same stop. */
+const STOP_SLACK_MS = 5 * 60_000;
+
+/** Each card's stops (card_stops), with their cause. */
+function cardStops(db: Pick<Db, "all">): Map<string, { at: number; cause: string }[]> {
+  const out = new Map<string, { at: number; cause: string }[]>();
+  for (const r of db.all<{ project: string; card_id: string; cause: string; stopped_at: string }>(
+    "SELECT project, card_id, cause, stopped_at FROM card_stops WHERE backfilled = 0",
+  )) {
+    const key = `${r.project}/${r.card_id}`;
+    out.set(key, [...(out.get(key) ?? []), { at: Date.parse(r.stopped_at), cause: r.cause }]);
+  }
+  return out;
+}
+
+/** Whether the stop nearest a blocked stint's start (within STOP_SLACK_MS) was for CI infrastructure. */
+function infraStint(s: StatusStint, stops: { at: number; cause: string }[]): boolean {
+  let nearest: { at: number; cause: string } | null = null;
+  for (const stop of stops) {
+    const gap = Math.abs(stop.at - s.from);
+    if (gap <= STOP_SLACK_MS && (nearest === null || gap < Math.abs(nearest.at - s.from))) nearest = stop;
+  }
+  return nearest !== null && INFRA_STOPS.includes(nearest.cause);
+}
+
+/**
+ * (5) Each blocked stint with its remedy, except a card blocked because its CI failed on infrastructure (boros#1451):
+ * the stop recorded with the stint names its cause. The remedy is the first of leaving blocked and the escalation ladder's question to the
  * user. The status log is the history of the ladder's other rungs: a rewrite and a split send the card back to Ready
  * and a cancel cancels it, so each ends the stint. `autopilot_ladder` is not a history (one row per card and
  * situation, overwritten by the next rung), so only its `ask` rows are read: the one rung that leaves the card
@@ -334,8 +366,9 @@ export function blockedWaits(stints: StatusStint[], db: Pick<Db, "all">): Blocke
     const key = `${r.project}/${r.card_id}`;
     asked.set(key, [...(asked.get(key) ?? []), Date.parse(r.climbed_at)]);
   }
+  const stops = cardStops(db);
   return stints
-    .filter((s) => s.status === "blocked")
+    .filter((s) => s.status === "blocked" && !infraStint(s, stops.get(`${s.project}/${s.card}`) ?? []))
     .map((s) => {
       const questions = (asked.get(`${s.project}/${s.card}`) ?? []).filter(
         (t) => t >= s.from && (s.to === null || t <= s.to),
