@@ -70,6 +70,14 @@ function world(
     /** Runs while the diagnosis turn is being answered: what happens to the card meanwhile. */
     during?: () => void;
     findings?: () => Promise<string | null>;
+    /** Runs while the retry is prepared (a fetch, a comment), before the card moves. */
+    preparing?: () => void;
+    /** Runs while the card is read again. */
+    reading?: () => void;
+    /** Whether triage still owes the card its decision. */
+    triaging?: () => boolean;
+    /** The diagnosis session's failure, thrown instead of answering. */
+    throws?: () => Error;
   } = {},
 ) {
   const db = new Db(":memory:");
@@ -115,7 +123,7 @@ function world(
       throw e;
     },
   };
-  const charged: number[] = [];
+  const charged: Array<{ tokens: number; turns: number }> = [];
   const warnings: string[] = [];
   const notes: string[] = [];
   const deps: BlockedRetryDeps = {
@@ -125,16 +133,23 @@ function world(
     recovery: (p, c) => recovery.get(p, c),
     rescueUsed: (p, c) => recovery.rescueUsed(p, c),
     running: () => false,
+    heartCard: (c) => /^(RESCUE|ADOPT|LESSONS)-\d+$/.test(c.id),
+    triaging: () => opts.triaging?.() ?? false,
     hold: () => opts.hold?.() ?? null,
     // The triage's own reading of a stop reason (heart/blocked-triage.ts irreversibleStep), in short.
     irreversible: (reason) => (/credentials?|api key/i.test(reason) ? "credentials" : null),
-    current: async (_p, id) => card(id, statuses.get(id) ?? "blocked"),
+    current: async (_p, id) => {
+      opts.reading?.();
+      return card(id, statuses.get(id) ?? "blocked");
+    },
     findings:
       opts.findings ??
       (async () => "F1: the parser accepts an empty header.\nF2: no test covers an empty header."),
     ci: async () => "FAIL src/parse.test.ts > rejects an empty header",
     diff: async () => "diff --git a/src/parse.ts b/src/parse.ts\n+export function parse() {}",
     diagnose: async (spec) => {
+      const thrown = opts.throws?.();
+      if (thrown) throw thrown;
       const session = runtime.start({
         cwd: "/nowhere",
         model: "fake",
@@ -163,10 +178,15 @@ function world(
         session.close();
       }
     },
-    charge: (tokens) => charged.push(tokens),
-    retry: async (_p, c, instruction) => {
+    charge: (tokens, turns) => charged.push({ tokens, turns }),
+    // As the heart's retry: prepared first, then the card and the holds read again before the card moves.
+    retry: async (_p, c, instruction, _record, recheck) => {
+      opts.preparing?.();
+      const refused = await recheck();
+      if (refused) return refused;
       calls.push({ what: "retry", card: c.id, text: instruction });
       statuses.set(c.id, "ready");
+      return null;
     },
     note: (_p, text) => notes.push(text),
     warn: (line) => warnings.push(line),
@@ -227,7 +247,7 @@ describe("the operator's blocked-card diagnosis (boros#1455)", () => {
     expect(asked).toContain("FAIL src/parse.test.ts > rejects an empty header");
     expect(asked).toContain("diff --git a/src/parse.ts");
     expect(w.runtime.sessions[0]?.instructions).toContain("# A blocked card to diagnose");
-    expect(w.charged.length).toBe(1);
+    expect(w.charged.reduce((n, c) => n + c.turns, 0)).toBe(1);
 
     // FIX-61's case: the card blocks again for the same situation. No second diagnosis: the ladder rewrites it.
     w.block("APP-1", "review_exhausted", REASON);
@@ -374,9 +394,103 @@ describe("what the diagnosis never acts on (boros#1455)", () => {
     });
     w.recovery.spendRescue("app", "APP-1");
     w.block("APP-1", "review_exhausted", REASON);
-    expect((await w.diagnosis.pass(project, [card("APP-1")])).map((o) => o.outcome)).toEqual(["held"]);
+    expect((await w.diagnosis.pass(project, [card("APP-1")])).map((o) => o.outcome)).toEqual(["waiting"]);
     expect(w.runtime.sessions).toEqual([]);
     expect(w.diagnosis.tried("app", "APP-1", "review_exhausted")).toBe(false);
+  });
+
+  it("applies no retry when the card is cancelled while its retry is prepared", async () => {
+    const w = world({ preparing: () => w.statuses.set("APP-1", "cancelled") });
+    w.recovery.spendRescue("app", "APP-1");
+    w.block("APP-1", "review_exhausted", REASON);
+    const [outcome] = await w.diagnosis.pass(project, [card("APP-1")]);
+    expect(outcome).toMatchObject({ outcome: "failed", why: "the card changed while it was diagnosed" });
+    expect(w.calls).toEqual([]);
+    expect(w.statuses.get("APP-1")).toBe("cancelled");
+  });
+
+  it("applies no retry when the operator is stopped while its retry is prepared", async () => {
+    let hold: string | null = null;
+    const w = world({
+      hold: () => hold,
+      preparing: () => {
+        hold = "the kill switch is engaged";
+      },
+    });
+    w.recovery.spendRescue("app", "APP-1");
+    w.block("APP-1", "review_exhausted", REASON);
+    const [outcome] = await w.diagnosis.pass(project, [card("APP-1")]);
+    expect(outcome).toMatchObject({
+      outcome: "failed",
+      why: "the operator was stopped meanwhile (the kill switch is engaged)",
+    });
+    expect(w.calls).toEqual([]);
+    expect(w.statuses.get("APP-1")).toBe("blocked");
+  });
+
+  it("reads the operator's holds after the card is read again, so a stop during that read counts", async () => {
+    let hold: string | null = null;
+    let reads = 0;
+    const w = world({
+      hold: () => hold,
+      // The last read, right before the card moves: the operator is stopped while it is on its way.
+      reading: () => {
+        reads++;
+        if (reads === 3) hold = "the circuit breaker of app is open";
+      },
+    });
+    w.recovery.spendRescue("app", "APP-1");
+    w.block("APP-1", "review_exhausted", REASON);
+    const [outcome] = await w.diagnosis.pass(project, [card("APP-1")]);
+    expect(outcome).toMatchObject({
+      outcome: "failed",
+      why: "the operator was stopped meanwhile (the circuit breaker of app is open)",
+    });
+    expect(w.calls).toEqual([]);
+  });
+
+  it("waits for blocked-card triage to act on the stop before it diagnoses", async () => {
+    let triaging = true;
+    const w = world({ triaging: () => triaging });
+    w.recovery.spendRescue("app", "APP-1");
+    w.block("APP-1", "review_exhausted", REASON);
+    expect((await w.diagnosis.pass(project, [card("APP-1")])).map((o) => o.outcome)).toEqual(["waiting"]);
+    expect(w.runtime.sessions).toEqual([]);
+    expect(w.diagnosis.tried("app", "APP-1", "review_exhausted")).toBe(false);
+    triaging = false;
+    expect((await w.diagnosis.pass(project, [card("APP-1")])).map((o) => o.outcome)).toEqual(["retried"]);
+  });
+
+  it("never diagnoses a card the heart runs itself, as a blocked adoption with no recovery record", async () => {
+    const w = world();
+    w.statuses.set("ADOPT-1", "blocked");
+    const first = await w.tick(["ADOPT-1"]);
+    expect(first.diagnosed).toEqual([]);
+    expect(w.runtime.sessions).toEqual([]);
+    expect(w.statuses.get("ADOPT-1")).toBe("blocked");
+  });
+
+  it("charges the diagnosis turn as it is sent, before its reply", async () => {
+    let chargedBeforeReply: number | null = null;
+    const w = world({
+      during: () => {
+        chargedBeforeReply = w.charged.reduce((n, c) => n + c.turns, 0);
+      },
+    });
+    w.recovery.spendRescue("app", "APP-1");
+    w.block("APP-1", "review_exhausted", REASON);
+    await w.diagnosis.pass(project, [card("APP-1")]);
+    expect(chargedBeforeReply).toBe(1);
+    expect(w.charged.reduce((n, c) => n + c.turns, 0)).toBe(1);
+  });
+
+  it("keeps the turn charged when the diagnosis session cannot be sent", async () => {
+    const w = world({ throws: () => new Error("the runtime refused the session") });
+    w.recovery.spendRescue("app", "APP-1");
+    w.block("APP-1", "review_exhausted", REASON);
+    const [outcome] = await w.diagnosis.pass(project, [card("APP-1")]);
+    expect(outcome?.outcome).toBe("failed");
+    expect(w.charged).toEqual([{ tokens: 0, turns: 1 }]);
   });
 });
 
@@ -411,10 +525,15 @@ describe("what the diagnosis writes (boros#1455)", () => {
     expect(tooLong.ok).toBe(false);
   });
 
-  it("masks secrets in what a failed diagnosis logs and notes", async () => {
-    const w = world({
-      fail: "401 from the API with api_key=sk-live-0123456789abcdef and Bearer abcdefghijklmnopqrstuvwxyz012345",
-    });
+  const SENSITIVE =
+    "401 for jane.doe@example.com with api_key=sk-live-0123456789abcdef and Bearer abcdefghijklmnopqrstuvwxyz012345";
+  const leaked = (text: string) =>
+    ["jane.doe@example.com", "sk-live-0123456789abcdef", "abcdefghijklmnopqrstuvwxyz012345"].filter((s) =>
+      text.includes(s),
+    );
+
+  it("logs and notes no runtime error text: personal data and secrets stay out", async () => {
+    const w = world({ fail: SENSITIVE });
     w.recovery.spendRescue("app", "APP-1");
     w.block("APP-1", "review_exhausted", REASON);
     const [outcome] = await w.diagnosis.pass(project, [card("APP-1")]);
@@ -426,9 +545,30 @@ describe("what the diagnosis writes (boros#1455)", () => {
       JSON.stringify(outcome),
     ].join("\n");
     expect(w.warnings.length).toBe(1);
-    expect(written).toContain("[REDACTED]");
-    expect(written).not.toContain("sk-live-0123456789abcdef");
-    expect(written).not.toContain("abcdefghijklmnopqrstuvwxyz012345");
+    expect(written).toContain("its turn ended with a runtime error");
+    expect(leaked(written)).toEqual([]);
+  });
+
+  it("logs only the kind of an exception from the session or a reading, never its message", async () => {
+    const thrown = Object.assign(new Error(SENSITIVE), { code: "ECONNRESET" });
+    const w = world({ throws: () => thrown });
+    w.recovery.spendRescue("app", "APP-1");
+    w.block("APP-1", "review_exhausted", REASON);
+    const [outcome] = await w.diagnosis.pass(project, [card("APP-1")]);
+    expect(outcome).toMatchObject({ outcome: "failed", why: "it failed: Error (ECONNRESET)" });
+
+    const r = world({ findings: async () => Promise.reject(new TypeError(SENSITIVE)) });
+    r.recovery.spendRescue("app", "APP-2");
+    r.block("APP-2", "review_exhausted", REASON);
+    const [reading] = await r.diagnosis.pass(project, [card("APP-2")]);
+    expect(reading).toMatchObject({ outcome: "waiting", why: "its readings failed: TypeError" });
+    const written = [...w.warnings, ...w.notes, ...r.warnings, JSON.stringify([outcome, reading])].join("\n");
+    expect(leaked(written)).toEqual([]);
+  });
+
+  it("never quotes the reply in why its block is not JSON", () => {
+    const parsed = parseInstruction(`\`\`\`${INSTRUCTION_FENCE}\n{"change": jane.doe@example.com}\n\`\`\``);
+    expect(parsed).toEqual({ ok: false, why: "its block is not JSON" });
   });
 
   it("says where a reading too long for the brief was cut", () => {

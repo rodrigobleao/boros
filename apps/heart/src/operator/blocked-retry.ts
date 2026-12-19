@@ -4,7 +4,6 @@ import type { Card, Project } from "@boros/shared";
 import { z } from "zod";
 import { type Situation, situationOf } from "../autopilot/ladder";
 import type { RecoveryRecord } from "../pipeline/recovery";
-import { maskSecrets } from "../transcripts/mask";
 import { runbookPath } from "./session";
 
 /**
@@ -34,9 +33,6 @@ export const RETRY_INSTRUCTION_MAX = 4_000;
 /** The longest each field of the operator's instruction may be: the three together leave room for the stop reason. */
 export const INSTRUCTION_FIELD_MAX = 1_000;
 
-/** How much of a failure's text is kept in the log, the head's note and the kv mark. */
-const WHY_CAP = 300;
-
 /** The operator's instruction: what to change, what not to touch, how to know it is done. */
 export const Instruction = z.object({
   change: z.string().trim().min(1).max(INSTRUCTION_FIELD_MAX),
@@ -55,8 +51,9 @@ export function parseInstruction(
   let value: unknown;
   try {
     value = JSON.parse(body);
-  } catch (e) {
-    return { ok: false, why: `its block is not JSON (${e instanceof Error ? e.message : String(e)})` };
+  } catch {
+    // The parser's message quotes the reply itself, which may hold anything: it is never logged.
+    return { ok: false, why: "its block is not JSON" };
   }
   const parsed = Instruction.safeParse(value);
   if (!parsed.success)
@@ -149,10 +146,18 @@ export function instructionText(situation: Situation, reason: string, i: Instruc
   return text(why.length <= room ? why : `${why.slice(0, room - REASON_CUT.length)}${REASON_CUT}`);
 }
 
-/** A failure's text as it may be logged and noted: secrets masked (Constitution, Never 4), and short. */
-function safeWhy(why: string): string {
-  const masked = maskSecrets(why);
-  return masked.length <= WHY_CAP ? masked : `${masked.slice(0, WHY_CAP)}…`;
+/**
+ * A failure as it may be logged, noted and stored: what kind of error it was (its class and its `code`, as `ENOENT` or
+ * `ETIMEDOUT`), never its message. A runtime's or a backend's error text may quote anything (a token, a user's email
+ * address, a reply), and no masking can tell all personal data apart (Constitution, Never 4); the step that failed and
+ * the card it failed on give the context.
+ */
+export function failureKind(e: unknown): string {
+  if (!(e instanceof Error)) return `a thrown ${typeof e}`;
+  const code = (e as { code?: unknown }).code;
+  const safeCode = typeof code === "string" && /^[A-Z][A-Z0-9_]{1,40}$/.test(code) ? ` (${code})` : "";
+  const name = /^[A-Za-z][A-Za-z0-9_]{0,60}$/.test(e.name) ? e.name : "Error";
+  return `${name}${safeCode}`;
 }
 
 const Mark = z.object({
@@ -173,6 +178,16 @@ export interface BlockedRetryDeps {
   /** Whether a run of this process holds the card. */
   running: (project: string, card: string) => boolean;
   /**
+   * Whether the heart runs the card itself (rescue, adoption, lessons: ADR 0016): such a card is never retried as a
+   * fang's, so it is never diagnosed either.
+   */
+  heartCard: (card: Card) => boolean;
+  /**
+   * Whether blocked-card triage (ADR 0093) has not decided and acted on the card's last stop yet: it goes first, and
+   * may retry or split the card instead (ADR 0095).
+   */
+  triaging: (project: string, card: string) => boolean;
+  /**
    * Why the operator must stop now for the project (`enabled: false`, the kill switch, an open breaker); null when
    * nothing stops it. Read again before the retry is applied.
    */
@@ -182,6 +197,11 @@ export interface BlockedRetryDeps {
    * starts: the turn a diagnosis was admitted for is its own to finish.
    */
   budget?: () => string | null;
+  /**
+   * The operator's budget is charged: one turn with no tokens as the turn is sent (`charge(0, 1)`), so nothing else
+   * takes the same room meanwhile, then the session's tokens once known (`charge(tokens, 0)`).
+   */
+  charge?: (tokens: number, turns: number) => void;
   /**
    * The irreversible step a stop reason asks for (deleting data, credentials, publishing), or null: such a stop is the
    * user's (ADR 0095), never diagnosed.
@@ -203,10 +223,18 @@ export interface BlockedRetryDeps {
     instructions: string;
     text: string;
   }) => Promise<{ text: string; isError: boolean; tokens?: number }>;
-  /** The operator's budget is charged with the session's tokens. */
-  charge?: (tokens: number) => void;
-  /** The retry with the instruction: the card goes back to Ready on its branch, as the ladder's rewrite retries one. */
-  retry: (project: Project, card: Card, instruction: string, record: RecoveryRecord | null) => Promise<void>;
+  /**
+   * The retry with the instruction: the card goes back to Ready on its branch, as the ladder's rewrite retries one.
+   * Preparing it is slow (a fetch, a comment): `recheck` is called after the preparation and right before the card is
+   * moved, and a reason from it stops the retry there. Resolves to null once applied, else to why it was not.
+   */
+  retry: (
+    project: Project,
+    card: Card,
+    instruction: string,
+    record: RecoveryRecord | null,
+    recheck: () => Promise<string | null>,
+  ) => Promise<string | null>;
   /** A note for the project's head. */
   note: (project: string, text: string) => void;
   warn: (line: string) => void;
@@ -216,7 +244,13 @@ export interface BlockedRetryDeps {
 export type BlockedRetryOutcome =
   | { card: string; outcome: "retried"; situation: Situation; instruction: string }
   | { card: string; outcome: "failed"; situation: Situation; why: string }
-  | { card: string; outcome: "held"; why: string };
+  /** The operator is stopped for the project (disabled, the kill switch, an open breaker): the ladder goes on alone. */
+  | { card: string; outcome: "held"; why: string }
+  /**
+   * The diagnosis is still to come (triage first, the budget's room, readings that failed, a card that changed while
+   * they were read): the ladder must not rewrite the card meanwhile.
+   */
+  | { card: string; outcome: "waiting"; why: string };
 
 /**
  * The operator's blocked-card diagnosis (boros#1455). A card blocked for `review_exhausted` (after its rescue round)
@@ -226,8 +260,10 @@ export type BlockedRetryOutcome =
  * retried on its branch with it. Once per card and situation, marked in kv before the session starts, so a restart
  * never diagnoses twice. A diagnosis that fails retries nothing: the card stays blocked and the ladder's rewrite rung
  * takes it after its grace, as before. A stop that needs an irreversible step is never diagnosed (ADR 0095: it is the
- * user's). The card, its stop and the operator's holds are read again before the session starts and before the retry
- * is applied (ADR 0069): an instruction written for a stop that is no longer the card's is dropped.
+ * user's), nor is a card the heart runs itself, nor a stop triage has not acted on yet. The card, its stop and the
+ * operator's holds are read again before the session starts, after it, and after the retry is prepared, right before
+ * the card moves (ADR 0069): an instruction written for a stop that is no longer the card's is dropped. A diagnosis
+ * still to come reports `waiting`, so the ladder leaves the card alone meanwhile.
  */
 export class BlockedRetry {
   constructor(private readonly d: BlockedRetryDeps) {}
@@ -243,9 +279,22 @@ export class BlockedRetry {
     for (const card of cards) {
       const owned = this.owned(project.slug, card);
       if (!owned) continue;
-      const hold = this.d.hold(project.slug) ?? this.d.budget?.() ?? null;
+      const hold = this.d.hold(project.slug);
       if (hold) {
         outcomes.push({ card: card.id, outcome: "held", why: hold });
+        continue;
+      }
+      if (this.d.triaging(project.slug, card.id)) {
+        outcomes.push({
+          card: card.id,
+          outcome: "waiting",
+          why: "blocked-card triage has not acted on it yet",
+        });
+        continue;
+      }
+      const budget = this.d.budget?.() ?? null;
+      if (budget) {
+        outcomes.push({ card: card.id, outcome: "waiting", why: budget });
         continue;
       }
       outcomes.push(await this.one(project, card, owned.situation, owned.record));
@@ -254,11 +303,11 @@ export class BlockedRetry {
   }
 
   /**
-   * The cards the diagnosis owns: blocked, not running, no retry pending, a diagnosed situation not tried yet, and a
-   * stop that asks for no irreversible step.
+   * The cards the diagnosis owns: blocked, not running, not one the heart runs itself, no retry pending, a diagnosed
+   * situation not tried yet, and a stop that asks for no irreversible step.
    */
   private owned(project: string, card: Card): { situation: Situation; record: RecoveryRecord | null } | null {
-    if (card.status !== "blocked" || this.d.running(project, card.id)) return null;
+    if (card.status !== "blocked" || this.d.running(project, card.id) || this.d.heartCard(card)) return null;
     const record = this.d.recovery(project, card.id);
     if (record?.dueAt) return null;
     const situation = situationOf(record);
@@ -286,9 +335,10 @@ export class BlockedRetry {
     record: RecoveryRecord | null,
     started: boolean,
   ): Promise<string | null> {
+    const fresh = await this.d.current(project, card.id);
+    // Read after the wait for the card, so a stop that came during it counts.
     const hold = this.d.hold(project.slug) ?? (started ? null : (this.d.budget?.() ?? null));
     if (hold) return `the operator was stopped meanwhile (${hold})`;
-    const fresh = await this.d.current(project, card.id);
     const changed = "the card changed while it was diagnosed";
     if (fresh?.status !== "blocked" || this.d.running(project.slug, fresh.id)) return changed;
     const now = this.d.recovery(project.slug, fresh.id);
@@ -316,10 +366,12 @@ export class BlockedRetry {
       ]);
       // The readings take time: nothing is spent on a stop that is no longer the card's, and it may be diagnosed later.
       const before = await this.stale(project, card, situation, record, false);
-      if (before) return { card: card.id, outcome: "held", why: before };
+      if (before) return { card: card.id, outcome: "waiting", why: before };
       // Marked before the session: a crash or a restart never diagnoses the same situation twice.
       this.mark(slug, card.id, situation, "diagnosing", "");
       started = true;
+      // The turn counts as it is sent: an incident admitted while it runs sees the room it took.
+      this.d.charge?.(0, 1);
       const reply = await this.d.diagnose({
         id: randomUUID(),
         project: slug,
@@ -327,15 +379,20 @@ export class BlockedRetry {
         instructions: readFileSync(runbookPath(this.d.brain, BLOCKED_RUNBOOK), "utf8"),
         text: diagnosisBrief(card, situation, { reason, findings, ci, diff }),
       });
-      if (reply.tokens !== undefined) this.d.charge?.(reply.tokens);
-      if (reply.isError) return this.failed(slug, card, situation, `its turn failed: ${reply.text}`);
+      if (reply.tokens !== undefined && reply.tokens > 0) this.d.charge?.(reply.tokens, 0);
+      // The runtime's error text may quote anything: only that the turn failed is kept.
+      if (reply.isError) return this.failed(slug, card, situation, "its turn ended with a runtime error");
       const parsed = parseInstruction(reply.text);
       if (!parsed.ok) return this.failed(slug, card, situation, parsed.why);
       // The turn took minutes: the instruction is applied only to the stop it was written for (ADR 0069).
       const after = await this.stale(project, card, situation, record, true);
       if (after) return this.dropped(slug, card, situation, after);
       const instruction = instructionText(situation, reason, parsed.instruction);
-      await this.d.retry(project, card, instruction, record);
+      // Preparing the retry takes time too: the card and the holds are read once more right before it moves.
+      const refused = await this.d.retry(project, card, instruction, record, () =>
+        this.stale(project, card, situation, record, true),
+      );
+      if (refused) return this.dropped(slug, card, situation, refused);
       this.mark(slug, card.id, situation, "retried", parsed.instruction.change);
       this.d.note(
         slug,
@@ -343,29 +400,28 @@ export class BlockedRetry {
       );
       return { card: card.id, outcome: "retried", situation, instruction };
     } catch (e) {
-      const why = e instanceof Error ? e.message : String(e);
+      const why = failureKind(e);
       // A failure before the session started spent nothing and marked nothing: the next pass tries again.
       if (!started) {
-        this.d.warn(
-          `operator: the readings of ${slug}/${card.id} (\`${situation}\`) failed: ${safeWhy(why)}`,
-        );
-        return { card: card.id, outcome: "held", why: `its readings failed: ${safeWhy(why)}` };
+        this.d.warn(`operator: the readings of ${slug}/${card.id} (\`${situation}\`) failed: ${why}`);
+        return { card: card.id, outcome: "waiting", why: `its readings failed: ${why}` };
       }
-      return this.failed(slug, card, situation, why);
+      return this.failed(slug, card, situation, `it failed: ${why}`);
     }
   }
 
   /** An instruction written for a stop that is no longer the card's, or under a hold, is never applied. */
   private dropped(project: string, card: Card, situation: Situation, why: string): BlockedRetryOutcome {
-    const safe = safeWhy(why);
-    this.mark(project, card.id, situation, "failed", safe);
-    this.d.warn(`operator: the diagnosis of ${project}/${card.id} (\`${situation}\`) was dropped: ${safe}`);
-    return { card: card.id, outcome: "failed", situation, why: safe };
+    this.mark(project, card.id, situation, "failed", why);
+    this.d.warn(`operator: the diagnosis of ${project}/${card.id} (\`${situation}\`) was dropped: ${why}`);
+    return { card: card.id, outcome: "failed", situation, why };
   }
 
-  /** A failed diagnosis retries nothing: the ladder's rewrite rung takes the card after its grace. */
-  private failed(project: string, card: Card, situation: Situation, raw: string): BlockedRetryOutcome {
-    const why = safeWhy(raw);
+  /**
+   * A failed diagnosis retries nothing: the ladder's rewrite rung takes the card after its grace. `why` is boros's own
+   * wording, never a runtime's or a backend's text (`failureKind`).
+   */
+  private failed(project: string, card: Card, situation: Situation, why: string): BlockedRetryOutcome {
     this.mark(project, card.id, situation, "failed", why);
     this.d.warn(`operator: the diagnosis of ${project}/${card.id} (\`${situation}\`) failed: ${why}`);
     this.d.note(

@@ -315,19 +315,28 @@ describe("the operator's routing (HEART-130)", () => {
 describe("the operator's budget in its wake-up (boros#1455)", () => {
   const HOUR = 60 * 60_000;
 
-  /** A heart on a clock the test moves, with the operator on and one turn an hour; incidents open as signals do. */
-  function budgetHeart(operator: { turnsPerHour?: number; tokensPerDay?: number } = { turnsPerHour: 1 }) {
+  /**
+   * A heart on a clock the test moves, with the operator on and one turn an hour; incidents open as signals do. The
+   * operator answers `reply`, after `during` ran (what its turn spends meanwhile).
+   */
+  function budgetHeart(
+    operator: { turnsPerHour?: number; tokensPerDay?: number } = { turnsPerHour: 1 },
+    reply = goodReport(true),
+    during: () => void = () => {},
+  ) {
     let clock = new Date("2026-12-19T10:00:00.000Z");
     const t = setup(
       {
-        respond: (opts) =>
-          isOperator(opts)
-            ? goodReport(true)
-            : opts.level === "planner"
+        respond: (opts) => {
+          if (!isOperator(opts))
+            return opts.level === "planner"
               ? "ok"
               : opts.level === "investigator"
                 ? approve
-                : report("done", { lessons: [] }),
+                : report("done", { lessons: [] });
+          during();
+          return reply;
+        },
       },
       undefined,
       { now: () => clock },
@@ -474,6 +483,55 @@ describe("the operator's budget in its wake-up (boros#1455)", () => {
     t.heart.operator.drain();
     await t.settle();
     expect(t.woken()).toEqual([critical.id, warning.id]);
+  });
+
+  it("gives a room freed between drains to the queued critical incident, not to a warning opening then", async () => {
+    const t = budgetHeart();
+    t.heart.operatorBudget.charge(0);
+    const critical = t.open("throughput", "critical");
+    await t.settle();
+    expect(t.queued()).toEqual([critical.id]);
+
+    // The hour passes with no tick in between; a warning opens first.
+    t.advance(HOUR + 60_000);
+    const warning = t.open("bursts", "warning");
+    await t.settle();
+    expect(t.woken()).toEqual([critical.id]);
+    expect(t.queued()).toEqual([warning.id]);
+    expect(t.heart.operatorBudget.view().turnsLastHour).toBe(1);
+  });
+
+  it("sends no follow-up for a missing report at the hourly turn limit", async () => {
+    const t = budgetHeart({ turnsPerHour: 1 }, "I looked around.");
+    const head = t.heart.head("app");
+    t.open("bursts", "warning");
+    await t.settle();
+    expect(t.fake.messages.filter((m) => m.text.includes("no valid `boros-operator` report"))).toEqual([]);
+    expect(t.heart.operatorBudget.view().turnsLastHour).toBe(1);
+    const told = t.heart.sessions
+      .messages(head.id)
+      .map((m) => m.text)
+      .find((text) => text.startsWith("### Operator report"));
+    expect(told).toContain("it was not asked again");
+    expect(told).toContain("feast.operator.turnsPerHour");
+  });
+
+  it("sends no follow-up for a missing report once the first reply used up the daily tokens", async () => {
+    let t: ReturnType<typeof budgetHeart> | null = null;
+    // The first turn spends the rest of the day's tokens.
+    t = budgetHeart({ turnsPerHour: 12, tokensPerDay: 1_000 }, "I looked around.", () =>
+      t?.heart.operatorBudget.charge(1_000, 0),
+    );
+    const head = t.heart.head("app");
+    t.open("bursts", "critical");
+    await t.settle();
+    expect(t.fake.messages.filter((m) => m.text.includes("no valid `boros-operator` report"))).toEqual([]);
+    expect(t.heart.operatorBudget.view().turnsLastHour).toBe(1);
+    const told = t.heart.sessions
+      .messages(head.id)
+      .map((m) => m.text)
+      .find((text) => text.startsWith("### Operator report"));
+    expect(told).toContain("feast.operator.tokensPerDay");
   });
 
   it("forgets a waiting incident that was resolved meanwhile", async () => {

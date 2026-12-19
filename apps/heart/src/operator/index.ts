@@ -83,13 +83,14 @@ export type OperatorBudgetPort = Pick<OperatorBudget, "admit" | "hold" | "charge
  * The operator (HEART-130, ADR 0043 and 0087): an incident's opening wakes it. A mechanical type applies its remedy in
  * code and wakes nobody; any other type starts one operator session with the type's runbook, unless
  * `incidents.operator.enabled` is false (the default), the kill switch or an open circuit breaker covers its project,
- * which also refuse every tool it calls later, or an operator run of that project is in progress. A run takes at most
- * two turns. The session acts through the head's action tools, with the incident as reason,
+ * which also refuse every action tool it calls later (its read-only inspector tools stay), or an operator run of that
+ * project is in progress. A run takes at most two turns, the second only while the budget has room for it. The session acts through the head's action tools, with the incident as reason,
  * and ends with a four-step report (diagnose, mitigate, fix, verify) told in the project's Boros Head chat.
  *
  * With a budget (boros#1455, `useBudget`), an incident that would start a session is admitted by it first: past the
  * turn or token budget, or at the quota guard for an incident that does not stop the flow, it waits in the budget's
- * queue and `drain`, called on every tick, starts it once there is room, most severe first. Every turn sent is charged.
+ * queue and `drain`, called on every tick, starts it once there is room, most severe first: a new incident never takes a
+ * room an incident already waiting ahead of it could use. Every turn sent is charged as it is sent.
  */
 export class Operator {
   private readonly runs = new Map<string, Run>();
@@ -144,8 +145,10 @@ export class Operator {
     }
     const admission = this.budget?.admit(incident);
     if (admission?.kind === "queued") {
-      // Not marked handled: `drain` starts it once the budget has room.
+      // Not marked handled: `drain` starts it once the budget has room. A room an incident queued ahead of it can take
+      // goes to that one now, in the queue's order (boros#1455).
       this.d.warn(`operator: ${incidentName(incident)} waits for the operator's budget: ${admission.why}`);
+      if (admission.ahead) this.drain();
       return;
     }
     this.open(incident, project);
@@ -255,6 +258,7 @@ export class Operator {
     if (admission?.kind === "queued") {
       this.againWhy.set(incident.id, why);
       this.d.warn(`operator: the further run for ${incidentName(incident)} waits: ${admission.why}`);
+      if (admission.ahead) this.drain();
       return;
     }
     let id: string;
@@ -319,6 +323,15 @@ export class Operator {
       );
       let parsed = parseOperatorReport(reply.text);
       if (!parsed.ok && !reply.isError) {
+        // The follow-up is a turn like any other: past the budget it is not sent, and the run ends without a report.
+        const room = this.budget?.hold(incident) ?? null;
+        if (room !== null) {
+          this.d.tell(
+            project,
+            failedReportText(incident, `${parsed.why}; it was not asked again: ${room}`, acted),
+          );
+          return;
+        }
         reply = await this.turn(id, known, reportAgain(parsed.why));
         parsed = parseOperatorReport(reply.text);
       }

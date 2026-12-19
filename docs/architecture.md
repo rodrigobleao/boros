@@ -447,9 +447,12 @@ not diagnose), with no automatic retry pending, gets one operator session with `
 It reads the stop reason, the review findings of its pull request, the CI log (what `inspect_ci` reads) and the diff,
 all quoted as data, each up to 20,000 characters with a line saying what was cut, and answers with a
 `boros-instruction` block (`change`, `keep`, `done`); the card is then retried on its branch with that instruction,
-kept within `retry_card`'s 4,000 characters. A stop that needs an irreversible step is never diagnosed (ADR 0095), and
-the card, its stop and the operator's stops are read again before the session and before the retry: an instruction
-for a stop that is no longer the card's is dropped. Once per card and situation (kv `operator.blocked-retry.<project>/<card>/<situation>`,
+kept within `retry_card`'s 4,000 characters, and audited as `retry_card` (digest, undo). A stop that needs an
+irreversible step is never diagnosed (ADR 0095), nor a card the heart runs itself; a card whose last stop triage has
+not decided and acted on yet waits for it. The card, its stop and the operator's stops are read again before the
+session, after it and after the retry is prepared: an instruction for a stop that is no longer the card's is dropped.
+While the diagnosis waits (triage, the budget), the card is kept out of the ladder's pass; while the operator is off
+or stopped, the ladder takes it as before. Once per card and situation (kv `operator.blocked-retry.<project>/<card>/<situation>`,
 written before the session starts). A diagnosis that fails retries nothing, so the ladder's rewrite rung takes the
 card after its grace; a card that blocks again for the same situation goes to the ladder too.
 
@@ -585,7 +588,7 @@ proposal until it is promoted) is built and scored, but the running operator's t
 enabled operator acts at once. Its budget (`operator/budget.ts`, settings `feast.operator`) charges each turn, as it
 is sent, and its tokens: past `turnsPerHour` turns in the last hour or `tokensPerDay` tokens in the last 24 hours, the
 wake-up queues the incident in kv, and every tick (`Operator.drain`) wakes the operator for the most severe waiting
-one once there is room; once a quota window of its runtime (session or weekly) reaches `quotaGuard`, only critical
+one once there is room (a new incident queues behind a waiting one as severe that could take the room); once a quota window of its runtime (session or weekly) reaches `quotaGuard`, only critical
 (flow-stopping) incidents wake it. The kill switch, an open breaker and `incidents.operator.enabled: false` stop it.
 
 ### Roles and runtimes

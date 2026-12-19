@@ -90,6 +90,28 @@ describe("the operator's turn and token budgets", () => {
     ]);
   });
 
+  it("queues a new incident behind a waiting one as severe that the budget admits now", () => {
+    const w = world({ turnsPerHour: 1, tokensPerDay: 1_000, quotaGuard: 0.9 });
+    w.budget.charge(0);
+    expect(w.budget.admit(incident(1, "critical")).kind).toBe("queued");
+    w.advance(61 * MINUTE);
+    // The hour freed one turn: it is the waiting critical incident's, not a newer warning's.
+    const warning = w.budget.admit(incident(2, "warning"));
+    expect(warning).toMatchObject({ kind: "queued", ahead: true });
+    expect(w.budget.next()).toBe(1);
+    w.budget.charge(0);
+    expect(w.budget.next()).toBeNull();
+    expect(w.budget.view().queued.map((q) => q.incident)).toEqual([2]);
+  });
+
+  it("lets a more severe incident pass a waiting less severe one", () => {
+    const w = world({ turnsPerHour: 1, tokensPerDay: 1_000, quotaGuard: 0.9 });
+    w.budget.charge(0);
+    w.budget.admit(incident(1, "warning"));
+    w.advance(61 * MINUTE);
+    expect(w.budget.admit(incident(2, "critical"))).toEqual({ kind: "wake" });
+  });
+
   it("counts a turn as it is sent and its tokens once they are known", () => {
     const w = world();
     w.budget.charge(0);
@@ -154,6 +176,7 @@ describe("the operator's quota guard", () => {
     w.setQuota({ session: { usedPct: null }, weekly: { usedPct: 95 } });
     expect(w.budget.admit(incident(1, "info")).kind).toBe("queued");
     w.setQuota({ session: { usedPct: null }, weekly: { usedPct: null } });
+    expect(w.budget.next()).toBe(1);
     expect(w.budget.admit(incident(2, "info"))).toEqual({ kind: "wake" });
     w.setQuota(null);
     expect(w.budget.admit(incident(3, "warning"))).toEqual({ kind: "wake" });

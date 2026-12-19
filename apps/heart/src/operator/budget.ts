@@ -57,8 +57,11 @@ export interface BudgetDeps {
   warn?: (line: string) => void;
 }
 
-/** What the budget says about one incident that would wake the operator now. */
-export type Admission = { kind: "wake" } | { kind: "queued"; why: string };
+/**
+ * What the budget says about one incident that would wake the operator now. `ahead`: it was queued only because an
+ * incident waiting ahead of it may take the room now (drain the queue).
+ */
+export type Admission = { kind: "wake" } | { kind: "queued"; why: string; ahead: boolean };
 
 /** What the operator spent in the last hour and day, and what waits for it. */
 export interface BudgetView {
@@ -112,11 +115,23 @@ export class OperatorBudget {
    * warning no longer passes the quota guard.
    */
   admit(incident: Pick<Incident, "id" | "severity">): Admission {
-    const why = this.hold(incident);
-    if (why === null) {
+    const held = this.hold(incident);
+    // The room goes in the queue's order: one waiting incident as severe or more, which the budget admits now, comes
+    // first, even when the new one could also start (boros#1455).
+    const first =
+      held === null
+        ? this.ordered().find(
+            (w) =>
+              w.incident !== incident.id &&
+              RANK[w.severity] <= RANK[incident.severity] &&
+              this.hold(w) === null,
+          )
+        : undefined;
+    if (held === null && !first) {
       this.drop(incident.id);
       return { kind: "wake" };
     }
+    const why = held ?? `incident #${first?.incident} waits ahead of it for the operator's room`;
     const queue = this.queue();
     const waiting = queue.find((w) => w.incident === incident.id);
     if (!waiting) {
@@ -130,7 +145,7 @@ export class OperatorBudget {
       waiting.severity = incident.severity;
       this.saveQueue(queue);
     }
-    return { kind: "queued", why };
+    return { kind: "queued", why, ahead: held === null };
   }
 
   /**

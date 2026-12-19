@@ -29,7 +29,11 @@ The kill switch, an open breaker and `incidents.operator.enabled: false` stop it
   last hour (12) or `tokensPerDay` tokens in the last 24 hours (2,000,000), an incident that would wake the operator
   waits in a queue instead (`Operator.wake` asks `OperatorBudget.admit`).
 - Once there is room, the most severe waiting incident goes first, by the severity it has then, the oldest among
-  equals: every tick drains the queue (`Operator.drain`). An incident resolved meanwhile is forgotten.
+  equals: every tick drains the queue (`Operator.drain`). An incident resolved meanwhile is forgotten. A new incident
+  never takes a room that a waiting incident as severe or more could use now: it is queued behind it and the queue is
+  drained at once.
+- A run's second turn (asking again for a missing report) is sent only while the budget has room for it; otherwise the
+  run ends without a report and says why.
 - Once any quota window of its runtime (session or weekly, the vendor-neutral shape) reaches `quotaGuard` (0.9),
   only flow-stopping incidents (critical) wake it; the others wait until the window has room. An unknown use never
   holds.
@@ -52,18 +56,31 @@ What the diagnosis never does:
 
 - It never takes a stop that needs an irreversible step (deleting data, credentials, publishing): ADR 0095 leaves
   those to the user, with the ladder as the only fallback.
+- It never takes a card the heart runs itself (rescue, adoption, lessons: ADR 0016), and never goes before
+  blocked-card triage (ADR 0093, 0095): while triage has not decided and acted on the card's last stop (its consumer
+  has not read the move to Blocked, or its row is not done), the card waits.
 - It never applies an instruction to a stop it was not written for (ADR 0069): the card, its stop and the operator's
-  stops are read again before the session starts and before the retry is applied, and an instruction for a card that
-  was retried, cancelled or stopped again, or written while the kill switch engaged, is dropped.
-- It never logs a runtime's output as it came: what a failed diagnosis writes to the log, the head's note and its kv
-  mark has secrets masked and is cut to 300 characters.
+  stops are read again (the stops after the card) before the session starts, after the turn, and once more after the
+  retry is prepared (a fetch, a comment) right before the card moves to Ready; an instruction for a card that was
+  retried, cancelled or stopped again, or under a kill switch, breaker or disabling that came meanwhile, is dropped.
+- It never logs a runtime's or a backend's error text: what a failed diagnosis writes to the log, the head's note and
+  its kv mark is boros's own wording and the error's kind (its class and code), since such text may quote a token or
+  personal data that no mask recognises.
+
+Its turn is charged as it is sent, before the reply (so an incident admitted meanwhile sees the room it took), and its
+tokens once known. Its retry is audited as `retry_card` (ADR 0026): the digest lists it and undo cancels the card; the
+card's recovery is kept, as the ladder's rewrite keeps it.
 
 **Where it runs.** The heart module `heart/operator-loop.ts` builds both and hands the budget to the operator. The
 tick drains the budget's queue, then reads each project's cards for the ladder through the diagnosis, in the ladder's
 own background pass: a card the diagnosis retried is Ready by the time the ladder looks. The diagnosis session is
-read-only (a judge's kind, no action tools), routed by the `operator` row. While the operator is off (the default),
-stopped, or past its budget (a diagnosis counts like a warning at the quota guard), nothing is diagnosed and the
-ladder takes the card after its grace, as before.
+read-only (a judge's kind, no action tools), routed by the `operator` row. While the operator is off (the default) or
+stopped (the kill switch, an open breaker), nothing is diagnosed and the ladder takes the card after its grace, as
+before. While the diagnosis is only waiting (triage first, the budget's room: a diagnosis counts like a warning at
+the quota guard; readings that failed), the card is kept out of the ladder's pass, so the ladder never rewrites a card
+whose diagnosis is still to come, however long the wait. The quota guard reads the runtime a session would start on
+now: the `operator` row resolved as a session start resolves it, passing over AIs not installed, cooling down or
+resting.
 
 ## Consequences
 

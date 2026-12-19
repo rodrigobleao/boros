@@ -376,7 +376,14 @@ The operator (HEART-130, [ADR 0103](../adr/0103-operator-loop.md)) works within 
   only flow-stopping (critical) incidents wake it; the others wait until the window has room. An unknown use never
   holds.
 
+A new incident never takes a room that a waiting incident as severe or more could use: it queues behind it. A run asks
+once more for a missing report only while the budget has room for that turn. The quota guard reads the runtime a
+session of the `operator` row would start on now (an AI cooling down or resting is passed over, as at a session's
+start).
+
 The blocked-card diagnosis (a card blocked for `review_exhausted` or for a stop boros could not diagnose, retried
-once with the operator's instruction before the ladder's rewrite) is charged to the same budget and waits for it
-like a warning: past the budget, or at the quota guard, no card is diagnosed, and the ladder takes the card after its
-grace. `incidents.operator.enabled` (false) turns the operator, and with it the diagnosis, on.
+once with the operator's instruction before the ladder's rewrite) is charged to the same budget, its turn as it is
+sent, and waits for it like a warning: past the budget, or at the quota guard, no card is diagnosed, and the card is
+kept from the ladder's rewrite until it is (the ladder takes it only once the diagnosis failed).
+`incidents.operator.enabled` (false) turns the operator, and with it the diagnosis, on; while it is off, the ladder
+takes such cards after its grace, as before.
