@@ -58,3 +58,4 @@ when it is no longer true.
 - Heart.tick calls Safety.enforce() first on every tick (apps/heart/src/heart/scheduling.ts): per-tick safety work fits there without touching scheduling.ts (boros#1428)
 - A running card's current runner phase (fang, fix, ci, merge, review, quota) is only in memory in CardPhases (timeline/record.ts); outside the runner, read it from the last card.phase_changed event per phase, joined to leases in one query (heart/scheduling.ts leasedPhases) (boros#1426)
 - apps/heart/src/scheduler/budget-burn.test.ts pins Heart.cardHold's exact error budget reasons with toBe: a card changing budgetYieldReason/budgetLimitReason text needs that test in scope (boros#1424)
+- In apps/heart/src/scheduler/concurrency.ts overlapKind, the order of lock checks decides the waiting reason tests pin (exclusive, then refactor, then restructure, then symbols): add a new lock path without moving the existing ones (boros#1426)

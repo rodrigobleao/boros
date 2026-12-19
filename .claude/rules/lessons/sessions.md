@@ -47,3 +47,4 @@ when it is no longer true.
 - In heart tests the fake adapter's `inspect` script makes a session call its tools mid-turn and `env.fake.inspections` holds the answers; StartOptions.inspector on env.fake.sessions gives the handlers to call directly (boros#1281)
 - In stall-before-turn.test.ts, a checkpoint with a question and no session (CardCheckpoints.save with session: null) reproduces a non-resumable fang; the first in-progress write is then the one at run.ts's second prepare('marking the card in progress') (boros#1243)
 - apps/heart/src/runtimes/claude-quota.test.ts already exists (refusal and rate-limit event tests): append to it, never Write it whole (boros#1300)
+- To find what a card's open quota pause interrupted, take the phase whose card.phase_changed 'ended' event comes last before the quota 'started' event: CardPhases.pause (timeline/record.ts) ends the open phases right before opening quota (boros#1426)
