@@ -156,6 +156,9 @@ routing:
         high: null,
         alternateFamily: false,
       }
+    # The operator (HEART-130): woken by an incident, it diagnoses, mitigates, fixes and verifies with the head's
+    # tools. Its own row, so turns that spend quota without a user message can go to another AI than the chats.
+    operator: { default: [claude-opus, codex], low: null, medium: null, high: null, alternateFamily: false }
   # Review routing rules (#1280), by name, tried in order. A review of work by a matching implementer (its runtime,
   # model or family), on a card of one of `risks`, goes first to the catalogue's AI that plays `prefer` (runtime, model
   # and effort) when that AI can take the work; otherwise the review row's chain decides, and the session's log says
@@ -575,6 +578,10 @@ detectors:
 # key; a later occurrence raises its count. It is resolved only once its detector has stayed quiet for quietMinutes.
 incidents:
   quietMinutes: 30
+  # The operator (HEART-130, ADR 0043 and 0087): an opened incident of a type whose remedy is not code wakes one operator
+  # session with its runbook, one per project at a time. Off until turned on: its shadow mode and budget come later.
+  operator:
+    enabled: false
 
 # The session start limiter (HEART-167): every new agent session is admitted through it, so a quota reset or a
 # restart releases queued work gradually. At most startsPerMinute sessions start in any minute, and at most

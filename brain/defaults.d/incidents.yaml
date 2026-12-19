@@ -1,3 +1,7 @@
 # Incidents (HEART-98): one open problem is one incident, opened from a detector's signal and deduplicated by its
 # key; a later occurrence raises its count. It is resolved only once its detector has stayed quiet for quietMinutes.
 quietMinutes: 30
+# The operator (HEART-130, ADR 0043 and 0087): an opened incident of a type whose remedy is not code wakes one operator
+# session with its runbook, one per project at a time. Off until turned on: its shadow mode and budget come later.
+operator:
+  enabled: false

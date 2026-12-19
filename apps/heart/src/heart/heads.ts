@@ -15,6 +15,7 @@ import type { Heart } from "../heart";
 import { acts, inspectorTools } from "../inspector/registry";
 import type { InspectorContext, InspectorTool } from "../inspector/types";
 import { memoryFor } from "../memory/inject";
+import type { OperatorStart } from "../operator";
 import { projectContext } from "../project/context";
 import { budgetGated } from "../scheduler/budget-policy";
 import { unproducedContracts } from "../scheduler/preflight";
@@ -48,12 +49,37 @@ export class HeartHeads {
   ): InspectorTool[] {
     const reads = this.inspectorTools(project);
     if (!acts(session.kind)) return reads;
-    return [
-      ...reads,
-      ...actionTools((action) =>
-        onceInTurn(this, session.id, action, () => this.toolAction(project, session.id, action)),
-      ),
-    ];
+    const run = (action: HeadAction) =>
+      onceInTurn(this, session.id, action, () => this.toolAction(project, session.id, action));
+    // An operator's run (HEART-130) gets only its own tool set, each with its incident as reason.
+    const operator = this.operator.toolsFor(session.id, run);
+    return [...reads, ...(operator ?? actionTools(run))];
+  }
+
+  /**
+   * Start the operator's session for an incident (HEART-130): a head-like session in the project's main repository
+   * (read-only), routed by the `operator` row of the matrix, with no chat of its own: its report goes to the Boros Head
+   * chat.
+   */
+  startOperator(this: Heart, spec: OperatorStart): void {
+    const project = this.projects.get(spec.project);
+    const [main, ...others] = project.repos;
+    if (!main) throw new Error(`project ${spec.project} has no repository`);
+    this.sessions.start({
+      id: spec.id,
+      project: spec.project,
+      kind: "head",
+      role: "operator",
+      risk: null,
+      title: spec.title,
+      cardId: null,
+      cwd: main.path,
+      level: "planner",
+      instructions: spec.instructions,
+      readDirs: [...others.map((r) => r.path), this.status.dir(spec.project)],
+      skillDirs: [],
+      allowWebSearch: false,
+    });
   }
 
   /** What the inspector tools of a session of this project read: the heart's own reads and services. */

@@ -42,6 +42,7 @@ import { DenialTracker } from "./judge/denials";
 import { Judge } from "./judge/judge";
 import { memoryFor } from "./memory/inject";
 import { Notifier } from "./notifications/notifier";
+import { OPERATOR_WAKE_CONSUMER, Operator } from "./operator";
 import { processPaths } from "./paths";
 import { AdoptService } from "./pipeline/adopt";
 import { ciFixProtocol } from "./pipeline/ci-fix";
@@ -163,6 +164,8 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
   readonly eventWindow: EventWindow;
   /** Incidents (HEART-98): one deduplicated incident per open problem the detectors see. */
   readonly incidents: Incidents;
+  /** The operator (HEART-130): an incident's opening applies a mechanical remedy or wakes one operator session. */
+  readonly operator: Operator;
   /** Cards paused for quota, with when each continues: kept across restarts, resumed by the tick (HEART-23). */
   readonly wakeups: QuotaWakeups;
   /** Cards bites deferred, waiting to start in order; kept across restarts (FIX-69). */
@@ -691,6 +694,29 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
       now: this.now,
       quietMinutes: () => d.settings.get().incidents.quietMinutes,
     });
+    this.operator = new Operator({
+      kv: { get: (key) => d.db.kvGet(key), set: (key, value) => d.db.kvSet(key, value) },
+      now: this.now,
+      settings: () => d.settings.get(),
+      brain: d.paths.brain,
+      incidents: this.incidents,
+      projectOf: (incident) => {
+        const slug = incident.project === "" ? BOROS_SLUG : incident.project;
+        return this.projects.list().some((p) => p.slug === slug) ? slug : null;
+      },
+      hold: (project) =>
+        this.safety.killReason(project) ??
+        (this.safety.breakers.isOpen(project) ? `the circuit breaker of ${project} is open` : null),
+      start: (spec) => this.startOperator(spec),
+      send: (sessionId, text) => this.sessions.send(sessionId, text, "heart"),
+      end: (sessionId) => this.sessions.end(sessionId),
+      tell: (project, text) => this.noteForHead(project, text),
+      warn: (line) => d.log?.warn(line),
+    });
+    this.operator.init();
+    this.eventConsumers.register(OPERATOR_WAKE_CONSUMER, (event) =>
+      event.kind === "incident.changed" ? this.operator.wake(event) : undefined,
+    );
     this.detectors = heartDetectors(
       {
         watchStalls: (project) => this.autopilot.watchStalls(project, this.cachedCards(project.slug)),

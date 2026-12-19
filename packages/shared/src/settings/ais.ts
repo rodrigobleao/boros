@@ -37,6 +37,7 @@ export const ROLE_CAPABILITIES: Record<Role, readonly Exclude<Capability, "conte
   judge: [],
   rescue: ["toolUse", "sandbox"],
   scope: [],
+  operator: [],
 };
 
 /** Roles whose sessions execute a card's work: their runtime must also pass the isolation test (ADR 0003). */
