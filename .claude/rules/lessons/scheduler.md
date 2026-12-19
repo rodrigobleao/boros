@@ -59,3 +59,4 @@ when it is no longer true.
 - apps/heart/src/scheduler/budget-burn.test.ts pins Heart.cardHold's exact error budget reasons with toBe: a card changing budgetYieldReason/budgetLimitReason text needs that test in scope (boros#1424)
 - In apps/heart/src/scheduler/concurrency.ts overlapKind, the order of lock checks decides the waiting reason tests pin (exclusive, then refactor, then restructure, then symbols): add a new lock path without moving the existing ones (boros#1426)
 - Head actions that change the eat state (eat, bask, resume_quota) are always refused from a turn the user did not start (heart/commands.ts eatStateHold): an agent woken by the heart cannot use them, so give it other tools (boros#793)
+- apps/heart/src/heart/scheduling.ts: work that must precede the autopilot ladder goes in the cardsOf callback handed to autopilot.climb (as diagnosedCards does), so the tick gains no await and autopilot.settled() still covers it in tests (boros#1455)

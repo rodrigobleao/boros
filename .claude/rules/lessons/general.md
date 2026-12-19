@@ -68,3 +68,4 @@ an area without touching its paths, read its file yourself.
 - Sweep items deferred from boros#1428 (breaker-trial) and boros#1424 (idle types) named code that origin/main does not have: grep origin/main for the named module or identifier before planning the edit (boros#1441)
 - Before marking a sweep item obsolete, check origin/main again after boros rebases the branch: a card it was deferred from (boros#1428) can merge while the sweep runs (boros#1441)
 - On a retry of an out_of_scope-blocked card whose scope boros already widened, verify and report without changes; the worktree's node_modules was half-installed again (ERR_MODULE_NOT_FOUND vitest/dist/cli.js) and needed the clean reinstall (boros#1421)
+- In the fang sandbox zsh aborts a whole line when a glob like apps/*/node_modules has no match: run `setopt nullglob` before the clean node_modules removal ahead of `CI=true npx -y pnpm@10.28.0 install --frozen-lockfile --force` (boros#1481)
