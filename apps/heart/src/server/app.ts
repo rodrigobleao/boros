@@ -110,7 +110,12 @@ function interviewIdea(h: Heart, slug: string, idea: NonNullable<ReturnType<Hear
   // straight to the head's turn, past the chat's command shortcut.
   const info = h.sessions.get(session.id) ?? session;
   void h.systemEvents
-    .userMessage(h.hub, info, () => h.headTurn(info, idea.text, "user"))
+    .userMessage(h.hub, info, async () => {
+      // The steps a typed message takes before the head's turn (takeChat): note the activity and refresh the board.
+      h.d.db.kvSet("activity.last", h.now().toISOString());
+      if (info.project) await h.refreshStatus(info.project);
+      await h.headTurn(info, idea.text, "user");
+    })
     .catch((e) => {
       try {
         if (!h.sessions.messages(session.id).some((m) => m.role === "user")) {
