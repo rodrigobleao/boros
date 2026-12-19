@@ -6,6 +6,19 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.70] - 2026-12-19
+
+### Added
+
+- Operator budgets, blocked-card diagnosis retry, ADR and docs (boros#1455)
+- Describe the operator's budgets and blocked-card retry in the head rules and throughput runbook (boros#1495)
+- Analysis sessions in boros: backlog, throughput, architecture, messages, incidents and open questions, with evidence and applicable proposals (boros#324)
+- Watchdog writes an incident file at every ladder step (boros#982)
+
+### Fixed
+
+- The running operator is built without its shadow record, so shadow mode never applies (boros#1489)
+
 ## [0.4.69] - 2026-12-19
 
 ### Added
