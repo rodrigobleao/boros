@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { BOROS_SLUG } from "@boros/shared";
+import { AnalysisStore } from "./analysis/analysis";
 import { Archive, archiveIn } from "./archive/archive";
 import { Autopilot } from "./autopilot/autopilot";
 import { approvalOf, approvalQuestion, proposeRemedy } from "./autopilot/remedy";
@@ -166,6 +167,8 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
   readonly incidents: Incidents;
   /** The operator (HEART-130): an incident's opening applies a mechanical remedy or wakes one operator session. */
   readonly operator: Operator;
+  /** What the heart keeps of analysis sessions (HEART-83): their chats, reviews and measured costs. */
+  readonly analyses: AnalysisStore;
   /** Cards paused for quota, with when each continues: kept across restarts, resumed by the tick (HEART-23). */
   readonly wakeups: QuotaWakeups;
   /** Cards bites deferred, waiting to start in order; kept across restarts (FIX-69). */
@@ -452,6 +455,7 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
       } else if (msg.status === "ready") this.safety.left(msg.project, msg.cardId);
     });
     this.instructions = new Instructions(d.paths.brain);
+    this.analyses = new AnalysisStore(d.db);
     this.references = new References(d.paths.references, d.referenceUrl);
     this.prey = new PreyService({ dir: d.paths.prey, db: d.db, github: d.github, now: this.now });
     this.notifier = new Notifier(d.db, this.hub, d.settings, d.paths.vapid, this.now);

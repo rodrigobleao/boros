@@ -358,6 +358,8 @@ export function describeAction(action: HeadAction): string {
         "\n",
       );
     }
+    case "analyze":
+      return `Analyze: run the ${action.type} analysis in its own chat`;
     case "fetch_reference":
       return `Fetch ${action.github}@${action.ref}`;
     case "create_spec":

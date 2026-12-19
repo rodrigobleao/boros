@@ -283,6 +283,17 @@ export class HeartActions {
         await this.createHeadCards(projectSlug, target, action.cards, assigned, note);
         return;
       }
+      case "analyze": {
+        const project = action.project ?? projectSlug;
+        if (!project) throw new Error("an analysis belongs to a project: name it");
+        if (projectSlug && project !== projectSlug)
+          throw new Error("a project's chat can only analyse its own project");
+        // The analysis chat follows the mode of the chat that asked: in an autonomous one nobody reads the report.
+        const mode = origin ? this.sessions.chatMode(origin) : undefined;
+        const chat = this.startAnalysis(project, action.type, mode);
+        note(projectSlug, `The ${action.type} analysis of ${project} runs in its own chat, "${chat.title}".`);
+        return;
+      }
       case "fetch_reference": {
         const fetched = await this.provisioner.fetchReference(action);
         this.systemMessage(projectSlug, fetched, origin);
