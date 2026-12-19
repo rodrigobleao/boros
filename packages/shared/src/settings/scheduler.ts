@@ -43,9 +43,15 @@ export const schedulerSection = z.object({
   updateMaxWaitMinutes: z.number().min(1).default(60),
   /**
    * Optimistic concurrency (FIX-87): how many cards may write the same file at once. Overlaps are resolved when the
-   * later card merges; 1 makes any overlap wait, as before.
+   * later card merges; 1 makes any overlap between two writing cards wait. A card in CI, in the merge or waiting for
+   * its review writes nothing and counts toward no limit (boros#1426).
    */
   sharedFileConcurrency: z.number().int().min(1).max(32),
+  /**
+   * The shared-file limit for Markdown files under `docs/` (boros#1426): docs conflicts are cheap to resolve at merge,
+   * so more cards may write one at once than sharedFileConcurrency allows.
+   */
+  sharedDocsConcurrency: z.number().int().min(1).max(32).default(4),
   /**
    * When more than this share of the last 20 merges needed conflict rework, the shared-file limit drops by one; it
    * goes back once the share falls under half of it.
@@ -78,4 +84,10 @@ export const schedulerSection = z.object({
    * backlog cards are promoted to Ready (HEART-148, delivery waves of ADR 0066). 0 never promotes a wave.
    */
   wavePromoteAt: z.number().int().min(0).default(3),
+  /**
+   * After this many minutes with free agent slots, quota available and Ready cards but no card started, the
+   * idle-with-work detector notes it for the head and adds one digest item naming each hold and how long it held
+   * (boros#1424). Once per idle stretch.
+   */
+  idleAlertMinutes: z.number().int().min(1).default(15),
 });

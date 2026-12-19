@@ -55,3 +55,6 @@ when it is no longer true.
 - Never put a card held for a non-file reason into planBatch's `waiting` (scheduler/select.ts): Heart.tick feeds it to scopeWaits.round, which ages the card into a file reservation; leave it out of the competing cards instead (boros#1199)
 - Heart.fitsBefore (heart/update-drain.ts) always returns false, so update-drain backfill is off: a drain already holds every new start in the tick (boros#1203)
 - readQuotas(false) is fire-and-forget since boros#1332 (heart/quota.ts backgroundReads WeakMap): tests that need a quota reading after tick() must wait for the usage reading to change, or call readQuotaOf directly (boros#1332)
+- Heart.tick calls Safety.enforce() first on every tick (apps/heart/src/heart/scheduling.ts): per-tick safety work fits there without touching scheduling.ts (boros#1428)
+- A running card's current runner phase (fang, fix, ci, merge, review, quota) is only in memory in CardPhases (timeline/record.ts); outside the runner, read it from the last card.phase_changed event per phase, joined to leases in one query (heart/scheduling.ts leasedPhases) (boros#1426)
+- apps/heart/src/scheduler/budget-burn.test.ts pins Heart.cardHold's exact error budget reasons with toBe: a card changing budgetYieldReason/budgetLimitReason text needs that test in scope (boros#1424)

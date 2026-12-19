@@ -116,3 +116,14 @@ describe("detector registry", () => {
     expect(() => r.register(fake().detector)).toThrow(/already registered/);
   });
 });
+
+describe("a detector added after the registry is built (boros#1424)", () => {
+  it("registers once and runs with the others", () => {
+    const { r } = registry();
+    const f = fake("late");
+    expect(r.registerOnce(f.detector)).toBe(true);
+    expect(r.registerOnce(fake("late").detector)).toBe(false);
+    expect(r.names()).toEqual(["late"]);
+    expect(r.run(at(0)).raised).toHaveLength(1);
+  });
+});

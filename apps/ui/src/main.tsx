@@ -14,6 +14,7 @@ import { Shell } from "./components/Shell";
 import { api } from "./lib/api";
 import { parseChatSearch } from "./lib/board-empty";
 import { LiveContext } from "./lib/hooks";
+import { heartUnreachable, ideaOutbox, rememberProjects, syncIdeasWhenReachable } from "./lib/idea-outbox";
 import { parseInboxSearch } from "./lib/inbox";
 import { Live } from "./lib/live";
 import { parseBoardSearch } from "./lib/notification";
@@ -30,6 +31,7 @@ import {
   FangPage,
   HeadChatPage,
   HomePage,
+  IdeaCapturePage,
   InboxPage,
   LoginPage,
   NewProjectPage,
@@ -130,6 +132,7 @@ const notifications = createRoute({
 });
 const approvals = createRoute({ getParentRoute: () => shell, path: "/approvals", component: ApprovalsPage });
 const prey = createRoute({ getParentRoute: () => shell, path: "/prey", component: PreyPage });
+const ideaCapture = createRoute({ getParentRoute: () => shell, path: "/idea", component: IdeaCapturePage });
 const projects = createRoute({ getParentRoute: () => shell, path: "/projects", component: ProjectsPage });
 
 const routeTree = rootRoute.addChildren([
@@ -154,6 +157,7 @@ const routeTree = rootRoute.addChildren([
     notifications,
     approvals,
     projects,
+    ideaCapture,
     prey,
   ]),
 ]);
@@ -207,11 +211,38 @@ function App() {
     if (signedOut && cardStorage) forgetCards(qc, cardStorage);
   }, [signedOut]);
 
-  if (!status.data) return null;
+  // Remembered for idea capture, which has to work when the heart cannot be reached.
+  const state = useQuery({
+    queryKey: ["idea-projects"],
+    queryFn: () => api<{ projects: { slug: string }[] }>("GET", "/api/state"),
+    enabled: status.data?.authenticated === true,
+    refetchInterval: 5 * 60_000,
+  });
+  const known = state.data?.projects;
+  useEffect(() => {
+    if (known)
+      rememberProjects(
+        window.localStorage,
+        known.map((p) => p.slug),
+      );
+  }, [known]);
+
+  if (!status.data) {
+    // A cold start with the heart out of reach: the cached shell opens on idea capture, the one thing that needs no
+    // heart. The first failed try is enough: the query goes on trying, and the app opens when the heart answers.
+    return heartUnreachable(status.failureReason) ? <IdeaCapturePage /> : null;
+  }
   if (!status.data.authenticated)
     return <LoginPage hasDevices={status.data.hasDevices} onDone={() => void qc.invalidateQueries()} />;
   return <RouterProvider router={router} />;
 }
+
+// Ideas saved offline go out when the app starts, when the network returns and when Background Sync fires.
+syncIdeasWhenReachable(
+  ideaOutbox(),
+  window,
+  "serviceWorker" in navigator ? navigator.serviceWorker : undefined,
+);
 
 const el = document.getElementById("root");
 if (el)

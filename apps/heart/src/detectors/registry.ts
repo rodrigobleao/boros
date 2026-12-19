@@ -31,6 +31,16 @@ export class DetectorRegistry<I extends DetectorInput> {
     return this;
   }
 
+  /**
+   * Register a detector unless one of its name already is (boros#1424): for a detector the heart adds after building
+   * the registry. Whether it was added.
+   */
+  registerOnce(detector: Detector<I>): boolean {
+    if (this.detectors.some((d) => d.name === detector.name)) return false;
+    this.detectors.push(detector);
+    return true;
+  }
+
   /** The detectors' names, in the order they run. */
   names(): string[] {
     return this.detectors.map((d) => d.name);

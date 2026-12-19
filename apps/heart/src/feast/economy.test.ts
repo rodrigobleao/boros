@@ -7,7 +7,7 @@ import { Hub } from "../core/hub";
 import { Db } from "../db/database";
 import { SettingsStore } from "../settings/store";
 import { UsageLedger } from "../usage/ledger";
-import { Economy } from "./economy";
+import { Economy, heldOnlyUntil } from "./economy";
 import { SESSION_PHRASES, WEEKLY_PHRASES } from "./reset-phrases";
 import { UsageTracker } from "./usage";
 
@@ -642,5 +642,37 @@ describe("an eat-locked project (FIX-232)", () => {
     expect(states[0]?.hasStartable).toBe(false);
     t.economy.finish(["app"], () => false, states);
     expect(t.economy.eatState("app").state).toBe("idle");
+  });
+});
+
+describe("an eat whose Ready cards are held only until a known time (boros#1424)", () => {
+  it("does not finish: it waits for the earliest expiry", () => {
+    const economy = setup("2026-12-05T15:00:00Z");
+    economy.setEat("app", "eating", null);
+    const states = economy.states(["app"], () => false);
+    const until = heldOnlyUntil(["2026-12-05T14:00:00Z", "2026-12-05T13:45:00Z"]);
+    expect(until).toBe("2026-12-05T13:45:00Z");
+    economy.finish(
+      ["app"],
+      () => false,
+      states,
+      () => until,
+    );
+    expect(economy.eatState("app").state).toBe("eating");
+  });
+
+  it("finishes when one Ready card is held without a known expiry", () => {
+    const economy = setup("2026-12-05T15:00:00Z");
+    economy.setEat("app", "eating", null);
+    const states = economy.states(["app"], () => false);
+    const until = heldOnlyUntil(["2026-12-05T14:00:00Z", null]);
+    expect(until).toBeNull();
+    economy.finish(
+      ["app"],
+      () => false,
+      states,
+      () => until,
+    );
+    expect(economy.eatState("app").state).toBe("idle");
   });
 });

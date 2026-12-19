@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
 import { type CiInspection, type CiJob, type CiVerdict, classify } from "../ci/classify";
 import { SettingsStore } from "../settings/store";
+import type { TrialFate } from "./breakers";
 import { Safety } from "./safety";
 
 const brain = join(import.meta.dirname, "../../../../brain");
@@ -574,5 +575,193 @@ describe("a half-open try that cannot pass, and the fix card it waits on (FIX-26
     expect(t.s.cardHold("app", other, [other])).toMatch(
       /FIX-211 is its one try, red on src\/heart\/quota-reset-boundary\.test\.ts .* since .* \(it counts as failed at 2026-12-10T11:00:00\.000Z\)/,
     );
+  });
+});
+
+describe("a half-open try that ends without a merge (boros#1428)", () => {
+  /** A red main's breaker, half-open at once, with APP-1 as its one try; `fates` says what became of each card. */
+  function halfOpen() {
+    const kv = new Map<string, string>();
+    const notes: Array<{ title: string; detail: string }> = [];
+    const fates = new Map<string, TrialFate>();
+    const s = new Safety({
+      kv: { get: (k) => kv.get(k) ?? null, set: (k, v) => void kv.set(k, v) },
+      now: () => new Date("2026-12-18T21:00:00Z"),
+      settings: () => shipped(),
+      projects: () => ["app"],
+      running: () => [],
+      abort: () => {},
+      eating: () => false,
+      resumeEat: () => {},
+      record: (_project, note) => notes.push({ title: note.title, detail: note.detail }),
+      notify: () => {},
+      changed: () => {},
+      trialFate: (_project, card) => fates.get(card) ?? "live",
+    });
+    s.mainRed("app", "main is red");
+    s.started("app", "APP-1");
+    expect(s.breakers.view("app")).toMatchObject({ state: "half_open", trial: "APP-1" });
+    return { s, notes, fates };
+  }
+
+  it("closes the breaker when its try is done without a merge, and the digest names why", () => {
+    const t = halfOpen();
+    t.s.ended("app", "APP-1", "done");
+    expect(t.s.breakers.view("app").state).toBe("closed");
+    expect(t.notes.at(-1)).toEqual({
+      title: "Circuit breaker closed",
+      detail: "APP-1, its half-open try, ended done with no merge of it recorded. Cards start again.",
+    });
+  });
+
+  it("frees the try when its card ends any other way, as when it leaves its run", () => {
+    const t = halfOpen();
+    t.s.ended("app", "APP-1", "ended");
+    expect(t.s.breakers.view("app")).toMatchObject({ state: "half_open", trial: null });
+  });
+
+  it("closes the breaker when a try its cancel freed is done afterwards", () => {
+    const t = halfOpen();
+    t.s.ended("app", "APP-1", "ended");
+    t.s.ended("app", "APP-1", "done");
+    expect(t.s.breakers.view("app").state).toBe("closed");
+  });
+
+  it("reconciles a freed try that is done now at the tick by closing the breaker", () => {
+    const t = halfOpen();
+    t.s.ended("app", "APP-1", "ended");
+    t.fates.set("APP-1", "done");
+    t.s.enforce();
+    expect(t.s.breakers.view("app").state).toBe("closed");
+  });
+
+  it("closes the breaker when a freed try is done after another card took the try", () => {
+    const t = halfOpen();
+    t.s.ended("app", "APP-1", "ended");
+    t.s.started("app", "APP-2");
+    expect(t.s.breakers.view("app")).toMatchObject({ state: "half_open", trial: "APP-2" });
+    t.fates.set("APP-1", "done");
+    t.s.enforce();
+    expect(t.s.breakers.view("app").state).toBe("closed");
+    expect(t.notes.at(-1)?.detail).toBe(
+      "APP-1, its half-open try, ended done with no merge of it recorded. Cards start again.",
+    );
+  });
+
+  it("forgets a freed try that is back in Ready: its later done leaves the breaker half-open", () => {
+    const t = halfOpen();
+    t.s.ended("app", "APP-1", "ended");
+    t.s.left("app", "APP-1");
+    t.fates.set("APP-1", "done");
+    t.s.enforce();
+    expect(t.s.breakers.view("app")).toMatchObject({ state: "half_open", trial: null });
+  });
+
+  it("does nothing when the card that ended is not the try", () => {
+    const t = halfOpen();
+    t.s.ended("app", "APP-2", "done");
+    expect(t.s.breakers.view("app")).toMatchObject({ state: "half_open", trial: "APP-1" });
+  });
+
+  it("reconciles a try whose card is done at the tick, with no event told", () => {
+    const t = halfOpen();
+    t.fates.set("APP-1", "done");
+    t.s.enforce();
+    expect(t.s.breakers.view("app").state).toBe("closed");
+  });
+
+  it("reconciles a try whose card ended at the tick by freeing it", () => {
+    const t = halfOpen();
+    t.fates.set("APP-1", "ended");
+    t.s.enforce();
+    expect(t.s.breakers.view("app")).toMatchObject({ state: "half_open", trial: null });
+  });
+
+  it("reconciles a blocked try at the tick by opening the breaker again", () => {
+    const t = halfOpen();
+    t.fates.set("APP-1", "blocked");
+    t.s.enforce();
+    expect(t.s.breakers.view("app")).toMatchObject({ state: "open", trial: null });
+  });
+
+  it("leaves a live or unknown try alone at the tick", () => {
+    const t = halfOpen();
+    t.s.enforce();
+    t.fates.set("APP-1", "unknown");
+    t.s.enforce();
+    expect(t.s.breakers.view("app")).toMatchObject({ state: "half_open", trial: "APP-1" });
+  });
+
+  it("closes the breaker when a freed try is done after a later try was freed too", () => {
+    const t = halfOpen();
+    t.s.ended("app", "APP-1", "ended");
+    t.s.started("app", "APP-2");
+    t.s.ended("app", "APP-2", "ended");
+    t.s.ended("app", "APP-1", "done");
+    expect(t.s.breakers.view("app").state).toBe("closed");
+  });
+
+  it("reconciles at the tick a freed try that is done after a later try was freed too", () => {
+    const t = halfOpen();
+    t.s.ended("app", "APP-1", "ended");
+    t.s.started("app", "APP-2");
+    t.s.ended("app", "APP-2", "ended");
+    t.fates.set("APP-1", "done");
+    t.s.enforce();
+    expect(t.s.breakers.view("app").state).toBe("closed");
+  });
+
+  it("names a recorded merge as the reason when the try's merge is in the log", () => {
+    const t = halfOpen();
+    t.fates.set("APP-1", "merged");
+    t.s.enforce();
+    expect(t.s.breakers.view("app").state).toBe("closed");
+    expect(t.notes.at(-1)?.detail).toBe("APP-1, its half-open try, merged. Cards start again.");
+  });
+});
+
+describe("the tick's breaker reconcile beside the kill switch (boros#1428)", () => {
+  /** Two projects, `bad` whose cached try cannot be read and `app` with a running card; `problems` tells failures. */
+  function twoProjects(withProblem: boolean) {
+    const kv = new Map<string, string>();
+    const aborted: string[] = [];
+    const problems: string[] = [];
+    const s = new Safety({
+      kv: { get: (k) => kv.get(k) ?? null, set: (k, v) => void kv.set(k, v) },
+      now: () => new Date("2026-12-18T21:00:00Z"),
+      settings: () => shipped(),
+      projects: () => ["bad", "app"],
+      running: () => [{ project: "app", card: "APP-9" }],
+      abort: (project, card) => aborted.push(`${project}/${card}`),
+      eating: () => false,
+      resumeEat: () => {},
+      record: () => {},
+      notify: () => {},
+      changed: () => {},
+      trialFate: (project) => {
+        if (project === "bad") throw new SyntaxError("Unexpected token in JSON");
+        return "done";
+      },
+      ...(withProblem ? { problem: (_e: unknown, where: string) => void problems.push(where) } : {}),
+    });
+    for (const p of ["bad", "app"]) {
+      s.mainRed(p, "main is red");
+      s.started(p, `${p.toUpperCase()}-1`);
+    }
+    return { s, aborted, problems };
+  }
+
+  it("aborts what the kill switch covers and reconciles other projects when one project's reconcile fails", () => {
+    const t = twoProjects(true);
+    t.s.engage("app", "stop");
+    expect(t.aborted).toEqual(["app/APP-9"]);
+    expect(t.problems).toContain("reconciling the circuit breaker of bad");
+    expect(t.s.breakers.view("app").state).toBe("closed");
+  });
+
+  it("throws a failed reconcile with its project only after the kill switch aborted what it covers", () => {
+    const t = twoProjects(false);
+    expect(() => t.s.engage("app", "stop")).toThrow(/reconciling the circuit breaker of bad/);
+    expect(t.aborted).toEqual(["app/APP-9"]);
   });
 });

@@ -6,6 +6,14 @@ import { unproducedContracts, unproducedReason } from "../scheduler/preflight";
 import { queuePictureLines } from "../scheduler/queue-holders";
 import { effectiveRisk, needsApproval } from "../scheduler/risk";
 import { blockers, planBatch, readyQueue } from "../scheduler/select";
+import {
+  holdLine,
+  holdReportKey,
+  idleMinutesKey,
+  idleMinutesText,
+  readHoldReport,
+  readIdleMinutes,
+} from "../scheduler/waits";
 import { limiterOf, startLimiterLines } from "../sessions/start-limiter";
 import { projectsOf } from "./scope";
 import { defineTool, type InspectorContext } from "./types";
@@ -17,6 +25,23 @@ const project = z
   .describe("The project's slug; a project's own session may leave it out.");
 
 /** Cards the heart runs itself, never a fang: the scheduler leaves them out of its picks. */
+
+/**
+ * What the scheduler last reported of a project's holds, each with its remedy (boros#1424), and the day's idle
+ * minutes by hold cause, from the kv table.
+ */
+export function holdLines(ctx: Pick<InspectorContext, "db">, slug: string): string[] {
+  const lines: string[] = [];
+  const report = readHoldReport(ctx.db.kvGet(holdReportKey(slug)));
+  if (report && report.holds.length > 0) {
+    lines.push(`Holds as of ${report.at}, each with its remedy:`);
+    for (const h of report.holds) lines.push(`- ${holdLine(h)}`);
+  }
+  const idle = readIdleMinutes(ctx.db.kvGet(idleMinutesKey(slug)));
+  const text = idle ? idleMinutesText(idle) : null;
+  if (text) lines.push(`${text}.`);
+  return lines;
+}
 
 /** The projects with cards or eat records in the session's reach, sorted. */
 function reachable(ctx: InspectorContext, asked: string | undefined): string[] | string {
@@ -133,7 +158,7 @@ export function parallelismNow(ctx: InspectorContext): {
 const inspectScheduler = defineTool({
   name: "inspect_scheduler",
   description:
-    "Show what the scheduler sees now: each project's Ready cards in the order it picks them, which start at the next tick, the agent slots each project uses against scheduler.maxAgents, the files holding the queue with the cards waiting and the holder of each, the session start limiter (starts in the last minute, sessions working, and the sessions waiting to start in order), and for each card that does not start, why (unmet dependency, unproduced contract, scope overlap with a named card, parallelism limit, quota, eat paused or off, or another hold of the heart).",
+    "Show what the scheduler sees now: each project's Ready cards in the order it picks them, which start at the next tick, the agent slots each project uses against scheduler.maxAgents, the files holding the queue with the cards waiting and the holder of each, the session start limiter (starts in the last minute, sessions working, and the sessions waiting to start in order), each hold with its remedy (what ends it and when, and whether it degraded to one slot because nothing is fixing it), the day's idle minutes by hold cause, and for each card that does not start, why (unmet dependency, unproduced contract, scope overlap with a named card, parallelism limit, quota, eat paused or off, or another hold of the heart).",
   input: { project },
   run(ctx, input) {
     const slugs = reachable(ctx, input.project);
@@ -155,6 +180,7 @@ const inspectScheduler = defineTool({
     for (const p of perProject) {
       lines.push(`Project ${p.slug}: ${p.verdicts.length} Ready card(s), in pick order.`);
       lines.push(...p.queue);
+      lines.push(...holdLines(ctx, p.slug));
       const starting = new Set<string>();
       for (const id of p.picks) {
         if (free === 0) break;

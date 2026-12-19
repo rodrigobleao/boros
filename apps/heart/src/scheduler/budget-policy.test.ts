@@ -5,12 +5,14 @@ import {
   addBudgetYield,
   type BudgetPolicy,
   budgetFirst,
+  budgetHold,
   budgetPolicy,
   budgetYieldReason,
   ErrorBudget,
   readBudgetYield,
 } from "./budget-policy";
 import { frozenContracts, holder, planBatch, readyQueue, type SchedulingInput } from "./select";
+import { errorBudgetRemedy } from "./waits";
 
 function card(p: Partial<Card> & { id: string }): Card {
   return {
@@ -299,5 +301,40 @@ describe("features yield to fixes (boros#1399)", () => {
     });
     expect(readBudgetYield(JSON.stringify(first))).toEqual(first);
     expect(readBudgetYield("not json")).toBeNull();
+  });
+});
+
+describe("the error budget's hold declares its remedy (boros#1424)", () => {
+  const burned = budgetPolicy("boros", report(20)) as BudgetPolicy;
+  const plan = (cards: Card[], policy: BudgetPolicy) =>
+    planBatch({ cards, frozenContracts: frozenContracts(cards), leased: [], budget: policy }, 3);
+  const features = [
+    card({ id: "HEART-1", type: "feat", createdAt: "2026-12-01T00:00:00Z" }),
+    card({ id: "HEART-2", type: "feat", createdAt: "2026-12-02T00:00:00Z" }),
+  ];
+
+  it("names fix cards merging as what ends the hold while a fix card can start", () => {
+    const policy = {
+      ...burned,
+      remedy: errorBudgetRemedy([{ id: "FIX-1", status: "ready", running: false }]),
+    };
+    const why = plan(features, policy).budgetHeld.get("HEART-2")?.why ?? "";
+    expect(why).toBe("one feature at a time while the error budget burns");
+    expect(budgetHold(policy, why)?.text).toBe(
+      "one feature at a time while the error budget burns; ends with fix cards merging (FIX-1) and the burn recovering, at an unknown time",
+    );
+  });
+
+  it("says the hold degrades to one slot when no fix card runs or can start, and still runs one feature", () => {
+    const policy = { ...burned, remedy: errorBudgetRemedy([]) };
+    const p = plan(features, policy);
+    expect(p.picked.map((c) => c.id)).toEqual(["HEART-1"]);
+    expect(budgetHold(policy, p.budgetHeld.get("HEART-2")?.why ?? "")?.text).toContain(
+      "nothing is fixing it now, so it degrades to one slot",
+    );
+  });
+
+  it("declares no remedy for a policy built without one", () => {
+    expect(budgetHold(burned, "why")).toBeNull();
   });
 });

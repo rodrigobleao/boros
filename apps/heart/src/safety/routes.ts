@@ -11,11 +11,13 @@ export interface SafetyRoutesDeps {
 }
 
 const CliKill = z.strictObject({ project: z.string().trim().min(1).optional() });
+const CliBreaker = z.strictObject({ project: z.string().trim().min(1) });
 
 /**
  * The safety API (HEART-36): GET /api/safety, POST /api/safety/kill, POST /api/safety/breakers/:project/close, and
- * the CLI's `boros kill [project]` and `boros revive [project]` (POST /api/cli/kill, /api/cli/revive). A brake needs
- * no Face ID: engaging, releasing and closing are all recorded in the digest.
+ * the CLI's `boros kill [project]`, `boros revive [project]` and `boros breaker close <project>` (POST /api/cli/kill,
+ * /api/cli/revive, /api/cli/breaker/close). A brake needs no Face ID: engaging, releasing and closing are all recorded
+ * in the digest.
  */
 export function safetyRoutes(app: Hono, d: SafetyRoutesDeps): void {
   const unknown = (c: Context, slug: string) => c.json({ error: `no project ${slug}` }, 404);
@@ -35,11 +37,16 @@ export function safetyRoutes(app: Hono, d: SafetyRoutesDeps): void {
     if (!parsed.success) return c.json({ error: "expected { project?, engaged, reason? }" }, 400);
     return switchKill(c, parsed.data.project, parsed.data.engaged, parsed.data.reason);
   });
-  app.post("/api/safety/breakers/:project/close", (c) => {
-    const project = c.req.param("project");
+  const closeBreaker = (c: Context, project: string) => {
     if (!d.hasProject(project)) return unknown(c, project);
     const safety = d.safety();
     return c.json({ reply: safety.closeBreaker(project), safety: safety.view() });
+  };
+  app.post("/api/safety/breakers/:project/close", (c) => closeBreaker(c, c.req.param("project")));
+  app.post("/api/cli/breaker/close", async (c) => {
+    const parsed = CliBreaker.safeParse(await body(c));
+    if (!parsed.success) return c.json({ error: "breaker close takes a project" }, 400);
+    return closeBreaker(c, parsed.data.project);
   });
   app.post("/api/cli/kill", async (c) => {
     const parsed = CliKill.safeParse(await body(c));

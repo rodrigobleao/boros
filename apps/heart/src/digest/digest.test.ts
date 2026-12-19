@@ -662,3 +662,18 @@ describe("features under a burned error budget (boros#1399)", () => {
     ]);
   });
 });
+
+describe("idle minutes by hold cause (boros#1424)", () => {
+  it("shows one note per day with the idle minutes by hold cause, updated as they accrue", async () => {
+    const t = setup();
+    t.digest.recordIdleMinutes("app", { day: "2026-12-18", byCause: { "main red": 4 } });
+    t.digest.recordIdleMinutes("app", { day: "2026-12-18", byCause: { "main red": 12, "shared file": 3.4 } });
+    const notes = (await t.digest.view("app")).items.filter((i) => i.kind === "note");
+    expect(notes.map((n) => [n.title, n.detail])).toEqual([
+      [
+        "Idle minutes by hold cause",
+        "Idle with Ready work on 2026-12-18, by hold cause: main red 12 min, shared file 3 min",
+      ],
+    ]);
+  });
+});

@@ -28,6 +28,17 @@ export function EmptyBoard({ onCreate }: { onCreate: () => void }): ReactElement
  */
 export const LickAll = createContext<{ start?: (lane: BacklogLane) => void; busy: boolean }>({ busy: false });
 
+/** The Ideas column the board shows before its other columns; null when the project has no idea. */
+export const IdeasSlot = createContext<ReactNode>(null);
+
+/**
+ * Whether the board's columns are on screen (BoardBody shows them): not while the cards are unknown, nor while the
+ * last card's cancellation still waits for the heart. The Ideas column is then shown on its own.
+ */
+export function boardShowsColumns(cards: Card[] | undefined, waiting: boolean): boolean {
+  return cards !== undefined && !(waiting && cards.every((c) => c.status === "cancelled"));
+}
+
 /** A backlog lane's Lick all button (UI-47). */
 export function LickAllButton({
   lane,
@@ -71,10 +82,13 @@ export function BoardColumns({
   const lick = useContext(LickAll);
   const start = onLickAll ?? lick.start;
   const busy = lickBusy ?? lick.busy;
+  const ideas = useContext(IdeasSlot);
   const columns = visibleColumns(cards);
-  if (columns.length === 0) return <EmptyBoard onCreate={onCreate} />;
+  if (columns.length === 0 && !ideas) return <EmptyBoard onCreate={onCreate} />;
   return (
     <div className="flex gap-3">
+      {ideas}
+      {columns.length === 0 && <EmptyBoard onCreate={onCreate} />}
       {columns.map((column) => (
         <section key={column.key} className="w-72 shrink-0">
           <h2 className={clsx("mb-2 flex items-center gap-2 px-1 font-semibold", STATUS_TEXT[column.status])}>

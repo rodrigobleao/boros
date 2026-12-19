@@ -42,6 +42,11 @@ const Stored = z.object({
    * null: a try that stays red on it for the cool-down counts as failed, since it cannot pass until that test is fixed.
    */
   trialRed: z.object({ at: z.string(), test: z.string() }).nullable().default(null),
+  /**
+   * The tries an end other than done freed (boros#1428), oldest first: closing a running card as done cancels its run
+   * first, so its done comes after its cancel and still closes the breaker, also after later tries were freed too.
+   */
+  freed: z.array(z.string()).default([]),
 });
 type Stored = z.infer<typeof Stored>;
 export type StoredFailure = z.infer<typeof Failure>;
@@ -59,6 +64,7 @@ const CLOSED: Stored = {
   diagnoseAt: null,
   diagnosis: null,
   trialRed: null,
+  freed: [],
 };
 
 /** The title the diagnosis gives the FIX card it files for a test failing on several cards (breaker-diagnosis.ts). */
@@ -99,12 +105,30 @@ export type BreakerEvent =
   | { kind: "closed"; project: string; why: string; at: string }
   | { kind: "diagnosed"; project: string; diagnosis: StoredDiagnosis; at: string };
 
+/**
+ * What became of a half-open try's card (boros#1428): `live` while its run may still merge, `merged` (done, with its
+ * merge recorded), `done` (done with no merge of it recorded: already satisfied, closed as done, or a merge boros did
+ * not see), `blocked`, `ended` (cancelled, back in the backlog, gone from the board), or `unknown` while the
+ * project's cards are not known yet.
+ */
+export type TrialFate = "live" | "merged" | "done" | "blocked" | "ended" | "unknown";
+
+/** The fates that settle a half-open try. */
+export type TrialEnd = Exclude<TrialFate, "live" | "unknown">;
+
+/** Whether a fate ends with the card done, which closes the breaker. */
+function isDone(fate: TrialFate): fate is "merged" | "done" {
+  return fate === "merged" || fate === "done";
+}
+
 export interface BreakerDeps {
   kv: KvStore;
   now: () => Date;
   settings: () => BreakerSettings;
   /** Told each opening, half-open start and closing. */
   event: (e: BreakerEvent) => void;
+  /** What became of a half-open try's card, for the reconcile (boros#1428); absent: the breaker never reconciles. */
+  trialFate?: (project: string, card: string) => TrialFate;
 }
 
 /**
@@ -353,10 +377,64 @@ export class Breakers {
     this.passed(project, card);
   }
 
-  /** A card left its run without a verdict (back to Ready, cancelled): if it was the half-open try, another may try. */
+  /**
+   * A card left its run without a verdict (back to Ready, cancelled): if it was the half-open try, another may try. A
+   * freed try back in Ready is an ordinary card again: a later done of it says nothing of the breaker.
+   */
   left(project: string, card: string): void {
     const s = this.read(project);
     if (s.trial === card) this.save(project, { ...s, trial: null, trialRed: null });
+    else if (s.freed.includes(card)) this.save(project, { ...s, freed: s.freed.filter((c) => c !== card) });
+  }
+
+  /**
+   * A half-open try's card ended without its merge being told (boros#1428): done closes the breaker as a merge does,
+   * also when an earlier cancel of its run freed it (whatever tries were freed since); blocked opens it again; any
+   * other end (cancelled, back in the backlog, gone from the board) frees the try, as left() does, so another card may
+   * try. The closing reason says only what is known: a merge recorded, or none recorded.
+   */
+  ended(project: string, card: string, fate: TrialEnd): void {
+    const s = this.read(project);
+    if (s.openedAt === null) return;
+    if (isDone(fate) && (s.trial === card || s.freed.includes(card))) {
+      this.close(
+        project,
+        fate === "merged"
+          ? `${card}, its half-open try, merged`
+          : `${card}, its half-open try, ended done with no merge of it recorded`,
+      );
+      return;
+    }
+    if (s.trial !== card) return;
+    if (fate === "blocked") this.open(project, `${card}, its half-open try, was blocked`, true);
+    else if (fate === "ended")
+      this.save(project, {
+        ...s,
+        trial: null,
+        trialRed: null,
+        freed: [...s.freed.filter((c) => c !== card), card],
+      });
+  }
+
+  /**
+   * Settle a half-open try whose card is no longer live (boros#1428), from what the card is now: the event log's
+   * consumer runs it on each terminal status change and board listing, the tick for every project, so a missed event
+   * never leaves the breaker half-open naming a finished card. A freed try that is done now closes it too, whether or
+   * not another card took the try meanwhile: the cancelled run's end starts the next card before its done is recorded.
+   */
+  reconcile(project: string): void {
+    const s = this.read(project);
+    if (s.openedAt === null || !this.d.trialFate) return;
+    for (const card of s.freed) {
+      const fate = this.d.trialFate(project, card);
+      if (isDone(fate)) {
+        this.ended(project, card, fate);
+        return;
+      }
+    }
+    if (s.trial === null) return;
+    const fate = this.d.trialFate(project, s.trial);
+    if (fate !== "live" && fate !== "unknown") this.ended(project, s.trial, fate);
   }
 
   /** The diagnosis due now of an open breaker (FIX-249), or null. */

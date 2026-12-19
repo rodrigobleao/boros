@@ -22,8 +22,10 @@ import type { UsageTracker } from "./feast/usage";
 import { QuotaWakeups } from "./feast/wakeups";
 import { Git } from "./git";
 import { MigrationStore } from "./github/migration-store";
+import { BREAKER_TRIAL_CONSUMER, settleTrialOn, trialFate } from "./heart/breaker-trial";
 import { mixins } from "./heart/mixins";
 import { type HeartMethods, heartModules, initHeartModules } from "./heart/registry";
+import { IdeaStore } from "./ideas/store";
 import "./heart/registry-modules";
 import { SPEND_ALARM_TITLE, SpendAlarm, wakeHeadWith } from "./heart/spend-alarm";
 import {
@@ -137,6 +139,8 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
   readonly provisioner: Provisioner;
   /** The decision ledger (ADR 0025). */
   readonly decisions: DecisionService;
+  /** Quick captures kept apart from cards (ADR 0100). */
+  readonly ideas: IdeaStore;
   /** Answers fangs' questions and autonomous interviews instead of the user (brain/protocols/judge.md). */
   readonly judge: Judge;
   /** Small findings of fangs (docs drift, cleanups) kept instead of becoming cards (HEART-108). */
@@ -269,7 +273,10 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
   lastTickAt: Date | null = null;
   /** The kill switch and each project's circuit breaker (HEART-36); the global kill switch gates remote writes. */
   readonly safety: Safety;
-  /** boros's SLO report for the error budget policy (boros#1199): fix cards first, features wait while one is burned. */
+  /**
+   * boros's SLO report for the error budget policy (boros#1199): while one is burned, fix cards go first and features
+   * yield to them, within slo.burnFeatureSlots (boros#1399).
+   */
   readonly errorBudget: ErrorBudget;
   /** The version and commit this process booted on: read at once, as the checkout may move later. */
   readonly build: Promise<Build>;
@@ -388,7 +395,8 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
         this.hub.publish({ type: "digest.updated", project }, project);
       },
       notify: (e, t, b, u) => this.notify(e, t, b, u),
-      changed: () => this.wake(),
+      // After the current step: a breaker reconcile runs in a transaction, which a tick started inside it could nest.
+      changed: () => queueMicrotask(() => this.wake()),
       // A red run of only known-flaky or quarantined tests never moves a breaker (FIX-248).
       knownFlaky: (project, repo, test) => {
         const record = new CiRecord(d.db, this.now);
@@ -396,6 +404,10 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
           record.isFlakyTest(project, repo, test) || record.isQuarantined(project, repo, test, this.now())
         );
       },
+      // What became of a half-open try's card, read from the cache to settle the try (boros#1428).
+      trialFate: (project, card) => trialFate(this, project, card),
+      problem: (e, where) => this.problem(e, where),
+      atomic: (fn) => d.db.tx(fn),
     });
     // The kill switch survives a restart: its gate holds from the first write on (HEART-36). Held weakly, it goes
     // with the heart.
@@ -419,6 +431,9 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
     });
     // A blocked half-open try opens its project's circuit breaker again; a half-open try back in Ready lets another
     // try. A red main opens the breaker (FIX-248): main.red is told once per incident, whatever restarts come between.
+    // A try that ends otherwise (done without a merge, cancelled, gone from the board) is settled by a consumer of the
+    // event log (boros#1428).
+    this.eventConsumers.register(BREAKER_TRIAL_CONSUMER, (event) => settleTrialOn(this, event));
     this.hub.subscribe("*", (msg) => {
       if (msg.type === "notification" && msg.event === "main.red") {
         const project = msg.url?.match(/^\/p\/([^/?#]+)/)?.[1];
@@ -429,8 +444,7 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
       if (msg.status === "blocked") {
         const stop = this.recovery.get(msg.project, msg.cardId);
         if (stop) this.safety.blocked(msg.project, msg.cardId, stop.cause);
-      } else if (msg.status === "ready" || msg.status === "cancelled" || msg.status === "backlog")
-        this.safety.left(msg.project, msg.cardId);
+      } else if (msg.status === "ready") this.safety.left(msg.project, msg.cardId);
     });
     this.instructions = new Instructions(d.paths.brain);
     this.references = new References(d.paths.references, d.referenceUrl);
@@ -535,6 +549,7 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
       warn: (m) => this.d.log?.warn(m),
       now: this.now,
     });
+    this.ideas = new IdeaStore(d.db, this.now);
     this.decisions = new DecisionService({
       ledger: new DecisionLedger(d.db, this.now),
       sessions: this.researchSessions(),

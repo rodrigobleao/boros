@@ -20,6 +20,7 @@ import type { Db } from "../db/database";
 import { flowMetrics, flowText, recordUserTap, type UserTap } from "../metrics/flow";
 import { periodAt } from "../notifications/route";
 import { type BudgetYield, budgetYieldText } from "../scheduler/budget-policy";
+import { type IdleMinutes, idleMinutesText } from "../scheduler/waits";
 
 /** What a project's digest is built from, read fresh each time. */
 export interface DigestSources {
@@ -103,6 +104,8 @@ export const QUARANTINE_REF = "quarantine:";
 const KEPT_REF = "kept:";
 /** Refs of a burn of the error budget's feature counts (boros#1399): one note per burn, by when it was first seen. */
 export const BUDGET_YIELD_REF = "budget-yield:";
+/** The ref of a project's note of idle minutes by hold cause for one day (boros#1424): `idle-minutes:<day>`. */
+export const IDLE_MINUTES_REF = "idle-minutes:";
 /** Refs of non-critical incidents (boros#1237): notes, recorded when the incident changes. */
 export const INCIDENT_REF = "incident:";
 const recorded = (ref: string) => ref.startsWith(EXTENSION_REF) || ref.startsWith(RELEASE_REF);
@@ -283,6 +286,24 @@ export class DigestService {
       `${BUDGET_YIELD_REF}${y.since}`,
       "Features yield to fixes while the error budget burns",
       budgetYieldText(y, limit),
+      this.d.now().toISOString(),
+    );
+  }
+
+  /**
+   * A project's idle minutes by hold cause for one day (boros#1424): one note per day, updated as minutes accrue. A
+   * day with no whole minute yet records nothing.
+   */
+  recordIdleMinutes(project: string, m: IdleMinutes): void {
+    const detail = idleMinutesText(m);
+    if (!detail) return;
+    this.d.db.run(
+      `INSERT INTO digest_items (project, kind, ref, card_id, title, detail, created_at) VALUES (?, 'note', ?, NULL, ?, ?, ?)
+       ON CONFLICT(project, kind, ref) DO UPDATE SET detail = excluded.detail`,
+      project,
+      `${IDLE_MINUTES_REF}${m.day}`,
+      "Idle minutes by hold cause",
+      detail,
       this.d.now().toISOString(),
     );
   }
