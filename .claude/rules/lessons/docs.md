@@ -25,3 +25,5 @@ when it is no longer true.
 - A change to a retention or disk setting must also update docs/operations/disk.md (the archive paragraph), not only docs/architecture.md (boros#1338)
 - A setting's effective default is read from brain/defaults.d/<section>.yaml (assembled by settings/defaults-loader.ts; brain/defaults.yaml is only the fallback and stays mirrored until retired), not the zod .default(): changing a default edits both files, so the write scope must hold both (boros#1379)
 - A change to the error budget policy (apps/heart/src/scheduler/budget-policy.ts) must also reword docs/operations/kill-switch-and-circuit-breakers.md and docs/module-map.md, which describe it: grep docs for the old wording and ask for them up front (boros#1399)
+- A card changing a red main's hold must update docs/operations/a-red-main.md, which describes it (boros#1424)
+- Before reporting a card that adds an ADR, list origin/main's docs/adr (`git ls-tree origin/main docs/adr/ --name-only`): its number can be taken while the card waits for a retry, and the rename must update every 'ADR NNNN' mention in code and docs (boros#1424)
