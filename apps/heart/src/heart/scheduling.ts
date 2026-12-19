@@ -102,7 +102,11 @@ const QUEUE_LIVE: ReadonlySet<CardStatus> = new Set<CardStatus>([
   "merging",
 ]);
 
-const CI_CAUSES: ReadonlySet<BlockCause> = new Set<BlockCause>(["ci_failed", "ci_cancelled"]);
+const CI_CAUSES: ReadonlySet<BlockCause> = new Set<BlockCause>([
+  "ci_failed",
+  "ci_cancelled",
+  "ci_infrastructure",
+]);
 
 /**
  * Each leased card's place in the runner's timeline (project/card → phase state, boros#1426), from the last

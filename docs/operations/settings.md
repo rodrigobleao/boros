@@ -22,8 +22,13 @@ The `ci` section (boros#1421) holds `ci.infraReruns` (default 3, a whole number 
 failed only for infrastructure reasons is rerun before boros reports it. `apps/heart/src/ci/classify.ts` calls such a
 run infrastructure, never the project's failure: a GitHub 5xx, a failed connection to GitHub, a network timeout, a lost
 runner, a platform cancellation, or a job that failed only in setup steps (checkout, toolchain setup), and an aggregate
-job red only because of them. The setting is not applied yet: main's reruns (boros#1449) and the merge phase's
-(boros#1450) read it.
+job red only because of them. The merge phase applies it (boros#1450): when a card's pull request is red because
+GitHub or the network failed under its jobs (a 5xx, a failed connection, setup steps, a lost runner), boros reruns the
+failed jobs up to `ci.infraReruns` times, waiting longer before each (three polls, doubled each time, at most 15
+minutes), inside the same CI wait, so no new merge session opens while CI stays red on the same commit. The board shows
+`CI failed on GitHub infrastructure, rerunning (2/3)`. Once the reruns are spent the card blocks with cause
+`ci_infrastructure` (one automatic retry, which runs CI again without implementing the card again). Jobs that never
+ran (billing, no runner) still wait for the project's CI incident. Main's reruns (boros#1449) do not read it yet.
 
 The `slo` section (boros#372) holds boros's own service level objectives, each measured over a rolling window of
 `slo.windowDays` (default 7) by `apps/heart/src/slo/`: no lost approval or user decision (`decisions`); while idle, the

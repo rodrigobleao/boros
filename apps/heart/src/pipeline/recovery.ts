@@ -14,6 +14,7 @@ export const BLOCK_CAUSES = [
   "conflict",
   "ci_failed",
   "ci_cancelled",
+  "ci_infrastructure",
   "out_of_scope",
   "no_changes",
   "fang_blocked",
@@ -39,6 +40,8 @@ export const RETRIES: Record<BlockCause, number> = {
   conflict: MAX_ATTEMPTS,
   ci_failed: 1,
   ci_cancelled: MAX_ATTEMPTS,
+  // Its CI already ran again `ci.infraReruns` times inside the run: one more run later, then the digest (boros#1450).
+  ci_infrastructure: 1,
   out_of_scope: MAX_ATTEMPTS,
   no_changes: 1,
   fang_blocked: 1,
@@ -63,6 +66,8 @@ export const REMEDY: Record<BlockCause, string> = {
   ci_failed:
     "CI failed on the pull request. boros rebased the branch on the default branch first. Run the project's checks, find why they fail and fix it within the write scope.",
   ci_cancelled: "CI was cancelled before it ran. The change itself did not fail: CI runs again on it.",
+  ci_infrastructure:
+    "CI failed on GitHub infrastructure (a 5xx, a lost connection, a lost runner) and stayed red through its reruns. The change itself did not fail: CI runs again on it.",
   out_of_scope:
     "The branch changed files outside the write scope. boros widened the write scope with them (inside the repository, no protected path), so the work stands. Check it and finish the card.",
   no_changes:
