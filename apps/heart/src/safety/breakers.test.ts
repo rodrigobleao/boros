@@ -794,10 +794,10 @@ describe("CI infrastructure and a green main (boros#1451)", () => {
 
   const infra: CiVerdict = {
     kind: "infrastructure",
-    cause: "github_5xx",
-    detail: "GitHub answered 502",
+    cause: "runner_lost",
+    detail: "the runner lost contact",
     action: "rerun",
-    signature: "infra:github_5xx",
+    signature: "infra:runner_lost",
     startedAt: null,
   };
 
@@ -815,7 +815,11 @@ describe("CI infrastructure and a green main (boros#1451)", () => {
     // Half-open: the first card to start is the try; its infrastructure block says nothing of the change.
     s.breakers.diagnosed("app", opened.openedAt ?? "", null, null, { trial: "APP-9" });
     s.blocked("app", "APP-9", "ci_infrastructure");
-    expect(s.breakers.view("app")).toMatchObject({ state: "half_open", trial: null, openedAt: opened.openedAt });
+    expect(s.breakers.view("app")).toMatchObject({
+      state: "half_open",
+      trial: null,
+      openedAt: opened.openedAt,
+    });
   });
 
   it("reads a main failing only on CI infrastructure as not red: a red main's breaker closes, none opens", () => {
@@ -849,7 +853,9 @@ describe("CI infrastructure and a green main (boros#1451)", () => {
     t.main.red = false;
     t.s.blocked("app", "FIX-299", "no_changes");
     expect(t.s.breakers.view("app").state).toBe("closed");
-    expect(t.notes.at(-1)?.detail).toMatch(/FIX-299, its half-open try, ended no_changes while main of app is green again: it counts as a success/);
+    expect(t.notes.at(-1)?.detail).toMatch(
+      /FIX-299, its half-open try, ended no_changes while main of app is green again: it counts as a success/,
+    );
   });
 
   it("closes rather than reopens when the reconcile finds a red main's try blocked on a green main", () => {

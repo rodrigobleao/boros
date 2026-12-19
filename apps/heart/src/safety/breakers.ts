@@ -306,7 +306,10 @@ export class Breakers {
    * half-open try has nothing left to prove (2026-12-18: FIX-299 boros#1419 kept it shut after a re-run turned main
    * green). Returns whether it closed.
    */
-  private settleMain(project: string, why = `main of ${project} is green again, so the red main that opened it is gone`): boolean {
+  private settleMain(
+    project: string,
+    why = `main of ${project} is green again, so the red main that opened it is gone`,
+  ): boolean {
     if (!this.mainGreen(project, this.read(project))) return false;
     return this.close(project, why);
   }

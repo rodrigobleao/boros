@@ -23,7 +23,11 @@ project's digest. `GET /api/safety` returns the global and per-project kill swit
 - A project's breaker opens only on a systemic signal ([ADR 0081](../adr/0081-breaker-systemic-signal.md)):
   - code failures on 3 distinct cards (`codeFailureCards`) within 60 minutes (`windowMinutes`);
   - the same failing test on 2 cards (`sameFailureCards`) within the window;
-  - main red: it opens half-open at once, and the red main's critical fix is its one try.
+  - main red: it opens half-open at once, and the red main's critical fix is its one try. Main is red only while
+    its health incident is open: a failure on main's CI infrastructure, which re-runs instead (boros#1449), never
+    opens one. Such a breaker closes as soon as main reads green again, without waiting for its try, and the digest's
+    `Circuit breaker closed` note says `main of <project> is green again, so the red main that opened it is gone`
+    (boros#1451).
 - A red run counts only when the CI classifier calls it a code failure: cancelled or superseded runs (an aggregate
   job red only because others were cancelled), infrastructure failures, flaky runs and failures made only of tests
   known flaky or [in quarantine](flaky-tests-in-quarantine.md) never count. A card's repeated code failures count
@@ -53,7 +57,11 @@ project's digest. `GET /api/safety` returns the global and per-project kill swit
   when no such card is Ready, the first card that starts is the try. Its merge closes the breaker; its failure opens
   it again with double the cool-down, up to 4 hours. A try whose CI stays red on the breaker's failing test (one of
   the tests that opened it) cannot pass until that test is fixed: once it has been red on it for the cool-down, it
-  counts as failed the same way, and the breaker's one try is free again after the doubled cool-down (FIX-265). While
+  counts as failed the same way, and the breaker's one try is free again after the doubled cool-down (FIX-265). A try
+  blocked because its CI failed on infrastructure (`ci_infrastructure`, `ci_cancelled`) says nothing of the change: it
+  frees the try instead of opening the breaker again. A red main's try that stops in any way (`no_changes` after a
+  re-run already turned main green, say) while main reads green again counts as a success and closes the breaker,
+  never reopening it with a doubled cool-down (boros#1451). While
   a card holds the try, `cardHold` names it, and its red failing test with when it counts as failed.
 - A try can end without a merge (boros#1428). Done (done 'already satisfied', closed as done) closes the breaker as
   a merge does, and the digest's `Circuit breaker closed` note says what is known: `<card>, its half-open try, merged`
@@ -67,8 +75,8 @@ project's digest. `GET /api/safety` returns the global and per-project kill swit
   the breaker's new state and its digest note commit in one transaction, so a note that fails leaves the breaker as
   it was for the consumer's retry.
 - Every tick reconciles each half-open breaker with its try's card, so a missed event (a restart, a card changed on
-  GitHub) never leaves one naming a finished card: done closes it, blocked opens it again with double the cool-down,
-  any other end frees the try. A try missing from the card cache of a project whose board was never listed yet
+  GitHub) never leaves one naming a finished card: done closes it, blocked opens it again with double the cool-down
+  (or closes a red main's breaker once main is green), any other end frees the try. A try missing from the card cache of a project whose board was never listed yet
   waits; a cached card is settled by its status at once. The tick enforces the kill switch first and reconciles each
   project on its own: a project whose reconcile fails (an unreadable cached card) is reported as a problem and stops
   neither an abort nor another project's reconcile.
