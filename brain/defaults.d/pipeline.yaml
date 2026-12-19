@@ -1,0 +1,9 @@
+# A card phase loop (merge and CI, fix and review) that repeats with no new commit, no new CI run and no new review
+# result (boros#1425): minutes to wait before each repeated round (the last repeats), and the rounds it may run before
+# the card blocks with cause no_progress_loop.
+loopBackoff:
+  - 1
+  - 2
+  - 4
+  - 8
+loopLimit: 6

@@ -154,3 +154,66 @@ describe("the ideas API", () => {
     expect(t.heart.archiveChat).not.toHaveBeenCalled();
   });
 });
+
+describe("interviewing an idea like a typed message", () => {
+  function build() {
+    const db = new Db(":memory:");
+    const ideas = new IdeaStore(db, () => new Date(Date.UTC(2026, 11, 1)));
+    const order: string[] = [];
+    const heart = {
+      ideas,
+      projects: { list: () => [{ slug: "app" }] },
+      createChat: vi.fn((project: string, title?: string) => ({ id: "chat-1", project, title })),
+      headTurn: vi.fn(async () => {
+        order.push("headTurn");
+      }),
+      refreshStatus: vi.fn(async (_project: string) => {
+        order.push("refreshStatus");
+      }),
+      now: () => new Date(Date.UTC(2026, 11, 2, 3, 4, 5)),
+      d: { db },
+      archiveChat: vi.fn(),
+      sessions: {
+        get: (id: string) => ({ id, project: "app", cardId: null }),
+        messages: () => [],
+      },
+      hub: {},
+      systemEvents: {
+        userMessage: async (_hub: unknown, _info: unknown, send: () => Promise<void>) => send(),
+      },
+      problem: vi.fn(),
+    };
+    const { app } = createApp({
+      heart: heart as unknown as Heart,
+      settings: {} as never,
+      passkeys: {} as never,
+      uiDist: join(tmpdir(), "no-ui"),
+      settingsRepo: tmpdir(),
+      authDisabled: true,
+    });
+    const post = (path: string, body?: unknown) =>
+      app.request(path, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    return { heart, db, order, post };
+  }
+
+  it("records activity.last when an idea is interviewed", async () => {
+    const t = build();
+    await t.post("/api/projects/app/ideas", { id: "idea-0001", text: "dark mode" });
+    await t.post("/api/projects/app/ideas/idea-0001/interview");
+    await vi.waitFor(() => expect(t.heart.headTurn).toHaveBeenCalled());
+    expect(t.db.kvGet("activity.last")).toBe("2026-12-02T03:04:05.000Z");
+  });
+
+  it("refreshes the project's status before the head's turn", async () => {
+    const t = build();
+    await t.post("/api/projects/app/ideas", { id: "idea-0001", text: "dark mode" });
+    await t.post("/api/projects/app/ideas/idea-0001/interview");
+    await vi.waitFor(() => expect(t.heart.headTurn).toHaveBeenCalled());
+    expect(t.heart.refreshStatus).toHaveBeenCalledWith("app");
+    expect(t.order).toEqual(["refreshStatus", "headTurn"]);
+  });
+});

@@ -85,6 +85,7 @@ import {
   readHoldReport,
   sharedFileRemedy,
   specRemedy,
+  UNKNOWN,
 } from "../scheduler/waits";
 import { HeadAction } from "../sessions/protocol";
 import { isHeartCard } from "./support";
@@ -102,7 +103,11 @@ const QUEUE_LIVE: ReadonlySet<CardStatus> = new Set<CardStatus>([
   "merging",
 ]);
 
-const CI_CAUSES: ReadonlySet<BlockCause> = new Set<BlockCause>(["ci_failed", "ci_cancelled"]);
+const CI_CAUSES: ReadonlySet<BlockCause> = new Set<BlockCause>([
+  "ci_failed",
+  "ci_cancelled",
+  "ci_infrastructure",
+]);
 
 /**
  * Each leased card's place in the runner's timeline (project/card → phase state, boros#1426), from the last
@@ -831,14 +836,19 @@ export class HeartScheduling {
     if (main) {
       const fix = this.mainHealth.incident(card.project, card.repo)?.fixCard ?? null;
       const f = fix ? known(fix) : undefined;
+      // An infrastructure hold (boros#1449) has no fix card: it ends when main's CI passes, which boros keeps
+      // checking, so it stays in flight (no degrade, ADR 0101).
+      const infra = this.mainHealth.infraHold(card.project, card.repo) !== null;
       holds.push({
         kind: "main-red",
         reason: main,
-        remedy: mainRedRemedy({
-          fixCard: fix,
-          ...(f ? { fixStatus: f.status } : {}),
-          fixRunning: fix ? this.runsNow(fix) : false,
-        }),
+        remedy: infra
+          ? { by: "main's CI passing", at: UNKNOWN, inFlight: true }
+          : mainRedRemedy({
+              fixCard: fix,
+              ...(f ? { fixStatus: f.status } : {}),
+              fixRunning: fix ? this.runsNow(fix) : false,
+            }),
       });
     }
     const spec = this.specHold(card);
@@ -1702,8 +1712,11 @@ export class HeartScheduling {
           });
       at("due retries");
       await this.startDueRetries(projects);
-      // Blocked cards with no automatic retry left climb the escalation ladder, in the background (FIX-61).
-      void this.autopilot.climb(projects, (p) => this.cards(p));
+      // Incidents that waited for the operator's budget wake it once there is room (boros#1455).
+      this.operator.drain();
+      // Blocked cards with no automatic retry left climb the escalation ladder, in the background (FIX-61); the
+      // operator diagnoses the ones it owns first, in that same pass, before the ladder's rewrite (boros#1455).
+      void this.autopilot.climb(projects, (p) => this.diagnosedCards(p));
       // The sweep ledger's items become sweep cards per area (HEART-125), in the background.
       this.sweepLedgers(projects);
     }
@@ -2054,6 +2067,11 @@ export class HeartScheduling {
       runs.busy.delete(project.slug);
     }
     return promoted;
+  }
+
+  /** Whether an automatic retry of the card was claimed and is being prepared now (its card is still blocked). */
+  retryPreparing(this: Heart, project: string, card: string): boolean {
+    return retriesOf(this).preparing.has(`${project}/${card}`);
   }
 
   /**

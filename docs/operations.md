@@ -21,6 +21,7 @@ Each topic has its own page in [operations/](operations/):
 - [Settings](operations/settings.md): [Cards that share files](operations/settings.md#cards-that-share-files), [Quota readings](operations/settings.md#quota-readings)
 - [Disk](operations/disk.md)
 - [Kill switch and circuit breakers](operations/kill-switch-and-circuit-breakers.md)
+- The operator (HEART-130, [ADR 0103](adr/0103-operator-loop.md)): an incident whose remedy is not code wakes it (shadow mode is recorded and scored, but not applied to the running operator's tools yet: once enabled it acts at once); the kill switch, an open breaker and `incidents.operator.enabled: false` stop it, and [its budget](operations/settings.md#the-operators-budget) (`feast.operator`: turns per hour, tokens per day, a quota guard) queues incidents by severity. Before the ladder rewrites a card blocked for `review_exhausted` or a stop boros could not diagnose, it retries the card once with the operator's instruction (boros#1455), unless the stop needs an irreversible step
 - [A red main](operations/a-red-main.md)
 - [CI runners](operations/ci-runners.md)
 - [CI that did not run](operations/ci-that-did-not-run.md)

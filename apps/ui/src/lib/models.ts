@@ -20,6 +20,7 @@ export const ACTION_LABELS: Record<Role, string> = {
   judge: "Judge",
   rescue: "Rescue review round",
   scope: "Scope narrowing",
+  operator: "Incident operator",
 };
 
 /** The capabilities an entry switches on or off, as the Settings page names them (the context window is a number). */

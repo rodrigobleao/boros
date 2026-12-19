@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Db } from "../db/database";
-import { MainHealthStore, RERUN_GRACE_MS } from "./main-health";
+import { INFRA_RERUN_WAIT_MS, infraRerunWait, MainHealthStore, RERUN_GRACE_MS } from "./main-health";
 
 const failure = { summary: "Failing: `check`.", details: "boom" };
 
@@ -63,5 +63,50 @@ describe("main's health", () => {
     const event = s.observe("app", "web", "d", "success");
     expect(event).toMatchObject({ kind: "green", closed: { sha: "b" } });
     expect(s.incident("app", "web")).toBeNull();
+  });
+});
+
+describe("main's infrastructure failures (boros#1449)", () => {
+  it("reruns at once, then after a wait that doubles, and holds once the reruns are spent", () => {
+    const { s, later } = store();
+    s.observe("app", "web", "a", "success");
+    const first = s.observeInfra("app", "web", "b", "not_started: no step ran", 2);
+    expect(first).toMatchObject({ kind: "infra_rerun", state: { sha: "b", lastGreen: "a", reruns: 0 } });
+    s.infraRerunning("app", "web", "b");
+    later(INFRA_RERUN_WAIT_MS - 1);
+    expect(s.observeInfra("app", "web", "b", "x", 2)).toEqual({ kind: "none" });
+    later(1);
+    expect(s.observeInfra("app", "web", "b", "x", 2).kind).toBe("infra_rerun");
+    s.infraRerunning("app", "web", "b");
+    later(INFRA_RERUN_WAIT_MS);
+    expect(s.observeInfra("app", "web", "b", "x", 2)).toEqual({ kind: "none" });
+    later(INFRA_RERUN_WAIT_MS);
+    expect(s.observeInfra("app", "web", "b", "x", 2)).toMatchObject({
+      kind: "infra_exhausted",
+      state: { reruns: 2, exhausted: true },
+    });
+    expect(s.infraHold("app", "web")).toMatchObject({ sha: "b", exhausted: true });
+    expect(s.observeInfra("app", "web", "b", "x", 2)).toEqual({ kind: "none" });
+    expect(s.incident("app", "web")).toBeNull();
+    expect(infraRerunWait(3)).toBe(4 * INFRA_RERUN_WAIT_MS);
+  });
+
+  it("holds at once when ci.infraReruns is 0", () => {
+    const { s } = store();
+    expect(s.observeInfra("app", "web", "b", "x", 0).kind).toBe("infra_exhausted");
+  });
+
+  it("lifts the hold once main's CI passes", () => {
+    const { s } = store();
+    s.observeInfra("app", "web", "b", "x", 0);
+    expect(s.observe("app", "web", "b", "success")).toEqual({ kind: "green", closed: null });
+    expect(s.infraHold("app", "web")).toBeNull();
+  });
+
+  it("suspects a project failure that follows an infrastructure failure, keeping the last green main", () => {
+    const { s } = store();
+    s.observe("app", "web", "a", "success");
+    s.observeInfra("app", "web", "b", "x", 3);
+    expect(s.observe("app", "web", "b", "failure")).toEqual({ kind: "suspect", sha: "b", lastGreen: "a" });
   });
 });

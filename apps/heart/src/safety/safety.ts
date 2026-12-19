@@ -36,6 +36,11 @@ export interface SafetyDeps {
   /** What became of a half-open try's card (boros#1428); absent: breakers never reconcile their try. */
   trialFate?: (project: string, card: string) => TrialFate;
   /**
+   * Whether the project's main is red now: an open incident, never an infrastructure failure on main (boros#1451). A
+   * breaker a red main opened closes once it is false; absent: such a breaker waits for its half-open try.
+   */
+  mainRed?: (project: string) => boolean;
+  /**
    * Told a breaker reconcile that failed (boros#1428), with where; absent: the failure is thrown, once the kill switch
    * has aborted what it covers.
    */
@@ -68,6 +73,7 @@ export class Safety implements RemoteGate {
       settings: () => d.settings().breakers,
       event: (e) => this.breakerEvent(e),
       ...(d.trialFate ? { trialFate: d.trialFate } : {}),
+      ...(d.mainRed ? { mainRed: d.mainRed } : {}),
     });
   }
 

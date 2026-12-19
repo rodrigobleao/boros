@@ -1,6 +1,20 @@
 import { z } from "zod";
 import { ratio } from "./fields";
 
+/**
+ * The operator's budget (boros#1455, ADR 0087 part 3): past `turnsPerHour` operator turns in the last hour or
+ * `tokensPerDay` tokens in the last 24 hours, incidents wait in a queue, most severe first. Once any quota window
+ * (session or weekly, the vendor-neutral shape) reaches `quotaGuard`, only flow-stopping incidents wake it.
+ */
+export const operatorBudget = z
+  .object({
+    turnsPerHour: z.number().int().positive().default(12),
+    tokensPerDay: z.number().int().positive().default(2_000_000),
+    quotaGuard: ratio.default(0.9),
+  })
+  .default({ turnsPerHour: 12, tokensPerDay: 2_000_000, quotaGuard: 0.9 });
+export type OperatorBudgetSettings = z.infer<typeof operatorBudget>;
+
 /** `feast`: how eating projects share the quota and when work pauses for it. */
 export const feastSection = z.object({
   stopAtUsage: ratio,
@@ -26,4 +40,6 @@ export const feastSection = z.object({
    * auto-resume) until the user removes the slug from this list.
    */
   eatLocked: z.array(z.string()).default([]),
+  /** The operator's turn and token budget and its quota guard (boros#1455). */
+  operator: operatorBudget,
 });

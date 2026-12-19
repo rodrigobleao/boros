@@ -72,9 +72,12 @@ const CLAIM_CHECK = [
   "its tests, never take the evidence on trust. When in doubt, do not confirm. Answer for every item.",
 ].join("\n");
 
-/** Whether a run with this retry cause implements the card (a conflict or a cancelled CI only resolves it). */
+/**
+ * Whether a run with this retry cause implements the card (a conflict, a cancelled CI or CI red on GitHub
+ * infrastructure only resolves it).
+ */
 function implemented(cause: string | undefined): boolean {
-  return cause !== "conflict" && cause !== "ci_cancelled";
+  return cause !== "conflict" && cause !== "ci_cancelled" && cause !== "ci_infrastructure";
 }
 
 /** The commits of a branch since `base`, newest first; none when git cannot list them. */
@@ -474,7 +477,7 @@ export class RunnerRun {
       if (waited) first = `${first}\n\n${waited}`;
       // A conflict or a cancelled CI says nothing against the change: it is not implemented again.
       let report =
-        cause === "conflict" || cause === "ci_cancelled"
+        cause === "conflict" || cause === "ci_cancelled" || cause === "ci_infrastructure"
           ? (resolution ?? unchangedReport(cause, defaultBranch))
           : await this.converse(project, card, fang.id, worktree, first);
       // A fresh session that replaced the interrupted one never got through a turn: every way to resume failed.

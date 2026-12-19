@@ -3,6 +3,7 @@ import { aisSection } from "./settings/ais";
 import { alwaysFeastingSection } from "./settings/alwaysFeasting";
 import { archiveSection } from "./settings/archive";
 import { cardsSection } from "./settings/cards";
+import { ciSection } from "./settings/ci";
 import { commandsSection } from "./settings/commands";
 import { detectorsSection } from "./settings/detectors";
 import { diskSection } from "./settings/disk";
@@ -14,6 +15,7 @@ import { interviewSection } from "./settings/interview";
 import { lessonsSection } from "./settings/lessons";
 import { notificationsSection } from "./settings/notifications";
 import { operatorSection } from "./settings/operator";
+import { pipelineSection } from "./settings/pipeline";
 import { projectsSection } from "./settings/projects";
 import { qualitySection } from "./settings/quality";
 import { releaseSection } from "./settings/release";
@@ -83,6 +85,8 @@ export const SETTINGS_SECTIONS = {
   lessons: lessonsSection,
   operator: operatorSection,
   slo: sloSection,
+  ci: ciSection,
+  pipeline: pipelineSection,
 };
 
 export const SettingsSchema = z.object(SETTINGS_SECTIONS);

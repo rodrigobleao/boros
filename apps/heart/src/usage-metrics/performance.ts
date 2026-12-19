@@ -204,6 +204,9 @@ type Fate = "merged" | "modelFailure" | "quotaFailure" | "open";
 /** The cause of a card stop that is a quota failure and not the model's. */
 const QUOTA_CAUSES = new Set(["quota_loop"]);
 
+/** The cause of a card stop that is GitHub's infrastructure and never the model's (boros#1450): its session stays open. */
+const INFRA_CAUSES = new Set(["ci_infrastructure"]);
+
 /** A session's total tokens: its last cumulative total, plus the last one before each restart of the count. */
 function cumulative(totals: number[]): number | null {
   const used = totals.filter((t) => t > 0);
@@ -231,8 +234,9 @@ function observedOf(calls: CallRow[]): string {
  * and time), the card stops (why a card stopped) and the undo log (manual `retry_card`). A session counts under the
  * model that answered. Its outcome: merged when its card is done and no later session of its role followed; a quota
  * failure when it ended on a rate limit or its card was stopped by quota; a model failure when a later session followed
- * or its card was blocked for another cause or cancelled; open otherwise. Tokens are the session's last cumulative
- * total, never the sum of the totals. A card no longer cached is left out: its risk is unknown.
+ * or its card was blocked for another cause or cancelled; open otherwise, also when its card stopped because CI failed
+ * on GitHub infrastructure (boros#1450). Tokens are the session's last cumulative total, never the sum of the totals.
+ * A card no longer cached is left out: its risk is unknown.
  */
 export function modelPerformanceCells(
   db: Db,
@@ -332,6 +336,7 @@ export function modelPerformanceCells(
       (st) => st.stopped_at >= s.lastAt && (next === undefined || st.stopped_at < next.firstAt),
     );
     if (ending && QUOTA_CAUSES.has(ending.cause)) return "quotaFailure";
+    if (ending && INFRA_CAUSES.has(ending.cause)) return "open";
     if (next) return "modelFailure";
     if (card.status === "done") return "merged";
     if (card.status === "cancelled" || card.status === "blocked") return "modelFailure";

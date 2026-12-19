@@ -14,6 +14,7 @@ export const BLOCK_CAUSES = [
   "conflict",
   "ci_failed",
   "ci_cancelled",
+  "ci_infrastructure",
   "out_of_scope",
   "no_changes",
   "fang_blocked",
@@ -24,6 +25,7 @@ export const BLOCK_CAUSES = [
   "attempt_cap",
   "broke_self_update",
   "deleted_work",
+  "no_progress_loop",
 ] as const;
 export const BlockCause = z.enum(BLOCK_CAUSES);
 export type BlockCause = z.infer<typeof BlockCause>;
@@ -39,6 +41,8 @@ export const RETRIES: Record<BlockCause, number> = {
   conflict: MAX_ATTEMPTS,
   ci_failed: 1,
   ci_cancelled: MAX_ATTEMPTS,
+  // Its CI already ran again `ci.infraReruns` times inside the run: one more run later, then the digest (boros#1450).
+  ci_infrastructure: 1,
   out_of_scope: MAX_ATTEMPTS,
   no_changes: 1,
   fang_blocked: 1,
@@ -53,6 +57,8 @@ export const RETRIES: Record<BlockCause, number> = {
   broke_self_update: 1,
   // Run again once with the deleted work given back; a second deletion leaves it to the digest (boros#1299).
   deleted_work: 1,
+  // Its loop already waited and repeated `pipeline.loopLimit` rounds inside the run: one more run later (boros#1425).
+  no_progress_loop: 1,
 };
 
 /** What the retried run does about each cause, for the fang's retry brief. */
@@ -63,6 +69,8 @@ export const REMEDY: Record<BlockCause, string> = {
   ci_failed:
     "CI failed on the pull request. boros rebased the branch on the default branch first. Run the project's checks, find why they fail and fix it within the write scope.",
   ci_cancelled: "CI was cancelled before it ran. The change itself did not fail: CI runs again on it.",
+  ci_infrastructure:
+    "CI failed on GitHub infrastructure (a 5xx, a lost connection, a lost runner) and stayed red through its reruns. The change itself did not fail: CI runs again on it.",
   out_of_scope:
     "The branch changed files outside the write scope. boros widened the write scope with them (inside the repository, no protected path), so the work stands. Check it and finish the card.",
   no_changes:
@@ -81,6 +89,8 @@ export const REMEDY: Record<BlockCause, string> = {
     "The card's merged change broke a boros release, which was rolled back, and boros reverted it on the default branch. Your worktree starts from the default branch without it: read the failing step and the load check output below, find why the release failed and implement the card again so that it loads and boots.",
   deleted_work:
     "The run deleted files an earlier run had added on this branch, and the card does not say to delete them. boros put them back: that work is the card's. Build on it and finish the card; never remove those files unless the card asks for it.",
+  no_progress_loop:
+    "A phase loop of the run (named in the reason below) kept repeating with no new commit, no new CI run and no new review result, waiting longer each time, until boros stopped it. Find why the loop made no progress (a CI that stays red on the same run, a finding the fix never changes) and fix it within the write scope, or report blocked with what is missing.",
 };
 
 /** The note of a retry given back because main was red when the card stopped (FIX-110). */

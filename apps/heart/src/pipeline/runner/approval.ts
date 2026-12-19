@@ -10,6 +10,7 @@ import { type FangReport, parseFangReport } from "../../sessions/protocol";
 import type { CheckedOutReferences } from "../ci-heal";
 import { type BlockCause, findCardBranch, type RecoveryPlan, stopComment } from "../recovery";
 import type { CardRunner } from "../runner";
+import { forgetInfraRerun, infraBlockedText, infraRerunOf } from "./ci-gate";
 import { CI_RUNS, ciLogKey, MAIN_RED_WAIT, type Outcome, SavedPullRequest, STOPPED } from "./support";
 
 /** Review, CI, the user's approval and the merge. */
@@ -300,6 +301,11 @@ export class RunnerApproval {
     }
     if (merged.kind === "ended") return merged.outcome;
     if (merged.kind === "unmerged") {
+      // CI stayed red on GitHub infrastructure through every rerun (boros#1450): never the code's failure.
+      const infra = merged.why === "ci_cancelled" ? infraRerunOf(this.d.db, project.slug, card.id) : null;
+      forgetInfraRerun(this.d.db, project.slug, card.id);
+      if (infra?.exhausted)
+        return await this.stop(project, card, m.fang, worktree, infraBlockedText(infra), "ci_infrastructure");
       // A conflict resolution that fails CI counts as an attempt of the conflict, which resolves it again.
       const failedResolution = merged.why === "ci_failed" && m.cause === "conflict";
       // Read outside the merge lock: other cards' merges do not wait for a log.
@@ -328,6 +334,7 @@ export class RunnerApproval {
       return await this.stop(project, card, m.fang, worktree, why, cause, [], ci ? ciComment(ci) : "");
     }
 
+    forgetInfraRerun(this.d.db, project.slug, card.id);
     // Digest: evidence for the prey, the card report on the issue, general lessons as a prey proposal.
     this.d.recordMerge(project, card, worktree, merged.firstPass);
     this.saveRetry(project.slug, card.id, null);

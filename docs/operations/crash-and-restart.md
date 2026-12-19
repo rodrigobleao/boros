@@ -61,6 +61,9 @@ summed up in its stop, and blocked-card triage (ADR 0093) retries it on its bran
 open findings quoted in its brief: at most 2 such retries per cause, then it escalates to the user once, and takes
 no further automatic retry for that cause. Triage never acts on a stop that needs an irreversible step (deleting
 data, credentials, publishing): it drops any pending automatic retry and asks the user (ADR 0095). A retried
-card gets the fang's review rounds again but never a second rescue round, also after a restart. Cards already blocked
+card gets the fang's review rounds again but never a second rescue round, also after a restart. Before the
+escalation ladder rewrites its brief (ADR 0069), the operator's diagnosis (ADR 0103, boros#1455; only while
+`incidents.operator.enabled` is true) retries such a card once more with an instruction written from its stop reason, findings, CI log and diff; a
+diagnosis that fails leaves it to the rewrite. Cards already blocked
 for `review_exhausted` when this arrived are retried once automatically to get their rescue round. Reorder the rescue
 row to change which AI goes first.

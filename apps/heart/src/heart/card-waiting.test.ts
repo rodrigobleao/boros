@@ -52,6 +52,68 @@ describe("a card's waiting state", () => {
     expect(cardWaiting(input({ wait: "quota" }))?.reason).toContain("usage");
     expect(cardWaiting(input({ wait: null }))?.reason).toBe("no progress recorded");
   });
+
+  it("names a CI infrastructure rerun with its count, at once and also while the card merges", () => {
+    const infraRerun = {
+      sha: "a".repeat(40),
+      cause: "network",
+      detail: "503",
+      reruns: 2,
+      max: 3,
+      since: new Date(ago(1)).toISOString(),
+    };
+    for (const status of ["review", "in_progress", "merging"] as const) {
+      const w = cardWaiting(
+        input({ card: { id: "APP-1", status }, progressAt: ago(1), wait: "owned", infraRerun }),
+      );
+      expect(w).toEqual({
+        reason: "CI failed on GitHub infrastructure, rerunning (2/3)",
+        since: infraRerun.since,
+      });
+    }
+    expect(cardWaiting(input({ wait: null, infraRerun }))?.reason).not.toBe("no progress recorded");
+  });
+});
+
+describe("a card's phase loop on the board (boros#1425)", () => {
+  const loop = {
+    loop: "merge and CI",
+    phases: ["merge", "ci"],
+    state: { commit: "a".repeat(40), ci: "1:7:failure", review: null },
+    rounds: 3,
+    limit: 6,
+    since: new Date(ago(4)).toISOString(),
+  };
+
+  it("names the loop, its phases and the next try time while it waits before its next round", () => {
+    const nextAt = new Date(NOW + 2 * 60_000).toISOString();
+    for (const status of ["review", "in_progress", "merging"] as const) {
+      const w = cardWaiting(
+        input({
+          card: { id: "APP-1", status },
+          progressAt: ago(1),
+          wait: "owned",
+          loop: { ...loop, nextAt },
+        }),
+      );
+      expect(w).toEqual({
+        reason:
+          "The merge and CI loop (merge, ci) repeats with no new commit, CI run or review result: round 3 of 6, next try at 12:02 UTC",
+        since: loop.since,
+      });
+    }
+  });
+
+  it("names the loop, its phases and the block cause once the loop blocked the card", () => {
+    const w = cardWaiting(
+      input({ card: { id: "APP-1", status: "blocked" }, loop: { ...loop, rounds: 6, blocked: true } }),
+    );
+    expect(w).toEqual({
+      reason:
+        "The merge and CI loop (merge, ci) ran 6 rounds with no new commit, no new CI run and no new review result, so boros stopped it instead of opening another round.",
+      since: loop.since,
+    });
+  });
 });
 
 describe("the board's waiting state", () => {

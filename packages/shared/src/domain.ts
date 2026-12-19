@@ -173,7 +173,8 @@ export const Card = z.object({
   startHold: z.string().optional(),
   /**
    * Board only, never stored (UI-54): set on a card in progress or in review that has not moved for a while: why, since
-   * when (its last progress), and the card that fixes the cause when there is one.
+   * when (its last progress), and the card that fixes the cause when there is one. A card whose CI is rerun after
+   * failing on GitHub infrastructure shows it at once, also while merging (boros#1450).
    */
   waiting: z.object({ reason: z.string(), since: z.string(), fixedBy: z.string().optional() }).optional(),
 });

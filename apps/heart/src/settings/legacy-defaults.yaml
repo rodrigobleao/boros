@@ -39,3 +39,5 @@ roles:
   scope:
     - { runtime: claude, tier: fast }
     - { runtime: claude, tier: standard }
+  # Added with the operator role (HEART-130): the head's judgement on incidents.
+  operator: [{ runtime: claude, tier: reasoning }]

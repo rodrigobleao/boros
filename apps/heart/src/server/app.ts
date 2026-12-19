@@ -38,6 +38,8 @@ import { createNodeWebSocket } from "@hono/node-ws";
 import { type Context, Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
+// packages/shared/src/operator.ts is not exported from @boros/shared yet (a follow-up card adds it to its index).
+import { OPERATOR_PROMOTE_AFTER } from "../../../../packages/shared/src/operator";
 import type { Passkeys } from "../auth/passkeys";
 import { buildStory, watchCardStories } from "../card-story/projection";
 import { decisionLines } from "../decisions/format";
@@ -47,6 +49,7 @@ import { windowLabel } from "../feast/usage";
 import type { Heart } from "../heart";
 import { idleReason } from "../heart/idle-reason";
 import type { UserTap } from "../metrics/flow";
+import type { OperatorShadow } from "../operator/shadow";
 import { resolveCell } from "../routing/resolve";
 import type { RuntimeStatus } from "../runtimes/types";
 import { safetyRoutes } from "../safety/routes";
@@ -59,6 +62,7 @@ import { catalogueModelFor, modelQuotaCosts, PHASES, QUOTA_RATE_DAYS } from "../
 import { readModelPerformance } from "../usage-metrics/api";
 import { activityRoutes } from "./activity-routes";
 import { bearerMatches } from "./cli-token";
+import { operatorRoutes } from "./operator-routes";
 import { projectStatus } from "./projectStatus";
 import { releaseRoutes } from "./release";
 import { routingRevision, routingRoutes } from "./routing";
@@ -110,7 +114,13 @@ function interviewIdea(h: Heart, slug: string, idea: NonNullable<ReturnType<Hear
   // straight to the head's turn, past the chat's command shortcut.
   const info = h.sessions.get(session.id) ?? session;
   void h.systemEvents
-    .userMessage(h.hub, info, () => h.headTurn(info, idea.text, "user"))
+    .userMessage(h.hub, info, async () => {
+      // The steps a typed message takes before the head's turn (takeChat): note the activity and refresh the board.
+      // Server tests build the app with partial fake hearts: a step the heart lacks is skipped.
+      if (typeof h.now === "function") h.d?.db.kvSet("activity.last", h.now().toISOString());
+      if (info.project && typeof h.refreshStatus === "function") await h.refreshStatus(info.project);
+      await h.headTurn(info, idea.text, "user");
+    })
     .catch((e) => {
       try {
         if (!h.sessions.messages(session.id).some((m) => m.role === "user")) {
@@ -192,6 +202,14 @@ export function liveSocket(h: Heart) {
       following.clear();
     },
   };
+}
+
+/** The heart's operator shadow (`h.operatorShadow`), when it has one: partial fake hearts do not. */
+function operatorShadowOf(h: Heart): Pick<OperatorShadow, "view" | "modes"> | undefined {
+  const shadow = (h as unknown as { operatorShadow?: Pick<OperatorShadow, "view" | "modes"> }).operatorShadow;
+  return shadow && typeof shadow.view === "function" && typeof shadow.modes === "function"
+    ? shadow
+    : undefined;
 }
 
 export function createApp(d: AppDeps) {
@@ -1353,6 +1371,11 @@ export function createApp(d: AppDeps) {
     db: () => h.d.db,
     hasProject: (slug) => h.projects.list().some((p) => p.slug === slug),
     incidents: () => h.incidents,
+    operatorModes: () => operatorShadowOf(h)?.modes() ?? [],
+  });
+  // GET /api/operator (boros#1454). A partial fake heart has no operator shadow: the route answers an empty record.
+  operatorRoutes(app, {
+    view: () => operatorShadowOf(h)?.view() ?? { promoteAfter: OPERATOR_PROMOTE_AFTER, types: [] },
   });
   safetyRoutes(app, {
     safety: () => h.safety,

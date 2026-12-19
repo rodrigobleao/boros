@@ -18,12 +18,39 @@ says whether the value needs a restart: `web.port` and the `state` section are r
 refuses them: only you change them. `operator.restartMinIntervalMinutes` (default 60) is how long after a
 `restart_heart` another one is refused.
 
+The `ci` section (boros#1421) holds `ci.infraReruns` (default 3, a whole number from 0): how many times a CI run that
+failed only for infrastructure reasons is rerun before boros reports it. `apps/heart/src/ci/classify.ts` calls such a
+run infrastructure, never the project's failure: a GitHub 5xx, a failed connection to GitHub, a network timeout, a lost
+runner, a platform cancellation, or a job that failed only in setup steps (checkout, toolchain setup), and an aggregate
+job red only because of them. The merge phase applies it (boros#1450): when a card's pull request is red because
+GitHub or the network failed under its jobs (a 5xx, a failed connection, setup steps, a lost runner), boros reruns the
+failed jobs up to `ci.infraReruns` times, waiting longer before each (three polls, doubled each time, at most 15
+minutes), inside the same CI wait, so no new merge session opens while CI stays red on the same commit. The board shows
+`CI failed on GitHub infrastructure, rerunning (2/3)`. Once the reruns are spent the card blocks with cause
+`ci_infrastructure` (one automatic retry, which runs CI again without implementing the card again). Jobs that never
+ran (billing, no runner) still wait for the project's CI incident. Main reads it too (boros#1449, ADR 0102): such a
+failure on a default branch re-runs its failed jobs up to `ci.infraReruns` times, the first at once and then 5, 10,
+20… minutes apart, with no fix card and no card held; once they are spent and main still fails, new cards wait with the
+reason `CI infrastructure failing on main` until main's CI passes (0 holds at once). A main whose CI never ran
+(billing, no runner) is left to the CI incident as well.
+
+The `pipeline` section (boros#1425) bounds a card phase loop that repeats with no state change: a merge round (merge
+and CI) or a review round (fix and review) that starts on the same commit, with the same latest CI run and the same
+review result as the round before. `pipeline.loopBackoff` (default `[1, 2, 4, 8]`, minutes, each above 0) is the wait
+before each such repeated round, the last entry repeating past the end; no session or turn starts while it waits, and
+the board shows `The merge and CI loop (merge, ci) repeats with no new commit, CI run or review result: round 3 of 6,
+next try at 14:05 UTC`. `pipeline.loopLimit` (default 6, a whole number from 2) is how many rounds a loop may run with
+no state change: the next one blocks the card with cause `no_progress_loop` (one automatic retry), whose reason names
+the loop and its phases. A new commit, a new CI run or a new review result resets both the wait and the count, and so do a
+new run of the card (also one resumed after a restart), a red main turning green and a closed CI incident.
+
 The `slo` section (boros#372) holds boros's own service level objectives, each measured over a rolling window of
 `slo.windowDays` (default 7) by `apps/heart/src/slo/`: no lost approval or user decision (`decisions`); while idle, the
 running heart at most `release.maxLagMinutes` (60) behind the newest release; the board at most
 `board.maxStaleSeconds` (180, three `github.reconcileSeconds` intervals) behind GitHub, sampled each minute of the window from the board listings the event log
 records (a basked project and the minutes GitHub was unreachable are not counted); no Ready card waiting more than `ready.maxWaitMinutes` (2) with quota while
-boros eats; a blocked card remedied within `blocked.remedyMinutes` (15). Each `target` is the share of good outcomes
+boros eats; a blocked card remedied within `blocked.remedyMinutes` (15), leaving out a card blocked because its CI
+failed on infrastructure (`ci_infrastructure`, `ci_cancelled`; boros#1451). Each `target` is the share of good outcomes
 asked for; the rest is the SLO's error budget, and an SLO whose bad outcomes exceed it is burned.
 Each SLO is also measured over a short window, `slo.shortWindowHours` (default 24), over the same outcomes
 (boros#1375, ADR 0097): with fewer than `slo.shortWindowMinOutcomes` (default 10) outcomes in it, any bad outcome counts
@@ -334,3 +361,29 @@ time and its source.
   `quota_loop` (ADR 0051). A rescue round parked for a reset more than a day away keeps its round: the card's next run
   may take it again. None of this counts as a crash attempt. A review that failed for any other runtime error is run
   again. Neither is ever sent to the fang as review findings.
+
+## The operator's budget
+
+The operator (HEART-130, [ADR 0103](../adr/0103-operator-loop.md)) works within a budget, `feast.operator`
+(boros#1455):
+
+- `turnsPerHour` (12) and `tokensPerDay` (2,000,000): each operator turn is charged as it is sent, and its tokens
+  once it ends. Past either one, over the last hour or the last 24 hours, an incident that would wake the operator
+  waits in a queue (kv `operator.budget.queue`) instead; every tick looks at the queue, and once there is room the most
+  severe waiting incident goes first (by the severity it has then), the oldest among equals. The spend ledger is kv
+  `operator.budget.ledger`, so a restart forgets neither.
+- `quotaGuard` (0.9): once the session or weekly quota window of the operator's runtime is used past this fraction,
+  only flow-stopping (critical) incidents wake it; the others wait until the window has room. An unknown use never
+  holds.
+
+A new incident never takes a room that a waiting incident as severe or more could use: it queues behind it. A run asks
+once more for a missing report only while the budget has room for that turn. The quota guard reads every runtime a
+turn of the `operator` row may run on now: the AI a session would start on (one cooling down or resting is passed
+over, as at a session's start) and each later usable link, since a turn its quota refuses fails over at once.
+
+The blocked-card diagnosis (a card blocked for `review_exhausted` or for a stop boros could not diagnose, retried
+once with the operator's instruction before the ladder's rewrite) is charged to the same budget, its turn as it is
+sent, and waits for it like a warning: past the budget, or at the quota guard, no card is diagnosed, and the card is
+kept from the ladder's rewrite until it is (the ladder takes it only once the diagnosis failed).
+`incidents.operator.enabled` (false) turns the operator, and with it the diagnosis, on; while it is off, the ladder
+takes such cards after its grace, as before.

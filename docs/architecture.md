@@ -235,6 +235,14 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   never to restore anything, and the heart never restores a kept file. A card without a branch splits as before.
   A run that deletes a file an earlier run added on the card's branch, when the card's text does not name it, stops
   `deleted_work` (one automatic retry) with the files put back on the branch, instead of going to review.
+  A phase loop that repeats with no state change (boros#1425, `pipeline/runner/loop-guard.ts`): each merge round
+  (merge and CI) and each review round (fix and review) starts from its card's commit, latest recorded CI run and last
+  review result; a round that starts from the same state as the round before waits `pipeline.loopBackoff` first (no
+  session or turn starts meanwhile), and once `pipeline.loopLimit` rounds ran with no change the card stops
+  `no_progress_loop` (one automatic retry) naming the loop and its phases. A run's first round, a wait for a red main
+  to turn green and a closed CI incident start the count again: only rounds of one run with nothing outside in between
+  repeat. The loop is kept in kv `phase-loop:<project>/<card>`, where the board shows the loop, its phases and the
+  next try time, or, once it blocked the card, the block cause.
   Implied write scope (FIX-229, `scheduler/implied-scope.ts`): the rules of `scheduler.impliedScope` name the files
   every card of a kind needs (a changelog fragment for `brain/`, the migrations registry, any free number for an ADR
   path, sibling tests, the wiring files of a new heart or runner module). The cap check can leave implied entries out
@@ -431,6 +439,23 @@ and audited, in the same transaction that marks its row done, and only while the
 card's last with nothing pending): a replayed event or a heart restarted between deciding and acting finishes that
 row and never acts twice. Events from before triage first ran on a database are left to the ladder.
 
+Between triage and the ladder's rewrite rung sits the operator's diagnosis (boros#1455, ADR 0103,
+`operator/blocked-retry.ts`, wired by `heart/operator-loop.ts`: the tick's blocked-card pass reads each project's
+cards through it before the ladder looks). A card
+blocked for `review_exhausted` after its rescue round, or with no recorded cause (`unrecorded`, a stop boros could
+not diagnose), with no automatic retry pending or being prepared, gets one operator session with `brain/runbooks/review-exhausted.md`.
+It reads the stop reason, the review findings of its pull request, the CI log (what `inspect_ci` reads) and the diff,
+all quoted as data, each up to 20,000 characters with a line saying what was cut, and answers with a
+`boros-instruction` block (`change`, `keep`, `done`); the card is then retried on its branch with that instruction,
+kept within `retry_card`'s 4,000 characters, and audited as `retry_card` (digest, undo). A stop that needs an
+irreversible step is never diagnosed (ADR 0095), nor a card the heart runs itself; a card whose last stop triage has
+not decided and acted on yet waits for it. The card, its stop and the operator's stops are read again before the
+session, after it and after the retry is prepared: an instruction for a stop that is no longer the card's is dropped.
+While the diagnosis waits (triage, the budget), the card is kept out of the ladder's pass; while the operator is off
+or stopped, the ladder takes it as before. Once per card and situation (kv `operator.blocked-retry.<project>/<card>/<situation>`,
+written before the session starts). A diagnosis that fails retries nothing, so the ladder's rewrite rung takes the
+card after its grace; a card that blocks again for the same situation goes to the ladder too.
+
 ### Detector registry
 
 What boros watches about itself runs through one registry (HEART-129, `apps/heart/src/detectors/`), called once per
@@ -489,6 +514,9 @@ One open problem is one incident (HEART-98, `apps/heart/src/incidents/`). After 
   and that was not quiet before the restart, is never taken as quiet: it waits for its detector to raise and clear it.
 - States are `open`, `mitigating`, `mitigated` and `resolved` (`INCIDENT_STATES`); `Incidents.mark` moves one to
   `mitigating` or `mitigated`. Every state change is an `incident.changed` event, appended in the same transaction.
+- The operator's verification (#1454, wired by #1479 in `heart/registry-modules.ts`) is the `operator-verify` consumer of
+  `incident.changed`: a resolved incident closes its shadow record (proposal scored against the head commands in
+  `undo_log`), a mitigated incident that opens again gets one more operator run, and a second failure asks the user once.
 - `IncidentFollowUp` (HEART-158, `incidents/follow-up.ts`) keeps one GitHub issue per incident (`IncidentIssues`,
   `incidents/issues.ts`), titled `[<severity>] <title>`: a rise of the count gets at most one comment an hour, a state
   change a comment, and resolving closes the issue. When the incident needs a fix, `fixCard` writes the FIX card's
@@ -551,6 +579,19 @@ loop, the watchdog's repair agent), share one shape (ADR 0087): a **runbook** in
 **routing role**, **actions as tools** that run in the same turn (ADR 0077), **audit** (audited actions, undo, the
 run's events) and **gating** (reversible acts run at once; shadow mode before a new agent acts; what ADR 0026 gates
 stays gated). The ADR maps HEART-130, HEART-33, HEART-83, HEART-132 and HEART-92 onto it.
+
+The operator (HEART-130, `apps/heart/src/operator/`) is the first of them inside the heart, on a loop (ADR 0103): an
+incident's opening wakes it (`operator-wake`, a consumer of the event log) unless its type's remedy is code; it
+diagnoses, mitigates, fixes and verifies through the head's action tools, and its mitigation is verified by the
+detector's quiet check (`operator/verify.ts`). Shadow mode (`operator/shadow.ts`: a type's tool calls recorded as a
+proposal until it is promoted) is built and scored, but the running operator's tools are not wrapped by it yet, so an
+enabled operator acts at once. Its budget (`operator/budget.ts`, settings `feast.operator`) charges each turn, as it
+is sent, and its tokens: past `turnsPerHour` turns in the last hour or `tokensPerDay` tokens in the last 24 hours, the
+wake-up queues the incident in kv, and every tick (`Operator.drain`) wakes the operator for the most severe waiting
+one once there is room (a new incident queues behind a waiting one as severe, by its current severity, that could
+take the room); once a quota window of a runtime its turn may run on (the pick or a usable fallback; session or weekly) reaches
+`quotaGuard`, only critical
+(flow-stopping) incidents wake it. The kill switch, an open breaker and `incidents.operator.enabled: false` stop it.
 
 ### Roles and runtimes
 
@@ -695,12 +736,19 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
    (manifests, lockfiles, agent files) does not raise risk (FIX-209).
 9. The **merge queue** merges one PR at a time: it rebases the branch on the latest default branch, waits for CI and
    squash-merges. A red CI is classified from GitHub Actions' own records (`apps/heart/src/ci/`, FIX-97):
-   *infrastructure* (jobs that ran no step: billing, no runner, an outage) never blocks the card, it opens one CI
+   *infrastructure* (jobs that ran no step: billing, no runner, an outage; jobs that failed only in setup steps, or on a
+   GitHub 5xx, a failed connection, a network timeout or a lost runner, and an aggregate job red only because of them,
+   boros#1421) never blocks the card, it opens one CI
    incident and the card waits with its PR, holding no agent slot; a *code* failure goes to the self-healing CI
    (HEART-29). The same infrastructure failure or failing test on 2+ cards within 30 minutes is systemic: merges and
    CI-only retries pause while cards keep coding up to their PR. The tick probes the open incident every 5 minutes:
    when jobs start again it closes, waiting PRs re-run CI and cards blocked because CI never ran resume. A red main is
-   FIX-110's incident (critical fix first, then a revert of the culprit merge).
+   judged by its cause (ADR 0102, boros#1449): a *project* failure is FIX-110's incident (one re-run, then a critical
+   fix first, then a revert of the culprit merge); an *infrastructure* failure in a run that did run re-runs main's
+   failed jobs up to `ci.infraReruns` times with a growing wait, files no fix card and holds nothing, and once those
+   re-runs are spent holds new cards (`CI infrastructure failing on main`, with a digest note) until main's CI passes,
+   still with no fix card. A fix card of an incident is cancelled, its fang stopped, when main turns green at the
+   commit it was red at.
 10. The heart comments the card report on the issue, turns general lessons into a prey card, and moves the card
     to done. Project lessons are not in the card branch's diff: the PR description lists those the fang had reported
     when the PR was opened, and they reach the repository in a later lessons PR (see **Lessons** above).
