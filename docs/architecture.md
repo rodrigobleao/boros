@@ -597,10 +597,23 @@ take the room); once a quota window of a runtime its turn may run on (the pick o
 
 An analysis session (HEART-83, ADR 0087) is a planning-role agent that reads boros's own data read-only and answers one
 question with a report of findings, each with its evidence and proposals. It runs in a chat of its own, started from the
-operator, the API (`POST /api/projects/:slug/analyses`) or the CLI. In an ordinary chat nothing changes until the user applies a finding in
-the UI (`POST /api/chats/:id/review/apply`, `/skip`): each proposal is applied on its own through the audited actions,
-and the report exports as a PDF. In an autonomous chat the proposals of an accepted report apply at once. Before an analysis starts the UI shows what the last analysis of its type measurably
-cost (`GET /api/projects/:slug/analyses/:type/last`), never an estimate.
+operator, the API (`POST /api/projects/:slug/analyses`), the CLI or the **Analyze** control of a project's chat, which
+shows what the last analysis of the chosen type measurably cost (`GET /api/projects/:slug/analyses/:type/last`) before
+it starts, never an estimate.
+
+The accepted report is kept with the chat, and `GET /api/sessions/:id/messages` hands it to the UI as
+`ChatMessage.review` on the message that announces it, so the chat shows the report itself. What happens to its
+proposals follows the chat's mode:
+
+- In a **manual** chat nothing changes until the user acts on a finding in the report:
+  `POST /api/chats/:id/review/apply` runs the proposals of the listed findings (`{ findings }`, positions from 0), each
+  as its own audited action, and `POST /api/chats/:id/review/skip` marks them as not wanted. One finding is applied
+  on its own, or all the open ones together.
+- In an **autonomous** chat every finding with a proposal is applied as soon as the report is accepted, with no tap;
+  the report then shows them as applied.
+
+Every change publishes `review.updated`, on which the UI reads the chat's messages again. The report exports as a PDF,
+built in the browser.
 
 A new analysis type is added by one file in `brain/analyses/` (its question, sources and checklist); the file name is the
 type. No code changes.

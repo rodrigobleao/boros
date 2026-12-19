@@ -68,6 +68,7 @@ import { bearerMatches } from "./cli-token";
 import { operatorRoutes } from "./operator-routes";
 import { projectStatus } from "./projectStatus";
 import { releaseRoutes } from "./release";
+import { reviewRoutes, withReview } from "./review-routes";
 import { routingRevision, routingRoutes } from "./routing";
 
 const COOKIE = "boros_session";
@@ -411,7 +412,18 @@ export function createApp(d: AppDeps) {
     const project = c.req.query("project");
     return c.json(h.sessions.list(project === undefined ? null : project === "" ? null : project));
   });
-  app.get("/api/sessions/:id/messages", (c) => c.json(h.sessions.messages(c.req.param("id"))));
+  // An analysis chat's report travels on the message that announces it (HEART-83). A partial fake heart has no
+  // analyses: its chats carry no report.
+  const reviewOf = (id: string) => (typeof h.reviewOf === "function" ? h.reviewOf(id) : null);
+  app.get("/api/sessions/:id/messages", (c) => {
+    const id = c.req.param("id");
+    return c.json(withReview(h.sessions.messages(id), reviewOf(id)));
+  });
+  reviewRoutes(app, {
+    review: reviewOf,
+    apply: (id, findings) => h.applyFindings(id, findings),
+    skip: (id, findings) => h.skipFindings(id, findings),
+  });
   app.post("/api/head", async (c) => {
     const body = z.object({ project: z.string().nullable() }).parse(await c.req.json());
     return c.json(h.head(body.project));

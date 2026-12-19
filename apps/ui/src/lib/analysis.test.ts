@@ -8,6 +8,7 @@ import {
   pdfFileName,
   reportLines,
   reportPdf,
+  reviewChanged,
   reviewPath,
 } from "./analysis";
 
@@ -42,6 +43,12 @@ describe("analysis report", () => {
   it("applies one finding on its own", () => {
     expect(reviewPath("chat 1", "apply")).toBe("/api/chats/chat%201/review/apply");
     expect(findingsBody([1])).toEqual({ findings: [1] });
+  });
+
+  it("reads the chat again when the heart says its report changed", () => {
+    expect(reviewChanged({ type: "review.updated", sessionId: "c1", project: "app" }, "c1")).toBe(true);
+    expect(reviewChanged({ type: "review.updated", sessionId: "c2", project: "app" }, "c1")).toBe(false);
+    expect(reviewChanged({ type: "actions.updated" } as never, "c1")).toBe(false);
   });
 
   it("offers only open findings that have a proposal", () => {

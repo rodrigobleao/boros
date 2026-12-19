@@ -1,4 +1,4 @@
-import type { AnalysisFinding, AnalysisProposal, ReviewState } from "@boros/shared";
+import type { AnalysisFinding, AnalysisProposal, ReviewState, ServerMessage } from "@boros/shared";
 
 /**
  * The analysis report in the chat (HEART-83): what each finding says, whether it was applied or skipped, the measured
@@ -37,6 +37,11 @@ export function applicableFindings(review: ReviewState): number[] {
 /** The request path of apply or skip for a chat's review. */
 export function reviewPath(chatId: string, verb: "apply" | "skip"): string {
   return `/api/chats/${encodeURIComponent(chatId)}/review/${verb}`;
+}
+
+/** Whether a message from the heart says this chat's report changed, so its messages are read again. */
+export function reviewChanged(msg: ServerMessage, chatId: string): boolean {
+  return msg.type === "review.updated" && msg.sessionId === chatId;
 }
 
 /** The body of apply or skip: one finding on its own, or all that are open. */

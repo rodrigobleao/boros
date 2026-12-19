@@ -1,6 +1,6 @@
 import { BUILTIN_ANALYSIS_TYPES, type ReviewState } from "@boros/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import {
   applicableFindings,
   findingState,
@@ -10,9 +10,11 @@ import {
   pdfFileName,
   proposalLine,
   reportPdf,
+  reviewChanged,
   reviewPath,
 } from "../lib/analysis";
 import { api } from "../lib/api";
+import { LiveContext } from "../lib/hooks";
 
 const ACTION = "text-link underline hover:text-hover transition-colors";
 
@@ -37,6 +39,21 @@ export function AnalysisCostLine({ project, type }: { project: string; type: str
       ),
   });
   return <p className="text-sm text-muted">{lastCostLine(type, last.data)}</p>;
+}
+
+/**
+ * Reads a chat's messages again when the heart says its report changed (accepted, applied or skipped): the report
+ * travels on a message, and a message already shown is not sent twice. Without a live connection it does nothing.
+ */
+export function useReviewUpdates(chatId: string | undefined): void {
+  const live = useContext(LiveContext);
+  const qc = useQueryClient();
+  useEffect(() => {
+    if (!live || !chatId) return;
+    return live.on((msg) => {
+      if (reviewChanged(msg, chatId)) void qc.invalidateQueries({ queryKey: ["messages", chatId] });
+    });
+  }, [live, chatId, qc]);
 }
 
 /** An analysis report in the chat: every finding with its evidence and proposals, each applied or skipped on its own. */
