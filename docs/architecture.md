@@ -489,6 +489,9 @@ One open problem is one incident (HEART-98, `apps/heart/src/incidents/`). After 
   and that was not quiet before the restart, is never taken as quiet: it waits for its detector to raise and clear it.
 - States are `open`, `mitigating`, `mitigated` and `resolved` (`INCIDENT_STATES`); `Incidents.mark` moves one to
   `mitigating` or `mitigated`. Every state change is an `incident.changed` event, appended in the same transaction.
+- The operator's verification (#1454, wired by #1479 in `heart/registry-modules.ts`) is the `operator-verify` consumer of
+  `incident.changed`: a resolved incident closes its shadow record (proposal scored against the head commands in
+  `undo_log`), a mitigated incident that opens again gets one more operator run, and a second failure asks the user once.
 - `IncidentFollowUp` (HEART-158, `incidents/follow-up.ts`) keeps one GitHub issue per incident (`IncidentIssues`,
   `incidents/issues.ts`), titled `[<severity>] <title>`: a rise of the count gets at most one comment an hour, a state
   change a comment, and resolving closes the issue. When the incident needs a fix, `fixCard` writes the FIX card's
