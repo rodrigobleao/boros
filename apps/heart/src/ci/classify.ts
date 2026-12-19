@@ -2,8 +2,9 @@ import { z } from "zod";
 
 /**
  * Why CI failed, from GitHub Actions' own records (FIX-97). A red check says nothing by itself: jobs that never got a
- * runner (billing, no runner, an outage) are not the code's fault, a job that passes on a rerun of the same commit is
- * flaky, and only what remains is a code failure.
+ * runner (billing, no runner, an outage) are not the code's fault, nor are jobs that failed before reaching the project's
+ * own steps (a GitHub 5xx or a lost connection in checkout, boros#1421); a job that passes on a rerun of the same commit
+ * is flaky, and only what remains is a code failure.
  */
 
 // ---------- GitHub API payloads (validated at the boundary) ----------
@@ -72,6 +73,9 @@ export interface CiJob {
    * `step` is the step it was in.
    */
   timeout?: { minutes: number; step: string | null };
+  /** When the job started and ended: an aggregate job starts only once the jobs it needs ended (boros#1421). */
+  startedAt?: string;
+  completedAt?: string;
 }
 
 /** A job that ran this long before it was cancelled hit its timeout; a shorter one was stopped from outside. */
@@ -130,13 +134,17 @@ export function inspectionFrom(raw: unknown): CiInspection {
           .filter((s) => s.conclusion === "failure" || (timeout && s.conclusion === "cancelled"))
           .map((s) => s.name),
         ...(timeout ? { timeout } : {}),
+        ...(j.started_at ? { startedAt: j.started_at } : {}),
+        ...(j.completed_at ? { completedAt: j.completed_at } : {}),
         messages: texts.filter((m) => m !== ""),
         failures: notes
           .filter(
             (a) =>
               a.annotation_level === "failure" &&
               !INFRA_TEXT.test(`${a.message ?? ""}`) &&
-              !GENERIC.test(`${a.message ?? ""}`),
+              !GENERIC.test(`${a.message ?? ""}`) &&
+              // A runner's own note (no title) on a network failure names no test; a test's title stays a test.
+              !(!a.title && NETWORK.test(`${a.message ?? ""}`)),
           )
           .map((a) => (a.title || a.message || "").split("\n")[0]?.trim() ?? "")
           .filter((m) => m !== ""),
@@ -153,7 +161,7 @@ export function inspectionFrom(raw: unknown): CiInspection {
 // ---------- the verdict ----------
 
 /** Why jobs did not run. */
-export type InfraCause = "billing" | "no_runner" | "runner_lost" | "not_started";
+export type InfraCause = "billing" | "no_runner" | "runner_lost" | "network" | "setup" | "not_started";
 
 export type CiVerdict =
   | { kind: "none" }
@@ -194,13 +202,29 @@ const BILLING = /spending limit|payments? (have|has) failed|billing/i;
 const NO_RUNNER =
   /no runner|could not find any runners|waiting for a runner|not acquired by runner|no hosted runner|runner .*offline|not been able to find a runner/i;
 const RUNNER_LOST = /lost communication with the server|shutdown signal|runner .*(lost|stopped)/i;
+/**
+ * The network failed between the runner and a service (boros#1421): a GitHub 5xx, a connection GitHub refused or
+ * dropped, a name that did not resolve, a timeout.
+ */
+const NETWORK =
+  /returned error: 5\d\d|\b50[234] (Bad Gateway|Service Unavailable|Gateway Time-?out)\b|internal server error|failed to connect to \S+|could not resolve host|connection (timed out|reset|refused)|\b(ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN)\b|network timeout|operation timed out|RPC failed|early EOF/i;
 const INFRA_TEXT = new RegExp(
   `${BILLING.source}|${NO_RUNNER.source}|${RUNNER_LOST.source}|job was not started`,
   "i",
 );
 
-/** GitHub's own note on any failed step: it names no test. */
-const GENERIC = /^Process completed with exit code \d+\.?$/;
+/** GitHub's own note on any failed step or failed process: it names no test. */
+const GENERIC =
+  /^(Process completed with exit code \d+\.?|The process '[^']*' failed with exit code \d+\.?)$/;
+
+/**
+ * Steps that prepare the runner, before the project's own: GitHub's job setup and teardown, and the actions that check
+ * out the code and install the toolchain (boros#1421). A job that failed only in them never reached the project.
+ */
+const SETUP_STEP =
+  /^(Set up job|Complete job|Initialize containers|Stop containers|(Post )?Run (actions\/(checkout|setup-[\w-]+|cache|download-artifact)|pnpm\/action-setup)@)/i;
+/** Steps that fetch dependencies: the project's failure (a stale lockfile), unless the network failed under them. */
+const INSTALL_STEP = /\b(pnpm|npm|yarn|bun) (install|ci)\b/i;
 
 const ACTION: Record<InfraCause, string> = {
   billing:
@@ -209,6 +233,10 @@ const ACTION: Record<InfraCause, string> = {
     "Check that a runner for the workflow's `runs-on` label is online (a self-hosted runner may be stopped). boros re-runs CI by itself when jobs start again.",
   runner_lost:
     "Usually a GitHub Actions hiccup; check https://www.githubstatus.com. boros re-runs CI by itself when jobs start again.",
+  network:
+    "GitHub or the network failed under the jobs (a 5xx, a refused connection, a timeout); check https://www.githubstatus.com. boros re-runs CI by itself when jobs start again.",
+  setup:
+    "The jobs failed while GitHub prepared the runner (checkout or toolchain setup), before the project's steps; check https://www.githubstatus.com. boros re-runs CI by itself when jobs start again.",
   not_started:
     "GitHub Actions did not start the jobs: check https://www.githubstatus.com and the repository's Actions settings. boros re-runs CI by itself when jobs start again.",
 };
@@ -224,6 +252,13 @@ function infraCause(job: CiJob): InfraCause | null {
   if (job.conclusion === "cancelled") return "no_runner";
   if (job.steps === 0) return "not_started";
   if (job.conclusion === "startup_failure") return "not_started";
+  // A job that failed only in setup steps never reached the project's own steps (boros#1421).
+  const failed = job.failedSteps;
+  const network = job.messages.some((m) => NETWORK.test(m));
+  if (failed.length > 0 && failed.every((s) => SETUP_STEP.test(s))) return network ? "network" : "setup";
+  // The network failed while it fetched the code or the dependencies, or with no step on record: not the project's.
+  // A project step (tests, lint, build) that failed stays the project's failure, whatever its log says.
+  if (network && failed.every((s) => SETUP_STEP.test(s) || INSTALL_STEP.test(s))) return "network";
   return null;
 }
 
@@ -274,21 +309,40 @@ export function classify(inspection: CiInspection | null): CiVerdict {
   // An aggregate job ("ci" needing the others) fails only because jobs of its run were cancelled: it names no test and
   // carries no failure of its own, so the cancelled jobs are the cause, not the code.
   const cancelledRuns = new Set(bad.filter((j) => j.conclusion === "cancelled").map((j) => j.run));
+  // The same for jobs of its run that failed for infrastructure reasons (boros#1421), told from a project job that also
+  // names no test by when it started: an aggregate starts only after every job it needs ended.
+  const infraJobs = bad.filter((j) => j.conclusion !== "cancelled" && infraCause(j) !== null);
+  const afterInfra = (j: CiJob) => {
+    const before = infraJobs.filter((i) => i.run === j.run && i !== j);
+    const start = j.startedAt ? Date.parse(j.startedAt) : Number.NaN;
+    return (
+      before.length > 0 &&
+      Number.isFinite(start) &&
+      before.every((i) => i.completedAt !== undefined && Date.parse(i.completedAt) <= start)
+    );
+  };
   const downstream = (j: CiJob) =>
-    j.conclusion === "failure" && j.failures.length === 0 && cancelledRuns.has(j.run);
+    j.conclusion === "failure" && j.failures.length === 0 && (cancelledRuns.has(j.run) || afterInfra(j));
+  const downstreamCause = (j: CiJob): InfraCause =>
+    cancelledRuns.has(j.run)
+      ? "no_runner"
+      : (infraJobs.map((i) => (i.run === j.run ? infraCause(i) : null)).find((c) => c !== null) ??
+        "not_started");
   // The aggregate of a run with a timed-out job is red only because of it: the timed-out job is the failure.
   const timedRuns = new Set(bad.filter((j) => j.timeout).map((j) => j.run));
   const echo = (j: CiJob) => downstream(j) && timedRuns.has(j.run);
   const infra = bad
     .filter((j) => !echo(j))
-    .map((j) => ({ job: j, cause: infraCause(j) ?? (downstream(j) ? "no_runner" : null) }));
+    .map((j) => ({ job: j, cause: infraCause(j) ?? (downstream(j) ? downstreamCause(j) : null) }));
   const code = infra.filter((x) => x.cause === null).map((x) => x.job);
   if (code.length === 0) {
     const causes = infra.map((x) => x.cause as InfraCause);
-    const cause = (["billing", "no_runner", "runner_lost", "not_started"] as const).find((c) =>
-      causes.includes(c),
+    const cause = (["billing", "no_runner", "runner_lost", "network", "setup", "not_started"] as const).find(
+      (c) => causes.includes(c),
     ) as InfraCause;
-    const said = [...new Set(bad.flatMap((j) => j.messages).filter((m) => INFRA_TEXT.test(m)))];
+    const said = [
+      ...new Set(bad.flatMap((j) => j.messages).filter((m) => INFRA_TEXT.test(m) || NETWORK.test(m))),
+    ];
     const detail =
       said[0] ??
       `${bad.length} job${bad.length === 1 ? "" : "s"} (${bad.map((j) => j.name).join(", ")}) ended ${bad[0]?.conclusion ?? "failed"} without CI running them to a result.`;

@@ -695,7 +695,9 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
    (manifests, lockfiles, agent files) does not raise risk (FIX-209).
 9. The **merge queue** merges one PR at a time: it rebases the branch on the latest default branch, waits for CI and
    squash-merges. A red CI is classified from GitHub Actions' own records (`apps/heart/src/ci/`, FIX-97):
-   *infrastructure* (jobs that ran no step: billing, no runner, an outage) never blocks the card, it opens one CI
+   *infrastructure* (jobs that ran no step: billing, no runner, an outage; jobs that failed only in setup steps, or on a
+   GitHub 5xx, a failed connection, a network timeout or a lost runner, and an aggregate job red only because of them,
+   boros#1421) never blocks the card, it opens one CI
    incident and the card waits with its PR, holding no agent slot; a *code* failure goes to the self-healing CI
    (HEART-29). The same infrastructure failure or failing test on 2+ cards within 30 minutes is systemic: merges and
    CI-only retries pause while cards keep coding up to their PR. The tick probes the open incident every 5 minutes:

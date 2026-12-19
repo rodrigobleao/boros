@@ -1,0 +1,3 @@
+# Reruns of a CI run that failed only for infrastructure reasons (a GitHub 5xx, a lost connection, a lost runner, a
+# platform cancellation) before boros reports it (boros#1421); the reruns themselves come with boros#1449 and boros#1450.
+infraReruns: 3

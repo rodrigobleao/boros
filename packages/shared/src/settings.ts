@@ -3,6 +3,7 @@ import { aisSection } from "./settings/ais";
 import { alwaysFeastingSection } from "./settings/alwaysFeasting";
 import { archiveSection } from "./settings/archive";
 import { cardsSection } from "./settings/cards";
+import { ciSection } from "./settings/ci";
 import { commandsSection } from "./settings/commands";
 import { detectorsSection } from "./settings/detectors";
 import { diskSection } from "./settings/disk";
@@ -83,6 +84,7 @@ export const SETTINGS_SECTIONS = {
   lessons: lessonsSection,
   operator: operatorSection,
   slo: sloSection,
+  ci: ciSection,
 };
 
 export const SettingsSchema = z.object(SETTINGS_SECTIONS);

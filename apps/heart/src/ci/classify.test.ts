@@ -253,3 +253,148 @@ describe("a job cancelled at its timeout is a code failure (FIX-254)", () => {
     expect(v).not.toHaveProperty("timeouts");
   });
 });
+
+describe("CI infrastructure failures are not the project's (boros#1421)", () => {
+  const CHECKOUT = "Run actions/checkout@v4";
+  const E503 =
+    "unable to access 'https://github.com/rodrigobleao/boros/': The requested URL returned error: 503";
+  /** A job of run 1 that started at `from` and ended at `to` (minutes past 10:00). */
+  const timed = (over: Partial<CiJob>, from: number, to: number): CiJob =>
+    job({
+      startedAt: `2026-12-11T10:${String(from).padStart(2, "0")}:00Z`,
+      completedAt: `2026-12-11T10:${String(to).padStart(2, "0")}:00Z`,
+      ...over,
+    });
+  const aggregate = timed({ name: "CI passed", failedSteps: ["Every check succeeded"] }, 10, 11);
+
+  it("reads main's run 50378593969, every failed job failing in actions/checkout with a 503, as infrastructure", () => {
+    const v = classify(recorded("checkout-503"));
+    expect(v).toMatchObject({
+      kind: "infrastructure",
+      cause: "network",
+      signature: "infra:network",
+      sha: "693db7a1dcefd6996ddb3aa5276ed99a9add1ced",
+    });
+    if (v.kind !== "infrastructure") return;
+    expect(v.detail).toContain("The requested URL returned error: 503");
+    expect(v).not.toHaveProperty("cancelled");
+  });
+
+  it("names no failing test after git's exit code or a 503 note", () => {
+    const failures = recorded("checkout-503").jobs.flatMap((j) => j.failures);
+    expect(failures).toEqual([]);
+  });
+
+  it("calls a job that failed only in setup steps infrastructure", () => {
+    const v = classify(
+      at([job({ failedSteps: ["Set up job"] }), job({ name: "lint", conclusion: "success" })]),
+    );
+    expect(v).toMatchObject({ kind: "infrastructure", cause: "setup" });
+    const tool = classify(
+      at([job({ failedSteps: ["Run actions/setup-node@v4", "Run pnpm/action-setup@v4"] })]),
+    );
+    expect(tool).toMatchObject({ kind: "infrastructure", cause: "setup" });
+  });
+
+  it("calls a log showing a GitHub 5xx infrastructure", () => {
+    const v = classify(at([job({ failedSteps: [CHECKOUT], messages: [E503] })]));
+    expect(v).toMatchObject({ kind: "infrastructure", cause: "network" });
+    const bad = classify(at([job({ failedSteps: [], messages: ["fatal: HTTP 502 Bad Gateway"] })]));
+    expect(bad).toMatchObject({ kind: "infrastructure", cause: "network" });
+  });
+
+  it("calls 'Failed to connect to github.com' infrastructure", () => {
+    const v = classify(
+      at([
+        job({
+          failedSteps: [CHECKOUT],
+          messages: [
+            "unable to access 'https://github.com/o/r/': Failed to connect to github.com port 443 after 22 ms: Could not connect to server",
+          ],
+        }),
+      ]),
+    );
+    expect(v).toMatchObject({ kind: "infrastructure", cause: "network" });
+  });
+
+  it("calls a network timeout while dependencies install infrastructure", () => {
+    const v = classify(
+      at([
+        job({
+          failedSteps: ["Run pnpm install --frozen-lockfile"],
+          messages: [
+            "request to https://registry.npmjs.org/zod failed, reason: connect ETIMEDOUT 104.16.0.35:443",
+          ],
+        }),
+      ]),
+    );
+    expect(v).toMatchObject({ kind: "infrastructure", cause: "network" });
+  });
+
+  it("calls a lost runner infrastructure", () => {
+    const v = classify(
+      at([
+        job({
+          failedSteps: ["Run pnpm test"],
+          messages: [
+            "The runner has received a shutdown signal. This can happen when the runner service is stopped.",
+          ],
+        }),
+      ]),
+    );
+    expect(v).toMatchObject({ kind: "infrastructure", cause: "runner_lost" });
+  });
+
+  it("calls a platform cancellation infrastructure", () => {
+    const v = classify(at([job({ conclusion: "cancelled", steps: 4, failedSteps: [] })]));
+    expect(v).toMatchObject({ kind: "infrastructure", cause: "no_runner" });
+  });
+
+  it("does not call an aggregate job red only because of infrastructure failures a project failure", () => {
+    const v = classify(
+      at([
+        timed({ name: "unit", failedSteps: [CHECKOUT], messages: [E503] }, 0, 1),
+        timed({ name: "lint", conclusion: "success" }, 0, 5),
+        aggregate,
+      ]),
+    );
+    expect(v).toMatchObject({ kind: "infrastructure", cause: "network" });
+  });
+
+  it("calls a job that failed in a project step a project failure", () => {
+    for (const step of ["Run pnpm test", "Run pnpm lint", "Run pnpm build"]) {
+      const v = classify(at([job({ failedSteps: [step] })]));
+      expect(v).toMatchObject({ kind: "code", failing: [`unit › ${step}`] });
+    }
+  });
+
+  it("calls a project step that failed with a network error in its log a project failure", () => {
+    const v = classify(
+      at([job({ failedSteps: ["Run pnpm test"], messages: ["Error: connect ECONNREFUSED 127.0.0.1:5432"] })]),
+    );
+    expect(v).toMatchObject({ kind: "code", failing: ["unit › Run pnpm test"] });
+  });
+
+  it("calls a dependency install that failed without a network error a project failure", () => {
+    const v = classify(
+      at([
+        job({
+          failedSteps: ["Run pnpm install --frozen-lockfile"],
+          messages: ["ERR_PNPM_OUTDATED_LOCKFILE"],
+        }),
+      ]),
+    );
+    expect(v).toMatchObject({ kind: "code" });
+  });
+
+  it("calls a project job that failed beside a checkout 503 a project failure", () => {
+    const v = classify(
+      at([
+        timed({ name: "unit", failedSteps: [CHECKOUT], messages: [E503] }, 0, 1),
+        timed({ name: "lint", failedSteps: ["Run pnpm lint"] }, 0, 5),
+        aggregate,
+      ]),
+    );
+    expect(v).toMatchObject({ kind: "code", failing: ["lint › Run pnpm lint"] });
+  });
+});
