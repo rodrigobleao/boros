@@ -15,3 +15,6 @@ when it is no longer true.
 - apps/watchdog can use node:sqlite (imports.test.ts allows every node: import, and esbuild leaves it external in the bundle); bundle.test.ts still passes (HEART-91)
 - apps/watchdog/src/rollback.test.ts builds HealthFacts literals: a new required HealthFacts field breaks its typecheck, so add new health fields as optional or ask for that file (HEART-181)
 - apps/watchdog's imports.test.ts reads only the flat src/ folder: keep new watchdog modules directly in apps/watchdog/src, not in subfolders, or they escape the import check (HEART-92)
+- apps/watchdog's repair incident file is shared with the repair agent (repair.ts finish → restore.ts appendToIncident): the heart must not remove it while it is marked `repairing` (boros#982)
+- A typecheck finding listing TS2307 'Cannot find module vitest' in every test file (apps/heart or apps/watchdog) is a half-installed worktree, not the card's code: run the clean reinstall and re-run typecheck before treating it as report_bug (boros#982)
+- A watchdog card whose criteria say '(test)' but whose write scope lists only apps/watchdog/src/*.ts sources needs a scope request for its test files up front (boros#1501) (boros#1501)
