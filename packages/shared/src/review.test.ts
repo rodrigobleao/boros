@@ -46,7 +46,7 @@ describe("analysis proposals", () => {
       ["a card update", { action: "update_card", card: "#12", reason: "narrow it", changes: { title: "x" } }],
       [
         "a priority change",
-        { action: "set_priority", cards: [{ card: "#1", priority: "high" }], reason: "first" },
+        { action: "set_priority", cards: [{ card: "boros#1", priority: "high" }], reason: "first" },
       ],
     ];
     for (const [name, proposal] of proposals) {
@@ -55,11 +55,37 @@ describe("analysis proposals", () => {
   });
   it("refuses a set_priority with a priority or rank the heart would refuse", () => {
     const base = { action: "set_priority", reason: "x" };
-    expect(AnalysisProposal.safeParse({ ...base, cards: [{ card: "#1", priority: "urgent" }] }).success).toBe(
+    const ok = { card: "boros#1", priority: "high" };
+    expect(AnalysisProposal.safeParse({ ...base, cards: [ok] }).success).toBe(true);
+    expect(AnalysisProposal.safeParse({ ...base, cards: [{ ...ok, priority: "urgent" }] }).success).toBe(
       false,
     );
+    expect(AnalysisProposal.safeParse({ ...base, cards: [{ ...ok, rank: 0 }] }).success).toBe(false);
+  });
+  it("refuses a set_priority whose card is not a card's own id", () => {
+    const base = { action: "set_priority", reason: "x" };
     expect(
-      AnalysisProposal.safeParse({ ...base, cards: [{ card: "#1", priority: "high", rank: 0 }] }).success,
+      AnalysisProposal.safeParse({ ...base, cards: [{ card: "HEART-1", priority: "high" }] }).success,
+    ).toBe(true);
+    expect(AnalysisProposal.safeParse({ ...base, cards: [{ card: "#1", priority: "high" }] }).success).toBe(
+      false,
+    );
+  });
+  it("refuses a set_priority that names a card twice", () => {
+    const cards = [
+      { card: "boros#1", priority: "high" },
+      { card: "boros#1", priority: "low" },
+    ];
+    expect(AnalysisProposal.safeParse({ action: "set_priority", cards, reason: "x" }).success).toBe(false);
+  });
+  it("refuses an update_card whose changes the heart would refuse", () => {
+    const base = { action: "update_card", card: "#12", reason: "x" };
+    expect(AnalysisProposal.safeParse({ ...base, changes: { priority: "low", rank: 2 } }).success).toBe(true);
+    expect(AnalysisProposal.safeParse({ ...base, changes: {} }).success).toBe(false);
+    expect(AnalysisProposal.safeParse({ ...base, changes: { risk: "low" } }).success).toBe(false);
+    expect(AnalysisProposal.safeParse({ ...base, changes: { priority: "urgent" } }).success).toBe(false);
+    expect(
+      AnalysisProposal.safeParse({ ...base, changes: { description: "a", descriptionAppend: "b" } }).success,
     ).toBe(false);
   });
   it("refuses an action that is not a command shape", () => {

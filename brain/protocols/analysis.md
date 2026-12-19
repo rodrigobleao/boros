@@ -57,5 +57,6 @@ End your final message with one block. Anything else you write is not part of th
 - A proposal is one of the existing command shapes: `run_command`, an operator action (`eat`, `bite`, `bask`,
   `resume_quota`, `pause_interviews`, `resume_interviews`, `skip_interview`, `requeue_interview`), a heart action
   (`restart_heart`, `update_heart`, `run_doctor`, `set_setting`) or a card action (`cancel_card`, `retry_card`,
-  `update_card`, `set_priority`), written as the head writes it. A report with a finding without evidence, or a
+  `update_card`, `set_priority`), written as the head writes it. `set_priority` names each card by its own id
+  (`repo#<number>`, never a bare `#<number>`) and at most once. A report with a finding without evidence, or a
   proposal of another shape, is refused as a whole.
