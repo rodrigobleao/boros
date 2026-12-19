@@ -1,9 +1,10 @@
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { readConfig, type WatchdogConfig } from "./config";
+import { linkIncidentsFolder, readConfig, type WatchdogConfig } from "./config";
 import { httpHealthClient } from "./health";
 import { launchctl } from "./launchctl";
 import { macNotifier, notify, webPushLoaded, webPushSender } from "./notify";
+import { allowIncidentsWrites } from "./sandbox";
 import { loadStatus } from "./status";
 import { waitingVolume } from "./volume";
 import { Watchdog } from "./watchdog";
@@ -46,6 +47,13 @@ function knownSecrets(config: WatchdogConfig): string[] {
 function start(config: WatchdogConfig): void {
   const log = logger(config.logFile);
   const now = () => new Date();
+  try {
+    // Every incident writer goes through <stateDir>/incidents, linked to the configured folder.
+    allowIncidentsWrites(linkIncidentsFolder(config));
+  } catch (e) {
+    // The watchdog must keep supervising the heart: its incidents stay in <stateDir>/incidents meanwhile.
+    log(`incidents folder: ${e instanceof Error ? e.message : String(e)}`);
+  }
   const watchdog = new Watchdog({
     now,
     health: httpHealthClient({ url: config.healthUrl, tokenFile: config.tokenFile }),
