@@ -52,6 +52,27 @@ describe("a card's waiting state", () => {
     expect(cardWaiting(input({ wait: "quota" }))?.reason).toContain("usage");
     expect(cardWaiting(input({ wait: null }))?.reason).toBe("no progress recorded");
   });
+
+  it("names a CI infrastructure rerun with its count, at once and also while the card merges", () => {
+    const infraRerun = {
+      sha: "a".repeat(40),
+      cause: "network",
+      detail: "503",
+      reruns: 2,
+      max: 3,
+      since: new Date(ago(1)).toISOString(),
+    };
+    for (const status of ["review", "in_progress", "merging"] as const) {
+      const w = cardWaiting(
+        input({ card: { id: "APP-1", status }, progressAt: ago(1), wait: "owned", infraRerun }),
+      );
+      expect(w).toEqual({
+        reason: "CI failed on GitHub infrastructure, rerunning (2/3)",
+        since: infraRerun.since,
+      });
+    }
+    expect(cardWaiting(input({ wait: null, infraRerun }))?.reason).not.toBe("no progress recorded");
+  });
 });
 
 describe("the board's waiting state", () => {
