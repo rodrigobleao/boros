@@ -190,6 +190,13 @@ feast:
   shares: {}
   # Eat-locked project slugs: nothing turns their eat on until the slug is removed from this list (FIX-232).
   eatLocked: []
+  # The operator's budget (boros#1455, ADR 0103): past turnsPerHour turns in the last hour or tokensPerDay tokens in
+  # the last 24 hours, incidents wait in a queue, most severe first; once a quota window reaches quotaGuard, only
+  # flow-stopping incidents wake it.
+  operator:
+    turnsPerHour: 12
+    tokensPerDay: 2000000
+    quotaGuard: 0.9
 
 alwaysFeasting:
   enabled: true
