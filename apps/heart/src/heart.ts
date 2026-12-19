@@ -706,6 +706,8 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
         const slug = incident.project === "" ? BOROS_SLUG : incident.project;
         return this.projects.list().some((p) => p.slug === slug) ? slug : null;
       },
+      // The shadow record is built by HeartOperatorVerify's init, after this constructor: read it per call.
+      shadow: { tools: (incident, tools) => this.operatorShadow.tools(incident, tools) },
       hold: (project) =>
         this.safety.killReason(project) ??
         (this.safety.breakers.isOpen(project) ? `the circuit breaker of ${project} is open` : null),

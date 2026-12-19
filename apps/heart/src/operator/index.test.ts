@@ -67,6 +67,9 @@ function operatorHeart(
       openedAt: now,
       seenAt: now,
     };
+    // These tests exercise the acting operator: shadow mode (ADR 0087) is covered in heart/operator-shadow.test.ts.
+    const record = { mode: "acting", hits: 0, misses: 0, streak: 0, proposals: [] };
+    t.heart.d.db.kvSet(`operator.type.${detector}`, JSON.stringify(record));
     const [change] = t.heart.incidents.follow({ raised: [signal], cleared: [] }, []);
     if (!change) throw new Error("no incident opened");
     return change.incident;
