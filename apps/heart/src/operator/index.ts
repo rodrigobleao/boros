@@ -53,6 +53,10 @@ export interface OperatorDeps {
   projectOf(incident: Incident): string | null;
   /** Why the kill switch or an open circuit breaker covers the project; null when nothing does. */
   hold(project: string): string | null;
+  /** The shadow mode record: wraps the operator's tools so a shadow-mode call is recorded as a proposal and not run. */
+  shadow?: {
+    tools(incident: Pick<Incident, "id" | "detector">, tools: readonly InspectorTool[]): InspectorTool[];
+  };
   /** Start the operator's session (routing role `operator`), with the given id. */
   start(spec: OperatorStart): void;
   /** One turn of the session, from the heart; resolves to the reply. */
@@ -153,12 +157,41 @@ export class Operator {
   toolsFor(sessionId: string, run: ActionRunner): InspectorTool[] | null {
     const known = this.runs.get(sessionId);
     if (!known) return null;
-    return operatorTools({
+    const tools = operatorTools({
       incident: known.incident,
       run,
       hold: () => this.holdOf(known.project),
       acted: (call) => known.acted.push(call),
     });
+    return this.d.shadow ? this.d.shadow.tools(known.incident, tools) : tools;
+  }
+
+  /**
+   * One more operator run for an incident whose mitigation did not hold (the verifier's `again`): a new session whose
+   * first message says why. Refused like any run while the operator is disabled or a hold covers the project.
+   */
+  again(incident: Incident, why: string): void {
+    const project = this.d.projectOf(incident);
+    if (!project) {
+      this.d.warn(`operator: ${incidentName(incident)} has no registered project for another run`);
+      return;
+    }
+    const held = this.holdOf(project);
+    if (held !== null) {
+      this.d.warn(`operator: no further run for ${incidentName(incident)}: ${held}`);
+      return;
+    }
+    let id: string;
+    try {
+      id = this.startRun(incident, project);
+    } catch (e) {
+      const reason = e instanceof Error ? e.message : String(e);
+      this.d.warn(`operator: could not start another run for ${incidentName(incident)}: ${reason}`);
+      this.d.tell(project, failedReportText(incident, `its extra session could not start: ${reason}`, []));
+      return;
+    }
+    const run = this.run(id, why).finally(() => this.pending.delete(run));
+    this.pending.add(run);
   }
 
   /** Why the operator must stop for this project now: `enabled: false`, the kill switch or an open breaker. */
@@ -198,12 +231,15 @@ export class Operator {
    * The run's turns: the incident, then its report, asked once more when the reply holds none; at most two turns, then
    * it is told and ended.
    */
-  private async run(id: string): Promise<void> {
+  private async run(id: string, why?: string): Promise<void> {
     const known = this.runs.get(id);
     if (!known) return;
     const { incident, project, acted } = known;
     try {
-      let reply = await this.d.send(id, incidentBrief(incident));
+      let reply = await this.d.send(
+        id,
+        why === undefined ? incidentBrief(incident) : `${why}\n\n${incidentBrief(incident)}`,
+      );
       let parsed = parseOperatorReport(reply.text);
       if (!parsed.ok && !reply.isError) {
         reply = await this.d.send(id, reportAgain(parsed.why));
