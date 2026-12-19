@@ -39,7 +39,8 @@ The `slo` section (boros#372) holds boros's own service level objectives, each m
 running heart at most `release.maxLagMinutes` (60) behind the newest release; the board at most
 `board.maxStaleSeconds` (180, three `github.reconcileSeconds` intervals) behind GitHub, sampled each minute of the window from the board listings the event log
 records (a basked project and the minutes GitHub was unreachable are not counted); no Ready card waiting more than `ready.maxWaitMinutes` (2) with quota while
-boros eats; a blocked card remedied within `blocked.remedyMinutes` (15). Each `target` is the share of good outcomes
+boros eats; a blocked card remedied within `blocked.remedyMinutes` (15), leaving out a card blocked because its CI
+failed on infrastructure (`ci_infrastructure`, `ci_cancelled`; boros#1451). Each `target` is the share of good outcomes
 asked for; the rest is the SLO's error budget, and an SLO whose bad outcomes exceed it is burned.
 Each SLO is also measured over a short window, `slo.shortWindowHours` (default 24), over the same outcomes
 (boros#1375, ADR 0097): with fewer than `slo.shortWindowMinOutcomes` (default 10) outcomes in it, any bad outcome counts

@@ -5,6 +5,7 @@ import { tempDir } from "../../test/temp";
 import { LadderStore } from "../autopilot/ladder";
 import { Db } from "../db/database";
 import { EventLog } from "../events/log";
+import { CardStops } from "../pipeline/card-stops";
 import type { SloThresholds } from "./slo";
 import { computeSlos } from "./slo";
 import { notEating, parseTagDates, quotaOut, sloInputs } from "./sources";
@@ -319,6 +320,34 @@ describe("board SLO from the recorded listings (boros#1374)", () => {
     connectivity(stall, "offline");
     connectivity(stall + HOUR, "online");
     expect(board()).toMatchObject({ total: 7 * 24 * 60 + 1 - 60, bad: 0 });
+  });
+});
+
+describe("CI infrastructure failures in the SLO samples (boros#1451)", () => {
+  /** A stop of `card` for `cause` recorded at `when`, as the runner records it with the blocked status. */
+  function stop(when: number, card: string, cause: string): void {
+    new CardStops(db, () => new Date(when)).record("p", card, cause, "why", { kind: "digest", why: "x" });
+  }
+
+  it("leaves a card blocked for CI infrastructure out of the blocked SLO", () => {
+    const t0 = NOW - 3 * HOUR;
+    stop(t0, "p#1", "ci_infrastructure");
+    status(t0, "p#1", "merging", "blocked");
+    stop(t0 + 10 * MIN, "p#2", "ci_cancelled");
+    status(t0 + 10 * MIN, "p#2", "merging", "blocked");
+    expect(inputs().blocked).toEqual([]);
+    const slo = computeSlos(inputs(), T).slos.find((s) => s.id === "blocked");
+    expect(slo?.bad ?? 0).toBe(0);
+  });
+
+  it("still counts a card blocked for a code failure, also after an earlier infrastructure stop", () => {
+    const t0 = NOW - 3 * HOUR;
+    stop(t0, "p#1", "ci_infrastructure");
+    status(t0, "p#1", "merging", "blocked");
+    status(t0 + 5 * MIN, "p#1", "blocked", "ready");
+    stop(t0 + HOUR, "p#1", "ci_failed");
+    status(t0 + HOUR, "p#1", "merging", "blocked");
+    expect(inputs().blocked).toEqual([{ project: "p", card: "p#1", blockedAt: t0 + HOUR, remediedAt: null }]);
   });
 });
 

@@ -47,6 +47,11 @@ const Stored = z.object({
    * first, so its done comes after its cancel and still closes the breaker, also after later tries were freed too.
    */
   freed: z.array(z.string()).default([]),
+  /**
+   * Whether a red main opened it (boros#1451): such a breaker closes as soon as main reads red no more, whatever its
+   * half-open try is doing. A reopening after a failed try keeps it.
+   */
+  mainRed: z.boolean().default(false),
 });
 type Stored = z.infer<typeof Stored>;
 export type StoredFailure = z.infer<typeof Failure>;
@@ -65,6 +70,7 @@ const CLOSED: Stored = {
   diagnosis: null,
   trialRed: null,
   freed: [],
+  mainRed: false,
 };
 
 /** The title the diagnosis gives the FIX card it files for a test failing on several cards (breaker-diagnosis.ts). */
@@ -116,6 +122,12 @@ export type TrialFate = "live" | "merged" | "done" | "blocked" | "ended" | "unkn
 /** The fates that settle a half-open try. */
 export type TrialEnd = Exclude<TrialFate, "live" | "unknown">;
 
+/**
+ * The block causes of a CI that failed on infrastructure (boros#1421's classification: cancelled, a GitHub 5xx, a lost
+ * runner) rather than on the change (boros#1451): a half-open try blocked for one of them is freed, never failed.
+ */
+const INFRA_CAUSES: ReadonlySet<BlockCause> = new Set<BlockCause>(["ci_infrastructure", "ci_cancelled"]);
+
 /** Whether a fate ends with the card done, which closes the breaker. */
 function isDone(fate: TrialFate): fate is "merged" | "done" {
   return fate === "merged" || fate === "done";
@@ -129,6 +141,11 @@ export interface BreakerDeps {
   event: (e: BreakerEvent) => void;
   /** What became of a half-open try's card, for the reconcile (boros#1428); absent: the breaker never reconciles. */
   trialFate?: (project: string, card: string) => TrialFate;
+  /**
+   * Whether the project's main is red now (an open incident; an infrastructure failure on main is not one), for the
+   * breaker a red main opened (boros#1451); absent: such a breaker waits for its half-open try, as before.
+   */
+  mainRed?: (project: string) => boolean;
 }
 
 /**
@@ -162,6 +179,7 @@ export class Breakers {
   }
 
   view(project: string): BreakerView {
+    this.settleMain(project);
     this.settleTrial(project);
     const s = this.read(project);
     const state =
@@ -278,6 +296,24 @@ export class Breakers {
     );
   }
 
+  /** Whether this breaker was opened by a red main that reads red no more (boros#1451). */
+  private mainGreen(project: string, s: Stored): boolean {
+    return s.openedAt !== null && s.mainRed && this.d.mainRed !== undefined && !this.d.mainRed(project);
+  }
+
+  /**
+   * A breaker a red main opened closes at once when main reads green again (boros#1451): the cause is gone, so its
+   * half-open try has nothing left to prove (2026-12-18: FIX-299 boros#1419 kept it shut after a re-run turned main
+   * green). Returns whether it closed.
+   */
+  private settleMain(
+    project: string,
+    why = `main of ${project} is green again, so the red main that opened it is gone`,
+  ): boolean {
+    if (!this.mainGreen(project, this.read(project))) return false;
+    return this.close(project, why);
+  }
+
   /** Whether the breaker is not closed: the project's eat waits for it rather than ending. */
   isOpen(project: string): boolean {
     return this.read(project).openedAt !== null;
@@ -357,14 +393,31 @@ export class Breakers {
    */
   mainRed(project: string, why: string): void {
     if (this.read(project).openedAt !== null) return;
-    this.open(project, why, false, 0, false);
+    this.open(project, why, false, 0, false, true);
   }
 
-  /** A card was blocked for `cause`: when it was the half-open try, the breaker opens again for twice as long. */
+  /**
+   * A card was blocked for `cause`: when it was the half-open try, the breaker opens again for twice as long. Not when
+   * a red main opened it and main is green now: the try counts as a success and the breaker closes, whatever the stop
+   * (a FIX card ending no_changes since a re-run already turned main green, boros#1451). A try blocked for CI
+   * infrastructure says nothing of the change: it is freed, so another card may try (boros#1451).
+   */
   blocked(project: string, card: string, cause: BlockCause): void {
     const s = this.read(project);
-    if (s.openedAt !== null && s.trial === card)
-      this.open(project, `${card}, its half-open try, was blocked (${cause})`, true);
+    if (s.openedAt === null || s.trial !== card) return;
+    if (this.settleMain(project, trialOnGreenMain(project, card, cause))) return;
+    if (INFRA_CAUSES.has(cause)) this.free(project, s, card);
+    else this.open(project, `${card}, its half-open try, was blocked (${cause})`, true);
+  }
+
+  /** Free the half-open try: another card may try, and a later done of this one still closes the breaker. */
+  private free(project: string, s: Stored, card: string): void {
+    this.save(project, {
+      ...s,
+      trial: null,
+      trialRed: null,
+      freed: [...s.freed.filter((c) => c !== card), card],
+    });
   }
 
   /** A card merged: a half-open try's merge closes the breaker; any merged card's failures count no more. */
@@ -406,14 +459,10 @@ export class Breakers {
       return;
     }
     if (s.trial !== card) return;
-    if (fate === "blocked") this.open(project, `${card}, its half-open try, was blocked`, true);
-    else if (fate === "ended")
-      this.save(project, {
-        ...s,
-        trial: null,
-        trialRed: null,
-        freed: [...s.freed.filter((c) => c !== card), card],
-      });
+    if (fate === "blocked") {
+      if (!this.settleMain(project, trialOnGreenMain(project, card, null)))
+        this.open(project, `${card}, its half-open try, was blocked`, true);
+    } else if (fate === "ended") this.free(project, s, card);
   }
 
   /**
@@ -423,6 +472,7 @@ export class Breakers {
    * not another card took the try meanwhile: the cancelled run's end starts the next card before its done is recorded.
    */
   reconcile(project: string): void {
+    if (this.settleMain(project)) return;
     const s = this.read(project);
     if (s.openedAt === null || !this.d.trialFate) return;
     for (const card of s.freed) {
@@ -499,7 +549,14 @@ export class Breakers {
    * Open the breaker. `again`: a failed half-open try doubles the last cool-down. `coolDownMs` overrides the
    * cool-down of this opening (0: half-open at once), while the stored one stays the setting's, for a later doubling.
    */
-  private open(project: string, cause: string, again = false, coolDownMs?: number, diagnose = true): void {
+  private open(
+    project: string,
+    cause: string,
+    again = false,
+    coolDownMs?: number,
+    diagnose = true,
+    mainRed = false,
+  ): void {
     const s = this.read(project);
     // The failures that opened it: the window's, or for a reopening the ones the first opening kept.
     const opening = again ? s.opening : this.recent(s);
@@ -519,6 +576,7 @@ export class Breakers {
       // A red main's opening is diagnosed already: its incident is the action. A reopening keeps its diagnosis.
       diagnoseAt: diagnose && !(again && s.diagnosis) ? now.toISOString() : null,
       diagnosis: again ? s.diagnosis : null,
+      mainRed: again ? s.mainRed : mainRed,
     });
     this.d.event({ kind: "opened", project, cause, at: now.toISOString(), halfOpenAt });
   }
@@ -545,6 +603,12 @@ export function areaOf(failures: readonly StoredFailure[]): string[] {
     }
   }
   return [...out].sort();
+}
+
+/** Why a red main's breaker closes when its half-open try stopped (`cause`, when known) on a green main. */
+function trialOnGreenMain(project: string, card: string, cause: BlockCause | null): string {
+  const stop = cause ? ` ${cause}` : " blocked";
+  return `${card}, its half-open try, ended${stop} while main of ${project} is green again: it counts as a success, since the red main that opened the breaker is gone`;
 }
 
 /** A failing test named on at least `cards` distinct cards, with them; null when there is none. */

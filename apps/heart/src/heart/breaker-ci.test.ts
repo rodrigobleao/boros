@@ -55,6 +55,20 @@ describe("the circuit breaker and the CI classifier (FIX-248)", () => {
 
   it("opens the breaker when main turns red, half-open for the critical fix", async () => {
     const t = setup({ respond: () => report("done", { lessons: [] }) });
+    // main.red is told once main's health records the incident: a red main's breaker closes when it reads none (boros#1451).
+    const at = new Date().toISOString();
+    t.heart.mainHealth.set("app", "web", {
+      phase: "red",
+      sha: "abc1234".padEnd(40, "0"),
+      head: "abc1234".padEnd(40, "0"),
+      lastGreen: null,
+      since: at,
+      openedAt: at,
+      failure: { summary: "a test fails", details: "" },
+      fixCard: null,
+      revert: null,
+      notified: true,
+    });
     t.heart.notify("main.red", "Main is red: app/web", "CI fails at abc1234.", "/p/app/board");
     expect(t.heart.safety.breakers.view("app")).toMatchObject({
       state: "half_open",

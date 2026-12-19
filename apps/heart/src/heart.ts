@@ -409,6 +409,8 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
       },
       // What became of a half-open try's card, read from the cache to settle the try (boros#1428).
       trialFate: (project, card) => trialFate(this, project, card),
+      // An open main incident; an infrastructure failure on main opens none (boros#1449, boros#1451).
+      mainRed: (project) => this.mainHealth.incidents().some((i) => i.project === project),
       problem: (e, where) => this.problem(e, where),
       atomic: (fn) => d.db.tx(fn),
     });

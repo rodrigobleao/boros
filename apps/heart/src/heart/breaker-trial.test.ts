@@ -148,6 +148,20 @@ async function halfOpenTry() {
   await t.heart.cards(project);
   // The listing's own board.listed is consumed before the try changes: only the change under test settles it.
   await t.heart.eventConsumers.idle();
+  // main.red is told once main's health records the incident: a red main's breaker closes when it reads none (boros#1451).
+  const at = new Date(now).toISOString();
+  t.heart.mainHealth.set("app", "app", {
+    phase: "red",
+    sha: "a".repeat(40),
+    head: "a".repeat(40),
+    lastGreen: null,
+    since: at,
+    openedAt: at,
+    failure: { summary: "a test fails", details: "" },
+    fixCard: "APP-12",
+    revert: null,
+    notified: true,
+  });
   t.heart.safety.mainRed("app", "main is red");
   t.heart.safety.started("app", "APP-12");
   expect(t.heart.safety.breakers.view("app")).toMatchObject({ state: "half_open", trial: "APP-12" });
