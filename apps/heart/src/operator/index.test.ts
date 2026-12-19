@@ -48,7 +48,11 @@ function operatorHeart(
             ? approve
             : report("done", { lessons: [] }),
   });
-  t.settings.update({ routing: { matrix: { operator: t.settings.get().routing.matrix.head } } });
+  // The operator is off by default (ADR 0087's gating): these tests turn it on.
+  t.settings.update({
+    routing: { matrix: { operator: t.settings.get().routing.matrix.head } },
+    incidents: { operator: { enabled: true } },
+  });
   /** Open an incident of `detector` in the test project, as a detector's signal does. */
   const open = (detector: string, severity: SignalSeverity = "warning") => {
     const now = t.heart.now().toISOString();
@@ -235,6 +239,26 @@ describe("the operator's stops (HEART-130)", () => {
     t.open("bursts");
     await t.settle();
     expect(t.operatorSessions()).toHaveLength(0);
+  });
+
+  it("is off until turned on: the defaults never wake it", async () => {
+    const t = operatorHeart();
+    t.settings.reset("incidents.operator.enabled");
+    expect(t.settings.get().incidents.operator.enabled).toBe(false);
+    t.open("bursts");
+    await t.settle();
+    expect(t.operatorSessions()).toHaveLength(0);
+  });
+
+  it("runs one operator session per project at a time", async () => {
+    const t = operatorHeart();
+    t.open("bursts");
+    t.open("throughput");
+    await t.settle();
+    expect(t.operatorSessions()).toHaveLength(1);
+    expect(t.logged.some((line) => line.includes("an operator run of its project is in progress"))).toBe(
+      true,
+    );
   });
 
   it("refuses the operator's tools once the kill switch engages during its run", async () => {

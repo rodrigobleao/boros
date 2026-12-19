@@ -54,11 +54,14 @@ export interface WakeContext {
   hold: string | null;
   /** Whether this incident already woke the operator or had its remedy applied (an event delivered again). */
   handled: boolean;
+  /** Whether an operator run of the incident's project is in progress: one at a time per project (ADR 0043). */
+  busy: boolean;
 }
 
 /**
  * The wake-up rule: only an incident's opening acts, once. A mechanical type applies its remedy in code. Any other type
- * wakes one operator session, unless the operator is off, or the kill switch or an open breaker covers its project.
+ * wakes one operator session, unless the operator is off, the kill switch or an open breaker covers its project, or an
+ * operator run of that project is already in progress (the wake-ups' rate limit per project, ADR 0043).
  */
 export function wakeDecision(
   change: { from: IncidentState | null },
@@ -72,5 +75,6 @@ export function wakeDecision(
   if (remedy) return { kind: "remedy", remedy };
   if (!ctx.enabled) return { kind: "none", why: "the operator is off (incidents.operator.enabled)" };
   if (ctx.hold) return { kind: "none", why: ctx.hold };
+  if (ctx.busy) return { kind: "none", why: "an operator run of its project is in progress" };
   return { kind: "operator" };
 }

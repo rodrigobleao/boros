@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isMechanical, MECHANICAL_REMEDIES, wakeDecision } from "./wake";
 
-const ctx = { enabled: true, hold: null, handled: false };
+const ctx = { enabled: true, hold: null, handled: false, busy: false };
 const opening = { from: null };
 
 describe("wakeDecision", () => {
@@ -28,6 +28,11 @@ describe("wakeDecision", () => {
       { ...ctx, hold: "kill switch" },
     );
     expect(held).toEqual({ kind: "none", why: "kill switch" });
+  });
+
+  it("wakes nobody while an operator run of the same project is in progress", () => {
+    const busy = wakeDecision(opening, { detector: "bursts", state: "open" }, { ...ctx, busy: true });
+    expect(busy).toEqual({ kind: "none", why: "an operator run of its project is in progress" });
   });
 
   it("wakes nobody when the operator is off", () => {

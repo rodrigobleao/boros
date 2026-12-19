@@ -72,8 +72,9 @@ interface Run {
 /**
  * The operator (HEART-130, ADR 0043 and 0087): an incident's opening wakes it. A mechanical type applies its remedy in
  * code and wakes nobody; any other type starts one operator session with the type's runbook, unless
- * `incidents.operator.enabled` is false, or the kill switch or an open circuit breaker covers its project, which also
- * refuse every tool it calls later. The session acts through the head's action tools, with the incident as reason,
+ * `incidents.operator.enabled` is false (the default), the kill switch or an open circuit breaker covers its project,
+ * which also refuse every tool it calls later, or an operator run of that project is in progress. A run takes at most
+ * two turns. The session acts through the head's action tools, with the incident as reason,
  * and ends with a four-step report (diagnose, mitigate, fix, verify) told in the project's Boros Head chat.
  */
 export class Operator {
@@ -103,6 +104,7 @@ export class Operator {
       enabled: this.d.settings().incidents.operator.enabled,
       hold: project ? this.d.hold(project) : null,
       handled: this.d.kv.get(handled) !== null,
+      busy: [...this.runs.values()].some((r) => r.project === project),
     });
     if (decision.kind === "none") {
       if (event.data.from === null)
@@ -192,7 +194,10 @@ export class Operator {
     return id;
   }
 
-  /** The run's turns: the incident, then its report (asked once more when the reply holds none), told and ended. */
+  /**
+   * The run's turns: the incident, then its report, asked once more when the reply holds none; at most two turns, then
+   * it is told and ended.
+   */
   private async run(id: string): Promise<void> {
     const known = this.runs.get(id);
     if (!known) return;

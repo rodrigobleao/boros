@@ -7,5 +7,6 @@
   as reason (so each action is in the digest with its undo), and ends with a four-step report (diagnose, mitigate,
   fix, verify) in the project's Boros Head chat. A verified report marks the incident mitigated.
 - The `operator` role in the routing matrix (default: `claude-opus`, then `codex`).
-- `incidents.operator.enabled` (default true): false stops every wake-up, as the kill switch and an open circuit
-  breaker do for their projects, which also refuse every tool the operator calls.
+- `incidents.operator.enabled` (default false: the operator acts only once turned on, until its shadow mode and budget
+  arrive): false stops every wake-up, as the kill switch and an open circuit breaker do for their projects, which also
+  refuse every tool the operator calls. One operator run per project at a time, of at most two turns.

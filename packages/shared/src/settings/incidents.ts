@@ -2,14 +2,16 @@ import { z } from "zod";
 
 /**
  * The operator's wake-up on incidents (HEART-130, ADR 0043, 0087). `enabled: false` stops every wake-up, like the kill
- * switch and an open breaker do for their projects. Defaulted, so a settings file from before the operator loads.
+ * switch and an open breaker do for their projects. Off by default (ADR 0087 part 7: a new agent acts only once the
+ * user turns it on): its shadow mode (boros#1454) and its budget (boros#1455) come with sibling cards. Defaulted, so a
+ * settings file from before the operator loads.
  */
 export const incidentOperator = z
   .object({
     /** Whether an opened incident of a non-mechanical type wakes the operator. */
-    enabled: z.boolean().default(true),
+    enabled: z.boolean().default(false),
   })
-  .default({ enabled: true });
+  .default({ enabled: false });
 export type IncidentOperator = z.infer<typeof incidentOperator>;
 
 /**
@@ -21,4 +23,4 @@ export const incidentsSection = z
     quietMinutes: z.number().min(0),
     operator: incidentOperator,
   })
-  .default({ quietMinutes: 30, operator: { enabled: true } });
+  .default({ quietMinutes: 30, operator: { enabled: false } });

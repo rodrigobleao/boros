@@ -578,6 +578,10 @@ detectors:
 # key; a later occurrence raises its count. It is resolved only once its detector has stayed quiet for quietMinutes.
 incidents:
   quietMinutes: 30
+  # The operator (HEART-130, ADR 0043 and 0087): an opened incident of a type whose remedy is not code wakes one operator
+  # session with its runbook, one per project at a time. Off until turned on: its shadow mode and budget come later.
+  operator:
+    enabled: false
 
 # The session start limiter (HEART-167): every new agent session is admitted through it, so a quota reset or a
 # restart releases queued work gradually. At most startsPerMinute sessions start in any minute, and at most
