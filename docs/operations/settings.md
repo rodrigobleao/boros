@@ -34,6 +34,16 @@ failure on a default branch re-runs its failed jobs up to `ci.infraReruns` times
 reason `CI infrastructure failing on main` until main's CI passes (0 holds at once). A main whose CI never ran
 (billing, no runner) is left to the CI incident as well.
 
+The `pipeline` section (boros#1425) bounds a card phase loop that repeats with no state change: a merge round (merge
+and CI) or a review round (fix and review) that starts on the same commit, with the same latest CI run and the same
+review result as the round before. `pipeline.loopBackoff` (default `[1, 2, 4, 8]`, minutes, each above 0) is the wait
+before each such repeated round, the last entry repeating past the end; no session or turn starts while it waits, and
+the board shows `The merge and CI loop (merge, ci) repeats with no new commit, CI run or review result: round 3 of 6,
+next try at 14:05 UTC`. `pipeline.loopLimit` (default 6, a whole number from 2) is how many rounds a loop may run with
+no state change: the next one blocks the card with cause `no_progress_loop` (one automatic retry), whose reason names
+the loop and its phases. A new commit, a new CI run or a new review result resets both the wait and the count, and so do a
+new run of the card (also one resumed after a restart), a red main turning green and a closed CI incident.
+
 The `slo` section (boros#372) holds boros's own service level objectives, each measured over a rolling window of
 `slo.windowDays` (default 7) by `apps/heart/src/slo/`: no lost approval or user decision (`decisions`); while idle, the
 running heart at most `release.maxLagMinutes` (60) behind the newest release; the board at most

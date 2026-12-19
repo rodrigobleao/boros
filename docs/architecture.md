@@ -235,6 +235,14 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   never to restore anything, and the heart never restores a kept file. A card without a branch splits as before.
   A run that deletes a file an earlier run added on the card's branch, when the card's text does not name it, stops
   `deleted_work` (one automatic retry) with the files put back on the branch, instead of going to review.
+  A phase loop that repeats with no state change (boros#1425, `pipeline/runner/loop-guard.ts`): each merge round
+  (merge and CI) and each review round (fix and review) starts from its card's commit, latest recorded CI run and last
+  review result; a round that starts from the same state as the round before waits `pipeline.loopBackoff` first (no
+  session or turn starts meanwhile), and once `pipeline.loopLimit` rounds ran with no change the card stops
+  `no_progress_loop` (one automatic retry) naming the loop and its phases. A run's first round, a wait for a red main
+  to turn green and a closed CI incident start the count again: only rounds of one run with nothing outside in between
+  repeat. The loop is kept in kv `phase-loop:<project>/<card>`, where the board shows the loop, its phases and the
+  next try time, or, once it blocked the card, the block cause.
   Implied write scope (FIX-229, `scheduler/implied-scope.ts`): the rules of `scheduler.impliedScope` name the files
   every card of a kind needs (a changelog fragment for `brain/`, the migrations registry, any free number for an ADR
   path, sibling tests, the wiring files of a new heart or runner module). The cap check can leave implied entries out

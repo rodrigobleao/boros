@@ -75,6 +75,47 @@ describe("a card's waiting state", () => {
   });
 });
 
+describe("a card's phase loop on the board (boros#1425)", () => {
+  const loop = {
+    loop: "merge and CI",
+    phases: ["merge", "ci"],
+    state: { commit: "a".repeat(40), ci: "1:7:failure", review: null },
+    rounds: 3,
+    limit: 6,
+    since: new Date(ago(4)).toISOString(),
+  };
+
+  it("names the loop, its phases and the next try time while it waits before its next round", () => {
+    const nextAt = new Date(NOW + 2 * 60_000).toISOString();
+    for (const status of ["review", "in_progress", "merging"] as const) {
+      const w = cardWaiting(
+        input({
+          card: { id: "APP-1", status },
+          progressAt: ago(1),
+          wait: "owned",
+          loop: { ...loop, nextAt },
+        }),
+      );
+      expect(w).toEqual({
+        reason:
+          "The merge and CI loop (merge, ci) repeats with no new commit, CI run or review result: round 3 of 6, next try at 12:02 UTC",
+        since: loop.since,
+      });
+    }
+  });
+
+  it("names the loop, its phases and the block cause once the loop blocked the card", () => {
+    const w = cardWaiting(
+      input({ card: { id: "APP-1", status: "blocked" }, loop: { ...loop, rounds: 6, blocked: true } }),
+    );
+    expect(w).toEqual({
+      reason:
+        "The merge and CI loop (merge, ci) ran 6 rounds with no new commit, no new CI run and no new review result, so boros stopped it instead of opening another round.",
+      since: loop.since,
+    });
+  });
+});
+
 describe("the board's waiting state", () => {
   it("carries the reason and the fixing card on a review card that stopped moving", async () => {
     const t = setup({ respond: () => report("done", { lessons: [] }) });
