@@ -85,6 +85,7 @@ import {
   readHoldReport,
   sharedFileRemedy,
   specRemedy,
+  UNKNOWN,
 } from "../scheduler/waits";
 import { HeadAction } from "../sessions/protocol";
 import { isHeartCard } from "./support";
@@ -835,14 +836,19 @@ export class HeartScheduling {
     if (main) {
       const fix = this.mainHealth.incident(card.project, card.repo)?.fixCard ?? null;
       const f = fix ? known(fix) : undefined;
+      // An infrastructure hold (boros#1449) has no fix card: it ends when main's CI passes, which boros keeps
+      // checking, so it stays in flight (no degrade, ADR 0101).
+      const infra = this.mainHealth.infraHold(card.project, card.repo) !== null;
       holds.push({
         kind: "main-red",
         reason: main,
-        remedy: mainRedRemedy({
-          fixCard: fix,
-          ...(f ? { fixStatus: f.status } : {}),
-          fixRunning: fix ? this.runsNow(fix) : false,
-        }),
+        remedy: infra
+          ? { by: "main's CI passing", at: UNKNOWN, inFlight: true }
+          : mainRedRemedy({
+              fixCard: fix,
+              ...(f ? { fixStatus: f.status } : {}),
+              fixRunning: fix ? this.runsNow(fix) : false,
+            }),
       });
     }
     const spec = this.specHold(card);
