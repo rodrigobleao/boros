@@ -6,6 +6,19 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.67] - 2026-12-19
+
+### Added
+
+- Save as idea: quick capture into an Ideas column, also offline (boros#73)
+
+### Fixed
+
+- Shared-file concurrency counts only cards writing, and docs markdown gets a higher limit (boros#1426)
+- A half-open try that ends without a merge frees or closes the circuit breaker (boros#1428)
+- A hold lifts when nothing is fixing its cause, and idle capacity with ready work is reported (boros#1424)
+- The interview logic (create the chat, mark the idea, send the message, reopen the idea on failure) would fit better as a (boros#1445)
+
 ## [0.4.66] - 2026-12-18
 
 ### Added
