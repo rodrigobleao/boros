@@ -43,7 +43,7 @@ import { DenialTracker } from "./judge/denials";
 import { Judge } from "./judge/judge";
 import { memoryFor } from "./memory/inject";
 import { Notifier } from "./notifications/notifier";
-import { OPERATOR_WAKE_CONSUMER, Operator } from "./operator";
+import { Operator } from "./operator";
 import { processPaths } from "./paths";
 import { AdoptService } from "./pipeline/adopt";
 import { ciFixProtocol } from "./pipeline/ci-fix";
@@ -722,9 +722,6 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
       warn: (line) => d.log?.warn(line),
     });
     this.operator.init();
-    this.eventConsumers.register(OPERATOR_WAKE_CONSUMER, (event) =>
-      event.kind === "incident.changed" ? this.operator.wake(event) : undefined,
-    );
     this.detectors = heartDetectors(
       {
         watchStalls: (project) => this.autopilot.watchStalls(project, this.cachedCards(project.slug)),
