@@ -605,6 +605,18 @@ describe("when the repair agent ends", () => {
     expect(t.status.repair).toBeNull();
   });
 
+  it("marks the incident as repairing while the agent runs, and clears the mark with its report", async () => {
+    const t = setup();
+    await t.climbToGaveUp();
+    t.advance(REPAIR_AFTER_MS);
+    await t.watchdog.check();
+    expect(t.incident().repairing).toEqual(expect.any(String));
+    expect(t.incident().repair).toBeUndefined();
+    await t.endAgent({ exitCode: 0 });
+    expect(t.incident().repairing).toBeUndefined();
+    expect(t.incident().repair).toEqual(expect.objectContaining({ ending: "exited with code 0" }));
+  });
+
   it("records an agent stopped at its time limit", async () => {
     const t = setup();
     await t.climbToGaveUp();

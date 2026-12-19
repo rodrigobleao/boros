@@ -34,7 +34,8 @@ and never stops the ladder.
 An incident is one unhealthy stretch: it opens when the ladder leaves idle and closes when the heart is healthy
 again (a restarted watchdog keeps it in `status.json`). When the heart is still unhealthy 15 minutes after the ladder
 gave up, the watchdog writes the incident to `<data folder>/watchdog/incidents/<time>-heart-unhealthy.json` and starts
-one repair agent for it: never a second one for the same incident, and never two at once.
+one repair agent for it: never a second one for the same incident, and never two at once. The incident file is
+marked `repairing` while the agent works, and the heart leaves it alone until the agent's report replaces the mark.
 
 - **Working copy.** A clone of the release checkout sharing its objects (`git clone --shared`, so its commits never
   land in the checkout's own `.git`), under `<data folder>/watchdog/repair/<time>/worktree`, its origin pointed at
@@ -70,7 +71,8 @@ one repair agent for it: never a second one for the same incident, and never two
   sessions) and prints the answer. Anything else is refused. The watchdog reads only regular files from the agent's
   folders (never through a link it left) and writes its answers as new files inside them.
 - **When it ends.** Its report (`$BOROS_REPAIR_REPORT`, or its output when it wrote none), masked, is added to the
-  incident file as `repair`, so it reaches the FIX card the heart files for the incident. When it left commits on its
+  incident file as `repair` (clearing `repairing`), so it reaches the FIX card the heart files for the incident: its
+ending, branch, commits, pull request, problem, report and patch go in the card's evidence comment. When it left commits on its
   branch, the watchdog copies the branch into a bare repository of its own (`push.git`, outside the agent's writable
   paths; the copy reads the agent's clone under `sandbox-exec`, without credentials, and the watchdog then replaces
   that repository's hooks and config with its own). From there, with hooks off, it pushes the branch with the user's
@@ -119,6 +121,20 @@ not writable but intact. When it fails, it moves `state.db`, `state.db-wal` and 
 passes the integrity check, starts the heart and notifies which backup it used. When no backup passes, it leaves the
 database untouched, writes an incident file to `<data folder>/watchdog/incidents/`, starts the heart again and
 notifies. It tries this again at most every 30 minutes.
+
+**Incidents.** Every step the ladder takes for an unhealthy heart (a restart, a forced restart, giving up, a crash, an
+automatic rollback) goes in the incident file of its episode, `<data
+folder>/watchdog/incidents/episodes/<episode>.json`, rewritten at each step with when the episode began, the steps
+taken, the last 40 lines of each heart log its plist names (tokens, secrets and e-mail addresses masked) and the
+versions (the heart's, the one before it, the watchdog's Node). A step the user asked for (`boros watchdog restart`, a
+rollback by hand) only joins an episode under way; the episode ends once the heart stayed healthy 30 minutes after its
+last step. Once the heart ticks again it looks at the incidents folder and its episodes every minute: each episode or
+incident is filed once through the incidents service (detector `watchdog`, critical), its issue becomes a critical FIX
+card in boros's own project with the steps and log tail as a comment, and the file is removed. A file written again
+for the same episode only raises the incident's count, so one incident never yields two issues; a file whose card
+could not be filed stays for the next round, and a file that is no incident is kept as `<file>.invalid`. A file still
+marked `repairing` waits for the repair agent's report; a mark older than 2 hours (a watchdog that never finished its
+agent) is filed without it.
 
 **Commands.** `boros watchdog status` reads `<data folder>/watchdog/status.json`, so it works while the heart is
 down. `boros watchdog restart` leaves a request the watchdog takes within 5 seconds: a graceful restart, followed by

@@ -171,6 +171,11 @@ export interface Incident {
   detail: string;
   /** What the repair agent did for it (repair.ts), added when the agent ends. */
   repair?: Record<string, unknown>;
+  /**
+   * Set (to when it began) while a repair agent works on the incident: the heart leaves the file alone until the
+   * agent's report replaces this field, so the report reaches the FIX card (appendToIncident).
+   */
+  repairing?: string;
 }
 
 /**
@@ -188,12 +193,16 @@ export function recordIncident(stateDir: string, incident: Incident): string {
   return file;
 }
 
-/** Adds the repair agent's report to an incident file, written atomically so the heart never reads half of it. */
+/**
+ * Adds the repair agent's report to an incident file, written atomically so the heart never reads half of it. The
+ * incident is no longer `repairing`: the heart may file it.
+ */
 export function appendToIncident(file: string, repair: Record<string, unknown>): void {
   const incident: unknown = JSON.parse(readFileSync(file, "utf8"));
   if (typeof incident !== "object" || incident === null || Array.isArray(incident))
     throw new Error(`${file} is not an incident`);
+  const { repairing: _done, ...rest } = incident as Record<string, unknown>;
   const tmp = `${file}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify({ ...incident, repair }, null, 2)}\n`);
+  writeFileSync(tmp, `${JSON.stringify({ ...rest, repair }, null, 2)}\n`);
   renameSync(tmp, file);
 }

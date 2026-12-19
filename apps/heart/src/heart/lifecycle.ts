@@ -26,6 +26,7 @@ import {
   RESUME_KEY,
 } from "./support";
 import { tickSteps } from "./tick-step";
+import { stopWatchdogIncidents, watchWatchdogIncidents } from "./watchdog-incidents";
 
 /** Set per project once the one-off scope refresh of FIX-107 ran. */
 export const SCOPE_REFRESH_ONCE = "scope-refresh.once";
@@ -129,6 +130,8 @@ export class HeartLifecycle {
     const lagTimer = setInterval(() => void checkReleaseLag(this), RELEASE_LAG_CHECK_MS);
     lagTimer.unref?.();
     releaseLagTimers.set(this, lagTimer);
+    // The watchdog's incidents become critical FIX cards once this heart ticks, i.e. is healthy (HEART-172).
+    watchWatchdogIncidents(this);
   }
 
   recordStarted(this: Heart, version: string): void {
@@ -491,6 +494,7 @@ export class HeartLifecycle {
     if (this.janitorTimer) clearInterval(this.janitorTimer);
     clearInterval(releaseLagTimers.get(this));
     releaseLagTimers.delete(this);
+    stopWatchdogIncidents(this);
     this.status.stop();
     this.eventConsumers.stop();
     // Approval requests still waiting to be told: the next process asks again as their cards wait again.

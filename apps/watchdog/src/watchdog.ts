@@ -5,6 +5,7 @@ import { BACKUPS_DIR, backupDatabase, dailyBackupDue } from "./backup";
 import { plistLogFiles } from "./brief";
 import { type Cleanup, DISK_FLOOR_BYTES, type DiskWatch, diskWatch, formatBytes } from "./disk";
 import type { HealthClient, HealthFacts } from "./health";
+import { episodeId, heartLogFiles, type IncidentFile, logTail, writeIncidentFile } from "./incident-file";
 import {
   type CommandOutcome,
   forcedRestart,
@@ -83,6 +84,11 @@ export const DISK_CLEAN_RETRY_MS = 10 * 60_000;
 export const BACKUP_RETRY_MS = 60 * 60_000;
 /** After a database repair (restored or not), how long before the watchdog tries again. */
 export const DATABASE_REPAIR_RETRY_MS = 30 * 60_000;
+/**
+ * A ladder episode (one incident) ends once the heart was healthy this long after its last step: a heart that flaps
+ * or crash-loops stays one incident.
+ */
+export const EPISODE_QUIET_MS = 30 * 60_000;
 /** A heart start time that moved by more than this is a new process. */
 const RESTART_SLACK_MS = 60_000;
 
@@ -120,6 +126,8 @@ export interface WatchdogDeps {
   sleep?: (ms: number) => Promise<void>;
   /** The last rung, the repair agent (repair.ts); null turns it off. Every field has a real default. */
   repair?: RepairOptions | null;
+  /** The heart's logs whose tail goes in an incident file; by default those its launchd plist names. */
+  logFiles?: string[];
 }
 
 export interface RepairOptions {
@@ -174,6 +182,8 @@ export class Watchdog {
   private readonly repair: RepairAgent | null;
   /** Whether a repair a previous watchdog process left running was finished. */
   private repairRecovered = false;
+  /** The ladder episode under way: one incident file from its first step until the heart is healthy again. */
+  private episode: { id: string; at: string; kind: StepKind; steps: Step[] } | null = null;
 
   constructor(private readonly d: WatchdogDeps) {
     const home = d.home ?? dirname(d.stateDir);
@@ -567,7 +577,7 @@ export class Watchdog {
       return false;
     }
     this.d.status.crashes += 1;
-    this.record("crash", `the heart restarted after ${exit} (crash ${this.d.status.crashes})`);
+    this.record("crash", `the heart restarted after ${exit} (crash ${this.d.status.crashes})`, "opens");
     return true;
   }
 
@@ -616,6 +626,7 @@ export class Watchdog {
         "rollback-refused",
         `${asker}: the heart does not run a release (${version ?? "version unknown"})`,
         false,
+        "joins",
       );
       this.save();
       return;
@@ -651,7 +662,7 @@ export class Watchdog {
     });
     if (!result.ok) {
       if (mode === "requested")
-        await this.step("rollback-refused", `${asker} of ${tag}: ${result.why}`, false);
+        await this.step("rollback-refused", `${asker} of ${tag}: ${result.why}`, false, "joins");
       else this.d.log(`no rollback of ${tag} (${why}): ${result.why}`);
       return;
     }
@@ -663,6 +674,7 @@ export class Watchdog {
       "rollback",
       `${tag} ${why}: boros goes back to ${result.target}. ${tag} is blocked, and the heart restarts on the older release${failed}`,
       true,
+      mode === "automatic" ? "opens" : "joins",
     );
     this.setRung("graceful", now, "requested");
   }
@@ -675,9 +687,12 @@ export class Watchdog {
     if (now.getTime() < this.holdUntil) return;
     if (a.state === "healthy") {
       this.d.status.incident = null;
+      const last = this.episode?.steps.at(-1);
+      if (last && ladder.rung === "idle" && now.getTime() - Date.parse(last.at) >= EPISODE_QUIET_MS)
+        this.episode = null;
       if (ladder.rung !== "idle") {
         const quiet = ladder.reason === "requested" && ladder.rung === "graceful";
-        await this.step("healthy-again", `the heart is healthy again (${a.detail})`, !quiet);
+        await this.step("healthy-again", `the heart is healthy again (${a.detail})`, !quiet, "joins");
         this.setRung("idle", now, "unhealthy");
       }
       return;
@@ -701,6 +716,7 @@ export class Watchdog {
             "gave-up",
             `still unhealthy ${minutes(waited)} minutes after a forced restart: ${a.detail}. The watchdog tries again in ${minutes(GAVE_UP_RETRY_MS)} minutes`,
             true,
+            "opens",
           );
           this.setRung("gave-up", now, ladder.reason);
         }
@@ -715,7 +731,7 @@ export class Watchdog {
 
   private async requestedRestart(asker = "boros watchdog restart"): Promise<void> {
     const now = this.d.now();
-    await this.step("restart-requested", `${asker} asked for a restart`, false);
+    await this.step("restart-requested", `${asker} asked for a restart`, false, "joins");
     await this.restart("graceful", `asked by ${asker}`, now, "requested");
     // Give the heart its time to come back before the next reading.
     this.nextCheck = now.getTime() + HEALTH_INTERVAL_MS;
@@ -740,6 +756,8 @@ export class Watchdog {
       rung === "graceful" ? "graceful-restart" : "forced-restart",
       `${rung} restart of the heart: ${why}${result}`,
       notified,
+      // A restart the user asked for is no incident, unless it did not help and the ladder had to force one.
+      reason === "unhealthy" || rung === "forced" ? "opens" : "joins",
     );
     this.setRung(rung, now, reason);
   }
@@ -785,6 +803,8 @@ export class Watchdog {
         at: now.toISOString(),
         kind: "heart-unhealthy",
         detail: `the heart is still unhealthy ${minutes(waited)} minutes after the restart ladder gave up (${detail}); unhealthy since ${incident.since}. Ladder steps: ${steps.join(" | ")}`,
+        // The heart waits for the agent's report before it files the incident (appendToIncident clears this).
+        repairing: now.toISOString(),
       });
     } catch (e) {
       await this.step(
@@ -800,6 +820,7 @@ export class Watchdog {
         "repair-started",
         `the heart is still unhealthy ${minutes(waited)} minutes after the ladder gave up (${detail}): a sandboxed repair agent works on the fix branch ${started.branch} for at most ${minutes(REPAIR_TIMEOUT_MS)} minutes`,
         true,
+        "joins",
       );
       return;
     }
@@ -808,7 +829,7 @@ export class Watchdog {
     } catch (e) {
       this.d.log(`cannot append to ${file}: ${e instanceof Error ? e.message : String(e)}`);
     }
-    await this.step("repair-refused", `the repair agent could not start: ${started.why}`, true);
+    await this.step("repair-refused", `the repair agent could not start: ${started.why}`, true, "joins");
   }
 
   /** One of the watchdog's operations, asked by the repair agent; the text it answers. */
@@ -838,16 +859,60 @@ export class Watchdog {
     }
   }
 
-  private record(kind: StepKind, detail: string): Step {
+  private record(kind: StepKind, detail: string, incident: EpisodeRole = "none"): Step {
     const step: Step = { at: this.d.now().toISOString(), kind, detail };
     this.d.status.steps = [...this.d.status.steps, step].slice(-STEPS_KEPT);
     this.d.log(`${kind}: ${detail}`);
+    this.episodeStep(step, incident);
     return step;
   }
 
+  /**
+   * Every step of the ladder for an unhealthy heart goes in the incident file of its episode (HEART-172), rewritten
+   * at each step with the time, the steps taken, the heart's masked log tail and the versions. A step the user asked
+   * for, or the heart being healthy again (`joins`), only joins an episode under way; the episode ends once the heart
+   * stayed healthy EPISODE_QUIET_MS after its last step (climb). The database repair records its own incident
+   * (restore.ts) and stays out of episodes. Never throws.
+   */
+  private episodeStep(step: Step, role: EpisodeRole): void {
+    if (role === "none") return;
+    if (!this.episode) {
+      if (role !== "opens") return;
+      this.episode = { id: episodeId(step), at: step.at, kind: step.kind, steps: [] };
+    }
+    const episode = this.episode;
+    episode.steps.push(step);
+    const release = this.d.status.release;
+    const incident: IncidentFile = {
+      version: 1,
+      source: "watchdog",
+      id: episode.id,
+      at: episode.at,
+      updatedAt: step.at,
+      kind: episode.kind,
+      steps: [...episode.steps],
+      logTail: logTail(this.d.logFiles ?? heartLogFiles(this.heartPlist())),
+      versions: {
+        heart: release?.version ?? this.d.status.lastReading?.version ?? null,
+        previousHeart: release?.previous ?? null,
+        node: process.version,
+      },
+    };
+    try {
+      writeIncidentFile(this.d.stateDir, incident);
+    } catch (e) {
+      this.d.log(`cannot write the incident file: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
   /** Records a step in the status and the log, and tells the user when `notified`. */
-  private async step(kind: StepKind, detail: string, notified: boolean): Promise<void> {
-    this.record(kind, detail);
+  private async step(
+    kind: StepKind,
+    detail: string,
+    notified: boolean,
+    incident: EpisodeRole = "none",
+  ): Promise<void> {
+    this.record(kind, detail, incident);
     this.save();
     // A failed notification never stops the ladder.
     if (notified) await this.tell(TITLES[kind], detail);
@@ -861,6 +926,12 @@ export class Watchdog {
     }
   }
 }
+
+/**
+ * What a step does to the ladder's incident episode: `opens` one (or joins the one under way), `joins` one under way
+ * only, or `none`: stays out.
+ */
+type EpisodeRole = "opens" | "joins" | "none";
 
 const TITLES: Record<StepKind, string> = {
   "graceful-restart": "boros watchdog: restarting the heart",
