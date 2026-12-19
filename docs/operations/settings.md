@@ -18,6 +18,13 @@ says whether the value needs a restart: `web.port` and the `state` section are r
 refuses them: only you change them. `operator.restartMinIntervalMinutes` (default 60) is how long after a
 `restart_heart` another one is refused.
 
+The `ci` section (boros#1421) holds `ci.infraReruns` (default 3, a whole number from 0): how many times a CI run that
+failed only for infrastructure reasons is rerun before boros reports it. `apps/heart/src/ci/classify.ts` calls such a
+run infrastructure, never the project's failure: a GitHub 5xx, a failed connection to GitHub, a network timeout, a lost
+runner, a platform cancellation, or a job that failed only in setup steps (checkout, toolchain setup), and an aggregate
+job red only because of them. The setting is not applied yet: main's reruns (boros#1449) and the merge phase's
+(boros#1450) read it.
+
 The `slo` section (boros#372) holds boros's own service level objectives, each measured over a rolling window of
 `slo.windowDays` (default 7) by `apps/heart/src/slo/`: no lost approval or user decision (`decisions`); while idle, the
 running heart at most `release.maxLagMinutes` (60) behind the newest release; the board at most
