@@ -39,6 +39,7 @@ export function supportsEffort(runtime: RuntimeId): boolean {
  * `judge` answers fangs' and autonomous interviews' questions instead of the user (brain/protocols/judge.md).
  * `rescue` takes one third round, by a stronger AI, when the review kept requesting changes (HEART-112).
  * `scope` narrows a card's folder write scope to the files it needs, from their first lines (FIX-234): a cheap model.
+ * `operator` handles an incident (HEART-130, ADR 0087): woken by it, it acts with the head's tools and reports.
  */
 export const ROLES = [
   "head",
@@ -51,6 +52,7 @@ export const ROLES = [
   "judge",
   "rescue",
   "scope",
+  "operator",
 ] as const;
 export const Role = z.enum(ROLES);
 export type Role = z.infer<typeof Role>;

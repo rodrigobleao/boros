@@ -156,6 +156,9 @@ routing:
         high: null,
         alternateFamily: false,
       }
+    # The operator (HEART-130): woken by an incident, it diagnoses, mitigates, fixes and verifies with the head's
+    # tools. Its own row, so turns that spend quota without a user message can go to another AI than the chats.
+    operator: { default: [claude-opus, codex], low: null, medium: null, high: null, alternateFamily: false }
   # Review routing rules (#1280), by name, tried in order. A review of work by a matching implementer (its runtime,
   # model or family), on a card of one of `risks`, goes first to the catalogue's AI that plays `prefer` (runtime, model
   # and effort) when that AI can take the work; otherwise the review row's chain decides, and the session's log says

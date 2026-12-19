@@ -40,6 +40,7 @@ const matrix: RoutingMatrix = {
   judge: row(),
   rescue: row({ default: ["fable", "opus"] }),
   scope: row({ default: ["haiku", "sonnet"] }),
+  operator: row(),
 };
 const ai = (id: string, runtime: AiEntry["runtime"] = "claude"): AiEntry => ({
   id,

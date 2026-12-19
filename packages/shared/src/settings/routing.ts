@@ -42,11 +42,27 @@ export const SCOPE_ROW_DEFAULT: RoutingRow = {
   alternateFamily: false,
 };
 
+/** The `operator` row when a matrix predates it (HEART-130): the head's judgement, as the head's default chain. */
+export const OPERATOR_ROW_DEFAULT: RoutingRow = {
+  default: ["claude-opus", "codex"],
+  low: null,
+  medium: null,
+  high: null,
+  alternateFamily: false,
+};
+
+/** Rows a matrix written before their role existed lacks, filled with their defaults. */
+const ADDED_ROWS: ReadonlyArray<readonly [Role, RoutingRow]> = [
+  ["scope", SCOPE_ROW_DEFAULT],
+  ["operator", OPERATOR_ROW_DEFAULT],
+];
+
 export const RoutingMatrix = z.preprocess(
-  (value) =>
-    value && typeof value === "object" && !Array.isArray(value) && !("scope" in value)
-      ? { ...value, scope: SCOPE_ROW_DEFAULT }
-      : value,
+  (value) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+    const missing = ADDED_ROWS.filter(([role]) => !(role in value));
+    return missing.length === 0 ? value : { ...value, ...Object.fromEntries(missing) };
+  },
   z.record(Role, RoutingRow),
 );
 export type RoutingMatrix = z.infer<typeof RoutingMatrix>;
