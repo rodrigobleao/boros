@@ -10,6 +10,7 @@ import {
   type Resolution,
   type SelfConsumptionMode,
 } from "@boros/shared";
+import { MAIN_INFRA_HOLD } from "../ci/main-health";
 import type { Refuse } from "../events/system";
 import { eatLockedReason } from "../feast/economy";
 import type { Heart } from "../heart";
@@ -427,7 +428,9 @@ export class HeartCommands {
       if (heldBy)
         return refused(
           null,
-          `No card can start yet: ${heldBy}. Follow the fix on the board, or eat ${project.slug}: the other cards start once main is green.`,
+          heldBy.startsWith(MAIN_INFRA_HOLD)
+            ? `No card can start yet: ${heldBy}. Cards start once main's CI passes.`
+            : `No card can start yet: ${heldBy}. Follow the fix on the board, or eat ${project.slug}: the other cards start once main is green.`,
         );
       return refused(
         null,
@@ -490,6 +493,12 @@ export class HeartCommands {
     // Main is red: nothing but its fix starts (FIX-110).
     const held = this.mainHold(project.slug, target);
     if (held) {
+      // An infrastructure hold has no fix card: the card starts once main's CI passes (boros#1449).
+      if (held.startsWith(MAIN_INFRA_HOLD))
+        return deferred(
+          `${id} cannot start yet: ${held}. ${id} starts once main's CI passes.`,
+          "once main's CI passes",
+        );
       const next = fix ? `Bite ${fix.id} to fix main now` : "Follow the fix on the board";
       return deferred(
         `${id} cannot start yet: ${held}. ${next}: ${id} starts once main is green.`,
