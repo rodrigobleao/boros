@@ -36,19 +36,22 @@ describe("boros-analysis schema", () => {
 });
 
 describe("analysis proposals", () => {
-  it.each([
-    ["a head command", { action: "run_command", command: "eat" }],
-    ["an operator action", { action: "bask", reason: "ci is red" }],
-    ["a heart action", { action: "run_doctor", reason: "check the runtimes" }],
-    ["a cancel", { action: "cancel_card", card: "#12", reason: "obsolete" }],
-    ["a retry", { action: "retry_card", card: "#12", reason: "ci was down" }],
-    ["a card update", { action: "update_card", card: "#12", reason: "narrow it", changes: { title: "x" } }],
-    [
-      "a priority change",
-      { action: "set_priority", cards: [{ card: "#1", priority: "high" }], reason: "first" },
-    ],
-  ])("parses %s on its own", (_n, proposal) => {
-    expect(AnalysisProposal.safeParse(proposal).success).toBe(true);
+  it("parses each proposal on its own as an existing command shape", () => {
+    const proposals: [string, unknown][] = [
+      ["a head command", { action: "run_command", command: "eat" }],
+      ["an operator action", { action: "bask", reason: "ci is red" }],
+      ["a heart action", { action: "run_doctor", reason: "check the runtimes" }],
+      ["a cancel", { action: "cancel_card", card: "#12", reason: "obsolete" }],
+      ["a retry", { action: "retry_card", card: "#12", reason: "ci was down" }],
+      ["a card update", { action: "update_card", card: "#12", reason: "narrow it", changes: { title: "x" } }],
+      [
+        "a priority change",
+        { action: "set_priority", cards: [{ card: "#1", priority: "high" }], reason: "first" },
+      ],
+    ];
+    for (const [name, proposal] of proposals) {
+      expect(AnalysisProposal.safeParse(proposal).success, name).toBe(true);
+    }
   });
   it("refuses an action that is not a command shape", () => {
     expect(AnalysisProposal.safeParse({ action: "drop_database", reason: "x" }).success).toBe(false);
