@@ -28,7 +28,11 @@ failed jobs up to `ci.infraReruns` times, waiting longer before each (three poll
 minutes), inside the same CI wait, so no new merge session opens while CI stays red on the same commit. The board shows
 `CI failed on GitHub infrastructure, rerunning (2/3)`. Once the reruns are spent the card blocks with cause
 `ci_infrastructure` (one automatic retry, which runs CI again without implementing the card again). Jobs that never
-ran (billing, no runner) still wait for the project's CI incident. Main's reruns (boros#1449) do not read it yet.
+ran (billing, no runner) still wait for the project's CI incident. Main reads it too (boros#1449, ADR 0102): such a
+failure on a default branch re-runs its failed jobs up to `ci.infraReruns` times, the first at once and then 5, 10,
+20… minutes apart, with no fix card and no card held; once they are spent and main still fails, new cards wait with the
+reason `CI infrastructure failing on main` until main's CI passes (0 holds at once). A main whose CI never ran
+(billing, no runner) is left to the CI incident as well.
 
 The `slo` section (boros#372) holds boros's own service level objectives, each measured over a rolling window of
 `slo.windowDays` (default 7) by `apps/heart/src/slo/`: no lost approval or user decision (`decisions`); while idle, the
