@@ -42,6 +42,7 @@ import {
 } from "../review-findings";
 import type { CardRunner } from "../runner";
 import { quotaFallbackNote, sameFamilyComment } from "./failover";
+import { REVIEW_LOOP, reviewState } from "./loop-guard";
 import { type ReviewRoundFindings, rescueRound, roundsAppendix, roundsSummary } from "./rescue-round";
 import { CRASH_REASON, chewRestartMessage, freshSessionNote } from "./resume";
 import { type ChewReview, errorText, type Outcome, restartHead, withFacts } from "./support";
@@ -411,9 +412,21 @@ export class RunnerReviewing {
     const pickedUp = retry?.cause === "review_exhausted";
     let checked = r.quickChecks === undefined;
     let proof = r.proof ?? "";
+    /** The previous round's review result, for the fix and review loop (boros#1425). */
+    let lastReview: string | null = null;
     for (let round = 1; ; round++) {
       if (this.cancelledWhy(project, card))
         return stopped(await this.cancelled(project, card, fang, worktree));
+      // A round on the same commit after the same review result made no progress: it waits, then blocks.
+      const looped = await this.loopGate(project, card, REVIEW_LOOP, {
+        commit: await this.headOf(worktree),
+        ci: null,
+        review: lastReview,
+      });
+      if (this.cancelledWhy(project, card))
+        return stopped(await this.cancelled(project, card, fang, worktree));
+      if (looped !== null)
+        return stopped(await this.stop(project, card, fang, worktree, looped, "no_progress_loop"));
       await atReviewGate(this, project, card);
       const ready = await this.integrateRound(r);
       if (ready) return ready;
@@ -463,6 +476,7 @@ export class RunnerReviewing {
         ),
       ];
       if (findings.length === 0) return { kind: "approved", rounds: round, report };
+      lastReview = reviewState(findings);
       // The fix turn is a new turn: with a self-update due it waits here, where a restart can checkpoint it (FIX-256).
       await atReviewGate(this, project, card);
       asked.push({ round, findings });

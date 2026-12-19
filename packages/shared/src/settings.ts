@@ -15,6 +15,7 @@ import { interviewSection } from "./settings/interview";
 import { lessonsSection } from "./settings/lessons";
 import { notificationsSection } from "./settings/notifications";
 import { operatorSection } from "./settings/operator";
+import { pipelineSection } from "./settings/pipeline";
 import { projectsSection } from "./settings/projects";
 import { qualitySection } from "./settings/quality";
 import { releaseSection } from "./settings/release";
@@ -85,6 +86,7 @@ export const SETTINGS_SECTIONS = {
   operator: operatorSection,
   slo: sloSection,
   ci: ciSection,
+  pipeline: pipelineSection,
 };
 
 export const SettingsSchema = z.object(SETTINGS_SECTIONS);
