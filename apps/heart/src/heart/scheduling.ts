@@ -2069,6 +2069,11 @@ export class HeartScheduling {
     return promoted;
   }
 
+  /** Whether an automatic retry of the card was claimed and is being prepared now (its card is still blocked). */
+  retryPreparing(this: Heart, project: string, card: string): boolean {
+    return retriesOf(this).preparing.has(`${project}/${card}`);
+  }
+
   /**
    * Blocked cards whose automatic retry is due go back to Ready and continue on their branch with the cause in their
    * retry brief (ADR 0040). The tick polls the stored due times: no timer outlives a tick.

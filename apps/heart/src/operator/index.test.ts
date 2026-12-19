@@ -501,6 +501,25 @@ describe("the operator's budget in its wake-up (boros#1455)", () => {
     expect(t.heart.operatorBudget.view().turnsLastHour).toBe(1);
   });
 
+  it("ranks a queued incident by the severity it rose to when a warning opens before the next drain", async () => {
+    const t = budgetHeart();
+    t.heart.operatorBudget.charge(0);
+    const first = t.open("throughput", "info");
+    await t.settle();
+    expect(t.queued()).toEqual([first.id]);
+    // Its signal is read again as critical: the same incident, with no new opening.
+    const risen = t.open("throughput", "critical");
+    expect(risen.id).toBe(first.id);
+    await t.settle();
+    expect(t.heart.operatorBudget.view().queued.map((q) => q.severity)).toEqual(["info"]);
+
+    t.advance(HOUR + 60_000);
+    const warning = t.open("bursts", "warning");
+    await t.settle();
+    expect(t.woken()).toEqual([first.id]);
+    expect(t.queued()).toEqual([warning.id]);
+  });
+
   it("sends no follow-up for a missing report at the hourly turn limit", async () => {
     const t = budgetHeart({ turnsPerHour: 1 }, "I looked around.");
     const head = t.heart.head("app");

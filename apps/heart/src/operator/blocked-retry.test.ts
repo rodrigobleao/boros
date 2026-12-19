@@ -377,7 +377,7 @@ describe("what the diagnosis never acts on (boros#1455)", () => {
     const [outcome] = await w.diagnosis.pass(project, [card("APP-1")]);
     expect(outcome).toMatchObject({
       outcome: "failed",
-      why: "the operator was stopped meanwhile (the kill switch is engaged)",
+      why: "the operator was stopped meanwhile",
     });
     expect(w.calls).toEqual([]);
     expect(w.statuses.get("APP-1")).toBe("blocked");
@@ -422,7 +422,7 @@ describe("what the diagnosis never acts on (boros#1455)", () => {
     const [outcome] = await w.diagnosis.pass(project, [card("APP-1")]);
     expect(outcome).toMatchObject({
       outcome: "failed",
-      why: "the operator was stopped meanwhile (the kill switch is engaged)",
+      why: "the operator was stopped meanwhile",
     });
     expect(w.calls).toEqual([]);
     expect(w.statuses.get("APP-1")).toBe("blocked");
@@ -444,7 +444,7 @@ describe("what the diagnosis never acts on (boros#1455)", () => {
     const [outcome] = await w.diagnosis.pass(project, [card("APP-1")]);
     expect(outcome).toMatchObject({
       outcome: "failed",
-      why: "the operator was stopped meanwhile (the circuit breaker of app is open)",
+      why: "the operator was stopped meanwhile",
     });
     expect(w.calls).toEqual([]);
   });
@@ -546,6 +546,28 @@ describe("what the diagnosis writes (boros#1455)", () => {
     ].join("\n");
     expect(w.warnings.length).toBe(1);
     expect(written).toContain("its turn ended with a runtime error");
+    expect(leaked(written)).toEqual([]);
+  });
+
+  it("logs a fixed description of a kill switch engaged during the diagnosis, never its free-text reason", async () => {
+    let hold: string | null = null;
+    const w = world({
+      hold: () => hold,
+      during: () => {
+        hold = `kill switch engaged by jane.doe@example.com: ${SENSITIVE}`;
+      },
+    });
+    w.recovery.spendRescue("app", "APP-1");
+    w.block("APP-1", "review_exhausted", REASON);
+    const [outcome] = await w.diagnosis.pass(project, [card("APP-1")]);
+    expect(outcome).toMatchObject({ outcome: "failed", why: "the operator was stopped meanwhile" });
+    const written = [
+      ...w.warnings,
+      ...w.notes,
+      w.db.kvGet("operator.blocked-retry.app/APP-1/review_exhausted") ?? "",
+      JSON.stringify(outcome),
+    ].join("\n");
+    expect(w.warnings.length).toBe(1);
     expect(leaked(written)).toEqual([]);
   });
 

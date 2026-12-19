@@ -225,8 +225,9 @@ export interface BlockedRetryDeps {
   }) => Promise<{ text: string; isError: boolean; tokens?: number }>;
   /**
    * The retry with the instruction: the card goes back to Ready on its branch, as the ladder's rewrite retries one.
-   * Preparing it is slow (a fetch, a comment): `recheck` is called after the preparation and right before the card is
-   * moved, and a reason from it stops the retry there. Resolves to null once applied, else to why it was not.
+   * Preparing it is slow (a fetch, a comment): `recheck` is called after the preparation, right before anything that
+   * lasts (the card's retry record, its status) is written, and a reason from it stops the retry there, so a retry the
+   * user made meanwhile is never overwritten. Resolves to null once applied, else to why it was not.
    */
   retry: (
     project: Project,
@@ -338,7 +339,8 @@ export class BlockedRetry {
     const fresh = await this.d.current(project, card.id);
     // Read after the wait for the card, so a stop that came during it counts.
     const hold = this.d.hold(project.slug) ?? (started ? null : (this.d.budget?.() ?? null));
-    if (hold) return `the operator was stopped meanwhile (${hold})`;
+    // A fixed description: a kill switch's or breaker's reason is free text, which may quote anything (Never 4).
+    if (hold) return "the operator was stopped meanwhile";
     const changed = "the card changed while it was diagnosed";
     if (fresh?.status !== "blocked" || this.d.running(project.slug, fresh.id)) return changed;
     const now = this.d.recovery(project.slug, fresh.id);

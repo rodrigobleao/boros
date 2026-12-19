@@ -30,18 +30,20 @@ The kill switch, an open breaker and `incidents.operator.enabled: false` stop it
   waits in a queue instead (`Operator.wake` asks `OperatorBudget.admit`).
 - Once there is room, the most severe waiting incident goes first, by the severity it has then, the oldest among
   equals: every tick drains the queue (`Operator.drain`). An incident resolved meanwhile is forgotten. A new incident
-  never takes a room that a waiting incident as severe or more could use now: it is queued behind it and the queue is
-  drained at once.
+  never takes a room that a waiting incident as severe or more could use now: the waiting incidents first take the
+  severity they have now (one may have risen since it was queued, keeping its place among equals), then the new one is
+  queued behind them and the queue is drained at once.
 - A run's second turn (asking again for a missing report) is sent only while the budget has room for it; otherwise the
   run ends without a report and says why.
 - Once any quota window of its runtime (session or weekly, the vendor-neutral shape) reaches `quotaGuard` (0.9),
   only flow-stopping incidents (critical) wake it; the others wait until the window has room. An unknown use never
-  holds.
+  holds. "Its runtime" is every runtime its turn may run on: the AI a session start picks and each later usable link
+  of the `operator` row, since a turn refused for quota fails over to the next link at once, whatever its use.
 - The ledger and the queue live in kv, so a restart neither forgets what was spent nor drops what waits.
 
 **A diagnosis before the rewrite** (`operator/blocked-retry.ts`, runbook `brain/runbooks/review-exhausted.md`). A card
 blocked for `review_exhausted` after its rescue round, or blocked with no recorded cause (`unrecorded`: boros could not
-diagnose it), with no automatic retry pending, gets one operator turn before the ladder takes it. The operator reads
+diagnose it), with no automatic retry pending (nor one being prepared), gets one operator turn before the ladder takes it. The operator reads
 four things: the stop reason, the review findings of its pull request, the CI log (what `inspect_ci` reads) and the
 diff. Each reading is quoted up to 20,000 characters; a longer one is cut (a log keeps its end, the others their
 start) with a line saying how much was left out. It answers with a `boros-instruction` block: what exactly to change,
@@ -61,11 +63,13 @@ What the diagnosis never does:
   has not read the move to Blocked, or its row is not done), the card waits.
 - It never applies an instruction to a stop it was not written for (ADR 0069): the card, its stop and the operator's
   stops are read again (the stops after the card) before the session starts, after the turn, and once more after the
-  retry is prepared (a fetch, a comment) right before the card moves to Ready; an instruction for a card that was
+  retry is prepared (a fetch, a comment) right before its retry record is written and the card moves to Ready, so a
+  retry the user made meanwhile is never overwritten; an instruction for a card that was
   retried, cancelled or stopped again, or under a kill switch, breaker or disabling that came meanwhile, is dropped.
 - It never logs a runtime's or a backend's error text: what a failed diagnosis writes to the log, the head's note and
   its kv mark is boros's own wording and the error's kind (its class and code), since such text may quote a token or
-  personal data that no mask recognises.
+  personal data that no mask recognises. A kill switch or breaker that stops it meanwhile is described the same fixed
+  way, never by its free-text reason.
 
 Its turn is charged as it is sent, before the reply (so an incident admitted meanwhile sees the room it took), and its
 tokens once known. Its retry is audited as `retry_card` (ADR 0026): the digest lists it and undo cancels the card; the

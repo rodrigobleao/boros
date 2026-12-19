@@ -1,12 +1,13 @@
-import type { Card, Project } from "@boros/shared";
+import type { Card, Project, RuntimeId } from "@boros/shared";
 import { Git } from "../git";
 import { ciFailure } from "../github/ci-log";
 import type { Heart } from "../heart";
 import { BlockedRetry, failureKind } from "../operator/blocked-retry";
 import { OperatorBudget, type QuotaUse } from "../operator/budget";
+import { findCardBranch } from "../pipeline/recovery";
 import { ReviewLedger, type TrackedFinding } from "../pipeline/review";
 import { SavedPullRequest } from "../pipeline/runner/support";
-import { resolveRole } from "../routing/resolve";
+import { resolveCell } from "../routing/resolve";
 import { irreversibleStep, TRIAGE_CONSUMER, triageRows } from "./blocked-triage";
 import { registerHeartModule } from "./registry";
 import { isHeartCard } from "./support";
@@ -41,26 +42,42 @@ function branchOf(heart: Heart, project: string, card: string): string | null {
   return savedPullRequest(heart, project, card)?.branch || heart.d.db.kvGet(`branch:${project}/${card}`);
 }
 
+/** The highest known use of a window across runtimes; null when none of them read it. */
+function highest(uses: readonly (number | null)[]): number | null {
+  const known = uses.filter((u) => u !== null);
+  return known.length > 0 ? Math.max(...known) : null;
+}
+
 /**
- * The quota of the runtime the operator's role routes to now, picked as a session start picks it (sessions/manager.ts
- * cellFor): a runtime not installed here, or an AI cooling down or resting, is passed over for the next in the chain.
- * Null when no AI plays it or nothing was read.
+ * The quota the operator may spend on now: every runtime its turn may run on. That is the AI a session start picks
+ * (sessions/manager.ts cellFor: one not installed here, cooling down or resting is passed over) and each later link of
+ * the `operator` row that is usable now, since a turn its runtime's quota refuses is sent again on the next usable link
+ * at once (SessionManager's quota failover), whatever that link's use. Each window is the highest use among them, so a
+ * warning never wakes the operator while any runtime it could fail over to is past the guard. Null when no AI plays
+ * the role or nothing was read.
  */
 function operatorQuota(heart: Heart): QuotaUse {
-  try {
-    const cooldowns = heart.sessions.cooldowns;
-    const { runtime } = resolveRole(heart.d.settings.get(), "operator", null, {
-      isolated: heart.d.isolated ?? (() => true),
-      installed: (r) => heart.d.adapters[r] !== undefined,
-      cooling: (e) => cooldowns.cooling(e.id),
-      restingUntil: (e) => cooldowns.until(e.id),
-    });
-    const { session, weekly } = heart.usage.get(runtime);
-    return { session: { usedPct: session.usedPct }, weekly: { usedPct: weekly.usedPct } };
-  } catch {
-    // No usable AI for the role: its sessions cannot start either, so there is no window to guard.
-    return null;
+  const cooldowns = heart.sessions.cooldowns;
+  const isolated = heart.d.isolated ?? (() => true);
+  const cell = resolveCell(heart.d.settings.get(), "operator", null, {
+    isolated,
+    installed: (r) => heart.d.adapters[r] !== undefined,
+    cooling: (e) => cooldowns.cooling(e.id),
+    restingUntil: (e) => cooldowns.until(e.id),
+  });
+  const runtimes = new Set<RuntimeId>();
+  for (const link of cell.chain) {
+    if (!link.runtime) continue;
+    const usable = link.state === "picked" || (link.state === "fallback" && link.rules.length === 0);
+    if (usable && isolated(link.runtime)) runtimes.add(link.runtime);
   }
+  // No usable AI for the role: its sessions cannot start either, so there is no window to guard.
+  if (runtimes.size === 0) return null;
+  const uses = [...runtimes].map((r) => heart.usage.get(r));
+  return {
+    session: { usedPct: highest(uses.map((u) => u.session.usedPct)) },
+    weekly: { usedPct: highest(uses.map((u) => u.weekly.usedPct)) },
+  };
 }
 
 /**
@@ -128,7 +145,9 @@ registerHeartModule(HeartOperatorLoop, {
       brain: heart.d.paths.brain,
       recovery: (project, card) => heart.recovery.get(project, card),
       rescueUsed: (project, card) => heart.recovery.rescueUsed(project, card),
-      running: (project, card) => heart.running.has(`${project}/${card}`),
+      // A claimed automatic retry still being prepared (startDueRetries) is pending too: its card is still blocked.
+      running: (project, card) =>
+        heart.running.has(`${project}/${card}`) || heart.retryPreparing(project, card),
       heartCard: isHeartCard,
       triaging: (project, card) => triaging(heart, project, card),
       hold: (project) => heart.operator.holdOf(project),
@@ -199,17 +218,39 @@ registerHeartModule(HeartOperatorLoop, {
       // As the ladder's rewrite rung retries a card (ADR 0069): on its branch, its recovery kept, so a second stop for
       // the same situation still counts and goes to the rewrite rung. Audited as retry_card (ADR 0026): the digest
       // lists it and undo cancels the card.
+      // Prepared as runner.prepareRetry prepares a retry on its branch, but its record is written only after the last
+      // check: prepareRetry saves the retry record before it returns, and a retry the user made while the comment was
+      // on its way would be overwritten by an instruction that is then dropped.
       retry: async (project, card, instruction, record, recheck) => {
-        await heart.runner.prepareRetry(
+        const repo = project.repos.find((r) => r.name === card.repo);
+        if (!repo) throw new Error(`card ${card.id} targets unknown repo "${card.repo}"`);
+        const git = new Git(repo.path);
+        if ((await git.tryRun("remote", "get-url", "origin")).ok)
+          await git.tryRun("fetch", "--prune", "origin");
+        const branch = heart.runner.branchOf(project.slug, card);
+        const found = (await findCardBranch(git, branch)).ref !== null;
+        const blocked = record?.reason ?? heart.runner.blockedWhy(project.slug, card.id);
+        const early = await recheck();
+        if (early) return early;
+        const where = found
+          ? `It continues on branch \`${branch}\`, keeping its work.`
+          : `Branch \`${branch}\` no longer exists: it starts again from the default branch.`;
+        await heart.backend.comment(
           project,
           card,
-          instruction,
-          "branch",
-          record ? { cause: record.cause, blocked: record.reason } : undefined,
+          `### boros retries this card\n\n${instruction}\n\n${where}\n\n**It was blocked because:** ${record ? `(\`${record.cause}\`) ` : ""}${blocked}`,
         );
-        // Preparing is slow (a fetch, a comment): a cancel or an operator stop meanwhile wins (as startDueRetries).
+        // The comment is slow: a cancel, a user's retry or an operator stop meanwhile wins (as startDueRetries). No
+        // await comes between this check and the retry record.
         const refused = await recheck();
         if (refused) return refused;
+        heart.runner.saveRetry(project.slug, card.id, {
+          reason: instruction,
+          blocked,
+          found,
+          branch,
+          ...(record ? { cause: record.cause } : {}),
+        });
         await heart.setCardStatus(project, card, "ready");
         heart.audit(
           project.slug,

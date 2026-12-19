@@ -1,10 +1,10 @@
 import { Card } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
-import { approve, newCard, replaceHeart, report, setup, stopHeart } from "../../test/heart-setup";
+import { approve, newCard, replaceHeart, report, setup, stopHeart, until } from "../../test/heart-setup";
 import { LADDER_GRACE_MS } from "../autopilot/ladder";
 import { Heart } from "../heart";
 import { INSTRUCTION_FENCE } from "../operator/blocked-retry";
-import { FakeAdapter } from "../runtimes/fake";
+import { FakeAdapter, type FakeScript } from "../runtimes/fake";
 import type { StartOptions } from "../runtimes/types";
 
 afterEach(stopHeart);
@@ -187,6 +187,59 @@ describe("the operator's blocked-card diagnosis in the heart's tick (boros#1455)
     expect(t.status()).toBe("ready");
   });
 
+  it("keeps the user's retry when the user retries the card while the operator's retry comment is on its way", async () => {
+    const t = await blockedHeart(GOOD);
+    const comment = t.backend.comment.bind(t.backend);
+    Object.assign(t.backend, {
+      comment: async (...args: Parameters<typeof comment>) => {
+        // The operator's retry comment: the user retries the card through the real runner before it lands.
+        if (args[2].includes("The operator diagnosed"))
+          await t.heart.retryCard("app", "APP-1", "USER: answer F2");
+        return comment(...args);
+      },
+    });
+    await t.later(0);
+    expect(t.diagnoses()).toHaveLength(1);
+    expect(t.status()).toBe("ready");
+    expect(t.heart.runner.retryOf("app", "APP-1")?.reason).toBe("USER: answer F2");
+    expect(t.heart.undoLog.list("app").some((e) => e.action === "retry_card")).toBe(false);
+    expect(t.logged.some((line) => line.includes("was dropped"))).toBe(true);
+  });
+
+  it("never diagnoses a card whose automatic retry an overlapping tick is preparing", async () => {
+    const t = await blockedHeart(GOOD);
+    t.heart.recovery.record("app", "APP-1", "review_exhausted", REASON, {
+      kind: "retry",
+      attempt: 1,
+      of: 1,
+      dueAt: "2026-12-19T09:00:00.000Z",
+    });
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const comment = t.backend.comment.bind(t.backend);
+    Object.assign(t.backend, {
+      comment: async (...args: Parameters<typeof comment>) => {
+        if (args[2].includes("Automatic retry")) await held;
+        return comment(...args);
+      },
+    });
+    const retrying = t.heart.startDueRetries([t.project]);
+    await until(() => t.heart.retryPreparing("app", "APP-1"));
+    expect(t.heart.recovery.get("app", "APP-1")?.dueAt ?? null).toBeNull();
+
+    // A second tick's blocked-card pass while the retry is still being prepared.
+    await t.heart.diagnosedCards(t.project);
+    expect(t.diagnoses()).toHaveLength(0);
+    expect(t.heart.blockedRetry.tried("app", "APP-1", "review_exhausted")).toBe(false);
+
+    release();
+    await retrying;
+    expect(t.status()).toBe("ready");
+    expect(t.diagnoses()).toHaveLength(0);
+  });
+
   it("never diagnoses a blocked adoption card with no recovery record", async () => {
     const t = await blockedHeart(GOOD);
     await t.backend.createCard(
@@ -205,61 +258,102 @@ describe("the operator's blocked-card diagnosis in the heart's tick (boros#1455)
   });
 });
 
-describe("the operator's quota guard across runtimes (boros#1455)", () => {
-  it("guards the runtime a session would start on when the first AI of the operator's row is cooling down", async () => {
-    const t = setup({ respond: () => report("done", { lessons: [] }) });
-    stopHeart();
-    const codex = new FakeAdapter({ respond: () => "codex answer" });
-    const heart = new Heart({ ...t.heart.d, adapters: { fake: t.fake, codex }, isolated: () => true });
-    replaceHeart(heart);
-    const now = t.settings.get();
-    const first = now.routing.matrix.head.default[0] ?? "";
-    t.settings.update({
-      runtimes: { codex: { enabled: true } },
-      ais: [
-        ...now.ais,
-        {
-          id: "codex-astra-high",
-          runtime: "codex",
-          model: "astra",
-          effort: "high",
-          family: "openai",
-          authKind: "subscription",
-          capabilities: {
-            toolUse: true,
-            contextWindow: 200_000,
-            reasoning: true,
-            sandbox: true,
-            web: true,
-            resume: true,
-          },
-        },
-      ],
-      routing: {
-        matrix: {
-          operator: {
-            default: [first, "codex-astra-high"],
-            low: null,
-            medium: null,
-            high: null,
-            alternateFamily: false,
-          },
+/**
+ * A heart with a second runtime (`codex`) after the fake one in the `operator` row; the fake runtime plays `script`.
+ * `codexAt` gives codex's session window a reading.
+ */
+function twoRuntimes(script: Partial<FakeScript> = {}) {
+  const t = setup({ respond: () => report("done", { lessons: [] }), ...script });
+  stopHeart();
+  const codex = new FakeAdapter({ respond: () => "codex answer" });
+  const heart = new Heart({ ...t.heart.d, adapters: { fake: t.fake, codex }, isolated: () => true });
+  replaceHeart(heart);
+  const now = t.settings.get();
+  const first = now.routing.matrix.head.default[0] ?? "";
+  t.settings.update({
+    runtimes: { codex: { enabled: true } },
+    ais: [
+      ...now.ais,
+      {
+        id: "codex-astra-high",
+        runtime: "codex",
+        model: "astra",
+        effort: "high",
+        family: "openai",
+        authKind: "subscription",
+        capabilities: {
+          toolUse: true,
+          contextWindow: 200_000,
+          reasoning: true,
+          sandbox: true,
+          web: true,
+          resume: true,
         },
       },
-      incidents: { operator: { enabled: true } },
-    });
-    // The first AI rests after an availability failure; its fallback's session window is at 95%.
-    heart.sessions.cooldowns.rest(first, new Date(heart.now().getTime() + 60 * 60_000));
+    ],
+    routing: {
+      matrix: {
+        operator: {
+          default: [first, "codex-astra-high"],
+          low: null,
+          medium: null,
+          high: null,
+          alternateFamily: false,
+        },
+      },
+    },
+    incidents: { operator: { enabled: true } },
+  });
+  const codexAt = (utilization: number) =>
     heart.usage.onRateLimit("codex", {
       type: "rate_limit",
       window: "session",
       windowMinutes: 300,
-      utilization: 0.95,
+      utilization,
       resetsAt: new Date(heart.now().getTime() + 5 * 60 * 60_000).toISOString(),
       rejected: false,
       source: "test",
     });
-    expect(heart.operatorBudget.hold({ severity: "warning" })).toContain("feast.operator.quotaGuard");
-    expect(heart.operatorBudget.hold({ severity: "critical" })).toBeNull();
+  return { ...t, heart, codex, first, codexAt };
+}
+
+describe("the operator's quota guard across runtimes (boros#1455)", () => {
+  it("guards the runtime a session would start on when the first AI of the operator's row is cooling down", async () => {
+    const t = twoRuntimes();
+    // The first AI rests after an availability failure; its fallback's session window is at 95%.
+    t.heart.sessions.cooldowns.rest(t.first, new Date(t.heart.now().getTime() + 60 * 60_000));
+    t.codexAt(0.95);
+    expect(t.heart.operatorBudget.hold({ severity: "warning" })).toContain("feast.operator.quotaGuard");
+    expect(t.heart.operatorBudget.hold({ severity: "critical" })).toBeNull();
+  });
+
+  it("wakes no operator for a warning when its first runtime refuses the turn and the fallback is past the guard", async () => {
+    const OPERATOR = "You are the boros operator";
+    const t = twoRuntimes({
+      // The first runtime's quota refuses every operator turn: the session fails over to codex at once.
+      quota: (o) =>
+        o.instructions.includes(OPERATOR)
+          ? { resetsAt: new Date(Date.now() + 60 * 60_000).toISOString(), window: "session" }
+          : undefined,
+    });
+    t.codexAt(0.95);
+    const now = t.heart.now().toISOString();
+    const signal = {
+      detector: "bursts",
+      key: "app",
+      project: "app",
+      card: null,
+      severity: "warning" as const,
+      summary: "bursts saw a problem in app",
+      evidence: { events: [], facts: { blocked: 3 } },
+      openedAt: now,
+      seenAt: now,
+    };
+    const [change] = t.heart.incidents.follow({ raised: [signal], cleared: [] }, []);
+    await t.heart.eventConsumers.idle();
+    await t.heart.operator.idle();
+    expect(t.codex.sessions).toEqual([]);
+    expect(t.fake.sessions.filter((o) => o.instructions.includes(OPERATOR))).toEqual([]);
+    expect(t.heart.operatorBudget.view().queued.map((q) => q.incident)).toEqual([change?.incident.id]);
   });
 });

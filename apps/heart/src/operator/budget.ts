@@ -160,6 +160,18 @@ export class OperatorBudget {
     return pick.incident;
   }
 
+  /**
+   * A waiting incident takes the severity it has now (an incident's severity follows its last reading), keeping when it
+   * was queued: the queue's order is the current severity, then the oldest. Nothing for an incident not waiting.
+   */
+  refresh(incident: Pick<Incident, "id" | "severity">): void {
+    const queue = this.queue();
+    const waiting = queue.find((w) => w.incident === incident.id);
+    if (!waiting || waiting.severity === incident.severity) return;
+    waiting.severity = incident.severity;
+    this.saveQueue(queue);
+  }
+
   /** Forgets a waiting incident (it was resolved or handled meanwhile). */
   drop(incident: number): void {
     const queue = this.queue();

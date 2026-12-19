@@ -3,7 +3,7 @@ import type { Incident, IncidentState, Settings } from "@boros/shared";
 import type { ActionRunner } from "../heart/action-tools";
 import type { InspectorTool } from "../inspector/types";
 import { operatorTools } from "./actions";
-import { type OperatorBudget, SEVERITY_RANK } from "./budget";
+import type { OperatorBudget } from "./budget";
 import {
   failedReportText,
   incidentName,
@@ -77,7 +77,10 @@ interface Run {
 }
 
 /** What the operator needs of its budget (boros#1455). */
-export type OperatorBudgetPort = Pick<OperatorBudget, "admit" | "hold" | "charge" | "drop" | "view">;
+export type OperatorBudgetPort = Pick<
+  OperatorBudget,
+  "admit" | "hold" | "charge" | "drop" | "view" | "refresh"
+>;
 
 /**
  * The operator (HEART-130, ADR 0043 and 0087): an incident's opening wakes it. A mechanical type applies its remedy in
@@ -143,6 +146,9 @@ export class Operator {
       this.d.warn(`operator: ${incidentName(incident)} has no registered project to act in`);
       return;
     }
+    // The incidents already waiting are ranked by the severity they have now (one may have risen since it was queued)
+    // before this one is weighed against them.
+    this.refreshQueue();
     const admission = this.budget?.admit(incident);
     if (admission?.kind === "queued") {
       // Not marked handled: `drain` starts it once the budget has room. A room an incident queued ahead of it can take
@@ -162,22 +168,10 @@ export class Operator {
   drain(): void {
     const budget = this.budget;
     if (!budget) return;
-    const waiting: Incident[] = [];
-    for (const w of budget.view().queued) {
-      const incident = this.d.incidents.get(w.incident);
-      if (!incident || incident.state === "resolved") {
-        budget.drop(w.incident);
-        this.againWhy.delete(w.incident);
-      } else waiting.push(incident);
-    }
-    // A stable sort: the queue's own order (oldest first) is kept among equals.
-    waiting.sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
+    // In the queue's order once each waiting incident has its current severity: most severe, then the oldest.
+    const waiting = this.refreshQueue();
     for (const incident of waiting) {
-      if (budget.hold(incident) !== null) {
-        // Still waiting, under the severity it has now.
-        budget.admit(incident);
-        continue;
-      }
+      if (budget.hold(incident) !== null) continue;
       const project = this.d.projectOf(incident);
       if (!project) {
         budget.drop(incident.id);
@@ -192,6 +186,28 @@ export class Operator {
       // Its first turn is charged as it is sent, before the next waiting incident is looked at.
       this.open(incident, project, why);
     }
+  }
+
+  /**
+   * The waiting incidents as they are now, in the queue's order: each takes its current severity (its place among
+   * equals is when it was queued), and one resolved or gone meanwhile is forgotten.
+   */
+  private refreshQueue(): Incident[] {
+    const budget = this.budget;
+    if (!budget) return [];
+    for (const w of budget.view().queued) {
+      const incident = this.d.incidents.get(w.incident);
+      if (!incident || incident.state === "resolved") {
+        budget.drop(w.incident);
+        this.againWhy.delete(w.incident);
+      } else budget.refresh(incident);
+    }
+    const waiting: Incident[] = [];
+    for (const w of budget.view().queued) {
+      const incident = this.d.incidents.get(w.incident);
+      if (incident) waiting.push(incident);
+    }
+    return waiting;
   }
 
   /** Starts an incident's run, marked handled with its session; a start that fails is told and not retried. */
@@ -254,6 +270,7 @@ export class Operator {
       this.d.warn(`operator: no further run for ${incidentName(incident)}: ${held}`);
       return;
     }
+    this.refreshQueue();
     const admission = this.budget?.admit(incident);
     if (admission?.kind === "queued") {
       this.againWhy.set(incident.id, why);

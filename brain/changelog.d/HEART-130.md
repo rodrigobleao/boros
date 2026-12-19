@@ -12,5 +12,6 @@
   findings, the CI log and the diff, before the autopilot's rewrite rung; a failed diagnosis falls through to the
   rewrite. It runs in the tick's blocked-card pass, after triage and before the ladder, which never rewrites a card
   whose diagnosis waits for the budget; a stop that needs an irreversible step and a card the heart runs itself are
-  never diagnosed, a reading cut for length says so, the retry is audited as `retry_card` (digest, undo), and a
-  cancel or operator stop while it is prepared wins.
+  never diagnosed, nor one whose automatic retry is being prepared; a reading cut for length says so, the retry is
+  audited as `retry_card` (digest, undo), and a cancel, a user's retry or an operator stop while it is prepared wins.
+  The quota guard reads every runtime the operator's turn may fail over to.

@@ -377,9 +377,9 @@ The operator (HEART-130, [ADR 0103](../adr/0103-operator-loop.md)) works within 
   holds.
 
 A new incident never takes a room that a waiting incident as severe or more could use: it queues behind it. A run asks
-once more for a missing report only while the budget has room for that turn. The quota guard reads the runtime a
-session of the `operator` row would start on now (an AI cooling down or resting is passed over, as at a session's
-start).
+once more for a missing report only while the budget has room for that turn. The quota guard reads every runtime a
+turn of the `operator` row may run on now: the AI a session would start on (one cooling down or resting is passed
+over, as at a session's start) and each later usable link, since a turn its quota refuses fails over at once.
 
 The blocked-card diagnosis (a card blocked for `review_exhausted` or for a stop boros could not diagnose, retried
 once with the operator's instruction before the ladder's rewrite) is charged to the same budget, its turn as it is
