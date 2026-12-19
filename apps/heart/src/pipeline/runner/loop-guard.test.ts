@@ -146,4 +146,37 @@ describe("a merge loop that makes no progress, through the heart (boros#1425)", 
     expect(shown?.waiting?.reason).toContain("The merge and CI loop (merge, ci) ran 6 rounds");
     expect(waiting ?? "").toContain("The merge and CI loop (merge, ci) repeats");
   });
+
+  it("names no loop on a card blocked for another cause after the loop blocked it", async () => {
+    const t = setup({
+      respond: (opts) =>
+        opts.level === "planner"
+          ? `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-1")] })}\n\`\`\``
+          : report("done"),
+    });
+    const project = t.heart.projects.get("app") as Project;
+    await createCards(t.heart, []);
+    const created = t.heart.cachedCards("app").find((c: Card) => c.title === newCard("APP-1").title) as Card;
+    const id = created.id;
+    await t.heart.setCardStatus(project, created, "blocked");
+    const blocked = repeat(7).at(-1)?.record;
+    t.db.kvSet(`phase-loop:app/${id}`, JSON.stringify(blocked));
+    const shown = async () => (await t.heart.boardView(project)).find((c) => c.id === id)?.waiting?.reason;
+    t.heart.recovery.record(
+      "app",
+      id,
+      "no_progress_loop",
+      "loop",
+      t.heart.recovery.plan("app", id, "no_progress_loop"),
+    );
+    expect(await shown()).toContain("The merge and CI loop (merge, ci) ran 6 rounds");
+    t.heart.recovery.record(
+      "app",
+      id,
+      "fang_blocked",
+      "the fang",
+      t.heart.recovery.plan("app", id, "fang_blocked"),
+    );
+    expect(await shown()).toBeUndefined();
+  });
 });

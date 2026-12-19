@@ -125,7 +125,10 @@ export class HeartCards {
           : null;
       const running = c.status === "in_progress" || c.status === "review";
       const lastAt = lastMessages.get(c.id) ?? attempt?.startedAt;
-      const loop = loopOf(this.d.db, project.slug, c.id);
+      const kept = loopOf(this.d.db, project.slug, c.id);
+      // A blocked loop names the block only while the card is blocked for it: a retry may block for another cause.
+      const loop =
+        kept?.blocked && this.recovery.get(project.slug, c.id)?.cause !== "no_progress_loop" ? null : kept;
       const waiting =
         running || c.status === "merging" || (c.status === "blocked" && loop?.blocked)
           ? cardWaiting({
