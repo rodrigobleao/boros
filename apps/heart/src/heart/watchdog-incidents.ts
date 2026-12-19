@@ -39,8 +39,36 @@ const EpisodeFile = z.object({
     .default({ heart: null, previousHeart: null, node: null }),
 });
 
-/** An incident of the database repair (apps/watchdog/src/restore.ts Incident), also what older watchdogs write. */
-const RepairFile = z.object({ at: z.string(), kind: z.string(), detail: z.string() });
+/** What the repair agent did for an incident (apps/watchdog/src/repair.ts finish): only the fields the heart reads. */
+const RepairReport = z.object({
+  ending: z.string().optional(),
+  branch: z.string().optional(),
+  commits: z.number().optional(),
+  pullRequest: z.string().nullable().optional(),
+  problem: z.string().nullable().optional(),
+  report: z.string().optional(),
+  patch: z.string().optional(),
+});
+export type RepairReport = z.infer<typeof RepairReport>;
+
+/**
+ * An incident of the database repair or of the repair agent (apps/watchdog/src/restore.ts Incident), also what older
+ * watchdogs write. `repairing` is set while a repair agent works on it; `repair` is its report once it ended.
+ */
+const RepairFile = z.object({
+  at: z.string(),
+  kind: z.string(),
+  detail: z.string(),
+  repairing: z.string().optional(),
+  repair: RepairReport.optional(),
+});
+
+/**
+ * How long the heart waits for a repair agent's report on an incident marked `repairing`: the agent's time limit
+ * (apps/watchdog/src/repair.ts REPAIR_TIMEOUT_MS, 60 minutes) and a margin. A mark older than this was left by a
+ * watchdog that never finished its agent: the incident is filed without the report rather than never.
+ */
+export const REPAIR_REPORT_WAIT_MS = 2 * 60 * 60_000;
 
 /** One watchdog incident, as the heart files it. */
 export interface WatchdogIncident {
@@ -50,6 +78,10 @@ export interface WatchdogIncident {
   steps: Array<z.infer<typeof Step>>;
   logTail: string[];
   versions: { heart: string | null; previousHeart: string | null; node: string | null };
+  /** What the repair agent did for the incident, when one worked on it. */
+  repair: RepairReport | null;
+  /** Since when a repair agent works on it (its report not there yet), else null. */
+  repairing: string | null;
 }
 
 const Filed = z.object({ incident: z.number().int(), steps: z.number().int(), card: z.string().nullable() });
@@ -64,16 +96,18 @@ export function parseWatchdogIncident(text: string, name: string): WatchdogIncid
     return null;
   }
   const episode = EpisodeFile.safeParse(raw);
-  if (episode.success) return episode.data;
+  if (episode.success) return { ...episode.data, repair: null, repairing: null };
   const repair = RepairFile.safeParse(raw);
   if (!repair.success) return null;
   return {
     id: name.replace(/\.json$/, ""),
     at: repair.data.at,
     kind: repair.data.kind,
-    steps: [repair.data],
+    steps: [{ at: repair.data.at, kind: repair.data.kind, detail: repair.data.detail }],
     logTail: [],
     versions: { heart: null, previousHeart: null, node: null },
+    repair: repair.data.repair ?? null,
+    repairing: repair.data.repairing ?? null,
   };
 }
 
@@ -141,6 +175,7 @@ async function fileAll(heart: Heart): Promise<string[]> {
       renameSync(file, `${file}.invalid`);
       continue;
     }
+    if (awaitsRepair(heart, incident)) continue;
     try {
       if (await fileOne(heart, incident)) {
         rmSync(file, { force: true });
@@ -153,6 +188,20 @@ async function fileAll(heart: Heart): Promise<string[]> {
     }
   }
   return removed;
+}
+
+/**
+ * Whether a repair agent still works on the incident: its file stays until the watchdog adds the agent's report, so
+ * the report reaches the FIX card and the watchdog still finds the file to add it to.
+ */
+function awaitsRepair(heart: Heart, w: WatchdogIncident): boolean {
+  if (w.repairing === null) return false;
+  const since = Date.parse(w.repairing);
+  if (Number.isNaN(since) || heart.now().getTime() - since >= REPAIR_REPORT_WAIT_MS) {
+    heart.d.log?.warn(`watchdog incident ${w.id}: no repair report since ${w.repairing}, filed without it`);
+    return false;
+  }
+  return true;
 }
 
 /** Files one incident; true once nothing is left to do for its file. */
@@ -291,7 +340,33 @@ async function fixCardOf(heart: Heart, w: WatchdogIncident, incident: Incident):
   });
 }
 
-/** The watchdog's steps, versions and the heart's log tail (masked by the watchdog), for the card. */
+/** How much of the repair agent's patch the comment keeps (a GitHub comment holds at most 65536 characters). */
+const PATCH_CHARS = 20_000;
+
+/** The repair agent's report (masked by the watchdog): its ending, branch, pull request, problem, report and patch. */
+function repairSection(r: RepairReport): string[] {
+  const facts = [
+    r.ending ? `- ending: ${r.ending}` : null,
+    r.branch ? `- branch: ${r.branch}` : null,
+    r.commits !== undefined ? `- commits: ${r.commits}` : null,
+    r.pullRequest ? `- pull request: ${r.pullRequest}` : null,
+    r.problem ? `- problem: ${r.problem}` : null,
+  ].filter((l): l is string => l !== null);
+  const patch =
+    r.patch && r.patch.length > PATCH_CHARS
+      ? `${r.patch.slice(0, PATCH_CHARS)}\n… (cut: ${r.patch.length} characters in the incident file)`
+      : r.patch;
+  return [
+    "",
+    "### The repair agent",
+    "",
+    ...facts,
+    ...(r.report ? ["", r.report.trim()] : []),
+    ...(patch ? ["", "```diff", patch, "```"] : []),
+  ];
+}
+
+/** The watchdog's steps, versions, the heart's log tail and the repair agent's report (masked by the watchdog). */
 export function evidenceComment(w: WatchdogIncident): string {
   const steps = w.steps.map((s) => `- ${s.at} ${s.kind}: ${s.detail}`);
   const versions = [
@@ -308,5 +383,6 @@ export function evidenceComment(w: WatchdogIncident): string {
     "",
     ...versions,
     ...(w.logTail.length > 0 ? ["", "### The heart's log tail", "", "```", ...w.logTail, "```"] : []),
+    ...(w.repair ? repairSection(w.repair) : []),
   ].join("\n");
 }

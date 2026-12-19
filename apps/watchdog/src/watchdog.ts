@@ -803,6 +803,8 @@ export class Watchdog {
         at: now.toISOString(),
         kind: "heart-unhealthy",
         detail: `the heart is still unhealthy ${minutes(waited)} minutes after the restart ladder gave up (${detail}); unhealthy since ${incident.since}. Ladder steps: ${steps.join(" | ")}`,
+        // The heart waits for the agent's report before it files the incident (appendToIncident clears this).
+        repairing: now.toISOString(),
       });
     } catch (e) {
       await this.step(

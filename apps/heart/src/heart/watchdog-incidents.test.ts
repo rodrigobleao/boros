@@ -5,7 +5,12 @@ import { approve, report, setup, stopHeart } from "../../test/heart-setup";
 import { MemoryIncidentIssues } from "../incidents";
 import { isCriticalFix } from "../scheduler/express";
 import { useProblemIssues } from "./incidents";
-import { fileWatchdogIncidents, WATCHDOG_INCIDENT, watchdogIncidentsDir } from "./watchdog-incidents";
+import {
+  fileWatchdogIncidents,
+  REPAIR_REPORT_WAIT_MS,
+  WATCHDOG_INCIDENT,
+  watchdogIncidentsDir,
+} from "./watchdog-incidents";
 
 afterEach(stopHeart);
 
@@ -59,6 +64,7 @@ function watchdogHeart() {
     );
   return {
     t,
+    clock,
     issues,
     created,
     dir,
@@ -151,6 +157,63 @@ describe("watchdog incidents (HEART-172)", () => {
 
     expect(h.incidents().map((i) => i.count)).toEqual([1]);
     expect(h.issues.issues).toHaveLength(1);
+    expect(h.fixes()).toHaveLength(1);
+  });
+
+  it("waits for the repair agent's report, then puts it on the FIX card", async () => {
+    const h = watchdogHeart();
+    await h.t.heart.tick();
+    const file = join(h.dir, "2026-12-12T09-30-00-000Z-heart-unhealthy.json");
+    const incident = {
+      at: "2026-12-12T09:30:00.000Z",
+      kind: "heart-unhealthy",
+      detail: "still unhealthy 15 minutes after the restart ladder gave up",
+    };
+    writeFileSync(file, JSON.stringify({ ...incident, repairing: "2026-12-12T09:30:00.000Z" }));
+
+    expect(await h.file()).toEqual([]);
+    expect(h.left()).toHaveLength(1);
+    expect(h.incidents()).toEqual([]);
+
+    // The agent ended: the watchdog replaced the mark with its report (apps/watchdog/src/restore.ts appendToIncident).
+    writeFileSync(
+      file,
+      JSON.stringify({
+        ...incident,
+        repair: {
+          ending: "exited with code 0",
+          branch: "fix/watchdog-repair-2026-12-12T09-30-00",
+          commits: 1,
+          pullRequest: "https://github.com/me/boros/pull/7",
+          problem: null,
+          report: "The tick hung on a lock.",
+        },
+      }),
+    );
+    expect(await h.file()).toHaveLength(1);
+
+    const [fix] = h.fixes();
+    const comment = h.t.backend.comments.find((c) => c.card === fix?.id)?.body ?? "";
+    expect(comment).toContain("### The repair agent");
+    expect(comment).toContain("fix/watchdog-repair-2026-12-12T09-30-00");
+    expect(comment).toContain("https://github.com/me/boros/pull/7");
+    expect(comment).toContain("The tick hung on a lock.");
+  });
+
+  it("files an incident whose repair report never came once the wait is over", async () => {
+    const h = watchdogHeart();
+    await h.t.heart.tick();
+    writeFileSync(
+      join(h.dir, "2026-12-12T09-30-00-000Z-heart-unhealthy.json"),
+      JSON.stringify({
+        at: "2026-12-12T09:30:00.000Z",
+        kind: "heart-unhealthy",
+        detail: "still unhealthy",
+        repairing: new Date(h.clock.getTime() - REPAIR_REPORT_WAIT_MS).toISOString(),
+      }),
+    );
+
+    expect(await h.file()).toHaveLength(1);
     expect(h.fixes()).toHaveLength(1);
   });
 
