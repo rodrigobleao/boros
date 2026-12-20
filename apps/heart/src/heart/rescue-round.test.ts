@@ -19,7 +19,7 @@ async function pastTriage(heart: Heart, card = "APP-1"): Promise<void> {
   await until(() => triageRows(heart, "app", card).some((r) => r.stopId === stop && r.step === "done"));
 }
 
-const RESCUE = "### Third review round (rescue)";
+const RESCUE = /^### Review round \d+ \(rescue\)$/m;
 const RESCUE_MODEL = "rescue-model";
 
 /** A reviewer's verdict asking for one change with evidence (ADR 0048). */
@@ -40,7 +40,7 @@ async function rescuing(script: {
 }) {
   let clock = new Date("2026-12-08T10:00:00.000Z");
   let reviews = 0;
-  const isRescue = (o: StartOptions) => o.instructions.includes(RESCUE);
+  const isRescue = (o: StartOptions) => RESCUE.test(o.instructions);
   const env = setup(
     {
       respond: (opts, text, turn) => {
@@ -244,7 +244,7 @@ describe("the rescue round (HEART-112)", () => {
             })
           : report("done"),
       writes: (opts): Record<string, string> =>
-        opts.instructions.includes(RESCUE)
+        RESCUE.test(opts.instructions)
           ? { "src/a.ts": "rescued\n", "lib/retry.ts": "export const x = 1;\n" }
           : { "src/a.ts": "a\n" },
     });

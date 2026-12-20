@@ -28,6 +28,20 @@ const input = (over: Partial<RescueBriefInput> = {}): RescueBriefInput => ({
 });
 
 describe("the rescue brief", () => {
+  it("names the review round the rescue fixes for, never always the third", () => {
+    expect(rescueBrief(input())).toContain("### Review round 2 (rescue)");
+    const later = rescueBrief(
+      input({
+        rounds: [
+          { round: 4, findings: ["a [F1]"] },
+          { round: 5, findings: ["b [F2]"] },
+        ],
+      }),
+    );
+    expect(later).toContain("### Review round 6 (rescue)");
+    expect(later).not.toContain("Third review round");
+  });
+
   it("holds each unresolved finding with evidence, the attempts, the CI evidence, branch, PR and head", () => {
     const text = rescueBrief(input());
     expect(text).toContain("Evidence: src/a.ts:1 shows it");

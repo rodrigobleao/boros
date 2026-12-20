@@ -369,8 +369,8 @@ describe("the dual first review (boros#1522)", () => {
 });
 
 /** The rescue brief's heading (pipeline/rescue-brief.ts): what tells a rescue session apart. */
-const RESCUE = "### Third review round (rescue)";
-const isRescue = (o: StartOptions) => o.instructions.includes(RESCUE);
+const RESCUE = /^### Review round \d+ \(rescue\)$/m;
+const isRescue = (o: StartOptions) => RESCUE.test(o.instructions);
 const isReplanner = (o: StartOptions) => o.instructions.includes("You are the boros replanner");
 const FILES = ["src/mod/f00.ts", "src/mod/f01.ts", "src/mod/f02.ts", "src/mod/f03.ts"];
 
