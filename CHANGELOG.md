@@ -6,6 +6,18 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.72] - 2026-12-20
+
+### Added
+
+- Grooming loops: daily card cap setting and ADR (boros#164)
+- Grooming loops: action guard for grooming head sessions (boros#1187)
+
+### Fixed
+
+- Triage does not stop a card just for reading the word secret (boros#1525)
+- The first review finds everything before the fang fixes anything (boros#1522)
+
 ## [0.4.71] - 2026-12-20
 
 ### Added
