@@ -123,6 +123,9 @@ describe("SettingsStore", () => {
   });
 
   it("ships a daily card cap of 5 for grooming (HEART-33)", () => {
+    const raw = (file: string) => YAML.parse(readFileSync(join(brain, file), "utf8"));
+    expect(raw("defaults.yaml").loops).toEqual({ dailyCardCap: 5 });
+    expect(raw("defaults.d/loops.yaml")).toEqual({ dailyCardCap: 5 });
     const { s } = store();
     expect(s.get().loops.dailyCardCap).toBe(5);
   });

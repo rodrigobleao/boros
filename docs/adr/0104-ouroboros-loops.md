@@ -2,6 +2,8 @@
 
 - Status: accepted
 - Date: 2026-12-19
+- Supersedes in part: [0087](0087-boros-own-agents.md) (the Actions cell of its HEART-33 Nightly grooming row; see
+  "What it may do")
 - Builds on: [0026](0026-audit-instead-of-approval.md) (audit instead of approval),
   [0066](0066-delivery-waves.md) and [0073](0073-automatic-backlog-promotion.md) (waves),
   [0068](0068-kill-switch-and-circuit-breakers.md) (kill switch and breakers),
@@ -30,6 +32,10 @@ a restart does not groom twice, and the session finishes before the project's di
   `promote_card`, or any action on a running, in-review or done card, is refused with the reason recorded in the
   session's chat and the audit log. Duplicates are cancelled with reason `duplicate of <ID>`; a card too large is
   narrowed in place, and any split goes through the HEART-114 replan, never a second splitter.
+  This replaces the action list of ADR 0087's HEART-33 row (`update_card`, `set_priority`, `cancel_card`):
+  `create_cards` is added, because the remainder of a narrowed card and a missing card are new cards (held by the
+  daily cap), and `set_priority` is dropped, because the order is the heart's critical path (shown ranked in the
+  digest) and a nightly reshuffle of priorities would override the user's. The rest of ADR 0087 still holds.
 - **Gating.** No grooming session starts for a project the kill switch covers (global or per project) or whose
   circuit breaker is open (ADR 0068); the reason is recorded and the digest says why no grooming ran.
 - **Daily card cap.** Grooming creates at most `loops.dailyCardCap` cards per project per day (default 5); further
