@@ -654,7 +654,10 @@ export class LessonsService {
     // A consolidation is an ordinary card a fang carries out: a LESSONS id is never started by the scheduler.
     const [id = ""] = this.d.cardIds.assign(project.slug, existing, [consolidation ? "DOCS-?" : "LESSONS-?"]);
     try {
-      return await this.d.backend.createCard(project, this.draft(project, repo, id, consolidation));
+      return await this.d.backend.createCard(project, {
+        ...this.draft(project, repo, id, consolidation),
+        issueIdentity: true,
+      });
     } catch (e) {
       this.d.cardIds.release(project.slug, [id]);
       throw e;
