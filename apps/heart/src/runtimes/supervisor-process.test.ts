@@ -22,4 +22,18 @@ describe("inspector tools in the session supervisor", () => {
     });
     expect(tools.map((t) => t.name)).toEqual(["inspect_cards"]);
   });
+
+  it("offers a card rescue round its rescue_history tool, answered by the heart", async () => {
+    const calls: Array<{ tool: string; input: unknown }> = [];
+    const tools = relayedInspector(["rescue_history"], {
+      call: async (tool, input) => {
+        calls.push({ tool, input });
+        return "from the heart";
+      },
+    });
+    expect(tools.map((t) => t.name)).toEqual(["rescue_history"]);
+    expect(tools[0]?.description.length).toBeGreaterThan(0);
+    expect(await tools[0]?.handler({ section: "decisions" })).toBe("from the heart");
+    expect(calls).toEqual([{ tool: "rescue_history", input: { section: "decisions" } }]);
+  });
 });

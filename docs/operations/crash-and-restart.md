@@ -55,7 +55,7 @@ starts in a clean session that resumes none of the card's earlier ones and is gi
 card (write scope and criteria), the branch, pull request and head commit, every unresolved finding with its evidence,
 the recorded decisions with their rationale, the earlier attempts with why they failed, and the CI evidence. Past its
 size limit only the history sections are cut, each cut replaced by the `rescue_history` call that returns the omitted
-text. That tool is the session's only one of boros's: read-only and paged, it reads the recorded history of its own
+text. That tool is the session's only one of boros's (a supervisor-hosted round is offered it too, answered by the heart): read-only and paged, it reads the recorded history of its own
 card (decisions, attempts, reviews, CI, sessions, their messages, events) with secrets masked, and refuses any other
 card or data. When the round ends, its outcome, duration, brief size, tokens and number of history reads are recorded
 (kv `usage.rescue:<project>/<card>`); a value that could not be measured is recorded as unknown, never as 0. If the

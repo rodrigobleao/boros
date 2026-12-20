@@ -11,7 +11,7 @@ import {
   SupervisorHost,
 } from "@boros/supervisor";
 import { actionTools } from "../heart/action-tools";
-import { inspectorTools } from "../inspector/registry";
+import { inspectorTools, rescueHistoryTools } from "../inspector/registry";
 import type { InspectorContext, InspectorTool } from "../inspector/types";
 import { borosPaths } from "../paths";
 import { SettingsStore, settingsPaths } from "../settings/store";
@@ -44,12 +44,28 @@ const NO_RUN = (): Promise<string> =>
   Promise.reject(new Error("action tools run in the heart, not in the supervisor"));
 
 /**
+ * The rescue round's history tool, described only: its handler is replaced by a call to the heart, the one that holds
+ * the database and the card's scope, so the database given here is never read.
+ */
+function rescueHistoryCatalog(): InspectorTool[] {
+  const db = new Proxy(
+    {},
+    {
+      get: () => {
+        throw new Error("the rescue history is read in the heart, not in the session supervisor");
+      },
+    },
+  ) as InspectorContext["db"];
+  return rescueHistoryTools({ db, project: "supervisor" }, "catalog");
+}
+
+/**
  * The inspector tools the heart named, as this supervisor's code describes them, each answered by the attached heart
  * (ADR 0058). A name this code does not know (a newer heart) is left out: the agent is never offered a tool it cannot
  * describe.
  */
 export function relayedInspector(names: string[], heart: HeartTools): InspectorTool[] {
-  return [...inspectorTools(NO_CONTEXT), ...actionTools(NO_RUN)]
+  return [...inspectorTools(NO_CONTEXT), ...actionTools(NO_RUN), ...rescueHistoryCatalog()]
     .filter((t) => names.includes(t.name))
     .map((t) => ({ ...t, handler: (input: unknown) => heart.call(t.name, input) }));
 }
