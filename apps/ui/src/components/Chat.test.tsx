@@ -1,4 +1,4 @@
-import type { SessionInfo } from "@boros/shared";
+import type { ChatMessage, SessionInfo } from "@boros/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { jsxDEV } from "react/jsx-dev-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -98,19 +98,22 @@ beforeEach(() => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 afterEach(() => {
+  commands = false;
   kept.states.clear();
   stored.clear();
   client.clear();
   vi.restoreAllMocks();
 });
 
+/** Whether the chat is painted as a project's head chat, with its commands (Analyze among them). */
+let commands = false;
 function paint(project: string | null): string {
   kept.slot = 0;
   kept.effects = [];
   vi.mocked(jsxDEV).mockClear();
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
-      <Chat session={chat} project={project} commands={false} />
+      <Chat session={chat} project={project} commands={commands} />
     </QueryClientProvider>,
   );
 }
@@ -244,5 +247,105 @@ describe("a chat without a head to write to", () => {
     const html = render();
     expect(html).toContain("The head is not available now. Save what you typed as an idea.");
     expect(control("button", "Save as idea").disabled).toBe(false);
+  });
+});
+
+describe("an analysis report in the chat", () => {
+  const proposal = { action: "cancel_card", card: "#4", reason: "duplicate of #3" };
+  const finding = (title: string, proposals: unknown[]) => ({
+    title,
+    detail: "The same work is tracked twice.",
+    severity: "high",
+    evidence: [{ source: "inspector", ref: "inspect_cards", quote: "#3 and #4 share a title" }],
+    proposals,
+  });
+  const report = (): ChatMessage =>
+    ({
+      id: "m1",
+      sessionId: chat?.id ?? "",
+      role: "system",
+      text: "The backlog analysis is ready: 2 finding(s).",
+      at: "2026-12-19T10:00:00Z",
+      review: {
+        type: "backlog",
+        report: {
+          type: "backlog",
+          summary: "Two cards overlap.",
+          findings: [finding("Duplicate card", [proposal]), finding("Stale card", [proposal])],
+        },
+        applied: [],
+        skipped: [],
+        at: "2026-12-19T10:00:00Z",
+      },
+    }) as ChatMessage;
+  const buttons = (name: string) =>
+    vi
+      .mocked(jsxDEV)
+      .mock.calls.filter(([type, props]) => type === "button" && (props as Props).children === name)
+      .map(([, props]) => props as Props);
+  const posted = () => heart.calls.filter((c) => c.method === "POST");
+  it("shows the report of a message that carries one, with its findings, evidence and proposals", () => {
+    client.setQueryData(["messages", chat?.id], [report()]);
+    const html = render();
+    expect(html).toContain("backlog analysis");
+    expect(html).toContain("Two cards overlap.");
+    expect(html).toContain("Duplicate card");
+    expect(html).toContain("#3 and #4 share a title");
+    expect(html).toContain("cancel_card #4: duplicate of #3");
+  });
+
+  it("offers no Apply or Skip control and posts nothing", () => {
+    client.setQueryData(["messages", chat?.id], [report()]);
+    render();
+    for (const name of ["Apply", "Skip", "Apply all", "Apply this proposal"])
+      expect(buttons(name)).toHaveLength(0);
+    expect(posted()).toEqual([]);
+  });
+});
+
+describe("starting an analysis from a project's chat", () => {
+  beforeEach(() => {
+    commands = true;
+    client.setQueryData(["analysis-types"], { types: ["backlog", "incidents"] });
+    client.setQueryData(["analysis-last", "app", "backlog"], {
+      last: { costUsd: 0.5, tokens: 1200, at: "2026-12-18T00:00:00Z" },
+    });
+  });
+
+  it("shows the measured cost of the last analysis of the type before it starts", () => {
+    render();
+    tap("Analyze");
+    const html = render();
+    expect(html).toContain("The last backlog analysis cost $0.50 (1200 tokens)");
+    expect(heart.calls.filter((c) => c.method === "POST")).toEqual([]);
+    expect(control("button", "Start")).toBeDefined();
+  });
+
+  it("keeps Start disabled until the last measured cost is read", () => {
+    client.removeQueries({ queryKey: ["analysis-last", "app", "backlog"] });
+    render();
+    tap("Analyze");
+    render();
+    expect(control("button", "Start").disabled).toBe(true);
+    client.setQueryData(["analysis-last", "app", "backlog"], { last: null });
+    render();
+    expect(control("button", "Start").disabled).toBe(false);
+  });
+
+  it("offers the types the heart lists, not a fixed set", () => {
+    render();
+    tap("Analyze");
+    expect(render()).toContain("incidents");
+  });
+
+  it("starts the analysis of the chosen type only on Start", async () => {
+    render();
+    tap("Analyze");
+    render();
+    tap("Start");
+    await settled();
+    expect(heart.calls.filter((c) => c.method === "POST")).toEqual([
+      { method: "POST", path: "/api/projects/app/analyses", body: { type: "backlog" } },
+    ]);
   });
 });

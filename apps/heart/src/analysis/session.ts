@@ -38,6 +38,16 @@ export function startAnalysis(
   return info;
 }
 
+/** The line that announces an accepted report in its chat; the UI shows the report on this message. */
+export function reportReady(type: string, findings: number): string {
+  return `The ${type} analysis is ready: ${findings} finding(s).`;
+}
+
+/** Whether a chat line is the announcement of a report of this type (`reportReady`). */
+export function announcesReport(text: string, type: string): boolean {
+  return text.startsWith(`The ${type} analysis is ready: `);
+}
+
 /**
  * The reply of an analysis chat's session: a valid report is kept (with what the analysis measurably cost), a refused
  * one, or none while the chat has no report yet, is asked for again, and any other reply is a follow-up answer. False
@@ -64,8 +74,7 @@ export async function handleAnalysisOutput(
       tokens: sessionTokens(h.d.db, sessionId),
       at,
     });
-    const n = review.report.findings.length;
-    h.sessionMessage(mark.project, sessionId, `The ${mark.type} analysis is ready: ${n} finding(s).`);
+    h.sessionMessage(mark.project, sessionId, reportReady(mark.type, review.report.findings.length));
     h.hub.publish({ type: "review.updated", sessionId, project: mark.project }, mark.project);
     if (h.sessions.chatMode(sessionId) === "autonomous") {
       const all = review.report.findings.flatMap((f, i) => (f.proposals.length > 0 ? [i] : []));
