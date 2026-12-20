@@ -270,7 +270,6 @@ describe("the lessons service", () => {
         statuses.set(card.id, status);
       },
       cardStatus: (_p, id) => (statuses.get(id) as never) ?? null,
-      approvalRisks: () => ["low", "medium", "high"],
       scope: () => ({ projects: {} }) as unknown as Settings["scope"],
       lessons: () => LESSONS,
       defaultTokenBudget: () => DEFAULT_CARD_BUDGET,

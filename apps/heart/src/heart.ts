@@ -1004,7 +1004,6 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
       cards: (p) => this.cards(p),
       setCardStatus: (p, c, s) => this.setCardStatus(p, c, s),
       cardStatus: (project, card) => this.cachedCard(project, card)?.status ?? null,
-      approvalRisks: () => d.settings.get().quality.approvalRisks,
       scope: () => d.settings.get().scope,
       lessons: () => d.settings.get().lessons,
       defaultTokenBudget: () => d.settings.get().cards.defaultTokenBudget,

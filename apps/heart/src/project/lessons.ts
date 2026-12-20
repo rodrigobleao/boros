@@ -6,7 +6,6 @@ import {
   closesCardIssue,
   type EventName,
   type Project,
-  type Risk,
   type Settings,
 } from "@boros/shared";
 import type { CardsBackend } from "../core/backend";
@@ -300,8 +299,6 @@ export interface LessonsDeps {
   setCardStatus: (project: Project, card: Card, status: CardStatus) => Promise<void>;
   /** The card's status as the heart knows it now: the user may cancel it while it waits. */
   cardStatus: (project: string, card: string) => CardStatus | null;
-  /** @deprecated Kept for existing callers. Lesson batches are reversible (ADR 0113). */
-  approvalRisks?: () => Risk[];
   /** The scope settings: the project's own protected patterns make a card high risk. */
   scope: () => Settings["scope"];
   /** Where lessons go: the area rules, and when an area file is consolidated. */

@@ -233,7 +233,9 @@ AI like that is in the catalogue. Set a rule to `null` in your settings to remov
 boros watches the Mac's power source on every tick (boros#1555). When it switches to battery with cards running, you
 get one notification for that battery period. Below `scheduler.batteryMinPercent` (default 20, a whole number from 0
 to 100; 0 turns the hold off), no new card starts (an eat's pick, a bite, a resume or an express fix), and each
-running card's work is committed on its branch. Its fang finishes the turn it is in and then waits. The hold's reason
+running card's work is committed on its branch. A card awaiting approval, a card without a worktree and a card whose
+worktree is broken are left as they are: none is committed, and the notification does not count them. Its fang
+finishes the turn it is in and then waits. The hold's reason
 (in a bite's answer, `inspect_scheduler` and the daemon log) names the battery level. Your eat state never changes:
 an eat stays on, and a bask or an eat that is off stays as you set it. When AC power returns, or the charge rises above
 the threshold, paused cards continue and new cards start again by themselves. If boros cannot read the power source
