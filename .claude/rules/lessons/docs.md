@@ -30,3 +30,4 @@ when it is no longer true.
 - A card that renames or adds methods of a heart module must update that module's row in docs/module-map.md (method list and line count): the reviewer checks it (boros#1449)
 - A card that builds one of boros's own agents (ADR 0087) must ship it off by default when its shadow mode or budget is in a sibling piece: the reviewer applies ADR 0087's gating and budget to every piece that can act (boros#793)
 - A card that changes the dual first review must also update docs/operations/settings.md (the quality.dualReviewRisks paragraph), and adding a refining ADR needs the older ADR's path in the write scope for its back-link header line: ask for both up front (boros#1533)
+- Before renaming a heading in docs/operations/*.md, grep docs for its anchor (e.g. 'crash-and-restart.md#the-rescue-round' in docs/operations.md): the index links to section anchors (boros#1523)
