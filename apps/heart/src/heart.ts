@@ -41,6 +41,7 @@ import { InterviewQueue } from "./interviews/queue";
 import { Janitor } from "./janitor/janitor";
 import { DenialTracker } from "./judge/denials";
 import { Judge } from "./judge/judge";
+import { Grooming } from "./loops/grooming";
 import { memoryFor } from "./memory/inject";
 import { Notifier } from "./notifications/notifier";
 import { Operator } from "./operator";
@@ -167,6 +168,8 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
   readonly incidents: Incidents;
   /** The operator (HEART-130): an incident's opening applies a mechanical remedy or wakes one operator session. */
   readonly operator: Operator;
+  /** Nightly grooming (HEART-33, ADR 0104): one grooming session per project and night, as an operator runbook. */
+  readonly grooming: Grooming;
   /** What the heart keeps of analysis sessions (HEART-83): their chats, reviews and measured costs. */
   readonly analyses: AnalysisStore;
   /** Cards paused for quota, with when each continues: kept across restarts, resumed by the tick (HEART-23). */
@@ -722,6 +725,26 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
       warn: (line) => d.log?.warn(line),
     });
     this.operator.init();
+    this.grooming = new Grooming({
+      kv: { get: (key) => d.db.kvGet(key), set: (key, value) => d.db.kvSet(key, value) },
+      now: this.now,
+      settings: () => d.settings.get(),
+      brain: d.paths.brain,
+      projects: () => this.projects.list().map((p) => p.slug),
+      hold: (project) =>
+        this.safety.killReason(project) ??
+        (this.safety.breakers.isOpen(project) ? `the circuit breaker of ${project} is open` : null),
+      // The budget is built by HeartOperatorLoop's init, after this constructor: read it per call.
+      budget: {
+        hold: () => this.operatorBudget.hold({ severity: "warning" }),
+        charge: (tokens, turns) => this.operatorBudget.charge(tokens, turns),
+      },
+      start: (spec) => this.startGrooming(spec),
+      send: (sessionId, text) => this.sessions.send(sessionId, text, "heart"),
+      end: (sessionId) => this.sessions.end(sessionId),
+      record: (project, note) => this.digest.recordNote(project, note),
+      warn: (line) => d.log?.warn(line),
+    });
     this.detectors = heartDetectors(
       {
         watchStalls: (project) => this.autopilot.watchStalls(project, this.cachedCards(project.slug)),

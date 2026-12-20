@@ -418,8 +418,10 @@ audited with undo, but a guard (`apps/heart/src/loops/grooming-guard.ts`, boros#
 
 A refusal fails the action with its reason, which the session hears, and is recorded as a note in the project's digest;
 a duplicate reference that is no card reference is never quoted. A session is grooming once it is marked (kv
-`grooming.session:<id>`, `markGroomingSession`); the runbook that starts and marks it is a sibling card (boros#1188), so
-until it lands no session is guarded.
+`grooming.session:<id>`, `markGroomingSession`): the nightly grooming runbook marks its session before it starts it,
+once a night per project on the first tick inside the sleep period, and not at all while the kill switch covers the
+project or its circuit breaker is open (the digest says why). The digests wait for a grooming run in progress, at most
+two hours.
 
 ## The operator's budget
 
