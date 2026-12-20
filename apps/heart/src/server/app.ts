@@ -23,12 +23,14 @@ import {
   MemoryType,
   type QueueEntry,
   RenameChatRequest,
+  type ReviewState,
   RuntimeId,
   SelfConsumptionMode,
   type ServerMessage,
   SetChatModeRequest,
   SetModelOverrideRequest,
   StartInterviewsRequest,
+  StartReviewRequest,
   SwapDecisionRequest,
   Tier,
   USAGE_FORECAST_NOTE,
@@ -42,6 +44,7 @@ import { getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 // packages/shared/src/operator.ts is not exported from @boros/shared yet (a follow-up card adds it to its index).
 import { OPERATOR_PROMOTE_AFTER } from "../../../../packages/shared/src/operator";
+import { analysisTypes } from "../analysis/analysis";
 import type { Passkeys } from "../auth/passkeys";
 import { buildStory, watchCardStories } from "../card-story/projection";
 import { decisionLines } from "../decisions/format";
@@ -68,6 +71,7 @@ import { bearerMatches } from "./cli-token";
 import { operatorRoutes } from "./operator-routes";
 import { projectStatus } from "./projectStatus";
 import { releaseRoutes } from "./release";
+import { maskReview, withReview } from "./review-routes";
 import { routingRevision, routingRoutes } from "./routing";
 
 const COOKIE = "boros_session";
@@ -411,7 +415,18 @@ export function createApp(d: AppDeps) {
     const project = c.req.query("project");
     return c.json(h.sessions.list(project === undefined ? null : project === "" ? null : project));
   });
-  app.get("/api/sessions/:id/messages", (c) => c.json(h.sessions.messages(c.req.param("id"))));
+  // An analysis chat's report travels on the message that announces it (HEART-83). A partial fake heart has no
+  // analyses: its chats carry no report.
+  // The report text is masked as transcripts are (decision 47). The setting is read only when there is a report to
+  // mask, so a chat without one never depends on it; a failed read fails the request, never sends the text unmasked.
+  const maskedReview = (r: ReviewState): ReviewState =>
+    d.settings.get().transcripts.maskSecrets ? maskReview(r, maskSecrets) : r;
+  const reviewOf = (id: string) => (typeof h.reviewOf === "function" ? h.reviewOf(id) : null);
+  app.get("/api/sessions/:id/messages", (c) => {
+    const id = c.req.param("id");
+    const held = reviewOf(id);
+    return c.json(withReview(h.sessions.messages(id), held && maskedReview(held)));
+  });
   app.post("/api/head", async (c) => {
     const body = z.object({ project: z.string().nullable() }).parse(await c.req.json());
     return c.json(h.head(body.project));
@@ -448,6 +463,35 @@ export function createApp(d: AppDeps) {
     } catch (e) {
       return chatFailed(c, e);
     }
+  });
+  // The analysis types the heart knows: one file each in brain/analyses, so a new type shows without a code change.
+  app.get("/api/analyses/types", (c) => c.json({ types: analysisTypes(h.d.paths.brain) }));
+  // The backlog review API (HEART-83): a review is an analysis of the project, the backlog's by default.
+  app.post("/api/projects/:slug/reviews", async (c) => {
+    const body = StartReviewRequest.safeParse(await c.req.json().catch(() => ({})));
+    if (!body.success) return c.json({ error: "a review takes { type? }, a lower-case slug" }, 400);
+    try {
+      return c.json(requestAnalysis(h, c.req.param("slug"), body.data.type));
+    } catch (e) {
+      return chatFailed(c, e);
+    }
+  });
+  app.get("/api/projects/:slug/reviews/last", (c) => {
+    // Read from where reviews are stored: the session list is capped, so it can hide an older saved review.
+    const slug = c.req.param("slug");
+    const rows = h.d.db.all<{ key: string }>(
+      "SELECT key FROM kv WHERE substr(key, 1, 16) = 'analysis.review.'",
+    );
+    const chats = rows
+      .flatMap(({ key }) => {
+        const id = key.slice("analysis.review.".length);
+        const review = h.analyses.chat(id)?.project === slug ? reviewOf(id) : null;
+        return review ? [{ chat: id, review }] : [];
+      })
+      .sort((a, b) => b.review.at.localeCompare(a.review.at));
+    const last = chats[0];
+    if (!last) return c.json({ error: "this project has no review yet" }, 404);
+    return c.json({ chat: last.chat, review: maskedReview(last.review) });
   });
   app.get("/api/projects/:slug/analyses/:type/last", (c) => {
     const parsed = AnalysisType.safeParse(c.req.param("type"));

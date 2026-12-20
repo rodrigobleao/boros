@@ -618,6 +618,29 @@ budget (no room: a later tick of the night tries again; each turn is charged). T
 digest's step and holds the digests while a run is in progress (at most two hours), so the run finishes before the
 project's digest is sent.
 
+### Analysis sessions
+
+An analysis session (HEART-83, ADR 0087) is a planning-role agent that reads boros's own data read-only and answers one
+question with a report of findings, each with its evidence and proposals. It runs in a chat of its own, started from the
+operator, the API (`POST /api/projects/:slug/analyses`), the CLI or the **Analyze** control of a project's chat, which
+shows what the last analysis of the chosen type measurably cost (`GET /api/projects/:slug/analyses/:type/last`) before
+it starts, never an estimate, and keeps Start disabled until that is read. The backlog review has project routes too:
+`POST /api/projects/:slug/reviews` starts one and `GET /api/projects/:slug/reviews/last` reads the latest report.
+
+The accepted report is kept with the chat, and `GET /api/sessions/:id/messages` hands it to the UI as
+`ChatMessage.review` on the message that announces it, so the chat shows the report itself: its findings, evidence,
+recommendation and each proposal as text. The report in the UI is read-only: it has no Apply or Skip control, and the
+heart has no route to apply or skip a proposal from it. What happens to the proposals on acceptance follows the chat's
+mode and is unchanged: in an **autonomous** chat every finding with a proposal is attempted as soon as the report is
+accepted, and a proposal that needs the user's tap (an offered command, a release, an adoption) is queued in the chat
+for it as any head action is; in a **manual** chat nothing runs. When the report is accepted the heart publishes `review.updated`, on which
+the UI reads the chat's messages again. The report's text is masked like transcripts when `transcripts.maskSecrets` is
+on.
+
+A new analysis type is added by one file in `brain/analyses/` (its question, sources and checklist); the file name is the
+type. No code changes: the heart lists the types from that folder (`GET /api/analyses/types`), and the **Analyze**
+control offers exactly those. The decision is recorded in [ADR 0106](adr/0106-backlog-review.md).
+
 ### Roles and runtimes
 
 Sessions have a role; the routing matrix in **AI page > Routing** (`/ai`, [ADR 0091](adr/0091-ai-page.md)) decides which AI of the catalogue

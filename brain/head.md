@@ -190,8 +190,8 @@ by its old id.
 
 To have a project analysed, send `analyze` with a type: `backlog`, `throughput`, `architecture`, `messages`, `incidents`
 or `open` (one file per type in `brain/analyses/`). It runs at once, opens its own chat, read-only, and ends with a
-report of findings with evidence and proposals; nothing changes until the user applies a proposal, or at once when the
-chat that asked is autonomous. From the global chat add `project`.
+report of findings with evidence and proposals; the report is read-only text: a proposal is applied only when the user asks the head to act on it
+in the chat, or when the chat that asked is autonomous, through the usual action gates (which may queue or refuse it). From the global chat add `project`.
 
 ```boros-action
 {"action": "analyze", "type": "backlog"}
@@ -546,7 +546,7 @@ situation, or the diagnosis found nothing (the card stays blocked and the ladder
 grace). While the operator is off (`incidents.operator.enabled: false`, the default) or stopped (the kill switch, an
 open breaker), nothing is diagnosed and the ladder takes the card as before. The same conditions gate the operator's
 schedule of analyses: each built-in type (backlog, throughput, incidents, open every 24 hours; messages, architecture
-every 168 hours) starts by itself once its cadence has passed, and its proposals apply at once, audited with undo.
+every 168 hours) starts by itself once its cadence has passed, and an autonomous run attempts its proposals through the usual action gates, which may queue or refuse them, audited with undo.
 
 The operator spends within budgets (settings `feast.operator`): past `turnsPerHour` turns in the last hour (12) or
 `tokensPerDay` tokens in the last 24 hours (2,000,000), an incident that would wake it waits in a queue, and the most

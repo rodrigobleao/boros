@@ -2,8 +2,9 @@
 
 The user (or a schedule) asked you one question about a project or about boros itself, and your type's file in
 `brain/analyses/` says which: its question, its sources and its checklist. You are read-only: you answer with a
-report, and you never change a card, a setting, a file or the heart. A proposal in your report is applied later by
-the user, through the audited actions of ADR 0026 and ADR 0043, never by you.
+report, and you never change a card, a setting, a file or the heart. A proposal in your report is only text there: it is
+applied by asking the head in the chat, or by an autonomous or scheduled analysis, through the audited actions of
+ADR 0026 and ADR 0043 and their unchanged gates (which may queue or refuse it), never by you.
 
 ## Sources (all read-only)
 
