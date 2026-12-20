@@ -370,6 +370,23 @@ time and its source.
   may take it again. None of this counts as a crash attempt. A review that failed for any other runtime error is run
   again. Neither is ever sent to the fang as review findings.
 
+## Nightly grooming's guard
+
+A grooming session (HEART-33, [ADR 0104](../adr/0104-ouroboros-loops.md)) acts through the head's card actions, each
+audited with undo, but a guard (`apps/heart/src/loops/grooming-guard.ts`, boros#1187) lets only some of them run:
+
+- `create_cards`, `update_card` and `cancel_card`, and only on Ready and backlog cards of its own project. A
+  `promote_card`, any other action, or an action on a running, in-review or done card is refused.
+- A `cancel_card` only cancels a duplicate: its reason starts `duplicate of <ID>`, naming another card that stays
+  open and that grooming did not create itself. A card too large is narrowed in place with `update_card` and its
+  remainder is a new card depending on it, never cancelled and recreated.
+- `loops.dailyCardCap` (5): the cards grooming may create in one project in one day (the heart's local day, counted in
+  kv `grooming.created:<project>:<day>`); a `create_cards` that would pass it is refused with that reason.
+
+A refusal fails the action with its reason, which the session hears, and is recorded as a note in the project's digest.
+A session is grooming once it is marked (kv `grooming.session:<id>`, `markGroomingSession`); the runbook that starts and
+marks it is a sibling card (boros#1188), so until it lands no session is guarded.
+
 ## The operator's budget
 
 The operator (HEART-130, [ADR 0103](../adr/0103-operator-loop.md)) works within a budget, `feast.operator`

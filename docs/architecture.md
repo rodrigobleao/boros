@@ -596,6 +596,13 @@ take the room); once a quota window of a runtime its turn may run on (the pick o
 `quotaGuard`, only critical
 (flow-stopping) incidents wake it. The kill switch, an open breaker and `incidents.operator.enabled: false` stop it.
 
+Nightly grooming's actions pass a guard in `executeNow` (`apps/heart/src/loops/grooming-guard.ts`, ADR 0104): a
+session marked as grooming may only send `create_cards`, `update_card` and `cancel_card` on Ready and backlog cards,
+cancels only duplicates (`duplicate of <ID>`), and creates at most `loops.dailyCardCap` cards per project per day; a
+refused action fails with its reason and is recorded as a note in the project's digest
+([settings](operations/settings.md#nightly-groomings-guard)). The runbook that starts and marks the session is a
+sibling card (boros#1188).
+
 ### Roles and runtimes
 
 Sessions have a role; the routing matrix in **AI page > Routing** (`/ai`, [ADR 0091](adr/0091-ai-page.md)) decides which AI of the catalogue

@@ -25,6 +25,7 @@ import { type IsolatedRuntime, runIsolationTest } from "../cli/isolation";
 import { undoAction } from "../digest/undo";
 import { Git } from "../git";
 import type { Heart } from "../heart";
+import { guardGrooming } from "../loops/grooming-guard";
 import { runMemoryAction, undoMemoryAction } from "../memory/actions";
 import { type Candidate, type Match, ProblemMatcher } from "../pipeline/duplicates";
 import { PREY_SLUG } from "../projects";
@@ -211,6 +212,8 @@ export class HeartActions {
       );
     // A dependsOn naming `#12`, `repo#12` or an old id: every step below sees the card's own id (HEART-141).
     const action = await this.resolveActionCards(projectSlug, sent);
+    // A grooming session may only tidy Ready and backlog cards, within the daily card cap (ADR 0104).
+    const grooming = await guardGrooming(this, projectSlug, action, origin);
     if (
       action.action === "cancel_card" ||
       action.action === "close_card" ||
@@ -280,7 +283,9 @@ export class HeartActions {
         if (!target) throw new Error("cards belong to a project");
         if (target !== projectSlug && target !== PREY_SLUG)
           throw new Error(`a chat can only create cards in its own project or in ${PREY_SLUG}`);
-        await this.createHeadCards(projectSlug, target, action.cards, assigned, note);
+        await this.createHeadCards(projectSlug, target, action.cards, assigned, note, (c) =>
+          grooming?.created(c),
+        );
         return;
       }
       case "analyze": {
@@ -643,6 +648,8 @@ export class HeartActions {
     asked: Array<BacklogNewCard | ReadyNewCard>,
     assigned: Map<string, string>,
     note: (project: string | null, text: string) => void,
+    /** Told of each card the action creates, as it is created (a grooming session's daily cap counts them). */
+    onCreated?: (card: Card) => void,
   ): Promise<void> {
     const project = this.projects.get(target);
     const listed = await this.backend.listCards(project);
@@ -753,6 +760,7 @@ export class HeartActions {
         });
         if (saved.id !== c.id) final.set(c.id, saved.id);
         made.push(saved);
+        onCreated?.(saved);
         const asked = sent[i] ?? saved.id;
         assigned.set(asked, saved.id);
         const related = matches.get(asked)?.related;
