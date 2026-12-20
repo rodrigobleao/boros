@@ -669,15 +669,20 @@ export function touchedLines(diff: string): Map<string, Set<number>> {
   const files = new Map<string, Set<number>>();
   let lines: Set<number> | null = null;
   let at = 0;
+  // File headers (`--- a/…`, `+++ b/…`) come only before a file's first hunk: inside one, a line starting `++ ` or
+  // `-- ` is content.
+  let inHunk = false;
   for (const text of diff.split("\n")) {
-    if (text.startsWith("+++ ")) {
+    if (text.startsWith("diff ")) inHunk = false;
+    if (!inHunk && text.startsWith("+++ ")) {
       lines = text.startsWith("+++ b/") ? new Set() : null;
       if (lines) files.set(text.slice("+++ b/".length).replace(/\t$/, ""), lines);
       continue;
     }
-    if (text.startsWith("--- ")) continue;
+    if (!inHunk && text.startsWith("--- ")) continue;
     const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(text);
     if (hunk) {
+      inHunk = true;
       at = Number(hunk[1]);
       continue;
     }
