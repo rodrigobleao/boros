@@ -490,7 +490,7 @@ describe("the dual first review's merged verdict (boros#1522)", () => {
     const a = blocking("x is never closed", { file: "src/a.ts", line: "3", evidence: "3: open()" });
     const b = blocking("y can be null", { file: "src/b.ts", line: "9", evidence: "9: y.z" });
     const same = blocking("X is never closed.", { file: "src/a.ts", line: "3", rule: "AGENTS.md" });
-    const merged = mergeVerdicts(verdict("approve", []), verdict("changes", [a, b, same]));
+    const merged = mergeVerdicts(verdict("changes", [a, b]), verdict("changes", [same]));
     expect(merged.verdict).toBe("changes");
     expect(merged.findings).toEqual([{ ...a, rule: "AGENTS.md" }, b]);
   });
@@ -518,6 +518,44 @@ describe("the dual first review's merged verdict (boros#1522)", () => {
     expect(merged.verdict).toBe("changes");
     expect(triage(merged.verdict, merged.findings).blocking).toEqual([]);
     expect(merged.findings).toEqual([{ ...approving, severity: "nit" }]);
+  });
+
+  it("keeps two reviewers' different claims about the same line and class as two findings", () => {
+    const leak = blocking("the handle is never closed", {
+      file: "src/a.ts",
+      line: "3",
+      evidence: "3: open()",
+    });
+    const race = blocking("two writers race on the handle", {
+      file: "src/a.ts",
+      line: "3",
+      evidence: "3: open()",
+    });
+    const merged = mergeVerdicts(verdict("changes", [leak]), verdict("changes", [race]));
+    expect(merged.findings).toEqual([leak, race]);
+    const unclassified = mergeVerdicts(
+      verdict("changes", [{ ...leak, class: undefined }]),
+      verdict("changes", [{ ...race, class: undefined }]),
+    );
+    expect(unclassified.findings.map((f) => f.summary)).toEqual([leak.summary, race.summary]);
+  });
+
+  it("keeps one reviewer's own findings as it wrote them, merging only across reviewers", () => {
+    const here = blocking("the input is not validated", {
+      file: "src/a.ts",
+      line: "3",
+      evidence: "3: read()",
+    });
+    const there = blocking("the input is not validated", {
+      file: "src/b.ts",
+      line: "5",
+      evidence: "5: read()",
+    });
+    const other = blocking("x leaks", { file: "src/c.ts", line: "3", evidence: "3: x" });
+    const sameLine = blocking("y leaks", { file: "src/c.ts", line: "3", evidence: "3: x" });
+    expect(
+      mergeVerdicts(verdict("changes", [here, there, other, sameLine]), verdict("approve", [])).findings,
+    ).toEqual([here, there, other, sameLine]);
   });
 
   it("approves only when both reviewers approve", () => {

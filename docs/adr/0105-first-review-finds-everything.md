@@ -18,9 +18,10 @@ The first review of a pull request must find everything, and a finding must name
 - A medium or high risk pull request's first review (`quality.dualReviewRisks`, default `[medium, high]`) has two
   reviewers. The first is the routing matrix's review pick, as before; the second starts with it and avoids the first
   one's family, so the pair spans two model families whenever the review row has two usable. Each reviews the whole
-  diff, criterion by criterion. Their verdicts are merged into one: changes when either asks, findings deduplicated
-  (the same claim, or the same line and class; the same claim at another place becomes a sibling), an approving
-  reviewer's findings kept as nits. The merged findings are verified as before (ADR 0048) and reach the fang as one
+  diff, criterion by criterion. Their verdicts are merged into one: changes when either asks, a finding of one
+  reviewer joining the other's that makes the same claim (the same claim at another place becomes a sibling; two
+  claims about one line stay two findings, and a reviewer's own findings are never merged), an approving reviewer's
+  findings kept as nits. The merged findings are verified as before (ADR 0048) and reach the fang as one
   list. With one family usable, two independent sessions review and the round's review says they share it. Low risk
   cards and later rounds keep one reviewer.
 - A finding lists its `siblings`: the other places or variants with the same error. The fang protocol requires fixing

@@ -70,16 +70,12 @@ function placeOf(f: ReviewFinding): string | null {
   return f.file ? `${f.file}${f.line !== undefined ? `:${f.line}` : ""}` : null;
 }
 
-/** Two reviewers' findings are the same when they make the same claim, or name the same line for the same class. */
+/**
+ * Two reviewers' findings are the same when they make the same claim. Sharing a line or a class is not enough: two
+ * different claims about one line are two findings, and merging them would drop one before the fang sees it.
+ */
 function sameFinding(a: ReviewFinding, b: ReviewFinding): boolean {
-  if (normalisedClaim(a.summary) === normalisedClaim(b.summary)) return true;
-  return (
-    a.file !== undefined &&
-    a.file === b.file &&
-    a.line !== undefined &&
-    a.line === b.line &&
-    a.class === b.class
-  );
+  return normalisedClaim(a.summary) === normalisedClaim(b.summary);
 }
 
 /**
@@ -111,20 +107,27 @@ function mergedFinding(a: ReviewFinding, b: ReviewFinding): ReviewFinding {
 
 /**
  * The two verdicts of a dual first review (boros#1522) as one: it asks for changes when either does, and its findings
- * are both reviewers', deduplicated. An approving reviewer's findings stay nits (as `triage` reads them), so the other
- * reviewer's verdict never turns them into blocking ones.
+ * are both reviewers', deduplicated: a finding of the second reviewer that makes the same claim as one of the first's
+ * (`sameFinding`) joins it, at most one per finding. Each reviewer's own findings are kept as it wrote them, as a single
+ * review keeps them. An approving reviewer's findings stay nits (as `triage` reads them), so the other reviewer's
+ * verdict never turns them into blocking ones.
  */
 export function mergeVerdicts(a: ChewVerdict, b: ChewVerdict): ChewVerdict {
   const asJudged = (v: ChewVerdict): ReviewFinding[] =>
     v.verdict === "approve"
       ? v.findings.map((f) => (f.severity === "blocking" ? { ...f, severity: "nit" as const } : f))
       : v.findings;
-  const findings: ReviewFinding[] = [];
-  for (const f of [...asJudged(a), ...asJudged(b)]) {
-    const i = findings.findIndex((g) => sameFinding(g, f));
+  const findings: ReviewFinding[] = [...asJudged(a)];
+  const firsts = findings.length;
+  const joined = new Set<number>();
+  for (const f of asJudged(b)) {
+    const i = findings.findIndex((g, at) => at < firsts && !joined.has(at) && sameFinding(g, f));
     const found = findings[i];
     if (found === undefined) findings.push(f);
-    else findings[i] = mergedFinding(found, f);
+    else {
+      findings[i] = mergedFinding(found, f);
+      joined.add(i);
+    }
   }
   const previous = [...(a.previous ?? []), ...(b.previous ?? [])];
   return {
