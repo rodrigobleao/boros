@@ -143,6 +143,8 @@ async function checkpointRunning(heart: Heart): Promise<void> {
     while (heart.runner.turnsRunning().includes(key) && Date.now() < deadline)
       await new Promise((resolve) => setTimeout(resolve, 1_000));
     if (heart.batteryHold() === null) return;
+    // The list was built before the waits: a worktree can be gone by now.
+    if (!existsSync(worktree)) continue;
     await heart.runner
       .keepWork(worktree, `wip(${card.id}): checkpoint on low battery`)
       .catch((e: unknown) => heart.problem(e, `battery checkpoint of ${project}/${card.id}`));
