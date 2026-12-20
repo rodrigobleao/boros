@@ -16,6 +16,8 @@ import { Git, hasOrigin } from "../git";
 import type { Heart } from "../heart";
 import { acts, inspectorTools } from "../inspector/registry";
 import type { InspectorContext, InspectorTool } from "../inspector/types";
+import type { GroomingStart } from "../loops/grooming";
+import { groomingProject, markGroomingSession } from "../loops/grooming-guard";
 import { memoryFor } from "../memory/inject";
 import type { OperatorStart } from "../operator";
 import { projectContext } from "../project/context";
@@ -58,6 +60,9 @@ export class HeartHeads {
     // a rescue session, which acts() does not cover.
     const operator = this.operator.toolsFor(session.id, run);
     if (operator) return [...reads, ...operator];
+    // A nightly grooming run (HEART-33) acts through the head's card tools; its guard refuses all but its three.
+    if (this.grooming.isRun(session.id) && groomingProject(this.d.db, session.id) !== null)
+      return [...reads, ...actionTools(run)];
     if (!acts(session.kind)) return reads;
     return [...reads, ...actionTools(run)];
   }
@@ -78,6 +83,34 @@ export class HeartHeads {
       // listing must never show it.
       kind: "rescue",
       role: "operator",
+      risk: null,
+      title: spec.title,
+      cardId: null,
+      cwd: main.path,
+      level: "planner",
+      instructions: spec.instructions,
+      readDirs: [...others.map((r) => r.path), this.status.dir(spec.project)],
+      skillDirs: [],
+      allowWebSearch: false,
+    });
+  }
+
+  /**
+   * Start a project's nightly grooming session (HEART-33, ADR 0104), as an operator runbook: marked as grooming first,
+   * so every action it sends passes the grooming guard, then a session like the operator's (no chat of its own, in the
+   * project's main repository, read-only) routed by the `planning` row of the matrix (ADR 0087).
+   */
+  startGrooming(this: Heart, spec: GroomingStart): void {
+    const project = this.projects.get(spec.project);
+    const [main, ...others] = project.repos;
+    if (!main) throw new Error(`project ${spec.project} has no repository`);
+    markGroomingSession(this.d.db, spec.id, spec.project);
+    this.sessions.start({
+      id: spec.id,
+      project: spec.project,
+      // As the operator's: no chat, so after a restart carryOn finishes its turn and ends it.
+      kind: "rescue",
+      role: "planning",
       risk: null,
       title: spec.title,
       cardId: null,

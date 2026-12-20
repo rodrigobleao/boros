@@ -1974,7 +1974,16 @@ export class HeartScheduling {
     // lick all opens the next interviews once a slot is free and the session window allows it (ADR 0030).
     if (!holding) await this.interviews.pumpAll();
     at("digest");
-    await this.digest.maybeSend().catch((e) => this.problem(e, "digest"));
+    // A grooming run in progress finishes before the digests go out: they are sent at a later tick (ADR 0104).
+    if (!this.grooming.holdsDigest()) await this.digest.maybeSend().catch((e) => this.problem(e, "digest"));
+    // Nightly grooming (HEART-33): the first tick inside the sleep period grooms each project once, in the background.
+    // After the digest's step, so the digest has seen the sleep period before a run holds it.
+    if (!offline && !reserve)
+      try {
+        this.grooming.tick();
+      } catch (e) {
+        this.problem(e, "nightly grooming");
+      }
     lastRounds.set(this, { allowed: decision.allowed, limitedBy: decision.limitedBy, plan });
     const feast = this.feastSnapshot(states);
     this.hub.publish({ type: "feast.updated", feast });

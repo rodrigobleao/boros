@@ -140,6 +140,9 @@ export function setup(
     // Cards start through eat and bite, as each test says: self-consumption, on by default, would start every
     // Ready card by itself (boros#1202).
     selfConsumption: { mode: "off" },
+    // Never the sleep period, whatever the hour the tests run at: its first tick would start a nightly grooming
+    // session (HEART-33) in every test. A test of the sleep period sets its own schedule.
+    notifications: { defaultPeriod: "awake", schedule: [] },
   });
   const fake = new FakeAdapter(script);
   const backend = new MemoryBackend();

@@ -605,8 +605,17 @@ leaves, backlog pieces stay in the backlog, only Ready and backlog dependents mo
 (`duplicate of <ID>`); at most `loops.dailyCardCap` new cards per project per day, each counted on the day it is
 created. There is no card-created event to consume, so the count is a kv record written ahead of the creations and
 settled against the board after a restart (`settleGroomingLeftovers`). A refused action fails with its reason and is
-recorded as a note in the project's digest ([settings](operations/settings.md#nightly-groomings-guard)). The runbook
-that starts and marks the session is a sibling card (boros#1188).
+recorded as a note in the project's digest ([settings](operations/settings.md#nightly-groomings-guard)).
+
+The grooming session itself is an operator runbook (`apps/heart/src/loops/grooming.ts`, HEART-33): the first tick
+inside the sleep period (the notification schedule) starts, for each registered project not groomed that night, one
+session marked as grooming (`Heart.startGrooming`: no chat, the `planning` row, the head's card tools) whose
+instructions are `brain/protocols/backlog-review.md` and the shared checklist `brain/analyses/backlog.md`. The night is
+written to kv (`grooming.night:<project>`) before the session starts, so a restart never grooms twice; a project the
+kill switch covers or whose breaker is open gets no session and a digest note saying why. It follows the operator's
+budget (no room: a later tick of the night tries again; each turn is charged). The tick starts grooming after the
+digest's step and holds the digests while a run is in progress (at most two hours), so the run finishes before the
+project's digest is sent.
 
 ### Roles and runtimes
 
