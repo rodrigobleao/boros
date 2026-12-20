@@ -30,6 +30,8 @@ import { stopWatchdogIncidents, watchWatchdogIncidents } from "./watchdog-incide
 
 /** Set per project once the one-off scope refresh of FIX-107 ran. */
 export const SCOPE_REFRESH_ONCE = "scope-refresh.once";
+/** The kv mark, per project, that its open issues no longer carry the old `<ID> ` title prefix (boros#850). */
+export const TITLE_RENAME_ONCE = "issue-title-rename.once";
 
 /** How long a restart waits for the fang turns it aborts to end before it checkpoints their cards anyway. */
 const ABORT_WAIT_MS = 30_000;
@@ -112,6 +114,7 @@ export class HeartLifecycle {
       // background: reading the history may take minutes, and neither the boot nor the tick waits for it (FIX-117).
       .then((resumed) => {
         void this.refreshScopesOnce();
+        void this.renameIssueTitlesOnce();
         // A restart a heart action asked for is told in the chat that asked (HEART-157).
         this.inBackground(this.announceRestart(resumed), "telling the chat that asked for the restart");
       })
@@ -184,6 +187,32 @@ export class HeartLifecycle {
         );
       } catch (e) {
         this.problem(e, `refreshing the write scopes of ${project.slug} once`);
+      }
+    }
+  }
+
+  /**
+   * The one-off of boros#850, once per project: an open or backlog card whose issue is titled `<OLD-ID> <title>` is
+   * rewritten with its own title (cardToIssue titles a card read under its issue reference without the prefix). The
+   * old id stays in the issue's block, so the card is still read with its alias, and in `card_aliases`. Closed cards are
+   * left as they are. A card whose alias is not recorded yet is skipped, so the old id is never lost. A project whose
+   * cards cannot be read or written is tried again at the next
+   * boot; a second run writes nothing.
+   */
+  async renameIssueTitlesOnce(this: Heart): Promise<void> {
+    for (const project of this.projects.list()) {
+      const key = `${TITLE_RENAME_ONCE}:${project.slug}`;
+      if (this.d.db.kvGet(key)) continue;
+      try {
+        for (const card of await this.cards(project)) {
+          if (card.status === "done" || card.status === "cancelled") continue;
+          if (!card.alias) continue;
+          if (this.cardAliases.idOf(project.slug, card.alias) !== card.id) continue;
+          await this.backend.updateCard(project, card);
+        }
+        this.d.db.kvSet(key, this.now().toISOString());
+      } catch (e) {
+        this.problem(e, `renaming the issue titles of ${project.slug} once`);
       }
     }
   }

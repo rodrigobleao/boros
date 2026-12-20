@@ -65,7 +65,7 @@ export function cardToIssue(
   const native = mode.kind === "native";
   if (card.spec) return specIssue(card, card.spec, native);
   const { priority, rank } = normalizeCardPriority(card);
-  // A card read under its issue reference keeps its old id in the block and the title (HEART-140): a release before
+  // A card read under its issue reference keeps its old id in the block, and in the title while it is named by it (HEART-140): a release before
   // ADR 0035 still finds it there after a rollback, and the next read finds its alias. A card that is its issue has
   // no other id, so neither holds one (boros#850).
   const old = oldIdOf(card);
@@ -99,7 +99,9 @@ export function cardToIssue(
     ...(card.description ? [DESCRIPTION, card.description.trim(), ""] : []),
     ...(card.acceptance.length > 0 ? [ACCEPTANCE, ...card.acceptance.map((a) => `- ${a}`)] : []),
   ].join("\n");
-  const title = old !== null ? `${old} ${card.title}` : card.title;
+  // The title keeps the prefix only for a card still named by its old id: one read under its issue reference
+  // (alias set) is titled by its own title and keeps the old id in the block only (boros#1595).
+  const title = old !== null && card.alias === undefined ? `${old} ${card.title}` : card.title;
   return { title, body, labels: native ? [] : labelsFor(card) };
 }
 
@@ -238,6 +240,25 @@ export function issueTypeFor(type: CardType): "Bug" | "Feature" | "Task" {
 export function cardIdOfTitle(title: string): string | null {
   const id = /^([A-Z][A-Z0-9]*-\d+)\s/.exec(title)?.[1];
   return id ?? null;
+}
+
+/**
+ * The old id an issue stores: the one its title starts with, or else the `id` of its block (a card read under its issue
+ * reference is titled by its own title and keeps the old id in the block only, boros#1595). Null for a card that is
+ * its issue.
+ */
+export function storedIdOfIssue(title: string, body: string): string | null {
+  const fromTitle = cardIdOfTitle(title);
+  if (fromTitle) return fromTitle;
+  const block = blockOf(body);
+  if (block === null) return null;
+  try {
+    const meta: unknown = YAML.parse(block);
+    const id = typeof meta === "object" && meta !== null ? (meta as Record<string, unknown>).id : undefined;
+    return typeof id === "string" && isLegacyCardId(id) ? id : null;
+  } catch {
+    return null;
+  }
 }
 
 export interface IssueInput {

@@ -276,9 +276,9 @@ describe("cards read by issue reference (HEART-140)", () => {
     expect(back?.alias).toBeUndefined();
   });
 
-  it("keeps the old id in the issue's block and title when it writes a card read by its issue", () => {
+  it("keeps the old id in the issue's block, not its title, when it writes a card read by its issue", () => {
     const issue = cardToIssue({ ...card, id: "web#7", alias: "WEB-12" });
-    expect(issue.title).toBe("WEB-12 Password reset");
+    expect(issue.title).toBe("Password reset");
     expect(issue.body).toContain("id: WEB-12");
     expect(issue.body).not.toContain("web#7");
   });

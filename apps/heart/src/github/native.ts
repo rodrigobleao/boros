@@ -22,6 +22,7 @@ import {
   readIds,
   specOfBody,
   storedId,
+  storedIdOfIssue,
 } from "./cards";
 import { alreadyLinked, type ListedCard, migrateCards, retryAt } from "./migration";
 import { MigrationStore } from "./migration-store";
@@ -632,7 +633,7 @@ export class GitHubCards {
   ): Map<string, { id: string; alias?: string }> {
     const ids = new Map<string, { id: string; alias?: string }>();
     for (const { repo, issue } of all) {
-      const stored = cardIdOfTitle(issue.title);
+      const stored = storedIdOfIssue(issue.title, issue.body);
       const name = repoName(project, repo);
       if (!name) continue;
       if (stored && issue.body.includes(FENCE))

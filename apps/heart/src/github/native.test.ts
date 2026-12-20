@@ -274,12 +274,23 @@ describe("cards read by issue reference (HEART-140)", () => {
     await store.updateCard(project, { ...listed, title: "Sign in" });
     const again = new GitHubCards(gh, {}, () => 0, undefined, { issueIds: true });
     await again.setStatus(project, { ...listed, id: "WEB-1", alias: undefined }, "review");
-    expect(gh.issue("acme/web", 1).title).toBe("WEB-1 Sign in");
+    expect(gh.issue("acme/web", 1).title).toBe("Sign in");
+    expect(gh.issue("acme/web", 1).body).toContain("id: WEB-1");
     expect(byId(await store.listCards(project), "web#1")).toMatchObject({
       alias: "WEB-1",
       title: "Sign in",
       status: "review",
     });
+  });
+
+  it("keeps reading a card by its old id once its issue title has no prefix", async () => {
+    const { gh, old, store } = issueStore();
+    await old.createCard(project, card({ id: "WEB-1" }));
+    const [listed] = await store.listCards(project);
+    if (!listed) throw new Error("no card listed");
+    await store.updateCard(project, listed);
+    expect(gh.issue("acme/web", 1).title).toBe("Login");
+    expect(byId(await store.listCards(project), "web#1")).toMatchObject({ alias: "WEB-1", title: "Login" });
   });
 
   it("returns a new card under its issue reference", async () => {

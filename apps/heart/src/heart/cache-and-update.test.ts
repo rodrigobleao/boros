@@ -17,10 +17,12 @@ import {
 } from "../../test/heart-setup";
 import { tempDir } from "../../test/temp";
 import type { CardsBackend } from "../core/backend";
+import { cardToIssue, issueToCard } from "../github/cards";
 import { Heart } from "../heart";
 import { checkpointReasonText } from "../pipeline/resume";
 import { CRASH_REASON } from "../pipeline/runner/resume";
 import type { FakeAdapter, FakeScript } from "../runtimes/fake";
+import { TITLE_RENAME_ONCE } from "./lifecycle";
 
 afterEach(stopHeart);
 
@@ -1068,5 +1070,98 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
     t.heart.updater.merged(t.project);
     await Promise.all([t.heart.tick(), t.heart.tick()]);
     expect(t.restartedOn).toEqual([t.c.latest()]);
+  });
+});
+
+describe("open issues lose their old id title prefix once (boros#850)", () => {
+  async function withAliasedCards() {
+    const t = setup({ respond: () => "ok" });
+    const project = t.heart.projects.get("app");
+    if (!project) throw new Error("no project");
+    for (const [id, alias, status] of [
+      ["web#1", "WEB-1", "ready"],
+      ["web#2", "WEB-2", "backlog"],
+      ["web#3", "WEB-3", "done"],
+    ] as const) {
+      const card = Card.parse({
+        ...newCard(id),
+        alias,
+        project: "app",
+        status,
+        title: `Title ${alias}`,
+        createdAt: "2026-12-11T00:00:00Z",
+      });
+      await t.backend.createCard(project, card);
+      t.heart.cardAliases.adopt("app", [card]);
+    }
+    const writes: Card[] = [];
+    const update = t.backend.updateCard.bind(t.backend);
+    t.backend.updateCard = async (p, c) => {
+      writes.push(c);
+      return update(p, c);
+    };
+    return { ...t, project, writes };
+  }
+
+  /** What GitHub lists for a written card, read back as the heart reads an issue under its issue reference. */
+  const reread = (c: Card): Card | null => {
+    const issue = cardToIssue(c);
+    return issueToCard(
+      {
+        number: Number(c.id.split("#")[1]),
+        html_url: "https://github.com/x/web/issues/1",
+        title: issue.title,
+        body: issue.body,
+        state: "open",
+        labels: issue.labels.map((name) => ({ name })),
+      },
+      { issueIds: true },
+    );
+  };
+
+  it("renames open and backlog issues to their title and leaves closed ones", async () => {
+    const t = await withAliasedCards();
+
+    await t.heart.renameIssueTitlesOnce();
+
+    expect(t.writes.map((c) => [c.id, cardToIssue(c).title])).toEqual([
+      ["web#1", "Title WEB-1"],
+      ["web#2", "Title WEB-2"],
+    ]);
+    expect(t.db.kvGet(`${TITLE_RENAME_ONCE}:app`)).not.toBeNull();
+  });
+
+  it("keeps the old id as the card's alias when the renamed issue is read again", async () => {
+    const t = await withAliasedCards();
+
+    await t.heart.renameIssueTitlesOnce();
+
+    const back = t.writes.map(reread);
+    expect(back.map((c) => [c?.alias, c?.title])).toEqual([
+      ["WEB-1", "Title WEB-1"],
+      ["WEB-2", "Title WEB-2"],
+    ]);
+  });
+
+  it("makes no write call when it already ran", async () => {
+    const t = await withAliasedCards();
+    await t.heart.renameIssueTitlesOnce();
+    t.writes.length = 0;
+
+    await t.heart.renameIssueTitlesOnce();
+
+    expect(t.writes).toEqual([]);
+  });
+
+  it("resolves a card by its old id after the rename", async () => {
+    const t = await withAliasedCards();
+    await t.heart.renameIssueTitlesOnce();
+
+    const listed = t.writes.map(reread).filter((c): c is Card => c !== null);
+    expect(t.heart.cardByRef("app", listed, "WEB-1")).toMatchObject({ ok: true, card: { id: "web#1" } });
+    // Even a listing without the alias resolves it, through the stored alias.
+    const bare = listed.map(({ alias: _alias, ...c }) => Card.parse(c));
+    const found = t.heart.cardByRef("app", bare, "WEB-1");
+    expect(found.ok && found.card.id).toBe("web#1");
   });
 });
