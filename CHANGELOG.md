@@ -6,6 +6,19 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.77] - 2026-12-20
+
+### Added
+
+- Narrate heart events from the event log through a consumer cursor (boros#314)
+
+### Fixed
+
+- Heart-made cards are not blocked by their placeholder token budget of 1 (boros#1622)
+- Open heart-made cards drafted before the fix keep tokenBudget 1 (boros#1625)
+- Low-battery notice counts cards awaiting approval as checkpointed (boros#1635)
+- A reviewer's not-installed rest notice is sent only at the next fang turn (boros#1628)
+
 ## [0.4.76] - 2026-12-20
 
 ### Added
