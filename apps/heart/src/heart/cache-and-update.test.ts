@@ -17,7 +17,7 @@ import {
 } from "../../test/heart-setup";
 import { tempDir } from "../../test/temp";
 import type { CardsBackend } from "../core/backend";
-import { cardToIssue } from "../github/cards";
+import { cardToIssue, issueToCard } from "../github/cards";
 import { Heart } from "../heart";
 import { checkpointReasonText } from "../pipeline/resume";
 import { CRASH_REASON } from "../pipeline/runner/resume";
@@ -1103,6 +1103,22 @@ describe("open issues lose their old id title prefix once (boros#850)", () => {
     return { ...t, project, writes };
   }
 
+  /** What GitHub lists for a written card, read back as the heart reads an issue under its issue reference. */
+  const reread = (c: Card): Card | null => {
+    const issue = cardToIssue(c);
+    return issueToCard(
+      {
+        number: Number(c.id.split("#")[1]),
+        html_url: "https://github.com/x/web/issues/1",
+        title: issue.title,
+        body: issue.body,
+        state: "open",
+        labels: issue.labels.map((name) => ({ name })),
+      },
+      { issueIds: true },
+    );
+  };
+
   it("renames open and backlog issues to their title and leaves closed ones", async () => {
     const t = await withAliasedCards();
 
@@ -1113,6 +1129,18 @@ describe("open issues lose their old id title prefix once (boros#850)", () => {
       ["web#2", "Title WEB-2"],
     ]);
     expect(t.db.kvGet(`${TITLE_RENAME_ONCE}:app`)).not.toBeNull();
+  });
+
+  it("keeps the old id as the card's alias when the renamed issue is read again", async () => {
+    const t = await withAliasedCards();
+
+    await t.heart.renameIssueTitlesOnce();
+
+    const back = t.writes.map(reread);
+    expect(back.map((c) => [c?.alias, c?.title])).toEqual([
+      ["WEB-1", "Title WEB-1"],
+      ["WEB-2", "Title WEB-2"],
+    ]);
   });
 
   it("makes no write call when it already ran", async () => {
@@ -1129,9 +1157,11 @@ describe("open issues lose their old id title prefix once (boros#850)", () => {
     const t = await withAliasedCards();
     await t.heart.renameIssueTitlesOnce();
 
-    const cards = await t.backend.listCards(t.project);
-    const found = t.heart.cardByRef("app", cards, "WEB-1");
-
+    const listed = t.writes.map(reread).filter((c): c is Card => c !== null);
+    expect(t.heart.cardByRef("app", listed, "WEB-1")).toMatchObject({ ok: true, card: { id: "web#1" } });
+    // Even a listing without the alias resolves it, through the stored alias.
+    const bare = listed.map(({ alias: _alias, ...c }) => Card.parse(c));
+    const found = t.heart.cardByRef("app", bare, "WEB-1");
     expect(found.ok && found.card.id).toBe("web#1");
   });
 });

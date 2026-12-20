@@ -193,9 +193,10 @@ export class HeartLifecycle {
 
   /**
    * The one-off of boros#850, once per project: an open or backlog card whose issue is titled `<OLD-ID> <title>` is
-   * rewritten as its issue (title without the prefix); its old id stays recorded as its alias in `card_aliases`, which
-   * is what resolves it afterwards. Closed cards are left as they are. A card whose alias is not recorded yet is
-   * skipped, so the old id is never lost. A project whose cards cannot be read or written is tried again at the next
+   * rewritten with its own title (cardToIssue titles a card read under its issue reference without the prefix). The
+   * old id stays in the issue's block, so the card is still read with its alias, and in `card_aliases`. Closed cards are
+   * left as they are. A card whose alias is not recorded yet is skipped, so the old id is never lost. A project whose
+   * cards cannot be read or written is tried again at the next
    * boot; a second run writes nothing.
    */
   async renameIssueTitlesOnce(this: Heart): Promise<void> {
@@ -205,9 +206,9 @@ export class HeartLifecycle {
       try {
         for (const card of await this.cards(project)) {
           if (card.status === "done" || card.status === "cancelled") continue;
-          if (!card.alias || card.issueIdentity) continue;
+          if (!card.alias) continue;
           if (this.cardAliases.idOf(project.slug, card.alias) !== card.id) continue;
-          await this.backend.updateCard(project, { ...card, issueIdentity: true });
+          await this.backend.updateCard(project, card);
         }
         this.d.db.kvSet(key, this.now().toISOString());
       } catch (e) {
