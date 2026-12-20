@@ -162,27 +162,39 @@ export function heldByLongTerm(cards: Card[]): Set<string> {
 
 /**
  * The next wave's near-term backlog cards, when the lowest milestone with open work has fewer than `threshold` open
- * cards. Only the milestone right after it is promoted: one wave at a time. Milestones count when they hold open
- * work or near-term backlog cards; long-term backlog cards never hold or start a wave, nor do the Ready cards they
- * hold (ADR 0109). A threshold of 0 never promotes a wave.
+ * cards: the lowest milestone, in version order, holding near-term backlog cards and not after the milestone right
+ * after that lowest one. One wave at a time, until none is left: the lowest milestone's own near-term backlog counts as
+ * its wave too, so the last milestone empties as well (boros#1558). Milestones count when they hold open work or
+ * near-term backlog cards; long-term backlog cards never hold or start a wave, nor do the Ready cards they hold (ADR
+ * 0109), nor the `parked` backlog cards (a pull waiting for an answer, failed or kept: heart/backlog-pull.ts). A
+ * threshold of 0 never promotes a wave.
  */
-export function wavePromotions(cards: Card[], threshold: number): Promotion[] {
+export function wavePromotions(
+  cards: Card[],
+  threshold: number,
+  parked: ReadonlySet<string> = new Set(),
+): Promotion[] {
   if (threshold <= 0) return [];
   // A Ready card a long-term card holds waits for the user, for as long as they like: it is not open work of its wave.
   const held = heldByLongTerm(cards);
   const counted = cards.filter(
     (c) =>
       (ACTIVE.has(c.status) && !held.has(c.id)) ||
-      (c.status === "backlog" && (c.backlog ?? "near-term") === "near-term"),
+      (c.status === "backlog" && (c.backlog ?? "near-term") === "near-term" && !parked.has(c.id)),
   );
   const versions = [...new Set(counted.map((c) => c.version))].sort(compareVersions);
   const open = counted.filter((c) => ACTIVE.has(c.status));
   const lowest = [...new Set(open.map((c) => c.version))].sort(compareVersions)[0];
+  const waiting = [...new Set(counted.filter((c) => c.status === "backlog").map((c) => c.version))].sort(
+    compareVersions,
+  );
   let next: string | undefined;
-  if (lowest === undefined) next = versions[0];
+  if (lowest === undefined) next = waiting[0];
   else {
     if (open.filter((c) => c.version === lowest).length >= threshold) return [];
-    next = versions.find((v) => compareVersions(v, lowest) > 0);
+    // The milestone right after the lowest is the furthest a wave reaches: never two milestones ahead.
+    const after = versions.find((v) => compareVersions(v, lowest) > 0);
+    next = waiting.find((v) => after === undefined || compareVersions(v, after) <= 0);
   }
   if (next === undefined) return [];
   return counted
@@ -193,17 +205,22 @@ export function wavePromotions(cards: Card[], threshold: number): Promotion[] {
 
 /**
  * Every promotion due now: dependencies first, then the next wave, each card once. Never a long-term backlog card
- * (ADR 0109): the one guard every automatic promotion (the tick's, grooming's) goes through.
+ * (ADR 0109): the one guard every automatic promotion (the tick's, grooming's) goes through. Never a `parked` card
+ * either: a near-term card whose pull waits for the user's answer, failed or was kept (boros#1558).
  */
-export function planPromotions(cards: Card[], wavePromoteAt: number): PromotionPlan {
+export function planPromotions(
+  cards: Card[],
+  wavePromoteAt: number,
+  parked: ReadonlySet<string> = new Set(),
+): PromotionPlan {
   const deps = dependencyPromotions(cards);
   const cycle = new Set(deps.cycles.flat());
   const taken = new Set(deps.promotions.map((p) => p.card.id));
-  const wave = wavePromotions(cards, wavePromoteAt).filter(
+  const wave = wavePromotions(cards, wavePromoteAt, parked).filter(
     (p) => !taken.has(p.card.id) && !cycle.has(p.card.id),
   );
   return {
-    promotions: [...deps.promotions, ...wave].filter((p) => !isLongTerm(p.card)),
+    promotions: [...deps.promotions, ...wave].filter((p) => !isLongTerm(p.card) && !parked.has(p.card.id)),
     cycles: deps.cycles,
   };
 }

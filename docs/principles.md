@@ -97,3 +97,15 @@ added here (see ADR 0028). Each one cites when it was set and the cards that car
     queued reason, the digest once, the head once, `inspect_scheduler`), keeps no eat alive and holds no other card:
     no wave, no file and no circuit breaker's try. (2026-12-20; ADR 0109,
     boros#1553)
+18. **Near-term backlog cards reach Ready by themselves.** While a project eats or self-consumes (never basked or
+    eat-locked), boros promotes its near-term backlog wave after wave, in version order, until none is left, the last
+    milestone included. A card that already has a write scope and criteria is promoted as it is; any other is planned
+    first by a session of its own that checks it against main and the other cards (already done: closed with the
+    commit; a duplicate: merged into the other card; stale: refreshed) and promotes it, with no interview when only a
+    write scope, criteria or a split is missing. An open product or design decision goes through the existing
+    interview in autonomous mode: the judge answers what is reversible as provisional decisions the user may swap,
+    and only an irreducible decision (principle 2) waits for the user, as one question with options and a
+    recommendation. A card waiting for that answer holds no other card and no wave, the digest lists it, and it is
+    promoted once answered with no other command; a failed planning is tried again within a bound, then listed with
+    its reason. Planning never spends the quota running cards need. (2026-12-20;
+    [ADR 0110](adr/0110-near-term-backlog-pulled-by-boros.md), boros#1558)

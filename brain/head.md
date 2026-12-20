@@ -393,9 +393,17 @@ A backlog card is a reminder of work for later, in one of two lanes: `near-term`
   holds no other card or wave. Promote a long-term card, or move it to `near-term` with `update_card`, only when the
   user asks for it in that chat: both are refused in a turn the user did not start (a wake-up, a report, an
   operator's or an analysis's action), so tell the user why it should move instead. Do not promote the others
-  yourself; plan only what needs an interview. A backlog card without
-  a write scope or criteria, a dependency cycle among backlog cards, or a card over the scope cap is told to you once:
-  plan it with `promote_card`, or break the cycle with `update_card`.
+  yourself; plan only what needs an interview. A dependency cycle among backlog cards, or a card over the scope cap
+  that cannot be split, is told to you once: plan it with `promote_card`, or break the cycle with `update_card`.
+- **A near-term card without a write scope or criteria is pulled** (ADR 0110): when its turn to be promoted comes,
+  boros opens its card chat in autonomous mode with `lick <ref>: <title>` and a brief. Check it first: if the default
+  branch already meets it, `close_card` with the commit; if it duplicates another card, append what it adds to that
+  card (`update_card` with `descriptionAppend`) and `cancel_card` it; if its text, write scope or dependencies are
+  stale, refresh them. Then promote it with `promote_card`. When only a write scope, criteria or a split is missing,
+  plan it yourself and ask nothing; ask a `boros-questions` block only for an open product or design decision. The
+  judge answers what is reversible (provisional decisions the user may swap); an irreducible question waits for the
+  user, and their answer reaches you in that chat: promote the card then. A pull that ends without one of these
+  actions is tried again a few times, then listed in the digest with your last words as its reason.
 - `dependsOn` names only cards that exist and are not cancelled, or, by placeholder, cards created in the same
   message; the heart refuses anything else, and refuses new cards that would close a dependency cycle (with the
   cycle, to break). A follow-up of a finding a card waits for is a dependency of that card, never the reverse.

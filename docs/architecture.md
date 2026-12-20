@@ -255,7 +255,17 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   Backlog cards are promoted by the scheduler itself (ADR 0073, `scheduler/promotion.ts`): each tick of an eating
   project promotes the backlog cards Ready cards depend on (transitively; cancelled or done ones never, a cycle is told
   once; a long-term one never, nor what lies behind it, ADR 0109) and, when the lowest milestone with open work has fewer than `scheduler.wavePromoteAt` open cards, the next
-  milestone's near-term backlog, one wave at a time. Each runs through the head's `promote_card` (scope cap, risk,
+  milestone's near-term backlog, one wave at a time, in version order until none is left: the lowest milestone's own
+  near-term backlog counts as a wave too, so the last milestone empties as well (ADR 0110). A near-term card without
+  a write scope or criteria is pulled instead (`heart/backlog-pull.ts`, ADR 0110): its card chat opens in autonomous
+  mode with a brief that checks it against main and the other cards (`close_card` with the commit, a duplicate merged
+  and cancelled, stale fields refreshed) and plans it with `promote_card`; an open product or design decision goes
+  through the interview, the judge answering for the user (`answerForUser`) and only an irreducible question waiting
+  for them. Pulls are stored in kv (`backlog-pull.<project>`): a pull waiting for an answer, failed after
+  `PULL_ATTEMPTS` tries or kept is parked (`parkedPulls`, passed to `planPromotions`), so it holds no wave and no
+  card, and the digest lists it with the outcome of every pull; no pull opens while boros updates itself or the
+  session window is at `feast.stopAtUsage` (`pullHeld`), at most `interview.maxParallel.autonomous` at a time, and a
+  running one keeps the eat. Each runs through the head's `promote_card` (scope cap, risk,
   undo log) with a comment naming why. A backlog card above `scheduler.scopeCap` is first split by the replan session
   into chained pieces under the cap, in the background (FIX-225): its first piece is promoted, the others follow by `dependsOn`, and a
   failed split is told to the head once, never retried while the scope is the same. A long-term backlog card is never

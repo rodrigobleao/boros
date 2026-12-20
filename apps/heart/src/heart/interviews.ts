@@ -288,7 +288,10 @@ export class HeartInterviews {
     for (const [i, q] of questions.entries()) {
       const verdict = verdicts[i];
       if (!verdict || verdict.verdict === "user") {
-        waiting.push(`${q.text} (${verdict?.why || "only you can answer it"})`);
+        // One question with its options and the head's recommendation, so the user answers it in one reply.
+        const options = q.options.length > 0 ? `; options: ${q.options.join(" / ")}` : "";
+        const recommended = q.recommended ? `; recommended: ${q.recommended}` : "";
+        waiting.push(`${q.text} (${verdict?.why || "only you can answer it"}${options}${recommended})`);
         continue;
       }
       try {
@@ -317,6 +320,8 @@ export class HeartInterviews {
         waiting.push(`${q.text} (the judge's answer failed: ${e instanceof Error ? e.message : String(e)})`);
       }
     }
+    // A near-term card's pull became an interview; what only the user answers parks it (boros#1558).
+    this.pullAsked(projectSlug, headId, waiting.length > 0 ? waiting.join("; ").slice(0, 300) : null);
     if (links.length > 0)
       this.sessionMessage(
         projectSlug,

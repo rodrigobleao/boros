@@ -223,3 +223,41 @@ describe("long-term backlog cards", () => {
     expect(reason).toContain("promote_card");
   });
 });
+
+describe("near-term backlog pulled until none is left (boros#1558)", () => {
+  it("promotes near-term waves in version order until none is left, including in the last version", () => {
+    // v0.4 is the last milestone: its own near-term backlog is its wave once it is nearly done.
+    const last = [
+      card("APP-1", { version: "v0.3", status: "done" }),
+      card("APP-2", { version: "v0.4" }),
+      backlog("APP-3", { version: "v0.4" }),
+      backlog("APP-4", { version: "v0.4", backlog: "long-term" }),
+    ];
+    expect(wavePromotions(last, 3).map((p) => [p.card.id, p.wave])).toEqual([["APP-3", "v0.4"]]);
+    // A milestone below the lowest open one goes first, in version order, and never two milestones ahead.
+    const order = [
+      card("APP-1", { version: "v0.4" }),
+      backlog("APP-2", { version: "v0.3" }),
+      backlog("APP-3", { version: "v0.5" }),
+      backlog("APP-4", { version: "v0.6" }),
+    ];
+    expect(wavePromotions(order, 3).map((p) => p.card.id)).toEqual(["APP-2"]);
+    const promoted = order.map((c) => (c.id === "APP-2" ? { ...c, status: "ready" as const } : c));
+    // v0.3 (APP-2, Ready) is now the lowest: the wave right after it is v0.4, already open, so v0.5 waits.
+    expect(wavePromotions(promoted, 3)).toEqual([]);
+    const v03done = promoted.map((c) => (c.id === "APP-2" ? { ...c, status: "done" as const } : c));
+    expect(wavePromotions(v03done, 3).map((p) => p.card.id)).toEqual(["APP-3"]);
+  });
+
+  it("does not let a parked near-term card hold its wave or be promoted", () => {
+    const cards = [
+      card("APP-1", { version: "v0.3", status: "done" }),
+      backlog("APP-2", { version: "v0.4" }),
+      backlog("APP-3", { version: "v0.5" }),
+    ];
+    const parked = new Set(["APP-2"]);
+    expect(ids(planPromotions(cards, 3, parked))).toEqual(["APP-3"]);
+    const needed = [card("APP-1", { version: "v0.3", dependsOn: ["APP-2"] }), backlog("APP-2")];
+    expect(ids(planPromotions(needed, 0, parked))).toEqual([]);
+  });
+});

@@ -97,6 +97,7 @@ import {
   UNKNOWN,
 } from "../scheduler/waits";
 import { HeadAction } from "../sessions/protocol";
+import { needsPlanning } from "./backlog-pull";
 import { isHeartCard } from "./support";
 import { tickSteps } from "./tick-step";
 
@@ -1992,7 +1993,9 @@ export class HeartScheduling {
         this.safety.holdsEat(p) ||
         scopePendingIn(p) ||
         retryPendingIn(p) ||
-        specPendingIn(p),
+        specPendingIn(p) ||
+        // A near-term card being planned becomes Ready when its session ends: the eat waits for it (boros#1558).
+        this.pullsRunning(p),
       states,
       // Ready cards held only until a known time (a breaker's half-open try, a quota wake-up) keep the eat (boros#1424).
       (p) => this.heldUntil(p, cardsBy.get(p) ?? []),
@@ -2030,13 +2033,21 @@ export class HeartScheduling {
    * Promotes the backlog cards boros starts by itself (HEART-148, ADR 0073): the backlog dependencies of Ready cards,
    * transitively, and the next milestone's near-term backlog once the lowest is nearly done; never a long-term card
    * (ADR 0109), whose Ready dependents are told to the head once instead. Each goes through the
-   * head's promote_card (scope cap, risk, audit in the digest) and gets a comment saying why. A dependency cycle and a
-   * card that cannot be promoted are told to the head once. Whether anything was promoted.
+   * head's promote_card (scope cap, risk, audit in the digest) and gets a comment saying why. A near-term card without
+   * a write scope or criteria is pulled instead (boros#1558, heart/backlog-pull.ts): its own session plans it, or
+   * interviews it in autonomous mode, and promotes it. A dependency cycle and a card that cannot be promoted are told
+   * to the head once. Whether anything was promoted.
    */
   async promoteBacklog(this: Heart, project: Project, cards: Card[]): Promise<boolean> {
     const runs = promotionsOf(this);
     if (runs.busy.has(project.slug)) return false;
-    const plan = planPromotions(cards, this.d.settings.get().scheduler.wavePromoteAt);
+    // What the near-term pulls became first (boros#1558): a parked pull holds no wave and is not promoted.
+    await this.followPulls(project, cards);
+    const plan = planPromotions(
+      cards,
+      this.d.settings.get().scheduler.wavePromoteAt,
+      this.parkedPulls(project.slug),
+    );
     const once = (key: string, text: string): void => {
       if (runs.told.has(key)) return;
       runs.told.add(key);
@@ -2062,6 +2073,12 @@ export class HeartScheduling {
         const p = this.stillDue(project.slug, planned);
         if (!p) continue;
         const c = p.card;
+        // A near-term card without a write scope or criteria is planned by its own session first (boros#1558): it checks
+        // the card against main and the other cards, plans it and promotes it, or interviews it in autonomous mode.
+        if (needsPlanning(c)) {
+          this.pullBacklogCard(project, p, promotionReason(p));
+          continue;
+        }
         // A card above the cap cannot be promoted as it is (FIX-225): a replan session splits it into chained pieces
         // under the cap, in the background (it never holds up the tick, FIX-97). The next tick promotes the first
         // piece, the others, Ready, follow it by dependsOn. A failed split is told once and not tried again while the

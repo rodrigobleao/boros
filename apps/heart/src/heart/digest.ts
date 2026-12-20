@@ -301,6 +301,11 @@ export class HeartDigest {
       const card = byId.get(id);
       if (card) stuck.push({ card, why: `lick all gave up its interview: ${why}` });
     }
+    // Near-term pulls waiting for the user's answer, or failed after their retries (boros#1558).
+    for (const { card: id, why } of this.pullsStuck(projectSlug)) {
+      const card = byId.get(id);
+      if (card) stuck.push({ card, why: why.replace(/\s+/g, " ").slice(0, 300) });
+    }
     const frozen = frozenContracts(cards);
     const unproduced = unproducedContracts(cards);
     const eat = this.economy.eatState(projectSlug);
