@@ -1,12 +1,15 @@
 import { join } from "node:path";
-import { type Card, CardStatus } from "@boros/shared";
+import { type Card, CardStatus, type QueueEntryView } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
 import { MemoryBackend } from "../core/backend";
 import { Db } from "../db/database";
 import { Heart } from "../heart";
 import { borosPaths } from "../paths";
+import { approvalWaitReason } from "../pipeline/runner/queueing";
+import { QueueStore } from "../queue/store";
 import { FakeAdapter } from "../runtimes/fake";
+import { irreversibleReason } from "../scheduler/risk";
 import { SettingsStore } from "../settings/store";
 import { PAGE_CHARS } from "./page";
 import type { MachineProbe } from "./probe";
@@ -572,6 +575,66 @@ describe("inspector queue tools", () => {
       /APP-21 \[awaiting_approval\].*approval=needed, waiting for the user.*publishes outside/,
     );
     expect(out).toMatch(/APP-23 \[review\].*approval=needed.*deletes data/);
+  });
+
+  it("does not predict approval from a write scope that merely allows the Constitution", async () => {
+    const { heart, db } = setup();
+    cache(db, card("APP-30", { status: "review", writeScope: ["brain/**"] }));
+    cache(db, card("APP-31", { status: "review", writeScope: ["src/app.ts"] }));
+    cache(db, card("APP-32", { status: "awaiting_approval", writeScope: ["brain/**"] }));
+    const out = await tool(heart.inspectorTools("app"), "inspect_merge_queue").handler({});
+    expect(out).toMatch(
+      /APP-30 \[review\].*approval=not needed unless its branch changes the Constitution \(brain\/constitution\.md\)/,
+    );
+    expect(out).toMatch(/APP-31 \[review\].*approval=not needed — /);
+    // Waiting with no recorded reason: the write scope alone never names the Constitution as the reason.
+    expect(out).toMatch(
+      /APP-32 \[awaiting_approval\].*approval=needed, waiting for the user \(the merge queue holds no reason for it\) — /,
+    );
+  });
+
+  it("reports a pending approval with the reason the runner recorded, not one inferred from the card", async () => {
+    const { heart, db } = setup();
+    const waits = (id: string, note: string, extra: Partial<Card> = {}) => {
+      cache(db, card(id, { status: "awaiting_approval", ...extra }));
+      new QueueStore(db).put({
+        project: "app",
+        card: id,
+        title: id,
+        repo: "web",
+        risk: "low",
+        seq: Number(id.slice(4)),
+        joinedAt: "2026-12-08T09:00:00.000Z",
+        critical: false,
+        dependsOn: [],
+        files: [],
+        diffSize: 0,
+        pr: null,
+        state: "approval",
+        note,
+      });
+    };
+    // Its words say it publishes, and its branch also changes the Constitution: the runner recorded the latter.
+    waits("APP-40", approvalWaitReason("constitution"), { title: "Publish the package to npm" });
+    // Asked again after a restart (CardRunner.resumeApproval records the bare reason).
+    waits("APP-41", irreversibleReason("data-deletion"), { writeScope: ["brain/**"] });
+    // Queued for its merge, not for an approval: its entry gives no approval reason.
+    cache(db, card("APP-42", { status: "review" }));
+    new QueueStore(db).put({
+      ...(new QueueStore(db).get("app", "APP-41") as QueueEntryView),
+      card: "APP-42",
+      state: "queued",
+      note: "tested with APP-3",
+    });
+    const out = await tool(heart.inspectorTools("app"), "inspect_merge_queue").handler({});
+    const line = (id: string) => out.split("\n").find((l) => l.includes(id)) ?? "";
+    expect(line("APP-40")).toContain(
+      "approval=needed, waiting for the user because it changes the Constitution (brain/constitution.md) — ",
+    );
+    expect(line("APP-40")).not.toContain("publishes outside");
+    expect(line("APP-41")).toContain("approval=needed, waiting for the user because it deletes data");
+    expect(line("APP-41")).not.toContain("Constitution");
+    expect(line("APP-42")).toContain("approval=not needed — ");
   });
 
   it("shows the CI state of each card in the merge queue as the heart's backend reads it", async () => {

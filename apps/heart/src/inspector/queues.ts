@@ -1,11 +1,17 @@
-import type { Card } from "@boros/shared";
+import { type Card, QueueEntryView } from "@boros/shared";
 import { z } from "zod";
 import { isHeartCard } from "../heart/support";
 import { decideParallelism, type ParallelDecision } from "../scheduler/parallel";
 import { unproducedContracts, unproducedReason } from "../scheduler/preflight";
 import { type LongTermHold, longTermHolds, longTermReason } from "../scheduler/promotion";
 import { queuePictureLines } from "../scheduler/queue-holders";
-import { cardStep, effectiveRisk, irreversibleKind, irreversibleReason } from "../scheduler/risk";
+import {
+  CONSTITUTION_FILE,
+  cardStep,
+  effectiveRisk,
+  irreversibleKind,
+  irreversibleReason,
+} from "../scheduler/risk";
 import { blockers, planBatch, readyQueue } from "../scheduler/select";
 import {
   holdLine,
@@ -17,7 +23,7 @@ import {
 } from "../scheduler/waits";
 import { limiterOf, startLimiterLines } from "../sessions/start-limiter";
 import { projectsOf } from "./scope";
-import { defineTool, type InspectorContext } from "./types";
+import { defineTool, type InspectorContext, type ReadDb } from "./types";
 
 const project = z
   .string()
@@ -257,6 +263,55 @@ const inspectInterviews = defineTool({
   },
 });
 
+/** Where the merge queue keeps its entries (queue/store.ts), read here without the store's write access. */
+const QUEUE_ENTRIES = "queue:entries";
+
+/**
+ * The reasons the runner recorded for the approvals it asked for (`project/card` -> reason), from the merge queue's
+ * entries: the step it read from the branch's real changes (CardRunner.waitForApproval). An unreadable record gives
+ * none, and the tool then says the reason is not recorded.
+ */
+export function recordedApprovals(db: Pick<ReadDb, "kvGet">): Map<string, string> {
+  const out = new Map<string, string>();
+  let stored: unknown;
+  try {
+    stored = JSON.parse(db.kvGet(QUEUE_ENTRIES) || "[]");
+  } catch {
+    return out;
+  }
+  const entries = z.array(QueueEntryView).safeParse(stored);
+  if (!entries.success) return out;
+  for (const e of entries.data)
+    if (e.state === "approval")
+      out.set(`${e.project}/${e.card}`, (e.note ?? "").replace(/^waits for you because /, ""));
+  return out;
+}
+
+/**
+ * Whether a card's merge waits for the user (boros#156). The runner decides from the files the branch really changed
+ * (CardRunner.irreversibleStep), which the inspector does not read. So an approval the runner asked for is reported
+ * with the reason it `recorded` in the merge queue, never one inferred here: the card's words may name one step
+ * (publishing) while its branch takes another that comes first (the Constitution). Before the runner decides, a card
+ * whose own words name an irreversible step needs the approval; a write scope that merely allows the Constitution
+ * (`brain/**`) only may, and is said so instead of predicted as needed.
+ */
+export function approvalForecast(card: Card, recorded?: string): { approval: string; reason: string } {
+  const said = irreversibleKind(cardStep(card, []));
+  if (recorded !== undefined || card.status === "awaiting_approval") {
+    const reason = recorded
+      ? ` because ${recorded}`
+      : ` (the merge queue holds no reason for it${said ? `; by its own words, ${irreversibleReason(said)}` : ""})`;
+    return { approval: "needed, waiting for the user", reason };
+  }
+  if (said) return { approval: "needed", reason: ` because ${irreversibleReason(said)}` };
+  if (irreversibleKind(cardStep(card)) === "constitution")
+    return {
+      approval: "not needed",
+      reason: ` unless its branch changes the Constitution (${CONSTITUTION_FILE}), which its write scope allows`,
+    };
+  return { approval: "not needed", reason: "" };
+}
+
 const inspectMergeQueue = defineTool({
   name: "inspect_merge_queue",
   description:
@@ -278,6 +333,7 @@ const inspectMergeQueue = defineTool({
       .map((c) => ({ ...c, since: enqueued.get(`${c.card.project}/${c.card.id}`) ?? c.updatedAt }))
       .sort((a, b) => a.since.localeCompare(b.since));
     if (waiting.length === 0) return "No card is in review or awaiting approval.";
+    const asked = recordedApprovals(ctx.db);
     const out = [`${waiting.length} card(s) in merge order:`];
     for (const [i, w] of waiting.entries()) {
       const { card, since } = w;
@@ -298,10 +354,7 @@ const inspectMergeQueue = defineTool({
           checks = `unreadable (${e instanceof Error ? e.message : String(e)})`;
         }
       }
-      const step = irreversibleKind(cardStep(card));
-      const approval =
-        card.status === "awaiting_approval" ? "needed, waiting for the user" : step ? "needed" : "not needed";
-      const reason = step ? ` because ${irreversibleReason(step)}` : "";
+      const { approval, reason } = approvalForecast(card, asked.get(key));
       out.push(
         `${i + 1}. ${key} [${card.status}] since ${since} ${pr} checks=${checks} approval=${approval}${reason} — ${card.title}`,
       );
