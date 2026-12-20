@@ -29,8 +29,9 @@ tick: an origin that does not answer within 30 seconds makes that reading fail, 
   branch rebased on the fixed main.
 - If the fix card ends blocked or cancelled, boros reverts the culprit merge (the first commit since the last green
   main whose CI failed) in a pull request `fix/<FIX>-revert-<sha>`. Once its CI passes it waits in the approvals
-  panel as the fix card's high-risk merge (`card.high_risk_approval`): it merges only after the user reviews and
-  approves it (Face ID), and stays open if main turns green first.
+  panel as a red-main revert approval (`card.high_risk_approval`; ADR 0113 carves incident recovery out of the
+  risk-based merge gate): it merges only after the user reviews and approves it (Face ID), and stays open if main
+  turns green first.
 - When main is green again the incident closes: cards blocked during it for `ci_failed` or `conflict` are retried at
   once without spending an attempt, and the digest notes the incident. What happens to the fix card depends on where
   main turned green:
