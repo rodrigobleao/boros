@@ -204,9 +204,10 @@ export interface BlockedRetryDeps {
   charge?: (tokens: number, turns: number) => void;
   /**
    * The irreversible step a stop reason asks for (deleting data, credentials, publishing), or null: such a stop is the
-   * user's (ADR 0095), never diagnosed.
+   * user's (ADR 0095), never diagnosed. `cause` is the stop's recorded cause: triage reads a stop by it (only a
+   * `review_exhausted` stop is a review stop), and the diagnosis must read it the same way.
    */
-  irreversible: (reason: string) => string | null;
+  irreversible: (reason: string, cause: string) => string | null;
   /** The card as it is now, read again after each wait; null when it is gone. */
   current: (project: Project, card: string) => Promise<Card | null>;
   /** The last review findings. */
@@ -320,7 +321,7 @@ export class BlockedRetry {
       !this.d.rescueUsed(project, card.id)
     )
       return null;
-    if (record && this.d.irreversible(record.reason) !== null) return null;
+    if (record && this.d.irreversible(record.reason, record.cause) !== null) return null;
     if (this.tried(project, card.id, situation)) return null;
     return { situation, record };
   }
@@ -345,7 +346,7 @@ export class BlockedRetry {
     if (fresh?.status !== "blocked" || this.d.running(project.slug, fresh.id)) return changed;
     const now = this.d.recovery(project.slug, fresh.id);
     if (now?.stoppedAt !== record?.stoppedAt || now?.dueAt || situationOf(now) !== situation) return changed;
-    if (now && this.d.irreversible(now.reason) !== null) return changed;
+    if (now && this.d.irreversible(now.reason, now.cause) !== null) return changed;
     // Before the session starts, another pass (or another heart of the same database) may have taken it.
     if (!started && this.tried(project.slug, card.id, situation)) return changed;
     return null;
