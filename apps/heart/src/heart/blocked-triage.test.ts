@@ -337,10 +337,11 @@ describe("blocked-card triage on a real run", () => {
     });
     t.settings.update({
       roles: { rescue: [{ runtime: "fake", tier: "reasoning", model: "rescue-model" }] },
-      quality: { approvalRisks: [] },
+      // The round cap ends the rounds before two without progress would split the card (ADR 0107).
+      quality: { approvalRisks: [], reviewRoundCap: 3 },
     });
     await addCard(t);
-    // The review asks for the same change in both rounds and the rescue round: the card stops for review_exhausted.
+    // The review asks for the same change in both rounds and the rescue round: the cap stops it for review_exhausted.
     await t.heart.command("app", "bite", "APP-1");
     await t.heart.idle();
     expect(status(t)).toBe("blocked");

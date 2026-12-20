@@ -3,7 +3,16 @@ import { Risk } from "./common";
 
 /** `quality`: review rounds, failure limits and which risks wait for the user's approval. */
 export const qualitySection = z.object({
+  /**
+   * Review rounds whose fix the card's fang makes (ADR 0107): the fixes after them run on the rescue role's model.
+   * Rounds go on past it while each round lowers the open blocking findings.
+   */
   maxReviewRounds: z.number().int().min(1),
+  /**
+   * The absolute bound on a card run's review rounds (ADR 0107), whatever their progress: at it the card stops for
+   * `review_exhausted`. The card's token budget bounds the rounds too.
+   */
+  reviewRoundCap: z.number().int().min(1).max(50).default(8),
   cardFailureLimit: z.number().int().min(1),
   loopDetection: z.number().int().min(2),
   approvalRisks: z.array(Risk),

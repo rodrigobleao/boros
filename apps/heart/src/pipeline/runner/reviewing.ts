@@ -16,6 +16,7 @@ import {
 } from "../../sessions/protocol";
 import { SweepLedger } from "../../sweep/ledger";
 import { triageRule } from "../../sweep/triage";
+import { sessionTokens } from "../../usage-metrics/metrics";
 import type { CheckedOutReferences } from "../ci-heal";
 import { checkCriteria, proofSection } from "../proof";
 import {
@@ -32,6 +33,7 @@ import {
   recordOpened,
   reviewComment,
   settle,
+  type TrackedFinding,
   touchedLines,
   triage,
   verifierList,
@@ -41,6 +43,7 @@ import {
   classLabel,
   type DeferredFinding,
   deferral,
+  isEssential,
   normalisedClaim,
   plainPath,
   presentAnchor,
@@ -77,6 +80,86 @@ export async function atReviewGate(runner: CardRunner, project: Project, card: C
   } finally {
     set.delete(key);
   }
+}
+
+/** How many review rounds in a row without progress stop the card for a split (ADR 0107). */
+export const STALLED_ROUNDS = 2;
+
+/**
+ * The identities of the blocking findings still open after a review round (ADR 0107): the review ledger's open
+ * findings by their number (a finding keeps it across rounds, reworded or not, ADR 0092), and each other text the
+ * round sent (a quick check that fails, a verdict that could not be read) as itself. Their count is what progress is
+ * measured by: replacing old findings with as many new ones leaves it unchanged.
+ */
+export function openBlocking(tracked: readonly TrackedFinding[], sent: readonly string[]): Set<string> {
+  const ids = new Set(tracked.filter((f) => f.state === "open").map((f) => `F${f.id}`));
+  for (const text of sent) if (!/\[F\d+\]/.test(text)) ids.add(text);
+  return ids;
+}
+
+/**
+ * The confirmed findings a merge must never leave open (ADR 0107): open ones of an essential class (correctness,
+ * security, acceptance, docs, or none given). The kinds ADR 0092 defers (tests, refactor, style) never hold a merge.
+ */
+export function mergeBlockers(tracked: readonly TrackedFinding[]): TrackedFinding[] {
+  return tracked.filter((f) => f.state === "open" && isEssential(f));
+}
+
+/** What follows a review round that still requests changes (ADR 0107). */
+export type RoundStep =
+  | { kind: "fix"; by: "fang" | "rescue"; stalled: number }
+  | { kind: "split"; stalled: number }
+  | { kind: "cap" }
+  | { kind: "budget"; used: number; budget: number };
+
+/**
+ * Decide what follows review round `round`, which left `open` blocking findings (ADR 0107). The hard bounds come
+ * first: the fixers' tokens reaching the card's budget, then `reviewRoundCap` rounds. A round makes progress when its
+ * open findings fall below the previous round's (the first round always does); `STALLED_ROUNDS` rounds in a row
+ * without it stop the card for a split. Otherwise the next fix runs, on the rescue role's model from round
+ * `maxReviewRounds` on, or at once when the card reached that level before. Pure.
+ */
+export function nextRoundStep(s: {
+  round: number;
+  open: number;
+  previousOpen: number | null;
+  stalled: number;
+  maxReviewRounds: number;
+  reviewRoundCap: number;
+  rescueReached: boolean;
+  tokensUsed: number;
+  tokenBudget: number;
+}): RoundStep {
+  if (s.tokensUsed >= s.tokenBudget) return { kind: "budget", used: s.tokensUsed, budget: s.tokenBudget };
+  if (s.round >= s.reviewRoundCap) return { kind: "cap" };
+  const stalled = s.previousOpen !== null && s.open >= s.previousOpen ? s.stalled + 1 : 0;
+  if (stalled >= STALLED_ROUNDS) return { kind: "split", stalled };
+  return { kind: "fix", by: s.rescueReached || s.round >= s.maxReviewRounds ? "rescue" : "fang", stalled };
+}
+
+/** Why the review loop stopped the card, and the cause it stops for (ADR 0107). */
+export function roundsStop(
+  step: Exclude<RoundStep, { kind: "fix" }>,
+  round: number,
+  opens: readonly number[],
+  cap: number,
+): { why: string; cause: "review_exhausted" | "budget_exhausted" } {
+  const trail = opens.join(", ");
+  if (step.kind === "budget")
+    return {
+      cause: "budget_exhausted",
+      why: `The review rounds used the card's token budget (${step.used} of ${step.budget} tokens) after ${round} rounds, with blocking findings still open (${trail} after each round).`,
+    };
+  if (step.kind === "cap")
+    return {
+      cause: "review_exhausted",
+      why: `The review rounds reached quality.reviewRoundCap (${cap}) with blocking findings still open (${trail} after each round).`,
+    };
+  // The wording is the one blocked-card triage reads as a scope too wide for one run: it splits the card.
+  return {
+    cause: "review_exhausted",
+    why: `The review made no progress for ${step.stalled} rounds in a row (open blocking findings after each round: ${trail}): boros splits the card into smaller cards, each reviewed in full.`,
+  };
 }
 
 /** How many times a review that failed for a runtime error (not quota) is sent again before the run fails (FIX-253). */
@@ -475,8 +558,12 @@ export class RunnerReviewing {
   }
 
   /**
-   * The review of a card run: while the reviewer's findings send the card back, the fang addresses them, up to
-   * `quality.maxReviewRounds` rounds. Each round's fix is committed, and pushed when `push` is set.
+   * The review of a card run (ADR 0107): while the reviewer's findings send the card back, they are fixed and reviewed
+   * again, as long as the rounds make progress (the open blocking findings, counted by identity, fall). The fang fixes
+   * the first `quality.maxReviewRounds` reviews; later fixes, and every fix of a card that reached that level before,
+   * run on the rescue role's model. Two rounds in a row without progress stop the card for a split; the card's token
+   * budget and `quality.reviewRoundCap` always end the loop. Each round's fix is committed, and pushed when `push` is
+   * set.
    */
   async reviewRounds(
     this: CardRunner,
@@ -515,13 +602,20 @@ export class RunnerReviewing {
     const stopped = (outcome: Outcome) => ({ kind: "stopped" as const, outcome });
     let report: FangReport | null = null;
     const asked: ReviewRoundFindings[] = [];
-    // A card retried because its review was exhausted before the rescue round existed goes to it at once (HEART-112).
+    // A card retried after an exhausted review starts at the rescue level it reached (HEART-112, ADR 0107).
     const retry = this.retryOf(project.slug, card.id);
     const pickedUp = retry?.cause === "review_exhausted";
     let checked = r.quickChecks === undefined;
     let proof = r.proof ?? "";
     /** The previous round's review result, for the fix and review loop (boros#1425). */
     let lastReview: string | null = null;
+    /** Open blocking findings after each review of this run, and how many rounds in a row made no progress (ADR 0107). */
+    const opens: number[] = [];
+    let stalled = 0;
+    /** The sessions that fixed this run's reviews: their tokens count against the card's budget. */
+    const fixers: string[] = [fang];
+    let rescues = 0;
+    let rescueAi: string | null = null;
     for (let round = 1; ; round++) {
       if (this.cancelledWhy(project, card))
         return stopped(await this.cancelled(project, card, fang, worktree));
@@ -583,38 +677,75 @@ export class RunnerReviewing {
             `The heart ran the checks again and they fail (a failure you cannot fix within your write scope: report_bug): ${f}`,
         ),
       ];
-      if (findings.length === 0) return { kind: "approved", rounds: round, report };
+      const key = { project: project.slug, card: card.id, pr: r.pr };
+      const ledger = new ReviewLedger(this.d.db);
+      // No path merges while a confirmed essential finding is open (ADR 0107): it goes back to the fixer instead.
+      if (findings.length === 0) {
+        const blockers = mergeBlockers(ledger.list(key));
+        if (blockers.length === 0) return { kind: "approved", rounds: round, report };
+        findings.push(...blockers.map(fixText));
+      }
       lastReview = reviewState(findings);
       // The fix turn is a new turn: with a self-update due it waits here, where a restart can checkpoint it (FIX-256).
       await atReviewGate(this, project, card);
       asked.push({ round, findings });
       this.attempts.reviewed(project.slug, card.id, reviewReason(round, findings));
-      const exhausted = round >= this.d.settings.get().quality.maxReviewRounds;
-      if ((exhausted || pickedUp) && !(this.d.recovery?.rescueUsed(project.slug, card.id) ?? true)) {
-        const rescued = await this.rescue({ ...r, proof }, asked, pickedUp ? (retry?.blocked ?? null) : null);
-        if (rescued.kind === "stopped") return rescued;
-        return rescued.approved
-          ? { kind: "approved", rounds: round + 1, report: rescued.report }
-          : stopped(rescued.outcome);
-      }
-      if (exhausted) {
+      const open = openBlocking(ledger.list(key), findings).size;
+      const quality = this.d.settings.get().quality;
+      const step = nextRoundStep({
+        round,
+        open,
+        previousOpen: opens.at(-1) ?? null,
+        stalled,
+        maxReviewRounds: quality.maxReviewRounds,
+        reviewRoundCap: quality.reviewRoundCap,
+        rescueReached: pickedUp,
+        tokensUsed: fixers.reduce((sum, id) => sum + (sessionTokens(this.d.db, id) ?? 0), 0),
+        tokenBudget: this.budgetOf(project, this.current(project, card)),
+      });
+      opens.push(open);
+      if (step.kind !== "fix") {
+        const { why, cause } = roundsStop(step, round, opens, quality.reviewRoundCap);
         return stopped(
           await this.stop(
             project,
             card,
             fang,
             worktree,
-            `Review still requests changes after ${round} rounds:\n${findings.join("\n")}`,
-            "review_exhausted",
+            `${why}\n\n${roundsSummary(asked, rescueAi)}`,
+            cause,
+            [],
+            roundsAppendix(asked),
           ),
         );
       }
+      stalled = step.stalled;
       this.d.notify(
         "card.review_changes",
         `${card.id}: review asked for changes`,
         findings.slice(0, 3).join("; "),
         `/p/${project.slug}`,
       );
+      // The rescue level, once reached, stays for every later round and run of the card (ADR 0107).
+      const byRescue = step.by === "rescue" || (this.d.recovery?.rescueUsed(project.slug, card.id) ?? false);
+      if (byRescue) {
+        const rescued = await rescueRound(this, {
+          ...r,
+          rounds: asked,
+          earlier: pickedUp && rescues === 0 ? (retry?.blocked ?? null) : null,
+          round: round + 1,
+        });
+        if (rescued.kind === "stopped") return rescued;
+        rescues++;
+        rescueAi = rescued.ai;
+        fixers.push(rescued.session);
+        if (this.cancelledWhy(project, card))
+          return stopped(await this.cancelled(project, card, fang, worktree));
+        report = rescued.report;
+        this.disputeFindings(project, card, r.pr, fang, report);
+        proof = await this.refreshProof(project, card, worktree, proof, report);
+        continue;
+      }
       this.d.sessions.setPhase(fang, "fix");
       report = await this.converse(
         project,
@@ -681,73 +812,6 @@ export class RunnerReviewing {
     if (step.kind === "stopped") return step;
     if (step.moved && r.hasRemote && r.push) await new Git(r.worktree).push(r.branch, { rewritten: true });
     return null;
-  }
-
-  /**
-   * The rescue round and the review after it (HEART-112): a stronger AI fixes what every review asked, then a normal
-   * review decides. Still requesting changes, the card stops for `review_exhausted` and goes to the digest with the
-   * rounds summed up: there is never a fourth round.
-   */
-  async rescue(
-    this: CardRunner,
-    r: Parameters<CardRunner["reviewRounds"]>[0],
-    asked: ReviewRoundFindings[],
-    earlier: string | null,
-  ): Promise<
-    | { kind: "done"; approved: true; report: FangReport }
-    | { kind: "done"; approved: false; outcome: Outcome }
-    | { kind: "stopped"; outcome: Outcome }
-  > {
-    const { project, card, risk, worktree, base, fang } = r;
-    const fixed = await rescueRound(this, { ...r, rounds: asked, earlier });
-    if (fixed.kind === "stopped") return fixed;
-    if (this.cancelledWhy(project, card))
-      return { kind: "stopped", outcome: await this.cancelled(project, card, fang, worktree) };
-    this.disputeFindings(project, card, r.pr, fang, fixed.report);
-    const ready = await this.integrateRound(r);
-    if (ready) return ready;
-    const current = this.current(project, card);
-    const proof = await this.refreshProof(project, card, worktree, r.proof ?? "", fixed.report);
-    const reviewBrief = withFacts(
-      cardBrief(project, { ...current, risk }, { references: r.references, preyDir: this.d.preyDir }),
-      proof,
-    );
-    const widened = await this.scopeSections(project, current, worktree, base);
-    const findings = await quotaLooped(
-      this.reviewRound(
-        project,
-        card,
-        risk,
-        worktree,
-        base,
-        widened ? `${reviewBrief}\n\n${widened}` : reviewBrief,
-        r.pr,
-        fang,
-        (asked.at(-1)?.round ?? 0) + 1,
-      ),
-    );
-    if (this.cancelledWhy(project, card))
-      return { kind: "stopped", outcome: await this.cancelled(project, card, fang, worktree) };
-    if (findings instanceof ReviewQuotaLoop)
-      return {
-        kind: "stopped",
-        outcome: await this.stop(project, card, fang, worktree, findings.message, "quota_loop"),
-      };
-    if (findings.length === 0) return { kind: "done", approved: true, report: fixed.report };
-    const rounds = [...asked, { round: (asked.at(-1)?.round ?? 0) + 1, findings }];
-    this.attempts.reviewed(project.slug, card.id, reviewReason(rounds.length, findings));
-    const outcome = await this.stop(
-      project,
-      card,
-      fang,
-      worktree,
-      roundsSummary(rounds, fixed.ai),
-      "review_exhausted",
-      [],
-      roundsAppendix(rounds),
-      "the rescue round was its last chance: no fourth round",
-    );
-    return { kind: "done", approved: false, outcome };
   }
 
   /** Record the findings the fang disputes in its report: the next review decides them. */

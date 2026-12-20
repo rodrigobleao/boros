@@ -57,7 +57,7 @@ export function rescueBrief(input: RescueBriefInput): string {
     "### Third review round (rescue)",
     input.where,
     "",
-    "The review kept requesting changes and the card's fang could not satisfy it. You are a stronger AI in a clean session, taking one third round: this brief holds what you need, and no transcript of the earlier sessions. Read every unresolved finding and its evidence, fix the root cause, and keep the rest of the work. Your commits go on the card's existing branch and pull request. The review runs again on your change; there is no fourth round.",
+    "The review kept requesting changes and the card's fang could not satisfy it. You are a stronger AI in a clean session, taking this round's fix (a rescue round): this brief holds what you need, and no transcript of the earlier sessions. Read every unresolved finding and its evidence, fix the root cause, and keep the rest of the work. Your commits go on the card's existing branch and pull request. The review runs again on your change: rounds continue while the open findings fall, and two rounds without progress split the card.",
     "",
     `**Branch:** \`${input.branch}\``,
     `**Pull request:** ${input.pr === null ? "none yet" : `#${input.pr}`}`,

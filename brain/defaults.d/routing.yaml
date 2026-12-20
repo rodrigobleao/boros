@@ -38,8 +38,8 @@ matrix:
     alternateFamily: false
   # The judge answers fangs' questions and autonomous interviews instead of you: the strongest model by default.
   judge: { default: [claude-opus, codex], low: null, medium: null, high: null, alternateFamily: false }
-  # When the review still requests changes after quality.maxReviewRounds, one third round goes to a stronger AI
-  # (HEART-112): it gets every review's findings, then a normal review decides. Never a fourth round.
+  # The fixes after quality.maxReviewRounds review rounds go to a stronger AI (HEART-112, ADR 0107): each rescue
+  # round's clean session gets every review's findings, then a normal review decides.
   rescue:
     {
       default: [claude-fable, claude-opus, codex],

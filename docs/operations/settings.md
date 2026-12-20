@@ -175,6 +175,17 @@ Codex first (once enabled), then `claude-opus`. The verifier, which checks a rev
 review role at the same risk and starts only when the review raised a blocking finding; a review without one starts
 no verifier session.
 
+**Review rounds** (ADR 0107) continue while they make progress: a round makes progress when the open blocking
+findings of the pull request, counted by identity in the review ledger, fall below the previous round's.
+`quality.maxReviewRounds` (default 2, a whole number from 1) is how many reviews the card's fang fixes; every later
+fix runs on the rescue role's model, in a clean session briefed with every review's findings, and a retry of a card
+that reached that level starts at it. Two rounds in a row without progress stop the card for `review_exhausted` so
+blocked-card triage splits it (a card it cannot split is escalated, with the reason in the digest).
+`quality.reviewRoundCap` (default 8, a whole number from 1 to 50) is the absolute bound: at that many rounds the card
+stops for `review_exhausted` whatever the progress. The card's `tokenBudget`, spent by the fang and the rescue
+sessions that fixed its reviews, bounds the rounds too: reaching it stops the card for `budget_exhausted`. A confirmed
+correctness, security, acceptance or docs finding still open never merges.
+
 `quality.dualReviewRisks` (default `[medium, high]`, a list of risks, ADR 0105, boros#1522) are the risks whose pull
 request's first review has two reviewers. The first is the review row's pick as above; the second starts with it and
 avoids the first one's family, so the two are of different model families whenever the row alternates families and
@@ -367,8 +378,8 @@ time and its source.
   Refused again within a minute of each of its last three resumes, it stops with cause `quota_loop`, retried after the
   reset of the window that refused last as above. A resume refused at once (no tokens, under 5 seconds) is not such a
   refusal: it backs off (1 minute doubling, 30 at most, plus up to a minute of jitter) and never counts toward
-  `quota_loop` (ADR 0051). A rescue round parked for a reset more than a day away keeps its round: the card's next run
-  may take it again. None of this counts as a crash attempt. A review that failed for any other runtime error is run
+  `quota_loop` (ADR 0051). A rescue round parked for a reset more than a day away did no work and gives back the
+  rescue level it recorded: the card's next run reaches it again after `quality.maxReviewRounds` rounds. None of this counts as a crash attempt. A review that failed for any other runtime error is run
   again. Neither is ever sent to the fang as review findings.
 
 ## Nightly grooming's guard
