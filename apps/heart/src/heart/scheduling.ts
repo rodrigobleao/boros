@@ -53,7 +53,13 @@ import { isCriticalFix, pickPreemptable } from "../scheduler/express";
 import { memoryInUse } from "../scheduler/machine";
 import { decideParallelism, diskLimit, type LoadSignals } from "../scheduler/parallel";
 import { specHoldReason, unproducedContracts } from "../scheduler/preflight";
-import { type Promotion, planPromotions } from "../scheduler/promotion";
+import {
+  isLongTerm,
+  longTermHolds,
+  longTermReason,
+  type Promotion,
+  planPromotions,
+} from "../scheduler/promotion";
 import { type QueueLine, queueEntries } from "../scheduler/ready-queue";
 import { effectiveRisk } from "../scheduler/risk";
 import { parseScope, type Scope, scopesOverlap } from "../scheduler/scope";
@@ -987,7 +993,9 @@ export class HeartScheduling {
    * a quota wake-up (its wakeAt) or an open breaker (its halfOpenAt). Null otherwise: the eat ends as before.
    */
   heldUntil(this: Heart, slug: string, cards: Card[]): string | null {
-    const ready = cards.filter((c) => c.status === "ready" && !isHeartCard(c));
+    // A card a long-term backlog card holds waits for no expiry, and never keeps an eat (ADR 0106).
+    const parked = new Set(longTermHolds(cards).map((h) => h.card));
+    const ready = cards.filter((c) => c.status === "ready" && !isHeartCard(c) && !parked.has(c.id));
     const now = this.now();
     const breaker = this.safety.breakers.view(slug);
     return heldOnlyUntil(
@@ -1016,7 +1024,9 @@ export class HeartScheduling {
     const active = this.activeCount();
     const out: IdleWithWork[] = [];
     for (const [slug, cards] of input.cardsBy) {
-      const ready = cards.filter((c) => c.status === "ready" && !isHeartCard(c));
+      // A card a long-term backlog card holds is not idle work: boros never starts that card's dependency (ADR 0106).
+      const parked = new Set(longTermHolds(cards).map((h) => h.card));
+      const ready = cards.filter((c) => c.status === "ready" && !isHeartCard(c) && !parked.has(c.id));
       // Quota is available unless the window Feast plans around is known full: an unknown reading holds nothing back.
       const quota = this.economy.quotaRoom() || this.economy.windowPct() === null;
       if (ready.length === 0 || !quota) continue;
@@ -1247,6 +1257,8 @@ export class HeartScheduling {
   launch(this: Heart, project: Project, picked: Card, express = false, degraded = false): void {
     const key = `${project.slug}/${picked.id}`;
     if (this.running.has(key) || this.editing.has(key)) return;
+    // A long-term backlog card never starts, whichever path picked it (ADR 0106): only the user makes it Ready.
+    if (isLongTerm(picked)) return;
     // Every way a card starts passes here: a kill switch or an open breaker refuses it (HEART-36). A start in the one
     // slot of a degraded hold (boros#1424) passes the breaker, never the kill switch.
     const ready = picked.status === "ready" ? this.readyCached(project.slug) : [];
@@ -1999,7 +2011,8 @@ export class HeartScheduling {
 
   /**
    * Promotes the backlog cards boros starts by itself (HEART-148, ADR 0073): the backlog dependencies of Ready cards,
-   * transitively, and the next milestone's near-term backlog once the lowest is nearly done. Each goes through the
+   * transitively, and the next milestone's near-term backlog once the lowest is nearly done; never a long-term card
+   * (ADR 0106), whose Ready dependents are told to the head once instead. Each goes through the
    * head's promote_card (scope cap, risk, audit in the digest) and gets a comment saying why. A dependency cycle and a
    * card that cannot be promoted are told to the head once. Whether anything was promoted.
    */
@@ -2018,6 +2031,9 @@ export class HeartScheduling {
         `${project.slug}/cycle/${cycle.join(",")}`,
         `Backlog cards ${[...cycle, cycle[0]].join(" → ")} depend on one another in a cycle: boros promotes none of them. Break the cycle with update_card.`,
       );
+    // A Ready card a long-term backlog card holds waits for the user (ADR 0106): said once per card and dependency.
+    for (const hold of longTermHolds(cards))
+      once(`${project.slug}/long-term/${hold.card}/${hold.dependency}`, longTermReason(hold));
     if (plan.promotions.length === 0) return false;
     runs.busy.add(project.slug);
     let promoted = false;

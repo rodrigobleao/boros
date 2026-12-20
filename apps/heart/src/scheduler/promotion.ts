@@ -4,8 +4,25 @@ import { dependencyResolver } from "./dependencies";
 /**
  * Which backlog cards boros promotes to Ready by itself (HEART-148, ADR 0073): the backlog dependencies of Ready cards,
  * transitively, and the near-term backlog of the next delivery wave once the current one is nearly done (ADR 0066).
- * Pure: the heart runs each promotion through the head's promote_card path.
+ * Pure: the heart runs each promotion through the head's promote_card path. A long-term backlog card is never promoted
+ * or started by boros itself (ADR 0106): only the user's promote_card, or moving it to near-term, makes it Ready.
  */
+
+/** A card parked in the long-term backlog lane: boros never promotes or starts it by itself (ADR 0106). */
+export function isLongTerm(card: Pick<Card, "status" | "backlog">): boolean {
+  return card.status === "backlog" && card.backlog === "long-term";
+}
+
+/** A Ready card held by a long-term backlog card it depends on, directly or through near-term backlog cards. */
+export interface LongTermHold {
+  card: string;
+  dependency: string;
+}
+
+/** Why a Ready card waits on a long-term backlog card, as its wait reason, the digest and the head say it. */
+export function longTermReason(hold: LongTermHold): string {
+  return `${hold.card} waits for ${hold.dependency}, a long-term backlog card: boros never promotes or starts long-term cards by itself (ADR 0106). Promote ${hold.dependency} with promote_card or move it to the near-term lane.`;
+}
 
 /** A backlog card to promote, and why. */
 export interface Promotion {
@@ -80,7 +97,8 @@ export function dependencyPromotions(cards: Card[]): PromotionPlan {
   const visit = (card: Card, neededBy: string, path: string[]): void => {
     for (const ref of card.dependsOn) {
       const dep = find(ref);
-      if (dep?.status !== "backlog") continue;
+      // A long-term dependency is neither promoted nor followed (ADR 0106): longTermHolds names what it holds.
+      if (dep?.status !== "backlog" || isLongTerm(dep)) continue;
       const at = path.indexOf(dep.id);
       if (at >= 0) {
         const cycle = canonical(path.slice(at));
@@ -100,6 +118,32 @@ export function dependencyPromotions(cards: Card[]): PromotionPlan {
     promotions: [...promotions.values()].filter((p) => !onCycle.has(p.card.id)),
     cycles: [...cycles.values()],
   };
+}
+
+/**
+ * The Ready cards a long-term backlog card holds (ADR 0106), each once with the first such dependency: directly, or
+ * through near-term backlog cards that dependency promotion makes Ready. Sorted by card id.
+ */
+export function longTermHolds(cards: Card[]): LongTermHold[] {
+  const find = lookup(cards);
+  const holds: LongTermHold[] = [];
+  const first = (card: Card, seen: Set<string>): string | undefined => {
+    for (const ref of card.dependsOn) {
+      const dep = find(ref);
+      if (dep?.status !== "backlog" || seen.has(dep.id)) continue;
+      if (isLongTerm(dep)) return dep.id;
+      seen.add(dep.id);
+      const behind = first(dep, seen);
+      if (behind) return behind;
+    }
+    return undefined;
+  };
+  const ready = cards.filter((c) => c.status === "ready").sort((a, b) => a.id.localeCompare(b.id));
+  for (const card of ready) {
+    const dependency = first(card, new Set());
+    if (dependency) holds.push({ card: card.id, dependency });
+  }
+  return holds;
 }
 
 /**
@@ -129,7 +173,10 @@ export function wavePromotions(cards: Card[], threshold: number): Promotion[] {
     .map((card) => ({ card, wave: next }));
 }
 
-/** Every promotion due now: dependencies first, then the next wave, each card once. */
+/**
+ * Every promotion due now: dependencies first, then the next wave, each card once. Never a long-term backlog card
+ * (ADR 0106): the one guard every automatic promotion (the tick's, grooming's) goes through.
+ */
 export function planPromotions(cards: Card[], wavePromoteAt: number): PromotionPlan {
   const deps = dependencyPromotions(cards);
   const cycle = new Set(deps.cycles.flat());
@@ -137,5 +184,8 @@ export function planPromotions(cards: Card[], wavePromoteAt: number): PromotionP
   const wave = wavePromotions(cards, wavePromoteAt).filter(
     (p) => !taken.has(p.card.id) && !cycle.has(p.card.id),
   );
-  return { promotions: [...deps.promotions, ...wave], cycles: deps.cycles };
+  return {
+    promotions: [...deps.promotions, ...wave].filter((p) => !isLongTerm(p.card)),
+    cycles: deps.cycles,
+  };
 }

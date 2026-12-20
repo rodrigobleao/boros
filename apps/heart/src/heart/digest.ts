@@ -19,6 +19,7 @@ import { incidentInDigest } from "../notifications/route";
 import { blockedWhy, digestWhy } from "../pipeline/recovery";
 import { NO_TOKENS, type RunFacts, runSummaryLine } from "../runs/summary";
 import { unproducedContracts, unproducedReason } from "../scheduler/preflight";
+import { longTermHolds, longTermReason } from "../scheduler/promotion";
 import { blockers, frozenContracts } from "../scheduler/select";
 import type { SweepItem } from "../sweep/ledger";
 import { digestSweep } from "../sweep/metrics";
@@ -303,6 +304,8 @@ export class HeartDigest {
     const frozen = frozenContracts(cards);
     const unproduced = unproducedContracts(cards);
     const eat = this.economy.eatState(projectSlug);
+    // A Ready card a long-term backlog card holds waits for the user, not for a slot (ADR 0106): one line, naming it.
+    const parked = new Map(longTermHolds(cards).map((h) => [h.card, h]));
     const idle = cards
       .filter(
         (c) => c.status === "ready" && !HEART_CARD.test(c.id) && !this.running.has(`${projectSlug}/${c.id}`),
@@ -310,6 +313,8 @@ export class HeartDigest {
       .map((c) => {
         const missing = unproduced.get(c.id);
         if (missing) return `${c.id} is skipped: ${unproducedReason(missing)}`;
+        const hold = parked.get(c.id);
+        if (hold) return longTermReason(hold);
         const waits = blockers(c, byId, frozen);
         if (waits.length > 0) return `${c.id} waits for ${waits.join(", ")}`;
         if (eat.state !== "eating")
