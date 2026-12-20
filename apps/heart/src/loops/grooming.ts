@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Settings } from "@boros/shared";
+import { z } from "zod";
 import { periodAt } from "../notifications/route";
 import { groomingDay } from "./grooming-guard";
 
@@ -21,6 +22,8 @@ import { groomingDay } from "./grooming-guard";
  *   same night (nothing is marked), and each turn is charged to it.
  * - While a run is in progress the heart holds the digest (`holdsDigest`), so the session finishes before the
  *   project's digest is sent; a run older than `DIGEST_WAIT_MS` no longer holds it.
+ * - Each run's session is kept in the kv table (`groomingRuns`, the last `GROOMING_RUNS_KEPT`), so the digest finds the
+ *   undo log entries its actions made and lists them in its Grooming section (boros#1190).
  */
 
 /** The protocol a grooming session follows: the shared backlog review (HEART-83). */
@@ -33,6 +36,51 @@ export const DIGEST_WAIT_MS = 2 * 3_600_000;
 
 /** The kv key holding the last night a project was groomed (or skipped). */
 export const nightKey = (project: string): string => `grooming.night:${project}`;
+
+/** The kv key holding a project's last grooming runs, newest last. */
+export const runsKey = (project: string): string => `grooming.runs:${project}`;
+
+/** How many of a project's grooming runs are kept: a week of nights. */
+export const GROOMING_RUNS_KEPT = 7;
+
+/** A grooming run as kept for the digest: its night, its session and when it started. */
+export const GroomingRun = z.object({ night: z.string(), session: z.string(), at: z.string() });
+export type GroomingRun = z.infer<typeof GroomingRun>;
+
+type Kv = GroomingDeps["kv"];
+
+/** A project's last grooming runs, oldest first. Throws, naming the project, when the record is unreadable. */
+export function groomingRuns(kv: Pick<Kv, "get">, project: string): GroomingRun[] {
+  const raw = kv.get(runsKey(project));
+  if (!raw) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (e) {
+    throw new Error(`the grooming runs of ${project} are unreadable: ${String(e)}`, { cause: e });
+  }
+  const read = z.array(GroomingRun).safeParse(parsed);
+  if (!read.success) throw new Error(`the grooming runs of ${project} are invalid: ${read.error.message}`);
+  return read.data;
+}
+
+/** Keep a grooming run for the digest; an unreadable record is started over, with a warning. */
+export function recordGroomingRun(
+  kv: Kv,
+  project: string,
+  run: GroomingRun,
+  warn: (line: string) => void,
+): void {
+  let runs: GroomingRun[];
+  try {
+    runs = groomingRuns(kv, project);
+  } catch (e) {
+    // The record only lists past runs for the digest: a new run starts it over rather than failing.
+    warn(`${e instanceof Error ? e.message : String(e)}; starting the record over`);
+    runs = [];
+  }
+  kv.set(runsKey(project), JSON.stringify([...runs, run].slice(-GROOMING_RUNS_KEPT)));
+}
 
 /** What the grooming loop starts: one session per project and night, with its instructions. */
 export interface GroomingStart {
@@ -178,6 +226,12 @@ export class Grooming {
   private open(project: string, night: string): boolean {
     const id = randomUUID();
     this.runs.set(id, { project, startedAt: this.d.now().getTime() });
+    recordGroomingRun(
+      this.d.kv,
+      project,
+      { night, session: id, at: this.d.now().toISOString() },
+      this.d.warn,
+    );
     try {
       this.d.start({
         id,

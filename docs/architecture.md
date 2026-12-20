@@ -300,8 +300,8 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
 - **Notifier** (`notifications/`): stores every event and pushes it by its level: `passive` never, `active` in the
   work and awake periods, `time_sensitive` in every period (ADR 0026).
 - **Digest** (`digest/`): the undo log of head card actions, with each card's previous state, and each project's
-  digest: an inbox of provisional decisions, actions to undo, failures, parked cards and merges, sent once a day
-  when there is something new, with its open and veto rates (ADR 0026).
+  digest: an inbox of provisional decisions, actions to undo, what nightly grooming did, failures, parked cards and
+  merges, sent once a day when there is something new, with its open and veto rates (ADR 0026).
 - **Settings** (`settings/`): defaults from `brain/defaults.d/` (one file per section, ADR 0080) merged with your
   overrides; validated, with a change log; invariants such as "every role has an enabled runtime" and "shares sum to 100".
 - **Heart loop** (`heart.ts`, its methods by subject in `heart/`): every few seconds — asks the economy what may
@@ -617,6 +617,13 @@ kill switch covers or whose breaker is open gets no session and a digest note sa
 budget (no room: a later tick of the night tries again; each turn is charged). The tick starts grooming after the
 digest's step and holds the digests while a run is in progress (at most two hours), so the run finishes before the
 project's digest is sent.
+
+The next digest has a Grooming section (boros#1190): each run's session is kept in kv (`grooming.runs:<project>`, the
+last seven), and the open undo log entries named in what that session was told (`auditNote`, read back by
+`auditedIds`) are its actions, each listed with its undo; grooming's notes (refused actions, a night with no session
+and why, a run that did not finish) move there from the Notes, and the section ends with the ranked critical path of
+the project's Ready cards (`apps/heart/src/loops/critical-path.ts`: the scheduler's `orderReady`, with what each card
+unblocks and still waits for). A digest where grooming left nothing open has no section.
 
 ### Analysis sessions
 

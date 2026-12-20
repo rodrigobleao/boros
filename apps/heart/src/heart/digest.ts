@@ -12,6 +12,8 @@ import { type DigestSources, type DigestView, RELEASE_REF } from "../digest/dige
 import { windowText } from "../feast/usage";
 import type { Heart } from "../heart";
 import { titleOf } from "../incidents/follow-up";
+import { criticalPath } from "../loops/critical-path";
+import { groomingRuns } from "../loops/grooming";
 import { type MemoryAction, memoryStore, runMemoryAction } from "../memory/actions";
 import { incidentInDigest } from "../notifications/route";
 import { blockedWhy, digestWhy } from "../pipeline/recovery";
@@ -23,7 +25,7 @@ import { digestSweep } from "../sweep/metrics";
 import { itemRef } from "../sweep/outcome";
 import { INCIDENT_NOTIFY_SINCE, TOLD_ELSEWHERE } from "./incidents";
 import { registerHeartModule } from "./registry";
-import { DIGEST_STUCK, HEART_CARD } from "./support";
+import { auditedIds, DIGEST_STUCK, HEART_CARD, isHeartCard } from "./support";
 
 /** The event log consumer that puts non-critical incidents in the digest (boros#1237). */
 export const INCIDENT_DIGEST_CONSUMER = "incident-digest";
@@ -327,6 +329,10 @@ export class HeartDigest {
     const singleRepo = isSingleRepo(this.projects.get(projectSlug));
     // boros's SLOs (boros#1200) measure boros itself: only its own project's digest shows them.
     const slo = projectSlug === BOROS_SLUG ? await this.sloReport() : null;
+    const grooming = {
+      actions: this.groomingActions(projectSlug, actions),
+      criticalPath: criticalPath(cards.filter((c) => !isHeartCard(c))),
+    };
     return {
       decisions,
       actions,
@@ -337,7 +343,33 @@ export class HeartDigest {
       sweep,
       singleRepo,
       ...(slo ? { slo } : {}),
+      grooming,
     };
+  }
+
+  /**
+   * The open undo log entries of a project that its grooming runs made (boros#1190, ADR 0104): those each run's
+   * session was told it may undo (`auditNote`), since a grooming action reports its result to its own session. An
+   * unreadable record of runs is reported and names none.
+   */
+  groomingActions(this: Heart, projectSlug: string, open: UndoEntry[]): string[] {
+    let sessions: string[];
+    try {
+      sessions = groomingRuns({ get: (k) => this.d.db.kvGet(k) }, projectSlug).map((r) => r.session);
+    } catch (e) {
+      this.problem(e, `grooming actions of ${projectSlug}'s digest`);
+      return [];
+    }
+    if (sessions.length === 0) return [];
+    const told = new Set(
+      this.d.db
+        .all<{ text: string }>(
+          `SELECT text FROM messages WHERE role = 'system' AND session_id IN (${sessions.map(() => "?").join(", ")})`,
+          ...sessions,
+        )
+        .flatMap((m) => auditedIds(m.text)),
+    );
+    return open.filter((e) => told.has(e.id)).map((e) => e.id);
   }
 
   /**

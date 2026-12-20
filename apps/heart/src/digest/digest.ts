@@ -17,6 +17,7 @@ import {
   type UndoEntry,
 } from "@boros/shared";
 import type { Db } from "../db/database";
+import { type CriticalPathEntry, criticalPathText } from "../loops/critical-path";
 import { flowMetrics, flowText, recordUserTap, type UserTap } from "../metrics/flow";
 import { periodAt } from "../notifications/route";
 import { type LateFindings, lateFindings } from "../pipeline/review";
@@ -49,7 +50,25 @@ export interface DigestSources {
   singleRepo?: boolean;
   /** boros's SLOs over their window (boros#1200): only the boros project's digest has them; absent: no SLO section. */
   slo?: SloReportView;
+  /**
+   * Nightly grooming (boros#1190, ADR 0104): the undo log entries its runs made, and the ranked critical path of the
+   * project's Ready cards; absent: no Grooming section.
+   */
+  grooming?: { actions: string[]; criticalPath: CriticalPathEntry[] };
 }
+
+/**
+ * The Grooming section of a digest (boros#1190, ADR 0104): the open items grooming left (its actions, each with its
+ * undo, and its notes: refused actions, a night it did not run and why), with the critical path of the Ready cards.
+ */
+export interface GroomingView {
+  /** The ids of the digest's open items that are grooming's, in the digest's order. */
+  items: number[];
+  criticalPath: CriticalPathEntry[];
+}
+
+/** Refs of the notes grooming records (loops/grooming.ts, loops/grooming-guard.ts): refused, skipped or failed. */
+export const GROOMING_NOTE_REF = "grooming-";
 
 export interface DigestDeps {
   db: Db;
@@ -124,7 +143,12 @@ const weeklyKey = (project: string) => `digest.weekly:${project}`;
  * A digest as the user reads it: its items with the week's flow metrics, the week's review findings opened after a
  * first review (boros#1522) and, for boros itself, its SLOs.
  */
-export type DigestView = Digest & { flow: FlowMetrics; lateFindings: LateFindings; slo?: SloReportView };
+export type DigestView = Digest & {
+  flow: FlowMetrics;
+  lateFindings: LateFindings;
+  slo?: SloReportView;
+  grooming?: GroomingView;
+};
 
 /** The weekly summary of old provisional decisions a digest carries (HEART-147). */
 export type OldProvisional = NonNullable<Digest["oldProvisional"]>;
@@ -473,6 +497,7 @@ export class DigestService {
       );
     const weekly = this.lastWeekly(project);
     const latest = this.latest(project);
+    const grooming = groomingView(items, sources.grooming, show);
     const digest = {
       project,
       items,
@@ -487,6 +512,7 @@ export class DigestService {
       lateFindings: this.lateFindings(project),
       ...(sources.sweep ? { sweep: sources.sweep } : {}),
       ...(sources.slo ? { slo: sources.slo } : {}),
+      ...(grooming ? { grooming } : {}),
       ...(single ? { singleRepo: true } : {}),
     };
     return { digest, decisions };
@@ -733,6 +759,36 @@ const HEADINGS: Record<DigestKind, string> = {
   merged: "Merged",
 };
 
+/**
+ * The Grooming section of a digest from its open items: grooming's actions (by undo log entry) and notes. Null when
+ * grooming left nothing open: the critical path shows beside what grooming did, not in every digest.
+ */
+export function groomingView(
+  items: DigestItem[],
+  grooming: DigestSources["grooming"],
+  show: (text: string) => string = (t) => t,
+): GroomingView | null {
+  if (!grooming) return null;
+  const actions = new Set(grooming.actions);
+  const ids = items
+    .filter(
+      (i) =>
+        (i.kind === "action" && actions.has(i.ref)) ||
+        (i.kind === "note" && i.ref.startsWith(GROOMING_NOTE_REF)),
+    )
+    .map((i) => i.id);
+  if (ids.length === 0) return null;
+  return {
+    items: ids,
+    criticalPath: grooming.criticalPath.map((e) => ({
+      ...e,
+      card: show(e.card),
+      title: show(e.title),
+      waitsFor: e.waitsFor.map(show),
+    })),
+  };
+}
+
 const ratio = (n: number | null): string => (n === null ? "–" : String(Math.round(n * 10) / 10));
 
 /**
@@ -800,14 +856,20 @@ function burnText(s: SloResultView): string {
 }
 
 /**
- * A digest as text, in its order: decisions to audit, actions to undo, failures and parked cards, notes, why Ready cards did
- * not run, merged cards in one line, quota, boros's SLOs, the week's review findings opened late, then the week's flow metrics (last, so a notification cut short keeps
+ * A digest as text, in its order: decisions to audit, actions to undo, what nightly grooming did with the critical path
+ * of the Ready cards, failures and parked cards, notes, why Ready cards did not run, merged cards in one line, quota, boros's SLOs, the week's review findings opened late, then the week's flow metrics (last, so a notification cut short keeps
  * what waits for the user).
  */
 export function digestText(
-  digest: Digest & { flow?: FlowMetrics; slo?: SloReportView; lateFindings?: LateFindings },
+  digest: Digest & {
+    flow?: FlowMetrics;
+    slo?: SloReportView;
+    lateFindings?: LateFindings;
+    grooming?: GroomingView;
+  },
 ): string {
   const lines: string[] = [];
+  const groomed = new Set(digest.grooming?.items ?? []);
   const section = (heading: string, items: Digest["items"]) => {
     if (items.length === 0) return;
     lines.push(`${heading}:`);
@@ -823,11 +885,20 @@ export function digestText(
   );
   const old = digest.oldProvisional;
   if (old) lines.push(`${old.count} provisional decisions older than a week`);
-  for (const kind of ["decision", "action", "failure", "parked", "note"] as const)
+  for (const kind of ["decision", "action", "failure", "parked", "note"] as const) {
     section(
       HEADINGS[kind],
-      digest.items.filter((i) => i.kind === kind && i.pinned !== true),
+      digest.items.filter((i) => i.kind === kind && i.pinned !== true && !groomed.has(i.id)),
     );
+    // Nightly grooming (ADR 0104): each of its actions with its undo, its notes, then the critical path.
+    if (kind === "action" && digest.grooming) {
+      section(
+        "Grooming",
+        digest.items.filter((i) => groomed.has(i.id)),
+      );
+      lines.push(...criticalPathText(digest.grooming.criticalPath).map((l) => `  ${l}`));
+    }
+  }
   if (digest.idle.length > 0) lines.push("Did not run:", ...digest.idle.map((l) => `  ${l}`));
   const merged = digest.items.filter((i) => i.kind === "merged");
   if (merged.length > 0)

@@ -3,13 +3,17 @@ import { join } from "node:path";
 import { Card, type Settings } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { brain, newCard, setup, stopHeart, until } from "../../test/heart-setup";
+import { digestText } from "../digest/digest";
 import {
   Grooming,
   type GroomingDeps,
   type GroomingStart,
   groomingInstructions,
+  groomingRuns,
   nightKey,
   nightOf,
+  recordGroomingRun,
+  runsKey,
 } from "./grooming";
 import { groomingProject } from "./grooming-guard";
 
@@ -201,6 +205,33 @@ describe("nightly grooming loop", () => {
   });
 });
 
+describe("grooming runs kept for the digest", () => {
+  it("keeps each run's session, a week of them, so the digest finds its actions", () => {
+    const f = fakes({ projects: ["app"] });
+    f.grooming.tick();
+    expect(groomingRuns({ get: (k) => f.kv.get(k) ?? null }, "app")).toEqual([
+      { night: "2026-12-14T23:00", session: f.started[0]?.id, at: at(0, 23, 30).toISOString() },
+    ]);
+    const kv = {
+      get: (k: string) => f.kv.get(k) ?? null,
+      set: (k: string, v: string) => void f.kv.set(k, v),
+    };
+    for (let i = 0; i < 9; i++)
+      recordGroomingRun(kv, "app", { night: `n${i}`, session: `s${i}`, at: "x" }, () => {});
+    expect(groomingRuns(kv, "app").map((r) => r.session)).toEqual(["s2", "s3", "s4", "s5", "s6", "s7", "s8"]);
+  });
+
+  it("starts an unreadable record over with a warning, and reading it names the project", () => {
+    const kv = new Map([[runsKey("app"), "{not json"]]);
+    const store = { get: (k: string) => kv.get(k) ?? null, set: (k: string, v: string) => void kv.set(k, v) };
+    expect(() => groomingRuns(store, "app")).toThrow("the grooming runs of app are unreadable");
+    const warned: string[] = [];
+    recordGroomingRun(store, "app", { night: "n", session: "s", at: "x" }, (l) => warned.push(l));
+    expect(groomingRuns(store, "app").map((r) => r.session)).toEqual(["s"]);
+    expect(warned[0]).toContain("starting the record over");
+  });
+});
+
 describe("nightly grooming in the heart", () => {
   const GROOMING = "# Backlog review";
 
@@ -319,5 +350,53 @@ describe("nightly grooming in the heart", () => {
       "SELECT detail FROM digest_items WHERE project = 'app' AND ref LIKE 'grooming-skipped:%'",
     );
     expect(note?.detail).toBe("the circuit breaker of app is open");
+  });
+  it("runs each action at once into the undo log and lists it in the next digest's Grooming section with its undo and the critical path", async () => {
+    const now = { at: at(0, 23, 30) };
+    const t = await nightHeart(now);
+    await t.heart.tick();
+    await until(() => t.fake.sessions.some((s) => s.instructions.includes(GROOMING)));
+    await t.heart.grooming.idle();
+    // Ran at once and written to the undo log.
+    const cancel = t.db.get<{ id: string }>(
+      "SELECT id FROM undo_log WHERE project = 'app' AND card_id = 'APP-2' AND action = 'cancel_card'",
+    );
+    expect(cancel).toBeDefined();
+    // An action of another chat that night is no grooming action.
+    const other = t.heart.audit("app", "APP-1", "update_card", "Update APP-1 (title)", null);
+    const view = await t.heart.digestOf("app");
+    const groomed = view.items.filter((i) => view.grooming?.items.includes(i.id));
+    expect(groomed.filter((i) => i.kind === "action").map((i) => [i.ref, i.verbs])).toEqual([
+      [cancel?.id, ["undo"]],
+    ]);
+    expect(groomed.some((i) => i.ref === other.id)).toBe(false);
+    // The refused set_priority is listed with its reason.
+    expect(groomed.some((i) => i.kind === "note" && i.detail.includes("priorit"))).toBe(true);
+    expect(view.grooming?.criticalPath.map((e) => [e.rank, e.card])).toEqual([[1, "APP-1"]]);
+    const text = digestText(view);
+    expect(text).toContain("Grooming:");
+    expect(text).toContain("Critical path (1 Ready):");
+    // Undone per action from the digest.
+    const item = groomed.find((i) => i.ref === cancel?.id);
+    expect(await t.heart.digestAct("app", item?.id ?? -1, "undo")).toContain(`${cancel?.id} undone`);
+    expect((await t.heart.cards(t.heart.projects.get("app"))).find((c) => c.id === "APP-2")?.status).toBe(
+      "ready",
+    );
+  });
+
+  it("says in the digest's Grooming section why no grooming ran while the kill switch covers the project", async () => {
+    const now = { at: at(0, 23, 30) };
+    const t = await nightHeart(now);
+    t.heart.safety.engage("app", "testing the kill switch");
+    try {
+      await t.heart.tick();
+      const text = digestText(await t.heart.digestOf("app"));
+      const section = text.slice(text.indexOf("Grooming:"));
+      expect(text.indexOf("Grooming:")).toBeGreaterThanOrEqual(0);
+      expect(section).toContain("Grooming: no session tonight");
+      expect(section).toContain("kill switch");
+    } finally {
+      t.heart.safety.release("app");
+    }
   });
 });
