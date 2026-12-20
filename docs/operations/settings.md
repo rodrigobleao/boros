@@ -186,13 +186,17 @@ stops for `review_exhausted` whatever the progress. The card's `tokenBudget`, sp
 sessions that fixed its reviews, bounds the rounds too: reaching it stops the card for `budget_exhausted`. A confirmed
 correctness, security, acceptance or docs finding still open never merges.
 
-`quality.dualReviewRisks` (default `[medium, high]`, a list of risks, ADR 0105, boros#1522) are the risks whose pull
-request's first review has two reviewers. The first is the review row's pick as above; the second starts with it and
-avoids the first one's family, so the two are of different model families whenever the row alternates families and
-has another one usable. Each reads the whole diff on its own; their findings are merged and deduplicated (the same claim
-at another place becomes a sibling), then verified once and sent to the fang as one list. With only one family usable,
-two independent sessions of it review, and the round's review on the pull request says they share the family. Later
-rounds, and the first review of a card of another risk, have one reviewer. `[]` turns the dual review off.
+`quality.dualReviewRisks` (default `[medium, high]`, a list of risks, ADR 0105, refined by ADR 0108, boros#1522,
+boros#1533) are the risks whose pull request's first review has two reviewers of different model families, when the
+review row has two usable. The first is the review row's pick as above; the second starts with it only when the row
+resolves another family than the first one's then (usable, and not every AI of that family resting). Each reads the
+whole diff on its own; their findings are merged and deduplicated (the same claim at another place becomes a sibling),
+then verified once and sent to the fang as one list. With only one family usable, one reviewer reviews and no second
+session starts; when it shares the author's family, the same-family note goes on the pull request as for any review. A
+reviewer that leaves without a review (refused for quota while the other one reviews, or whose session lands on the
+first one's family because the other became unusable meanwhile) leaves the round to the other one, which completes it
+with its findings. Later rounds, and the first review of a card of another risk, have one reviewer. `[]` turns the dual
+review off.
 
 **Review rules** (`routing.reviewRules`, #1280) prefer a given reviewer for some work, by name and in order. A rule
 matches a review when the implementer's AI has its `implementer` runtime, model or family and the card's risk is one of

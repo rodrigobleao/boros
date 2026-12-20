@@ -1,12 +1,13 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Card, type Risk } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { approve, newCard, report, setup, stopHeart, until } from "../../../test/heart-setup";
 import { triageRows } from "../../heart/blocked-triage";
+import type { FakeScript } from "../../runtimes/fake";
 import type { StartOptions } from "../../runtimes/types";
 import type { TrackedFinding } from "../review";
-import { mergeBlockers, nextRoundStep, openBlocking } from "./reviewing";
+import { mergeBlockers, nextRoundStep, openBlocking, ReviewerDropped } from "./reviewing";
 
 afterEach(stopHeart);
 
@@ -52,8 +53,17 @@ async function reviewed(
   risk: Risk,
   chain: Array<ReturnType<typeof reviewer>>,
   first: Record<string, string>,
+  /** A runtime quota refusal for some turns, and a change to the heart before the card starts (boros#1533). */
+  extra: {
+    quota?: FakeScript["quota"];
+    fail?: FakeScript["fail"];
+    quotaWait?: FakeScript["quotaWait"];
+    before?: (env: ReturnType<typeof setup>) => void;
+    /** What each model answers on its later reviews, by model (default: approve). */
+    later?: Record<string, string>;
+  } = {},
 ) {
-  const reviews: Array<{ model: string; instructions: string }> = [];
+  const reviews: Array<{ model: string; instructions: string; worktreeThere: boolean }> = [];
   const verified: string[] = [];
   const fixes: string[] = [];
   const env = setup({
@@ -71,13 +81,20 @@ async function reviewed(
       }
       if (opts.level === "investigator" && text.startsWith("Review the change")) {
         const seen = reviews.filter((r) => r.model === opts.model).length;
-        reviews.push({ model: opts.model, instructions: opts.instructions });
-        return seen === 0 ? (first[opts.model] ?? approve) : approve;
+        reviews.push({
+          model: opts.model,
+          instructions: opts.instructions,
+          worktreeThere: existsSync(opts.cwd),
+        });
+        return seen === 0 ? (first[opts.model] ?? approve) : (extra.later?.[opts.model] ?? approve);
       }
       if (text.startsWith(FIX)) fixes.push(text);
       return report("done");
     },
     writes: () => ({ "src/a.ts": "a\n" }),
+    ...(extra.quota ? { quota: extra.quota } : {}),
+    ...(extra.fail ? { fail: extra.fail } : {}),
+    ...(extra.quotaWait ? { quotaWait: extra.quotaWait } : {}),
   });
   const now = env.settings.get();
   env.settings.update({
@@ -107,6 +124,7 @@ async function reviewed(
       status: "ready",
     }),
   );
+  extra.before?.(env);
   await env.heart.command("app", "bite", "APP-1");
   await env.heart.idle();
   return {
@@ -122,6 +140,17 @@ async function reviewed(
 const ALPHA = reviewer("fake-alpha", "alpha-model", "alpha");
 const BETA = reviewer("fake-beta", "beta-model", "beta");
 const ALPHA_TWO = reviewer("fake-alpha-two", "alpha-two-model", "alpha");
+/** Reviewers of the fang's own family (the setup's fang is of family "fake"). */
+const FAKE_ONE = reviewer("fake-one", "one-model", "fake");
+const FAKE_TWO = reviewer("fake-two", "two-model", "fake");
+
+/** The reviewer sessions of APP-1 (verifiers left out). */
+const reviewSessions = (t: {
+  heart: { sessions: { list: (p: string) => Array<{ kind: string; title: string }> } };
+}) =>
+  t.heart.sessions
+    .list("app")
+    .filter((s) => s.kind === "chew" && s.title.includes("APP-1") && !s.title.startsWith("Verify"));
 
 describe("the dual first review (boros#1522)", () => {
   it("has two reviewers of different families each review the whole diff, and sends their merged findings to the fang as one verified list", async () => {
@@ -157,23 +186,28 @@ describe("the dual first review (boros#1522)", () => {
     ).toBe(true);
   });
 
-  it("runs two independent reviewer sessions and says they share a family when only one family is usable", async () => {
-    const t = await reviewed("high", [ALPHA, ALPHA_TWO], {});
+  it("runs one reviewer and starts no second session when only one family is usable", async () => {
+    const t = await reviewed("high", [ALPHA, ALPHA_TWO], {
+      "alpha-model": verdict([finding("the handle is never closed", "src/a.ts", 1)]),
+    });
     expect(t.status()).toBe("done");
-    const sessions = t.heart.sessions
-      .list("app")
-      .filter((s) => s.kind === "chew" && s.title.includes("APP-1"));
-    expect(sessions.filter((s) => !s.title.startsWith("Verify"))).toHaveLength(2);
-    expect(t.reviews).toHaveLength(2);
-    expect(
-      t
-        .reviewBodies()
-        .some((b) =>
-          b.includes(
-            "They share the family alpha: no other family was usable, so they are two independent sessions.",
-          ),
-        ),
-    ).toBe(true);
+    // One reviewer per round (the finding made a second round), and never a second reviewer's session.
+    expect(reviewSessions(t)).toHaveLength(2);
+    expect(reviewSessions(t).filter((s) => s.title.startsWith("Second review"))).toHaveLength(0);
+    expect(t.reviews.filter((r) => r.model === "alpha-two-model")).toHaveLength(0);
+    expect(t.fixes[0]).toContain("the handle is never closed");
+    expect(t.reviewBodies().some((b) => b.includes("Reviewers"))).toBe(false);
+    // The lone reviewer is not of the author's family: no same-family note.
+    expect(t.backend.comments.some((c) => c.body.includes("same-family review"))).toBe(false);
+  });
+
+  it("puts the same-family note on the pull request when the lone reviewer shares the author's family", async () => {
+    const t = await reviewed("medium", [FAKE_ONE, FAKE_TWO], {});
+    expect(t.status()).toBe("done");
+    expect(reviewSessions(t)).toHaveLength(1);
+    expect(reviewSessions(t)[0]?.title).toBe("Review APP-1");
+    expect(t.reviews).toHaveLength(1);
+    expect(t.backend.comments.filter((c) => c.body.includes("same-family review"))).toHaveLength(1);
   });
 
   it("keeps one reviewer on a low-risk card's first review", async () => {
@@ -181,6 +215,156 @@ describe("the dual first review (boros#1522)", () => {
     expect(t.status()).toBe("done");
     expect(t.reviews).toHaveLength(1);
     expect(t.reviewBodies().some((b) => b.includes("Reviewers"))).toBe(false);
+  });
+
+  it("completes with the first reviewer alone when the other family becomes unusable before the second starts", async () => {
+    const t = await reviewed(
+      "high",
+      [ALPHA, BETA],
+      { "alpha-model": verdict([finding("the handle is never closed", "src/a.ts", 1)]) },
+      {
+        before: (env) => {
+          const sessions = env.heart.sessions;
+          const start = sessions.start.bind(sessions);
+          // Beta was chosen as the second reviewer's family, then rests before its session starts.
+          Object.assign(sessions, {
+            start: (spec: Parameters<typeof start>[0]) => {
+              if (spec.title.startsWith("Second review"))
+                sessions.cooldowns.rest("fake-beta", new Date(Date.now() + 3_600_000));
+              return start(spec);
+            },
+          });
+        },
+      },
+    );
+    expect(t.status()).toBe("done");
+    // The second session landed on alpha and left before its first turn: alpha reviewed alone, once.
+    expect(t.reviews.filter((r) => r.model === "alpha-model")).toHaveLength(2);
+    expect(t.reviews.filter((r) => r.model !== "alpha-model")).toHaveLength(0);
+    expect(t.fixes).toHaveLength(1);
+    expect(t.fixes[0]).toContain("the handle is never closed");
+    expect(t.reviewBodies().some((b) => b.includes("Reviewers"))).toBe(false);
+    expect(t.heart.notifier.list().some((n) => n.title.includes("second reviewer"))).toBe(false);
+  });
+
+  it("completes with the other reviewer and keeps its findings when one is refused for quota midway", async () => {
+    const t = await reviewed(
+      "medium",
+      [ALPHA, BETA],
+      {
+        "alpha-model": verdict([finding("the handle is never closed", "src/a.ts", 1)]),
+        "beta-model": verdict([finding("y can be null", "src/b.ts", 2)]),
+      },
+      {
+        // Beta's first review is refused for quota; the session's later turns would be served.
+        quota: (opts, text) =>
+          opts.model === "beta-model" && text.startsWith("Review the change")
+            ? { resetsAt: new Date(Date.now() + 3_600_000).toISOString() }
+            : undefined,
+      },
+    );
+    expect(t.status()).toBe("done");
+    expect(t.fixes).toHaveLength(1);
+    expect(t.fixes[0]).toContain("the handle is never closed");
+    expect(t.fixes[0]).not.toContain("y can be null");
+    // Neither reviewer restarted: one session each, and alpha's review ran once in the first round.
+    expect(reviewSessions(t)).toHaveLength(3);
+    expect(t.reviews.filter((r) => r.model === "alpha-model")).toHaveLength(2);
+    expect(t.heart.notifier.list().some((n) => n.title.includes("second reviewer"))).toBe(false);
+  });
+
+  it("has one reviewer in later rounds, and a confirmed blocking finding of a later round still blocks the merge", async () => {
+    const stuck = verdict([finding("the handle is never closed", "src/a.ts", 1)]);
+    const t = await reviewed(
+      "medium",
+      [ALPHA, BETA],
+      { "alpha-model": stuck },
+      { later: { "alpha-model": stuck, "beta-model": stuck } },
+    );
+    // Beta reviewed only beside alpha in the first round: every later round has alpha alone.
+    expect(t.reviews.filter((r) => r.model === "beta-model")).toHaveLength(1);
+    expect(t.reviews.filter((r) => r.model === "alpha-model").length).toBeGreaterThan(1);
+    expect(reviewSessions(t).filter((s) => s.title.startsWith("Second review"))).toHaveLength(1);
+    expect(t.status()).not.toBe("done");
+    expect(t.backend.prs.some((p) => p.card === "APP-1" && p.merged)).toBe(false);
+  });
+
+  it("fails the round for a failed first reviewer only once the second reviewer's session is over", async () => {
+    const t = await reviewed(
+      "medium",
+      [ALPHA, BETA],
+      {},
+      {
+        // Alpha's review fails every time; beta's takes a while, so it still works when alpha has failed.
+        fail: (opts, text) =>
+          opts.model === "alpha-model" && text.startsWith("Review the change")
+            ? "the review broke"
+            : undefined,
+        quotaWait: (opts, text) =>
+          opts.model === "beta-model" && text.startsWith("Review the change") ? 1_500 : undefined,
+      },
+    );
+    expect(t.status()).not.toBe("done");
+    const beta = t.reviews.filter((r) => r.model === "beta-model");
+    expect(beta.length).toBeGreaterThan(0);
+    // The card's worktree was still there when beta answered: the round had not failed and cleaned up under it.
+    expect(beta[0]?.worktreeThere).toBe(true);
+  });
+
+  it("never tells the fang it has the first reviewer's review when that reviewer left and the second one failed", async () => {
+    const told: string[] = [];
+    const t = await reviewed(
+      "medium",
+      [ALPHA, BETA],
+      { "alpha-model": verdict([finding("the handle is never closed", "src/a.ts", 1)]) },
+      {
+        before: (env) => {
+          const runner = env.heart.runner;
+          const chew = runner.chew.bind(runner);
+          const tell = runner.d.tell;
+          runner.d.tell = (project, session, text) => {
+            told.push(text);
+            tell(project, session, text);
+          };
+          let left: () => void = () => {};
+          const firstLeft = new Promise<void>((resolve) => {
+            left = resolve;
+          });
+          let calls = 0;
+          Object.assign(runner, {
+            chew: async (...args: Parameters<typeof chew>) => {
+              const opts = args[7];
+              calls++;
+              // The first reviewer is refused for quota once the second one has started, and leaves.
+              if (calls === 1) {
+                opts?.started?.({
+                  ai: "fake-alpha",
+                  family: "alpha",
+                  runtime: "fake",
+                  model: "alpha-model",
+                  sameFamily: false,
+                });
+                await new Promise((resolve) => setTimeout(resolve, 20));
+                const leaves = opts?.leaveOnQuota?.() ?? false;
+                left();
+                if (leaves) throw new ReviewerDropped("refused for quota");
+                throw new Error("the first reviewer should have left");
+              }
+              // The second reviewer fails after the first one left.
+              if (calls === 2) {
+                await firstLeft;
+                throw new Error("the second review broke");
+              }
+              return chew(...args);
+            },
+          });
+        },
+      },
+    );
+    // Neither gave a review, so one reviewer reviewed as usual and its finding reached the fang.
+    expect(t.fixes).toHaveLength(1);
+    expect(t.fixes[0]).toContain("the handle is never closed");
+    expect(told.some((text) => text.includes("has the first one's review"))).toBe(false);
   });
 });
 

@@ -791,10 +791,15 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
    the fixing sessions) and `quality.reviewRoundCap` always end the loop. A confirmed essential finding still open
    never merges: it goes back to the fixer. Nits are posted as
    one comment on the PR, pre-existing problems become follow-up cards; neither starts a round. The first review of a
-   medium or high risk pull request (`quality.dualReviewRisks`) has two reviewers, each on the whole diff: the second
-   avoids the first one's family, so the routing matrix gives two families when it has them, and a pair of one family
-   is stated in the round's review. Their verdicts merge into one (deduplicated) before the verifier, so the fang gets
-   every finding of the first review at once (ADR 0105). Each finding may list its **siblings**, the other places or
+   medium or high risk pull request (`quality.dualReviewRisks`) has two reviewers of different model families, each on
+   the whole diff, when the routing matrix has two usable families: the second starts only when another family than
+   the first reviewer's is usable then, so with one usable family the first reviewer reviews alone (with the
+   same-family note when it shares the author's family) and no second session starts. A reviewer that leaves without a
+   review (refused for quota while the other one reviews, or whose session lands on the first one's family because the
+   other became unusable meanwhile) leaves the round to the other one, which completes it with its findings. Their
+   verdicts merge into one (deduplicated) before the verifier, so the fang gets every finding of the first review at
+   once ([ADR 0105](adr/0105-first-review-finds-everything.md), refined by
+   [ADR 0108](adr/0108-one-reviewer-when-one-family.md)). Each finding may list its **siblings**, the other places or
    variants with the same error: the fang fixes the whole class with a test that covers the set, and the next review
    checks the class. Every finding a round opens is recorded with where it was found (first review, code a fix changed,
    code no fix touched since an earlier review), and the digest and the usage metrics report the share opened after the

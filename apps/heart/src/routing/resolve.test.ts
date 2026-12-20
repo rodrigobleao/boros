@@ -4,7 +4,14 @@ import type { AiEntry, RoutingRow, Settings } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
 import { SettingsStore } from "../settings/store";
-import { resolveCell, resolveRisk, resolveRole, reviewRuleFor, skippedText } from "./resolve";
+import {
+  resolveCell,
+  resolveRisk,
+  resolveRole,
+  reviewRuleFor,
+  secondReviewerFamily,
+  skippedText,
+} from "./resolve";
 
 const brain = join(import.meta.dirname, "../../../../brain");
 
@@ -286,5 +293,34 @@ describe("the second reviewer of a dual first review (boros#1522)", () => {
     const t = pair("medium", (runtime) => runtime === "claude");
     expect(t.first.pick).toBe(t.second.pick);
     expect(t.second.sameFamily).toBe(true);
+  });
+});
+
+describe("secondReviewerFamily (boros#1533)", () => {
+  /** The default matrix's review row; Codex installed or not. */
+  const codexOn = (on: boolean) => ({
+    installed: (runtime: string) => runtime === "claude" || (on && runtime === "codex"),
+  });
+
+  it("names the other family when the review row has two usable", () => {
+    const s = settingsWith([], {});
+    expect(secondReviewerFamily(s, "medium", "anthropic", codexOn(true))).toBe("openai");
+    expect(secondReviewerFamily(s, "high", "openai", codexOn(true))).toBe("anthropic");
+  });
+
+  it("is null when only the first reviewer's family is usable", () => {
+    const s = settingsWith([], {});
+    expect(secondReviewerFamily(s, "medium", "anthropic", codexOn(false))).toBeNull();
+  });
+
+  it("is null when every AI of another family rests", () => {
+    const s = settingsWith([], {});
+    const family = (id: string) => s.ais.find((e) => e.id === id)?.family;
+    expect(
+      secondReviewerFamily(s, "high", "anthropic", {
+        ...codexOn(true),
+        cooling: (e) => family(e.id) !== "anthropic",
+      }),
+    ).toBeNull();
   });
 });

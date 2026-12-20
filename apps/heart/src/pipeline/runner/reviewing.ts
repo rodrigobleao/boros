@@ -4,6 +4,7 @@ import type { QuotaWindow } from "../../feast/usage";
 import { LOOP_CAP } from "../../feast/wakeups";
 import { Git } from "../../git";
 import { cardBrief } from "../../project/brief";
+import { secondReviewerFamily } from "../../routing/resolve";
 import type { SessionRoute, StartSession, TurnResult } from "../../sessions/manager";
 import {
   type FangReport,
@@ -202,27 +203,41 @@ export const NO_REVIEWER_ANSWER =
  * of its own (the first one's covers both).
  */
 export interface ChewOptions {
-  second?: { avoidFamily: string | null };
+  second?: { avoidFamily: string };
   /** Told where the reviewer runs as soon as its session starts. */
   started?: (route: SessionRoute | null) => void;
+  /**
+   * Asked when the runtime refuses the reviewer's turn for quota (boros#1533): true while the other reviewer of a dual
+   * first review can still give the round its review, and then this reviewer leaves (ReviewerDropped) instead of
+   * waiting or moving to another AI.
+   */
+  leaveOnQuota?: () => boolean;
 }
+
+/**
+ * A reviewer of a dual first review that left without a review (boros#1533): refused for quota while the other one
+ * reviews, or its session landed on the first reviewer's family because the other family became unusable meanwhile.
+ * The round goes on with the other reviewer; it is never a failure.
+ */
+export class ReviewerDropped extends Error {}
 
 /** The reviewers of a dual first review in words (boros#1522), for the round's review on the pull request. */
 export function reviewersText(first: SessionRoute | null, second: SessionRoute | null): string {
   const who = (r: SessionRoute | null) => (r ? `\`${r.ai}\` (${r.family})` : "an unknown AI");
-  const pair = `Two reviewers read the whole diff: ${who(first)} and ${who(second)}.`;
-  return first && second && first.family === second.family
-    ? `${pair} They share the family ${first.family}: no other family was usable, so they are two independent sessions.`
-    : pair;
+  return `Two reviewers read the whole diff: ${who(first)} and ${who(second)}.`;
 }
 
-/** A dual first review as one (boros#1522): the merged review, extra text for the fang, and who reviewed. */
+/** A first review of a dual-review risk as one (boros#1522): the review, extra text for the fang, and who reviewed. */
 export interface DualReview {
   review: ChewReview;
   /** A reviewer whose verdict could not be read, while the other's could: its text still reaches the fang. */
   unread: string[];
-  reviewers: string;
+  /** Who reviewed, when two reviewers did; absent when one reviewer gave the round its review (boros#1533). */
+  reviewers?: string;
 }
+
+/** How a reviewer of a dual first review ended: its review, or none (it left, or failed). */
+type Leg = { kind: "review"; review: ChewReview } | { kind: "dropped" } | { kind: "failed" };
 
 /** The reviewer (chew), the review round of a card run and the verifier of its findings (ADR 0048). */
 export class RunnerReviewing {
@@ -277,7 +292,13 @@ export class RunnerReviewing {
     const endReview = second
       ? () => {}
       : this.phases.open(project.slug, card.id, "review", this.phaseWho(chew.id));
+    const leave = opts.leaveOnQuota;
     try {
+      // The other family became unusable between choosing the reviewers and starting this one (boros#1533): the
+      // session landed on the first reviewer's family, so it leaves before its first turn.
+      const landed = this.d.sessions.route(chew.id);
+      if (second && (!landed || landed.family === second.avoidFamily))
+        throw new ReviewerDropped(`${card.id}'s second reviewer found no other family`);
       const ask = `Review the change now. Finish with the boros-verdict block.\n\n${REVIEWER_QUESTION_NOTE}`;
       const reason = this.restarts.get(`${project.slug}/${card.id}`) ?? CRASH_REASON;
       let turn = await this.sendHeld(
@@ -298,11 +319,11 @@ export class RunnerReviewing {
       }
       // A refused or failed review is never the review (FIX-253): it moves to the next AI, waits for the quota, or
       // runs again, until a turn is accepted.
-      const accepted = await this.reviewAccepted(project, card, chew.id, worktree, turn, ask);
+      const accepted = await this.reviewAccepted(project, card, chew.id, worktree, turn, ask, leave);
       if (!accepted) return CANCELLED_REVIEW;
       turn = accepted;
       const reviewer = this.d.sessions.route(chew.id);
-      // A second reviewer of the first one's family is stated in the round's review (reviewersText).
+      // A second reviewer's route compares it with the first reviewer, not the author: it never posts the note.
       if (reviewer?.sameFamily && !second) {
         await this.d.backend
           .comment(project, card, sameFamilyComment(reviewer))
@@ -332,6 +353,7 @@ export class RunnerReviewing {
           worktree,
           await this.sendHeld(project, card, chew.id, next),
           next,
+          leave,
         );
         if (!answered) return CANCELLED_REVIEW;
         turn = answered;
@@ -347,6 +369,7 @@ export class RunnerReviewing {
           worktree,
           await this.sendHeld(project, card, chew.id, finish),
           finish,
+          leave,
         );
         if (!finished) return CANCELLED_REVIEW;
         turn = finished;
@@ -369,11 +392,14 @@ export class RunnerReviewing {
   }
 
   /**
-   * The dual first review (boros#1522): two reviewers, each on the whole diff, at once. The second starts as soon as
-   * the first's session has its AI, and avoids that AI's family, so the two are of different families whenever the
-   * routing matrix's review row has another one usable; otherwise they are two independent sessions of one family, and
-   * the review says so. Their verdicts are merged and deduplicated (mergeVerdicts). A second reviewer that fails leaves
-   * the first one's review, with a note; a failure of the first fails the round as a single review would.
+   * The first review of a dual-review risk (boros#1522, boros#1533): two reviewers of different families, each on the
+   * whole diff, at once, when the routing matrix's review row has two usable families. The second starts as soon as
+   * the first's session has its AI, and only when another family is usable then (secondReviewerFamily): with one
+   * family usable the first reviewer reviews alone and no second session starts. Their verdicts are merged and
+   * deduplicated (mergeVerdicts). A reviewer that leaves without a review (refused for quota while the other one
+   * reviews, or whose session landed on the first one's family because the other became unusable meanwhile) leaves
+   * the round to the other one; a second reviewer that fails leaves the first one's review, with a note; a failure of
+   * the first fails the round as a single review would. When neither gave a review, one reviewer reviews as usual.
    */
   async dualChew(
     this: CardRunner,
@@ -387,51 +413,104 @@ export class RunnerReviewing {
   ): Promise<DualReview> {
     let firstRoute: SessionRoute | null = null;
     let secondRoute: SessionRoute | null = null;
+    // Whether each reviewer may still give the round its review: one refused for quota leaves only while the other
+    // may, so the two never both leave.
+    const live = { first: true, second: false };
     let tellStarted: (route: SessionRoute | null) => void = () => {};
     const started = new Promise<SessionRoute | null>((resolve) => {
       tellStarted = resolve;
     });
-    const first = this.chew(project, card, risk, worktree, base, brief, fangSession, {
-      started: (route) => {
-        firstRoute = route;
-        tellStarted(route);
-      },
-    });
+    const leg = (who: "first" | "second", review: Promise<ChewReview>): Promise<Leg> =>
+      review.then(
+        (r): Leg => ({ kind: "review", review: r }),
+        (e: unknown): Leg => {
+          live[who] = false;
+          if (e instanceof ReviewerDropped) return { kind: "dropped" };
+          if (who === "first" || e instanceof ReviewQuotaLoop) throw e;
+          this.d.notify("heart.problem", `The second reviewer of ${card.id} failed`, errorText(e));
+          return { kind: "failed" };
+        },
+      );
+    const first = leg(
+      "first",
+      this.chew(project, card, risk, worktree, base, brief, fangSession, {
+        started: (route) => {
+          firstRoute = route;
+          tellStarted(route);
+        },
+        leaveOnQuota: () => {
+          if (!live.second) return false;
+          live.first = false;
+          return true;
+        },
+      }),
+    );
     // A first review that ends before its session started (it threw) never leaves the second one waiting.
     first.then(
       () => tellStarted(null),
       () => tellStarted(null),
     );
-    const avoidFamily = (await started)?.family ?? null;
-    const second = this.chew(project, card, risk, worktree, base, brief, fangSession, {
-      second: { avoidFamily },
-      started: (route) => {
-        secondRoute = route;
-      },
-    }).catch((e: unknown): ChewReview | null => {
-      if (e instanceof ReviewQuotaLoop) throw e;
-      this.d.notify("heart.problem", `The second reviewer of ${card.id} failed`, errorText(e));
-      return null;
-    });
+    const firstFamily = (await started)?.family ?? null;
+    const other =
+      firstFamily !== null && live.first
+        ? secondReviewerFamily(this.d.settings.get(), risk, firstFamily, {
+            cooling: (e) => this.d.sessions.cooldowns.cooling(e.id),
+            restingUntil: (e) => this.d.sessions.cooldowns.until(e.id),
+          })
+        : null;
+    let second: Promise<Leg> = Promise.resolve({ kind: "dropped" });
+    if (firstFamily !== null && other !== null) {
+      live.second = true;
+      second = leg(
+        "second",
+        this.chew(project, card, risk, worktree, base, brief, fangSession, {
+          second: { avoidFamily: firstFamily },
+          started: (route) => {
+            secondRoute = route;
+          },
+          leaveOnQuota: () => {
+            if (!live.first) return false;
+            live.second = false;
+            return true;
+          },
+        }),
+      );
+    }
+    // Both reviewers end before the round goes on: a first reviewer that failed fails it only once the second one's
+    // session is over, never while it still works in the card's worktree.
     const [one, two] = await Promise.allSettled([first, second]);
     if (one.status === "rejected") throw one.reason;
     if (two.status === "rejected") throw two.reason;
-    const reviewers = reviewersText(firstRoute, secondRoute);
     const a = one.value;
     const b = two.value;
-    if (b === null) {
+    if (a.kind === "review" && b.kind === "review") {
+      const reviewers = reviewersText(firstRoute, secondRoute);
+      const one = a.review;
+      const two = b.review;
+      if (one.kind === "verdict" && two.kind === "verdict")
+        return {
+          review: { ...one, verdict: mergeVerdicts(one.verdict, two.verdict) },
+          unread: [],
+          reviewers,
+        };
+      if (one.kind === "verdict")
+        return { review: one, unread: two.kind === "unread" ? [two.text] : [], reviewers };
+      if (two.kind === "verdict") return { review: two, unread: [one.text], reviewers };
+      return { review: one, unread: [], reviewers };
+    }
+    if (b.kind === "failed" && a.kind === "review")
       this.d.tell(
         project.slug,
         fangSession,
         "The second reviewer failed: this round has the first one's review.",
       );
-      return { review: a, unread: [], reviewers };
-    }
-    if (a.kind === "verdict" && b.kind === "verdict")
-      return { review: { ...a, verdict: mergeVerdicts(a.verdict, b.verdict) }, unread: [], reviewers };
-    if (a.kind === "verdict") return { review: a, unread: b.kind === "unread" ? [b.text] : [], reviewers };
-    if (b.kind === "verdict") return { review: b, unread: [a.text], reviewers };
-    return { review: a, unread: [], reviewers };
+    if (a.kind === "review") return { review: a.review, unread: [] };
+    if (b.kind === "review") return { review: b.review, unread: [] };
+    // Neither reviewer gave a review (one left for quota, the other failed): one reviewer reviews as usual.
+    return {
+      review: await this.chew(project, card, risk, worktree, base, brief, fangSession),
+      unread: [],
+    };
   }
 
   /**
@@ -450,6 +529,8 @@ export class RunnerReviewing {
     worktree: string,
     first: TurnResult,
     text: string,
+    /** A reviewer of a dual first review leaves on a quota refusal while the other one reviews (boros#1533). */
+    leaveOnQuota?: () => boolean,
   ): Promise<TurnResult | null> {
     let turn = first;
     let sentAt = this.clock().getTime();
@@ -464,6 +545,8 @@ export class RunnerReviewing {
         return turn;
       }
       if (this.cancelledWhy(project, card)) return null;
+      if (turn.quota && leaveOnQuota?.())
+        throw new ReviewerDropped(`${card.id}'s reviewer was refused for quota while the other one reviews`);
       const switched = turn.unavailable
         ? await this.failOver(project, card, sessionId, turn.unavailable)
         : null;
@@ -859,7 +942,8 @@ export class RunnerReviewing {
     const earlier = ledger.list(key);
     const told = earlierSection(earlier);
     const reviewBrief = told ? `${brief}\n\n${told}` : brief;
-    // A medium or high risk pull request's first review has two reviewers (boros#1522): later rounds have one.
+    // A medium or high risk pull request's first review has two reviewers of different families when two are usable
+    // (boros#1522, boros#1533): later rounds have one.
     const dual =
       round === 1 && earlier.length === 0 && this.d.settings.get().quality.dualReviewRisks.includes(risk)
         ? await this.dualChew(project, card, risk, worktree, base, reviewBrief, fangId)
@@ -916,7 +1000,7 @@ export class RunnerReviewing {
       repeated,
       deferred: settled.deferred,
       nits: sorted.nits,
-      ...(dual ? { reviewers: dual.reviewers } : {}),
+      ...(dual?.reviewers ? { reviewers: dual.reviewers } : {}),
       notes: reviewComment({
         nits: sorted.nits,
         unsupported: sorted.unsupported,
