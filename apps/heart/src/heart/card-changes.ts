@@ -686,6 +686,8 @@ export class HeartCardChanges {
       const card = await this.backend.createCard(project, {
         ...draft,
         risk: effectiveRisk(draft, project.slug, this.d.settings.get()),
+        // The card is its issue (boros#850): its title carries no `<ID> ` prefix.
+        issueIdentity: true,
       });
       await this.backend.comment(project, card, `### Found by ${from.id}\n\n${f.detail}`).catch(() => {});
       if (same?.kind === "card" && stalls)
