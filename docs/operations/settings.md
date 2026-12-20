@@ -67,7 +67,8 @@ feature cards yield to them (boros#1399, ADR 0099): a feature waits while a star
 free slot, and once none can start, at most `slo.burnFeatureSlots` (default 1) features run at the same time while the
 budget burns, the next one waiting until one ends. So an eat with only features Ready never ends idle on a burned budget.
 A feature a named bite started holds a budget pass and neither waits for this rule nor counts against the limit. A
-feature resumed after a restart does not wait for it either, but once it runs it counts against the limit (ADR 0114).
+feature resumed after a restart does not wait for it either, but once it runs it counts against the limit unless it
+holds a budget pass (ADR 0114).
 A burned SLO under target over the short window is recovering: it
 holds nothing, and the digest says so. Interrupted cards and cards the user
 names with `bite <project> <card>` can still start, including named bites waiting for dependencies. A card a named
