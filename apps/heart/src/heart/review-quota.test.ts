@@ -19,7 +19,7 @@ afterEach(stopHeart);
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const START = Date.parse("2026-12-18T10:00:00.000Z");
-const RESCUE = "### Third review round (rescue)";
+const RESCUE = /^### Review round \d+ \(rescue\)$/m;
 
 const caps = {
   toolUse: true,
@@ -50,7 +50,7 @@ const changes = (summary: string) =>
 
 const isReview = (o: StartOptions, text: string) =>
   o.level === "investigator" && !o.instructions.includes("You are the boros review verifier") && !!text;
-const isRescue = (o: StartOptions) => o.instructions.includes(RESCUE);
+const isRescue = (o: StartOptions) => RESCUE.test(o.instructions);
 
 type Refusal = { resetsAt: string | null; window?: "session" | "weekly"; replay?: boolean };
 

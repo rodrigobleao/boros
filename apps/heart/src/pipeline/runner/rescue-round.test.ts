@@ -13,8 +13,8 @@ afterEach(() => {
   stopHeart();
 });
 
-const RESCUE = "### Third review round (rescue)";
-const isRescue = (o: StartOptions) => o.instructions.includes(RESCUE);
+const RESCUE = /^### Review round \d+ \(rescue\)$/m;
+const isRescue = (o: StartOptions) => RESCUE.test(o.instructions);
 
 /** A reviewer's verdict asking for one change with evidence (ADR 0048). */
 const changes = (summary: string) =>
@@ -199,7 +199,7 @@ describe("the rescue round's clean session (#1281)", () => {
     expect(measured).toMatchObject({ session, outcome: "fixed", historyRetrievals: 2 });
     // The fake runtime reports the session's total with every turn (150 a turn): the last total, never their sum.
     expect(measured?.tokens).toBe(150 * t.turns.length);
-    expect(measured?.briefChars).toBeGreaterThan(RESCUE.length);
+    expect(measured?.briefChars).toBeGreaterThan("### Review round 2 (rescue)".length);
     expect(measured?.briefChars).toBeLessThanOrEqual(t.rescue?.instructions.length ?? 0);
     expect(measured?.durationMs).toBeGreaterThanOrEqual(0);
   });

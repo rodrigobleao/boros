@@ -6,7 +6,7 @@ import { approve, newCard, report, setup, stopHeart, until } from "../../../test
 import { triageRows } from "../../heart/blocked-triage";
 import type { FakeScript } from "../../runtimes/fake";
 import type { StartOptions } from "../../runtimes/types";
-import type { TrackedFinding } from "../review";
+import { ReviewLedger, type TrackedFinding } from "../review";
 import { mergeBlockers, nextRoundStep, openBlocking, ReviewerDropped } from "./reviewing";
 
 afterEach(stopHeart);
@@ -369,8 +369,8 @@ describe("the dual first review (boros#1522)", () => {
 });
 
 /** The rescue brief's heading (pipeline/rescue-brief.ts): what tells a rescue session apart. */
-const RESCUE = "### Third review round (rescue)";
-const isRescue = (o: StartOptions) => o.instructions.includes(RESCUE);
+const RESCUE = /^### Review round \d+ \(rescue\)$/m;
+const isRescue = (o: StartOptions) => RESCUE.test(o.instructions);
 const isReplanner = (o: StartOptions) => o.instructions.includes("You are the boros replanner");
 const FILES = ["src/mod/f00.ts", "src/mod/f01.ts", "src/mod/f02.ts", "src/mod/f03.ts"];
 
@@ -639,5 +639,31 @@ describe("review rounds continue while they make progress (boros#1523)", () => {
     ];
     expect(mergeBlockers(findings).map((f) => f.id)).toEqual([1, 2, 3, 4, 5]);
     expect(mergeBlockers(findings.filter((f) => f.id > 5))).toEqual([]);
+  });
+
+  it("sends a confirmed essential finding still open in the ledger back to the fixer when a review sends none, then merges", async () => {
+    let injected = false;
+    const t = await looping(() => approve, {
+      before: (env) => {
+        const runner = env.heart.runner;
+        const reviewRound = runner.reviewRound.bind(runner);
+        // A review that sends nothing settles its own ledger: the guard is a backstop for a finding left open there.
+        runner.reviewRound = async (...args: Parameters<typeof reviewRound>) => {
+          const sent = await reviewRound(...args);
+          if (!injected) {
+            injected = true;
+            new ReviewLedger(env.db).save({ project: "app", card: "APP-1", pr: args[6] }, [
+              tracked(7, "open", { class: "correctness", summary: "the token is never checked" }),
+            ]);
+          }
+          return sent;
+        };
+      },
+    });
+    expect(t.status()).toBe("done");
+    expect(t.fangFixes).toHaveLength(1);
+    expect(t.fangFixes[0]).toContain("the token is never checked [F7]");
+    expect(t.reviews()).toBe(2);
+    expect(t.backend.prs[0]?.merged).toBe(true);
   });
 });

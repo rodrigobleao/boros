@@ -762,7 +762,8 @@ export class RunnerReviewing {
       ];
       const key = { project: project.slug, card: card.id, pr: r.pr };
       const ledger = new ReviewLedger(this.d.db);
-      // No path merges while a confirmed essential finding is open (ADR 0107): it goes back to the fixer instead.
+      // No path merges while a confirmed essential finding is open (ADR 0107): it goes back to the fixer instead. A
+      // review that sends nothing resolves its own open findings (`settle`), so this is a backstop for one left open.
       if (findings.length === 0) {
         const blockers = mergeBlockers(ledger.list(key));
         if (blockers.length === 0) return { kind: "approved", rounds: round, report };
