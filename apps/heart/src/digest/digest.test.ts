@@ -706,3 +706,64 @@ describe("review findings opened after the first review (boros#1522)", () => {
     expect(digestText(await t.digest.view("app"))).not.toContain("Review findings opened");
   });
 });
+
+describe("the Grooming section (boros#1190)", () => {
+  const path = [
+    { rank: 1, card: "APP-7", title: "Unblocks two", unblocks: 2, waitsFor: [] },
+    { rank: 2, card: "APP-8", title: "Waits", unblocks: 0, waitsFor: ["APP-9 (backlog)"] },
+  ];
+
+  it("lists grooming's actions, each with its undo, and its notes, with the ranked critical path of the Ready cards", async () => {
+    const t = setup();
+    t.sources.actions.push(action("U-1"), action("U-2"));
+    t.sources.grooming = { actions: ["U-2"], criticalPath: path };
+    t.digest.recordNote("app", {
+      ref: "grooming-refused:x",
+      title: "Grooming refused set_priority",
+      detail: "grooming never changes priorities",
+    });
+    const view = await t.digest.view("app");
+    const groomed = view.items.filter((i) => view.grooming?.items.includes(i.id));
+    expect(groomed.map((i) => [i.kind, i.ref, i.verbs])).toEqual([
+      ["action", "U-2", ["undo"]],
+      ["note", "grooming-refused:x", []],
+    ]);
+    expect(view.grooming?.criticalPath).toEqual(path);
+    const text = digestText(view);
+    const [actions, grooming] = [text.indexOf("Actions to undo:"), text.indexOf("Grooming:")];
+    expect(actions).toBeGreaterThanOrEqual(0);
+    expect(grooming).toBeGreaterThan(actions);
+    // U-1 is no grooming action: it stays under Actions to undo, and the grooming note leaves Notes.
+    expect(text.slice(actions, grooming)).toContain("U-1");
+    expect(text.slice(actions, grooming)).not.toContain("U-2");
+    expect(text).not.toContain("Notes:");
+    expect(text.slice(grooming)).toContain("U-2 · APP-2: cancel_card [undo]");
+    expect(text.slice(grooming)).toContain("Grooming refused set_priority");
+    expect(text).toContain("Critical path (2 Ready):");
+    expect(text).toContain("1. APP-7 Unblocks two, unblocks 2");
+    expect(text).toContain("2. APP-8 Waits, waits for APP-9 (backlog)");
+  });
+
+  it("says in its Grooming section why no grooming ran on a night", async () => {
+    const t = setup();
+    t.sources.grooming = { actions: [], criticalPath: path };
+    t.digest.recordNote("app", {
+      ref: "grooming-skipped:2026-12-02T23:00",
+      title: "Grooming: no session tonight",
+      detail: "the kill switch covers app: testing",
+    });
+    const text = digestText(await t.digest.view("app"));
+    expect(text).toContain("Grooming:");
+    expect(text).toContain("Grooming: no session tonight");
+    expect(text).toContain("the kill switch covers app: testing");
+  });
+
+  it("leaves the section and the critical path out while grooming left nothing open", async () => {
+    const t = setup();
+    t.sources.actions.push(action("U-1"));
+    t.sources.grooming = { actions: [], criticalPath: path };
+    const view = await t.digest.view("app");
+    expect(view.grooming).toBeUndefined();
+    expect(digestText(view)).not.toContain("Critical path");
+  });
+});

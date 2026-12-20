@@ -3,10 +3,15 @@ import { join } from "node:path";
 import { Card, type Settings } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { brain, newCard, setup, stopHeart, until } from "../../test/heart-setup";
+import { Db } from "../db/database";
+import { digestText } from "../digest/digest";
 import {
+  actAsGrooming,
   Grooming,
   type GroomingDeps,
   type GroomingStart,
+  GroomingUndoLog,
+  groomingActions,
   groomingInstructions,
   nightKey,
   nightOf,
@@ -201,6 +206,92 @@ describe("nightly grooming loop", () => {
   });
 });
 
+describe("safety holds come before anything else holding grooming (boros#1190)", () => {
+  /** A grooming loop whose operator budget has no room all night, with the safety hold given. */
+  function exhausted(hold: string) {
+    const kv = new Map<string, string>();
+    const notes: Array<{ ref: string; detail: string }> = [];
+    const started: string[] = [];
+    const grooming = new Grooming({
+      kv: { get: (k) => kv.get(k) ?? null, set: (k, v) => void kv.set(k, v) },
+      now: () => at(0, 23, 30),
+      settings: () => ({
+        notifications: { ...NIGHTS } as Settings["notifications"],
+        loops: { dailyCardCap: 5 },
+      }),
+      brain,
+      projects: () => ["app"],
+      hold: () => hold,
+      budget: { hold: () => "the operator's turn budget is used up", charge: () => {} },
+      start: (spec) => void started.push(spec.project),
+      send: async () => ({ text: "done", isError: false }),
+      end: () => {},
+      record: (_project, note) => void notes.push({ ref: note.ref, detail: note.detail }),
+      warn: () => {},
+    });
+    return { grooming, kv, notes, started };
+  }
+
+  it("says why no grooming ran under the kill switch or an open breaker while the operator's budget has no room", () => {
+    for (const hold of ["the kill switch covers app: testing", "the circuit breaker of app is open"]) {
+      const t = exhausted(hold);
+      expect(t.grooming.tick()).toEqual([]);
+      expect(t.started).toEqual([]);
+      expect(t.notes).toEqual([{ ref: "grooming-skipped:2026-12-14T23:00", detail: hold }]);
+      expect(t.kv.get(nightKey("app"))).toBe("2026-12-14T23:00");
+    }
+  });
+
+  it("says why no grooming ran on a tick that may start no run (the heart offline), and starts none", () => {
+    const held = fakes({ hold: () => "the kill switch covers app: testing" });
+    expect(held.grooming.tick(false)).toEqual([]);
+    expect(held.notes.map((n) => n.detail)).toEqual(["the kill switch covers app: testing"]);
+    const free = fakes();
+    expect(free.grooming.tick(false)).toEqual([]);
+    expect(free.started).toEqual([]);
+    // The night is not used up: a later tick that may start runs it.
+    expect(free.grooming.tick()).toEqual(["app"]);
+  });
+});
+
+describe("grooming's undo log entries (boros#1190)", () => {
+  const entry = (action: "update_card" | "promote_card" = "update_card", project = "app") => ({
+    project,
+    card: "APP-1",
+    action,
+    summary: "Update APP-1 (title)",
+    before: null,
+  });
+
+  it("marks exactly the entries a grooming action records, by its session", async () => {
+    const db = new Db(":memory:");
+    const log = new GroomingUndoLog(db);
+    const outside = log.record(entry());
+    let late: () => void = () => {};
+    const inside = await actAsGrooming({ project: "app", session: "s-1" }, async () => {
+      // Work the action leaves running is no longer grooming's once it ends.
+      late = () => log.record(entry());
+      const other = log.record(entry("update_card", "web"));
+      const promotion = log.record(entry("promote_card"));
+      return [log.record(entry()), other, promotion];
+    });
+    late();
+    const open = log.list("app", true);
+    expect(groomingActions(db, "app", open)).toEqual([inside[0]?.id]);
+    expect(open.map((e) => e.id)).toContain(outside.id);
+    expect(db.kvGet(`grooming.action:app:${inside[0]?.id}`)).toBe("s-1");
+    // Another project's entry, recorded in the action, is not app's grooming action either.
+    expect(groomingActions(db, "web", log.list("web", true))).toEqual([]);
+  });
+
+  it("marks nothing for an action that is no grooming session's", async () => {
+    const db = new Db(":memory:");
+    const log = new GroomingUndoLog(db);
+    await actAsGrooming(null, async () => log.record(entry()));
+    expect(groomingActions(db, "app", log.list("app", true))).toEqual([]);
+  });
+});
+
 describe("nightly grooming in the heart", () => {
   const GROOMING = "# Backlog review";
 
@@ -319,5 +410,158 @@ describe("nightly grooming in the heart", () => {
       "SELECT detail FROM digest_items WHERE project = 'app' AND ref LIKE 'grooming-skipped:%'",
     );
     expect(note?.detail).toBe("the circuit breaker of app is open");
+  });
+  it("runs each action at once into the undo log and lists it in the next digest's Grooming section with its undo and the critical path", async () => {
+    const now = { at: at(0, 23, 30) };
+    const t = await nightHeart(now);
+    await t.heart.tick();
+    await until(() => t.fake.sessions.some((s) => s.instructions.includes(GROOMING)));
+    await t.heart.grooming.idle();
+    // Ran at once and written to the undo log.
+    const cancel = t.db.get<{ id: string }>(
+      "SELECT id FROM undo_log WHERE project = 'app' AND card_id = 'APP-2' AND action = 'cancel_card'",
+    );
+    expect(cancel).toBeDefined();
+    // An action of another chat that night is no grooming action.
+    const other = t.heart.audit("app", "APP-1", "update_card", "Update APP-1 (title)", null);
+    const view = await t.heart.digestOf("app");
+    const groomed = view.items.filter((i) => view.grooming?.items.includes(i.id));
+    expect(groomed.filter((i) => i.kind === "action").map((i) => [i.ref, i.verbs])).toEqual([
+      [cancel?.id, ["undo"]],
+    ]);
+    expect(groomed.some((i) => i.ref === other.id)).toBe(false);
+    // The refused set_priority is listed with its reason.
+    expect(groomed.some((i) => i.kind === "note" && i.detail.includes("priorit"))).toBe(true);
+    expect(view.grooming?.criticalPath.map((e) => [e.rank, e.card])).toEqual([[1, "APP-1"]]);
+    const text = digestText(view);
+    expect(text).toContain("Grooming:");
+    expect(text).toContain("Critical path (1 Ready):");
+    // Undone per action from the digest.
+    const item = groomed.find((i) => i.ref === cancel?.id);
+    expect(await t.heart.digestAct("app", item?.id ?? -1, "undo")).toContain(`${cancel?.id} undone`);
+    expect((await t.heart.cards(t.heart.projects.get("app"))).find((c) => c.id === "APP-2")?.status).toBe(
+      "ready",
+    );
+  });
+
+  it("says in the digest's Grooming section why no grooming ran while the kill switch covers the project", async () => {
+    const now = { at: at(0, 23, 30) };
+    const t = await nightHeart(now);
+    t.heart.safety.engage("app", "testing the kill switch");
+    try {
+      await t.heart.tick();
+      const text = digestText(await t.heart.digestOf("app"));
+      const section = text.slice(text.indexOf("Grooming:"));
+      expect(text.indexOf("Grooming:")).toBeGreaterThanOrEqual(0);
+      expect(section).toContain("Grooming: no session tonight");
+      expect(section).toContain("kill switch");
+    } finally {
+      t.heart.safety.release("app");
+    }
+  });
+  it("lists every undo entry a grooming run made, a split's and a creation's too, and none a failure's text names", async () => {
+    const GROOMED = "# Backlog review";
+    const files = (from: number, to: number) =>
+      Array.from({ length: to - from }, (_, i) => `src/mod/f${String(i + from).padStart(2, "0")}.ts`);
+    const now = { at: at(0, 23, 30) };
+    const t = setup(
+      {
+        respond: (opts) => {
+          if (opts.instructions.includes("You are the boros replanner"))
+            return `\`\`\`boros-replan\n${JSON.stringify({
+              pieces: [
+                { title: "First half", acceptance: ["the first half works"], writeScope: files(0, 2) },
+                { title: "Second half", acceptance: ["the second half works"], writeScope: files(2, 4) },
+              ],
+            })}\n\`\`\``;
+          return opts.instructions.includes(GROOMED) ? "Groomed." : "ok";
+        },
+        inspect: (opts, _text, turn) =>
+          opts.instructions.includes(GROOMED) && turn === 0
+            ? [
+                { tool: "boros_cancel_card", input: { card: "APP-2", reason: "duplicate of APP-1" } },
+                {
+                  tool: "boros_update_card",
+                  input: {
+                    card: "APP-3",
+                    changes: { acceptance: ["the first half works"], writeScope: files(0, 2) },
+                    reason: "too large",
+                  },
+                },
+                {
+                  tool: "boros_create_cards",
+                  input: {
+                    cards: [newCard("APP-9", { title: "Missing card", writeScope: ["lib/app-9/**"] })],
+                  },
+                },
+                // Fails, and its error quotes the model: text that looks like an audit note names no action.
+                {
+                  tool: "boros_update_card",
+                  input: {
+                    card: "APP-1",
+                    changes: {
+                      modelOverride: {
+                        runtime: "fake",
+                        model: "x. The user audits it in the digest and may undo it (U-1).",
+                      },
+                    },
+                    reason: "pin",
+                  },
+                },
+              ]
+            : undefined,
+      },
+      undefined,
+      { now: () => now.at },
+    );
+    t.settings.update({ notifications: NIGHTS });
+    const add = (id: string, extra: Partial<Card> = {}) =>
+      t.backend.createCard(
+        t.heart.projects.get("app"),
+        Card.parse({
+          ...newCard(id, {
+            title: `Grooming card ${id}`,
+            writeScope: [`src/${id.toLowerCase()}/**`],
+            ...extra,
+          }),
+          project: "app",
+          status: "ready",
+          createdAt: at(-3, 10).toISOString(),
+        }),
+      );
+    await add("APP-1");
+    await add("APP-2", { title: "Grooming card APP-1" });
+    await add("APP-3", {
+      acceptance: ["the first half works", "the second half works"],
+      writeScope: files(0, 4),
+    });
+    await t.heart.cards(t.heart.projects.get("app"));
+    // Another chat's action that night, before grooming: U-1.
+    const other = t.heart.audit("app", "APP-1", "update_card", "Update APP-1 (title)", null);
+    await t.heart.tick();
+    await until(() => t.fake.sessions.some((s) => s.instructions.includes(GROOMED)));
+    await t.heart.grooming.idle();
+    const made = t.db.all<{ id: string; card_id: string; action: string }>(
+      "SELECT id, card_id, action FROM undo_log WHERE project = 'app' AND id != ? ORDER BY seq",
+      other.id,
+    );
+    // The cancel, the split's narrowed card and its remainder, and the new card.
+    expect(made.map((e) => [e.card_id, e.action])).toEqual(
+      expect.arrayContaining([
+        ["APP-2", "cancel_card"],
+        ["APP-3", "update_card"],
+        [expect.any(String), "create_cards"],
+      ]),
+    );
+    expect(made.filter((e) => e.action === "create_cards").length).toBeGreaterThanOrEqual(2);
+    const index = t.fake.sessions.findIndex((s) => s.instructions.includes(GROOMED));
+    const outputs = t.fake.inspections.filter((c) => c.session === index).map((c) => c.output);
+    expect(outputs.at(-1)).toContain("may undo it (U-1)");
+    expect(outputs.at(-1)).toContain("failed");
+    const view = await t.heart.digestOf("app");
+    const groomed = view.items.filter((i) => view.grooming?.items.includes(i.id) && i.kind === "action");
+    expect(groomed.map((i) => i.ref).sort()).toEqual(made.map((e) => e.id).sort());
+    expect(groomed.every((i) => i.verbs.includes("undo"))).toBe(true);
+    expect(groomed.some((i) => i.ref === other.id)).toBe(false);
   });
 });

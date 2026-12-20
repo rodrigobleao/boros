@@ -12,6 +12,8 @@ import { type DigestSources, type DigestView, RELEASE_REF } from "../digest/dige
 import { windowText } from "../feast/usage";
 import type { Heart } from "../heart";
 import { titleOf } from "../incidents/follow-up";
+import { criticalPath } from "../loops/critical-path";
+import { groomingActions } from "../loops/grooming";
 import { type MemoryAction, memoryStore, runMemoryAction } from "../memory/actions";
 import { incidentInDigest } from "../notifications/route";
 import { blockedWhy, digestWhy } from "../pipeline/recovery";
@@ -23,7 +25,7 @@ import { digestSweep } from "../sweep/metrics";
 import { itemRef } from "../sweep/outcome";
 import { INCIDENT_NOTIFY_SINCE, TOLD_ELSEWHERE } from "./incidents";
 import { registerHeartModule } from "./registry";
-import { DIGEST_STUCK, HEART_CARD } from "./support";
+import { DIGEST_STUCK, HEART_CARD, isHeartCard } from "./support";
 
 /** The event log consumer that puts non-critical incidents in the digest (boros#1237). */
 export const INCIDENT_DIGEST_CONSUMER = "incident-digest";
@@ -327,6 +329,16 @@ export class HeartDigest {
     const singleRepo = isSingleRepo(this.projects.get(projectSlug));
     // boros's SLOs (boros#1200) measure boros itself: only its own project's digest shows them.
     const slo = projectSlug === BOROS_SLUG ? await this.sloReport() : null;
+    // The critical path from the scheduler's own inputs (the error budget, the merge queue), so it shows its order.
+    const scheduling = this.schedulingInput(cards);
+    const grooming = {
+      actions: groomingActions(this.d.db, projectSlug, actions),
+      criticalPath: criticalPath(cards, {
+        ...(scheduling.budget ? { budget: scheduling.budget } : {}),
+        ...(scheduling.queued ? { queued: scheduling.queued } : {}),
+        ranked: (c) => !isHeartCard(c),
+      }),
+    };
     return {
       decisions,
       actions,
@@ -337,6 +349,7 @@ export class HeartDigest {
       sweep,
       singleRepo,
       ...(slo ? { slo } : {}),
+      grooming,
     };
   }
 

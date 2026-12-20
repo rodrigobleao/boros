@@ -437,7 +437,8 @@ a duplicate reference that is no card reference is never quoted. A session is gr
 `grooming.session:<id>`, `markGroomingSession`): the nightly grooming runbook marks its session before it starts it,
 once a night per project on the first tick inside the sleep period, and not at all while the kill switch covers the
 project or its circuit breaker is open (the digest says why). The digests wait for a grooming run in progress, at most
-two hours.
+two hours. The next digest lists what grooming did in its Grooming section: each action with its undo, each refusal
+with its reason or why no session ran, then the ranked critical path of the project's Ready cards.
 
 ## The operator's budget
 

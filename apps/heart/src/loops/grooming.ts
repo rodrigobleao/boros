@@ -1,7 +1,10 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Settings } from "@boros/shared";
+import type { AuditedAction, Settings, UndoEntry } from "@boros/shared";
+import type { Db } from "../db/database";
+import { UndoLog } from "../digest/undo-log";
 import { periodAt } from "../notifications/route";
 import { groomingDay } from "./grooming-guard";
 
@@ -16,9 +19,13 @@ import { groomingDay } from "./grooming-guard";
  * - The night a project was groomed is kept in the kv table, written before the session starts, so a restart never
  *   grooms it twice in one night.
  * - No session starts for a project the kill switch covers or whose circuit breaker is open: the night is marked all
- *   the same, and the reason is recorded as a note in the project's digest.
+ *   the same, and the reason is recorded as a note in the project's digest. That is checked before anything else
+ *   that holds a run back (the operator's budget, the heart offline), so the digest always says why.
  * - A run follows the operator's budget: while the budget has no room, the project waits for a later tick of the
  *   same night (nothing is marked), and each turn is charged to it.
+ * - Every undo log entry a grooming action makes is marked as grooming's when it is recorded (`GroomingUndoLog`,
+ *   boros#1190): the heart runs each action of a grooming session inside `actAsGrooming`, so the digest lists exactly
+ *   those entries in its Grooming section, whatever path made them (an action, a split's replan, a restart's recovery).
  * - While a run is in progress the heart holds the digest (`holdsDigest`), so the session finishes before the
  *   project's digest is sent; a run older than `DIGEST_WAIT_MS` no longer holds it.
  */
@@ -33,6 +40,74 @@ export const DIGEST_WAIT_MS = 2 * 3_600_000;
 
 /** The kv key holding the last night a project was groomed (or skipped). */
 export const nightKey = (project: string): string => `grooming.night:${project}`;
+
+/** The undo log actions a grooming action makes: its own three, and the pieces and edits of a split's replan. */
+export const GROOMING_AUDITED: ReadonlySet<AuditedAction> = new Set<AuditedAction>([
+  "create_cards",
+  "update_card",
+  "cancel_card",
+]);
+
+/** The kv key marking an undo log entry as made by a grooming action; its value is the session. */
+export const actionKey = (project: string, entry: string): string => `grooming.action:${project}:${entry}`;
+
+/** A grooming action under way: its project and session; `active` turns false when the action ends. */
+interface Acting {
+  project: string;
+  session: string;
+  active: boolean;
+}
+
+const acting = new AsyncLocalStorage<Acting>();
+
+/**
+ * Run one action of a session: a grooming session's (`grooming` names its project) inside the grooming context, so
+ * every undo log entry it records is marked as grooming's. Work the action leaves running after it ends is no longer
+ * grooming's.
+ */
+export async function actAsGrooming<T>(
+  grooming: { project: string; session: string } | null,
+  run: () => Promise<T>,
+): Promise<T> {
+  if (!grooming) return run();
+  const store: Acting = { ...grooming, active: true };
+  try {
+    return await acting.run(store, run);
+  } finally {
+    store.active = false;
+  }
+}
+
+/** The undo log of the heart: each entry a grooming action records is marked as grooming's, by its session. */
+export class GroomingUndoLog extends UndoLog {
+  constructor(
+    private readonly marks: Db,
+    now?: () => Date,
+  ) {
+    super(marks, now);
+  }
+
+  override record(input: Parameters<UndoLog["record"]>[0]): UndoEntry {
+    const entry = super.record(input);
+    const g = acting.getStore();
+    if (g?.active && g.project === input.project && GROOMING_AUDITED.has(input.action))
+      this.marks.kvSet(actionKey(input.project, entry.id), g.session);
+    return entry;
+  }
+}
+
+/** Of a project's open undo log entries, those a grooming action made, in the order given. */
+export function groomingActions(db: Pick<Db, "all">, project: string, open: UndoEntry[]): string[] {
+  if (open.length === 0) return [];
+  // One range read over the kv primary key: the marks of this project only.
+  const prefix = actionKey(project, "");
+  const marked = new Set(
+    db
+      .all<{ key: string }>("SELECT key FROM kv WHERE key >= ? AND key < ?", prefix, `${prefix}\uffff`)
+      .map((r) => r.key.slice(prefix.length)),
+  );
+  return open.filter((e) => marked.has(e.id)).map((e) => e.id);
+}
 
 /** What the grooming loop starts: one session per project and night, with its instructions. */
 export interface GroomingStart {
@@ -126,25 +201,21 @@ export class Grooming {
   /**
    * On every tick: inside the sleep period, start one grooming run for each registered project not groomed this night,
    * unless the kill switch or an open breaker covers it (then the reason goes to its digest). The runs go on in the
-   * background. Resolves to the projects whose run started.
+   * background. `mayStart` false (the heart offline, or GitHub's read reserve) starts no run, but a covered project's
+   * night is still marked and explained. Resolves to the projects whose run started.
    */
-  tick(): string[] {
+  tick(mayStart = true): string[] {
     const night = nightOf(this.d.now(), this.d.settings().notifications);
     if (night === null) return [];
     const started: string[] = [];
     for (const project of this.d.projects()) {
       if (this.d.kv.get(nightKey(project)) === night) continue;
       if ([...this.runs.values()].some((r) => r.project === project)) continue;
-      // No room in the operator's budget: tried again at a later tick of this night.
-      const room = this.d.budget?.hold() ?? null;
-      if (room !== null) {
-        this.d.warn(`grooming of ${project} waits for the operator's budget: ${room}`);
-        continue;
-      }
-      // Written before anything starts: a restart, or a start that fails, never grooms the project twice tonight.
-      this.d.kv.set(nightKey(project), night);
+      // The kill switch or an open breaker first: whatever else would hold the run, the digest says why none ran.
       const held = this.d.hold(project);
       if (held !== null) {
+        // Written before the note: a restart never records the night twice.
+        this.d.kv.set(nightKey(project), night);
         this.d.record(project, {
           ref: `grooming-skipped:${night}`,
           title: "Grooming: no session tonight",
@@ -153,6 +224,15 @@ export class Grooming {
         this.d.warn(`grooming of ${project}: no session tonight: ${held}`);
         continue;
       }
+      if (!mayStart) continue;
+      // No room in the operator's budget: tried again at a later tick of this night.
+      const room = this.d.budget?.hold() ?? null;
+      if (room !== null) {
+        this.d.warn(`grooming of ${project} waits for the operator's budget: ${room}`);
+        continue;
+      }
+      // Written before anything starts: a restart, or a start that fails, never grooms the project twice tonight.
+      this.d.kv.set(nightKey(project), night);
       if (this.open(project, night)) started.push(project);
     }
     return started;
