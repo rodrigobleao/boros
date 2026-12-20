@@ -9,6 +9,7 @@ import {
   type ImpliedContext,
   impliedEntries,
   impliedRules,
+  ownChangelogFragment,
   resolveScopeIds,
   withImpliedScope,
 } from "./implied-scope";
@@ -161,5 +162,12 @@ describe("implied entries and the scheduler", () => {
       6,
     );
     expect(next.waiting.size).toBe(0);
+  });
+});
+
+describe("a card's own changelog fragment (boros#1452)", () => {
+  it("is named after the card's id with its '#' written as '-'", () => {
+    expect(ownChangelogFragment("boros#1452")).toBe("brain/changelog.d/boros-1452.md");
+    expect(ownChangelogFragment("HEART-64")).toBe("brain/changelog.d/HEART-64.md");
   });
 });

@@ -60,6 +60,15 @@ An item of the sweep ledger that failed two sweeps comes to you too (kind `sweep
 longer true or not worth fixing). Read the file it names and its last failure. Answer `decide` with the choice and
 your reason in `rationale`: it is recorded with the item. When unsure, choose `card`.
 
+## A fang's scope request
+
+A fang asks to widen its write scope (kind `write-scope`) with paths the heart could not grant by itself. Every request
+ends in one of three outcomes, and yours is one of them: **grant** it (`Grant: …`), **split** it (hand the change to
+the running card whose write scope covers it, or leave it to a follow-up card the fang reports as a finding), or
+**deny** it with a `why` the fang reads. Answer `decide` with one of the options, or `deny`; never leave a scope
+request unanswered, since the fang waits for it. A path outside the repository is never granted. The card's own
+changelog fragment (`brain/changelog.d/<card id>.md`) is always in its scope and never asked for.
+
 ## A problem boros is about to file
 
 Before filing a problem that looks like one already tracked, boros asks you (kind `duplicate-problem`, options `same`,

@@ -8,6 +8,7 @@ import picomatch from "picomatch";
 import { Git } from "../git";
 import { preyHistory } from "../prey/history";
 import { loadPrey, type PreyItem } from "../prey/prey";
+import { ownChangelogFragment } from "../scheduler/implied-scope";
 import { parseScope } from "../scheduler/scope";
 import { WriteAsk } from "../sessions/protocol";
 
@@ -33,13 +34,19 @@ export type Preparation =
   | { outcome: "conflict"; item: string; paths: string[]; diff: string }
   | ({ outcome: "ready" } & PreparedWrite);
 
-/** Whether a path of the card's repository is inside its write scope. */
-export function scopeMatcher(card: Pick<Card, "repo" | "writeScope">): (path: string) => boolean {
+/**
+ * Whether a path of the card's repository is inside its write scope. Given the card's id, its own changelog fragment
+ * always is (ownChangelogFragment, boros#1452), listed or not.
+ */
+export function scopeMatcher(
+  card: Pick<Card, "repo" | "writeScope"> & { id?: string },
+): (path: string) => boolean {
   const matchers = card.writeScope
     .map((w) => parseScope(w, card.repo))
     .filter((x) => x.repo === card.repo)
     .map((x) => picomatch(x.glob, { dot: true }));
-  return (path) => matchers.some((m) => m(path));
+  const fragment = card.id ? ownChangelogFragment(card.id) : null;
+  return (path) => path === fragment || matchers.some((m) => m(path));
 }
 
 function pathProblem(
