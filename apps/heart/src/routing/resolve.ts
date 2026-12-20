@@ -294,6 +294,24 @@ export function resolveMatrix(
   return [null, ...RISK_LEVELS].flatMap((risk) => resolveRisk(settings, risk, options));
 }
 
+/**
+ * The family the second reviewer of a dual first review would take now (boros#1533): the review row's pick when it
+ * avoids the first reviewer's family, as SessionManager resolves the second reviewer's session (no author, so no review
+ * rule). Null when only the first reviewer's family is usable, or when every AI of another family rests: then the first
+ * review has one reviewer and no second session starts.
+ */
+export function secondReviewerFamily(
+  settings: Settings,
+  risk: Risk,
+  firstFamily: string,
+  options: Omit<ResolveOptions, "avoidFamily" | "author"> = {},
+): string | null {
+  const cell = resolveCell(settings, "chew", risk, { ...options, avoidFamily: firstFamily, author: null });
+  if (cell.waits) return null;
+  const family = settings.ais.find((e) => e.id === cell.pick)?.family ?? null;
+  return family !== null && family !== firstFamily ? family : null;
+}
+
 /** One line per link the pick passed over, for a session's log: `x (rests until …; lacks sandbox)`. */
 export function skippedText(cell: CellResolution): string[] {
   return cell.chain

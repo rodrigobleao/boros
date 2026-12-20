@@ -78,9 +78,10 @@ Use `"changes"` with findings, most severe first. Each finding is an object:
 **The first review finds everything.** A pull request's first review is the one that counts: later rounds look at what
 the fixes changed, so a problem it misses in code no fix touches is found late, after a round that could have fixed
 it. Read the whole diff, criterion by criterion, and report every finding you have in this one verdict; never hold
-one back for a later round. On a medium or high risk card the first review has two reviewers, of different model
+one back for a later round. On a medium or high risk card the first review has two reviewers of different model
 families when the routing matrix has two usable: each reviews the whole diff on its own, and the heart merges and
-deduplicates their findings before the verifier.
+deduplicates their findings before the verifier. With one usable family you are the only reviewer: never assume a
+second one will catch what you leave out.
 
 **Earlier rounds.** When the brief lists "Findings of earlier review rounds" (`F1`, `F2`, …), check each open and
 disputed one against the code and say what you found in `previous`: `"resolved"` when it is fixed, or when the fang's
