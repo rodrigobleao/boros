@@ -6,6 +6,12 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.79] - 2026-12-20
+
+### Added
+
+- Classify irreversible steps and wait for the user only on them (boros#156)
+
 ## [0.4.78] - 2026-12-20
 
 ### Fixed
