@@ -286,6 +286,8 @@ export class RunnerReviewing {
     const chew = this.d.sessions.start(
       previous ? { ...spec, id: previous.session, resume: previous.runtimeSessionId } : spec,
     );
+    // A reviewer that started past a runtime that does not open queued a rest notice: tell it now, not at a later turn.
+    this.tellRests(project);
     if (!second) this.resumable.remember("chew", project.slug, card.id, chew.id, worktree);
     opts.started?.(this.d.sessions.route(chew.id));
     // The review is a phase of its own (HEART-165): a quota wait inside it is another, and it ends however it ends.
@@ -1193,6 +1195,7 @@ export class RunnerReviewing {
         allowWebSearch: false,
       });
       id = session.id;
+      this.tellRests(project);
       const turn = await this.d.sessions.send(
         session.id,
         "Verify the findings now. Finish with the boros-verification block.",
