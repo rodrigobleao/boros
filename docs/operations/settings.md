@@ -370,6 +370,57 @@ time and its source.
   may take it again. None of this counts as a crash attempt. A review that failed for any other runtime error is run
   again. Neither is ever sent to the fang as review findings.
 
+## Nightly grooming's guard
+
+A grooming session (HEART-33, [ADR 0104](../adr/0104-ouroboros-loops.md)) acts through the head's card actions, each
+audited with undo, but a guard (`apps/heart/src/loops/grooming-guard.ts`, boros#1187) lets only some of them run:
+
+- `create_cards`, `update_card` and `cancel_card`, and only on Ready and backlog cards of its own project that no run
+  holds (a card whose run is starting still reads Ready). A `promote_card`, a command, an action that waits for the
+  user, any other action, or an action on a running, in-review or done card is refused before it runs or waits. While
+  an allowed action runs it holds its cards in the heart's `editing` set: no run starts on a held card, and the user's
+  edit, model pin or close of it, which take the same hold, are refused until it ends. Another chat's `update_card` or
+  `cancel_card` does not take that hold, so it is not kept out.
+- An `update_card` never changes `priority`, `rank` or `priorityCritical`: the order is the heart's critical path.
+- An `update_card` may add acceptance criteria and write scope entries, never take them away. One that drops or
+  replaces a criterion, or leaves out part of the write scope (an entry the new scope neither lists nor covers),
+  narrows the card, however many criteria and entries it ends with, and is a split: the HEART-114 replan
+  (`Heart.replan`) runs instead of the edit, with what grooming sent as its proposal for the card. The replan narrows
+  the card in place and creates its remainder as new cards chained to it by `dependsOn`, each audited with undo. For
+  grooming the replan is limited:
+  - it makes at most as many new cards as the cap leaves: an answer with more pieces is refused and asked once more,
+    and no card is created;
+  - the pieces of a backlog card stay in the backlog, in its lane (a split never promotes);
+  - of the cards that depended on the split card, only Ready and backlog ones no run holds are moved to wait for its
+    last piece; a running, in-review or blocked dependent is left as it is, and the session is told;
+  - a remainder created before a later step failed (the card could not be narrowed) is still counted and has its
+    undo entry, and the failure names it.
+
+  A narrowing is refused, with the reason, when it comes with changes other than title, description, acceptance and
+  write scope, when the card is spec-backed (its scope and criteria are its spec's, ADR 0036) and when the card has no
+  write scope yet (a backlog reminder: the replan splits by write scope, so there is nothing to split; no later step
+  splits it by itself).
+- A `cancel_card` only cancels a duplicate: its reason starts `duplicate of <ID>`, where `<ID>` is a card reference
+  (`#12`, `web#12` or `WEB-3`) naming another card of the project that is neither done nor cancelled and that grooming
+  did not create the same day. A card is never cancelled and recreated.
+- `loops.dailyCardCap` (5): the cards grooming may create in one project in one day (the heart's local day), its own
+  `create_cards` and its splits' remainders. Each card counts on the day it is created (its `createdAt`): kv
+  `grooming.created:<project>:<day>` lists them. An action holds the place of the cards it may create before the
+  first is created (kv `grooming.pending:<project>`) and gives back what it did not use when it ends; a card created
+  after midnight moves its place to the new day, and is refused when that day has no room. A `create_cards` that would
+  pass the cap, or a split with no room left, is refused with that reason. Every card grooming creates, a backlog card
+  too, is audited with undo.
+- A restart in the middle of an action loses nothing: what a stopped heart left in `grooming.pending` is settled
+  against the board the next time grooming acts and when the interrupted action is resumed. The cards the action had
+  made (a `create_cards` by repository and title, a split by its split record or the new cards chained to the card)
+  are counted on the day they were created and given the undo entry they lack, and its place is freed. A split that
+  had been saved is not run a second time.
+
+A refusal fails the action with its reason, which the session hears, and is recorded as a note in the project's digest;
+a duplicate reference that is no card reference is never quoted. A session is grooming once it is marked (kv
+`grooming.session:<id>`, `markGroomingSession`); the runbook that starts and marks it is a sibling card (boros#1188), so
+until it lands no session is guarded.
+
 ## The operator's budget
 
 The operator (HEART-130, [ADR 0103](../adr/0103-operator-loop.md)) works within a budget, `feast.operator`

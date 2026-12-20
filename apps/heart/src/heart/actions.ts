@@ -25,6 +25,7 @@ import { type IsolatedRuntime, runIsolationTest } from "../cli/isolation";
 import { undoAction } from "../digest/undo";
 import { Git } from "../git";
 import type { Heart } from "../heart";
+import { type GroomingPass, guardGrooming, splitForGrooming } from "../loops/grooming-guard";
 import { runMemoryAction, undoMemoryAction } from "../memory/actions";
 import { type Candidate, type Match, ProblemMatcher } from "../pipeline/duplicates";
 import { PREY_SLUG } from "../projects";
@@ -211,6 +212,29 @@ export class HeartActions {
       );
     // A dependsOn naming `#12`, `repo#12` or an old id: every step below sees the card's own id (HEART-141).
     const action = await this.resolveActionCards(projectSlug, sent);
+    // A grooming session may only tidy Ready and backlog cards, within the daily card cap (ADR 0104): the pass holds
+    // the cards it changes, so no run starts on them before it ends.
+    const grooming = await guardGrooming(this, projectSlug, action, origin);
+    try {
+      if (grooming?.split && action.action === "update_card")
+        note(projectSlug, await splitForGrooming(this, grooming, grooming.split, action));
+      else await this.executeResolved(projectSlug, action, origin, assigned, asked, grooming, note);
+    } finally {
+      grooming?.release();
+    }
+  }
+
+  /** Run a head action whose cards are resolved and that a grooming session's guard, if any, let through. */
+  async executeResolved(
+    this: Heart,
+    projectSlug: string | null,
+    action: HeadAction,
+    origin: string | undefined,
+    assigned: Map<string, string>,
+    asked: boolean | undefined,
+    grooming: GroomingPass | null,
+    note: (project: string | null, text: string) => void,
+  ): Promise<void> {
     if (
       action.action === "cancel_card" ||
       action.action === "close_card" ||
@@ -280,7 +304,21 @@ export class HeartActions {
         if (!target) throw new Error("cards belong to a project");
         if (target !== projectSlug && target !== PREY_SLUG)
           throw new Error(`a chat can only create cards in its own project or in ${PREY_SLUG}`);
-        await this.createHeadCards(projectSlug, target, action.cards, assigned, note);
+        // Grooming's creations count toward its daily cap, and each, a backlog card's too, is audited with undo.
+        await this.createHeadCards(
+          projectSlug,
+          target,
+          action.cards,
+          assigned,
+          note,
+          grooming
+            ? {
+                creating: (c) => grooming.claim(new Date(c.createdAt)),
+                created: (c) => grooming.created(c),
+                auditBacklog: true,
+              }
+            : {},
+        );
         return;
       }
       case "analyze": {
@@ -412,7 +450,8 @@ export class HeartActions {
           // The same pin the UI sets (UI-51): validated against the catalogue, saved with the card, audited and undone
           // like any other change of it.
           const pin = action.changes.modelOverride;
-          await this.setModelOverride(project.slug, card.id, pin);
+          // A grooming session's guard already holds the card's edit.
+          await this.setModelOverride(project.slug, card.id, pin, { held: grooming !== null });
           const entry = this.audit(project.slug, card.id, "update_card", describeAction(action), card);
           note(
             projectSlug,
@@ -643,6 +682,17 @@ export class HeartActions {
     asked: Array<BacklogNewCard | ReadyNewCard>,
     assigned: Map<string, string>,
     note: (project: string | null, text: string) => void,
+    opts: {
+      /**
+       * Asked with each card right before it is created (a grooming session's daily cap holds its place on the day it
+       * is created); throwing refuses that card and the ones after it.
+       */
+      creating?: (card: Card) => void;
+      /** Told of each card the action creates, as it is created (a grooming session's daily cap counts them). */
+      created?: (card: Card) => void;
+      /** Audit a new backlog card too, not only a Ready one (grooming: every action it takes can be undone). */
+      auditBacklog?: boolean;
+    } = {},
   ): Promise<void> {
     const project = this.projects.get(target);
     const listed = await this.backend.listCards(project);
@@ -743,7 +793,11 @@ export class HeartActions {
           risk: effectiveRisk(card, target, this.d.settings.get()),
           issueIdentity: true,
         };
-        const saved = await this.backend.createCard(project, withRisk).catch((e) => {
+        const create = async (): Promise<Card> => {
+          opts.creating?.(withRisk);
+          return this.backend.createCard(project, withRisk);
+        };
+        const saved = await create().catch((e) => {
           // The failed card may have left an issue behind, so its id stays reserved; the rest are free.
           this.cardIds.release(target, ids.slice(i + 1));
           const before = created.length > 0 ? ` Created before the failure: ${created.join(", ")}.` : "";
@@ -753,6 +807,7 @@ export class HeartActions {
         });
         if (saved.id !== c.id) final.set(c.id, saved.id);
         made.push(saved);
+        opts.created?.(saved);
         const asked = sent[i] ?? saved.id;
         assigned.set(asked, saved.id);
         const related = matches.get(asked)?.related;
@@ -766,7 +821,7 @@ export class HeartActions {
           .filter(Boolean)
           .join(", ");
         created.push(tags ? `${saved.id} (${tags})` : saved.id);
-        if (saved.status === "ready")
+        if (saved.status === "ready" || opts.auditBacklog)
           audited.push(this.audit(target, saved.id, "create_cards", describeNewCard(c), null).id);
       }
       await this.pointAtNewCards(project, made, final, created);
