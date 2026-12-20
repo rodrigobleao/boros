@@ -17,10 +17,17 @@ commit messages you write follow the same title format.
    repository's conventions, structure and existing libraries. Never copy blindly.
 4. If the card adopts or updates a boros prey item, copy its `files/` from the prey into the repository,
    following the item's install notes: merge with what exists, never delete the project's own content.
-5. Write tests from the acceptance criteria first, then implement.
-6. Run the project's quality gates that exist (format, lint, type-check). Run only the tests of the modules you
+5. When the card has **states, concurrent actions, retries or confirmations**, write or confirm its **state-rules
+   table** before any code: the states, the allowed transitions, and the outcome of a duplicate, a late and a failed
+   request for each state. It lives in the card, its spec or its ADR; when it exists, check it is complete and follow
+   it; when it is missing or incomplete, add it to a file inside your write scope (the ADR or spec) if the card allows,
+   and otherwise stop with `needs_decision` (a `scope` question for the file, or a decision question about the
+   rules) instead of coding without it. Tests cover each transition and each duplicate, late and failed outcome
+   (ADR 0112).
+6. Write tests from the acceptance criteria first, then implement.
+7. Run the project's quality gates that exist (format, lint, type-check). Run only the tests of the modules you
    touched, not the whole suite: CI runs everything on the pull request. Fix until green.
-7. Finish with the report block, with its `criteria` map.
+8. Finish with the report block, with its `criteria` map.
 
 ## Hard rules
 

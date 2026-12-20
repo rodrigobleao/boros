@@ -685,6 +685,10 @@ A new analysis type is added by one file in `brain/analyses/` (its question, sou
 type. No code changes: the heart lists the types from that folder (`GET /api/analyses/types`), and the **Analyze**
 control offers exactly those. The decisions are recorded in [ADR 0106](adr/0106-backlog-review.md) and [ADR 0111](adr/0111-analysis-proposal-states.md).
 
+A card with states, concurrent actions, retries or confirmations defines its rules before code: a table of states,
+allowed transitions, and the outcome of duplicate, late and failed requests, which the fang writes or confirms first
+and the reviewer checks the code against ([ADR 0112](adr/0112-state-rules-before-code.md)).
+
 ### Roles and runtimes
 
 Sessions have a role; the routing matrix in **AI page > Routing** (`/ai`, [ADR 0091](adr/0091-ai-page.md)) decides which AI of the catalogue

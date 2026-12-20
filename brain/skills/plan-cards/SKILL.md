@@ -41,6 +41,12 @@ description: Use to close an interview (feature spec, architecture decision, bug
   what is truly urgent (a critical bug, an outage).
 - Acceptance criteria: never write "CI is green" or "the project's checks pass"; the merge gate proves them and no
   test can cover them.
+- State rules: detect a card whose code has **states with transitions, concurrency (two requests or processes on
+  the same thing), retries or confirmations** (an apply/skip button, a queue, a job that can be restarted). Such a
+  card carries, in its description or in its ADR (a task writing it, first, in a spec), a **state-rules table**: the
+  states, the allowed transitions, and the outcome of a **duplicate**, a **late** and a **failed** request for each
+  state. A criterion names the table's rows that tests must cover. Never plan such a card without it
+  ([ADR 0112](../../docs/adr/0112-state-rules-before-code.md)).
 - `skills`: names of the project's own skills (`.claude/skills/`) the card should use, if any.
 - `references`: only for ported implementations (strike), each `{github, sha, paths}`.
 
