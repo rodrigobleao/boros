@@ -106,7 +106,7 @@ function statedNeed(reason: string): string {
   return own
     .replace(/\bStill open:[\s\S]*$/i, "")
     .replace(/^\s*\[F\d+\].*$/gim, "")
-    .replace(/"[^"\n]*"|“[^”\n]*”|`[^`\n]*`/g, "");
+    .replace(/"[^"]*"|“[^”]*”/g, "");
 }
 
 /** The irreversible step a stop reason asks for (deleting data, credentials, publishing), or null. Pure. */

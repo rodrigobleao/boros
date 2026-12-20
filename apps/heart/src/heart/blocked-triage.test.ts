@@ -559,16 +559,21 @@ describe("blocked-card triage of an irreversible step", () => {
     expect(irreversibleStep(oneLine)).toBeNull();
   });
 
-  it("still escalates a stop that needs a GitHub token or a data deletion", () => {
+  it("still escalates a stop that needs a GitHub token, a data deletion or publishing", () => {
     expect(irreversibleStep("The push needs a GitHub token, which only the user holds")).toBe("credentials");
     expect(decide("The push needs a GitHub token, which only the user holds").action).toBe("escalate");
+    expect(irreversibleStep("The release requires running `npm publish`.")).toBe("publishing");
+    expect(decide("The release requires running `npm publish`.").action).toBe("escalate");
     expect(irreversibleStep("The migration must drop the users table and its rows")).toBe("deleting data");
     expect(decide("The migration must drop the users table and its rows").action).toBe("escalate");
   });
 
   it("ignores words inside quoted evidence and findings alone", () => {
     expect(
-      irreversibleStep('Blocked: the log says "delete the user data" and `npm publish the package`'),
+      irreversibleStep('Blocked: the log says "delete the user data" and "rotate the secret"'),
+    ).toBeNull();
+    expect(
+      irreversibleStep('Blocked: the log says "Suggested command:\nnpm publish the package"'),
     ).toBeNull();
     expect(irreversibleStep("Still open: rotate the signing keys")).toBeNull();
   });
