@@ -2021,6 +2021,15 @@ export class HeartScheduling {
         // piece, the others, Ready, follow it by dependsOn. A failed split is told once and not tried again while the
         // card's scope is the same.
         if (overCap(c.writeScope, cap)) {
+          // A spec-backed card is never replanned: its issue stores no write scope, so GitHub rebuilds every piece with
+          // the whole spec phase's scope and the split is lost. Tell the head once to split the spec phase instead.
+          if (c.spec) {
+            once(
+              `${project.slug}/spec-over-cap/${c.id}/${JSON.stringify(c.writeScope)}`,
+              `${c.id} cannot be promoted by boros (${promotionReason(p)}): its write scope is above scheduler.scopeCap and it is backed by a spec, which boros does not split (its pieces would read back with the whole phase's scope). Split its phase in the spec's tasks.md and re-plan the cards.`,
+            );
+            continue;
+          }
           const key = `${project.slug}/split/${c.id}/${JSON.stringify(c.writeScope)}`;
           if (runs.told.has(key) || runs.splitting.has(key)) continue;
           runs.splitting.add(key);
