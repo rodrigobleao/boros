@@ -18,3 +18,4 @@ when it is no longer true.
 - apps/watchdog's repair incident file is shared with the repair agent (repair.ts finish → restore.ts appendToIncident): the heart must not remove it while it is marked `repairing` (boros#982)
 - A typecheck finding listing TS2307 'Cannot find module vitest' in every test file (apps/heart or apps/watchdog) is a half-installed worktree, not the card's code: run the clean reinstall and re-run typecheck before treating it as report_bug (boros#982)
 - A watchdog card whose criteria say '(test)' but whose write scope lists only apps/watchdog/src/*.ts sources needs a scope request for its test files up front (boros#1501) (boros#1501)
+- In the watchdog, any step after stopping the heart (launchctl bootout) must start it again on every path, including thrown errors: KeepAlive no longer brings back an unloaded job (HEART-181)
