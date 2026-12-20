@@ -107,6 +107,8 @@ export function claudeOptions(opts: StartOptions, pluginPath: string | null): Op
     // 30-day default. Passed as flag settings, so nothing is written into the project's repository.
     settings: { cleanupPeriodDays: TRANSCRIPT_DAYS },
     systemPrompt: { type: "preset", preset: "claude_code", append: opts.instructions },
+    // Plain tool names only: no path rule ever grants Write or Edit under .claude/, which Claude Code keeps refusing
+    // there. A card's scoped .claude/ files are written with a sandboxed shell command, as its brief says (boros#1328).
     allowedTools: allowed,
     disallowedTools: noTools ? ALL_BUILTIN_TOOLS : opts.allowWebSearch ? [] : ["WebSearch", "WebFetch"],
     permissionMode: "dontAsk",

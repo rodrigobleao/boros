@@ -38,3 +38,14 @@ describe("Claude adapter tool-less sessions", () => {
     expect(o.allowedTools).toEqual(["Read", "Glob", "Grep", "Bash", "Skill"]);
   });
 });
+
+describe("Claude adapter .claude/ files", () => {
+  it("grants a fang no Write or Edit rule on any .claude/ path", () => {
+    const o = claudeOptions(
+      options({ level: "executor", sandbox: { ...options().sandbox, writable: ["/work"] } }),
+      null,
+    );
+    expect(o.allowedTools).toEqual(["Read", "Glob", "Grep", "Write", "Edit", "Bash", "Skill", "TodoWrite"]);
+    expect((o.allowedTools ?? []).some((t) => t.includes(".claude"))).toBe(false);
+  });
+});
