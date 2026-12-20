@@ -143,7 +143,7 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   It keeps `interview.maxParallel` card chats open, opens the next when one ends (card promoted or cancelled, chat
   dropped) or waits for the user, holds while the session window is at `feast.stopAtUsage`, and survives restarts.
 - **Runner** (`pipeline/runner.ts`, its methods by subject in `pipeline/runner/`): the life of one card — lease, worktree, fang, escalation, commit, write-scope
-  check, project lessons kept for later, push, PR, chew review rounds, approval for high risk, merge queue (rebase,
+  check, project lessons kept for later, push, PR, chew review rounds, approval for an irreversible step, merge queue (rebase,
   wait for CI, squash merge), card report on the issue, general lessons to the prey. Before the PR and before every
   review round the branch is rebased onto the current default branch, its new migrations renumbered as at merge, and
   conflicts go to the card's own fang in its session (early integration, ADR 0062); a card started from a queued
@@ -155,8 +155,8 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   Claude Code load it only for files under those paths, or the always-loaded `general.md`. The area rules are the
   `lessons` setting (per project: areas with `paths` and `words`, and `general` words); a branch still holding the
   old single `.claude/rules/lessons.md` has it moved into the area files and deleted. When the default branch moved
-  meanwhile, the branch is written again on it rather than rebased. It merges like any card: chew review, approval
-  where its risk needs one, green CI, merge queue. If it does not merge, the card is cancelled and the lessons wait
+  meanwhile, the branch is written again on it rather than rebased. It merges after chew review and green CI, through
+  the merge queue, without waiting for approval (it only appends lessons; ADR 0113). If it does not merge, the card is cancelled and the lessons wait
   at least a day for another; a lesson refused 3 times (by the review, or by cancelling the card) is dropped. After a
   merge, each lesson file that got `lessons.consolidateAfter` lines since its last consolidation, or holds more than
   `lessons.maxLines`, gets a consolidation card of its own (`DOCS-N`, scoped to that file), unless one is open.
@@ -867,7 +867,11 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
    cannot judge without an answer ends its turn with a `boros-question` block instead of its verdict and waits, like
    a fang that asked, until the head's `reply_reviewer` or the user in its tab answers, or the stall time
    (`supervision.stallMinutes`) passes; then it gives its verdict (HEART-156).
-8. High-risk cards wait for your approval when `quality.approvalRisks` holds `high` (Face ID / Touch ID). A card
+8. Only a card whose step is irreversible waits for your approval before its merge (Face ID / Touch ID): one that
+   changes `brain/constitution.md`, deletes data, spends money or publishes outside the project
+   (`scheduler/risk.ts` irreversibleKind; the request and the card's issue say which, boros#156,
+   [ADR 0113](adr/0113-irreversible-merge-approval.md)). Every other card merges without waiting, whatever its risk
+   and `quality.approvalRisks`. A card
    whose write scope can touch one of its project's own protected patterns (`scope.projects[<slug>]` in the
    settings; for boros: Constitution, defaults, sandbox, scheduler, merge rules, scope widening, update, safety,
    settings schema) is always high risk, and so is every card of `boros-prey`. The generic `scope.protected` list

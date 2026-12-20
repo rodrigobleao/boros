@@ -36,7 +36,7 @@ boros is a personal, local-first system that plans, builds and evolves software 
 | 7 | Projects do **not** pin a brain version. What a project adopts is prey items, whose files carry no boros metadata. boros recognises them by content: a project file counts only when it is byte-identical to one the prey shipped, now or in its git history, which also gives its version. |
 | 8 | `evolve` updates a project's adopted prey items to their latest versions and offers new items that fit its stack; each accepted change is a card and a pull request. |
 | 9 | `boros upgrade` updates the installation (heart, UI, brain, prey) and migrates `state.db` and settings formats. |
-| 10 | boros and its prey evolve as registered projects. Every card in `boros-prey`, and cards in `boros` touching the Constitution, defaults, sandbox policy, scheduler, merge rules or settings schema, are **automatically high risk** (your approval required), even if marked otherwise. |
+| 10 | boros and its prey evolve as registered projects. Every card in `boros-prey`, and cards in `boros` touching the Constitution, defaults, sandbox policy, scheduler, merge rules or settings schema, are **automatically high risk**, even if marked otherwise. Risk alone never makes a merge wait for you: only an irreversible step does (row 23). |
 
 ### Project files (no poison)
 
@@ -66,7 +66,7 @@ boros is a personal, local-first system that plans, builds and evolves software 
 | 20 | Each fang runs in its own **git worktree**. Merges are always one at a time (merge queue). |
 | 21 | **Adaptive parallelism**: safe parallelism = independent ready cards (no dependency, disjoint write scopes, frozen contracts); reduced automatically on CPU/memory pressure, rate-limit errors or a long merge queue; **safety ceiling 6**. |
 | 22 | Cards are ordered by priority (critical → high → normal → low), then rank (ranked before unranked, lowest rank first), then fixes first among critical cards, then critical path, lowest version, and oldest card ([ADR 0070](adr/0070-priority-levels.md)). Critical priority applies to every card type. The express slot is reserved for critical fixes. |
-| 23 | **Merge by risk**: low/medium merge automatically when gates, acceptance verification and review pass; **high risk** (security, payments, personal data, destructive migrations, infrastructure, boros sensitive areas) waits for your approval. |
+| 23 | **Merge without waiting, except an irreversible step**: every card merges automatically when gates, acceptance verification and review pass, whatever its risk; only a card whose step is irreversible (a change to `brain/constitution.md`, a data deletion, spending money, publishing outside) waits for your approval, which says which step it is ([ADR 0113](adr/0113-irreversible-merge-approval.md)). |
 | 24 | **Escalation**: a fang stops (`needs-decision`) when it would change a contract or ADR, add a major dependency, run a destructive migration, touch auth/permissions/sensitive data, leave scope, resolve ambiguous acceptance criteria, or exceed its budget. Other cards keep running. |
 | 25 | Web search only for head and planning. A fang that needs it asks in the project chat; you approve the search, answer, or refuse. |
 

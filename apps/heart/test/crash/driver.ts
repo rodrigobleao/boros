@@ -97,7 +97,7 @@ export async function boot(world: World, options: BootOptions = {}) {
     command: async (project: string, command: string) =>
       (await call(Reply, "/api/command", { project, command })).reply,
     card: (project: string, id: string) => call(CardDetails, `/api/cards/${project}/${id}`),
-    /** The user's approval of a high-risk merge; false while the card does not wait for one. */
+    /** The user's approval of a merge that takes an irreversible step (boros#156); false while the card does not wait for one. */
     approveCard: async (project: string, id: string) =>
       (await call(Ok, `/api/cards/${project}/${id}/approve`, {})).ok,
     lickAll: async (project: string) => (await call(Reply, `/api/projects/${project}/interviews`, {})).reply,
