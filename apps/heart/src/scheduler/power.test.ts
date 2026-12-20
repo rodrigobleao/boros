@@ -5,7 +5,9 @@ import {
   ON_BATTERY_TITLE,
   type PowerReading,
   PowerWatch,
+  READ_EVERY_MS,
   readPower,
+  systemPower,
 } from "./power";
 
 /** A battery watch over a fake power port: set `power` and call check(), as the tick does. */
@@ -61,6 +63,27 @@ describe("readPower", () => {
       throw new Error("no pmset");
     }, "darwin");
     expect(r).toEqual({ source: "unknown", why: "pmset failed: no pmset" });
+  });
+});
+
+describe("systemPower", () => {
+  it("reads the power source at most once per READ_EVERY_MS", () => {
+    let clock = 0;
+    let reads = 0;
+    const power = systemPower(
+      () => {
+        reads++;
+        return { source: "ac" };
+      },
+      () => clock,
+    );
+    power();
+    clock = READ_EVERY_MS - 1;
+    power();
+    expect(reads).toBe(1);
+    clock = READ_EVERY_MS;
+    power();
+    expect(reads).toBe(2);
   });
 });
 

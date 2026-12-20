@@ -39,6 +39,23 @@ export function readPower(run: RunCommand = runCommand, os: string = platform())
   }
 }
 
+/** The real power source is read at most this often: `pmset` costs a process per read. */
+export const READ_EVERY_MS = 30_000;
+
+/** The machine's power source for the daemon, read at most every READ_EVERY_MS (`now` and `read` for tests). */
+export function systemPower(
+  read: () => PowerReading = () => readPower(),
+  now: () => number = Date.now,
+): () => PowerReading {
+  let last: { at: number; reading: PowerReading } | null = null;
+  return () => {
+    const at = now();
+    if (last && at - last.at < READ_EVERY_MS) return last.reading;
+    last = { at, reading: read() };
+    return last.reading;
+  };
+}
+
 export interface PowerWatchDeps {
   /** The power port: the machine's power source now (tests use a fake). */
   read: () => PowerReading;

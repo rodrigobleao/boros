@@ -514,11 +514,13 @@ reads take only what was appended since) and, for the heart's own checks, the ti
   one digest item naming each hold and how long it held, and its idle minutes accrue by hold cause per day (kv
   `idle-minutes:<project>`, shown in the digest and `inspect_scheduler`). It acts through the heart and raises no signal.
 - **Battery hold** (boros#1555, `scheduler/power.ts` `PowerWatch`, wired by the `heart/power-watch.ts` module): the
-  tick reads the power source first (the `power` port of `HeartDeps`; by default `pmset -g batt`, at most every 30 s).
+  tick reads the power source first (the `power` port of `HeartDeps`: the daemon, `main.ts`, wires `systemPower()`,
+  `pmset -g batt` at most every 30 s; a heart without the port, as in tests, watches no battery).
   On battery with cards running it sends one `machine.problem` notification per battery period (AC power ends the
   period). Under `scheduler.batteryMinPercent` (20; 0 never holds) the tick holds like an update (`batteryHold()`: no
   start, resume, bite or express; `startable` and `cardHold` name the battery level), keeps every eat as it is
-  (`economy.finish` keeps an eating project's eat; no eat state ever changes), closes the runner's turn gate so
+  (`economy.finish` keeps an eating project's eat; no eat state ever changes), closes the runner's turn gate (shared
+  with a self-update's drain through `TurnGateHolders`: neither opens the other's hold) so
   fangs start no new turn, and commits each running card's work (`wip(<card>): checkpoint on low battery`) once its
   turn under way ends. AC power, or a charge above the threshold, opens the gate and starts cards again without user
   action. A power source it cannot read holds nothing and logs one warning until it reads again.

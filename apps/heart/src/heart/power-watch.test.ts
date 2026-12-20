@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { approve, newCard, report, setup, stopHeart, until } from "../../test/heart-setup";
 import { worktreeFolder } from "../provisioning/worktrees";
 import type { PowerReading } from "../scheduler/power";
+import { TurnGateHolders } from "./power-watch";
 
 afterEach(() => stopHeart());
 
@@ -122,6 +123,15 @@ describe("battery hold (boros#1555)", () => {
     expect(t.heart.running.has("app/APP-1")).toBe(false);
   });
 
+  it("watches no battery in a heart built without a power port, as every test heart is", async () => {
+    const t = setup({ respond: done });
+    expect(t.heart.d.power).toBeUndefined();
+    await t.heart.tick();
+    expect(t.heart.batteryHold()).toBeNull();
+    expect(t.heart.runner.turnGate).toBeNull();
+    expect(t.logged.filter((l) => l.includes("power"))).toEqual([]);
+  });
+
   it("holds nothing and logs one warning when the power source cannot be read", async () => {
     const t = powered(done);
     t.power.now = { source: "unknown", why: "pmset failed" };
@@ -132,6 +142,96 @@ describe("battery hold (boros#1555)", () => {
     t.heart.economy.setEat("app", "eating", null);
     await t.heart.tick();
     await until(() => t.backend.cards.get("app/APP-1")?.status === "done");
+  });
+});
+
+/** A turn gate that behaves like the runner's: closing is a no-op while closed, and a gate opens by itself at its expiry. */
+function fakeGate() {
+  const clock = { now: 0 };
+  let gate: { until: number } | null = null;
+  const current = () => {
+    if (gate && clock.now >= gate.until) gate = null;
+    return gate;
+  };
+  const holders = new TurnGateHolders({
+    gate: current,
+    park: (maxMs) => {
+      if (maxMs === null) gate = null;
+      else if (!current()) gate = { until: clock.now + maxMs };
+    },
+    now: () => clock.now,
+  });
+  return { holders, clock, closed: () => current() !== null };
+}
+
+describe("turn gate shared by the battery and a self-update (boros#1555)", () => {
+  it("a drain alone closes and opens the gate as before", () => {
+    const g = fakeGate();
+    g.holders.update(1_000);
+    expect(g.closed()).toBe(true);
+    g.holders.update(null);
+    expect(g.closed()).toBe(false);
+    g.holders.update(1_000);
+    g.clock.now = 1_000;
+    expect(g.closed()).toBe(false);
+  });
+
+  it("a drain opening the gate (each tick, or after a failed update) keeps a battery hold closed", () => {
+    const g = fakeGate();
+    g.holders.holdForBattery();
+    g.holders.update(null);
+    expect(g.closed()).toBe(true);
+    g.holders.update(500);
+    g.clock.now = 10_000;
+    g.holders.update(null);
+    expect(g.closed()).toBe(true);
+  });
+
+  it("the battery replaces a drain's expiring gate, so its expiry never lets a turn through", () => {
+    const g = fakeGate();
+    g.holders.update(1_000);
+    g.holders.holdForBattery();
+    g.clock.now = 5_000;
+    expect(g.closed()).toBe(true);
+  });
+
+  it("the battery's release hands the gate back to a drain still under way, for the rest of its time", () => {
+    const g = fakeGate();
+    g.holders.holdForBattery();
+    g.clock.now = 100;
+    g.holders.update(1_000);
+    g.clock.now = 600;
+    g.holders.releaseBattery();
+    expect(g.closed()).toBe(true);
+    g.clock.now = 1_100;
+    expect(g.closed()).toBe(false);
+  });
+
+  it("the battery's release opens the gate when no drain wants it", () => {
+    const g = fakeGate();
+    g.holders.holdForBattery();
+    g.holders.update(1_000);
+    g.holders.update(null);
+    g.holders.releaseBattery();
+    expect(g.closed()).toBe(false);
+  });
+
+  it("a waiting self-update opening the gate in a heart's tick leaves a low battery's cards paused", async () => {
+    const t = powered(done);
+    t.power.now = battery(10);
+    await t.heart.tick();
+    expect(t.heart.runner.turnGate).not.toBeNull();
+    // What heart.ts wires as the updater's parkTurns: a waiting update opens the gate, a failed one too.
+    t.heart.parkTurnsForUpdate(null);
+    await t.heart.tick();
+    expect(t.heart.runner.turnGate).not.toBeNull();
+    t.heart.parkTurnsForUpdate(60_000);
+    t.power.now = AC;
+    await t.heart.tick();
+    // The drain keeps its gate after the battery hold ends.
+    expect(t.heart.runner.turnGate).not.toBeNull();
+    t.heart.parkTurnsForUpdate(null);
+    expect(t.heart.runner.turnGate).toBeNull();
   });
 });
 

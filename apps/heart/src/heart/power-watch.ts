@@ -2,52 +2,116 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Heart } from "../heart";
 import { worktreeFolder } from "../provisioning/worktrees";
-import { type PowerReading, PowerWatch, readPower } from "../scheduler/power";
+import { PowerWatch } from "../scheduler/power";
 import { perHeart, registerHeartModule } from "./registry";
 
-/** The real power source is read at most this often: `pmset` costs a process per read. */
-const READ_EVERY_MS = 30_000;
 /** How long one closing of the turn gate lasts; the watch closes it again on every tick while the hold lasts. */
 const PARK_MS = 24 * 60 * 60_000;
 
-/** The machine's power source, read at most every READ_EVERY_MS (real time). */
-function cachedReader(): () => PowerReading {
-  let last: { at: number; reading: PowerReading } | null = null;
-  return () => {
-    const now = Date.now();
-    if (last && now - last.at < READ_EVERY_MS) return last.reading;
-    last = { at: now, reading: readPower() };
-    return last.reading;
-  };
+/** The runner's turn gate as the holders see it (a fake in tests). */
+export interface TurnGatePort {
+  /** The gate closed now (any identity), or null when it is open. */
+  gate: () => object | null;
+  /** The runner's parkTurns: close the gate for `maxMs` (a no-op while one is closed), or open it (null). */
+  park: (maxMs: number | null) => void;
+  /** Real time in ms, the clock the gate's own expiry uses. */
+  now: () => number;
 }
 
-/** Per heart: its battery watch and the turn gate it closed (null when it closed none). */
+/**
+ * The runner has one turn gate and two holders close it (boros#1555): a self-update's drain and the battery hold. Each
+ * says what it wants here, never to the runner directly, so one's opening never opens the other's hold. While the
+ * battery holds, the gate is the battery's (closed for PARK_MS); a drain then only records how long it wants it, and
+ * gets its own gate back when the battery hold ends. Without the battery the drain drives the gate as it always did.
+ */
+export class TurnGateHolders {
+  private battery = false;
+  /** Until when (real time) the drain wants the gate closed, or null. */
+  private updateUntil: number | null = null;
+  private batteryGate: object | null = null;
+
+  constructor(private readonly g: TurnGatePort) {}
+
+  /** The updater's parkTurns. */
+  update(maxMs: number | null): void {
+    if (maxMs === null) {
+      this.updateUntil = null;
+      if (this.battery) this.closeForBattery();
+      else this.g.park(null);
+      return;
+    }
+    // Like the runner, a drain's gate keeps the expiry of the closing that made it, until that expiry passes.
+    const now = this.g.now();
+    const fresh = this.updateUntil === null || this.updateUntil <= now;
+    if (this.battery) {
+      if (fresh) this.updateUntil = now + Math.max(0, maxMs);
+      return;
+    }
+    if (fresh || this.g.gate() === null) this.updateUntil = now + Math.max(0, maxMs);
+    this.g.park(maxMs);
+  }
+
+  /** The battery holds: keep the gate closed (on every tick while it lasts). */
+  holdForBattery(): void {
+    this.battery = true;
+    this.closeForBattery();
+  }
+
+  /** The battery hold ended: open the gate, or hand it back to a drain still under way. */
+  releaseBattery(): void {
+    this.battery = false;
+    const mine = this.batteryGate !== null && this.g.gate() === this.batteryGate;
+    this.batteryGate = null;
+    if (!mine) return;
+    this.g.park(null);
+    const left = this.updateUntil === null ? 0 : this.updateUntil - this.g.now();
+    if (left > 0) this.g.park(left);
+    else this.updateUntil = null;
+  }
+
+  private closeForBattery(): void {
+    const gate = this.g.gate();
+    if (gate !== null && gate === this.batteryGate) return;
+    // A drain's gate expires by itself: the battery's replaces it at once (its waiters see the new gate and wait on).
+    if (gate !== null) this.g.park(null);
+    this.g.park(PARK_MS);
+    this.batteryGate = this.g.gate();
+  }
+}
+
+/** Per heart: who holds the runner's turn gate. */
+const gates = perHeart(
+  (heart: Heart) =>
+    new TurnGateHolders({
+      gate: () => heart.runner.turnGate,
+      park: (maxMs) => heart.runner.parkTurns(maxMs),
+      now: () => Date.now(),
+    }),
+);
+
+/**
+ * Per heart: its battery watch, or null when the heart has no power port. Only the daemon (main.ts) wires the real
+ * one: a heart built in a test never reads the machine's battery.
+ */
 const watches = perHeart((heart: Heart) => {
-  const state: { gate: Heart["runner"]["turnGate"] } = { gate: null };
-  const read = heart.d.power ?? cachedReader();
-  const watch = new PowerWatch({
+  const read = heart.d.power;
+  if (!read) return null;
+  return new PowerWatch({
     read,
     minPercent: () => heart.d.settings.get().scheduler.batteryMinPercent,
     running: () => heart.running.size,
     notify: (title, body) => heart.notify("machine.problem", title, body),
     warn: (line) => heart.d.log?.warn(line),
-    park: () => {
-      // A gate a self-update closed stays its own; once it opens, the next check closes the watch's.
-      if (heart.runner.turnGate !== null) return;
-      heart.runner.parkTurns(PARK_MS);
-      state.gate = heart.runner.turnGate;
-    },
+    park: () => gates(heart).holdForBattery(),
     checkpoint: () => {
       void checkpointRunning(heart);
     },
     release: () => {
-      if (state.gate !== null && heart.runner.turnGate === state.gate) heart.runner.parkTurns(null);
-      state.gate = null;
+      gates(heart).releaseBattery();
       heart.d.log?.warn("power: the battery hold ended; paused cards continue and new cards start again");
       heart.tickSoon();
     },
   });
-  return watch;
 });
 
 /** How long a checkpoint waits for a card's turn under way to end before it commits the work as it is. */
@@ -80,12 +144,20 @@ async function checkpointRunning(heart: Heart): Promise<void> {
 export class HeartPowerWatch {
   /** Read the power source and apply the battery hold (once per tick). */
   watchPower(this: Heart): void {
-    watches(this).check();
+    watches(this)?.check();
+  }
+
+  /**
+   * The self-update's parkTurns (wired in heart.ts): the drain closes or opens the turn gate through its holders, so it
+   * never opens a gate the battery holds, nor the battery a drain's.
+   */
+  parkTurnsForUpdate(this: Heart, maxMs: number | null): void {
+    gates(this).update(maxMs);
   }
 
   /** Why no card starts and running cards are paused for the battery, or null. */
   batteryHold(this: Heart): string | null {
-    return watches(this).hold();
+    return watches(this)?.hold() ?? null;
   }
 }
 
