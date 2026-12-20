@@ -6,6 +6,19 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.71] - 2026-12-20
+
+### Added
+
+- Wire the watchdog incidents folder through its config and sandbox (boros#1501)
+- Analysis sessions in the heart: analyze action, analyst chat, evidence check and proposals (boros#1181)
+- Analyses from the operator, the API and the CLI; backlog type shared with nightly grooming (boros#1183)
+
+### Fixed
+
+- Operator sessions are stored as kind "head", so after a heart restart carryOn treats a live one as a head chat, and the (boros#1511)
+- Head card action schemas live in heart code, so shared mirrors can drift (boros#1512)
+
 ## [0.4.70] - 2026-12-19
 
 ### Added
