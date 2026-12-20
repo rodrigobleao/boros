@@ -6,6 +6,12 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.78] - 2026-12-20
+
+### Fixed
+
+- Session supervisor drops the rescue_history tool (boros#1652)
+
 ## [0.4.77] - 2026-12-20
 
 ### Added
