@@ -29,3 +29,4 @@ when it is no longer true.
 - Before reporting a card that adds an ADR, list origin/main's docs/adr (`git ls-tree origin/main docs/adr/ --name-only`): its number can be taken while the card waits for a retry, and the rename must update every 'ADR NNNN' mention in code and docs (boros#1424)
 - A card that renames or adds methods of a heart module must update that module's row in docs/module-map.md (method list and line count): the reviewer checks it (boros#1449)
 - A card that builds one of boros's own agents (ADR 0087) must ship it off by default when its shadow mode or budget is in a sibling piece: the reviewer applies ADR 0087's gating and budget to every piece that can act (boros#793)
+- A card that changes the dual first review must also update docs/operations/settings.md (the quality.dualReviewRisks paragraph), and adding a refining ADR needs the older ADR's path in the write scope for its back-link header line: ask for both up front (boros#1533)
