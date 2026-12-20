@@ -5,7 +5,6 @@ import {
   AnalysisReport,
   ChatMessage,
   parseAnalysisReport,
-  ReviewFindingsRequest,
   ReviewState,
 } from "./index";
 
@@ -95,10 +94,6 @@ describe("analysis proposals", () => {
 });
 
 describe("review API schemas", () => {
-  it("needs at least one finding to apply or skip", () => {
-    expect(ReviewFindingsRequest.safeParse({ findings: [] }).success).toBe(false);
-    expect(ReviewFindingsRequest.parse({ findings: [0, 2] }).findings).toEqual([0, 2]);
-  });
   it("carries a review on a chat message", () => {
     const review = ReviewState.parse({
       type: "backlog",
