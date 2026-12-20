@@ -604,7 +604,8 @@ take the room); once a quota window of a runtime its turn may run on (the pick o
 Nightly grooming's actions pass a guard (`apps/heart/src/loops/grooming-guard.ts`, ADR 0104): the head batch runner
 refuses any action of a session marked as grooming other than `create_cards`, `update_card` and `cancel_card` before
 it runs or waits for the user, and `executeNow` judges those three: Ready and backlog cards no run holds, held in
-`editing` while the action runs; no priority change; an `update_card` that takes acceptance criteria or write scope
+`editing` while the action runs; no priority change; no lane change of a long-term backlog card (ADR 0108: the tick
+would promote it as near-term); an `update_card` that takes acceptance criteria or write scope
 from a card runs the HEART-114 replan instead, limited for grooming (`ReplanLimits`: at most the new cards the cap
 leaves, backlog pieces stay in the backlog, only Ready and backlog dependents move); cancels only of duplicates
 (`duplicate of <ID>`); at most `loops.dailyCardCap` new cards per project per day, each counted on the day it is

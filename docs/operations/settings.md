@@ -401,6 +401,8 @@ audited with undo, but a guard (`apps/heart/src/loops/grooming-guard.ts`, boros#
   edit, model pin or close of it, which take the same hold, are refused until it ends. Another chat's `update_card` or
   `cancel_card` does not take that hold, so it is not kept out.
 - An `update_card` never changes `priority`, `rank` or `priorityCritical`: the order is the heart's critical path.
+- An `update_card` never moves a long-term backlog card to the near-term lane: only the user releases a long-term card
+  (ADR 0108), and the tick promotes near-term ones. Parking a near-term card in the long-term lane is allowed.
 - An `update_card` may add acceptance criteria and write scope entries, never take them away. One that drops or
   replaces a criterion, or leaves out part of the write scope (an entry the new scope neither lists nor covers),
   narrows the card, however many criteria and entries it ends with, and is a split: the HEART-114 replan

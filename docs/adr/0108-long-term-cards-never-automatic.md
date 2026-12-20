@@ -12,7 +12,7 @@ heart promote, on its own, every backlog card a Ready card depends on, "directly
 whatever its lane. A long-term card is the user's way of saying "not now": a Ready card naming one in `dependsOn`
 pulled it into Ready and started it, and the lane meant nothing. Wave promotion already left long-term cards alone;
 nothing else said so, so every other path that moves or starts a card (self-consumption, an eat, blocked-card
-triage, an operator's start, grooming's promotions) had to be checked one by one (boros#1553).
+triage, an operator's start, nightly grooming) had to be checked one by one (boros#1553).
 
 ## Decision
 
@@ -21,8 +21,11 @@ boros never moves a long-term backlog card to Ready or starts it by itself. Only
 lane, after which ADR 0073 applies to it as to any near-term card.
 
 - **Promotion** (`scheduler/promotion.ts`): `dependencyPromotions` neither promotes a long-term dependency nor
-  follows the backlog cards behind it; `planPromotions` drops any long-term card from what it returns, so the tick's
-  promotions and grooming's go through the same guard. Near-term dependencies are promoted as before.
+  follows the backlog cards behind it; `planPromotions` drops any long-term card from what it returns, the one guard
+  of every promotion the tick makes. Near-term dependencies are promoted as before.
+- **Grooming** (`loops/grooming-guard.ts`, ADR 0104): a grooming session may not send `promote_card` already; its
+  `update_card` may not move a long-term card to the near-term lane either, since the tick would then promote it. It
+  may still park a near-term card in the long-term lane.
 - **Starts**: `Economy.eligible` never accepts a long-term card (under an eat or self-consumption), and
   `Heart.launch`, which every start passes, refuses one.
 - **Triage**: blocked-card triage skips a card the user moved to the long-term backlog before it acted.
