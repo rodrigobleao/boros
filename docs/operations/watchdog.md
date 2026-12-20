@@ -72,15 +72,15 @@ marked `repairing` while the agent works, and the heart leaves it alone until th
   folders (never through a link it left) and writes its answers as new files inside them.
 - **When it ends.** Its report (`$BOROS_REPAIR_REPORT`, or its output when it wrote none), masked, is added to the
   incident file as `repair` (clearing `repairing`), so it reaches the FIX card the heart files for the incident: its
-ending, branch, commits, pull request, problem, report and patch go in the card's evidence comment. When it left commits on its
-  branch, the watchdog copies the branch into a bare repository of its own (`push.git`, outside the agent's writable
-  paths; the copy reads the agent's clone under `sandbox-exec`, without credentials, and the watchdog then replaces
-  that repository's hooks and config with its own). From there, with hooks off, it pushes the branch with the user's
-  own git credentials to the origin it read before the agent ran, and opens a pull request with `gh pr create`, never
-  in the agent's clone: no hook, config or remote the agent wrote ever runs with credentials. It never merges it:
-  boros reviews and merges it through the normal gate once the heart is healthy. A push that fails keeps the commits as a patch in the incident. The outcome is notified, and the working copy and the
-  temporary folder are deleted. A watchdog restarted while its agent ran stops what is left of it and finishes it the
-  same way.
+  ending, branch, commits, pull request, problem, report and patch go in the card's evidence comment. When it left
+  commits on its branch, the watchdog copies the branch into a bare repository of its own (`push.git`, outside the
+  agent's writable paths; the copy reads the agent's clone under `sandbox-exec`, without credentials, and the watchdog
+  then replaces that repository's hooks and config with its own). From there, with hooks off, it pushes the branch with
+  the user's own git credentials to the origin it read before the agent ran, and opens a pull request with
+  `gh pr create`, never in the agent's clone: no hook, config or remote the agent wrote ever runs with credentials. It
+  never merges it: boros reviews and merges it through the normal gate once the heart is healthy. A push that fails
+  keeps the commits as a patch in the incident. The outcome is notified, and the working copy and the temporary folder
+  are deleted. A watchdog restarted while its agent ran stops what is left of it and finishes it the same way.
 
 **Crash count.** A heart process the watchdog did not restart whose previous exit was an error (launchd's last exit
 code or terminating signal) counts as a crash.
