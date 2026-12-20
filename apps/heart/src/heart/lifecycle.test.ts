@@ -103,6 +103,7 @@ describe("the restart notification (FIX-80)", () => {
 describe("the heart narrates its event log (boros#314)", () => {
   it("narrates an event the heart records", async () => {
     const t = setup({ respond: () => "ok" });
+    t.heart.d.db.kvSet("narrator.language", "en");
     t.heart.events.append({
       kind: "card.merged",
       project: "app",
@@ -117,5 +118,30 @@ describe("the heart narrates its event log (boros#314)", () => {
       source: "template",
       what: "card app#9 was merged with pull request #12.",
     });
+  });
+});
+
+describe("the narration language of the heart (boros#314)", () => {
+  it("writes in the language kv holds, through the heart's writing role", async () => {
+    const asked: string[] = [];
+    const t = setup({ respond: () => "ok" });
+    t.heart.d.db.kvSet("narrator.language", "pt-BR");
+    // The heart's own writer is a session of the cheap role; here a stand-in answers for it.
+    (t.heart.narrator as unknown as { d: { write: unknown } }).d.write = async (input: {
+      language: string;
+    }) => {
+      asked.push(input.language);
+      return { what: "um cartão foi integrado", why: "as checagens passaram", did: "boros segue" };
+    };
+    t.heart.events.append({
+      kind: "card.merged",
+      project: "app",
+      card: "app#9",
+      actor: "heart",
+      data: { pr: 3 },
+    });
+    await t.heart.eventConsumers.idle();
+    expect(asked).toEqual(["pt-BR"]);
+    expect(t.heart.narrator.list("app")[0]).toMatchObject({ language: "pt-BR", source: "role" });
   });
 });

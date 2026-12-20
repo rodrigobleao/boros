@@ -43,7 +43,9 @@ import { DenialTracker } from "./judge/denials";
 import { Judge } from "./judge/judge";
 import { Grooming, GroomingUndoLog } from "./loops/grooming";
 import { memoryFor } from "./memory/inject";
-import { NARRATOR_CONSUMER, NARRATOR_LANGUAGE_KEY, Narrator } from "./narrator/narrator";
+import { narrationLanguage } from "./narrator/language";
+import { NARRATOR_CONSUMER, Narrator } from "./narrator/narrator";
+import { sessionWriter } from "./narrator/writer";
 import { Notifier } from "./notifications/notifier";
 import { Operator } from "./operator";
 import { processPaths } from "./paths";
@@ -451,8 +453,8 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
     // Each event is narrated once, from the log through its own cursor, so a restart loses none (boros#314).
     this.narrator = new Narrator({
       db: d.db,
-      write: d.narrate,
-      language: () => d.db.kvGet(NARRATOR_LANGUAGE_KEY) ?? "en",
+      write: d.narrate ?? ((input) => sessionWriter(this.sessions)(input)),
+      language: () => narrationLanguage((key) => d.db.kvGet(key)),
       added: ({ id, project }) => this.hub.publish({ type: "narration.added", project, id }, project),
       warn: (m) => d.log?.warn(m),
       now: this.now,

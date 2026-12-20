@@ -5,7 +5,9 @@ import { tempDir } from "../../test/temp";
 import { Db } from "../db/database";
 import { EventConsumers } from "../events/consumers";
 import { EventLog } from "../events/log";
+import { narrationLanguage, tagOf } from "./language";
 import { NARRATOR_CONSUMER, Narrator, type NarratorDeps } from "./narrator";
+import { parseNarration, sessionWriter } from "./writer";
 
 const open: Array<{ db: Db; consumers: EventConsumers }> = [];
 afterEach(() => {
@@ -68,7 +70,50 @@ describe("the narrator", () => {
         actor: "heart",
         data: { runtime: "claude", window: "session", resetsAt: null },
       },
+      {
+        kind: "card.status_changed",
+        project: "boros",
+        card: "boros#2",
+        actor: "heart",
+        data: { from: "in_progress", to: "in_progress" },
+      },
+      {
+        kind: "card.status_changed",
+        project: "boros",
+        card: "boros#2",
+        actor: "heart",
+        data: { from: "blocked", to: "ready" },
+      },
+      {
+        kind: "eat.changed",
+        project: "",
+        card: null,
+        actor: "heart",
+        data: { state: "eating", reason: null },
+      },
+      {
+        kind: "quota.reset",
+        project: "",
+        card: null,
+        actor: "heart",
+        data: { runtime: "claude", window: "session" },
+      },
+      {
+        kind: "incident.changed",
+        project: "",
+        card: null,
+        actor: "heart",
+        data: { incident: 1, detector: "disk", from: null, to: "open", severity: "critical", count: 1 },
+      },
+      {
+        kind: "incident.changed",
+        project: "",
+        card: null,
+        actor: "heart",
+        data: { incident: 2, detector: "machine", from: null, to: "open", severity: "warning", count: 2 },
+      },
       { kind: "heart.started", project: "", card: null, actor: "heart", data: { version: "v0.5.1" } },
+      { kind: "heart.stopped", project: "", card: null, actor: "heart", data: { version: "v0.5.0" } },
       { kind: "connectivity.changed", project: "", card: null, actor: "heart", data: { state: "offline" } },
     ];
     for (const e of events) log.append(e);
@@ -81,6 +126,10 @@ describe("the narrator", () => {
       expect(n.did.length).toBeGreaterThan(0);
     }
     expect(new Set(all.map((n) => n.event)).size).toBe(events.length);
+    const whats = all.map((n) => n.what).join("\n");
+    expect(whats).toContain("moved from blocked to ready");
+    expect(whats).toContain("Incident 1 (disk");
+    expect(whats).toContain("Incident 2 (machine");
   });
 
   it("narrates a replayed event once", async () => {
@@ -172,5 +221,69 @@ describe("the language of a narration", () => {
     log.append(merged);
     await consumers.idle();
     expect(narrator.list(null)[0]?.source).toBe("template");
+  });
+});
+
+describe("where the narration language comes from", () => {
+  it("prefers the language kv holds, then the machine's locale, then English", () => {
+    const none = () => null;
+    expect(narrationLanguage(() => "pt-BR", { LANG: "en_US.UTF-8" })).toBe("pt-BR");
+    expect(narrationLanguage(none, { LANG: "pt_BR.UTF-8" })).toBe("pt-BR");
+    expect(narrationLanguage(none, { LC_ALL: "es_ES.UTF-8", LANG: "pt_BR.UTF-8" })).toBe("es-ES");
+    expect(narrationLanguage(none, { LANG: "C" })).toBe("en");
+    expect(tagOf("fr")).toBe("fr");
+  });
+
+  it("does not ask the writing role for English", async () => {
+    let asked = 0;
+    const { log, consumers, narrator } = boot(":memory:", {
+      language: () => "en-US",
+      write: async () => {
+        asked += 1;
+        return { what: "x", why: "y", did: "z" };
+      },
+    });
+    log.append(merged);
+    await consumers.idle();
+    expect(asked).toBe(0);
+    expect(narrator.list(null)[0]?.source).toBe("template");
+  });
+});
+
+describe("the session-backed writing role", () => {
+  const input = () => ({
+    event: { ...merged, seq: 5, at: "2026-12-20T10:00:00.000Z" },
+    language: "pt-BR",
+    facts: { what: "a", why: "b", did: "c" },
+  });
+  const sessions = (text: string, extra: Record<string, unknown> = {}) => {
+    const ended: string[] = [];
+    return {
+      ended,
+      api: {
+        start: () => ({ id: "s1" }),
+        send: async () => ({ text, isError: false, costUsd: 0, tokens: 0, ...extra }),
+        end: (id: string) => {
+          ended.push(id);
+        },
+      } as never,
+    };
+  };
+
+  it("reads the narration of the block and ends its session", async () => {
+    const s = sessions('```boros-narration\n{"what":"a","why":"b","did":"c"}\n```');
+    expect(await sessionWriter(s.api)(input())).toEqual({ what: "a", why: "b", did: "c" });
+    expect(s.ended).toEqual(["s1"]);
+  });
+
+  it("fails without the block, so the template stands in", async () => {
+    const s = sessions("no block");
+    await expect(sessionWriter(s.api)(input())).rejects.toThrow("boros-narration");
+    expect(parseNarration("```boros-narration\n{}\n```")).toBeNull();
+  });
+
+  it("fails when the runtime refused for quota", async () => {
+    const s = sessions("", { quota: { window: "session", resetsAt: null } });
+    await expect(sessionWriter(s.api)(input())).rejects.toThrow("quota");
   });
 });

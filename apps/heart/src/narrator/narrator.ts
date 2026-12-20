@@ -1,12 +1,10 @@
 import type { LoggedEvent, Narration } from "@boros/shared";
 import type { Db } from "../db/database";
 import { type Facts, factsOf, type Telling } from "./facts";
+import { isEnglish } from "./language";
 
 /** Name of the event consumer that narrates the log. */
 export const NARRATOR_CONSUMER = "narrator";
-
-/** kv key of the user's language (a BCP 47 tag); absent, narrations are written in English. */
-export const NARRATOR_LANGUAGE_KEY = "narrator.language";
 
 /** What the writing role is given: the event's structured fields and the facts, never a transcript. */
 export interface NarrationInput {
@@ -70,7 +68,8 @@ export class Narrator {
     const language = this.d.language?.(event) || "en";
     let telling: Telling = facts;
     let source: "role" | "template" = "template";
-    if (this.d.write) {
+    // English is the template's own language: the role is only asked for another one.
+    if (this.d.write && !isEnglish(language)) {
       try {
         const written = await this.d.write({ event, language, facts });
         if (valid(written)) {
