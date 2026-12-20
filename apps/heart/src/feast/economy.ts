@@ -299,7 +299,7 @@ export class Economy {
   /**
    * Which cards a project may start: everything while eating; only eligible risks under self-consumption. Whether
    * self-consumption is on is {@link hungry}'s to say: this filter is also read for cards a bite or a reservation
-   * weighs, with the mode off. Never a long-term backlog card, under an eat or self-consumption (ADR 0106).
+   * weighs, with the mode off. Never a long-term backlog card, under an eat or self-consumption (ADR 0108).
    */
   eligible(project: string): (c: Card) => boolean {
     const risks = this.d.settings.get().selfConsumption.eligibleRisks;

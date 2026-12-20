@@ -254,11 +254,15 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   `scheduler.mergeablePaths`, so implied files make no card wait.
   Backlog cards are promoted by the scheduler itself (ADR 0073, `scheduler/promotion.ts`): each tick of an eating
   project promotes the backlog cards Ready cards depend on (transitively; cancelled or done ones never, a cycle is told
-  once) and, when the lowest milestone with open work has fewer than `scheduler.wavePromoteAt` open cards, the next
+  once; a long-term one never, nor what lies behind it, ADR 0108) and, when the lowest milestone with open work has fewer than `scheduler.wavePromoteAt` open cards, the next
   milestone's near-term backlog, one wave at a time. Each runs through the head's `promote_card` (scope cap, risk,
   undo log) with a comment naming why. A backlog card above `scheduler.scopeCap` is first split by the replan session
   into chained pieces under the cap, in the background (FIX-225): its first piece is promoted, the others follow by `dependsOn`, and a
-  failed split is told to the head once, never retried while the scope is the same. A spec-backed card is never split (its pieces would read back with the whole spec phase's scope): the head is told once to split the phase in the spec.
+  failed split is told to the head once, never retried while the scope is the same. A long-term backlog card is never
+  promoted or started by boros (ADR 0108): `planPromotions` drops it, `Economy.eligible` and `launch` refuse it, and
+  triage skips it; only the user's `promote_card` or a move to the near-term lane makes it Ready. A Ready card it holds
+  (`longTermHolds`) is told to the head once and listed once in the digest with the card and its lane, and keeps no
+  eat alive. A spec-backed card is never split (its pieces would read back with the whole spec phase's scope): the head is told once to split the phase in the spec.
 - **Specs written by heads** (`pipeline/spec-docs.ts`, `specs/writer.ts`, ADR 0036): a head's `create_spec` holds
   one spec per repository. Each is rendered and checked with the spec reader first; any error refuses the whole
   action back to the chat, with the reader's errors, before anything is written. Each valid spec takes the next free

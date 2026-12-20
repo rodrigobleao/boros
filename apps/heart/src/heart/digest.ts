@@ -304,7 +304,7 @@ export class HeartDigest {
     const frozen = frozenContracts(cards);
     const unproduced = unproducedContracts(cards);
     const eat = this.economy.eatState(projectSlug);
-    // A Ready card a long-term backlog card holds waits for the user, not for a slot (ADR 0106): one line, naming it.
+    // A Ready card a long-term backlog card holds waits for the user, not for a slot (ADR 0108): one line, naming it.
     const parked = new Map(longTermHolds(cards).map((h) => [h.card, h]));
     const idle = cards
       .filter(

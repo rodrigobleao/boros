@@ -563,3 +563,143 @@ describe("the heart's idle-with-work alert (boros#1424)", () => {
     expect(items[0]?.detail).toBe(notes[0]);
   });
 });
+
+describe("long-term backlog cards are never started or promoted automatically (boros#1553, ADR 0108)", () => {
+  /** A heart whose project `app` holds these cards (Ready unless given); fangs hang, so a started card stays running. */
+  async function parked(cards: Array<Partial<Card> & { id: string }>) {
+    const fangs: string[] = [];
+    const t = setup({
+      respond: (opts) => (opts.level === "planner" || opts.level === "investigator" ? "ok" : "working"),
+      hang: (opts) => {
+        if (opts.level === "planner" || opts.level === "investigator") return false;
+        const id = /(APP-\d+)/.exec(opts.cwd ?? "")?.[1];
+        if (id && !fangs.includes(id)) fangs.push(id);
+        return true;
+      },
+    });
+    t.settings.update({ scheduler: { wavePromoteAt: 0 } });
+    const project = t.heart.projects.get("app");
+    for (const [i, c] of cards.entries())
+      await t.backend.createCard(
+        project,
+        Card.parse({
+          ...newCard(c.id),
+          writeScope: [`src/${c.id}/**`],
+          project: "app",
+          status: "ready",
+          createdAt: `2026-12-0${i + 1}T00:00:00Z`,
+          ...c,
+        }),
+      );
+    const status = (id: string) => t.backend.cards.get(`app/${id}`)?.status;
+    const round = async () => {
+      t.heart.economy.setEat("app", "eating", null);
+      await t.heart.tick();
+    };
+    return { ...t, project, fangs, status, round };
+  }
+
+  const longTerm = {
+    status: "backlog" as const,
+    backlog: "long-term" as const,
+    writeScope: ["src/later/**"],
+  };
+
+  it("never promotes a long-term dependency of a Ready card and tells the head why once", async () => {
+    const t = await parked([
+      { id: "APP-1", dependsOn: ["APP-2"] },
+      { id: "APP-2", ...longTerm },
+    ]);
+    await t.round();
+    await t.round();
+    expect(t.status("APP-2")).toBe("backlog");
+    expect(t.status("APP-1")).toBe("ready");
+    expect(t.fangs).toEqual([]);
+    const told = t.logged.filter((l) => l.includes("APP-1 waits for APP-2, a long-term backlog card"));
+    expect(told).toHaveLength(1);
+  });
+
+  it("still promotes a near-term dependency next to a long-term one", async () => {
+    const t = await parked([
+      { id: "APP-1", dependsOn: ["APP-2", "APP-3"] },
+      { id: "APP-2", ...longTerm },
+      { id: "APP-3", status: "backlog", backlog: "near-term" },
+    ]);
+    await t.round();
+    expect(t.status("APP-3")).not.toBe("backlog");
+    expect(t.status("APP-2")).toBe("backlog");
+  });
+
+  it("never promotes a long-term card with its wave", async () => {
+    const t = await parked([
+      { id: "APP-1", version: "v0.4", ...longTerm },
+      { id: "APP-2", version: "v0.4", status: "backlog", backlog: "near-term" },
+    ]);
+    t.settings.update({ scheduler: { wavePromoteAt: 3 } });
+    await t.round();
+    expect(t.status("APP-2")).not.toBe("backlog");
+    expect(t.status("APP-1")).toBe("backlog");
+  });
+
+  it("does not keep an eat alive for a Ready card a long-term card holds", async () => {
+    const t = await parked([
+      { id: "APP-1", dependsOn: ["APP-2"] },
+      { id: "APP-2", ...longTerm },
+    ]);
+    await t.round();
+    expect(t.heart.heldUntil("app", await t.heart.cards(t.project))).toBeNull();
+    expect(t.heart.economy.eatState("app").state).not.toBe("eating");
+  });
+
+  it("does not hold other cards: a Ready card on the same files starts", async () => {
+    const t = await parked([
+      { id: "APP-1", dependsOn: ["APP-2"], writeScope: ["src/shared/**"] },
+      { id: "APP-2", ...longTerm },
+      { id: "APP-3", writeScope: ["src/shared/**"] },
+    ]);
+    t.settings.update({ scheduler: { sharedFileConcurrency: 1 } });
+    await t.round();
+    await until(() => t.fangs.length > 0);
+    expect(t.fangs).toEqual(["APP-3"]);
+    expect(t.status("APP-2")).toBe("backlog");
+  });
+
+  it("never starts a long-term card an operator or a bite hands to launch", async () => {
+    const t = await parked([{ id: "APP-1", ...longTerm }]);
+    const card = (await t.heart.cards(t.project)).find((c) => c.id === "APP-1");
+    if (!card) throw new Error("APP-1 is missing");
+    t.heart.launch(t.project, card);
+    expect(t.heart.running.has("app/APP-1")).toBe(false);
+    expect(t.status("APP-1")).toBe("backlog");
+  });
+
+  it("moves a long-term card to Ready when the user promotes it with promote_card", async () => {
+    const t = await parked([{ id: "APP-1", ...longTerm, acceptance: ["works"] }]);
+    await t.heart.executeNow(
+      "app",
+      {
+        action: "promote_card",
+        card: "APP-1",
+        fields: { writeScope: ["src/later/**"], acceptance: ["works"], tokenBudget: 1000, risk: "low" },
+      },
+      undefined,
+      new Map(),
+    );
+    expect(t.status("APP-1")).toBe("ready");
+  });
+
+  it("promotes a dependency once the user moves it to the near-term lane", async () => {
+    const t = await parked([
+      { id: "APP-1", dependsOn: ["APP-2"] },
+      { id: "APP-2", ...longTerm, acceptance: ["works"] },
+    ]);
+    await t.round();
+    expect(t.status("APP-2")).toBe("backlog");
+    const dep = t.backend.cards.get("app/APP-2");
+    if (!dep) throw new Error("APP-2 is missing");
+    await t.backend.updateCard(t.project, { ...dep, backlog: "near-term" });
+    await t.heart.cards(t.project);
+    await t.round();
+    expect(t.status("APP-2")).not.toBe("backlog");
+  });
+});

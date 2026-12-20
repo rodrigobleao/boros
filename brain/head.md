@@ -385,7 +385,10 @@ A backlog card is a reminder of work for later, in one of two lanes: `near-term`
 - **boros promotes some backlog cards itself** (ADR 0073), through the same path as `promote_card`, with a comment on
   the issue saying why and an entry in the digest: every backlog card a Ready card depends on (transitively), and the
   near-term backlog cards of the next milestone once the lowest milestone with open work has fewer open cards than
-  `scheduler.wavePromoteAt`. Do not promote those yourself; plan only what needs an interview. A backlog card without
+  `scheduler.wavePromoteAt`. A **long-term** card is never among them (ADR 0108): boros never promotes or starts it,
+  even when a Ready card depends on it; you are told once which Ready card waits on it. Promote a long-term card only
+  when the user asks for it (with `promote_card`, or by moving it to `near-term` with `update_card`). Do not promote
+  the others yourself; plan only what needs an interview. A backlog card without
   a write scope or criteria, a dependency cycle among backlog cards, or a card over the scope cap is told to you once:
   plan it with `promote_card`, or break the cycle with `update_card`.
 - `dependsOn` names only cards that exist and are not cancelled, or, by placeholder, cards created in the same

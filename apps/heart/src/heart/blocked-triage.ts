@@ -5,6 +5,7 @@ import { REMEDY } from "../pipeline/recovery";
 import { readSplit } from "../pipeline/replan";
 import { ReviewLedger, sentText, type TrackedFinding } from "../pipeline/review";
 import { SavedPullRequest } from "../pipeline/runner/support";
+import { isLongTerm } from "../scheduler/promotion";
 import { CRITERIA_CONSUMER } from "./criteria-reconcile";
 import { registerHeartModule } from "./registry";
 
@@ -496,6 +497,11 @@ async function act(heart: Heart, project: Project, row: TriageRow): Promise<void
   const card = (await heart.cards(project)).find((c) => c.id === row.card);
   if (!card || card.status === "done" || card.status === "cancelled") {
     setStep(heart, row.seq, "done", "skipped: the card is gone or finished");
+    return;
+  }
+  // Moved to the long-term backlog since it blocked: only the user brings it back (ADR 0108).
+  if (isLongTerm(card)) {
+    setStep(heart, row.seq, "done", "skipped: the card is in the long-term backlog");
     return;
   }
   if (row.action === "escalate") return escalate(heart, project, card, row);

@@ -1,6 +1,13 @@
 import { Card } from "@boros/shared";
 import { describe, expect, it } from "vitest";
-import { dependencyPromotions, planPromotions, wavePromotions } from "./promotion";
+import {
+  dependencyPromotions,
+  isLongTerm,
+  longTermHolds,
+  longTermReason,
+  planPromotions,
+  wavePromotions,
+} from "./promotion";
 
 const card = (id: string, extra: Partial<Card> = {}): Card =>
   Card.parse({
@@ -33,7 +40,7 @@ describe("dependencyPromotions", () => {
     const plan = dependencyPromotions([
       card("APP-1", { dependsOn: ["APP-2"] }),
       backlog("APP-2", { dependsOn: ["APP-3"] }),
-      backlog("APP-3", { backlog: "long-term" }),
+      backlog("APP-3"),
       backlog("APP-4"),
     ]);
     expect(plan.promotions.map((p) => [p.card.id, p.neededBy])).toEqual([
@@ -41,6 +48,16 @@ describe("dependencyPromotions", () => {
       ["APP-3", "APP-1"],
     ]);
     expect(plan.cycles).toEqual([]);
+  });
+
+  it("never promotes a long-term dependency, nor what lies behind it, while near-term ones still are", () => {
+    const plan = dependencyPromotions([
+      card("APP-1", { dependsOn: ["APP-2", "APP-3"] }),
+      backlog("APP-2", { backlog: "long-term", dependsOn: ["APP-4"] }),
+      backlog("APP-3"),
+      backlog("APP-4"),
+    ]);
+    expect(plan.promotions.map((p) => [p.card.id, p.neededBy])).toEqual([["APP-3", "APP-1"]]);
   });
 
   it("follows a dependency named by its old alias", () => {
@@ -126,5 +143,49 @@ describe("planPromotions", () => {
       3,
     );
     expect(plan.promotions.map((p) => [p.card.id, p.neededBy])).toEqual([["APP-2", "APP-1"]]);
+  });
+
+  it("never promotes a long-term card, neither as a dependency nor in its wave", () => {
+    const plan = planPromotions(
+      [
+        card("APP-1", { version: "v0.3", dependsOn: ["APP-2"] }),
+        backlog("APP-2", { version: "v0.4", backlog: "long-term" }),
+        backlog("APP-3", { version: "v0.4", backlog: "long-term" }),
+        backlog("APP-4", { version: "v0.4" }),
+      ],
+      3,
+    );
+    expect(ids(plan)).toEqual(["APP-4"]);
+  });
+});
+
+describe("long-term backlog cards", () => {
+  it("tells a long-term backlog card apart from a near-term one and from a card that left the backlog", () => {
+    expect(isLongTerm(backlog("APP-1", { backlog: "long-term" }))).toBe(true);
+    expect(isLongTerm(backlog("APP-2"))).toBe(false);
+    expect(isLongTerm(card("APP-3", { backlog: "long-term" }))).toBe(false);
+  });
+
+  it("names the long-term card a Ready card waits for, directly or behind a near-term card, once per card", () => {
+    const holds = longTermHolds([
+      card("APP-1", { dependsOn: ["APP-3", "APP-4"] }),
+      card("APP-2", { dependsOn: ["APP-5"] }),
+      backlog("APP-3", { backlog: "long-term" }),
+      backlog("APP-4", { backlog: "long-term" }),
+      backlog("APP-5", { dependsOn: ["APP-4"] }),
+      card("APP-6", { dependsOn: ["APP-5"], status: "blocked" }),
+      card("APP-7", { dependsOn: ["APP-8"] }),
+      backlog("APP-8"),
+    ]);
+    expect(holds).toEqual([
+      { card: "APP-1", dependency: "APP-3" },
+      { card: "APP-2", dependency: "APP-4" },
+    ]);
+  });
+
+  it("says the wait reason with the long-term card and its lane", () => {
+    const reason = longTermReason({ card: "APP-1", dependency: "APP-3" });
+    expect(reason).toContain("APP-1 waits for APP-3, a long-term backlog card");
+    expect(reason).toContain("promote_card");
   });
 });

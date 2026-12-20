@@ -89,3 +89,8 @@ added here (see ADR 0028). Each one cites when it was set and the cards that car
     boros keeps running the eats the user turned on (the quota auto-resume, Feast, Always Feasting), and a project
     eat-locked in settings (`feast.eatLocked`) is turned on by no one until the user lifts the lock. (2026-12-11;
     FIX-232)
+17. **A long-term backlog card moves only when the user moves it.** No automatic path promotes it to Ready or starts
+    it: not a Ready card that depends on it, a wave, self-consumption, an eat, triage, an operator or grooming. The
+    user's `promote_card`, or moving it to the near-term lane, does. A Ready card it holds says so (the card and its
+    lane) once in the digest and to the head, keeps no eat alive and holds no other card. (2026-12-20; ADR 0108,
+    boros#1553)

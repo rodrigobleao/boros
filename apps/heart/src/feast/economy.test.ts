@@ -363,6 +363,32 @@ describe("self-consumption", () => {
     expect(t.economy.selfConsumed("app")).toBe(false);
   });
 
+  const longTerm = Card.parse({
+    ...newCard("APP-3"),
+    project: "app",
+    risk: "low",
+    status: "backlog",
+    backlog: "long-term",
+    writeScope: [],
+    acceptance: [],
+    createdAt: "2026-12-05T00:00:00Z",
+  });
+
+  it("never takes a long-term backlog card under self-consumption", () => {
+    const t = selfConsuming();
+    t.economy.assess(["app"], 0);
+    expect(takes(t)).toBe(true);
+    expect(t.economy.eligible("app")(longTerm)).toBe(false);
+  });
+
+  it("never lets an eat start a long-term backlog card", () => {
+    const t = selfConsuming();
+    t.economy.setEat("app", "eating", null);
+    t.economy.assess(["app"], 0);
+    expect(t.economy.eligible("app")(high)).toBe(true);
+    expect(t.economy.eligible("app")(longTerm)).toBe(false);
+  });
+
   it("counts a project that neither eats nor was basked as self-consumed", () => {
     const t = selfConsuming();
     t.economy.assess(["app"], 0);
