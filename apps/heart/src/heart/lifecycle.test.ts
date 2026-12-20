@@ -99,3 +99,23 @@ describe("the restart notification (FIX-80)", () => {
     expect(notice?.title).toBe("APP-1 is resuming");
   });
 });
+
+describe("the heart narrates its event log (boros#314)", () => {
+  it("narrates an event the heart records", async () => {
+    const t = setup({ respond: () => "ok" });
+    t.heart.events.append({
+      kind: "card.merged",
+      project: "app",
+      card: "app#9",
+      actor: "heart",
+      data: { pr: 12 },
+    });
+    await t.heart.eventConsumers.idle();
+    expect(t.heart.narrator.list("app")[0]).toMatchObject({
+      kind: "card.merged",
+      language: "en",
+      source: "template",
+      what: "card app#9 was merged with pull request #12.",
+    });
+  });
+});

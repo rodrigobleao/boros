@@ -63,6 +63,8 @@ export interface HeartDeps {
    */
   doctor?: () => Promise<DoctorResult>;
   signals?: () => LoadSignals;
+  /** The writing role of the narrations (boros#314). Absent, or when it fails, a narration is its fixed English template. */
+  narrate?: import("../narrator/narrator").NarrationWriter;
   /** The power port (boros#1555): what powers the machine now. Absent, the heart watches no battery (tests); the daemon wires `systemPower()`. */
   power?: () => PowerReading;
   now?: () => Date;

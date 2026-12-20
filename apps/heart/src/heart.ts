@@ -43,6 +43,7 @@ import { DenialTracker } from "./judge/denials";
 import { Judge } from "./judge/judge";
 import { Grooming, GroomingUndoLog } from "./loops/grooming";
 import { memoryFor } from "./memory/inject";
+import { NARRATOR_CONSUMER, NARRATOR_LANGUAGE_KEY, Narrator } from "./narrator/narrator";
 import { Notifier } from "./notifications/notifier";
 import { Operator } from "./operator";
 import { processPaths } from "./paths";
@@ -119,6 +120,8 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
   /** The append-only event log and its named consumers (ADR 0072). */
   readonly events: EventLog;
   readonly eventConsumers: EventConsumers;
+  /** Narrates each event of the log (boros#314). */
+  readonly narrator: Narrator;
   /** Records the heart's lifecycle, eats, quota, holds, commands, user messages and notifications. */
   readonly systemEvents: SystemEvents;
   /** The version in `heart.started`, until `heart.stopped` is recorded; null otherwise. */
@@ -445,6 +448,16 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
     // A try that ends otherwise (done without a merge, cancelled, gone from the board) is settled by a consumer of the
     // event log (boros#1428).
     this.eventConsumers.register(BREAKER_TRIAL_CONSUMER, (event) => settleTrialOn(this, event));
+    // Each event is narrated once, from the log through its own cursor, so a restart loses none (boros#314).
+    this.narrator = new Narrator({
+      db: d.db,
+      write: d.narrate,
+      language: () => d.db.kvGet(NARRATOR_LANGUAGE_KEY) ?? "en",
+      added: ({ id, project }) => this.hub.publish({ type: "narration.added", project, id }, project),
+      warn: (m) => d.log?.warn(m),
+      now: this.now,
+    });
+    this.eventConsumers.register(NARRATOR_CONSUMER, (event) => this.narrator.narrate(event));
     this.hub.subscribe("*", (msg) => {
       if (msg.type === "notification" && msg.event === "main.red") {
         const project = msg.url?.match(/^\/p\/([^/?#]+)/)?.[1];
