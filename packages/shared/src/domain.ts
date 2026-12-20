@@ -568,6 +568,19 @@ export type DigestSweep = z.infer<typeof DigestSweep>;
 export const DropSweepItemRequest = z.object({ reason: z.string().trim().min(1).max(500) });
 export type DropSweepItemRequest = z.infer<typeof DropSweepItemRequest>;
 
+/** One Ready card on the critical path of the digest's Grooming section (boros#1190, ADR 0104). */
+export const CriticalPathEntry = z.object({
+  /** 1 for the card the scheduler starts first. */
+  rank: z.number().int().positive(),
+  card: z.string(),
+  title: z.string(),
+  /** How many open cards depend on it, directly or transitively. */
+  unblocks: z.number().int().nonnegative(),
+  /** Why it cannot start yet; empty: it can. */
+  waitsFor: z.array(z.string()),
+});
+export type CriticalPathEntry = z.infer<typeof CriticalPathEntry>;
+
 export const Digest = z.object({
   project: z.string(),
   /** Open items, in the digest's order. */
@@ -592,6 +605,10 @@ export const Digest = z.object({
     .optional(),
   /** The project has one repository: its card ids read `#12` in the digest's text (boros#848); absent: `repo#12`. */
   singleRepo: z.boolean().optional(),
+  /** The Grooming section (boros#1190): the ids of the open items grooming left, and the critical path. */
+  grooming: z
+    .object({ items: z.array(z.number().int().positive()), criticalPath: z.array(CriticalPathEntry) })
+    .optional(),
 });
 export type Digest = z.infer<typeof Digest>;
 
