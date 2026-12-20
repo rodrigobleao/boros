@@ -297,7 +297,12 @@ export class HeartProblems {
         references: [],
         createdAt: this.now().toISOString(),
       };
-      const fix: Card = { ...draft, risk: effectiveRisk(draft, project.slug, this.d.settings.get()) };
+      // The card is its issue (boros#850): its title carries no `<ID> ` prefix.
+      const fix: Card = {
+        ...draft,
+        risk: effectiveRisk(draft, project.slug, this.d.settings.get()),
+        issueIdentity: true,
+      };
       const card = incident
         ? await this.problemIssues().fixCard(incident, fix, {
             create: (c) => this.backend.createCard(project, c),
