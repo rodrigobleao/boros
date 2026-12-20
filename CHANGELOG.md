@@ -6,6 +6,17 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.76] - 2026-12-20
+
+### Added
+
+- boros handles running on battery (boros#1555)
+
+### Fixed
+
+- Check issue titles of sweep, lessons and docs cards for an id prefix (boros#1607)
+- Lessons cards keep the id prefix in their issue title (boros#1616)
+
 ## [0.4.75] - 2026-12-20
 
 ### Added
