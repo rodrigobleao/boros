@@ -138,6 +138,8 @@ export class SweepService {
     const card = await this.d.backend.createCard(project, {
       ...draft,
       risk: effectiveRisk(draft, project.slug, { scope: this.d.scope() }),
+      // The card is its issue (boros#850): its title carries no `<ID> ` prefix.
+      issueIdentity: true,
     });
     this.d.ledger.take(
       project.slug,
@@ -262,6 +264,8 @@ export class SweepService {
     const card = await this.d.backend.createCard(project, {
       ...draft,
       risk: effectiveRisk(draft, project.slug, { scope: this.d.scope() }),
+      // The card is its issue (boros#850): its title carries no `<ID> ` prefix.
+      issueIdentity: true,
     });
     this.d.ledger.close(project.slug, item.id, "promoted", `${reason} (${card.id})`);
     await this.d.backend
