@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { type Card, commandLine } from "@boros/shared";
 import { z } from "zod";
 import type { Heart } from "../heart";
+import { refuseOutsideGrooming } from "../loops/grooming-guard";
 import { PREY_SLUG } from "../projects";
 import { actionCards, dependsOnFailed, HeadAction, needsTap, resolveActionRefs } from "../sessions/protocol";
 import { holdsChanges, replacing } from "./actions";
@@ -243,6 +244,16 @@ export class HeartHeadBatches {
       outcome.failures.push(refused);
       failed.push({ name, why: killed, cards });
       this.endAction(row, "not_run", refused);
+      return;
+    }
+    // A grooming session sends only create_cards, update_card and cancel_card (ADR 0104): anything else is refused
+    // here, before a command runs or an action waits for the user.
+    const outside = refuseOutsideGrooming(this, sessionId, action);
+    if (outside) {
+      this.noteForHead(project, outside, sessionId);
+      outcome.failures.push(outside);
+      failed.push({ name, why: outside, cards });
+      this.endAction(row, "failed", outside);
       return;
     }
     if (action.action === "run_command") {

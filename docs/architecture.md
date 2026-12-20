@@ -596,12 +596,14 @@ take the room); once a quota window of a runtime its turn may run on (the pick o
 `quotaGuard`, only critical
 (flow-stopping) incidents wake it. The kill switch, an open breaker and `incidents.operator.enabled: false` stop it.
 
-Nightly grooming's actions pass a guard in `executeNow` (`apps/heart/src/loops/grooming-guard.ts`, ADR 0104): a
-session marked as grooming may only send `create_cards`, `update_card` and `cancel_card` on Ready and backlog cards,
-cancels only duplicates (`duplicate of <ID>`), and creates at most `loops.dailyCardCap` cards per project per day; a
-refused action fails with its reason and is recorded as a note in the project's digest
-([settings](operations/settings.md#nightly-groomings-guard)). The runbook that starts and marks the session is a
-sibling card (boros#1188).
+Nightly grooming's actions pass a guard (`apps/heart/src/loops/grooming-guard.ts`, ADR 0104): the head batch runner
+refuses any action of a session marked as grooming other than `create_cards`, `update_card` and `cancel_card` before
+it runs or waits for the user, and `executeNow` judges those three: Ready and backlog cards no run holds, held in
+`editing` while the action runs; no priority change; a narrowing `update_card` of a Ready card runs the HEART-114
+replan instead; cancels only of duplicates (`duplicate of <ID>`); at most `loops.dailyCardCap` new cards per project
+per day, reserved before the first is created. A refused action fails with its reason and is recorded as a note in the
+project's digest ([settings](operations/settings.md#nightly-groomings-guard)). The runbook that starts and marks the
+session is a sibling card (boros#1188).
 
 ### Roles and runtimes
 

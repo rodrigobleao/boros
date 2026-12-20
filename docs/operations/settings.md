@@ -375,17 +375,31 @@ time and its source.
 A grooming session (HEART-33, [ADR 0104](../adr/0104-ouroboros-loops.md)) acts through the head's card actions, each
 audited with undo, but a guard (`apps/heart/src/loops/grooming-guard.ts`, boros#1187) lets only some of them run:
 
-- `create_cards`, `update_card` and `cancel_card`, and only on Ready and backlog cards of its own project. A
-  `promote_card`, any other action, or an action on a running, in-review or done card is refused.
-- A `cancel_card` only cancels a duplicate: its reason starts `duplicate of <ID>`, naming another card that stays
-  open and that grooming did not create itself. A card too large is narrowed in place with `update_card` and its
-  remainder is a new card depending on it, never cancelled and recreated.
-- `loops.dailyCardCap` (5): the cards grooming may create in one project in one day (the heart's local day, counted in
-  kv `grooming.created:<project>:<day>`); a `create_cards` that would pass it is refused with that reason.
+- `create_cards`, `update_card` and `cancel_card`, and only on Ready and backlog cards of its own project that no run
+  holds (a card whose run is starting still reads Ready). A `promote_card`, a command, an action that waits for the
+  user, any other action, or an action on a running, in-review or done card is refused before it runs or waits. While
+  an allowed action runs it holds its cards (the heart's `editing` set), so no run starts on them and no other edit
+  interleaves.
+- An `update_card` never changes `priority`, `rank` or `priorityCritical`: the order is the heart's critical path.
+- An `update_card` that narrows a card (fewer acceptance criteria or write scope entries) is a split: on a Ready card
+  the HEART-114 replan runs instead (`Heart.replan`), which narrows the card in place and creates its remainder as new
+  cards chained to it by `dependsOn`, each audited with undo; the replan is told how many new cards the cap leaves, and
+  its remainder counts toward the cap (a replan can still answer with more pieces than that: they are created and
+  counted). A backlog card is not split by grooming: the replan splits it when it is promoted.
+- A `cancel_card` only cancels a duplicate: its reason starts `duplicate of <ID>`, where `<ID>` is a card reference
+  (`#12`, `web#12` or `WEB-3`) naming another card of the project that is neither done nor cancelled and that grooming
+  did not create the same day. A card is never cancelled and recreated.
+- `loops.dailyCardCap` (5): the cards grooming may create in one project in one day (the heart's local day), its own
+  `create_cards` and its splits' remainders. Kv `grooming.created:<project>:<day>` keeps the cards created, each on the
+  day it was created, and a reservation per action still running, written before its first card is created and
+  dropped when it ends: a heart that stops in between keeps counting what the action may have made. A `create_cards`
+  that would pass the cap, or a split with no room left, is refused with that reason. Every card grooming creates, a
+  backlog card too, is audited with undo.
 
-A refusal fails the action with its reason, which the session hears, and is recorded as a note in the project's digest.
-A session is grooming once it is marked (kv `grooming.session:<id>`, `markGroomingSession`); the runbook that starts and
-marks it is a sibling card (boros#1188), so until it lands no session is guarded.
+A refusal fails the action with its reason, which the session hears, and is recorded as a note in the project's digest;
+a duplicate reference that is no card reference is never quoted. A session is grooming once it is marked (kv
+`grooming.session:<id>`, `markGroomingSession`); the runbook that starts and marks it is a sibling card (boros#1188), so
+until it lands no session is guarded.
 
 ## The operator's budget
 
