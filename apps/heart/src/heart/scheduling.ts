@@ -2031,7 +2031,8 @@ export class HeartScheduling {
 
   /**
    * Promotes the backlog cards boros starts by itself (HEART-148, ADR 0073): the backlog dependencies of Ready cards,
-   * transitively, and the next milestone's near-term backlog once the lowest is nearly done; never a long-term card
+   * transitively, and the next near-term wave once the lowest milestone is nearly done, until none is left (ADR 0110);
+   * never a long-term card
    * (ADR 0109), whose Ready dependents are told to the head once instead. Each goes through the
    * head's promote_card (scope cap, risk, audit in the digest) and gets a comment saying why. A near-term card without
    * a write scope or criteria is pulled instead (boros#1558, heart/backlog-pull.ts): its own session plans it, or

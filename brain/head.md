@@ -385,8 +385,10 @@ A backlog card is a reminder of work for later, in one of two lanes: `near-term`
   scheduler starts it only after X is done, on a default branch that already has X.
 - **boros promotes some backlog cards itself** (ADR 0073), through the same path as `promote_card`, with a comment on
   the issue saying why and an entry in the digest: every near-term backlog card a Ready card depends on, directly or
-  through other near-term backlog cards, and the near-term backlog cards of the next milestone once the lowest
-  milestone with open work has fewer open cards than `scheduler.wavePromoteAt`. A **long-term** card is never among
+  through other near-term backlog cards, and, once the lowest milestone with open work has fewer open cards than
+  `scheduler.wavePromoteAt`, the next wave: the lowest milestone, in version order, that still holds near-term backlog
+  cards, never more than one milestone past the lowest one with open work. Waves follow until no near-term card is
+  left, the last milestone's own included (ADR 0110). A **long-term** card is never among
   them (ADR 0109): boros never promotes or starts it, even when a Ready card depends on it, and the chain stops
   there: a near-term card that the Ready card reaches only through a long-term one is not promoted for it either.
   You are told once which Ready card waits on which long-term card; that Ready card stays Ready, starts nothing and

@@ -3,7 +3,8 @@ import { dependencyResolver } from "./dependencies";
 
 /**
  * Which backlog cards boros promotes to Ready by itself (HEART-148, ADR 0073): the backlog dependencies of Ready cards,
- * transitively, and the near-term backlog of the next delivery wave once the current one is nearly done (ADR 0066).
+ * transitively, and the near-term backlog of the next delivery wave once the current one is nearly done (ADR 0066),
+ * wave after wave until none is left, the last milestone included (ADR 0110).
  * Pure: the heart runs each promotion through the head's promote_card path. A long-term backlog card is never promoted
  * or started by boros itself (ADR 0109): only the user's promote_card, or moving it to near-term, makes it Ready.
  */

@@ -306,8 +306,9 @@ scheduler:
       onlyNew: true
       add:
         - apps/heart/src/pipeline/runner.ts
-  # Delivery waves (ADR 0066): when the lowest milestone with open work has fewer open cards than this, boros promotes
-  # the next milestone's near-term backlog cards to Ready by itself. 0 never promotes a wave.
+  # Delivery waves (ADR 0066, 0110): when the lowest milestone with open work has fewer open cards than this, boros
+  # promotes the next wave (the lowest milestone still holding near-term backlog cards) to Ready by itself, until none
+  # is left. 0 never promotes a wave.
   wavePromoteAt: 3
   # After this many minutes with free agent slots, quota available and Ready cards but no card started, the
   # idle-with-work detector notes it for the head and adds one digest item naming each hold and how long it held.
