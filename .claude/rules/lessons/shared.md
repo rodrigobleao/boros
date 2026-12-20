@@ -17,3 +17,4 @@ when it is no longer true.
 - review_findings.state is read by the card story (packages/shared/src/card-story.ts StoryFinding enum) and by older releases: never store a new state value there; keep extra per-finding data in kv (boros#1279)
 - A notification id must be a UUID (notification.created's `notification` is z.uuid() in packages/shared/src/events.ts): derive a deterministic one (notifications/notifier.ts notificationId) for idempotent emits (boros#1069)
 - Never run `tsc -b` in packages/shared: it emits .js files into src and a tsbuildinfo; typecheck it with `tsc --noEmit -p .` (boros#1523)
+- packages/shared tests cannot import node:fs/node:path (no Node types in its tsconfig); a test that reads an ADR or doc belongs in apps/heart (boros#1519)
