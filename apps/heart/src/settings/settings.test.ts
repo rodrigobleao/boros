@@ -9,6 +9,7 @@ import {
   type RoleAssignment,
   type RuntimeId,
   type Settings,
+  SettingsSchema,
 } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import YAML from "yaml";
@@ -119,6 +120,20 @@ describe("SettingsStore", () => {
     });
     expect(s.get().notifications.events["breaker.opened"]).toBe("active");
     expect(s.get().scope.projects.boros).toContain("apps/heart/src/safety/**");
+  });
+
+  it("ships a daily card cap of 5 for grooming (HEART-33)", () => {
+    const raw = (file: string) => YAML.parse(readFileSync(join(brain, file), "utf8"));
+    expect(raw("defaults.yaml").loops).toEqual({ dailyCardCap: 5 });
+    expect(raw("defaults.d/loops.yaml")).toEqual({ dailyCardCap: 5 });
+    const { s } = store();
+    expect(s.get().loops.dailyCardCap).toBe(5);
+  });
+
+  it("parses a settings file without a loops section with a daily card cap of 5 (HEART-33)", () => {
+    const defaults = YAML.parse(readFileSync(join(brain, "defaults.yaml"), "utf8"));
+    delete defaults.loops;
+    expect(SettingsSchema.parse(defaults).loops.dailyCardCap).toBe(5);
   });
 
   it("provides a cache dir per package manager with the variables that point at it", () => {

@@ -13,6 +13,7 @@ import { githubSection } from "./settings/github";
 import { incidentsSection } from "./settings/incidents";
 import { interviewSection } from "./settings/interview";
 import { lessonsSection } from "./settings/lessons";
+import { loopsSection } from "./settings/loops";
 import { notificationsSection } from "./settings/notifications";
 import { operatorSection } from "./settings/operator";
 import { pipelineSection } from "./settings/pipeline";
@@ -87,6 +88,7 @@ export const SETTINGS_SECTIONS = {
   slo: sloSection,
   ci: ciSection,
   pipeline: pipelineSection,
+  loops: loopsSection,
 };
 
 export const SettingsSchema = z.object(SETTINGS_SECTIONS);
