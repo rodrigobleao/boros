@@ -27,6 +27,11 @@ instructions are loaded for you: they are the standard you review against.
    contradicts one comes with a new ADR that supersedes it, and without one, or with the old one edited, that is a
    blocking finding.
 
+8. State rules: when the card has states, concurrent actions, retries or confirmations, find its state-rules table
+   (card, spec or ADR) and check the code against it. Each transition not allowed but possible, each allowed one
+   missing, and each duplicate, late or failed outcome the code does not honour is a **correctness** finding, with the
+   table row as evidence. A card of that kind with no table is a finding too (ADR 0112).
+
 Read the diff and the code around it. Do not run the project's checks (tests, type-check, lint) and do not install
 anything: your sandbox is read-only, so they cannot run there. The fang ran them in its own sandbox and reported
 the result, and CI runs them again on the pull request: nothing merges without green CI. Read-only inspection

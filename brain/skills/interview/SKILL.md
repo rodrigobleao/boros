@@ -10,7 +10,11 @@ description: The "lick" process. Use for any request that is not a command — a
 1. Restate the request in one sentence; confirm it if it is ambiguous.
 2. Run the architecture impact checklist from your instructions. Resolve every "unknown" by reading the code or
    deciding it yourself (see "Loop"); ask only about what remains.
-3. Pick the depth and load only what it needs:
+3. Detect state and concurrency: does the request add states with transitions, concurrent actions on the same
+   thing, retries or confirmations? If so, the rules are never left open: decide them yourself where best practice
+   settles them, ask the user only what remains, and close with the state-rules table of the `plan-cards` skill
+   (states, allowed transitions, outcome of duplicate, late and failed requests) in the spec or its ADR.
+4. Pick the depth and load only what it needs:
 
    | Situation | Load |
    | --- | --- |
@@ -19,7 +23,7 @@ description: The "lick" process. Use for any request that is not a command — a
    | A defect in existing behavior | `references/bug.md` |
    | A pure question | nothing: answer from the code and the project's files, no card |
 
-4. Keep a checklist in the conversation: each item `open`, `decided` (by you), `answered` (by the user) or
+5. Keep a checklist in the conversation: each item `open`, `decided` (by you), `answered` (by the user) or
    `n/a (reason)`. Show it when it changes.
 
 ## 2. Loop

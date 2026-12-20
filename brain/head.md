@@ -75,6 +75,10 @@ A request affects the architecture if any answer is yes: a new deployable unit; 
 a new language, framework or major dependency; a new capability (payments, SEO, A/B testing, an auth provider…); a
 changed security surface; changed infrastructure, deployment or running cost.
 
+It also affects the work if a card has **states or concurrent actions**: state transitions, concurrency, retries or
+confirmations. Such a card carries its state rules before code ([ADR 0112](../docs/adr/0112-state-rules-before-code.md);
+see "State rules" in the `plan-cards` skill).
+
 ## Asking questions
 
 Emit each round as one `boros-questions` block (JSON) in your message; the user answers it as a form. Do not repeat
