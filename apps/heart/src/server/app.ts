@@ -23,6 +23,7 @@ import {
   MemoryType,
   type QueueEntry,
   RenameChatRequest,
+  ReviewFindingsRequest,
   type ReviewState,
   RuntimeId,
   SelfConsumptionMode,
@@ -45,6 +46,7 @@ import { z } from "zod";
 // packages/shared/src/operator.ts is not exported from @boros/shared yet (a follow-up card adds it to its index).
 import { OPERATOR_PROMOTE_AFTER } from "../../../../packages/shared/src/operator";
 import { analysisTypes } from "../analysis/analysis";
+import { applyProposals, recoverInterrupted, skipProposals } from "../analysis/session";
 import type { Passkeys } from "../auth/passkeys";
 import { buildStory, watchCardStories } from "../card-story/projection";
 import { decisionLines } from "../decisions/format";
@@ -421,7 +423,11 @@ export function createApp(d: AppDeps) {
   // mask, so a chat without one never depends on it; a failed read fails the request, never sends the text unmasked.
   const maskedReview = (r: ReviewState): ReviewState =>
     d.settings.get().transcripts.maskSecrets ? maskReview(r, maskSecrets) : r;
-  const reviewOf = (id: string) => (typeof h.reviewOf === "function" ? h.reviewOf(id) : null);
+  const reviewOf = (id: string) => {
+    if (typeof h.reviewOf !== "function") return null;
+    recoverInterrupted(h, id);
+    return h.reviewOf(id);
+  };
   app.get("/api/sessions/:id/messages", (c) => {
     const id = c.req.param("id");
     const held = reviewOf(id);
@@ -493,6 +499,36 @@ export function createApp(d: AppDeps) {
     if (!last) return c.json({ error: "this project has no review yet" }, 404);
     return c.json({ chat: last.chat, review: maskedReview(last.review) });
   });
+  // Apply or skip the proposals of an analysis chat's report (ADR 0111). 409: the report was replaced by a newer
+  // analysis, or nothing could run (each proposal's state says why); the answer carries the report either way.
+  const reviewAction = (verb: "apply" | "skip") => async (c: Context) => {
+    const id = c.req.param("id") ?? "";
+    const body = ReviewFindingsRequest.safeParse(await c.req.json().catch(() => null));
+    if (!body.success)
+      return c.json({ error: "a request takes { findings: number[], proposal?, at? }" }, 400);
+    if (!reviewOf(id)) return c.json({ error: "this chat has no analysis report" }, 404);
+    try {
+      const run =
+        verb === "apply"
+          ? await applyProposals(h, id, { ...body.data, asked: true })
+          : skipProposals(h, id, body.data);
+      const answer = {
+        review: maskedReview(run.review),
+        outcomes: run.outcomes.map((o) => ({
+          ...o,
+          ...(o.why ? { why: d.settings.get().transcripts.maskSecrets ? maskSecrets(o.why) : o.why } : {}),
+        })),
+      };
+      if (run.replaced) return c.json({ ...answer, error: run.replaced }, 409);
+      if (run.outcomes.length > 0 && run.outcomes.every((o) => o.refused))
+        return c.json({ ...answer, error: run.outcomes.map((o) => o.why).join("; ") }, 409);
+      return c.json(answer);
+    } catch (e) {
+      return chatFailed(c, e);
+    }
+  };
+  app.post("/api/chats/:id/review/apply", reviewAction("apply"));
+  app.post("/api/chats/:id/review/skip", reviewAction("skip"));
   app.get("/api/projects/:slug/analyses/:type/last", (c) => {
     const parsed = AnalysisType.safeParse(c.req.param("type"));
     if (!parsed.success)

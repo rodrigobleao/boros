@@ -1,7 +1,16 @@
 import type { ReviewState } from "@boros/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useContext, useEffect, useState } from "react";
-import { canStart, type LastAnalysis, lastCostLine, proposalLine, reviewChanged } from "../lib/analysis";
+import {
+  allowed,
+  canStart,
+  type LastAnalysis,
+  lastCostLine,
+  proposalLabels,
+  reviewChanged,
+  stateOf,
+  stateText,
+} from "../lib/analysis";
 import { api } from "../lib/api";
 import { LiveContext } from "../lib/hooks";
 
@@ -42,8 +51,28 @@ export function useReviewUpdates(chatId: string | undefined): void {
   }, [live, chatId, qc]);
 }
 
-/** An analysis report in the chat, read-only: every finding with its evidence and each proposal as text. */
+/** Apply or skip proposals of a chat's report; the heart's answer is the report's new state, read again. */
+function useReviewAction(chatId: string | undefined, verb: "apply" | "skip", at: string) {
+  const qc = useQueryClient();
+  const [error, setError] = useState<string | null>(null);
+  const mutation = useMutation({
+    mutationFn: (body: { findings: number[]; proposal?: number }) =>
+      api("POST", `/api/chats/${encodeURIComponent(chatId ?? "")}/review/${verb}`, { ...body, at }),
+    onMutate: () => setError(null),
+    onError: (e) => setError(e instanceof Error ? e.message : String(e)),
+    // A refusal or a failure also changes what the report shows: read it again either way.
+    onSettled: () => qc.invalidateQueries({ queryKey: ["messages", chatId] }),
+  });
+  return { mutation, error };
+}
+
+/** An analysis report in the chat: every finding with its evidence and each proposal with its state, Apply and Skip. */
 export function AnalysisReport({ review }: { review: ReviewState }) {
+  const chatId = review.chat;
+  const apply = useReviewAction(chatId, "apply", review.at);
+  const skip = useReviewAction(chatId, "skip", review.at);
+  const labels = proposalLabels(review.report);
+  const busy = apply.mutation.isPending || skip.mutation.isPending;
   return (
     <section className="rounded-xl border border-border bg-surface px-4 py-3 text-sm">
       <h3 className="font-medium">{review.report.type} analysis</h3>
@@ -66,15 +95,46 @@ export function AnalysisReport({ review }: { review: ReviewState }) {
             </ul>
             {f.proposals.length > 0 && (
               <ul className="mt-1">
-                {f.proposals.map((p, k) => (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: proposals never reorder
-                  <li key={`${k}-${proposalLine(p)}`}>Proposal: {proposalLine(p)}</li>
-                ))}
+                {f.proposals.map((_, k) => {
+                  const status = stateOf(review, i, k);
+                  const can = allowed(status.state);
+                  const label = labels[i]?.[k] ?? "";
+                  return (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: proposals never reorder
+                    <li key={`${k}-${label}`} className="flex flex-wrap items-center gap-2">
+                      <span>Proposal: {label}</span>
+                      <span className="text-muted">[{stateText(status)}]</span>
+                      {chatId && can.apply && (
+                        <button
+                          type="button"
+                          className={ACTION}
+                          disabled={busy}
+                          aria-label={`Apply ${label}`}
+                          onClick={() => apply.mutation.mutate({ findings: [i], proposal: k })}
+                        >
+                          {status.state === "failed" ? "Retry" : "Apply"}
+                        </button>
+                      )}
+                      {chatId && can.skip && (
+                        <button
+                          type="button"
+                          className={ACTION}
+                          disabled={busy}
+                          aria-label={`Skip ${label}`}
+                          onClick={() => skip.mutation.mutate({ findings: [i], proposal: k })}
+                        >
+                          Skip
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </li>
         ))}
       </ol>
+      {(apply.error ?? skip.error) && <p role="alert">{apply.error ?? skip.error}</p>}
     </section>
   );
 }

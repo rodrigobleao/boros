@@ -1,5 +1,5 @@
 import { commandLine, type RunCommandAction } from "@boros/shared";
-import { handleAnalysisOutput } from "../analysis/session";
+import { confirmationSettled, handleAnalysisOutput } from "../analysis/session";
 import type { Heart } from "../heart";
 import { type HeadAction, parseQuestions } from "../sessions/protocol";
 import { replacing } from "./actions";
@@ -203,12 +203,15 @@ export class HeartHeadOutput {
     this.pendingActions.delete(id);
     this.hub.publish({ type: "actions.updated" }, pending.project);
     this.confirmedAction(id, "running");
+    confirmationSettled(this, pending.sessionId, id, "started");
     try {
       await this.execute(pending.project, pending.action, pending.sessionId ?? undefined);
       this.confirmedAction(id, "done");
+      confirmationSettled(this, pending.sessionId, id, { ok: true });
     } catch (e) {
       this.confirmedAction(id, "failed");
       const why = e instanceof Error ? e.message : String(e);
+      confirmationSettled(this, pending.sessionId, id, { ok: false, why });
       this.d.log?.warn(
         `confirmed ${pending.action.action} in ${pending.project ?? "the global chat"} failed: ${why}`,
       );
@@ -230,6 +233,7 @@ export class HeartHeadOutput {
     this.pendingActions.delete(id);
     this.hub.publish({ type: "actions.updated" }, pending.project);
     this.confirmedAction(id, "not_run");
+    confirmationSettled(this, pending.sessionId, id, { ok: false, why: "you rejected it" });
     this.noteForHead(
       pending.project,
       `The user rejected: ${pending.summary}`,

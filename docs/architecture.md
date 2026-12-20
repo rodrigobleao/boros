@@ -661,17 +661,29 @@ it starts, never an estimate, and keeps Start disabled until that is read. The b
 
 The accepted report is kept with the chat, and `GET /api/sessions/:id/messages` hands it to the UI as
 `ChatMessage.review` on the message that announces it, so the chat shows the report itself: its findings, evidence,
-recommendation and each proposal as text. The report in the UI is read-only: it has no Apply or Skip control, and the
-heart has no route to apply or skip a proposal from it. What happens to the proposals on acceptance follows the chat's
-mode and is unchanged: in an **autonomous** chat every finding with a proposal is attempted as soon as the report is
-accepted, and a proposal that needs the user's tap (an offered command, a release, an adoption) is queued in the chat
-for it as any head action is; in a **manual** chat nothing runs. When the report is accepted the heart publishes `review.updated`, on which
-the UI reads the chat's messages again. The report's text is masked like transcripts when `transcripts.maskSecrets` is
-on.
+recommendation and each proposal as text, with an **Apply** and a **Skip** control per proposal.
+
+Each proposal is in one state ([ADR 0111](adr/0111-analysis-proposal-states.md)): `pending`, `running`,
+`waiting_confirmation`, `applied`, `failed` or `skipped`. The allowed transitions are `pending` → `running` or
+`skipped`; `running` → `applied`, `failed` or `waiting_confirmation`; `waiting_confirmation` → `running` or `failed`;
+`failed` → `running` (Apply again retries it) or `skipped`; `applied` and `skipped` are final. `POST
+/api/chats/:id/review/apply` and `POST /api/chats/:id/review/skip` take `{ findings, proposal?, at? }`. Apply runs a
+`pending` or `failed` proposal as its own audited action; any other state runs nothing and the answer says why (409
+when nothing could run). Skip never touches a proposal that is running or waiting for confirmation. When the user
+confirms a queued proposal in the chat, the report shows it `applied`, or `failed` with the reason. After a restart of
+the heart, a proposal left `running` follows the head action it ran as when the report is next read (`applied` when
+the heart finished it, `failed` with the reason when it failed, still `running` only while the heart finishes it), and
+one whose queued confirmation was lost is `failed`, so Apply retries it. `at` is the report's
+time: a newer analysis replaced it, the route answers 409 and runs nothing, also for the proposals not yet started. In
+an **autonomous** chat every proposal is attempted as soon as the report is accepted, through the same states and the
+unchanged action gates: one that needs the user's tap (an offered command, a release, an adoption) ends
+`waiting_confirmation`; in a **manual** chat nothing runs until the user asks. Every change of a state, and the
+acceptance of a report, publishes `review.updated`, on which the UI reads the chat's messages again. The report's text
+and the reasons are masked like transcripts when `transcripts.maskSecrets` is on.
 
 A new analysis type is added by one file in `brain/analyses/` (its question, sources and checklist); the file name is the
 type. No code changes: the heart lists the types from that folder (`GET /api/analyses/types`), and the **Analyze**
-control offers exactly those. The decision is recorded in [ADR 0106](adr/0106-backlog-review.md).
+control offers exactly those. The decisions are recorded in [ADR 0106](adr/0106-backlog-review.md) and [ADR 0111](adr/0111-analysis-proposal-states.md).
 
 ### Roles and runtimes
 

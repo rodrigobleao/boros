@@ -4,8 +4,12 @@ import {
   AnalysisProposal,
   AnalysisReport,
   ChatMessage,
+  canTransition,
+  PROPOSAL_STATES,
+  PROPOSAL_TRANSITIONS,
   parseAnalysisReport,
   ReviewState,
+  transition,
 } from "./index";
 
 const evidence = { source: "inspector", ref: "inspect_cards", quote: "3 cards blocked" };
@@ -102,5 +106,27 @@ describe("review API schemas", () => {
     });
     const m = ChatMessage.parse({ id: "1", sessionId: "s", role: "assistant", text: "t", at: "a", review });
     expect(m.review?.applied).toEqual([]);
+  });
+});
+
+describe("proposal states (ADR 0111)", () => {
+  const allowed: Record<string, string[]> = {
+    pending: ["running", "skipped"],
+    running: ["applied", "failed", "waiting_confirmation"],
+    waiting_confirmation: ["running", "failed"],
+    failed: ["running", "skipped"],
+    applied: [],
+    skipped: [],
+  };
+
+  it("rejects every transition the ADR does not allow", () => {
+    for (const from of PROPOSAL_STATES)
+      for (const to of PROPOSAL_STATES) {
+        const ok = allowed[from]?.includes(to) ?? false;
+        expect(canTransition(from, to), `${from} -> ${to}`).toBe(ok);
+        if (ok) expect(transition(from, to)).toBe(to);
+        else expect(() => transition(from, to), `${from} -> ${to}`).toThrow();
+      }
+    expect(Object.keys(PROPOSAL_TRANSITIONS).sort()).toEqual([...PROPOSAL_STATES].sort());
   });
 });
