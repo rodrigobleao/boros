@@ -43,6 +43,7 @@ import { DenialTracker } from "./judge/denials";
 import { Judge } from "./judge/judge";
 import { Grooming, GroomingUndoLog } from "./loops/grooming";
 import { memoryFor } from "./memory/inject";
+import { usageAllowsNarration } from "./narrator/budget";
 import { narrationLanguage } from "./narrator/language";
 import { NARRATOR_CONSUMER, Narrator } from "./narrator/narrator";
 import { sessionWriter } from "./narrator/writer";
@@ -455,6 +456,7 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
       db: d.db,
       write: d.narrate ?? ((input) => sessionWriter(this.sessions)(input)),
       language: () => narrationLanguage((key) => d.db.kvGet(key)),
+      mayWrite: () => usageAllowsNarration(this.economy, d.db),
       added: ({ id, project }) => this.hub.publish({ type: "narration.added", project, id }, project),
       warn: (m) => d.log?.warn(m),
       now: this.now,

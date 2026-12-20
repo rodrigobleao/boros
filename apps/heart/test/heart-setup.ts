@@ -6,6 +6,7 @@ import type { Card } from "@boros/shared";
 import { type CardsBackend, MemoryBackend } from "../src/core/backend";
 import { Db } from "../src/db/database";
 import { Heart, type HeartDeps } from "../src/heart";
+import { NARRATOR_LANGUAGE_KEY } from "../src/narrator/language";
 import { borosPaths } from "../src/paths";
 import type { LockfileExec } from "../src/pipeline/recovery";
 import { FakeAdapter, type FakeScript } from "../src/runtimes/fake";
@@ -147,6 +148,8 @@ export function setup(
   const fake = new FakeAdapter(script);
   const backend = new MemoryBackend();
   const db = new Db(":memory:");
+  // Never the machine's locale: on a non-English one the narrator would start a writing session (boros#314).
+  db.kvSet(NARRATOR_LANGUAGE_KEY, "en");
   const logged: string[] = [];
   heart = new Heart({
     log: { warn: (m: string) => logged.push(`warn ${m}`) },
