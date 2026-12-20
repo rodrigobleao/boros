@@ -21,3 +21,16 @@ describe("quality.dualReviewRisks (boros#1522)", () => {
       expect(qualitySection.safeParse({ ...before, dualReviewRisks: bad }).success).toBe(false);
   });
 });
+
+describe("quality.reviewRoundCap (boros#1523)", () => {
+  it("defaults to 8 rounds, also for a settings file from before it", () => {
+    expect(qualitySection.parse(before).reviewRoundCap).toBe(8);
+  });
+
+  it("accepts a whole number of rounds from 1 to 50 and rejects anything else", () => {
+    expect(qualitySection.parse({ ...before, reviewRoundCap: 1 }).reviewRoundCap).toBe(1);
+    expect(qualitySection.parse({ ...before, reviewRoundCap: 50 }).reviewRoundCap).toBe(50);
+    for (const bad of [0, -3, 2.5, 51, "8", null])
+      expect(qualitySection.safeParse({ ...before, reviewRoundCap: bad }).success).toBe(false);
+  });
+});

@@ -421,7 +421,7 @@ runs. One action follows, checked in this order:
   (HEART-114) rewrites the card as its first piece (`update_card`) and creates the others (`create_cards`), chained by
   `dependsOn`; the first piece keeps the card's id, branch and pull request and goes back to Ready with the split's
   brief. Once per card: a piece of a split that stops as too wide again, or a split that cannot be made, escalates;
-- **retry** on the card's branch for `review_exhausted` after the rescue round (the causes in `RETRIED_CAUSES`), with
+- **retry** on the card's branch for `review_exhausted` (the causes in `RETRIED_CAUSES`), with
   an instruction that quotes the open review findings of its pull request (from the review ledger) and the criteria
   to check. At most 2 per card and cause and 4 per card. It is scheduled as the card's automatic retry (ADR 0040),
   the instruction added to its stop reason, after a backoff of 5 minutes tripled at each further retry of the card
@@ -783,7 +783,13 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
    earlier and now waits for stops depending on it, and a dependency that would close a cycle is refused and reported
    once on the issue.
 7. A **chew** session reviews. Only blocking findings that cite evidence or a rule, and that a separate verifier
-   session confirms against the code, go back to the fang, up to the configured rounds (ADR 0048). Nits are posted as
+   session confirms against the code, go back to be fixed (ADR 0048). Rounds continue while they make progress (ADR
+   0106): the open blocking findings, counted by identity in the review ledger, fall from one round to the next. The
+   fang fixes the first `quality.maxReviewRounds` reviews; later fixes are rescue rounds on the rescue role's model,
+   and a retry starts at the level reached. Two rounds in a row without progress stop the card for
+   `review_exhausted` with a reason triage reads as too wide, so it splits the card; the card's `tokenBudget` (spent by
+   the fixing sessions) and `quality.reviewRoundCap` always end the loop. A confirmed essential finding still open
+   never merges: it goes back to the fixer. Nits are posted as
    one comment on the PR, pre-existing problems become follow-up cards; neither starts a round. The first review of a
    medium or high risk pull request (`quality.dualReviewRisks`) has two reviewers, each on the whole diff: the second
    avoids the first one's family, so the routing matrix gives two families when it has them, and a pair of one family

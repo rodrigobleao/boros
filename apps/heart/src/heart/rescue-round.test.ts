@@ -139,37 +139,33 @@ describe("the rescue round (HEART-112)", () => {
     expect(t.backend.prs[0]?.merged).toBe(true);
   });
 
-  it("blocks the card for the digest when the third round fails, summing up the three rounds", async () => {
+  it("stops the card for a split, with the rounds summed up, when two rounds in a row make no progress (ADR 0107)", async () => {
     const t = await rescuing({ review: (n) => changes(`problem ${n}`) });
     await t.bite();
     expect(t.status()).toBe("blocked");
+    // Round 1's fix is the fang's, round 3's the rescue AI's; each review leaves one more finding open (1, 2, 3).
     expect(t.rescues()).toHaveLength(1);
-    expect(t.reviews()).toBe(3);
     const stop = t.stops().at(-1) ?? "";
     expect(stop).toContain("**Cause:** `review_exhausted`");
-    expect(stop).toContain("after 3 rounds, the last by the rescue AI");
-    expect(stop).toContain("**Review round 3 (after the rescue round):**");
-    expect(stop).toContain("No automatic retry");
+    expect(stop).toContain(
+      "no progress for 2 rounds in a row (open blocking findings after each round: 1, 2, 3)",
+    );
+    expect(stop).toContain("after 3 rounds, the later fixes by the rescue AI fake-rescue-model");
+    expect(stop).toContain("**Review round 3 (the last):**");
     await pastTriage(t.heart());
+    // Triage splits instead of retrying; this replan gives no pieces, so it escalates and the digest says why.
     expect(triageRows(t.heart(), "app", "APP-1")[0]).toMatchObject({
-      action: "retry",
+      action: "split",
       cause: "review_exhausted",
+      outcome: "escalated: the split failed",
     });
-    // Triage's retry is scheduled, not taken back, and a card waiting for it stays out of the digest.
-    expect(t.heart().recovery.get("app", "APP-1")?.dueAt).not.toBeNull();
-    // Once its retries are spent (each run reviews again, never rescuing a second time) the digest sums up the rounds.
-    for (let i = 0; i < 6 && t.heart().recovery.get("app", "APP-1")?.dueAt; i++) {
-      await t.later(3_600_000);
-      await t.bite();
-      await pastTriage(t.heart());
-    }
     expect(t.heart().recovery.get("app", "APP-1")?.dueAt).toBeNull();
-    expect(t.rescues()).toHaveLength(1);
+    // The digest lists the card with the reason it stopped.
     const item = (await t.heart().digestOf("app")).items.find((i) => i.ref === "APP-1");
-    expect(item?.detail ?? item?.title ?? "").toContain("round 1 asked 1 change, round 2 asked 1 change");
+    expect(item?.detail ?? item?.title ?? "").toContain("no progress for 2 rounds in a row");
   });
 
-  it("never runs a fourth round, also after a restart", async () => {
+  it("starts a retry at the rescue level the card reached, also after a restart (ADR 0107)", async () => {
     const t = await rescuing({ review: (n) => changes(`problem ${n}`) });
     await t.bite();
     expect(t.status()).toBe("blocked");
@@ -180,11 +176,16 @@ describe("the rescue round (HEART-112)", () => {
     expect(t.status()).toBe("blocked");
     expect(t.heart().recovery.get("app", "APP-1")?.dueAt).toBeNull();
 
-    // Even a retry the user asks for runs the fang's rounds only.
+    // A retry the user asks for fixes every review on the rescue AI: the fang gets no fix turn.
+    const fangFixes = () =>
+      t.fake.messages.filter((m) => m.text.startsWith("The review requested changes")).length;
+    const fixesBefore = fangFixes();
+    const rescuesBefore = t.rescues().length;
     await t.heart().retryCard("app", "APP-1", "The user retried it.");
     await t.bite();
-    expect(t.rescues()).toHaveLength(1);
-    expect(t.status()).toBe("blocked");
+    expect(fangFixes()).toBe(fixesBefore);
+    expect(t.rescues().length).toBeGreaterThan(rescuesBefore);
+    expect(new Set(t.rescues().map((r) => r.model))).toEqual(new Set([RESCUE_MODEL]));
   });
 
   it("retries once a card blocked by an exhausted review before the rescue round existed, and rescues it", async () => {
@@ -219,16 +220,17 @@ describe("the rescue round (HEART-112)", () => {
       why: "cause review_exhausted has no automatic retry",
     });
     await t.later(0);
+    expect(t.heart().recovery.get("app", "APP-1")?.attempts.review_exhausted).toBe(1);
     await t.bite();
     expect(t.status()).toBe("blocked");
-    expect(t.rescues()).toHaveLength(1);
+    const rescues = t.rescues().length;
+    expect(rescues).toBeGreaterThan(0);
     await pastTriage(t.heart());
-    // Triage's retry brings the card back to Ready; its run reviews again but the rescue round stays spent.
+    // Its next stop is not picked up again: the one retry for a card from before the rescue round was spent.
     await t.later(3_600_000);
-    expect(t.status()).toBe("ready");
-    await t.bite();
+    await t.heart().idle();
     expect(t.status()).toBe("blocked");
-    expect(t.rescues()).toHaveLength(1);
+    expect(t.rescues()).toHaveLength(rescues);
   });
 
   it("lets the rescue round widen the write scope through the usual widening rules", async () => {

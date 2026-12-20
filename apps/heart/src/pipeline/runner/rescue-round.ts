@@ -14,16 +14,20 @@ export type { ReviewRoundFindings };
 
 /** What a rescue round leaves: its fix committed (the review follows), or the card stopped. */
 export type RescueResult =
-  | { kind: "fixed"; ai: string | null; report: FangReport }
+  | { kind: "fixed"; ai: string | null; session: string; report: FangReport }
   | { kind: "stopped"; outcome: Outcome };
 
-/** How many changes each round asked, for the digest's one-line summary. */
+/**
+ * How many changes each round asked, for the digest's one-line summary. `ai` is the rescue AI that made the later
+ * fixes, or null when the fang made them all.
+ */
 export function roundsSummary(rounds: ReviewRoundFindings[], ai: string | null): string {
   const asked = rounds.map(
     (r) => `round ${r.round} asked ${r.findings.length} change${r.findings.length === 1 ? "" : "s"}`,
   );
   const last = rounds.at(-1)?.findings[0] ?? "";
-  return `Review still requests changes after ${rounds.length} rounds, the last by the rescue AI${ai ? ` ${ai}` : ""}: ${asked.join(", ")}. Still open: ${last}`;
+  const by = ai ? `, the later fixes by the rescue AI ${ai}` : "";
+  return `Review still requests changes after ${rounds.length} rounds${by}: ${asked.join(", ")}. Still open: ${last}`;
 }
 
 /** Every round's findings in full, for the stop comment on the issue. */
@@ -31,18 +35,20 @@ export function roundsAppendix(rounds: ReviewRoundFindings[]): string {
   return rounds
     .map(
       (r, i) =>
-        `**Review round ${r.round}${i === rounds.length - 1 ? " (after the rescue round)" : ""}:**\n${r.findings.map((f, n) => `${n + 1}. ${f}`).join("\n")}`,
+        `**Review round ${r.round}${i === rounds.length - 1 ? " (the last)" : ""}:**\n${r.findings.map((f, n) => `${n + 1}. ${f}`).join("\n")}`,
     )
     .join("\n\n");
 }
 
 /**
- * The rescue round (HEART-112): one clean executor session in the rescue role fixes the card on its branch. It resumes
+ * A rescue round (HEART-112, ADR 0107): one clean executor session in the rescue role fixes the card on its branch, for
+ * a review round after `quality.maxReviewRounds` (or any round of a card that reached that level before). It resumes
  * no earlier session and is given no transcript (#1281): its brief holds the card, where the branch stands, every
  * unresolved finding, the recorded decisions and the attempts so far, and its history tool reads the rest of the
- * card's own history. Its round is spent before it starts, so a restart never runs a second one. It may ask to widen
- * the write scope like any fang; files it changes outside the scope stop the card for `out_of_scope`. What the round
- * came to (outcome, duration, brief size, tokens, history reads) is recorded when it ends.
+ * card's own history. The card's rescue level is recorded before the session starts, so a retry or a restart starts
+ * at it again; there is no limit of one rescue per card. It may ask to widen the write scope like any fang; files it
+ * changes outside the scope stop the card for `out_of_scope`. What the round came to (outcome, duration, brief size,
+ * tokens, history reads) is recorded when it ends.
  */
 export async function rescueRound(
   runner: CardRunner,
@@ -61,12 +67,14 @@ export async function rescueRound(
     /** Why a retried card was blocked: the brief reads it back from the retry's record, like the history tool. */
     earlier: string | null;
     pr?: number;
+    /** The review round the fix is for (the review that follows it); 3 by default, the first rescue round. */
+    round?: number;
   },
 ): Promise<RescueResult> {
   const { project, card, risk, worktree, base } = r;
   const stopped = (outcome: Outcome): RescueResult => ({ kind: "stopped", outcome });
   const scope = { project: project.slug, card: card.id };
-  // Read before the round is spent: a brief without the commit it starts from would waste the card's one rescue.
+  // Read before the level is recorded: a round that cannot say which commit it starts from does not start.
   let head: string;
   try {
     head = await new Git(worktree).head();
@@ -148,7 +156,7 @@ export async function rescueRound(
   runner.d.tell(
     project.slug,
     r.fang,
-    `A stronger AI${ai ? ` (${ai})` : ""} takes a third round: the rescue round.`,
+    `A stronger AI${ai ? ` (${ai})` : ""} fixes round ${r.round ?? 3}: a rescue round.`,
   );
   // The rescue session is the card's fang while it works: cancelling, scope answers and replies reach it.
   const entry = runner.active.get(`${project.slug}/${card.id}`);
@@ -169,7 +177,7 @@ export async function rescueRound(
       card,
       id,
       worktree,
-      "Take the third round now: address every finding of the reviews. Finish with the boros-report block.",
+      "Take this rescue round now: address every finding of the reviews. Finish with the boros-report block.",
     );
     if (!report || runner.cancelledWhy(project, card)) {
       restore();
@@ -209,11 +217,11 @@ export async function rescueRound(
     restore();
     measure("fixed", id);
     runner.d.sessions.end(id);
-    return { kind: "fixed", ai, report };
+    return { kind: "fixed", ai, session: id, report };
   } catch (e) {
     restore();
-    // Parked for a quota reset more than a day away (boros#1298): the round was cut short, not spent. Its work is kept
-    // on the branch, and the card's next run may take the rescue round again.
+    // Parked for a quota reset more than a day away (boros#1298): the round was cut short before it could work, so the
+    // level it recorded is given back. Its work is kept on the branch.
     const parked = e instanceof QuotaParked;
     if (parked) runner.d.recovery?.refundRescue(project.slug, card.id);
     try {

@@ -1,7 +1,12 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { Card, type Risk } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
-import { approve, newCard, report, setup, stopHeart } from "../../../test/heart-setup";
+import { approve, newCard, report, setup, stopHeart, until } from "../../../test/heart-setup";
+import { triageRows } from "../../heart/blocked-triage";
 import type { StartOptions } from "../../runtimes/types";
+import type { TrackedFinding } from "../review";
+import { mergeBlockers, nextRoundStep, openBlocking } from "./reviewing";
 
 afterEach(stopHeart);
 
@@ -176,5 +181,279 @@ describe("the dual first review (boros#1522)", () => {
     expect(t.status()).toBe("done");
     expect(t.reviews).toHaveLength(1);
     expect(t.reviewBodies().some((b) => b.includes("Reviewers"))).toBe(false);
+  });
+});
+
+/** The rescue brief's heading (pipeline/rescue-brief.ts): what tells a rescue session apart. */
+const RESCUE = "### Third review round (rescue)";
+const isRescue = (o: StartOptions) => o.instructions.includes(RESCUE);
+const isReplanner = (o: StartOptions) => o.instructions.includes("You are the boros replanner");
+const FILES = ["src/mod/f00.ts", "src/mod/f01.ts", "src/mod/f02.ts", "src/mod/f03.ts"];
+
+/** A verdict that raises `findings` and calls the earlier findings `resolved` (by number) fixed. */
+const later = (findings: unknown[], resolved: number[] = []) =>
+  `\`\`\`boros-verdict\n${JSON.stringify({
+    verdict: findings.length > 0 ? "changes" : "approve",
+    findings,
+    previous: resolved.map((n) => ({ finding: n, state: "resolved" })),
+  })}\n\`\`\``;
+
+/** Five correctness findings, each in a file of its own, that keep their identity across rounds. */
+const FIVE = FILES.concat("src/mod/f04.ts").map((file, i) => finding(`defect ${i + 1}`, file, 1));
+
+/** Round n raises FIVE from its n-th on and resolves the earlier ones: the open findings fall by one a round. */
+const falling = (n: number) =>
+  later(
+    FIVE.slice(n - 1),
+    Array.from({ length: n - 1 }, (_, i) => i + 1),
+  );
+
+/**
+ * One low-risk card APP-1 over FILES whose n-th review (n from 1, verifiers aside) `review(n, split)` answers, `split`
+ * telling whether a replan ran. The verifier confirms every finding; the rescue role is a fake AI of its own model; a
+ * replanner answers with two pieces unless `replan` is false.
+ */
+async function looping(
+  review: (n: number, split: boolean) => string,
+  opts: { tokenBudget?: number; replan?: boolean; before?: (env: ReturnType<typeof setup>) => void } = {},
+) {
+  let reviews = 0;
+  let replans = 0;
+  let fixes = 0;
+  const fangFixes: string[] = [];
+  const env = setup({
+    respond: (o, text) => {
+      if (isVerifier(o)) {
+        const count = (o.instructions.match(/^\d+\. /gm) ?? []).length;
+        return `\`\`\`boros-verification\n${JSON.stringify({
+          findings: Array.from({ length: count }, (_, i) => ({
+            finding: i + 1,
+            confirmed: true,
+            why: "seen",
+          })),
+        })}\n\`\`\``;
+      }
+      if (isReplanner(o)) {
+        replans++;
+        if (opts.replan === false) return "I cannot split this card.";
+        return `\`\`\`boros-replan\n${JSON.stringify({
+          pieces: [
+            { title: "First half", acceptance: ["the first half works"], writeScope: FILES.slice(0, 2) },
+            { title: "Second half", acceptance: ["the second half works"], writeScope: FILES.slice(2) },
+          ],
+        })}\n\`\`\``;
+      }
+      if (o.level === "investigator" && text.startsWith("Review the change"))
+        return review(++reviews, replans > 0);
+      if (!isRescue(o) && text.startsWith(FIX)) fangFixes.push(text);
+      // Every fix commits something, or the loop guard holds a round on the same commit and review (boros#1425).
+      if (text.startsWith(FIX) || isRescue(o)) {
+        mkdirSync(join(o.cwd, "src/mod"), { recursive: true });
+        writeFileSync(
+          join(o.cwd, o.cwd.endsWith("APP-1") ? "src/mod/f01.ts" : "src/mod/f02.ts"),
+          `fix ${++fixes}\n`,
+        );
+      }
+      return report("done");
+    },
+    writes: (o) => ({ [o.cwd.endsWith("APP-1") ? "src/mod/f00.ts" : "src/mod/f03.ts"]: "a\n" }),
+  });
+  env.settings.update({
+    roles: { rescue: [{ runtime: "fake", tier: "reasoning", model: "rescue-model" }] },
+    quality: { approvalRisks: [] },
+  });
+  const project = env.heart.projects.get("app");
+  await env.backend.createCard(
+    project,
+    Card.parse({
+      ...newCard("APP-1"),
+      project: "app",
+      writeScope: FILES,
+      tokenBudget: opts.tokenBudget ?? 300_000,
+      createdAt: "2026-12-08T00:00:00Z",
+      status: "ready",
+    }),
+  );
+  opts.before?.(env);
+  const bite = async (id = "APP-1") => {
+    await env.heart.command("app", "bite", id);
+    await env.heart.idle();
+  };
+  await bite();
+  return {
+    ...env,
+    project,
+    bite,
+    reviews: () => reviews,
+    replans: () => replans,
+    fangFixes,
+    rescues: () => env.fake.sessions.filter(isRescue),
+    status: (id = "APP-1") => env.backend.cards.get(`app/${id}`)?.status,
+    stops: () =>
+      env.backend.comments
+        .filter((c) => c.card === "APP-1" && c.body.startsWith("### boros stopped this card"))
+        .map((c) => c.body),
+    /** Wait for blocked-card triage to be done with APP-1's newest stop. */
+    triaged: async () => {
+      const stop = env.heart.recovery.stops.list("app", "APP-1").at(-1)?.id;
+      await until(() =>
+        triageRows(env.heart, "app", "APP-1").some((r) => r.stopId === stop && r.step === "done"),
+      );
+      return triageRows(env.heart, "app", "APP-1").at(-1);
+    },
+  };
+}
+
+const tracked = (id: number, state: TrackedFinding["state"], extra: Partial<TrackedFinding> = {}) => ({
+  id,
+  state,
+  summary: `finding ${id}`,
+  openedRound: 1,
+  updatedRound: 1,
+  ...extra,
+});
+
+const step = (over: Partial<Parameters<typeof nextRoundStep>[0]>) =>
+  nextRoundStep({
+    round: 1,
+    open: 3,
+    previousOpen: null,
+    stalled: 0,
+    maxReviewRounds: 2,
+    reviewRoundCap: 8,
+    rescueReached: false,
+    tokensUsed: 0,
+    tokenBudget: 300_000,
+    ...over,
+  });
+
+describe("review rounds continue while they make progress (boros#1523)", () => {
+  it("continues past quality.maxReviewRounds while the open blocking findings fall, then merges", async () => {
+    const t = await looping((n) => falling(n));
+    expect(t.status()).toBe("done");
+    // Five findings, one fewer each round: the sixth review approves, past the default two rounds.
+    expect(t.reviews()).toBe(6);
+    expect(t.backend.prs[0]?.merged).toBe(true);
+  });
+
+  it("counts progress by identity, so replacing old findings with as many new ones is not progress", () => {
+    const before = openBlocking([tracked(1, "open"), tracked(2, "open")], []);
+    const after = openBlocking(
+      [tracked(1, "resolved"), tracked(2, "resolved"), tracked(3, "open"), tracked(4, "open")],
+      [],
+    );
+    expect([...after]).toEqual(["F3", "F4"]);
+    expect(step({ round: 2, open: after.size, previousOpen: before.size })).toEqual({
+      kind: "fix",
+      by: "rescue",
+      stalled: 1,
+    });
+    // A reworded finding keeps its number, so it is one identity; a failing check counts as itself.
+    const sent = [
+      "the handle leaks [F3] (correctness)",
+      "The heart ran the checks again and they fail: lint",
+    ];
+    expect(openBlocking([tracked(3, "open"), tracked(5, "deferred")], sent).size).toBe(2);
+    expect(step({ round: 2, open: 1, previousOpen: 2 })).toMatchObject({ kind: "fix", stalled: 0 });
+  });
+
+  it("runs the fixes from review round 3 on the rescue role's model, one clean rescue session a round", async () => {
+    const t = await looping((n) => falling(n));
+    expect(t.status()).toBe("done");
+    // The fang fixes the first review; the fixes for rounds 3 to 6 are rescue rounds, never limited to one.
+    expect(t.fangFixes).toHaveLength(1);
+    expect(t.rescues()).toHaveLength(4);
+    expect(new Set(t.rescues().map((r) => r.model))).toEqual(new Set(["rescue-model"]));
+    expect(step({ round: 1 })).toMatchObject({ kind: "fix", by: "fang" });
+    expect(step({ round: 2, open: 2, previousOpen: 3 })).toMatchObject({ kind: "fix", by: "rescue" });
+  });
+
+  it("starts a retry at the rescue level the card already reached, never back at the fang", async () => {
+    const t = await looping((n) => (n === 1 ? later([FIVE[0]]) : approve), {
+      before: (env) => env.heart.recovery.spendRescue("app", "APP-1"),
+    });
+    expect(t.status()).toBe("done");
+    expect(t.fangFixes).toHaveLength(0);
+    expect(t.rescues()).toHaveLength(1);
+    expect(step({ round: 1, rescueReached: true })).toMatchObject({ kind: "fix", by: "rescue" });
+  });
+
+  it("splits a card after two rounds in a row without progress, and each piece goes through the full review", async () => {
+    const same = later([FIVE[0]]);
+    const t = await looping((_n, split) => (split ? approve : same));
+    // One finding open after each of three reviews: the fang's fix and a rescue round made no progress.
+    expect(t.reviews()).toBe(3);
+    expect(t.rescues()).toHaveLength(1);
+    expect(t.stops().at(-1)).toContain("no progress for 2 rounds in a row");
+    expect(t.stops().at(-1)).toContain("**Cause:** `review_exhausted`");
+    expect(await t.triaged()).toMatchObject({ action: "split", outcome: "split" });
+    const second = [...t.backend.cards.values()].find((c) => c.title === "Second half");
+    expect(second).toBeDefined();
+    const reviewsBefore = t.reviews();
+    await t.bite();
+    expect(t.status()).toBe("done");
+    await t.bite(second?.id);
+    expect(t.status(second?.id)).toBe("done");
+    // Both pieces were reviewed, each in its own run.
+    expect(t.reviews()).toBe(reviewsBefore + 2);
+    const reviewed = t.heart.sessions
+      .list("app")
+      .filter((s) => s.kind === "chew" && s.title.startsWith("Review "))
+      .map((s) => s.title);
+    expect(reviewed).toContain(`Review ${second?.id}`);
+    expect(step({ round: 3, open: 1, previousOpen: 1, stalled: 1 })).toEqual({ kind: "split", stalled: 2 });
+  });
+
+  it("lists a card that cannot be split in the digest with the reason", async () => {
+    const t = await looping(() => later([FIVE[0]]), { replan: false });
+    expect(t.status()).toBe("blocked");
+    expect(await t.triaged()).toMatchObject({ action: "split" });
+    expect(t.replans()).toBeGreaterThan(0);
+    const notes = t.db.all<{ title: string; detail: string }>(
+      "SELECT title, detail FROM digest_items WHERE ref LIKE 'blocked-triage:%' ORDER BY rowid",
+    );
+    expect(notes.at(-1)?.title).toContain("APP-1: triage could not split it");
+    expect(notes.at(-1)?.detail).toContain("the split could not be made");
+  });
+
+  it("ends the loop at quality.reviewRoundCap rounds, even while they make progress", async () => {
+    const t = await looping((n) => falling(n), {
+      before: (env) => env.settings.update({ quality: { reviewRoundCap: 3 } }),
+    });
+    expect(t.status()).toBe("blocked");
+    expect(t.reviews()).toBe(3);
+    expect(t.stops().at(-1)).toContain("quality.reviewRoundCap (3)");
+    expect(t.stops().at(-1)).toContain("**Cause:** `review_exhausted`");
+    expect(step({ round: 8, open: 1, previousOpen: 2 })).toEqual({ kind: "cap" });
+  });
+
+  it("ends the loop when the fixing sessions used the card's token budget", async () => {
+    const t = await looping((n) => falling(n), { tokenBudget: 100 });
+    expect(t.status()).toBe("blocked");
+    // Without the budget the sixth review approves (see above): the budget ended the rounds before it.
+    expect(t.reviews()).toBeLessThan(6);
+    expect(t.stops().at(-1)).toContain("**Cause:** `budget_exhausted`");
+    expect(t.stops().at(-1)).toContain("used the card's token budget");
+    expect(step({ round: 2, open: 1, previousOpen: 2, tokensUsed: 300_000 })).toMatchObject({
+      kind: "budget",
+    });
+  });
+
+  it("never merges with a confirmed correctness, security, acceptance or docs finding open, and still defers tests, refactor and style", () => {
+    const findings = [
+      tracked(1, "open", { class: "correctness" }),
+      tracked(2, "open", { class: "security" }),
+      tracked(3, "open", { class: "acceptance" }),
+      tracked(4, "open", { class: "docs" }),
+      tracked(5, "open"),
+      tracked(6, "open", { class: "tests" }),
+      tracked(7, "open", { class: "refactor" }),
+      tracked(8, "open", { class: "style" }),
+      tracked(9, "resolved", { class: "correctness" }),
+      tracked(10, "deferred", { class: "style" }),
+      tracked(11, "disputed", { class: "correctness" }),
+    ];
+    expect(mergeBlockers(findings).map((f) => f.id)).toEqual([1, 2, 3, 4, 5]);
+    expect(mergeBlockers(findings.filter((f) => f.id > 5))).toEqual([]);
   });
 });

@@ -214,7 +214,7 @@ describe("the rescue round's clean session (#1281)", () => {
     expect(rescueRoundMetrics(t.db, "app", "APP-2")).toBeNull();
   });
 
-  it("does not start, and keeps the card's one rescue round, when the branch's head commit cannot be read", async () => {
+  it("does not start, and records no rescue level, when the branch's head commit cannot be read", async () => {
     const head = Git.prototype.head;
     let breakNext = false;
     vi.spyOn(Git.prototype, "head").mockImplementation(function (this: Git) {
@@ -223,12 +223,13 @@ describe("the rescue round's clean session (#1281)", () => {
       return Promise.reject(new Error("fatal: bad object HEAD"));
     });
     const t = await rescued({}, (env) => {
-      // The runner asks whether the round is still unspent right before it starts it: its next read is the round's.
-      const recovery = env.heart.recovery;
-      const used = recovery.rescueUsed.bind(recovery);
-      recovery.rescueUsed = (project, card) => {
-        breakNext = true;
-        return used(project, card);
+      // The second review's findings are recorded right before its fix, a rescue round: its next read is the round's.
+      const attempts = env.heart.runner.attempts;
+      const reviewed = attempts.reviewed.bind(attempts);
+      let reviews = 0;
+      attempts.reviewed = (project, card, findings) => {
+        if (++reviews === 2) breakNext = true;
+        reviewed(project, card, findings);
       };
     });
     expect(t.rescue).toBeUndefined();

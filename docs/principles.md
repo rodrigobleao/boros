@@ -58,10 +58,16 @@ added here (see ADR 0028). Each one cites when it was set and the cards that car
 
 10. **Quality comes from skills, evals and tests, not from human confirmation.** Changes to boros's own brain,
     skills, prompts or models pass the eval suite; autonomy shrinks by itself when the orchestrator's SLOs or error
-    budgets are spent, and there is a kill switch. (2026-12-05; HEART-30, HEART-36)
+    budgets are spent, and there is a kill switch. (2026-12-05; HEART-30, HEART-36) **boros never merges a known
+    defect to fix it later:** a confirmed correctness, security, acceptance or docs finding still open holds the merge
+    and goes back to the fixer; review rounds continue while they make progress, a card that stops making progress is
+    split, and only polish (tests beyond the criteria, refactors, style) is deferred to later work. (2026-12-20; ADR
+    0106, boros#1523)
 11. **Measure what happened, never estimate before.** Usage is recorded per model call in a vendor-neutral shape,
-    with API-equivalent cost; no card has a token budget; spending never stops a card, only stalls and anomalies
-    change its strategy. (2026-12-05; HEART-16, HEART-14)
+    with API-equivalent cost. A card's token budget is a bound, never an estimate to plan by: a run past it is
+    extended once by itself, a second overrun stops the card for `budget_exhausted`, and the budget also ends its
+    review rounds (ADR 0107); otherwise only stalls and anomalies change its strategy. (2026-12-05; HEART-16,
+    HEART-14; 2026-12-20, boros#1523)
 12. **Any AI model can play any role it is capable of.** Nothing outside a runtime adapter assumes one vendor; the
     review uses a different model family than the author when one is available. (2026-12-03, ADR 0009; HEART-17)
 13. **Plans follow professional practice:** cards are specified from research on how established software does it,
