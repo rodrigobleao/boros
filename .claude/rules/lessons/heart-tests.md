@@ -88,3 +88,4 @@ when it is no longer true.
 - In heart tests never await heart.idle() while a review session hangs on purpose: it waits for the running card and the test times out with no assertion (apps/heart/src/heart/update-drain.test.ts) (boros#1390)
 - A heart test proving an event consumer's effect must assert that effect before calling the consumer's handler by hand for a redelivery check, or it passes without the consumer (apps/heart/src/heart/incident-notify.test.ts) (boros#1238)
 - Heart test fixtures that open a red-main breaker (safety.mainRed or notify('main.red')) must record the incident with t.heart.mainHealth.set(project, repo, { phase: 'red', … }) first, since the breaker closes when Safety's mainRed reads no incident (apps/heart/src/heart/breaker-trial.test.ts, breaker-ci.test.ts) (boros#1451)
+- Card statuses are in_progress and review (not running/in_review): Card.parse rejects the others in heart test fixtures (boros#1187)
