@@ -6,6 +6,20 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.75] - 2026-12-20
+
+### Added
+
+- Grooming loops: Grooming section and critical path in the digest (boros#1190)
+- Analysis report: apply and skip each proposal, with explicit proposal states (boros#1519)
+
+### Fixed
+
+- Long-term backlog cards are never started or promoted automatically (boros#1553)
+- A runtime that does not open counts as unavailable (boros#1554)
+- The UI does not render the digest's Grooming section (boros#1572)
+- Near-term backlog cards reach Ready by themselves, interviewed first when needed (boros#1558)
+
 ## [0.4.74] - 2026-12-20
 
 ### Fixed
