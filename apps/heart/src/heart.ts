@@ -1011,7 +1011,8 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
       // The drain waits only for the agent turns under way (HEART-118), never for cards to finish: between turns
       // they are checkpointed. A card waiting for the user runs no turn, so it never holds the update.
       turning: () => this.lessons.isBusy() || this.runner.turnsRunning().length > 0,
-      parkTurns: (maxMs) => this.runner.parkTurns(maxMs),
+      // Through the gate's holders: the battery hold closes the same gate (boros#1555).
+      parkTurns: (maxMs) => this.parkTurnsForUpdate(maxMs),
       checkpoint: () => this.checkpointRunning(),
       batchMs: () => d.settings.get().scheduler.updateBatchMinutes * 60_000,
       // The drain happens only before an update that replaces the session supervisor (ADR 0058).

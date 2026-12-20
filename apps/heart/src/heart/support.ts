@@ -18,6 +18,7 @@ import type { LockfileExec } from "../pipeline/recovery";
 import type { ReleaseHost } from "../release/host";
 import type { RuntimeAdapter, SessionSupervisor } from "../runtimes/types";
 import type { LoadSignals } from "../scheduler/parallel";
+import type { PowerReading } from "../scheduler/power";
 import {
   type ActionCards,
   type BacklogNewCard,
@@ -62,6 +63,8 @@ export interface HeartDeps {
    */
   doctor?: () => Promise<DoctorResult>;
   signals?: () => LoadSignals;
+  /** The power port (boros#1555): what powers the machine now. Absent, the heart watches no battery (tests); the daemon wires `systemPower()`. */
+  power?: () => PowerReading;
   now?: () => Date;
   /** Clone URL of a GitHub repository (tests point it to local folders). */
   referenceUrl?: (github: string) => string;

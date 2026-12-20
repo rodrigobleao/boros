@@ -23,6 +23,7 @@ import { FakeAdapter } from "./runtimes/fake";
 import { SupervisedSessions } from "./runtimes/supervised";
 import { ensureSupervisor } from "./runtimes/supervisor-process";
 import type { RuntimeAdapter, RuntimeStatus } from "./runtimes/types";
+import { systemPower } from "./scheduler/power";
 import { MacKeychain, MemoryKeyStore } from "./secrets/keys";
 import { KeyProxy } from "./secrets/proxy";
 import { createApp } from "./server/app";
@@ -156,6 +157,8 @@ export async function startHeart(opts: { demo?: boolean } = {}) {
   const heart = new Heart({
     log,
     supervisor,
+    // The machine's real power source (boros#1555): only the daemon reads it; a heart without this port watches none.
+    power: systemPower(),
     paths,
     db,
     settings,
