@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { lessonsSection, type Settings } from "@boros/shared";
 import { describe, expect, it } from "vitest";
@@ -8,6 +8,7 @@ import { tempDir } from "../../test/temp";
 import { type CardsBackend, MemoryBackend } from "../core/backend";
 import { CardIds } from "../db/card-ids";
 import { Db } from "../db/database";
+import { nextRoundStep } from "../pipeline/runner/reviewing";
 import { GENERAL_LESSONS_FILE } from "./lesson-areas";
 import {
   consolidationTitle,
@@ -30,6 +31,9 @@ const LESSONS_CONSOLIDATE_AFTER = LESSONS.consolidateAfter;
 const DB_FILE = ".claude/rules/lessons/db.md";
 
 const HOUR = 60 * 60_000;
+
+/** The configured default card budget the tests hand to the service (`cards.defaultTokenBudget`). */
+const DEFAULT_CARD_BUDGET = 300_000;
 
 /** A store on an empty database, with a clock the test moves. */
 function store() {
@@ -266,6 +270,7 @@ describe("the lessons service", () => {
       approvalRisks: () => [],
       scope: () => ({ projects: {} }) as unknown as Settings["scope"],
       lessons: () => LESSONS,
+      defaultTokenBudget: () => DEFAULT_CARD_BUDGET,
       notify: () => {},
       mergeLock: (fn) => fn(),
       merged: () => {},
@@ -350,6 +355,49 @@ describe("the lessons service", () => {
     const card = s.lessonCards().find((c) => c.title.startsWith("Consolidate"));
     expect(card?.status).toBe("ready");
     expect(card?.id).not.toMatch(/^(RESCUE|ADOPT|LESSONS)-/);
+  });
+
+  it("drafts the consolidation card with the configured default card budget, not 1", async () => {
+    const s = service();
+    s.store.add(
+      "app",
+      "web",
+      "APP-2",
+      Array.from(
+        { length: LESSONS_CONSOLIDATE_AFTER },
+        (_, i) => `distinct rule number${i} about topic${i} only`,
+      ),
+    );
+    await s.publish();
+    const card = s.lessonCards().find((c) => c.title.startsWith("Consolidate"));
+    expect(card?.tokenBudget).toBe(DEFAULT_CARD_BUDGET);
+  });
+
+  it("sends a consolidation card back to its fang after a first review that asks for changes at 54345 tokens", async () => {
+    const s = service();
+    s.store.add(
+      "app",
+      "web",
+      "APP-2",
+      Array.from(
+        { length: LESSONS_CONSOLIDATE_AFTER },
+        (_, i) => `distinct rule number${i} about topic${i} only`,
+      ),
+    );
+    await s.publish();
+    const card = s.lessonCards().find((c) => c.title.startsWith("Consolidate"));
+    const step = nextRoundStep({
+      round: 1,
+      open: 1,
+      previousOpen: null,
+      stalled: 0,
+      maxReviewRounds: 2,
+      reviewRoundCap: 6,
+      rescueReached: false,
+      tokensUsed: 54_345,
+      tokenBudget: card?.tokenBudget ?? 0,
+    });
+    expect(step).toEqual({ kind: "fix", by: "fang", stalled: 0 });
   });
 
   it("keeps the merged lessons card done when the consolidation card cannot be created", async () => {
@@ -492,5 +540,15 @@ describe("the lessons service", () => {
     s.age();
     await s.publish();
     expect(s.lessonCards().filter((c) => c.title === consolidationTitle(DB_FILE))).toHaveLength(1);
+  });
+});
+
+describe("heart-made card budgets", () => {
+  it("no production code drafts a card with a literal token budget of 1", () => {
+    const src = join(import.meta.dirname, "..");
+    const literal = readdirSync(src, { recursive: true, encoding: "utf8" })
+      .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts") && !f.endsWith(".fixture.ts"))
+      .filter((f) => /tokenBudget:\s*1\s*[,}\n]/.test(readFileSync(join(src, f), "utf8")));
+    expect(literal).toEqual([]);
   });
 });

@@ -44,6 +44,8 @@ export interface AdoptDeps {
   now: () => Date;
   /** The scope settings: the project's own protected patterns make a card high risk. */
   scope: () => Settings["scope"];
+  /** The configured default card budget (`cards.defaultTokenBudget`): a heart-made card gets it like any other card. */
+  defaultTokenBudget: () => number;
 }
 
 /**
@@ -104,7 +106,7 @@ export class AdoptService {
       consumes: [],
       produces: [],
       writeScope: files,
-      tokenBudget: 1,
+      tokenBudget: this.d.defaultTokenBudget(),
       acceptance: ["The files are identical to the prey's current version.", "CI is green."],
       references: [],
       createdAt: this.d.now().toISOString(),

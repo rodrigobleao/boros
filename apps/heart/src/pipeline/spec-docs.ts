@@ -37,6 +37,8 @@ export interface SpecDocsDeps {
   now: () => Date;
   /** The scope settings: the project's own protected patterns make a card high risk. */
   scope: () => Settings["scope"];
+  /** The configured default card budget (`cards.defaultTokenBudget`): a heart-made card gets it like any other card. */
+  defaultTokenBudget: () => number;
   problem: (e: unknown, where: string) => void;
 }
 
@@ -225,7 +227,7 @@ export class SpecDocsService {
       consumes: [],
       produces: [],
       writeScope: [`${dir}/**`],
-      tokenBudget: 1,
+      tokenBudget: this.d.defaultTokenBudget(),
       acceptance: [`The spec "${spec.title}" is merged into ${dir} on the default branch.`, "CI is green."],
       description: `The heart wrote the spec "${spec.title}" from a head's create_spec into \`${dir}\` and merges it through a docs pull request (ADR 0036). The cards of its phases wait for this one. On a retry, fix what the review or CI found in the spec's files on this card's branch.`,
       references: [],
