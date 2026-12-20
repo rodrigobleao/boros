@@ -6,6 +6,19 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.73] - 2026-12-20
+
+### Added
+
+- Analysis report in the UI (read-only) with the last analysis's measured cost; docs (boros#1185)
+
+### Fixed
+
+- The blocked-card diagnosis (operator-loop.ts:161 → blocked-retry.ts:323/348) still calls irreversibleStep(reason) withou (boros#1547)
+- A fang's scope request is answered instead of echoed back as the same prompt (boros#1452)
+- Review rounds continue while they make progress, then escalate or split (boros#1523)
+- Fang brief says how to write files under .claude/ that the card's scope names (boros#1328)
+
 ## [0.4.72] - 2026-12-20
 
 ### Added
