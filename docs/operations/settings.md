@@ -175,6 +175,14 @@ Codex first (once enabled), then `claude-opus`. The verifier, which checks a rev
 review role at the same risk and starts only when the review raised a blocking finding; a review without one starts
 no verifier session.
 
+`quality.dualReviewRisks` (default `[medium, high]`, a list of risks, ADR 0105, boros#1522) are the risks whose pull
+request's first review has two reviewers. The first is the review row's pick as above; the second starts with it and
+avoids the first one's family, so the two are of different model families whenever the row alternates families and
+has another one usable. Each reads the whole diff on its own; their findings are merged and deduplicated (the same claim
+at another place becomes a sibling), then verified once and sent to the fang as one list. With only one family usable,
+two independent sessions of it review, and the round's review on the pull request says they share the family. Later
+rounds, and the first review of a card of another risk, have one reviewer. `[]` turns the dual review off.
+
 **Review rules** (`routing.reviewRules`, #1280) prefer a given reviewer for some work, by name and in order. A rule
 matches a review when the implementer's AI has its `implementer` runtime, model or family and the card's risk is one of
 its `risks`. The review then goes first to the catalogue's AI that plays `prefer` (runtime, model and effort when set).

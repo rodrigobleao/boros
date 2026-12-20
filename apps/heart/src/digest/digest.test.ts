@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import YAML from "yaml";
 import { Db } from "../db/database";
 import type { Heart } from "../heart";
+import { recordOpened } from "../pipeline/review";
 import { createApp } from "../server/app";
 import { computeSlos } from "../slo/slo";
 import { DigestService, type DigestSources, digestText } from "./digest";
@@ -675,5 +676,33 @@ describe("idle minutes by hold cause (boros#1424)", () => {
         "Idle with Ready work on 2026-12-18, by hold cause: main red 12 min, shared file 3 min",
       ],
     ]);
+  });
+});
+
+describe("review findings opened after the first review (boros#1522)", () => {
+  it("shows the week's share of them in the digest, split into unchanged code and code a fix changed", async () => {
+    const t = setup();
+    t.at(3, 9);
+    const key = { project: "app", card: "APP-1", pr: 2 };
+    const now = new Date(2026, 11, 3, 8, 0);
+    recordOpened(t.db, key, 1, now, [
+      { id: 1, code: "first" },
+      { id: 2, code: "first" },
+    ]);
+    recordOpened(t.db, key, 2, now, [
+      { id: 3, code: "unchanged" },
+      { id: 4, code: "fixed" },
+    ]);
+    recordOpened(t.db, { ...key, project: "web" }, 2, now, [{ id: 1, code: "fixed" }]);
+    const view = await t.digest.view("app");
+    expect(view.lateFindings).toMatchObject({ opened: 4, late: 2, unchanged: 1, fixed: 1, lateShare: 0.5 });
+    expect(digestText(view)).toContain(
+      "Review findings opened after the first review: 50% (2/4); in unchanged code 25% (1), in code a fix changed 25% (1)",
+    );
+  });
+
+  it("says nothing of them when no finding was opened", async () => {
+    const t = setup();
+    expect(digestText(await t.digest.view("app"))).not.toContain("Review findings opened");
   });
 });

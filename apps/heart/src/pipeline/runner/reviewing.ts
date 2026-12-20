@@ -4,7 +4,7 @@ import type { QuotaWindow } from "../../feast/usage";
 import { LOOP_CAP } from "../../feast/wakeups";
 import { Git } from "../../git";
 import { cardBrief } from "../../project/brief";
-import type { StartSession, TurnResult } from "../../sessions/manager";
+import type { SessionRoute, StartSession, TurnResult } from "../../sessions/manager";
 import {
   type FangReport,
   type Finding,
@@ -24,10 +24,15 @@ import {
   earlierSection,
   fixText,
   followUpsOf,
+  mergeVerdicts,
+  type OpenedCode,
+  openedCode,
   ReviewLedger,
   recheck,
+  recordOpened,
   reviewComment,
   settle,
+  touchedLines,
   triage,
   verifierList,
 } from "../review";
@@ -108,6 +113,34 @@ export const REVIEWER_QUESTION_NOTE =
 export const NO_REVIEWER_ANSWER =
   "No answer came for your question. Judge with what you have and finish with the boros-verdict block.";
 
+/**
+ * How one reviewer session runs. The second reviewer of a dual first review (boros#1522) avoids the first reviewer's
+ * family, matches no review rule (the rule chose the first), never resumes after a restart and opens no review phase
+ * of its own (the first one's covers both).
+ */
+export interface ChewOptions {
+  second?: { avoidFamily: string | null };
+  /** Told where the reviewer runs as soon as its session starts. */
+  started?: (route: SessionRoute | null) => void;
+}
+
+/** The reviewers of a dual first review in words (boros#1522), for the round's review on the pull request. */
+export function reviewersText(first: SessionRoute | null, second: SessionRoute | null): string {
+  const who = (r: SessionRoute | null) => (r ? `\`${r.ai}\` (${r.family})` : "an unknown AI");
+  const pair = `Two reviewers read the whole diff: ${who(first)} and ${who(second)}.`;
+  return first && second && first.family === second.family
+    ? `${pair} They share the family ${first.family}: no other family was usable, so they are two independent sessions.`
+    : pair;
+}
+
+/** A dual first review as one (boros#1522): the merged review, extra text for the fang, and who reviewed. */
+export interface DualReview {
+  review: ChewReview;
+  /** A reviewer whose verdict could not be read, while the other's could: its text still reaches the fang. */
+  unread: string[];
+  reviewers: string;
+}
+
 /** The reviewer (chew), the review round of a card run and the verifier of its findings (ADR 0048). */
 export class RunnerReviewing {
   /** Run the reviewer; its verdict, or its text when the verdict block cannot be read. */
@@ -121,9 +154,12 @@ export class RunnerReviewing {
     brief: string,
     /** The fang whose work is reviewed: the review goes to another family than its AI's when one is eligible. */
     fangSession?: string,
+    opts: ChewOptions = {},
   ): Promise<ChewReview> {
-    // Fetched first: the reviewer cannot fetch, and judges the branch against what the default branch is now.
-    const facts = await this.relatedFacts(project, card, worktree);
+    const second = opts.second ?? null;
+    // Fetched first: the reviewer cannot fetch, and judges the branch against what the default branch is now. A second
+    // reviewer starts once the first one's session has, after its fetch: it reads the same refs without fetching again.
+    const facts = await this.relatedFacts(project, card, worktree, { fetch: !second });
     const diff = await new Git(worktree).run("diff", `${base}...HEAD`);
     const fang = fangSession ? this.d.sessions.route(fangSession) : null;
     const runtime = RuntimeId.safeParse(fang?.runtime);
@@ -132,7 +168,7 @@ export class RunnerReviewing {
       kind: "chew",
       role: "chew",
       risk,
-      title: `Review ${card.id}`,
+      title: second ? `Second review of ${card.id}` : `Review ${card.id}`,
       cardId: card.id,
       cwd: worktree,
       level: "investigator",
@@ -140,19 +176,24 @@ export class RunnerReviewing {
       readDirs: [...project.repos.filter((r) => r.name !== card.repo).map((r) => r.path), this.d.preyDir],
       skillDirs: [],
       allowWebSearch: false,
-      avoidFamily: fang?.family ?? null,
+      avoidFamily: second ? second.avoidFamily : (fang?.family ?? null),
       // The review rules (#1280) match the implementer's runtime, model and family.
       author:
-        fang && runtime.success ? { runtime: runtime.data, model: fang.model, family: fang.family } : null,
+        !second && fang && runtime.success
+          ? { runtime: runtime.data, model: fang.model, family: fang.family }
+          : null,
     };
     // A review the heart's restart cut short resumes, with what the reviewer had already read and found.
-    const previous = this.resumable.interrupted("chew", project.slug, card.id, worktree);
+    const previous = second ? null : this.resumable.interrupted("chew", project.slug, card.id, worktree);
     const chew = this.d.sessions.start(
       previous ? { ...spec, id: previous.session, resume: previous.runtimeSessionId } : spec,
     );
-    this.resumable.remember("chew", project.slug, card.id, chew.id, worktree);
+    if (!second) this.resumable.remember("chew", project.slug, card.id, chew.id, worktree);
+    opts.started?.(this.d.sessions.route(chew.id));
     // The review is a phase of its own (HEART-165): a quota wait inside it is another, and it ends however it ends.
-    const endReview = this.phases.open(project.slug, card.id, "review", this.phaseWho(chew.id));
+    const endReview = second
+      ? () => {}
+      : this.phases.open(project.slug, card.id, "review", this.phaseWho(chew.id));
     try {
       const ask = `Review the change now. Finish with the boros-verdict block.\n\n${REVIEWER_QUESTION_NOTE}`;
       const reason = this.restarts.get(`${project.slug}/${card.id}`) ?? CRASH_REASON;
@@ -178,7 +219,8 @@ export class RunnerReviewing {
       if (!accepted) return CANCELLED_REVIEW;
       turn = accepted;
       const reviewer = this.d.sessions.route(chew.id);
-      if (reviewer?.sameFamily) {
+      // A second reviewer of the first one's family is stated in the round's review (reviewersText).
+      if (reviewer?.sameFamily && !second) {
         await this.d.backend
           .comment(project, card, sameFamilyComment(reviewer))
           .catch((e: unknown) =>
@@ -239,8 +281,74 @@ export class RunnerReviewing {
     } finally {
       endReview();
       this.d.sessions.end(chew.id);
-      this.resumable.forget("chew", project.slug, card.id);
+      if (!second) this.resumable.forget("chew", project.slug, card.id);
     }
+  }
+
+  /**
+   * The dual first review (boros#1522): two reviewers, each on the whole diff, at once. The second starts as soon as
+   * the first's session has its AI, and avoids that AI's family, so the two are of different families whenever the
+   * routing matrix's review row has another one usable; otherwise they are two independent sessions of one family, and
+   * the review says so. Their verdicts are merged and deduplicated (mergeVerdicts). A second reviewer that fails leaves
+   * the first one's review, with a note; a failure of the first fails the round as a single review would.
+   */
+  async dualChew(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    risk: Card["risk"],
+    worktree: string,
+    base: string,
+    brief: string,
+    fangSession: string,
+  ): Promise<DualReview> {
+    let firstRoute: SessionRoute | null = null;
+    let secondRoute: SessionRoute | null = null;
+    let tellStarted: (route: SessionRoute | null) => void = () => {};
+    const started = new Promise<SessionRoute | null>((resolve) => {
+      tellStarted = resolve;
+    });
+    const first = this.chew(project, card, risk, worktree, base, brief, fangSession, {
+      started: (route) => {
+        firstRoute = route;
+        tellStarted(route);
+      },
+    });
+    // A first review that ends before its session started (it threw) never leaves the second one waiting.
+    first.then(
+      () => tellStarted(null),
+      () => tellStarted(null),
+    );
+    const avoidFamily = (await started)?.family ?? null;
+    const second = this.chew(project, card, risk, worktree, base, brief, fangSession, {
+      second: { avoidFamily },
+      started: (route) => {
+        secondRoute = route;
+      },
+    }).catch((e: unknown): ChewReview | null => {
+      if (e instanceof ReviewQuotaLoop) throw e;
+      this.d.notify("heart.problem", `The second reviewer of ${card.id} failed`, errorText(e));
+      return null;
+    });
+    const [one, two] = await Promise.allSettled([first, second]);
+    if (one.status === "rejected") throw one.reason;
+    if (two.status === "rejected") throw two.reason;
+    const reviewers = reviewersText(firstRoute, secondRoute);
+    const a = one.value;
+    const b = two.value;
+    if (b === null) {
+      this.d.tell(
+        project.slug,
+        fangSession,
+        "The second reviewer failed: this round has the first one's review.",
+      );
+      return { review: a, unread: [], reviewers };
+    }
+    if (a.kind === "verdict" && b.kind === "verdict")
+      return { review: { ...a, verdict: mergeVerdicts(a.verdict, b.verdict) }, unread: [], reviewers };
+    if (a.kind === "verdict") return { review: a, unread: b.kind === "unread" ? [b.text] : [], reviewers };
+    if (b.kind === "verdict") return { review: b, unread: [a.text], reviewers };
+    return { review: a, unread: [], reviewers };
   }
 
   /**
@@ -686,16 +794,18 @@ export class RunnerReviewing {
     const key = { project: project.slug, card: card.id, pr };
     const earlier = ledger.list(key);
     const told = earlierSection(earlier);
-    const review = await this.chew(
-      project,
-      card,
-      risk,
-      worktree,
-      base,
-      told ? `${brief}\n\n${told}` : brief,
-      fangId,
-    );
+    const reviewBrief = told ? `${brief}\n\n${told}` : brief;
+    // A medium or high risk pull request's first review has two reviewers (boros#1522): later rounds have one.
+    const dual =
+      round === 1 && earlier.length === 0 && this.d.settings.get().quality.dualReviewRisks.includes(risk)
+        ? await this.dualChew(project, card, risk, worktree, base, reviewBrief, fangId)
+        : null;
+    const review =
+      dual?.review ?? (await this.chew(project, card, risk, worktree, base, reviewBrief, fangId));
     if (review.kind === "unread") return [review.text];
+    const previousHead = ledger.lastHead(key);
+    const head = await new Git(worktree).head();
+    ledger.setHead(key, head);
     const { raised, repeated } = recheck(review.verdict, earlier);
     const split = deferral(round === 1 && earlier.length === 0, raised);
     // A finding the heart cannot file durably is not deferred: it takes the path it takes on a first review.
@@ -726,6 +836,10 @@ export class RunnerReviewing {
       }),
     );
     ledger.save(key, changed);
+    await this.recordOpenedFindings(key, worktree, round, earlier, previousHead, [
+      ...settled.sent,
+      ...settled.deferred,
+    ]);
     const followUps = followUpsOf(sorted.preExisting);
     if (followUps.filed.length > 0)
       // Pre-existing problems are not this change's drift: none is refused, and none starts a round (ADR 0048).
@@ -738,6 +852,7 @@ export class RunnerReviewing {
       repeated,
       deferred: settled.deferred,
       nits: sorted.nits,
+      ...(dual ? { reviewers: dual.reviewers } : {}),
       notes: reviewComment({
         nits: sorted.nits,
         unsupported: sorted.unsupported,
@@ -747,7 +862,7 @@ export class RunnerReviewing {
     });
     if (posted)
       await this.d.backend
-        .reviewPullRequest(project, card, pr, { ...posted, commit: await new Git(worktree).head() })
+        .reviewPullRequest(project, card, pr, { ...posted, commit: head })
         .catch((e: unknown) =>
           this.d.notify("heart.problem", `Could not review ${card.id}'s pull request`, errorText(e)),
         );
@@ -764,7 +879,40 @@ export class RunnerReviewing {
         fangId,
         `Deferred ${settled.deferred.length} new review finding(s) that are not essential: ${settled.deferred.map((f) => `F${f.id} ${f.why ?? ""}`).join("; ")}.`,
       );
-    return settled.sent.map(fixText);
+    return [...settled.sent.map(fixText), ...(dual?.unread ?? [])];
+  }
+
+  /**
+   * Record the findings this round opened for the metrics (boros#1522): on the first review, or after it in code the
+   * fix since the earlier review changed or left alone (`git diff <earlier review's commit> HEAD`).
+   */
+  async recordOpenedFindings(
+    this: CardRunner,
+    key: { project: string; card: string; pr: number },
+    worktree: string,
+    round: number,
+    earlier: Array<{ id: number }>,
+    previousHead: string | null,
+    found: Array<{ id: number; file?: string; line?: string }>,
+  ): Promise<void> {
+    const known = new Set(earlier.map((e) => e.id));
+    const opened = found.filter((f) => !known.has(f.id));
+    if (opened.length === 0) return;
+    const first = earlier.length === 0;
+    let touched: Map<string, Set<number>> | null = null;
+    if (!first && previousHead) {
+      const diff = await new Git(worktree).tryRun("diff", previousHead, "HEAD");
+      touched = diff.ok ? touchedLines(diff.out) : null;
+    }
+    const code = (f: { file?: string; line?: string }): OpenedCode =>
+      first ? "first" : openedCode(f, touched);
+    recordOpened(
+      this.d.db,
+      key,
+      round,
+      this.clock(),
+      opened.map((f) => ({ id: f.id, code: code(f) })),
+    );
   }
 
   /**

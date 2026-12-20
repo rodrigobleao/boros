@@ -10,11 +10,17 @@ import {
   fixText,
   followUpsOf,
   hasEvidence,
+  lateFindings,
+  mergeVerdicts,
+  openedCode,
   ReviewLedger,
   recheck,
+  recordOpened,
   reviewComment,
   settle,
+  touchedLines,
   triage,
+  verifierList,
 } from "./review";
 
 const blocking = (summary: string, extra: Partial<ReviewFinding> = {}): ReviewFinding => ({
@@ -470,5 +476,189 @@ describe("the one review of a round (HEART-103)", () => {
   it("posts nothing when there is nothing to say", () => {
     const quiet = { round: 1, diff, sent: [], resolved: [], repeated: [], nits: [], notes: null };
     expect(batchedReview(quiet)).toBeNull();
+  });
+});
+
+describe("the dual first review's merged verdict (boros#1522)", () => {
+  const verdict = (v: ChewVerdict["verdict"], findings: ReviewFinding[]): ChewVerdict => ({
+    verdict: v,
+    findings,
+    previous: undefined,
+  });
+
+  it("asks for changes with both reviewers' findings, a finding both made once", () => {
+    const a = blocking("x is never closed", { file: "src/a.ts", line: "3", evidence: "3: open()" });
+    const b = blocking("y can be null", { file: "src/b.ts", line: "9", evidence: "9: y.z" });
+    const same = blocking("X is never closed.", { file: "src/a.ts", line: "3", rule: "AGENTS.md" });
+    const merged = mergeVerdicts(verdict("changes", [a, b]), verdict("changes", [same]));
+    expect(merged.verdict).toBe("changes");
+    expect(merged.findings).toEqual([{ ...a, rule: "AGENTS.md" }, b]);
+  });
+
+  it("dedupes the same claim made by both reviewers, the other place becoming a sibling", () => {
+    const a = blocking("the input is not validated", { file: "src/a.ts", line: "3", evidence: "3: read()" });
+    const b = blocking("The input is not validated", {
+      file: "src/c.ts",
+      line: "8",
+      siblings: ["src/d.ts:2"],
+    });
+    const merged = mergeVerdicts(verdict("changes", [a]), verdict("changes", [b]));
+    expect(merged.findings).toEqual([{ ...a, siblings: ["src/d.ts:2", "src/c.ts:8"] }]);
+  });
+
+  it("keeps the heavier severity of a finding both made", () => {
+    const nit: ReviewFinding = { severity: "nit", summary: "leaks a handle", file: "src/a.ts" };
+    const bug = blocking("leaks a handle", { file: "src/a.ts", evidence: "1: open()" });
+    expect(mergeVerdicts(verdict("changes", [nit]), verdict("changes", [bug])).findings).toEqual([bug]);
+  });
+
+  it("keeps an approving reviewer's findings as nits, whatever the other one asks", () => {
+    const approving = blocking("rename it", { file: "src/a.ts" });
+    const merged = mergeVerdicts(verdict("approve", [approving]), verdict("changes", []));
+    expect(merged.verdict).toBe("changes");
+    expect(triage(merged.verdict, merged.findings).blocking).toEqual([]);
+    expect(merged.findings).toEqual([{ ...approving, severity: "nit" }]);
+  });
+
+  it("keeps two reviewers' different claims about the same line and class as two findings", () => {
+    const leak = blocking("the handle is never closed", {
+      file: "src/a.ts",
+      line: "3",
+      evidence: "3: open()",
+    });
+    const race = blocking("two writers race on the handle", {
+      file: "src/a.ts",
+      line: "3",
+      evidence: "3: open()",
+    });
+    const merged = mergeVerdicts(verdict("changes", [leak]), verdict("changes", [race]));
+    expect(merged.findings).toEqual([leak, race]);
+    const unclassified = mergeVerdicts(
+      verdict("changes", [{ ...leak, class: undefined }]),
+      verdict("changes", [{ ...race, class: undefined }]),
+    );
+    expect(unclassified.findings.map((f) => f.summary)).toEqual([leak.summary, race.summary]);
+  });
+
+  it("keeps one reviewer's own findings as it wrote them, merging only across reviewers", () => {
+    const here = blocking("the input is not validated", {
+      file: "src/a.ts",
+      line: "3",
+      evidence: "3: read()",
+    });
+    const there = blocking("the input is not validated", {
+      file: "src/b.ts",
+      line: "5",
+      evidence: "5: read()",
+    });
+    const other = blocking("x leaks", { file: "src/c.ts", line: "3", evidence: "3: x" });
+    const sameLine = blocking("y leaks", { file: "src/c.ts", line: "3", evidence: "3: x" });
+    expect(
+      mergeVerdicts(verdict("changes", [here, there, other, sameLine]), verdict("approve", [])).findings,
+    ).toEqual([here, there, other, sameLine]);
+  });
+
+  it("approves only when both reviewers approve", () => {
+    expect(mergeVerdicts(verdict("approve", []), verdict("approve", [])).verdict).toBe("approve");
+  });
+});
+
+describe("a finding's siblings (boros#1522)", () => {
+  const key = { project: "app", card: "APP-1", pr: 7 };
+  const raised = blocking("an unchecked cast", {
+    class: "correctness",
+    file: "src/a.ts",
+    line: "3",
+    evidence: "3: x as T",
+    siblings: ["src/b.ts:4 the same cast", "src/c.ts:9"],
+  });
+
+  it("reaches the fang's brief with the order to fix the whole class with a test that covers the set", () => {
+    const { sent } = settle([], 1, {
+      verdict: { verdict: "changes", findings: [raised], previous: undefined },
+      confirmed: [raised],
+      rejected: [],
+    });
+    const [first] = sent;
+    expect(first?.siblings).toEqual(raised.siblings);
+    expect(sent.map(fixText)).toEqual([
+      "src/a.ts:3: an unchecked cast [F1] (correctness)\n   Evidence: 3: x as T\n   Siblings (fix the whole class, with a test that covers the set): src/b.ts:4 the same cast; src/c.ts:9",
+    ]);
+  });
+
+  it("reaches the verifier with the finding", () => {
+    expect(verifierList([raised])).toContain(
+      "Siblings (same error elsewhere): src/b.ts:4 the same cast; src/c.ts:9",
+    );
+  });
+
+  it("is kept across rounds and shown to the next reviewer, who checks the class", () => {
+    const ledger = new ReviewLedger(new Db(":memory:"));
+    const { changed } = settle([], 1, {
+      verdict: { verdict: "changes", findings: [raised], previous: undefined },
+      confirmed: [raised],
+      rejected: [],
+    });
+    ledger.save(key, changed);
+    const earlier = ledger.list(key);
+    expect(earlier[0]?.siblings).toEqual(raised.siblings);
+    const told = earlierSection(earlier);
+    expect(told).toContain("Siblings: src/b.ts:4 the same cast; src/c.ts:9");
+    expect(told).toContain("A finding with siblings is fixed only when its whole class is");
+  });
+});
+
+describe("findings opened after the first review (boros#1522)", () => {
+  const diff = [
+    "diff --git a/src/a.ts b/src/a.ts",
+    "--- a/src/a.ts",
+    "+++ b/src/a.ts",
+    "@@ -10,3 +10,3 @@",
+    " keep",
+    "-old",
+    "+new",
+    " keep",
+  ].join("\n");
+
+  it("reads the lines a fix changed from its diff", () => {
+    expect(touchedLines(diff)).toEqual(new Map([["src/a.ts", new Set([11])]]));
+  });
+
+  it("tells a finding in code a fix changed from one in code no fix touched", () => {
+    const touched = touchedLines(diff);
+    expect(openedCode({ file: "src/a.ts", line: "12" }, touched)).toBe("fixed");
+    expect(openedCode({ file: "src/a.ts", line: "40" }, touched)).toBe("unchanged");
+    expect(openedCode({ file: "src/b.ts", line: "11" }, touched)).toBe("unchanged");
+    expect(openedCode({ file: "src/a.ts" }, touched)).toBe("fixed");
+    expect(openedCode({ file: "src/a.ts", line: "11" }, null)).toBe("unknown");
+  });
+
+  it("counts the share of findings opened after round 1 in a period, split by code changed or not", () => {
+    const db = new Db(":memory:");
+    const at = new Date("2026-12-10T12:00:00Z");
+    const key = { project: "app", card: "APP-1", pr: 1 };
+    recordOpened(db, key, 1, at, [
+      { id: 1, code: "first" },
+      { id: 2, code: "first" },
+    ]);
+    recordOpened(db, key, 2, at, [
+      { id: 3, code: "unchanged" },
+      { id: 4, code: "fixed" },
+    ]);
+    recordOpened(db, { ...key, project: "web" }, 2, at, [{ id: 1, code: "unchanged" }]);
+    recordOpened(db, key, 2, new Date("2026-11-01T00:00:00Z"), [{ id: 9, code: "fixed" }]);
+    const since = new Date("2026-12-04T00:00:00Z");
+    const until = new Date("2026-12-11T00:00:00Z");
+    expect(lateFindings(db, since, until, "app")).toEqual({
+      opened: 4,
+      late: 2,
+      unchanged: 1,
+      fixed: 1,
+      unknown: 0,
+      lateShare: 0.5,
+      unchangedShare: 0.25,
+      fixedShare: 0.25,
+    });
+    expect(lateFindings(db, since, until).opened).toBe(5);
   });
 });

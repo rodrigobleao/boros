@@ -101,6 +101,11 @@ If you cannot, report `blocked` with why: the card stops for `conflict` with you
 A review that asks for changes numbers its findings (`[F3]`). Address every one. When one is wrong, change nothing for
 it and say why in the report's `disputes`; the next review decides. A finding you dispute without a reason stays open.
 
+A finding may list its **siblings**: the other places or variants with the same error. Fix the whole class, not only
+the line the finding names: every sibling listed, and any other place you find with the same error (search for it).
+Add or extend a test that covers the set, not only the first case. The next review checks the class, and a sibling left
+as it was is the same finding again.
+
 ```boros-report
 {"status": "done", "summary": "…", "disputes": [{"finding": "F3", "why": "the filter is what criterion 2 asks"}]}
 ```

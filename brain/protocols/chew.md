@@ -66,14 +66,27 @@ Use `"changes"` with findings, most severe first. Each finding is an object:
 - `summary`: what is wrong, in one sentence.
 - `evidence`: the code you saw that proves it (quote the lines), and/or `rule`: the rule it breaks
   (`AGENTS.md: …`, `.claude/rules/testing.md: …`, `Constitution: Never 3`, an ADR, an acceptance criterion).
+- `siblings`: the other places or variants with the same error, one string each (`"src/b.ts:14 the same unchecked
+  cast"`). Before you write a finding, search the change for its class (the same pattern, the same missing check, the
+  same wrong assumption) and list every other place: the fang fixes the whole class at once, with a test that covers
+  the set. Leave it out only when the error has no sibling.
 
 ```boros-verdict
-{"verdict": "changes", "findings": [{"severity": "blocking", "class": "correctness", "file": "src/cards.ts", "line": 92, "summary": "a cancelled card is dropped from the board", "evidence": "92: cards.filter((c) => c.status !== \"cancelled\")", "rule": "AGENTS.md: ids are never reused"}, {"severity": "nit", "file": "src/cards.ts", "line": 40, "summary": "`list` would read better as `cards`"}]}
+{"verdict": "changes", "findings": [{"severity": "blocking", "class": "correctness", "file": "src/cards.ts", "line": 92, "summary": "a cancelled card is dropped from the board", "evidence": "92: cards.filter((c) => c.status !== \"cancelled\")", "rule": "AGENTS.md: ids are never reused", "siblings": ["src/board.ts:31 the same filter on the board's columns"]}, {"severity": "nit", "file": "src/cards.ts", "line": 40, "summary": "`list` would read better as `cards`"}]}
 ```
+
+**The first review finds everything.** A pull request's first review is the one that counts: later rounds look at what
+the fixes changed, so a problem it misses in code no fix touches is found late, after a round that could have fixed
+it. Read the whole diff, criterion by criterion, and report every finding you have in this one verdict; never hold
+one back for a later round. On a medium or high risk card the first review has two reviewers, of different model
+families when the routing matrix has two usable: each reviews the whole diff on its own, and the heart merges and
+deduplicates their findings before the verifier.
 
 **Earlier rounds.** When the brief lists "Findings of earlier review rounds" (`F1`, `F2`, …), check each open and
 disputed one against the code and say what you found in `previous`: `"resolved"` when it is fixed, or when the fang's
-dispute is right, `"open"` when it still holds. A finding that is about an earlier one names it with
+dispute is right, `"open"` when it still holds. A finding with siblings is resolved only when its whole class is:
+check every sibling it lists, search for other places with the same error, and check that a test covers the set; a
+sibling still wrong keeps the finding `"open"`. A finding that is about an earlier one names it with
 `"previous": <number>`. Never raise a resolved finding again, unless the code regressed: then add `"regressed": true`
 and the evidence you see now. A finding that is about an earlier one keeps its `file` and quotes the same code in its
 `evidence` (or names it with `previous`), even when you word it differently: the heart matches it to the earlier

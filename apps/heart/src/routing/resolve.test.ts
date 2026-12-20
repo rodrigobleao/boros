@@ -261,3 +261,30 @@ describe("review routing rules (#1280)", () => {
     for (const text of code) expect(text).not.toMatch(/\b(astra|sol)\b/i);
   });
 });
+
+describe("the second reviewer of a dual first review (boros#1522)", () => {
+  /** The default matrix's review row with Codex on: the second reviewer avoids the first one's family. */
+  const pair = (risk: "medium" | "high", installed: (runtime: string) => boolean) => {
+    const s = settingsWith([], {});
+    const first = resolveCell(s, "chew", risk, { avoidFamily: "anthropic", installed });
+    const family = s.ais.find((e) => e.id === first.pick)?.family ?? null;
+    const second = resolveCell(s, "chew", risk, { avoidFamily: family, installed });
+    return { first, second, family: (id: string | null) => s.ais.find((e) => e.id === id)?.family };
+  };
+
+  it.each(["medium", "high"] as const)(
+    "picks two families for a %s-risk card when the review row has them",
+    (risk) => {
+      const t = pair(risk, (runtime) => runtime === "claude" || runtime === "codex");
+      expect(t.family(t.first.pick)).toBe("openai");
+      expect(t.family(t.second.pick)).toBe("anthropic");
+      expect(t.second.sameFamily).toBe(false);
+    },
+  );
+
+  it("falls back to the first reviewer's family, saying so, when no other family is usable", () => {
+    const t = pair("medium", (runtime) => runtime === "claude");
+    expect(t.first.pick).toBe(t.second.pick);
+    expect(t.second.sameFamily).toBe(true);
+  });
+});

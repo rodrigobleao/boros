@@ -12,6 +12,7 @@ import {
 } from "@boros/shared";
 import { z } from "zod";
 import type { Db } from "../db/database";
+import { type LateFindings, lateFindings } from "../pipeline/review";
 import { backfillPhases, kindOf, type PhaseDraft, type SessionSpan } from "../timeline/backfill";
 import { normalizeModel } from "../usage/prices";
 
@@ -191,6 +192,12 @@ export function mergedCards(
 }
 
 /**
+ * The usage metrics with the share of review findings opened after a pull request's first review (boros#1522), split
+ * into findings in code no fix changed since an earlier review and findings in code a fix changed.
+ */
+export type UsageMetricsWithReviews = UsageMetrics & { lateFindings: LateFindings };
+
+/**
  * The usage screen's numbers, computed from the usage ledger (HEART-16), the quota readings and forecasts
  * (HEART-53) and the merge log. Reads only: nothing here calls a model. A value that cannot be known (a model with
  * no price, a runtime with no reading) is null.
@@ -204,7 +211,7 @@ export class UsageMetricsReader {
     },
   ) {}
 
-  read(range: UsageRange): UsageMetrics {
+  read(range: UsageRange): UsageMetricsWithReviews {
     const until = this.d.now();
     const since = new Date(until.getTime() - RANGE_DAYS[range] * DAY);
     const rows = this.calls("llm_calls WHERE at >= ? AND at <= ? ORDER BY at, seq", [
@@ -232,6 +239,7 @@ export class UsageMetricsReader {
       cacheHitRatio: inputs > 0 ? cached / inputs : null,
       throughput: { merged: merged.length, perDay: merged.length / RANGE_DAYS[range] },
       leadTime: { medianMs: median(lead), samples: lead.length },
+      lateFindings: lateFindings(this.d.db, since, until),
       ...this.timeSpent(since, until),
     };
   }

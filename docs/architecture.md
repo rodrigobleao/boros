@@ -728,7 +728,15 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
    once on the issue.
 7. A **chew** session reviews. Only blocking findings that cite evidence or a rule, and that a separate verifier
    session confirms against the code, go back to the fang, up to the configured rounds (ADR 0048). Nits are posted as
-   one comment on the PR, pre-existing problems become follow-up cards; neither starts a round. A reviewer that
+   one comment on the PR, pre-existing problems become follow-up cards; neither starts a round. The first review of a
+   medium or high risk pull request (`quality.dualReviewRisks`) has two reviewers, each on the whole diff: the second
+   avoids the first one's family, so the routing matrix gives two families when it has them, and a pair of one family
+   is stated in the round's review. Their verdicts merge into one (deduplicated) before the verifier, so the fang gets
+   every finding of the first review at once (ADR 0105). Each finding may list its **siblings**, the other places or
+   variants with the same error: the fang fixes the whole class with a test that covers the set, and the next review
+   checks the class. Every finding a round opens is recorded with where it was found (first review, code a fix changed,
+   code no fix touched since an earlier review), and the digest and the usage metrics report the share opened after the
+   first review, split that way. A reviewer that
    cannot judge without an answer ends its turn with a `boros-question` block instead of its verdict and waits, like
    a fang that asked, until the head's `reply_reviewer` or the user in its tab answers, or the stall time
    (`supervision.stallMinutes`) passes; then it gives its verdict (HEART-156).

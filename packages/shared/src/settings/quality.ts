@@ -12,4 +12,9 @@ export const qualitySection = z.object({
    * only quarantined tests re-runs once and never blocks a card. After it, the test counts again.
    */
   flakyQuarantineDays: z.number().min(0),
+  /**
+   * Risks whose pull request's first review has two reviewers of different model families (boros#1522): each reviews
+   * the whole diff, and their findings reach the fang as one list. Other risks, and every later round, have one.
+   */
+  dualReviewRisks: z.array(Risk).default(["medium", "high"]),
 });
