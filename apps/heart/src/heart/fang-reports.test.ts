@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { Card } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { approve, createCards, git, newCard, report, setup, stopHeart, until } from "../../test/heart-setup";
+import { cardToIssue } from "../github/cards";
 import type { Heart } from "../heart";
 
 afterEach(stopHeart);
@@ -26,6 +27,20 @@ describe("problems a fang finds outside its scope", () => {
     });
     return t;
   }
+
+  it("files a follow-up card whose issue title has no id prefix", async () => {
+    const t = findingsSetup([finding("lib/shell.ts")]);
+    const titles: string[] = [];
+    const create = t.backend.createCard.bind(t.backend);
+    t.backend.createCard = async (...args: Parameters<typeof create>) => {
+      if (args[1].type === "fix") titles.push(cardToIssue(args[1]).title);
+      return create(...args);
+    };
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await t.heart.idle();
+    expect(titles).toEqual(["Unused import"]);
+  });
 
   it("become ready FIX cards scoped to the file, linked to the card that found them", async () => {
     const t = findingsSetup([

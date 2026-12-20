@@ -14,6 +14,7 @@ import {
   until,
 } from "../../test/heart-setup";
 import { Git } from "../git";
+import { cardToIssue } from "../github/cards";
 import { createApp } from "../server/app";
 import { HeadAction } from "../sessions/protocol";
 
@@ -565,6 +566,19 @@ describe("card ids", () => {
       ["web#1", "Card web#1", undefined],
     ]);
     expect(t.heart.cachedCard("app", "web#1")?.issueIdentity).toBeUndefined();
+  });
+
+  it("gives a card created by create_cards an issue title without an id prefix", async () => {
+    const titles: string[] = [];
+    await headSays(block({ action: "create_cards", cards: [newCard("APP-?1")] }), (env) => {
+      const create = env.backend.createCard.bind(env.backend);
+      env.backend.createCard = async (...args: Parameters<typeof create>) => {
+        titles.push(cardToIssue(args[1]).title);
+        return create(...args);
+      };
+    });
+    expect(titles).toHaveLength(1);
+    expect(titles[0]).not.toMatch(/^[A-Z][A-Z0-9]*-\d+ /);
   });
 
   it("resolves placeholders to the issue references, in dependsOn too, and gives the head those references", async () => {
