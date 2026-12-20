@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import type { Card } from "@boros/shared";
 import type { Heart } from "../heart";
 import { worktreeFolder } from "../provisioning/worktrees";
 import { PowerWatch } from "../scheduler/power";
@@ -99,7 +100,7 @@ const watches = perHeart((heart: Heart) => {
   return new PowerWatch({
     read,
     minPercent: () => heart.d.settings.get().scheduler.batteryMinPercent,
-    running: () => heart.running.size,
+    running: () => checkpointable(heart).length,
     notify: (title, body) => heart.notify("machine.problem", title, body),
     warn: (line) => heart.d.log?.warn(line),
     park: () => gates(heart).holdForBattery(),
@@ -118,17 +119,31 @@ const watches = perHeart((heart: Heart) => {
 const TURN_WAIT_MS = 10 * 60_000;
 
 /**
+ * The cards a checkpoint commits: active cards that are not awaiting approval (they run nothing, as in
+ * Heart.checkpointCards) and whose worktree exists. The battery notices count these, not every running card.
+ */
+function checkpointable(heart: Heart): { project: string; card: Card; worktree: string }[] {
+  const out: { project: string; card: Card; worktree: string }[] = [];
+  for (const { project, card } of heart.runner.activeCards()) {
+    if (heart.runner.awaitingApproval(project, card.id)) continue;
+    const worktree = join(heart.d.paths.worktrees, project, worktreeFolder(card.id));
+    if (existsSync(worktree)) out.push({ project, card, worktree });
+  }
+  return out;
+}
+
+/**
  * Commit every running card's work on its branch, so a battery that dies meanwhile loses none of it. A card whose fang
  * is in a turn is committed once that turn ends (the gate starts no other), never under the agent's own git.
  */
 async function checkpointRunning(heart: Heart): Promise<void> {
   const deadline = Date.now() + TURN_WAIT_MS;
-  for (const { project, card } of heart.runner.activeCards()) {
+  for (const { project, card, worktree } of checkpointable(heart)) {
     const key = `${project}/${card.id}`;
     while (heart.runner.turnsRunning().includes(key) && Date.now() < deadline)
       await new Promise((resolve) => setTimeout(resolve, 1_000));
     if (heart.batteryHold() === null) return;
-    const worktree = join(heart.d.paths.worktrees, project, worktreeFolder(card.id));
+    // The list was built before the waits: a worktree can be gone by now.
     if (!existsSync(worktree)) continue;
     await heart.runner
       .keepWork(worktree, `wip(${card.id}): checkpoint on low battery`)
