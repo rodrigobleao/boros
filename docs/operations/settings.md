@@ -197,7 +197,8 @@ blocked-card triage splits it (a card it cannot split is escalated, with the rea
 stops for `review_exhausted` whatever the progress. The card's `tokenBudget`, spent by the fang and the rescue
 sessions that fixed its reviews, bounds the rounds too: reaching it stops the card for `budget_exhausted`. Cards the
 heart drafts itself (a lessons file's consolidation, a prey adoption, a spec's docs card) get `cards.defaultTokenBudget`
-like any other card. A confirmed
+like any other card; one stored earlier with the placeholder budget of 1 is read as `cards.defaultTokenBudget` too
+(`baseBudgetOf`). A confirmed
 correctness, security, acceptance or docs finding still open never merges.
 
 `quality.dualReviewRisks` (default `[medium, high]`, a list of risks, ADR 0105, refined by ADR 0108, boros#1522,

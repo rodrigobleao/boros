@@ -240,11 +240,11 @@ export class RunnerConversation {
       }
       // The head may have changed the card (budget, criteria) while the turn ran.
       card = this.current(project, card);
-      if (turn.tokens >= card.tokenBudget * s.cards.budgetAlert && !alerted) {
+      if (turn.tokens >= this.baseBudgetOf(card) * s.cards.budgetAlert && !alerted) {
         alerted = true;
         this.d.notify(
           "card.budget_alert",
-          `${card.id} used ${Math.round((turn.tokens / card.tokenBudget) * 100)}% of its budget`,
+          `${card.id} used ${Math.round((turn.tokens / this.baseBudgetOf(card)) * 100)}% of its budget`,
           card.title,
           `/p/${project.slug}`,
         );
@@ -351,9 +351,17 @@ export class RunnerConversation {
     }
   }
 
+  /**
+   * The card's own budget. Heart-made cards (consolidation, adopt, spec docs) drafted before they got the default
+   * were stored with the placeholder 1: that counts as `cards.defaultTokenBudget`.
+   */
+  baseBudgetOf(this: CardRunner, card: Card): number {
+    return card.tokenBudget <= 1 ? this.d.settings.get().cards.defaultTokenBudget : card.tokenBudget;
+  }
+
   /** The tokens this run may use: the card's budget, or what it was extended to if that is more. */
   budgetOf(this: CardRunner, project: Project, card: Card): number {
-    return Math.max(card.tokenBudget, this.active.get(`${project.slug}/${card.id}`)?.extendedTo ?? 0);
+    return Math.max(this.baseBudgetOf(card), this.active.get(`${project.slug}/${card.id}`)?.extendedTo ?? 0);
   }
 
   /**
@@ -369,8 +377,9 @@ export class RunnerConversation {
   ): boolean {
     const entry = this.active.get(`${project.slug}/${card.id}`);
     if (!entry || entry.extendedTo !== null) return false;
-    entry.extendedTo = turn.tokens + card.tokenBudget;
-    const detail = `${card.id} used ${turn.tokens} tokens, past its budget: extended once, from ${card.tokenBudget} to ${entry.extendedTo} tokens. Another overrun blocks the card.`;
+    const base = this.baseBudgetOf(card);
+    entry.extendedTo = turn.tokens + base;
+    const detail = `${card.id} used ${turn.tokens} tokens, past its budget: extended once, from ${base} to ${entry.extendedTo} tokens. Another overrun blocks the card.`;
     this.d.tell(project.slug, sessionId, detail);
     this.d.budgetExtended?.(project, card, detail);
     return true;
