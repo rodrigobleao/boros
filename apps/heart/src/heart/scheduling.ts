@@ -1977,13 +1977,13 @@ export class HeartScheduling {
     // A grooming run in progress finishes before the digests go out: they are sent at a later tick (ADR 0104).
     if (!this.grooming.holdsDigest()) await this.digest.maybeSend().catch((e) => this.problem(e, "digest"));
     // Nightly grooming (HEART-33): the first tick inside the sleep period grooms each project once, in the background.
-    // After the digest's step, so the digest has seen the sleep period before a run holds it.
-    if (!offline && !reserve)
-      try {
-        this.grooming.tick();
-      } catch (e) {
-        this.problem(e, "nightly grooming");
-      }
+    // After the digest's step, so the digest has seen the sleep period before a run holds it. Offline or under GitHub's
+    // read reserve no run starts, but a project the kill switch or a breaker covers still gets its note (boros#1190).
+    try {
+      this.grooming.tick(!offline && !reserve);
+    } catch (e) {
+      this.problem(e, "nightly grooming");
+    }
     lastRounds.set(this, { allowed: decision.allowed, limitedBy: decision.limitedBy, plan });
     const feast = this.feastSnapshot(states);
     this.hub.publish({ type: "feast.updated", feast });

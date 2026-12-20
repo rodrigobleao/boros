@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { type Card, commandLine } from "@boros/shared";
 import { z } from "zod";
 import type { Heart } from "../heart";
-import { interruptedGrooming, refuseOutsideGrooming } from "../loops/grooming-guard";
+import { actAsGrooming } from "../loops/grooming";
+import { groomingProject, interruptedGrooming, refuseOutsideGrooming } from "../loops/grooming-guard";
 import { PREY_SLUG } from "../projects";
 import { actionCards, dependsOnFailed, HeadAction, needsTap, resolveActionRefs } from "../sessions/protocol";
 import { holdsChanges, replacing } from "./actions";
@@ -132,13 +133,16 @@ export class HeartHeadBatches {
     // What did not happen, so that nothing building on it runs either (FIX-49).
     const failed: FailedAction[] = [];
     const outcome: BatchOutcome = { results: [], failures: [] };
+    const groomed = groomingProject(db, batch.session_id);
+    const grooming = groomed && batch.session_id ? { project: groomed, session: batch.session_id } : null;
     for (const row of rows) {
       if (row.state !== "pending" && row.state !== "running") {
         if (row.blocker) failed.push(StoredBlocker.parse(JSON.parse(row.blocker)));
         continue;
       }
       try {
-        await this.runAction(batch, row, assigned, failed, outcome);
+        // A grooming session's action runs as grooming's: the undo log marks what it records (boros#1190).
+        await actAsGrooming(grooming, () => this.runAction(batch, row, assigned, failed, outcome));
       } catch (e) {
         const why = reasonOf(e);
         this.d.log?.warn(`${row.name} in ${batch.project ?? "the global chat"} failed: ${why}`);

@@ -50,4 +50,28 @@ describe("critical path of the Ready cards", () => {
     expect(lines.at(-1)).toBe("  … and 2 more");
     expect(criticalPathText([])).toEqual([]);
   });
+  it("ranks against the scheduler's inputs: fixes first under a burned error budget", () => {
+    const cards = [card("APP-1", { type: "feat", priority: "high" }), card("APP-2", { type: "fix" })];
+    expect(criticalPath(cards).map((e) => e.card)).toEqual(["APP-1", "APP-2"]);
+    expect(criticalPath(cards, { budget: { burned: ["ready"] } }).map((e) => e.card)).toEqual([
+      "APP-2",
+      "APP-1",
+    ]);
+  });
+
+  it("lets a card whose sole dependency waits in the merge queue start, as the scheduler does", () => {
+    const cards = [card("APP-1", { status: "review" }), card("APP-2", { dependsOn: ["APP-1"] })];
+    expect(criticalPath(cards)[0]?.waitsFor).toEqual(["APP-1 (review)"]);
+    expect(criticalPath(cards, { queued: new Set(["APP-1"]) })[0]?.waitsFor).toEqual([]);
+  });
+
+  it("says a card consuming a contract no card produces is skipped", () => {
+    const [entry] = criticalPath([card("APP-1", { consumes: ["contract:auth@v1"] })]);
+    expect(entry?.waitsFor[0]).toContain("skipped: it consumes contract:auth@v1");
+  });
+
+  it("ranks only the cards it is told to", () => {
+    const cards = [card("APP-1"), card("APP-2")];
+    expect(criticalPath(cards, { ranked: (c) => c.id !== "APP-1" }).map((e) => e.card)).toEqual(["APP-2"]);
+  });
 });

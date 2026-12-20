@@ -618,12 +618,16 @@ budget (no room: a later tick of the night tries again; each turn is charged). T
 digest's step and holds the digests while a run is in progress (at most two hours), so the run finishes before the
 project's digest is sent.
 
-The next digest has a Grooming section (boros#1190): each run's session is kept in kv (`grooming.runs:<project>`, the
-last seven), and the open undo log entries named in what that session was told (`auditNote`, read back by
-`auditedIds`) are its actions, each listed with its undo; grooming's notes (refused actions, a night with no session
-and why, a run that did not finish) move there from the Notes, and the section ends with the ranked critical path of
-the project's Ready cards (`apps/heart/src/loops/critical-path.ts`: the scheduler's `orderReady`, with what each card
-unblocks and still waits for). A digest where grooming left nothing open has no section.
+The next digest has a Grooming section (boros#1190). The heart runs each action of a grooming session inside a
+grooming context (`actAsGrooming`), and its undo log (`GroomingUndoLog`) marks every `create_cards`, `update_card` and
+`cancel_card` entry recorded there as grooming's, by session (kv `grooming.action:<project>:<entry>`), whatever path
+recorded it: the action itself, a split's replan, or a restart's recovery. Those entries still open are listed with
+their undo; grooming's notes (refused actions, a night with no session and why, a run that did not finish) move there
+from the Notes, and the section ends with the ranked critical path of the project's Ready cards
+(`apps/heart/src/loops/critical-path.ts`: the scheduler's `orderReady` over `Heart.schedulingInput`'s error budget and
+merge queue, with what each card unblocks and why it cannot start yet). A digest where grooming left nothing open has
+no section. The kill switch and an open breaker are checked before the operator's budget, and while the heart is
+offline, so a covered project's night always gets its note.
 
 ### Analysis sessions
 

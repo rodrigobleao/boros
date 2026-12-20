@@ -13,7 +13,7 @@ import { DecisionLedger } from "./decisions/ledger";
 import { DecisionService } from "./decisions/service";
 import { type DetectorRegistry, EventWindow, heartDetectors, type TickInput } from "./detectors";
 import { DigestService } from "./digest/digest";
-import { UndoLog } from "./digest/undo-log";
+import type { UndoLog } from "./digest/undo-log";
 import { EventConsumers } from "./events/consumers";
 import { RecordingEconomy, RecordingUsageTracker } from "./events/feast";
 import { EventLog } from "./events/log";
@@ -41,7 +41,7 @@ import { InterviewQueue } from "./interviews/queue";
 import { Janitor } from "./janitor/janitor";
 import { DenialTracker } from "./judge/denials";
 import { Judge } from "./judge/judge";
-import { Grooming } from "./loops/grooming";
+import { Grooming, GroomingUndoLog } from "./loops/grooming";
 import { memoryFor } from "./memory/inject";
 import { Notifier } from "./notifications/notifier";
 import { Operator } from "./operator";
@@ -574,7 +574,8 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
       tokenCap: d.researchTokenCap,
       now: this.now,
     });
-    this.undoLog = new UndoLog(d.db, this.now);
+    // Each entry a nightly grooming action records is marked as grooming's, for the digest (boros#1190).
+    this.undoLog = new GroomingUndoLog(d.db, this.now);
     this.digest = new DigestService({
       db: d.db,
       settings: () => d.settings.get().notifications,

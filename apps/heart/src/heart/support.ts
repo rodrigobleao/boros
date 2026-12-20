@@ -457,16 +457,6 @@ export function auditNote(ids: string[]): string {
   return ids.length === 0 ? "" : ` The user audits it in the digest and may undo it (${ids.join(", ")}).`;
 }
 
-/** The undo log entries an `auditNote` in a session's message names (a grooming run's actions, boros#1190). */
-export function auditedIds(text: string): string[] {
-  const note = /The user audits it in the digest and may undo it \(([^)]*)\)/g;
-  const ids: string[] = [];
-  for (const m of text.matchAll(note))
-    for (const id of (m[1] ?? "").split(",").map((x) => x.trim()))
-      if (/^U-\d+$/.test(id) && !ids.includes(id)) ids.push(id);
-  return ids;
-}
-
 /** Rescue sessions are recorded as cards, but the scheduler never runs them (ADR 0014). */
 export const RESCUE = /^RESCUE-\d+$/;
 /** Adoptions done by the heart itself (ADR 0016), likewise never scheduled. */
