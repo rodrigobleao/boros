@@ -183,8 +183,12 @@ export const FangReport = z.object({
   alreadyDone: z.unknown().optional(),
   /** Only with status "write_request". Validated separately, so a bad one is answered with the reason. */
   write: z.unknown().optional(),
-  /** With status needs_decision: paths the fang asks to add to its write scope. Only the user's tap adds them. */
-  scope: z.array(z.unknown()).max(10).optional(),
+  /**
+   * With status needs_decision: paths the fang asks to add to its write scope, decided by the heart, the judge or the
+   * user's tap (pipeline/runner/scope.ts). Never capped here: a cap voided the whole report of a fang that asked for
+   * more than 10 paths, and the heart then sent it the same prompt back with no decision (boros#1452).
+   */
+  scope: z.array(z.unknown()).optional(),
   /** Problems outside the card's scope. Validated one by one: a bad finding never voids the report. */
   findings: z.array(z.unknown()).max(20).default([]),
   /**
@@ -762,6 +766,27 @@ export function dependsOnFailed(action: HeadAction, cards: ActionCards, failed: 
 export function parseFangReport(text: string): FangReport | null {
   const r = FangReport.safeParse(lastBlock(text, "boros-report"));
   return r.success ? r.data : null;
+}
+
+/**
+ * Why the text's last boros-report block is not a valid report, for the fang to fix it (boros#1452); null when the
+ * text has no such block or the block is valid. Without it the fang only heard its own instruction back.
+ */
+export function fangReportProblem(text: string): string | null {
+  const raw = lastFence(text, "boros-report");
+  if (raw === null) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (e) {
+    return `the boros-report block is not valid JSON (${e instanceof Error ? e.message : String(e)})`;
+  }
+  const r = FangReport.safeParse(parsed);
+  if (r.success) return null;
+  const issues = r.error.issues
+    .slice(0, 5)
+    .map((i) => `${i.path.length > 0 ? i.path.join(".") : "the block"}: ${i.message}`);
+  return `the boros-report block is invalid: ${issues.join("; ")}`;
 }
 
 /** A fang's judgement of its findings against the open cards: for each finding (1-based), the card it repeats. */

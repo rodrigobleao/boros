@@ -1,4 +1,4 @@
-import type { ImpliedScopeRule } from "@boros/shared";
+import { fileSafeCardRef, type ImpliedScopeRule } from "@boros/shared";
 import picomatch from "picomatch";
 import { parseScope } from "./scope";
 
@@ -144,6 +144,16 @@ export function explicitEntries(
     for (const e of impliedEntries(others, rules, ctx)) implied.add(e);
   }
   return unique.filter((e) => !implied.has(e));
+}
+
+/**
+ * The changelog fragment a card always may write, named after its own id with the id's '#' written as '-'
+ * (`brain/changelog.d/boros-1452.md`; AGENTS.md: a brain change adds one). It is in every card's write scope whether
+ * or not the scope lists it (boros#1452): cards stopped out_of_scope only for writing it. Another card's fragment is
+ * not.
+ */
+export function ownChangelogFragment(cardId: string): string {
+  return `brain/changelog.d/${fileSafeCardRef(cardId)}.md`;
 }
 
 /** A write scope with the id placeholders the heart assigned replaced (`brain/changelog.d/WEB-?1.md`). */

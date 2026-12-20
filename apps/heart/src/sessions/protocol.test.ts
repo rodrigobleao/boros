@@ -4,6 +4,7 @@ import {
   actionCards,
   dependsOnFailed,
   Finding,
+  fangReportProblem,
   findingText,
   type HeadAction,
   needsTap,
@@ -649,5 +650,31 @@ describe("the analyze head action (HEART-83)", () => {
   it("rejects a type that is not a slug and unknown fields", () => {
     expect(parseActions(block({ action: "analyze", type: "Back Log" })).actions).toEqual([]);
     expect(parseActions(block({ action: "analyze", type: "backlog", apply: true })).actions).toEqual([]);
+  });
+});
+
+describe("a fang's scope request in its report (boros#1452)", () => {
+  const reportText = (body: Record<string, unknown>) =>
+    `Done.\n\`\`\`boros-report\n${JSON.stringify({ summary: "s", ...body })}\n\`\`\``;
+
+  it("reads a scope request with more than 10 paths instead of voiding the report", () => {
+    const scope = Array.from({ length: 14 }, (_, i) => `src/f${i}.ts`);
+    const text = reportText({ status: "needs_decision", question: "May I?", scope });
+    expect(parseFangReport(text)?.scope).toEqual(scope);
+    expect(fangReportProblem(text)).toBeNull();
+  });
+
+  it("says why a boros-report block is invalid", () => {
+    const text = reportText({ status: "needs_decision", scope: "src/a.ts" });
+    expect(parseFangReport(text)).toBeNull();
+    expect(fangReportProblem(text)).toContain("scope");
+  });
+
+  it("says a boros-report block that is not JSON is not valid JSON", () => {
+    expect(fangReportProblem("```boros-report\n{status: done}\n```")).toContain("not valid JSON");
+  });
+
+  it("has no problem to tell when the text has no boros-report block", () => {
+    expect(fangReportProblem("Still working.")).toBeNull();
   });
 });

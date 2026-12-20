@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { type Card, WriteRequest } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/temp";
-import { applyWrite, prepareWrite } from "./write-request";
+import { applyWrite, prepareWrite, scopeMatcher } from "./write-request";
 
 const fixtures = join(import.meta.dirname, "../../test/fixtures/prey");
 const SKILL = ".claude/skills/systematic-debugging/SKILL.md";
@@ -259,5 +259,23 @@ describe("applying a write request", () => {
     expect(readFileSync(join(wt, ".claude/agents/a.md"), "utf8")).toBe("before\n");
     expect(existsSync(join(wt, ".claude/agents/new.md"))).toBe(false);
     expect(git(wt, "diff", "--cached", "--name-only")).toBe("");
+  });
+});
+
+describe("a card's own changelog fragment in its write scope (boros#1452)", () => {
+  const card = { id: "boros#1452", repo: "boros", writeScope: ["apps/heart/src/**"] };
+
+  it("counts the card's own fragment as in scope although the scope does not list it", () => {
+    expect(scopeMatcher(card)("brain/changelog.d/boros-1452.md")).toBe(true);
+  });
+
+  it("counts it as in scope when the scope lists it too", () => {
+    const listed = { ...card, writeScope: [...card.writeScope, "brain/changelog.d/boros-1452.md"] };
+    expect(scopeMatcher(listed)("brain/changelog.d/boros-1452.md")).toBe(true);
+  });
+
+  it("still counts another card's fragment as out of scope", () => {
+    expect(scopeMatcher(card)("brain/changelog.d/boros-1421.md")).toBe(false);
+    expect(scopeMatcher(card)("brain/changelog.d/boros#1452.md")).toBe(false);
   });
 });

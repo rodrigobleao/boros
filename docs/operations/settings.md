@@ -200,7 +200,8 @@ conflict remedy, where a conflicted lockfile (`pnpm-lock.yaml`, `package-lock.js
 package manager before the fang sees what is left. A card that changed files outside its own write scope that only a
 running card's scope holds is not stopped `out_of_scope`: it waits, its slot free, until that card ends, then its scope
 is widened with them and it goes on (FIX-222). It never reaches the digest for that, and of two cards that changed
-each other's files only one waits.
+each other's files only one waits. A card's own changelog fragment (`brain/changelog.d/<card id>.md`, the id's `#`
+written as `-`) never counts as outside its write scope, listed or not (boros#1452); another card's fragment does.
 
 - `scheduler.sharedFileConcurrency` (default 2): how many cards may write the same file at once; 1 makes every
   overlap between two writing cards wait. Only cards that write count (boros#1426): a running card in CI, in the

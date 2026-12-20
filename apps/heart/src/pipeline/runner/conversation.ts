@@ -3,7 +3,7 @@ import type { QuotaWindow } from "../../feast/usage";
 import { LOOP_CAP } from "../../feast/wakeups";
 import { Git } from "../../git";
 import { type RelatedCard, relatedCardIds, relatedCardsBrief } from "../../project/brief";
-import { type FangReport, parseFangReport } from "../../sessions/protocol";
+import { type FangReport, fangReportProblem, parseFangReport } from "../../sessions/protocol";
 import { type DeltaContext, PromptDeltas } from "../prompt-delta";
 import type { BlockCause } from "../recovery";
 import type { CardRunner } from "../runner";
@@ -266,7 +266,12 @@ export class RunnerConversation {
             findings: [],
           });
         }
-        message = "Finish with the boros-report block as described in your instructions.";
+        // A block that is there but invalid is named with its problem, never answered with the same prompt
+        // (boros#1452): the fang cannot fix what it is not told.
+        const problem = fangReportProblem(turn.text);
+        message = problem
+          ? `Your report was not read: ${problem}. Fix it and send the boros-report block again as described in your instructions.`
+          : "Finish with the boros-report block as described in your instructions.";
         continue;
       }
       // A bug found mid-run is filed at once; one that blocks this card parks it until the fix ends.

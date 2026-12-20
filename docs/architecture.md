@@ -735,6 +735,17 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
    original scope. After 3 denied widenings on a card, and when the judge leaves it to you, the next one waits for
    your tap. Only that, an exhausted budget, a one-way door's irreversible final step and failures wait for you
    (`needs_decision`).
+   **A scope request always ends in one of three outcomes** (boros#1452, `pipeline/runner/scope.ts`): a **grant** (the
+   paths join the card's write scope and lease), a **refusal with a reason** sent to the fang (the judge's or your
+   denial, a path that can never be granted, a request that names no path), or a **split** (the change leaves the
+   card: handed to the running card whose scope covers it, or left to a follow-up card the fang reports as a
+   finding). The fang never gets its own prompt back without a decision: a report's `scope` is not capped (a cap of
+   10 voided whole reports, so the heart answered only "finish with the boros-report block"), and a report block
+   that does not parse is answered with what is wrong in it. When the spend alarm pauses background sessions, the
+   judge of a card under way still runs; a judge the pause holds, or one its runtime refuses for quota, waits and
+   decides once it can, and the fang's answer says whether it was decided during the pause or after it lifted.
+   A card's own changelog fragment (`brain/changelog.d/<card id>.md`, the id's `#` written as `-`) is always in its
+   write scope, listed or not; another card's fragment is not.
    **Docs follow behaviour** (BRAIN-6, `apps/heart/src/docscope/`): before the fang starts, the docs
    (`sweep.docPatterns`) that mention the identifiers the card's text names join its write scope, and after each of
    its turns those that mention what its diff changes (setting keys, declared names, flags, environment variables,

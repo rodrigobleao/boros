@@ -489,7 +489,16 @@ export class RunnerScope {
       running: this.runningScopes(project, card),
       frozen: await this.acceptedAdrs(project, card, report.scope ?? []),
     });
-    if (paths.length === 0) return undefined;
+    if (paths.length === 0) {
+      if (onlyFree) return undefined;
+      // A request is always answered (boros#1452): one that names no path is refused with the reason.
+      this.d.tell(project.slug, sessionId, `${card.id}'s scope request names no path: refused.`);
+      return {
+        card,
+        message:
+          'Your scope request names no path: "scope" must list file paths from the repository root, as strings. Ask again with them, or finish the card within your write scope. Continue the card and finish with the boros-report block.',
+      };
+    }
     const why = (report.question ?? report.summary).trim();
     const list = paths.map((p) => p.path).join(", ");
     const protectedOk = grantsProtected(settings.quality.approvalRisks);
@@ -556,10 +565,45 @@ export class RunnerScope {
   }
 
   /**
-   * The judge decides a widening the heart may not grant by itself: grant it, hand the change to the running card
-   * whose scope it overlaps, leave it to a follow-up card, or deny it.
+   * The judge decides a widening the heart may not grant by itself (judgeScopeNow). A judge session the spend alarm's
+   * pause holds, or one its runtime refuses for quota, waits and decides once it can run (boros#1452): the request is
+   * never dropped, and the fang is told whether its answer was decided at once, during the pause, or after a wait.
    */
   async judgeScope(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    sessionId: string,
+    paths: WideningPath[],
+    why: string,
+  ): Promise<{ card: Card; message: string } | null> {
+    const pause = this.d.sessions.limiter.paused();
+    if (pause)
+      this.d.tell(
+        project.slug,
+        sessionId,
+        `boros's background sessions are paused (${pause.reason}) until ${pause.until}${pause.kept ? " or longer (kept)" : ""}: the judge decides ${card.id}'s scope request at once if the pause lets a card under way through, otherwise once it lifts.`,
+      );
+    const asked = this.clock().getTime();
+    const answer = await this.judgeScopeNow(project, card, sessionId, paths, why);
+    if (!answer) return answer;
+    const waitedMin = Math.round((this.clock().getTime() - asked) / 60_000);
+    const lifted = pause !== null && this.d.sessions.limiter.paused() === null;
+    const note = pause
+      ? lifted
+        ? `The spend alarm had paused boros's background sessions when you asked; your scope request waited and was decided once the pause lifted${waitedMin > 0 ? ` (${waitedMin} min)` : ""}. `
+        : "The spend alarm had paused boros's background sessions when you asked; your scope request was still decided during the pause. "
+      : waitedMin > 0
+        ? `Your scope request waited ${waitedMin} min for the judge (its quota or a paused start) and was decided then. `
+        : "";
+    return { ...answer, message: `${note}${answer.message}` };
+  }
+
+  /**
+   * The judge's decision on a widening: grant it, hand the change to the running card whose scope it overlaps,
+   * leave it to a follow-up card, or deny it.
+   */
+  async judgeScopeNow(
     this: CardRunner,
     project: Project,
     card: Card,
