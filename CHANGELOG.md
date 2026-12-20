@@ -6,6 +6,14 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.74] - 2026-12-20
+
+### Fixed
+
+- The shared review schema still documents POST /api/chats/:id/review/apply and /skip and says nothing changes until the u (boros#1552)
+- No regression test covers the spec-backed over-cap skip in promoteBacklog and the pre-start check; add one in a follow-u (boros#1548)
+- First review: one reviewer when only one model family is usable (boros#1533)
+
 ## [0.4.73] - 2026-12-20
 
 ### Added
