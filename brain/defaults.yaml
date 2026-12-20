@@ -321,6 +321,9 @@ quality:
   # A test that failed and then passed on the same commit is quarantined this long, with one owner FIX card: a CI
   # failure of only quarantined tests re-runs once and never blocks a card (FIX-139).
   flakyQuarantineDays: 14
+  # The first review of a pull request of these risks has two reviewers of different model families, each reading
+  # the whole diff; their findings reach the fang as one list. Other risks and later rounds have one (boros#1522).
+  dualReviewRisks: [medium, high]
 
 cards:
   defaultTokenBudget: 300000

@@ -260,7 +260,23 @@ export interface ReviewFinding {
   previous?: number;
   /** With `previous` naming a resolved finding: the code broke again. */
   regressed?: boolean;
+  /**
+   * The other places or variants with the same error (boros#1522): the fang fixes the whole class, with a test that
+   * covers the set, and the next review checks the class.
+   */
+  siblings?: string[];
 }
+
+/** A finding's siblings, read leniently: each a trimmed line, empty or unreadable ones dropped, at most 20. */
+const Siblings = z
+  .array(z.unknown())
+  .optional()
+  .catch(undefined)
+  .transform((items) =>
+    (items ?? [])
+      .flatMap((s) => (typeof s === "string" && s.trim() ? [s.trim().slice(0, 500)] : []))
+      .slice(0, 20),
+  );
 
 const VerdictFinding = z.union([
   z
@@ -279,6 +295,7 @@ const VerdictFinding = z.union([
       evidence: optionalText(4_000),
       previous: FindingRef.optional().catch(undefined),
       regressed: z.boolean().optional().catch(undefined),
+      siblings: Siblings,
     })
     .transform(
       ({
@@ -291,6 +308,7 @@ const VerdictFinding = z.union([
         evidence,
         previous,
         regressed,
+        siblings,
         ...rest
       }): ReviewFinding => ({
         severity,
@@ -303,6 +321,7 @@ const VerdictFinding = z.union([
         ...(evidence ? { evidence } : {}),
         ...(previous !== undefined ? { previous } : {}),
         ...(regressed ? { regressed } : {}),
+        ...(siblings.length > 0 ? { siblings } : {}),
       }),
     ),
 ]);

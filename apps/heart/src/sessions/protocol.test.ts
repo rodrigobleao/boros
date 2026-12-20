@@ -476,6 +476,20 @@ describe("review verdicts (ADR 0048)", () => {
     expect(found?.findings).toEqual([{ severity: "blocking", summary: "kept", evidence: "3: x" }]);
   });
 
+  it("reads a finding's siblings and drops blank or unreadable ones", () => {
+    const found = verdict({
+      verdict: "changes",
+      findings: [
+        { summary: "a", siblings: [" src/b.ts:4 same unchecked cast ", "", 7, "src/c.ts:9"] },
+        { summary: "b", siblings: "src/d.ts" },
+      ],
+    });
+    expect(found?.findings).toEqual([
+      { severity: "blocking", summary: "a", siblings: ["src/b.ts:4 same unchecked cast", "src/c.ts:9"] },
+      { severity: "blocking", summary: "b" },
+    ]);
+  });
+
   it("writes a finding in one line with its place and rule", () => {
     expect(
       findingText({

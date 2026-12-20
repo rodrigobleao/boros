@@ -19,6 +19,7 @@ import {
 import type { Db } from "../db/database";
 import { flowMetrics, flowText, recordUserTap, type UserTap } from "../metrics/flow";
 import { periodAt } from "../notifications/route";
+import { type LateFindings, lateFindings } from "../pipeline/review";
 import { type BudgetYield, budgetYieldText } from "../scheduler/budget-policy";
 import { type IdleMinutes, idleMinutesText } from "../scheduler/waits";
 
@@ -119,8 +120,11 @@ const WEEK_DAYS = 7;
 /** kv key of a project's last weekly summary: when it was sent and the digest (seq) that carried it. */
 const weeklyKey = (project: string) => `digest.weekly:${project}`;
 
-/** A digest as the user reads it: its items with the week's flow metrics and, for boros itself, its SLOs. */
-export type DigestView = Digest & { flow: FlowMetrics; slo?: SloReportView };
+/**
+ * A digest as the user reads it: its items with the week's flow metrics, the week's review findings opened after a
+ * first review (boros#1522) and, for boros itself, its SLOs.
+ */
+export type DigestView = Digest & { flow: FlowMetrics; lateFindings: LateFindings; slo?: SloReportView };
 
 /** The weekly summary of old provisional decisions a digest carries (HEART-147). */
 export type OldProvisional = NonNullable<Digest["oldProvisional"]>;
@@ -431,6 +435,12 @@ export class DigestService {
     return flowMetrics(this.d.db, project, this.d.now());
   }
 
+  /** The project's review findings of the last 7 days opened after a pull request's first review (boros#1522). */
+  lateFindings(project: string): LateFindings {
+    const now = this.d.now();
+    return lateFindings(this.d.db, new Date(now.getTime() - STAT_DAYS * DAY_MS), now, project);
+  }
+
   /** The user acted on a card with a tap (an approval, a retry, an answer): the flow metrics count it. */
   recordTap(project: string, card: string, tap: UserTap): void {
     recordUserTap(this.d.db, project, card, tap, this.d.now());
@@ -474,6 +484,7 @@ export class DigestService {
       stats: this.stats(project),
       unopened: this.latest(project)?.opened_at === null,
       flow: this.flow(project),
+      lateFindings: this.lateFindings(project),
       ...(sources.sweep ? { sweep: sources.sweep } : {}),
       ...(sources.slo ? { slo: sources.slo } : {}),
       ...(single ? { singleRepo: true } : {}),
@@ -743,6 +754,19 @@ export function sweepText(sweep: DigestSweep): string[] {
 const percent = (share: number): string => `${Math.round(share * 1000) / 10}%`;
 
 /**
+ * The week's review findings opened after a first review, as text (boros#1522): their share of all findings opened,
+ * split into code no fix touched since an earlier review (the first review missed it) and code a fix changed. Nothing
+ * when no finding was opened.
+ */
+export function lateFindingsText(late: LateFindings): string[] {
+  if (late.opened === 0 || late.lateShare === null) return [];
+  const share = (n: number | null) => (n === null ? "–" : percent(n));
+  return [
+    `Review findings opened after the first review: ${share(late.lateShare)} (${late.late}/${late.opened}); in unchanged code ${share(late.unchangedShare)} (${late.unchanged}), in code a fix changed ${share(late.fixedShare)} (${late.fixed})`,
+  ];
+}
+
+/**
  * boros's SLOs as text (boros#1200): one line each over its window, with its target, the bad outcomes and the error
  * budget left; a burned SLO says so, and which window holds the policy (boros#1199): an SLO burned over its long
  * window holds it only while it is still burning over its short one, since its first bad outcome there, and features
@@ -777,10 +801,12 @@ function burnText(s: SloResultView): string {
 
 /**
  * A digest as text, in its order: decisions to audit, actions to undo, failures and parked cards, notes, why Ready cards did
- * not run, merged cards in one line, quota, boros's SLOs, then the week's flow metrics (last, so a notification cut short keeps
+ * not run, merged cards in one line, quota, boros's SLOs, the week's review findings opened late, then the week's flow metrics (last, so a notification cut short keeps
  * what waits for the user).
  */
-export function digestText(digest: Digest & { flow?: FlowMetrics; slo?: SloReportView }): string {
+export function digestText(
+  digest: Digest & { flow?: FlowMetrics; slo?: SloReportView; lateFindings?: LateFindings },
+): string {
   const lines: string[] = [];
   const section = (heading: string, items: Digest["items"]) => {
     if (items.length === 0) return;
@@ -812,6 +838,7 @@ export function digestText(digest: Digest & { flow?: FlowMetrics; slo?: SloRepor
   if (digest.quota.length > 0) lines.push(`Quota: ${digest.quota.join("; ")}`);
   if (lines.length === 0) lines.push("Nothing waits for you.");
   if (digest.slo) lines.push(...sloText(digest.slo));
+  if (digest.lateFindings) lines.push(...lateFindingsText(digest.lateFindings));
   const flow = digest.flow ? flowText(digest.flow) : [];
   if (flow.length > 0) lines.push("Last 7 days:", ...flow.map((l) => `  ${l}`));
   return lines.join("\n");

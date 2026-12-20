@@ -4,6 +4,7 @@ import type { UsageForecast } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import { Db } from "../db/database";
 import type { Heart } from "../heart";
+import { recordOpened } from "../pipeline/review";
 import { createApp } from "../server/app";
 import {
   recordReady,
@@ -519,5 +520,36 @@ describe("what a rescue round came to (#1281)", () => {
     recordRescueRound(db, "app", "APP-1", measured);
     expect(rescueRoundMetrics(db, "app", "APP-1")).toEqual(measured);
     expect(rescueRoundMetrics(db, "app", "APP-2")).toBeNull();
+  });
+});
+
+describe("review findings opened after the first review (boros#1522)", () => {
+  it("reports their share of the period's findings, split into unchanged code and code a fix changed", () => {
+    const { db, reader } = fixture();
+    const key = { project: "app", card: "APP-1", pr: 3 };
+    const at = new Date("2026-12-10T08:00:00Z");
+    recordOpened(db, key, 1, at, [
+      { id: 1, code: "first" },
+      { id: 2, code: "first" },
+      { id: 3, code: "first" },
+    ]);
+    recordOpened(db, key, 2, at, [{ id: 4, code: "unchanged" }]);
+    recordOpened(db, key, 3, at, [
+      { id: 5, code: "fixed" },
+      { id: 6, code: "fixed" },
+    ]);
+    // Outside the 24 hours.
+    recordOpened(db, key, 2, new Date("2026-12-01T00:00:00Z"), [{ id: 7, code: "unchanged" }]);
+    expect(reader.read("24h").lateFindings).toEqual({
+      opened: 6,
+      late: 3,
+      unchanged: 1,
+      fixed: 2,
+      unknown: 0,
+      lateShare: 0.5,
+      unchangedShare: 1 / 6,
+      fixedShare: 2 / 6,
+    });
+    expect(reader.read("30d").lateFindings.unchanged).toBe(2);
   });
 });
