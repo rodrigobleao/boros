@@ -37,9 +37,10 @@ on it like on any other project (it is registered as the `boros` project).
   (`git worktree add ../boros-wt/<branch> -b <branch>`). Until HEART-50 merges the heart still runs from
   `~/Dev/boros` and updates itself only on a clean `main`, so never switch branches there.
 - Cards touching the Constitution, the defaults (`brain/defaults.d/`, `brain/defaults.yaml`), the sandbox, the scheduler, merge rules or the
-  settings schema are high risk automatically. Whether a risk needs the user's approval is the setting
-  `quality.approvalRisks` (the user's `boros-settings/settings.yaml` sets it to `[]`: nothing waits for them), so
-  never leave such a card waiting for the user; boros decides, and the user audits.
+  settings schema are high risk automatically. Risk never makes a merge wait for the user: only an irreversible step
+  does (a change to `brain/constitution.md`, a data deletion, spending money, publishing outside;
+  `scheduler/risk.ts` irreversibleKind, boros#156), so never leave any other card waiting for the user; boros
+  decides, and the user audits.
 - To add a setting, add it to its section: the schema in `packages/shared/src/settings/<section>.ts` (give a field
   added to an existing section a `.default(...)`, so older settings files still load) and its default in
   `brain/defaults.d/<section>.yaml`, mirrored in `brain/defaults.yaml` until that file is retired

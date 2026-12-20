@@ -555,15 +555,23 @@ describe("inspector queue tools", () => {
 
   it("lists the merge queue in order with approval needs", async () => {
     const { heart, db } = setup();
-    cache(db, card("APP-21", { status: "awaiting_approval", risk: "high" }), "2026-12-08T09:00:00.000Z");
-    cache(db, card("APP-20", { status: "review" }), "2026-12-08T08:00:00.000Z");
+    cache(
+      db,
+      card("APP-21", { status: "awaiting_approval", risk: "low", title: "Publish the package to npm" }),
+      "2026-12-08T09:00:00.000Z",
+    );
+    cache(db, card("APP-20", { status: "review", risk: "high" }), "2026-12-08T08:00:00.000Z");
     cache(db, card("APP-22", { status: "ready" }));
+    cache(db, card("APP-23", { status: "review", acceptance: ["Delete all archived records"] }));
     db.kvSet("pr:app/APP-20", JSON.stringify({ number: 7, url: "u", branch: "b" }));
     const out = await tool(heart.inspectorTools("app"), "inspect_merge_queue").handler({});
     expect(out.indexOf("APP-20")).toBeLessThan(out.indexOf("APP-21"));
     expect(out).not.toContain("APP-22");
     expect(out).toMatch(/APP-20 \[review\].*PR #7 checks=unknown approval=not needed/);
-    expect(out).toMatch(/APP-21 \[awaiting_approval\].*approval=needed, waiting for the user/);
+    expect(out).toMatch(
+      /APP-21 \[awaiting_approval\].*approval=needed, waiting for the user.*publishes outside/,
+    );
+    expect(out).toMatch(/APP-23 \[review\].*approval=needed.*deletes data/);
   });
 
   it("shows the CI state of each card in the merge queue as the heart's backend reads it", async () => {

@@ -248,6 +248,7 @@ describe("the lessons service", () => {
     const backend = new MemoryBackend();
     const statuses = new Map<string, string>();
     const problems: unknown[] = [];
+    const approvals: string[] = [];
     const service = new LessonsService({
       db,
       store,
@@ -256,7 +257,9 @@ describe("the lessons service", () => {
       runner: {
         review: async () => ({ verdict: "approve", findings: [] }),
         waitForChecks: async () => "none",
-        awaitApproval: async () => undefined,
+        awaitApproval: async (_project: string, card: string) => {
+          approvals.push(card);
+        },
         awaitingApproval: () => false,
         merging: new Set<string>(),
       } as never,
@@ -267,7 +270,7 @@ describe("the lessons service", () => {
         statuses.set(card.id, status);
       },
       cardStatus: (_p, id) => (statuses.get(id) as never) ?? null,
-      approvalRisks: () => [],
+      approvalRisks: () => ["low", "medium", "high"],
       scope: () => ({ projects: {} }) as unknown as Settings["scope"],
       lessons: () => LESSONS,
       defaultTokenBudget: () => DEFAULT_CARD_BUDGET,
@@ -298,8 +301,31 @@ describe("the lessons service", () => {
         return open(args[0], args[1], args[2]);
       },
     });
-    return { repo, store, backend, service, publish, lessonCards, age, statuses, problems, onBranch, bodies };
+    return {
+      approvals,
+      repo,
+      store,
+      backend,
+      service,
+      publish,
+      lessonCards,
+      age,
+      statuses,
+      problems,
+      onBranch,
+      bodies,
+    };
   }
+
+  it("merges lessons without approval even when every risk is listed", async () => {
+    const s = service();
+    s.store.add("app", "web", "APP-2", ["Check the registry before running npm publish"]);
+    s.age();
+    await s.publish();
+    expect(s.approvals).toEqual([]);
+    expect(s.statuses.get("LESSONS-1")).toBe("done");
+    expect(s.backend.prs[0]?.merged).toBe(true);
+  });
 
   it("lists a lesson a line already covers in the pull request, without adding it", async () => {
     const s = service();

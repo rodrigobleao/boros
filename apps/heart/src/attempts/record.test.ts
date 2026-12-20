@@ -18,7 +18,7 @@ const changes = `\`\`\`boros-verdict\n${JSON.stringify({
 })}\n\`\`\``;
 
 /** One ready card on a heart with fake agents: `respond` answers by default with an approval and a done report. */
-async function oneCard(script: FakeScript = {}) {
+async function oneCard(script: FakeScript = {}, title = "Card APP-1") {
   const t = setup({
     respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
     writes: { "src/a.ts": "a\n" },
@@ -27,7 +27,12 @@ async function oneCard(script: FakeScript = {}) {
   const project = t.heart.projects.get("app");
   await t.backend.createCard(
     project,
-    Card.parse({ ...newCard("APP-1"), project: "app", createdAt: "2026-12-08T00:00:00Z", status: "ready" }),
+    Card.parse({
+      ...newCard("APP-1", { title }),
+      project: "app",
+      createdAt: "2026-12-08T00:00:00Z",
+      status: "ready",
+    }),
   );
   const attempts = () => new CardAttempts(t.db).list("app", "APP-1");
   const bite = async () => {
@@ -147,8 +152,7 @@ describe("the attempt a card run records (HEART-145)", () => {
   });
 
   it("goes on with the same attempt when a restarted heart merges an approved card", async () => {
-    const t = await oneCard();
-    t.settings.update({ quality: { approvalRisks: ["low"] } });
+    const t = await oneCard({}, "Publish the package to npm");
     await t.heart.command("app", "bite", "APP-1");
     await until(() => t.heart.runner.awaitingApproval("app", "APP-1"));
     expect(t.attempts()).toMatchObject([{ outcome: null, endedAt: null }]);

@@ -9,7 +9,7 @@ import { Git } from "../../git";
 import { cardBrief } from "../../project/brief";
 import { LESSONS_FILE } from "../../project/lessons";
 import { worktreeFolder } from "../../provisioning/worktrees";
-import { effectiveRisk, needsApproval } from "../../scheduler/risk";
+import { effectiveRisk } from "../../scheduler/risk";
 import { parseScope } from "../../scheduler/scope";
 import type { StartSession } from "../../sessions/manager";
 import { type FangReport, parseVerification } from "../../sessions/protocol";
@@ -749,10 +749,12 @@ export class RunnerRun {
 
       const firstPass = !retry && rounds === 1 && !this.escalated.has(fang.id);
       this.escalated.delete(fang.id);
-      // Approval for high risk (decision 23).
-      // It holds no agent slot while it waits, and joins the merge queue once approved (FIX-57).
-      if (needsApproval(risk, s.quality.approvalRisks)) {
+      // Only an irreversible step waits for the user (boros#156), whatever the card's risk. It holds no agent slot
+      // while it waits, and joins the merge queue once approved (FIX-57).
+      const step = await this.irreversibleStep(card, wt, work);
+      if (step !== null) {
         const approval = await this.waitForApproval(project, card, {
+          step,
           git,
           worktree: wt,
           base: work,

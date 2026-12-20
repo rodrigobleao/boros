@@ -99,11 +99,11 @@ describe("battery hold (boros#1555)", () => {
     const t = setup({ respond: done, writes: { "src/a.ts": "a\n" } });
     const power = { now: AC as PowerReading };
     t.heart.d.power = () => power.now;
-    t.settings.update({ quality: { approvalRisks: ["high"] } });
     t.backend.cards.set(
       "app/APP-1",
       Card.parse({
-        ...newCard("APP-1", { risk: "high" }),
+        // Irreversible (publishing outside): only such a card waits for the user (boros#156).
+        ...newCard("APP-1", { title: "Publish the package to npm", risk: "high" }),
         project: "app",
         status: "ready",
         createdAt: "2026-12-01T00:00:00Z",

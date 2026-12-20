@@ -154,48 +154,53 @@ describe("the lessons pull request", () => {
     expect(t.lessonCards()).toHaveLength(2);
   });
 
-  it("merges only after the user's approval where its risk needs one", async () => {
-    // The setting changes after APP-1 merged without it.
+  it("merges without a tap even when the project protects the lessons path", async () => {
     const t = await learned(["remember Y"]);
-    t.settings.update({ quality: { approvalRisks: ["low", "high"] } });
+    t.settings.update({
+      quality: { approvalRisks: ["low", "high"] },
+      scope: { projects: { app: [".claude/**"] } },
+    });
     t.later(24);
-    await t.heart.command("app", "eat");
-    await until(() => t.heart.runner.pendingApprovals().includes("app/LESSONS-1"));
-    expect(t.status()).toBe("awaiting_approval");
-    expect(t.backend.prs.at(-1)?.merged).toBe(false);
-    t.heart.runner.approve("app", "LESSONS-1");
-    await t.heart.idle();
+    await t.eat();
+    expect(t.lessonCards()[0]?.risk).toBe("high");
+    expect(t.heart.runner.pendingApprovals()).toEqual([]);
     expect(t.status()).toBe("done");
     expect(t.backend.prs.at(-1)?.merged).toBe(true);
+    expect(t.heart.runner.approve("app", "LESSONS-1")).toBe(false);
   });
 
-  it("shows merging once approved, and takes no further approve after a failed merge", async () => {
-    // The setting changes after APP-1 merged without it.
+  it("shows merging without a wait and refuses approval during and after a failed merge", async () => {
     const t = await learned(["remember Y"]);
     t.settings.update({ quality: { approvalRisks: ["low", "high"] } });
     t.later(24);
-    await t.heart.command("app", "eat");
-    await until(() => t.heart.runner.pendingApprovals().includes("app/LESSONS-1"));
     const during: unknown[] = [];
     t.backend.merge = async () => {
       during.push(t.status(), t.heart.runner.approve("app", "LESSONS-1"));
       throw new Error("merge refused");
     };
-    t.heart.runner.approve("app", "LESSONS-1");
-    await t.heart.idle();
-    expect(during).toEqual(["merging", true]);
+    await t.eat();
+    expect(during).toEqual(["merging", false]);
     expect(t.status()).toBe("cancelled");
     expect(t.heart.runner.approve("app", "LESSONS-1")).toBe(false);
   });
 
   it("is cancelled by a restart that found it unfinished, keeping its lessons", async () => {
-    // The setting changes after APP-1 merged without it.
     const t = await learned(["remember Y"]);
-    t.settings.update({ quality: { approvalRisks: ["low", "high"] } });
     t.later(24);
+    let checking = false;
+    let release = () => {};
+    const checks = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    t.backend.checks = async () => {
+      checking = true;
+      await checks;
+      return "success";
+    };
     await t.heart.command("app", "eat");
-    await until(() => t.heart.runner.pendingApprovals().includes("app/LESSONS-1"));
+    await until(() => checking);
     await t.heart.recover();
+    release();
     await t.heart.idle();
     expect(t.status()).toBe("cancelled");
     expect(t.backend.prs.at(-1)).toMatchObject({ card: "LESSONS-1", closed: true, merged: false });
@@ -647,7 +652,12 @@ describe("review findings need evidence (ADR 0048)", () => {
    */
   function reviewSetup(
     first: string,
-    { verifier = "I looked.", duplicates = "No answer.", risk = "low" as Card["risk"] } = {},
+    {
+      verifier = "I looked.",
+      duplicates = "No answer.",
+      risk = "low" as Card["risk"],
+      title = undefined as string | undefined,
+    } = {},
   ) {
     let reviews = 0;
     const fixes: string[] = [];
@@ -658,7 +668,7 @@ describe("review findings need evidence (ADR 0048)", () => {
           return `\`\`\`boros-action\n${JSON.stringify({
             action: "create_cards",
             cards: [
-              newCard("APP-1", { risk }),
+              newCard("APP-1", { risk, ...(title === undefined ? {} : { title }) }),
               newCard("APP-2", { title: "Rework the shell", writeScope: ["lib/other/**"] }),
             ],
           })}\n\`\`\``;
@@ -700,8 +710,11 @@ describe("review findings need evidence (ADR 0048)", () => {
     ]);
   });
 
-  it("waits for the user's approval instead of a new round on a high-risk card", async () => {
-    const t = reviewSetup(verdict([{ severity: "blocking", summary: "feels wrong" }]), { risk: "high" });
+  it("waits for the user's approval instead of a new round on an irreversible card", async () => {
+    const t = reviewSetup(verdict([{ severity: "blocking", summary: "feels wrong" }]), {
+      risk: "high",
+      title: "Publish the package to npm",
+    });
     await createCards(t.heart, []);
     await t.heart.command("app", "bite", "APP-1");
     await until(() => t.status() === "awaiting_approval");
@@ -809,7 +822,7 @@ describe("cancelling a card", () => {
     const t = setup({
       respond: (opts) => {
         if (opts.level === "planner")
-          return `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-1", { risk: "high" })] })}\n\`\`\``;
+          return `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-1", { title: "Publish the package to npm", risk: "high" })] })}\n\`\`\``;
         if (opts.level === "investigator") return approve;
         return report("done", { lessons: [] });
       },
@@ -817,7 +830,7 @@ describe("cancelling a card", () => {
     });
     await createCards(t.heart, []);
     await t.heart.command("app", "bite");
-    // High risk: the pull request is open and waits for the user's approval.
+    // Irreversible (publishing outside): the pull request is open and waits for the user's approval.
     await until(() => t.backend.cards.get("app/APP-1")?.status === "awaiting_approval");
     expect(t.backend.prs).toEqual([expect.objectContaining({ merged: false })]);
 

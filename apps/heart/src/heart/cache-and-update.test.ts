@@ -885,7 +885,7 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
       ).toBe(true);
   });
 
-  /** A high-risk boros card run until it awaits the user's approval, with its pushed branch's commit. */
+  /** A boros card that publishes outside (irreversible) run until it awaits the user's approval, with its pushed branch's commit. */
   async function awaitingApproval() {
     const t = borosHeart({
       respond: (opts) => (opts.level === "investigator" ? approve : report("done")),
@@ -894,7 +894,12 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
     await t.backend.createCard(
       t.project,
       Card.parse({
-        ...newCard("BOR-1", { repo: "boros", writeScope: ["notes/**"], risk: "high" }),
+        ...newCard("BOR-1", {
+          repo: "boros",
+          title: "Publish the notes to npm",
+          writeScope: ["notes/**"],
+          risk: "high",
+        }),
         project: "boros",
         createdAt: "2026-12-08T00:00:00Z",
         status: "ready",
@@ -940,6 +945,20 @@ describe("self-update while eat keeps starting cards (FIX-46)", () => {
     expect(t.status("BOR-1")).toBe("done");
     expect(t.backend.prs[0]?.merged).toBe(true);
     expect(h.leases()).toEqual([]);
+  });
+
+  it("resumes a legacy risk-only wait without a tap after a restart", async () => {
+    const t = await awaitingApproval();
+    const stored = t.backend.cards.get("boros/BOR-1");
+    if (!stored) throw new Error("missing waiting card");
+    t.backend.cards.set("boros/BOR-1", { ...stored, title: "Edit the notes" });
+    const h = t.restart();
+    await h.recover();
+    await waitFor("BOR-1 merged without approval", () => t.status("BOR-1") === "done", {
+      state: heartState(t, h),
+    });
+    expect(h.runner.pendingApprovals()).toEqual([]);
+    expect(t.backend.prs).toEqual([expect.objectContaining({ card: "BOR-1", merged: true })]);
   });
 
   it("takes an approval given as soon as recovery ends, and a second one is a no-op (FIX-161)", async () => {
