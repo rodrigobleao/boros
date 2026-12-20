@@ -15,6 +15,7 @@ import type { Refuse } from "../events/system";
 import { eatLockedReason } from "../feast/economy";
 import type { Heart } from "../heart";
 import { describePreflight, preflight, unproducedContracts, unproducedReason } from "../scheduler/preflight";
+import { longTermHolds, longTermReason } from "../scheduler/promotion";
 import { queueLines } from "../scheduler/ready-queue";
 import { blockers, frozenContracts } from "../scheduler/select";
 import { describeOperatorAction, HEART_CARD, type HeartCommand } from "./support";
@@ -475,6 +476,14 @@ export class HeartCommands {
     };
     // A card named by id waits for the same things as one the scheduler picks.
     const waits = blockers(target, new Map(cards.map((c) => [c.id, c])), frozenContracts(cards));
+    // A long-term backlog card on its way is never started by boros (ADR 0109): biting those first or an eat would not
+    // release it, so the answer and the queued reason name it, its lane and what the user does.
+    const parked = longTermHolds(cards).find((h) => h.card === id);
+    if (parked)
+      return deferred(
+        `${id} cannot start yet: ${longTermReason(parked)} ${id} starts once what it waits for (${waits.join(", ")}) is done.`,
+        `once you promote ${parked.dependency} (promote_card) or move it to the near-term lane, and it is done`,
+      );
     if (waits.length > 0)
       return deferred(
         `${id} cannot start yet: it waits for ${waits.join(", ")}. Bite those first, or eat ${project.slug}: it starts once they are done.`,

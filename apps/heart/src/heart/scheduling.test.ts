@@ -564,11 +564,16 @@ describe("the heart's idle-with-work alert (boros#1424)", () => {
   });
 });
 
-describe("long-term backlog cards are never started or promoted automatically (boros#1553, ADR 0108)", () => {
+describe("long-term backlog cards are never started or promoted automatically (boros#1553, ADR 0109)", () => {
   /** A heart whose project `app` holds these cards (Ready unless given); fangs hang, so a started card stays running. */
-  async function parked(cards: Array<Partial<Card> & { id: string }>) {
+  async function parked(
+    cards: Array<Partial<Card> & { id: string }>,
+    /** Tools the head calls in every turn before it answers. */
+    calls?: Array<{ tool: string; input: unknown }>,
+  ) {
     const fangs: string[] = [];
     const t = setup({
+      inspect: (opts) => (opts.level === "planner" ? calls : undefined),
       respond: (opts) => (opts.level === "planner" || opts.level === "investigator" ? "ok" : "working"),
       hang: (opts) => {
         if (opts.level === "planner" || opts.level === "investigator") return false;
@@ -673,33 +678,185 @@ describe("long-term backlog cards are never started or promoted automatically (b
     expect(t.status("APP-1")).toBe("backlog");
   });
 
-  it("moves a long-term card to Ready when the user promotes it with promote_card", async () => {
-    const t = await parked([{ id: "APP-1", ...longTerm, acceptance: ["works"] }]);
-    await t.heart.executeNow(
-      "app",
-      {
-        action: "promote_card",
-        card: "APP-1",
-        fields: { writeScope: ["src/later/**"], acceptance: ["works"], tokenBudget: 1000, risk: "low" },
-      },
-      undefined,
-      new Map(),
+  const promote = (card: string) => ({
+    action: "promote_card" as const,
+    card,
+    fields: { writeScope: ["src/later/**"], acceptance: ["works"], tokenBudget: 1000, risk: "low" as const },
+  });
+  const toNearTerm = (card: string) => ({
+    action: "update_card" as const,
+    card,
+    reason: "it is needed now",
+    changes: { lane: "near-term" as const },
+  });
+  const stored = (t: Awaited<ReturnType<typeof parked>>, id: string) => {
+    const c = t.backend.cards.get(`app/${id}`);
+    return [c?.status, c?.backlog];
+  };
+
+  it("moves a long-term card to Ready when the user asks the head to promote it with promote_card", async () => {
+    const { action: _, ...input } = promote("APP-1");
+    const t = await parked(
+      [{ id: "APP-1", ...longTerm, acceptance: ["works"] }],
+      [{ tool: "boros_promote_card", input }],
     );
+    const head = t.heart.head("app");
+    await t.heart.chat(head.id, "Promote APP-1 now, please.");
+    expect(t.fake.inspections.map((i) => i.output)).toEqual(["Action promote_card (APP-1) done."]);
     expect(t.status("APP-1")).toBe("ready");
   });
 
-  it("promotes a dependency once the user moves it to the near-term lane", async () => {
+  it("refuses the head's promote_card of a long-term card in a turn the user did not start", async () => {
+    const { action: _, ...input } = promote("APP-1");
+    const t = await parked(
+      [{ id: "APP-1", ...longTerm, acceptance: ["works"] }],
+      [{ tool: "boros_promote_card", input }],
+    );
+    const info = t.heart.sessions.get(t.heart.head("app").id);
+    if (!info) throw new Error("the head is gone");
+    await t.heart.headTurn(info, "A detector woke you.", "heart", { round: 0 });
+    expect(t.fake.inspections.map((i) => i.output).join("\n")).toContain(
+      "APP-1 is in the long-term backlog: boros promotes it only when the user asks",
+    );
+    expect(stored(t, "APP-1")).toEqual(["backlog", "long-term"]);
+  });
+
+  it("refuses to release a long-term card for an operator, an analysis proposal and the heart itself, by promote_card or a lane change", async () => {
+    const t = await parked([
+      { id: "APP-1", dependsOn: ["APP-2"] },
+      { id: "APP-2", ...longTerm, acceptance: ["works"] },
+    ]);
+    const head = t.heart.head("app");
+    for (const action of [promote("APP-2"), toNearTerm("APP-2")]) {
+      // An acting operator's tool call (Heart.toolAction from a session whose turn the user did not start).
+      expect(await t.heart.toolAction("app", head.id, action)).toContain("APP-2 is in the long-term backlog");
+      // An analysis proposal applied by itself (asked false), and the heart's own action (no chat).
+      await expect(t.heart.executeNow("app", action, head.id, new Map(), false)).rejects.toThrow(
+        /APP-2 is in the long-term backlog: boros .* only when the user asks/,
+      );
+      await expect(t.heart.executeNow("app", action, undefined, new Map())).rejects.toThrow(
+        /APP-2 is in the long-term backlog/,
+      );
+      expect(stored(t, "APP-2")).toEqual(["backlog", "long-term"]);
+    }
+    // Nothing was released, so the tick promotes nothing; parking a card is no release, and is allowed.
+    await t.round();
+    expect(stored(t, "APP-2")).toEqual(["backlog", "long-term"]);
+    await t.heart.executeNow(
+      "app",
+      { ...toNearTerm("APP-2"), changes: { lane: "long-term" } },
+      undefined,
+      new Map(),
+      false,
+    );
+    expect(stored(t, "APP-2")).toEqual(["backlog", "long-term"]);
+  });
+
+  it("promotes a dependency once the user asks the head to move it to the near-term lane", async () => {
+    const { action: _, ...input } = toNearTerm("APP-2");
+    const t = await parked(
+      [
+        { id: "APP-1", dependsOn: ["APP-2"] },
+        { id: "APP-2", ...longTerm, acceptance: ["works"] },
+      ],
+      [{ tool: "boros_update_card", input }],
+    );
+    await t.round();
+    expect(stored(t, "APP-2")).toEqual(["backlog", "long-term"]);
+    await t.heart.chat(t.heart.head("app").id, "Move APP-2 to near-term.");
+    expect(stored(t, "APP-2")).toEqual(["backlog", "near-term"]);
+    await t.round();
+    expect(t.status("APP-2")).not.toBe("backlog");
+  });
+
+  it("promotes a dependency once the user moves it to the near-term lane on the board", async () => {
     const t = await parked([
       { id: "APP-1", dependsOn: ["APP-2"] },
       { id: "APP-2", ...longTerm, acceptance: ["works"] },
     ]);
     await t.round();
-    expect(t.status("APP-2")).toBe("backlog");
-    const dep = t.backend.cards.get("app/APP-2");
-    if (!dep) throw new Error("APP-2 is missing");
-    await t.backend.updateCard(t.project, { ...dep, backlog: "near-term" });
-    await t.heart.cards(t.project);
+    expect(stored(t, "APP-2")).toEqual(["backlog", "long-term"]);
+    await t.heart.editCard("app", "APP-2", { lane: "near-term" });
     await t.round();
     expect(t.status("APP-2")).not.toBe("backlog");
+  });
+
+  it("does not promote a card the user parked long-term after the promotions were planned", async () => {
+    const t = await parked([
+      { id: "APP-1", dependsOn: ["APP-2", "APP-3"] },
+      { id: "APP-2", status: "backlog", backlog: "near-term" },
+      { id: "APP-3", status: "backlog", backlog: "near-term", dependsOn: ["APP-4"] },
+      { id: "APP-4", status: "backlog", backlog: "near-term" },
+    ]);
+    // While the first promotion is written, the user parks the next candidate.
+    const run = t.heart.executeNow.bind(t.heart);
+    let parkedOnce = false;
+    t.heart.executeNow = async (...args: Parameters<typeof run>) => {
+      await run(...args);
+      if (parkedOnce) return;
+      parkedOnce = true;
+      await t.heart.editCard("app", "APP-3", { lane: "long-term" });
+    };
+    await t.round();
+    expect(t.status("APP-2")).not.toBe("backlog");
+    expect(stored(t, "APP-3")).toEqual(["backlog", "long-term"]);
+    // Nor the near-term card behind it: no Ready card reaches it any more without passing the long-term one.
+    expect(stored(t, "APP-4")).toEqual(["backlog", "near-term"]);
+  });
+
+  it("does not start a Ready pick the user sent back to the long-term backlog since it was picked", async () => {
+    const t = await parked([{ id: "APP-1" }]);
+    const pick = (await t.heart.cards(t.project)).find((c) => c.id === "APP-1");
+    if (!pick) throw new Error("APP-1 is missing");
+    await t.backend.updateCard(t.project, { ...pick, status: "backlog", backlog: "long-term" });
+    await t.heart.cards(t.project);
+    t.heart.launch(t.project, pick);
+    expect(t.heart.running.has("app/APP-1")).toBe(false);
+  });
+
+  it("answers a bite of a Ready card a long-term card holds with that card, its lane and the user's release", async () => {
+    const t = await parked([
+      { id: "APP-1", dependsOn: ["APP-2"] },
+      { id: "APP-2", status: "backlog", backlog: "near-term", dependsOn: ["APP-3"] },
+      { id: "APP-3", ...longTerm },
+    ]);
+    await t.heart.cards(t.project);
+    const answer = await t.heart.command("app", "bite", "APP-1");
+    expect(answer).toContain("APP-1 waits for APP-3, a long-term backlog card");
+    expect(answer).toContain("Promote APP-3 with promote_card or move it to the near-term lane");
+    expect(answer).not.toContain("Bite those first");
+    const [queued] = t.heart.biteQueue.list("app");
+    expect(queued?.card).toBe("APP-1");
+    expect(queued?.reason).toContain("APP-1 waits for APP-3, a long-term backlog card");
+    expect(queued?.startsWhen).toBe(
+      "once you promote APP-3 (promote_card) or move it to the near-term lane, and it is done",
+    );
+    // A plain dependency wait reads as before.
+    const u = await parked([
+      { id: "APP-1", dependsOn: ["APP-2"] },
+      { id: "APP-2", status: "blocked" },
+    ]);
+    await u.heart.cards(u.project);
+    expect(await u.heart.command("app", "bite", "APP-1")).toContain("Bite those first");
+  });
+
+  it("keeps a Ready card a long-term card holds out of a breaker's half-open candidates and of the wave count", async () => {
+    const t = await parked([
+      { id: "APP-1", version: "v0.3", dependsOn: ["APP-2"] },
+      { id: "APP-2", version: "v0.3", ...longTerm },
+      { id: "APP-3", version: "v0.3" },
+      { id: "APP-4", version: "v0.4", status: "backlog", backlog: "near-term" },
+    ]);
+    await t.heart.cards(t.project);
+    expect(t.heart.readyCached("app").map((c) => c.id)).toEqual(["APP-3"]);
+    // APP-3 done, only the held APP-1 is left in v0.3: the next wave is promoted all the same.
+    const third = t.backend.cards.get("app/APP-3");
+    if (!third) throw new Error("APP-3 is missing");
+    await t.backend.setStatus(t.project, third, "done");
+    t.settings.update({ scheduler: { wavePromoteAt: 1 } });
+    await t.round();
+    expect(t.status("APP-4")).not.toBe("backlog");
+    expect(t.status("APP-1")).toBe("ready");
+    expect(t.fangs).not.toContain("APP-1");
   });
 });

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { isHeartCard } from "../heart/support";
 import { decideParallelism, type ParallelDecision } from "../scheduler/parallel";
 import { unproducedContracts, unproducedReason } from "../scheduler/preflight";
+import { type LongTermHold, longTermHolds, longTermReason } from "../scheduler/promotion";
 import { queuePictureLines } from "../scheduler/queue-holders";
 import { effectiveRisk, needsApproval } from "../scheduler/risk";
 import { blockers, planBatch, readyQueue } from "../scheduler/select";
@@ -82,6 +83,11 @@ function eatReason(ctx: InspectorContext, slug: string, card: Card): string | nu
     : "eat is off (nothing is eating this project, and self-consumption is off)";
 }
 
+/** The long-term backlog card behind an unmet dependency, as a sentence after it; empty without one. */
+function longTermWhy(hold: LongTermHold | undefined): string {
+  return hold ? `. ${longTermReason(hold)}` : "";
+}
+
 interface Verdict {
   card: Card;
   /** Null: nothing holds the card but, maybe, a free slot. */
@@ -115,11 +121,13 @@ function verdicts(
     const overlap = plan.waiting.get(card.id);
     return { card, why: overlap ? `scope overlap: ${overlap}` : null };
   });
-  // Ready by status, yet held by what it waits for: the scheduler's queue leaves these out.
+  // Ready by status, yet held by what it waits for: the scheduler's queue leaves these out. One a long-term backlog
+  // card holds says so: no card finishing ends that wait, only the user (ADR 0109).
+  const parked = new Map(longTermHolds(cards).map((h) => [h.card, h]));
   for (const card of cards.filter((c) => c.status === "ready" && !queued.has(c.id)))
     out.push({
       card,
-      why: `unmet dependency: ${blockers(card, byId, input.frozenContracts).join(", ")}`,
+      why: `unmet dependency: ${blockers(card, byId, input.frozenContracts).join(", ")}${longTermWhy(parked.get(card.id))}`,
     });
   return { verdicts: out, picks: plan.picked.map((c) => c.id) };
 }

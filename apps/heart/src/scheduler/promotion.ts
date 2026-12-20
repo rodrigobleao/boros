@@ -5,10 +5,10 @@ import { dependencyResolver } from "./dependencies";
  * Which backlog cards boros promotes to Ready by itself (HEART-148, ADR 0073): the backlog dependencies of Ready cards,
  * transitively, and the near-term backlog of the next delivery wave once the current one is nearly done (ADR 0066).
  * Pure: the heart runs each promotion through the head's promote_card path. A long-term backlog card is never promoted
- * or started by boros itself (ADR 0108): only the user's promote_card, or moving it to near-term, makes it Ready.
+ * or started by boros itself (ADR 0109): only the user's promote_card, or moving it to near-term, makes it Ready.
  */
 
-/** A card parked in the long-term backlog lane: boros never promotes or starts it by itself (ADR 0108). */
+/** A card parked in the long-term backlog lane: boros never promotes or starts it by itself (ADR 0109). */
 export function isLongTerm(card: Pick<Card, "status" | "backlog">): boolean {
   return card.status === "backlog" && card.backlog === "long-term";
 }
@@ -19,9 +19,14 @@ export interface LongTermHold {
   dependency: string;
 }
 
+/** How the user releases a long-term backlog card: the only thing that ends the wait of a card it holds. */
+export function longTermRelease(dependency: string): string {
+  return `Promote ${dependency} with promote_card or move it to the near-term lane`;
+}
+
 /** Why a Ready card waits on a long-term backlog card, as its wait reason, the digest and the head say it. */
 export function longTermReason(hold: LongTermHold): string {
-  return `${hold.card} waits for ${hold.dependency}, a long-term backlog card: boros never promotes or starts long-term cards by itself (ADR 0108). Promote ${hold.dependency} with promote_card or move it to the near-term lane.`;
+  return `${hold.card} waits for ${hold.dependency}, a long-term backlog card: boros never promotes or starts long-term cards by itself (ADR 0109). ${longTermRelease(hold.dependency)}.`;
 }
 
 /** A backlog card to promote, and why. */
@@ -97,7 +102,7 @@ export function dependencyPromotions(cards: Card[]): PromotionPlan {
   const visit = (card: Card, neededBy: string, path: string[]): void => {
     for (const ref of card.dependsOn) {
       const dep = find(ref);
-      // A long-term dependency is neither promoted nor followed (ADR 0108): longTermHolds names what it holds.
+      // A long-term dependency is neither promoted nor followed (ADR 0109): longTermHolds names what it holds.
       if (dep?.status !== "backlog" || isLongTerm(dep)) continue;
       const at = path.indexOf(dep.id);
       if (at >= 0) {
@@ -120,9 +125,13 @@ export function dependencyPromotions(cards: Card[]): PromotionPlan {
   };
 }
 
+/** Statuses of a dependency that no longer holds the card depending on it. */
+const SETTLED: ReadonlySet<Card["status"]> = new Set<Card["status"]>(["done", "cancelled"]);
+
 /**
- * The Ready cards a long-term backlog card holds (ADR 0108), each once with the first such dependency: directly, or
- * through near-term backlog cards that dependency promotion makes Ready. Sorted by card id.
+ * The Ready cards a long-term backlog card holds (ADR 0109), each once with the first such dependency: directly, or
+ * through any unfinished card between them, whatever its status. A near-term card on the way that dependency promotion
+ * made Ready is itself held, and still passes the hold on to what depends on it. Sorted by card id.
  */
 export function longTermHolds(cards: Card[]): LongTermHold[] {
   const find = lookup(cards);
@@ -130,7 +139,7 @@ export function longTermHolds(cards: Card[]): LongTermHold[] {
   const first = (card: Card, seen: Set<string>): string | undefined => {
     for (const ref of card.dependsOn) {
       const dep = find(ref);
-      if (dep?.status !== "backlog" || seen.has(dep.id)) continue;
+      if (!dep || SETTLED.has(dep.status) || seen.has(dep.id)) continue;
       if (isLongTerm(dep)) return dep.id;
       seen.add(dep.id);
       const behind = first(dep, seen);
@@ -140,22 +149,31 @@ export function longTermHolds(cards: Card[]): LongTermHold[] {
   };
   const ready = cards.filter((c) => c.status === "ready").sort((a, b) => a.id.localeCompare(b.id));
   for (const card of ready) {
-    const dependency = first(card, new Set());
+    const dependency = first(card, new Set([card.id]));
     if (dependency) holds.push({ card: card.id, dependency });
   }
   return holds;
 }
 
+/** The ids of the Ready cards a long-term backlog card holds: they wait for the user, and hold nothing else. */
+export function heldByLongTerm(cards: Card[]): Set<string> {
+  return new Set(longTermHolds(cards).map((h) => h.card));
+}
+
 /**
  * The next wave's near-term backlog cards, when the lowest milestone with open work has fewer than `threshold` open
  * cards. Only the milestone right after it is promoted: one wave at a time. Milestones count when they hold open
- * work or near-term backlog cards; long-term backlog cards never hold or start a wave. A threshold of 0 never
- * promotes a wave.
+ * work or near-term backlog cards; long-term backlog cards never hold or start a wave, nor do the Ready cards they
+ * hold (ADR 0109). A threshold of 0 never promotes a wave.
  */
 export function wavePromotions(cards: Card[], threshold: number): Promotion[] {
   if (threshold <= 0) return [];
+  // A Ready card a long-term card holds waits for the user, for as long as they like: it is not open work of its wave.
+  const held = heldByLongTerm(cards);
   const counted = cards.filter(
-    (c) => ACTIVE.has(c.status) || (c.status === "backlog" && (c.backlog ?? "near-term") === "near-term"),
+    (c) =>
+      (ACTIVE.has(c.status) && !held.has(c.id)) ||
+      (c.status === "backlog" && (c.backlog ?? "near-term") === "near-term"),
   );
   const versions = [...new Set(counted.map((c) => c.version))].sort(compareVersions);
   const open = counted.filter((c) => ACTIVE.has(c.status));
@@ -175,7 +193,7 @@ export function wavePromotions(cards: Card[], threshold: number): Promotion[] {
 
 /**
  * Every promotion due now: dependencies first, then the next wave, each card once. Never a long-term backlog card
- * (ADR 0108): the one guard every automatic promotion (the tick's, grooming's) goes through.
+ * (ADR 0109): the one guard every automatic promotion (the tick's, grooming's) goes through.
  */
 export function planPromotions(cards: Card[], wavePromoteAt: number): PromotionPlan {
   const deps = dependencyPromotions(cards);

@@ -91,6 +91,9 @@ added here (see ADR 0028). Each one cites when it was set and the cards that car
     FIX-232)
 17. **A long-term backlog card moves only when the user moves it.** No automatic path promotes it to Ready or starts
     it: not a Ready card that depends on it, a wave, self-consumption, an eat, triage, an operator or grooming. The
-    user's `promote_card`, or moving it to the near-term lane, does. A Ready card it holds says so (the card and its
-    lane) once in the digest and to the head, keeps no eat alive and holds no other card. (2026-12-20; ADR 0108,
+    user's `promote_card`, or moving it to the near-term lane, does: asked by the user in the chat or done on the
+    board, never an action a session takes in a turn the user did not start. A Ready card it holds, directly or
+    through other unfinished cards, says so (the card and its lane) wherever its wait is told (a bite's answer and
+    queued reason, the digest once, the head once, `inspect_scheduler`), keeps no eat alive and holds no other card:
+    no wave, no file and no circuit breaker's try. (2026-12-20; ADR 0109,
     boros#1553)

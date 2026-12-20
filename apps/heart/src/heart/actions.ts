@@ -31,6 +31,7 @@ import { type Candidate, type Match, ProblemMatcher } from "../pipeline/duplicat
 import { PREY_SLUG } from "../projects";
 import { replicaChecks, replicaDir } from "../replica/replica";
 import { resolveScopeIds } from "../scheduler/implied-scope";
+import { isLongTerm } from "../scheduler/promotion";
 import { effectiveRisk } from "../scheduler/risk";
 import { refuseOverCap } from "../scheduler/scope-cap";
 import {
@@ -192,6 +193,24 @@ function alreadyInPlace(
   }
 }
 
+/**
+ * Why this action may not release a long-term backlog card, or null (ADR 0109). Only the user moves one: a
+ * `promote_card`, or an `update_card` taking it out of the long-term lane (the tick promotes a near-term card), runs
+ * only when the user asked for it in that chat. Never for the heart's own promotion, an operator, an analysis
+ * proposal applied by itself or a head's automatic turn.
+ */
+export function longTermRefusal(
+  action: Extract<HeadAction, { action: "promote_card" | "update_card" }>,
+  card: Card,
+  asked: boolean,
+): string | null {
+  if (asked || !isLongTerm(card)) return null;
+  const lane = action.action === "update_card" ? action.changes.lane : undefined;
+  if (action.action === "update_card" && (lane === undefined || lane === "long-term")) return null;
+  const what = action.action === "promote_card" ? "promotes it" : `moves it to the ${lane} lane`;
+  return `${card.id} is in the long-term backlog: boros ${what} only when the user asks for it in this chat, never by itself (ADR 0109). Tell the user why it should move instead`;
+}
+
 /** Running head card actions at once (ADR 0026), their audit and undo. */
 export class HeartActions {
   async executeNow(
@@ -235,6 +254,8 @@ export class HeartActions {
     grooming: GroomingPass | null,
     note: (project: string | null, text: string) => void,
   ): Promise<void> {
+    // Whether the user asked for the action in its chat (FIX-232): what its batch recorded, else the chat's last turn.
+    const userAsked = (): boolean => asked ?? this.userAskedIn(origin);
     if (
       action.action === "cancel_card" ||
       action.action === "close_card" ||
@@ -460,6 +481,8 @@ export class HeartActions {
           return;
         }
         const { lane, descriptionAppend, priority, rank, priorityCritical, ...rest } = action.changes;
+        const parked = longTermRefusal(action, card, userAsked());
+        if (parked) throw new Error(parked);
         if (card.status === "backlog") {
           const refused = Object.keys(action.changes).filter((f) => !BACKLOG_CHANGES.has(f));
           if (refused.length > 0)
@@ -506,6 +529,9 @@ export class HeartActions {
         const card = await this.findCard(project, action.card);
         if (card.status !== "backlog")
           throw new Error(`${card.id} is ${card.status}, not in the backlog: change it with update_card`);
+        // The card as the board has it now: parked long-term since a promotion was planned, it stays (ADR 0109).
+        const parked = longTermRefusal(action, card, userAsked());
+        if (parked) throw new Error(parked);
         const { priority, rank, priorityCritical, ...fields } = action.fields;
         const asked = withPriorityChange(
           Card.parse({ ...card, ...fields, status: "ready", backlog: undefined }),

@@ -304,7 +304,7 @@ export class HeartDigest {
     const frozen = frozenContracts(cards);
     const unproduced = unproducedContracts(cards);
     const eat = this.economy.eatState(projectSlug);
-    // A Ready card a long-term backlog card holds waits for the user, not for a slot (ADR 0108): one line, naming it.
+    // A Ready card a long-term backlog card holds waits for the user, not for a slot (ADR 0109): one line, naming it.
     const parked = new Map(longTermHolds(cards).map((h) => [h.card, h]));
     const idle = cards
       .filter(
@@ -312,8 +312,10 @@ export class HeartDigest {
       )
       .map((c) => {
         const missing = unproduced.get(c.id);
-        if (missing) return `${c.id} is skipped: ${unproducedReason(missing)}`;
         const hold = parked.get(c.id);
+        // Both can hold one card: one line says both, so the long-term card is named whatever else is missing.
+        if (missing)
+          return `${c.id} is skipped: ${unproducedReason(missing)}${hold ? `. ${longTermReason(hold)}` : ""}`;
         if (hold) return longTermReason(hold);
         const waits = blockers(c, byId, frozen);
         if (waits.length > 0) return `${c.id} waits for ${waits.join(", ")}`;

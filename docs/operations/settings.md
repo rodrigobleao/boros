@@ -132,9 +132,12 @@ An eating project promotes backlog cards by itself (ADR 0073): a backlog card a 
 milestone's near-term backlog once the lowest milestone with open work has fewer open cards than
 `scheduler.wavePromoteAt` (default 3; 0 never promotes a wave). Each promotion comments on the issue why and is in the
 digest's undo log. To hold a card back from its wave, move it to the `long-term` lane or a later milestone. A
-long-term card is never promoted or started by boros (ADR 0108), not even when a Ready card depends on it: that Ready
-card waits, named once in the digest and to the head, until you promote the long-term card with `promote_card` or
-move it to the near-term lane.
+long-term card is never promoted or started by boros (ADR 0109), not even when a Ready card depends on it: that Ready
+card waits, named once in the digest and to the head (and in a bite's answer and `inspect_scheduler`), until you
+promote the long-term card with `promote_card` or move it to the near-term lane. Only you do: a head's `promote_card`
+or lane change of a long-term card runs when you ask for it in that chat, and is refused in any turn you did not start
+(a wake-up, an operator, an analysis proposal applied by itself). The waiting card does not hold back the next wave,
+other cards' files or a circuit breaker's half-open try.
 
 Every scheduler hold declares its remedy (boros#1424, ADR 0101): the error budget, an open or half-open circuit
 breaker, a red main, a wait for files and a spec not on the default branch each say what ends them and when (an ISO
@@ -402,7 +405,8 @@ audited with undo, but a guard (`apps/heart/src/loops/grooming-guard.ts`, boros#
   `cancel_card` does not take that hold, so it is not kept out.
 - An `update_card` never changes `priority`, `rank` or `priorityCritical`: the order is the heart's critical path.
 - An `update_card` never moves a long-term backlog card to the near-term lane: only the user releases a long-term card
-  (ADR 0108), and the tick promotes near-term ones. Parking a near-term card in the long-term lane is allowed.
+  (ADR 0109), and the tick promotes near-term ones. Parking a near-term card in the long-term lane is allowed. The same
+  holds outside grooming for every session's action the user did not ask for in its chat.
 - An `update_card` may add acceptance criteria and write scope entries, never take them away. One that drops or
   replaces a criterion, or leaves out part of the write scope (an entry the new scope neither lists nor covers),
   narrows the card, however many criteria and entries it ends with, and is a split: the HEART-114 replan

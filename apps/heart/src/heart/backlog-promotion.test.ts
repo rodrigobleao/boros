@@ -46,7 +46,7 @@ describe("backlog cards a Ready card depends on (HEART-148)", () => {
       [
         { id: "APP-1", dependsOn: ["APP-2"] },
         { id: "APP-2", status: "backlog", backlog: "near-term", dependsOn: ["APP-3"] },
-        // A long-term dependency is never promoted (ADR 0108): scheduling.test.ts covers that lane.
+        // A long-term dependency is never promoted (ADR 0109): scheduling.test.ts covers that lane.
         { id: "APP-3", status: "backlog", backlog: "near-term" },
       ],
       0,

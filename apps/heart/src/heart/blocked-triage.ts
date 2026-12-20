@@ -499,7 +499,7 @@ async function act(heart: Heart, project: Project, row: TriageRow): Promise<void
     setStep(heart, row.seq, "done", "skipped: the card is gone or finished");
     return;
   }
-  // Moved to the long-term backlog since it blocked: only the user brings it back (ADR 0108).
+  // Moved to the long-term backlog since it blocked: only the user brings it back (ADR 0109).
   if (isLongTerm(card)) {
     setStep(heart, row.seq, "done", "skipped: the card is in the long-term backlog");
     return;
@@ -573,6 +573,11 @@ function hold(heart: Heart, project: string, row: TriageRow): void {
       heart.recovery.clearPending(project, row.card, `boros triage holds it: ${row.reason}`);
     setStep(heart, row.seq, "done", "held");
   });
+}
+
+/** A card's status in words, with its backlog lane. */
+function statusText(card: Card): string {
+  return isLongTerm(card) ? "in the long-term backlog" : card.status;
 }
 
 /** Whether the occurrence's own stop still owns the card: Blocked, and no newer stop recorded since. */
@@ -673,9 +678,14 @@ async function split(heart: Heart, project: Project, card: Card, row: TriageRow)
     pieces = r.pieces.map((p) => p.id);
   }
   const head = (await heart.cards(project)).find((c) => c.id === card.id);
+  // Where the first piece is, when the user moved it while its retry was prepared; null when it went back to Ready.
+  let moved: string | null = null;
   if (head && head.status === "blocked") {
     await heart.runner.prepareRetry(project, head, row.brief ?? row.reason, "branch");
-    await heart.setCardStatus(project, head, "ready");
+    // The preparation is slow: a card the user parked or moved meanwhile stays where they put it (ADR 0109).
+    const now = heart.cachedCard(project.slug, head.id);
+    if (now?.status === "blocked") await heart.setCardStatus(project, now, "ready");
+    else moved = now ? statusText(now) : "gone";
   }
   db.tx(() => {
     audit(
@@ -683,9 +693,9 @@ async function split(heart: Heart, project: Project, card: Card, row: TriageRow)
       project.slug,
       row,
       `${card.id}: triage split it into ${pieces.join(", ")}`,
-      `${row.reason}. Its first piece keeps ${card.id}'s branch and pull request and is back in Ready.`,
+      `${row.reason}. Its first piece keeps ${card.id}'s branch and pull request and ${moved ? `was left ${moved}, where it was moved meanwhile` : "is back in Ready"}.`,
     );
-    setStep(heart, row.seq, "done", "split");
+    setStep(heart, row.seq, "done", moved ? `split: the card was left ${moved}` : "split");
   });
   heart.noteForHead(
     project.slug,

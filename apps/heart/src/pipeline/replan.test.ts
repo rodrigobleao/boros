@@ -542,6 +542,32 @@ describe("a replan for a caller with limits (nightly grooming, ADR 0104)", () =>
     });
   });
 
+  it("creates and changes nothing when the user parked the card long-term while it was being split (ADR 0109)", async () => {
+    const waiting = card({ id: "APP-7", status: "backlog", backlog: "near-term", writeScope: files(0, 4) });
+    const t = setup([block(halves)]);
+    await t.backend.createCard(project, waiting);
+    // The replan session is slow: the user moves the card before it answers.
+    const send = t.deps.sessions.send;
+    const sessions: ReplanDeps["sessions"] = {
+      ...t.deps.sessions,
+      send: (async (...args: Parameters<typeof send>) => {
+        await t.backend.updateCard(project, { ...waiting, backlog: "long-term" });
+        return send(...args);
+      }) as ReplanDeps["sessions"]["send"],
+    };
+
+    const r = await replanCard({ ...t.deps, sessions }, project, waiting, 3, "above the cap");
+
+    expect(r).toEqual({
+      ok: false,
+      reason:
+        "APP-7 was moved to the long-term backlog while it was being split: only the user brings it back",
+    });
+    expect([...t.backend.cards.keys()]).toEqual(["app/APP-7"]);
+    expect(t.backend.cards.get("app/APP-7")).toMatchObject({ backlog: "long-term", writeScope: files(0, 4) });
+    expect(t.audits).toEqual([]);
+  });
+
   it("creates and changes nothing when the caller does not admit the new cards", async () => {
     const big = card({ id: "APP-7", writeScope: files(0, 4) });
     const t = setup([block(halves)]);

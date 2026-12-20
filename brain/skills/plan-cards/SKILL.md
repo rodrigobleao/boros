@@ -100,4 +100,6 @@ never starts it.
    create the others with `create_cards`. boros promotes by itself (ADR 0073) a near-term backlog card a Ready card
    depends on and the next milestone's near-term backlog when the current wave is nearly done: a near-term card should
    carry its write scope and criteria so that promotion can start it. A long-term card is never promoted or started by
-   boros (ADR 0108), even as a dependency: a Ready card that depends on one waits until the user promotes it.
+   boros (ADR 0109), even as a dependency: a Ready card that depends on one waits until the user promotes it. Send
+   `promote_card` for a long-term card, or move it to `near-term`, only when the user asks for it in that chat: either
+   is refused in a turn the user did not start.

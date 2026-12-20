@@ -183,6 +183,40 @@ describe("long-term backlog cards", () => {
     ]);
   });
 
+  it("keeps naming the long-term card once the near-term card between them was promoted to Ready", () => {
+    const before = [
+      card("APP-1", { dependsOn: ["APP-2"] }),
+      backlog("APP-2", { dependsOn: ["APP-3"] }),
+      backlog("APP-3", { backlog: "long-term" }),
+    ];
+    expect(ids(dependencyPromotions(before))).toEqual(["APP-2"]);
+    const after = before.map((c) =>
+      c.id === "APP-2" ? { ...c, status: "ready" as const, backlog: undefined } : c,
+    );
+    expect(longTermHolds(after)).toEqual([
+      { card: "APP-1", dependency: "APP-3" },
+      { card: "APP-2", dependency: "APP-3" },
+    ]);
+    // Whatever the card between them is doing, and never through a finished one.
+    const running = after.map((c) => (c.id === "APP-2" ? { ...c, status: "in_progress" as const } : c));
+    expect(longTermHolds(running)).toEqual([{ card: "APP-1", dependency: "APP-3" }]);
+    const done = after.map((c) => (c.id === "APP-2" ? { ...c, status: "done" as const } : c));
+    expect(longTermHolds(done)).toEqual([]);
+  });
+
+  it("does not count a Ready card a long-term card holds as open work of its wave", () => {
+    const cards = [
+      card("APP-1", { version: "v0.3", dependsOn: ["APP-2"] }),
+      backlog("APP-2", { version: "v0.3", backlog: "long-term" }),
+      backlog("APP-3", { version: "v0.4" }),
+    ];
+    expect(wavePromotions(cards, 1).map((p) => [p.card.id, p.wave])).toEqual([["APP-3", "v0.4"]]);
+    expect(ids(planPromotions(cards, 1))).toEqual(["APP-3"]);
+    // A Ready card nothing long-term holds still holds the next wave back.
+    const open = cards.map((c) => (c.id === "APP-2" ? { ...c, backlog: "near-term" as const } : c));
+    expect(wavePromotions(open, 1)).toEqual([]);
+  });
+
   it("says the wait reason with the long-term card and its lane", () => {
     const reason = longTermReason({ card: "APP-1", dependency: "APP-3" });
     expect(reason).toContain("APP-1 waits for APP-3, a long-term backlog card");

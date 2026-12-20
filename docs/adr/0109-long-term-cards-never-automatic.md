@@ -1,4 +1,4 @@
-# 0108. Long-term backlog cards are never started or promoted automatically
+# 0109. Long-term backlog cards are never started or promoted automatically
 
 - Status: accepted
 - Date: 2026-12-20
@@ -23,15 +23,27 @@ lane, after which ADR 0073 applies to it as to any near-term card.
 - **Promotion** (`scheduler/promotion.ts`): `dependencyPromotions` neither promotes a long-term dependency nor
   follows the backlog cards behind it; `planPromotions` drops any long-term card from what it returns, the one guard
   of every promotion the tick makes. Near-term dependencies are promoted as before.
+- **Who is the user** (`heart/actions.ts`, `longTermRefusal`): `promote_card` on a long-term card, and an
+  `update_card` that takes one out of the long-term lane, run only when the user asked for them in that chat (the
+  `asked` of FIX-232: the turn answers the user's message), or when the user edits the lane on the board. The heart's
+  own promotion, an acting operator, an analysis proposal applied by itself and a head's automatic turn are refused
+  with the reason. Parking a card in the long-term lane is never refused: it releases nothing.
 - **Grooming** (`loops/grooming-guard.ts`, ADR 0104): a grooming session may not send `promote_card` already; its
   `update_card` may not move a long-term card to the near-term lane either, since the tick would then promote it. It
   may still park a near-term card in the long-term lane.
+- **A plan is older than its awaits**: the stored card decides again right before each promotion and each over-cap
+  split (`stillDue`), in the replan before it creates pieces, in `launch` for a pick made earlier, and after triage
+  prepared a split piece's retry. A card the user parked meanwhile stays parked.
 - **Starts**: `Economy.eligible` never accepts a long-term card (under an eat or self-consumption), and
   `Heart.launch`, which every start passes, refuses one.
 - **Triage**: blocked-card triage skips a card the user moved to the long-term backlog before it acted.
-- **The Ready card it holds** waits for the user, not for a slot: its wait reason names the long-term card and the
-  lane (`longTermReason`), the head is told once per card and dependency, the digest lists it once, it does not keep
-  an eat alive (`heldUntil`, `idleWithWork`) and, waiting on an unmet dependency, it competes for no files.
+- **The Ready card it holds** (`longTermHolds`: directly, or through any unfinished card between them, so the hold
+  outlives the promotion of a near-term card on the way) waits for the user, not for a slot. Its wait reason names
+  the long-term card, the lane and the release (`longTermReason`) wherever it is told: a bite's answer and its queued
+  reason and start condition, the digest (once, also beside an unproduced contract), the head (once per card and
+  dependency) and `inspect_scheduler`. It does not keep an eat alive (`heldUntil`, `idleWithWork`, a pending scope
+  decision) and holds no other card: waiting on an unmet dependency it competes for no files, it is not open work of
+  its wave (`wavePromotions`), and it is no candidate for a circuit breaker's half-open try (`readyCached`).
 
 ## Consequences
 
