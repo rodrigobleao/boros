@@ -90,4 +90,9 @@ export const schedulerSection = z.object({
    * (boros#1424). Once per idle stretch.
    */
   idleAlertMinutes: z.number().int().min(1).default(15),
+  /**
+   * On battery under this charge (percent), no new card starts and running cards are checkpointed and paused between
+   * turns, until AC power returns or the charge rises above it (boros#1555). The eat state never changes. 0 never holds.
+   */
+  batteryMinPercent: z.number().int().min(0).max(100).default(20),
 });

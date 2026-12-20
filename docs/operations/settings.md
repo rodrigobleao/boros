@@ -220,6 +220,17 @@ session's routing note: the rule that matched, the override that won or why the 
 rule, `astra-high-for-sol`: medium-risk work written by `sol` is reviewed by `astra` at high effort on Codex, once an
 AI like that is in the catalogue. Set a rule to `null` in your settings to remove it.
 
+## Running on battery
+
+boros watches the Mac's power source on every tick (boros#1555). When it switches to battery with cards running, you
+get one notification for that battery period. Below `scheduler.batteryMinPercent` (default 20, a whole number from 0
+to 100; 0 turns the hold off), no new card starts (an eat's pick, a bite, a resume or an express fix), and each
+running card's work is committed on its branch. Its fang finishes the turn it is in and then waits. The hold's reason
+(in a bite's answer, `inspect_scheduler` and the daemon log) names the battery level. Your eat state never changes:
+an eat stays on, and a bask or an eat that is off stays as you set it. When AC power returns, or the charge rises above
+the threshold, paused cards continue and new cards start again by themselves. If boros cannot read the power source
+(another platform, `pmset` failing), it holds nothing and logs one warning.
+
 ## Cards that share files
 
 Two Ready cards whose write scopes overlap may run at once: the later one to merge resolves the conflict in its

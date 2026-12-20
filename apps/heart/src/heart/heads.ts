@@ -224,6 +224,8 @@ export class HeartHeads {
     const reserve = this.connectivity.readReserve(github.readReserve);
     if (reserve) return `GitHub's read budget is low: nothing new starts until ${reserve.toISOString()}`;
     if (this.updater.holding()) return "a self-update is due: new cards wait for the restart";
+    const battery = this.batteryHold();
+    if (battery) return battery;
     return null;
   }
 

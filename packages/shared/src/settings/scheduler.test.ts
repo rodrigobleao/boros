@@ -39,3 +39,16 @@ describe("scheduler.idleAlertMinutes (boros#1424)", () => {
       expect(schedulerSection.safeParse({ ...older, idleAlertMinutes: bad }).success).toBe(false);
   });
 });
+
+describe("scheduler.batteryMinPercent (boros#1555)", () => {
+  it("defaults to 20 percent, also for a settings file from before it", () => {
+    expect(schedulerSection.parse(older).batteryMinPercent).toBe(20);
+  });
+
+  it("accepts a whole percentage from 0 to 100 and rejects anything else", () => {
+    expect(schedulerSection.parse({ ...older, batteryMinPercent: 0 }).batteryMinPercent).toBe(0);
+    expect(schedulerSection.parse({ ...older, batteryMinPercent: 35 }).batteryMinPercent).toBe(35);
+    for (const bad of [-1, 101, 12.5, "20"])
+      expect(schedulerSection.safeParse({ ...older, batteryMinPercent: bad }).success).toBe(false);
+  });
+});

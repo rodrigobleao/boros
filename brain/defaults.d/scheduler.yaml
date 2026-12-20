@@ -97,3 +97,6 @@ wavePromoteAt: 3
 # After this many minutes with free agent slots, quota available and Ready cards but no card started, the
 # idle-with-work detector notes it for the head and adds one digest item naming each hold and how long it held.
 idleAlertMinutes: 15
+# On battery under this charge (percent), no new card starts and running cards are checkpointed and paused between
+# turns, until AC power returns or the charge rises above it. The eat state never changes. 0 never holds.
+batteryMinPercent: 20

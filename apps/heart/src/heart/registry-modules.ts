@@ -40,6 +40,7 @@ import "./backlog-pull";
 import "./blocked-triage";
 import "./criteria-reconcile";
 import "./operator-loop";
+import "./power-watch";
 
 declare module "./registry" {
   interface HeartMethods

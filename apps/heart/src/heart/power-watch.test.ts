@@ -1,0 +1,140 @@
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
+import { Card } from "@boros/shared";
+import { afterEach, describe, expect, it } from "vitest";
+import { approve, newCard, report, setup, stopHeart, until } from "../../test/heart-setup";
+import { worktreeFolder } from "../provisioning/worktrees";
+import type { PowerReading } from "../scheduler/power";
+
+afterEach(() => stopHeart());
+
+const battery = (percent: number): PowerReading => ({ source: "battery", percent });
+const AC: PowerReading = { source: "ac" };
+
+/** A heart whose power port is a fake (`power.now`), with one Ready card APP-1. */
+function powered(respond: Parameters<typeof setup>[0]["respond"]) {
+  const power = { now: AC as PowerReading };
+  const t = setup({ respond, writes: { "src/a.ts": "a\n" } });
+  t.heart.d.power = () => power.now;
+  t.settings.update({ quality: { approvalRisks: [] } });
+  t.backend.cards.set(
+    "app/APP-1",
+    Card.parse({ ...newCard("APP-1"), project: "app", status: "ready", createdAt: "2026-12-01T00:00:00Z" }),
+  );
+  return { ...t, power };
+}
+
+const done = (opts: { level?: string }) =>
+  opts.level === "investigator" ? approve : report("done", { lessons: [] });
+
+describe("battery hold (boros#1555)", () => {
+  it("starts no new card under batteryMinPercent and names the battery level as the hold's reason", async () => {
+    const t = powered(done);
+    t.power.now = battery(12);
+    await t.heart.cards(t.heart.projects.list()[0] ?? never());
+    t.heart.economy.setEat("app", "eating", null);
+    await t.heart.tick();
+    await t.heart.tick();
+    expect(t.heart.running.has("app/APP-1")).toBe(false);
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("ready");
+    const card = t.heart.cachedCard("app", "APP-1") ?? never();
+    expect(t.heart.cardHold("app", card)).toContain("battery at 12%");
+    const bite = await t.heart.command("app", "bite", "APP-1");
+    expect(bite).toContain("battery at 12%");
+    expect(t.heart.running.has("app/APP-1")).toBe(false);
+  });
+
+  it("starts new cards again by itself once AC power returns", async () => {
+    const t = powered(done);
+    t.power.now = battery(12);
+    t.heart.economy.setEat("app", "eating", null);
+    await t.heart.tick();
+    expect(t.heart.running.has("app/APP-1")).toBe(false);
+    t.power.now = AC;
+    await t.heart.tick();
+    await until(() => t.backend.cards.get("app/APP-1")?.status === "done");
+  });
+
+  it("checkpoints and pauses a running card, which resumes once the charge rises above the threshold", async () => {
+    let turns = 0;
+    let t: ReturnType<typeof powered> | null = null;
+    t = powered((opts, _text, turn) => {
+      if (opts.level === "investigator") return approve;
+      turns++;
+      if (turn === 0 && t) {
+        // The battery runs low during the fang's first turn, which ends without a report.
+        t.power.now = battery(15);
+        void t.heart.tick();
+        return "Still working.";
+      }
+      return report("done", { lessons: [] });
+    });
+    const h = t;
+    await h.heart.command("app", "bite", "APP-1");
+    await until(() => h.heart.batteryHold() !== null && h.heart.runner.turnGate !== null);
+    const worktree = join(h.paths.worktrees, "app", worktreeFolder("APP-1"));
+    await until(() => {
+      try {
+        return execFileSync("git", ["log", "--format=%s"], { cwd: worktree, encoding: "utf8" }).includes(
+          "checkpoint on low battery",
+        );
+      } catch {
+        return false;
+      }
+    });
+    // Paused at the turn gate: no second turn while the battery stays low.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(turns).toBe(1);
+    expect(h.heart.running.has("app/APP-1")).toBe(true);
+    h.power.now = battery(25);
+    await h.heart.tick();
+    expect(h.heart.runner.turnGate).toBeNull();
+    await until(() => h.backend.cards.get("app/APP-1")?.status === "done");
+    expect(turns).toBeGreaterThanOrEqual(2);
+  });
+
+  it("never changes the eat state: an eat stays on, a bask or a stopped eat stays as set", async () => {
+    const t = powered(done);
+    t.power.now = battery(5);
+    t.heart.economy.setEat("app", "eating", null);
+    await t.heart.tick();
+    await t.heart.tick();
+    expect(t.heart.economy.eatState("app").state).toBe("eating");
+    // An eat paused for quota stays paused.
+    t.heart.economy.setEat("app", "paused", "usage");
+    await t.heart.tick();
+    expect(t.heart.economy.eatState("app")).toEqual({ state: "paused", reason: "usage" });
+    // A bask stays a bask, also once AC power returns: the hold never turns an eat back on.
+    t.heart.economy.setEat("app", "eating", null);
+    await t.heart.command("app", "bask");
+    await t.heart.tick();
+    expect(t.heart.economy.eatState("app")).toEqual({ state: "paused", reason: "bask" });
+    t.power.now = AC;
+    await t.heart.tick();
+    expect(t.heart.economy.eatState("app")).toEqual({ state: "paused", reason: "bask" });
+    // An eat that is off stays off through a hold and its end.
+    t.heart.economy.setEat("app", "idle", null);
+    t.power.now = battery(5);
+    await t.heart.tick();
+    t.power.now = AC;
+    await t.heart.tick();
+    expect(t.heart.economy.eatState("app").state).toBe("idle");
+    expect(t.heart.running.has("app/APP-1")).toBe(false);
+  });
+
+  it("holds nothing and logs one warning when the power source cannot be read", async () => {
+    const t = powered(done);
+    t.power.now = { source: "unknown", why: "pmset failed" };
+    await t.heart.tick();
+    await t.heart.tick();
+    expect(t.heart.batteryHold()).toBeNull();
+    expect(t.logged.filter((l) => l.includes("cannot read the power source"))).toHaveLength(1);
+    t.heart.economy.setEat("app", "eating", null);
+    await t.heart.tick();
+    await until(() => t.backend.cards.get("app/APP-1")?.status === "done");
+  });
+});
+
+function never(): never {
+  throw new Error("missing fixture");
+}

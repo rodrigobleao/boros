@@ -535,6 +535,13 @@ export class HeartCommands {
         drain ? new Date(drain.deadline) : null,
       );
     }
+    // On a low battery a bite waits like an eat's cards: it starts once AC power returns (boros#1555).
+    const battery = this.batteryHold();
+    if (battery)
+      return deferred(
+        `${id} waits: ${battery}. It starts by itself then.`,
+        "once AC power returns or the battery charges",
+      );
     // Offline, new cards still start for `github.offlineStartHours` (boros#695); past it, none (FIX-77).
     const offline = this.connectivity.statusLine();
     if (offline && !this.connectivity.startsAllowed(this.d.settings.get().github.offlineStartHours))

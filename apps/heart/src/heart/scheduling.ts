@@ -719,6 +719,8 @@ export class HeartScheduling {
       !this.wakeups.holding(c.project, c.id, now) &&
       // Main is red: only the incident's fix starts (FIX-110).
       this.mainHold(c.project, c) === null &&
+      // On a low battery no card starts (boros#1555).
+      this.batteryHold() === null &&
       // planBatch applies the error budget: features yield to fixes, within slo.burnFeatureSlots (boros#1399).
       filter(c);
   }
@@ -1679,6 +1681,9 @@ export class HeartScheduling {
     const retriesEnded = retriesOf(this).ended;
     // Cards a kill switch covers stop within the tick (HEART-36).
     this.safety.enforce();
+    // The battery: on a low charge nothing starts and running cards pause, without touching any eat state (boros#1555).
+    // Read before anything plans, so this tick's plan and its eats see the same hold.
+    this.watchPower();
     const s = this.d.settings.get();
     // Before anything is dispatched: a tick late by more than two intervals (the machine slept, the loop stalled)
     // first reconciles leases nobody holds, and every tick resumes the quota wake-ups that came due (HEART-23).
@@ -1834,10 +1839,12 @@ export class HeartScheduling {
     // Offline, new cards still start from the card cache for offlineStartHours (boros#695); past it, only the cards
     // under way continue.
     const noStarts = offline && !this.connectivity.startsAllowed(s.github.offlineStartHours);
-    const holding = noStarts || reserve !== null || this.updater.holding();
+    const battery = this.batteryHold();
+    const holding = noStarts || reserve !== null || this.updater.holding() || battery !== null;
     // Free slots still take eating projects' cards expected to end before the drain's deadline and writing no file a
     // running card writes (backfill, FIX-75).
-    const drain = holding && !offline && reserve === null && !diskLow ? this.updater.drain() : null;
+    const drain =
+      holding && !offline && reserve === null && !diskLow && battery === null ? this.updater.drain() : null;
     const memo = new Map<string, RunSample[]>();
     const fits = (c: Card) =>
       drain === null || (!this.overlapsRunning(c) && this.fitsBefore(c, drain.deadline, memo));
@@ -1991,6 +1998,8 @@ export class HeartScheduling {
       (p) =>
         this.runningIn(p).length > 0 ||
         this.safety.holdsEat(p) ||
+        // The battery hold keeps every eat: its cards start once AC power returns (boros#1555).
+        battery !== null ||
         scopePendingIn(p) ||
         retryPendingIn(p) ||
         specPendingIn(p) ||
