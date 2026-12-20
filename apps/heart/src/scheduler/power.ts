@@ -138,9 +138,14 @@ export class PowerWatch {
     this.d.park();
     if (!starting) return;
     this.d.checkpoint();
+    // With no card running there is nothing to checkpoint: the notice says only that no card starts.
+    const paused =
+      running === 0
+        ? "no card is running and no new card starts"
+        : `${running} running card${running === 1 ? "" : "s"} checkpointed and paused, no new card starts`;
     this.d.notify(
       BATTERY_LOW_TITLE,
-      `Battery at ${pct}% (under ${min}%): ${running} running card${running === 1 ? "" : "s"} checkpointed and paused, no new card starts. Everything continues by itself when AC power returns or the charge rises above ${min}%.`,
+      `Battery at ${pct}% (under ${min}%): ${paused}. Everything continues by itself when AC power returns or the charge rises above ${min}%.`,
     );
   }
 

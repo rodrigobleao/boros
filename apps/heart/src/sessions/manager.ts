@@ -154,6 +154,8 @@ export interface FailOver {
 
 /** An AI that began to rest because its runtime does not open, waiting to be told to the user once. */
 export interface RestNotice {
+  /** The project of the session that found it out (its page is the notification's link); null or absent for none. */
+  project?: string | null;
   ai: string;
   runtime: string;
   model: string;
@@ -535,6 +537,8 @@ export class SessionManager {
   }
 
   private readonly restNotices: RestNotice[] = [];
+  /** AIs whose runtime is not installed here that were told already: told once while the heart runs, not every rest. */
+  private readonly toldUninstalled = new Set<string>();
 
   /** The AIs that began to rest since the last call because their runtime does not open: each is told once. */
   takeRestNotices(): RestNotice[] {
@@ -567,8 +571,11 @@ export class SessionManager {
     return this.cooldowns.cooling(route.ai) ? null : route;
   }
 
-  /** AIs the cell passed over because their runtime is not installed here rest like any unreachable AI. */
-  private restUninstalled(cell: CellResolution): void {
+  /**
+   * AIs the cell passed over because their runtime is not installed here rest like any unreachable AI. Each is told
+   * once while the heart runs: its runtime stays missing until the user installs it, so every later rest is no news.
+   */
+  private restUninstalled(cell: CellResolution, project: string | null): void {
     const settings = this.deps.settings.get();
     for (const link of cell.chain) {
       if (link.state !== "skipped" || !link.rules.some((r) => r.rule === "not_installed")) continue;
@@ -576,7 +583,10 @@ export class SessionManager {
       if (entry && !this.cooldowns.cooling(entry.id)) {
         const until = this.restUntil(null);
         this.rest({ ai: entry.id, runtime: entry.runtime, model: entry.model }, until, "unreachable");
+        if (this.toldUninstalled.has(entry.id)) continue;
+        this.toldUninstalled.add(entry.id);
         this.restNotices.push({
+          project,
           ai: entry.id,
           runtime: entry.runtime,
           model: entry.model,
@@ -642,7 +652,7 @@ export class SessionManager {
     const settings = this.deps.settings.get();
     const pinned = spec.override || forced ? null : this.pinnedModel(spec);
     const cell = spec.override || forced || pinned?.usable ? null : this.cellFor(spec);
-    if (cell) this.restUninstalled(cell);
+    if (cell) this.restUninstalled(cell, spec.project);
     const route = forced ?? (cell ? toResolved(settings, cell) : pinned?.usable ? pinned.chosen : null);
     // A switch to another runtime or tier picks that tier's model at the runtime's default effort.
     const chosen = spec.override
@@ -1001,6 +1011,7 @@ export class SessionManager {
     // Only a failure the adapter flagged with its own words is told: a dropped connection is no runtime that fails to open.
     if (newlyResting && unavailable.cause === "unreachable" && unavailable.detail)
       this.restNotices.push({
+        project: live.spec.project,
         ai: from.ai,
         runtime: from.runtime,
         model: from.model,

@@ -417,11 +417,15 @@ export class RunnerTurns {
     return true;
   }
 
-  /** Tell the user of each runtime that began to rest because it does not open (once per rest). */
+  /**
+   * Tell the user of each runtime that began to rest because it does not open (once per rest). The queue is the
+   * heart's, so it may hold another project's notice: each links to the page of the project whose session found it
+   * (`project`'s, the caller's, only for a session of no project).
+   */
   tellRests(this: CardRunner, project: Project): void {
     for (const rested of this.d.sessions.takeRestNotices()) {
       const notice = unreachableNotice(rested);
-      this.d.notify("heart.problem", notice.title, notice.body, `/p/${project.slug}`);
+      this.d.notify("heart.problem", notice.title, notice.body, `/p/${rested.project ?? project.slug}`);
     }
   }
 

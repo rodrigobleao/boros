@@ -175,6 +175,11 @@ export class GitHubCards {
   private readonly boards = new Map<string, Board>();
   /** Per project: card id → its issue. */
   private readonly index = new Map<string, Map<string, Located>>();
+  /**
+   * Of every project listed so far: `owner/repo#number` → the id its card is read under. A blocker issue in another
+   * project resolves through it, so a renamed or prefixless blocker keeps its place in dependsOn.
+   */
+  private readonly listedIds = new Map<string, string>();
   private readonly milestoneCache = new Map<string, Map<string, Milestone>>();
   private readonly types = new Map<string, string[]>();
   private readonly snapshots = new Map<string, Snapshot>();
@@ -587,7 +592,10 @@ export class GitHubCards {
     options: ReadOptions = this.options,
   ): Card[] {
     const byIssue = new Map<string, string>();
-    for (const [key, ids] of this.cardIds(project, all, options)) byIssue.set(key, ids.id);
+    for (const [key, ids] of this.cardIds(project, all, options)) {
+      byIssue.set(key, ids.id);
+      this.listedIds.set(key, ids.id);
+    }
     const fieldKeys = new Map<string, BoardFieldKey>(
       (Object.keys(BOARD_FIELDS) as BoardFieldKey[]).map((k) => [BOARD_FIELDS[k].name, k]),
     );
@@ -600,8 +608,11 @@ export class GitHubCards {
         const key = fieldKeys.get(name);
         if (key) values[key] = value;
       }
+      // A blocker in another project: by the id it was read under there, else by its title's old id. One in a project
+      // not listed yet resolves at the next listing that reads this issue.
       const blockedBy = issue.blockedBy.flatMap((b) => {
-        const id = byIssue.get(`${b.repo}#${b.number}`) ?? cardIdOfTitle(b.title);
+        const key = `${b.repo}#${b.number}`;
+        const id = byIssue.get(key) ?? this.listedIds.get(key) ?? cardIdOfTitle(b.title);
         return id ? [id] : [];
       });
       const input = {

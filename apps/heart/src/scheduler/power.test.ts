@@ -121,6 +121,28 @@ describe("PowerWatch", () => {
     expect(t.notes.filter((n) => n.startsWith(BATTERY_LOW_TITLE))).toHaveLength(1);
   });
 
+  it("says how many running cards the low battery paused", () => {
+    const two = watch(battery(15));
+    two.w.check();
+    expect(two.notes.find((n) => n.startsWith(BATTERY_LOW_TITLE))).toContain(
+      "2 running cards checkpointed and paused, no new card starts.",
+    );
+    const one = watch(battery(15), { running: 1 });
+    one.w.check();
+    expect(one.notes.find((n) => n.startsWith(BATTERY_LOW_TITLE))).toContain(
+      "1 running card checkpointed and paused, no new card starts.",
+    );
+  });
+
+  it("says no card is running, never '0 running cards checkpointed', when the battery runs low with none", () => {
+    const t = watch(battery(15), { running: 0 });
+    t.w.check();
+    const note = t.notes.find((n) => n.startsWith(BATTERY_LOW_TITLE)) ?? "";
+    expect(note).toContain("Battery at 15% (under 20%): no card is running and no new card starts.");
+    expect(note).not.toContain("checkpointed");
+    expect(t.w.hold()).toContain("battery at 15%");
+  });
+
   it("releases the hold when AC power returns", () => {
     const t = watch(battery(10));
     t.w.check();
