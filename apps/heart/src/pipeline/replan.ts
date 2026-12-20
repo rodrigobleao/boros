@@ -72,6 +72,27 @@ export interface ReplanDeps {
    * it, they are read from the card's recorded branch in its repository (branchWork).
    */
   branchFiles?: (project: Project, card: Card) => Promise<string[]>;
+  /**
+   * The most pieces this replan may make, the card itself included (nightly grooming's daily card cap, ADR 0104): an
+   * answer with more is refused and asked again, and no card is created. Without it, the answer's own limit holds.
+   */
+  maxPieces?: number;
+  /**
+   * Whether a card that depended on the split card may be moved to wait for its last piece (nightly grooming changes
+   * only Ready and backlog cards, ADR 0104). A card it refuses is left as it is: it still depends on the split card.
+   * Asked right before that card is changed. Without it, every open dependent moves.
+   */
+  moves?: (dependent: Card) => boolean;
+  /**
+   * Asked once, before any card is created, with how many new cards the split makes and when they are created: why the
+   * split may not be saved (the daily card cap is reached), or null. A refused split creates and changes nothing.
+   */
+  admit?: (newCards: number, at: Date) => string | null;
+  /**
+   * Keep the new pieces of a backlog card in the backlog, in its lane (nightly grooming never promotes, ADR 0104).
+   * Without it they are Ready, as the scheduler's promotion of a card above the cap expects (FIX-225).
+   */
+  keepParked?: boolean;
 }
 
 /** A card as the implied write scope rules read it. */
@@ -453,9 +474,18 @@ export function withPieceImplied(
   return [...piece.writeScope, ...added.filter((e) => inScope(e) || inScope(asCard(e)))];
 }
 
-function prompt(card: Card, cap: number, reason: string, kept: readonly string[]): string {
+function prompt(
+  card: Card,
+  cap: number,
+  reason: string,
+  kept: readonly string[],
+  maxPieces?: number,
+): string {
   return [
     `Split ${card.id} into cards whose write scopes hold at most ${cap} entries each. Why: ${reason}`,
+    ...(maxPieces !== undefined
+      ? [`Give at most ${maxPieces} pieces: no more cards may be created now.`]
+      : []),
     "",
     cardFacts(card),
     "",
@@ -498,7 +528,7 @@ async function askPieces(
     allowWebSearch: false,
   });
   try {
-    let message = prompt(card, cap, reason, kept);
+    let message = prompt(card, cap, reason, kept, d.maxPieces);
     let why = "the session gave no boros-replan block";
     for (let attempt = 0; attempt < 2; attempt++) {
       const turn = await d.sessions.send(session.id, message, "heart");
@@ -508,7 +538,10 @@ async function askPieces(
       if (parsed.success) {
         // The first piece keeps the branch, so it owns what the branch already changed (boros#1299).
         const pieces = inheritBranch(card, parsed.data.pieces, kept);
-        const problem = checkPieces(card, pieces, cap, d.implied, kept);
+        const problem =
+          d.maxPieces !== undefined && pieces.length > d.maxPieces
+            ? `the split has ${pieces.length} pieces, and at most ${d.maxPieces} may be made now`
+            : checkPieces(card, pieces, cap, d.implied, kept);
         if (!problem) return { pieces };
         why = problem;
       } else if (lastReplanBlock(turn.text) !== null)
@@ -535,7 +568,8 @@ export function pieceArea(card: Pick<Card, "id" | "alias" | "type">): string {
  * dependencies and what it consumes); each next piece is a new card depending on the one before; the last one
  * produces what the card produced, and the cards that depended on the card depend on it instead. So the pieces start
  * in order and nothing that waited for the card starts before all of them are done. Every change is posted and
- * audited. Never throws for a split the session could not give: resolves `ok: false` with why.
+ * audited, a piece created before a later step failed included. Never throws for a split the session could not give:
+ * resolves `ok: false` with why.
  */
 export async function replanCard(
   d: ReplanDeps,
@@ -555,6 +589,10 @@ export async function replanCard(
   const [first, ...rest] = asked.pieces;
   if (!first) return { ok: false, reason: "no piece" };
   const all = await d.backend.listCards(project);
+  // One creation time for every piece: they are admitted, and counted, together.
+  const at = d.now();
+  const refused = d.admit?.(rest.length, at) ?? null;
+  if (refused) return { ok: false, reason: refused };
   const area = pieceArea(card);
   const ids = d.cardIds.assign(
     project.slug,
@@ -565,6 +603,17 @@ export async function replanCard(
   const named = (p: ReplanPiece, i: number): ReplanPiece => withPieceIds(p, pieceIds, i);
   const pieces: Card[] = [];
   const created: Card[] = [];
+  // Every piece created has its undo entry, also when a later step fails: once each.
+  let audited = false;
+  const auditCreated = (): void => {
+    if (audited) return;
+    audited = true;
+    for (const c of created)
+      d.audit(project.slug, c.id, "create_cards", `${c.id} (piece of ${card.id}): ${c.title}`, null);
+  };
+  const madeBefore = (): string =>
+    created.length > 0 ? ` Created before the failure: ${created.map((c) => c.id).join(", ")}.` : "";
+  const parked = d.keepParked === true && card.status === "backlog";
   try {
     let previous = card.id;
     for (const [i, raw] of rest.entries()) {
@@ -578,13 +627,13 @@ export async function replanCard(
         description: p.description,
         acceptance: p.acceptance,
         writeScope: withPieceImplied(card, p, id, d.implied),
-        status: "ready",
+        status: parked ? "backlog" : "ready",
         dependsOn: [previous],
         consumes: [],
         produces: last ? card.produces : [],
         issue: undefined,
-        backlog: undefined,
-        createdAt: d.now().toISOString(),
+        backlog: parked ? card.backlog : undefined,
+        createdAt: at.toISOString(),
       });
       const saved = await d.backend.createCard(project, { ...draft, risk: d.risk(draft, project.slug) });
       created.push(saved);
@@ -596,9 +645,8 @@ export async function replanCard(
       project.slug,
       ids.filter((id) => !created.some((c) => c.id === id)),
     );
-    const made =
-      created.length > 0 ? ` Created before the failure: ${created.map((c) => c.id).join(", ")}.` : "";
-    throw new Error(`replanning ${card.id}: ${e instanceof Error ? e.message : String(e)}.${made}`, {
+    auditCreated();
+    throw new Error(`replanning ${card.id}: ${e instanceof Error ? e.message : String(e)}.${madeBefore()}`, {
       cause: e,
     });
   }
@@ -612,7 +660,16 @@ export async function replanCard(
     writeScope: withPieceImplied(card, kept, card.id, d.implied),
     produces: [],
   });
-  await d.backend.updateCard(project, head);
+  try {
+    await d.backend.updateCard(project, head);
+  } catch (e) {
+    // The remainder exists while the card still holds all of its work: say so, with an undo for each piece.
+    auditCreated();
+    throw new Error(
+      `replanning ${card.id}: it could not be narrowed: ${e instanceof Error ? e.message : String(e)}.${madeBefore()}`,
+      { cause: e },
+    );
+  }
   d.cached(project, head);
   pieces.push(head, ...created);
   const shared = new Map<string, Array<{ entry: string; owner: string }>>();
@@ -636,8 +693,7 @@ export async function replanCard(
     `Replanned ${card.id} into ${pieces.map((p) => p.id).join(", ")}: ${reason}`,
     card,
   );
-  for (const c of created)
-    d.audit(project.slug, c.id, "create_cards", `${c.id} (piece of ${card.id}): ${c.title}`, null);
+  auditCreated();
   await d.backend
     .comment(
       project,
@@ -663,6 +719,7 @@ export async function replanCard(
   for (const other of all) {
     if (other.id === card.id || other.status === "done" || other.status === "cancelled") continue;
     if (!other.dependsOn.includes(card.id)) continue;
+    if (d.moves && !d.moves(other)) continue;
     const moved = Card.parse({
       ...other,
       dependsOn: [...new Set(other.dependsOn.map((x) => (x === card.id ? lastId : x)))],

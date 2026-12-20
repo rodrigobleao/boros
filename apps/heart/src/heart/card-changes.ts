@@ -19,7 +19,7 @@ import {
   trackedItem,
 } from "../pipeline/duplicates";
 import { findingOfKey } from "../pipeline/recovery";
-import { type ReplanResult, readSplit, replanCard } from "../pipeline/replan";
+import { type ReplanDeps, type ReplanResult, readSplit, replanCard } from "../pipeline/replan";
 import type { RetryFrom } from "../pipeline/runner";
 import { scopeMatcher } from "../pipeline/write-request";
 import { explicitEntries, impliedRules, withImpliedScope } from "../scheduler/implied-scope";
@@ -117,6 +117,14 @@ function holdSplit(
   const held = holds.get(key) ?? new Set<string>();
   for (const scope of scopes) held.add(JSON.stringify(scope));
   holds.set(key, held);
+}
+
+/**
+ * What a caller that may not do everything a replan does asks of it (nightly grooming, ADR 0104): the replan's own
+ * limits, and to be told of each card it creates, as it is created.
+ */
+export interface ReplanLimits extends Pick<ReplanDeps, "maxPieces" | "moves" | "admit" | "keepParked"> {
+  created?: (card: Card) => void;
 }
 
 function replansOf(heart: Heart): Map<string, Promise<ReplanResult>> {
@@ -373,13 +381,36 @@ export class HeartCardChanges {
    * The replan hook (HEART-114): split a Ready card into chained cards under scheduler.scopeCap with the one replan
    * routine (pipeline/replan.ts). The scheduler calls it for a card above the cap; the autopilot (FIX-61) and nightly
    * grooming (HEART-33) call it too. One replan per card at a time: a second call shares the first. The card does not
-   * start meanwhile. Never throws: a failure resolves `ok: false` and is reported.
+   * start meanwhile. Never throws: a failure resolves `ok: false` and is reported. A caller with `limits` never shares
+   * a replan that runs without them: it is told one is under way.
    */
-  replan(this: Heart, project: Project, card: Card, reason: string): Promise<ReplanResult> {
+  replan(
+    this: Heart,
+    project: Project,
+    card: Card,
+    reason: string,
+    limits?: ReplanLimits,
+  ): Promise<ReplanResult> {
     const running = replansOf(this);
     const key = `${project.slug}/${card.id}`;
     const busy = running.get(key);
-    if (busy) return busy;
+    if (busy)
+      return limits
+        ? Promise.resolve({ ok: false, reason: `another replan of ${card.id} is under way` })
+        : busy;
+    const told = limits?.created;
+    const backend: ReplanDeps["backend"] = told
+      ? {
+          listCards: (...args) => this.backend.listCards(...args),
+          updateCard: (...args) => this.backend.updateCard(...args),
+          comment: (...args) => this.backend.comment(...args),
+          createCard: async (...args) => {
+            const saved = await this.backend.createCard(...args);
+            told(saved);
+            return saved;
+          },
+        }
+      : this.backend;
     const run = replanCard(
       {
         sessions: this.sessions,
@@ -394,8 +425,12 @@ export class HeartCardChanges {
             return "";
           }
         },
-        backend: this.backend,
+        backend,
         cardIds: this.cardIds,
+        ...(limits?.maxPieces !== undefined && { maxPieces: limits.maxPieces }),
+        ...(limits?.moves && { moves: limits.moves }),
+        ...(limits?.admit && { admit: limits.admit }),
+        ...(limits?.keepParked && { keepParked: true }),
         cached: (p, c) => {
           this.cacheCard(p.slug, c);
           this.hub.publish({ type: "card.updated", project: p.slug, cardId: c.id, status: c.status }, p.slug);

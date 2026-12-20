@@ -223,7 +223,7 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   (`pipeline/replan.ts`, `brain/protocols/replan.md`): the card's issue keeps the first piece, the next pieces are new
   cards chained by `dependsOn`, the last one produces what the card produced and the card's dependents depend on it,
   so the pieces start in order. The split runs while the card counts as running, so the eat goes on and the first piece starts right after it. A split that fails twice (the session's one retry) never lets the card start above the cap (FIX-1152): it stays Ready but held (`splitHeld`, kv `replan-failed:<project>/<card>`) until its write scope changes, and the head is told once. New pieces take `AREA-?` placeholders, the area of the card's old id or alias or else its type, and `CardIds.assign` never gives an id `card_ids` already holds; a piece names the n-th piece as `AREA-?n` (a bare `AREA-?` itself) anywhere, write scope included, and `withPieceIds` replaces it with that piece's id (FIX-258). `replanCard` is the only
-  replan routine; other callers (the autopilot, nightly grooming) use the heart's `replan` hook. Each piece's sibling
+  replan routine; other callers (the autopilot, nightly grooming) use the heart's `replan` hook, and a caller that may not do everything a replan does gives it limits (`maxPieces`, `moves`, `admit`, `keepParked`). A piece created before a later step failed keeps its undo entry. Each piece's sibling
   pieces and their write scopes are kept (kv `split-of:<project>/<card>`, FIX-222): a piece's fang brief lists them and
   says to leave their files alone, and files a piece's branch changed that a sibling owns (an earlier run did the whole
   card) are restored to the merge base's version and committed by the heart, which goes on instead of stopping
@@ -599,11 +599,14 @@ take the room); once a quota window of a runtime its turn may run on (the pick o
 Nightly grooming's actions pass a guard (`apps/heart/src/loops/grooming-guard.ts`, ADR 0104): the head batch runner
 refuses any action of a session marked as grooming other than `create_cards`, `update_card` and `cancel_card` before
 it runs or waits for the user, and `executeNow` judges those three: Ready and backlog cards no run holds, held in
-`editing` while the action runs; no priority change; a narrowing `update_card` of a Ready card runs the HEART-114
-replan instead; cancels only of duplicates (`duplicate of <ID>`); at most `loops.dailyCardCap` new cards per project
-per day, reserved before the first is created. A refused action fails with its reason and is recorded as a note in the
-project's digest ([settings](operations/settings.md#nightly-groomings-guard)). The runbook that starts and marks the
-session is a sibling card (boros#1188).
+`editing` while the action runs; no priority change; an `update_card` that takes acceptance criteria or write scope
+from a card runs the HEART-114 replan instead, limited for grooming (`ReplanLimits`: at most the new cards the cap
+leaves, backlog pieces stay in the backlog, only Ready and backlog dependents move); cancels only of duplicates
+(`duplicate of <ID>`); at most `loops.dailyCardCap` new cards per project per day, each counted on the day it is
+created. There is no card-created event to consume, so the count is a kv record written ahead of the creations and
+settled against the board after a restart (`settleGroomingLeftovers`). A refused action fails with its reason and is
+recorded as a note in the project's digest ([settings](operations/settings.md#nightly-groomings-guard)). The runbook
+that starts and marks the session is a sibling card (boros#1188).
 
 ### Roles and runtimes
 

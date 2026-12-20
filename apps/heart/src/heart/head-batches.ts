@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { type Card, commandLine } from "@boros/shared";
 import { z } from "zod";
 import type { Heart } from "../heart";
-import { refuseOutsideGrooming } from "../loops/grooming-guard";
+import { interruptedGrooming, refuseOutsideGrooming } from "../loops/grooming-guard";
 import { PREY_SLUG } from "../projects";
 import { actionCards, dependsOnFailed, HeadAction, needsTap, resolveActionRefs } from "../sessions/protocol";
 import { holdsChanges, replacing } from "./actions";
@@ -52,11 +52,12 @@ export interface BatchOutcome {
 /** Finished batches are kept this long. */
 const KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 /** How far a card's creation time (the issue's, on GitHub) may lag behind the batch that asked for it. */
-const CLOCK_SKEW_MS = 5 * 60 * 1000;
+export const CLOCK_SKEW_MS = 5 * 60 * 1000;
 
 const withoutPeriod = (why: string): string => why.replace(/\.$/, "");
 const reasonOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-const sameTitle = (title: string): string => title.replace(/\b[A-Z][A-Z0-9]*-(?:\d+\b|\?[A-Za-z0-9]+)/g, "#");
+export const sameTitle = (title: string): string =>
+  title.replace(/\b[A-Z][A-Z0-9]*-(?:\d+\b|\?[A-Za-z0-9]+)/g, "#");
 
 /** How the facts and the chat name an action. */
 function blockName(block: HeadBlock): string {
@@ -295,6 +296,14 @@ export class HeartHeadBatches {
       // The card it names by `#12`, `repo#12` or an old id, as the card's own id (HEART-152); unknown ones fail here.
       action = await this.resolveActionCards(project, action);
       if (interrupted) {
+        // What a grooming action made before the restart is counted and audited first (ADR 0104); its split, once
+        // saved, is not run a second time.
+        const split = await interruptedGrooming(this, sessionId, action);
+        if (split) {
+          this.noteForHead(project, split, sessionId);
+          this.endAction(row, "done", split);
+          return;
+        }
         const found = await this.effectOf(batch, action, assigned);
         if (found && "done" in found) {
           this.noteForHead(project, found.done, sessionId);

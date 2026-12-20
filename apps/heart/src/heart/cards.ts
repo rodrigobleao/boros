@@ -478,11 +478,15 @@ export class HeartCards {
     projectSlug: string,
     cardId: string,
     override: ModelOverride | null,
+    /** `held`: the caller already holds the card's edit (a grooming action's guard) and frees it itself. */
+    opts: { held?: boolean } = {},
   ): Promise<CardModelResponse> {
     const project = this.projects.get(projectSlug);
     const key = `${project.slug}/${cardId}`;
-    if (this.editing.has(key)) throw new Error(`another edit of ${cardId} is being saved: try again`);
-    this.editing.add(key);
+    if (!opts.held) {
+      if (this.editing.has(key)) throw new Error(`another edit of ${cardId} is being saved: try again`);
+      this.editing.add(key);
+    }
     try {
       const card = (await this.cards(project)).find((c) => c.id === cardId);
       if (!card) throw new Error(`${project.slug} has no card ${cardId}`);
@@ -516,7 +520,7 @@ export class HeartCards {
       );
       return { inUse: override ?? "default" };
     } finally {
-      this.editing.delete(key);
+      if (!opts.held) this.editing.delete(key);
     }
   }
 

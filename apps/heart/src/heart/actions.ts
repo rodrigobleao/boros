@@ -217,7 +217,7 @@ export class HeartActions {
     const grooming = await guardGrooming(this, projectSlug, action, origin);
     try {
       if (grooming?.split && action.action === "update_card")
-        note(projectSlug, await splitForGrooming(this, grooming, grooming.split, action.reason));
+        note(projectSlug, await splitForGrooming(this, grooming, grooming.split, action));
       else await this.executeResolved(projectSlug, action, origin, assigned, asked, grooming, note);
     } finally {
       grooming?.release();
@@ -311,7 +311,13 @@ export class HeartActions {
           action.cards,
           assigned,
           note,
-          grooming ? { created: (c) => grooming.created(c), auditBacklog: true } : {},
+          grooming
+            ? {
+                creating: (c) => grooming.claim(new Date(c.createdAt)),
+                created: (c) => grooming.created(c),
+                auditBacklog: true,
+              }
+            : {},
         );
         return;
       }
@@ -444,7 +450,8 @@ export class HeartActions {
           // The same pin the UI sets (UI-51): validated against the catalogue, saved with the card, audited and undone
           // like any other change of it.
           const pin = action.changes.modelOverride;
-          await this.setModelOverride(project.slug, card.id, pin);
+          // A grooming session's guard already holds the card's edit.
+          await this.setModelOverride(project.slug, card.id, pin, { held: grooming !== null });
           const entry = this.audit(project.slug, card.id, "update_card", describeAction(action), card);
           note(
             projectSlug,
@@ -676,6 +683,11 @@ export class HeartActions {
     assigned: Map<string, string>,
     note: (project: string | null, text: string) => void,
     opts: {
+      /**
+       * Asked with each card right before it is created (a grooming session's daily cap holds its place on the day it
+       * is created); throwing refuses that card and the ones after it.
+       */
+      creating?: (card: Card) => void;
       /** Told of each card the action creates, as it is created (a grooming session's daily cap counts them). */
       created?: (card: Card) => void;
       /** Audit a new backlog card too, not only a Ready one (grooming: every action it takes can be undone). */
@@ -781,7 +793,11 @@ export class HeartActions {
           risk: effectiveRisk(card, target, this.d.settings.get()),
           issueIdentity: true,
         };
-        const saved = await this.backend.createCard(project, withRisk).catch((e) => {
+        const create = async (): Promise<Card> => {
+          opts.creating?.(withRisk);
+          return this.backend.createCard(project, withRisk);
+        };
+        const saved = await create().catch((e) => {
           // The failed card may have left an issue behind, so its id stays reserved; the rest are free.
           this.cardIds.release(target, ids.slice(i + 1));
           const before = created.length > 0 ? ` Created before the failure: ${created.join(", ")}.` : "";

@@ -468,3 +468,116 @@ describe("splitting a card whose branch already holds work (boros#1299)", () => 
     expect(await branchWork(db, p, big, () => {})).toEqual(["src/x.ts", "src/y.ts"]);
   });
 });
+
+describe("a replan for a caller with limits (nightly grooming, ADR 0104)", () => {
+  const halves = [
+    { title: "A", acceptance: ["a"], writeScope: files(0, 2) },
+    { title: "B", acceptance: ["b"], writeScope: files(2, 4) },
+  ];
+  const thirds = [
+    { title: "A", acceptance: ["a"], writeScope: files(0, 2) },
+    { title: "B", acceptance: ["b"], writeScope: files(2, 3) },
+    { title: "C", acceptance: ["c"], writeScope: files(3, 4) },
+  ];
+
+  it("refuses an answer with more pieces than it may make, asks again and creates no card", async () => {
+    const big = card({ id: "APP-7", writeScope: files(0, 4) });
+    const t = setup([block(thirds), block(thirds)]);
+    await t.backend.createCard(project, big);
+
+    const r = await replanCard({ ...t.deps, maxPieces: 2 }, project, big, 3, "too large");
+
+    expect(r).toEqual({ ok: false, reason: "the split has 3 pieces, and at most 2 may be made now" });
+    expect(t.fake.sent[0]).toContain("Give at most 2 pieces");
+    expect(t.fake.sent[1]).toContain("at most 2 may be made now");
+    expect(await t.backend.listCards(project)).toHaveLength(1);
+    expect(t.audits).toEqual([]);
+  });
+
+  it("saves a corrected answer within the limit", async () => {
+    const big = card({ id: "APP-7", writeScope: files(0, 4) });
+    const t = setup([block(thirds), block(halves)]);
+    await t.backend.createCard(project, big);
+
+    const r = await replanCard({ ...t.deps, maxPieces: 2 }, project, big, 3, "too large");
+
+    expect(r.ok).toBe(true);
+    expect(await t.backend.listCards(project)).toHaveLength(2);
+  });
+
+  it("leaves a dependent the caller may not move depending on the split card", async () => {
+    const big = card({ id: "APP-7", writeScope: files(0, 4) });
+    const t = setup([block(halves)]);
+    await t.backend.createCard(project, big);
+    await t.backend.createCard(project, card({ id: "APP-8", status: "review", dependsOn: ["APP-7"] }));
+    await t.backend.createCard(project, card({ id: "APP-9", dependsOn: ["APP-7"] }));
+
+    const r = await replanCard(
+      { ...t.deps, moves: (c) => c.status === "ready" },
+      project,
+      big,
+      3,
+      "too large",
+    );
+
+    expect(r).toMatchObject({ ok: true, dependents: ["APP-9"] });
+    expect(t.backend.cards.get("app/APP-8")?.dependsOn).toEqual(["APP-7"]);
+    expect(t.backend.cards.get("app/APP-9")?.dependsOn).toEqual(["APP-10"]);
+    expect(t.audits.map((a) => a.card)).not.toContain("APP-8");
+  });
+
+  it("keeps the pieces of a backlog card in the backlog, in its lane, for a caller that never promotes", async () => {
+    const parked = card({ id: "APP-7", status: "backlog", backlog: "near-term", writeScope: files(0, 4) });
+    const t = setup([block(halves)]);
+    await t.backend.createCard(project, parked);
+
+    const r = await replanCard({ ...t.deps, keepParked: true }, project, parked, 3, "too large");
+
+    expect(r.ok).toBe(true);
+    expect(t.backend.cards.get("app/APP-7")).toMatchObject({ status: "backlog", backlog: "near-term" });
+    expect(t.backend.cards.get("app/APP-8")).toMatchObject({
+      status: "backlog",
+      backlog: "near-term",
+      dependsOn: ["APP-7"],
+    });
+  });
+
+  it("creates and changes nothing when the caller does not admit the new cards", async () => {
+    const big = card({ id: "APP-7", writeScope: files(0, 4) });
+    const t = setup([block(halves)]);
+    await t.backend.createCard(project, big);
+    const asked: Array<[number, string]> = [];
+
+    const r = await replanCard(
+      {
+        ...t.deps,
+        admit: (n, at) => {
+          asked.push([n, at.toISOString()]);
+          return "the daily card cap is reached";
+        },
+      },
+      project,
+      big,
+      3,
+      "too large",
+    );
+
+    expect(r).toEqual({ ok: false, reason: "the daily card cap is reached" });
+    expect(asked).toEqual([[1, "2026-12-10T00:00:00.000Z"]]);
+    expect(await t.backend.listCards(project)).toEqual([{ ...big, issue: expect.anything() }]);
+  });
+
+  it("audits a piece created before the card could not be narrowed", async () => {
+    const big = card({ id: "APP-7", writeScope: files(0, 4) });
+    const t = setup([block(halves)]);
+    await t.backend.createCard(project, big);
+    t.backend.updateCard = async () => {
+      throw new Error("GitHub is down");
+    };
+
+    await expect(replanCard(t.deps, project, big, 3, "too large")).rejects.toThrow(
+      "it could not be narrowed: GitHub is down. Created before the failure: APP-8.",
+    );
+    expect(t.audits.map((a) => `${a.action} ${a.card}`)).toEqual(["create_cards APP-8"]);
+  });
+});
