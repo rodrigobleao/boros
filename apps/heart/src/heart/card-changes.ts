@@ -366,6 +366,16 @@ export class HeartCardChanges {
     // Its split already failed for this scope: held, and the head was told then.
     if (failed === JSON.stringify(narrowed.writeScope)) return hold();
     const why = capReason(narrowed, cap, files, () => countable(narrowed));
+    // A spec-backed card is never replanned: its issue stores no write scope, so every piece would read back with the
+    // whole spec phase's scope. It is held like a failed split, and the head is told once to split the phase.
+    if (narrowed.spec) {
+      this.d.db.kvSet(replanFailedKey(project.slug, card.id), JSON.stringify(narrowed.writeScope));
+      this.noteForHead(
+        project.slug,
+        `${card.id} cannot start: ${why}, and it is backed by a spec, which boros does not split. Split its phase in the spec's tasks.md and re-plan the cards.`,
+      );
+      return hold();
+    }
     this.noteForHead(project.slug, `${card.id} waits: ${why}. A replan session splits it.`);
     const r = await this.replan(project, narrowed, why);
     if (r.ok && r.pieces[0]) return r.pieces[0];
