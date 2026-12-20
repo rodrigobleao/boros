@@ -35,16 +35,17 @@ const questions = block("boros-questions", {
   ],
 });
 
-const createCards = ({ risk = "low", backlog = false }: AgentOptions): string =>
+const createCards = ({ irreversible = false, backlog = false }: AgentOptions): string =>
   block("boros-action", {
     action: "create_cards",
     cards: [
       {
         id: CARD,
-        title: "Add a greeting",
+        // Publishing outside is an irreversible step: only such a card waits for the user (boros#156).
+        title: irreversible ? "Publish the greeting to npm" : "Add a greeting",
         repo: "app",
         type: "feat",
-        risk,
+        risk: "low",
         version: "v1",
         skills: [],
         dependsOn: [],
@@ -75,8 +76,8 @@ export interface AgentOptions {
   rejections?: number;
   /** The project head never answers an interview. */
   holdInterview?: boolean;
-  /** The risk of the card the head creates. */
-  risk?: "low" | "high";
+  /** The card the head creates takes an irreversible step (it publishes outside), so its merge waits for the user. */
+  irreversible?: boolean;
   /** The head creates its card in the backlog, to be interviewed. */
   backlog?: boolean;
 }

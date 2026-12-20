@@ -21,4 +21,5 @@ description: Use when the user says "milk" or wants to turn an implementation th
    references `[{github, sha, paths}]` of this project, and acceptance criteria saying that
    `recipes/<name>/item.yaml` (kind `recipe`, version `1.0.0`, applies, question, reference with the full SHA) and
    `RECIPE.md` (sections Purpose, Invariants, Adaptation points, Dependencies, Tests, with the approved content)
-   exist and `pnpm check` passes. Prey cards are high risk: the user approves the merge.
+   exist and `pnpm check` passes. Prey cards are high risk; like any card, they merge
+   without waiting for the user unless their step is irreversible (ADR 0113).

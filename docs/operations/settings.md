@@ -15,7 +15,12 @@ A head or the operator changes one value with `set_setting` (HEART-157), validat
 written to the same file and change log; the digest lists it with its reason and the old and new values. Its result
 says whether the value needs a restart: `web.port` and the `state` section are read only when the heart starts. The
 `sandbox` and `safety` sections and `quality.approvalRisks` guard boros against its own agents, so `set_setting`
-refuses them: only you change them. `operator.restartMinIntervalMinutes` (default 60) is how long after a
+refuses them. Only you change them. Listing `high` in `quality.approvalRisks` prevents the heart from granting
+protected paths automatically. Even with an empty list, the heart waits for your approval before a merge that
+changes `brain/constitution.md`, deletes data, spends money or publishes outside the project. All other cards,
+including lessons, skip the approval wait regardless of risk ([ADR 0113](../adr/0113-irreversible-merge-approval.md)).
+
+`operator.restartMinIntervalMinutes` (default 60) is how long after a
 `restart_heart` another one is refused.
 
 The `ci` section (boros#1421) holds `ci.infraReruns` (default 3, a whole number from 0): how many times a CI run that

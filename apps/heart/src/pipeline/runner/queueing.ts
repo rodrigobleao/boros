@@ -5,6 +5,7 @@ import { buildIntegration, INTEGRATION_BRANCH, LocalMergeQueue } from "../../con
 import type { Git } from "../../git";
 import { diffSize } from "../../queue/combined";
 import type { Joining } from "../../queue/queue";
+import { type IrreversibleKind, irreversibleReason } from "../../scheduler/risk";
 import type { CardRunner } from "../runner";
 import { HeldOffline, type Outcome } from "./support";
 
@@ -198,30 +199,46 @@ export class RunnerQueueing {
   }
 
   /**
-   * Wait for the user's approval of a high-risk merge. The card holds no agent slot meanwhile (the scheduler does
-   * not count it), shows in the Approvals page's "Waiting for you", and its request is notified together with the
-   * others that arrive with it. Once approved it joins the merge queue in its place and merges with no further action.
+   * Wait for the user's approval of a merge that takes an irreversible step (boros#156): `step` names which, and the
+   * request and the card's issue say it. The card holds no agent slot meanwhile (the scheduler does not count it),
+   * shows in the Approvals page's "Waiting for you", and its request is notified together with the others that arrive
+   * with it. Once approved it joins the merge queue in its place and merges with no further action.
    */
   async waitForApproval(
     this: CardRunner,
     project: Project,
     card: Card,
-    m: { git: Git; worktree: Git; base: string; branch: string; pr: { number: number; url: string } },
+    m: {
+      step: IrreversibleKind;
+      git: Git;
+      worktree: Git;
+      base: string;
+      branch: string;
+      pr: { number: number; url: string };
+    },
   ): Promise<ApprovalEnd> {
     if (!(await this.approvedBefore(project.slug, card.id, m.git, m.branch))) {
       const entry = await this.queueEntry(project, card, m.worktree, m.base, m.pr);
       // Waiting, and told, before the board shows it: from the status change on, the user may approve it.
-      this.d.queue?.awaitApproval(entry);
+      const why = approvalWaitReason(m.step);
+      this.d.queue?.awaitApproval({ ...entry, note: why });
       const approved = this.awaitApproval(project.slug, card.id);
-      const notice = { project: project.slug, card: card.id, title: card.title, pr: m.pr.url };
+      const notice = { project: project.slug, card: card.id, title: `${card.title} (${why})`, pr: m.pr.url };
       if (this.d.approvalNotices) this.d.approvalNotices.add(notice);
       else
         this.d.notify(
           "card.high_risk_approval",
           `${card.id} needs your approval`,
-          `High-risk change ready to merge: ${m.pr.url}`,
+          `Irreversible change ready to merge, ${why}: ${m.pr.url}`,
           `/p/${project.slug}/board`,
         );
+      await this.d.backend
+        .comment(
+          project,
+          card,
+          `### Waiting for your approval\n\nThis card ${why}, so it merges only once you approve it: ${m.pr.url}`,
+        )
+        .catch((e: unknown) => console.error(`[boros] ${card.id}: the approval wait comment failed:`, e));
       await this.d.setCardStatus(project, this.current(project, card), "awaiting_approval");
       // Its agent slot is free from now on: the next card may start at once.
       this.d.slotFreed?.();
@@ -283,4 +300,9 @@ export class RunnerQueueing {
     this.d.sessions.end(fang);
     return "dropped";
   }
+}
+
+/** Why a card waits for the user's approval: the irreversible step it takes (boros#156). */
+export function approvalWaitReason(step: IrreversibleKind): string {
+  return `waits for you because ${irreversibleReason(step)}`;
 }

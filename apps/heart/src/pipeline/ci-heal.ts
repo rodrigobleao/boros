@@ -4,7 +4,6 @@ import { Git } from "../git";
 import { ciBrief, readCiFailure } from "../github/ci-log";
 import type { References } from "../project/references";
 import type { Tested } from "../queue/queue";
-import { needsApproval } from "../scheduler/risk";
 import type { FangReport } from "../sessions/protocol";
 import {
   ciFixMessage,
@@ -675,9 +674,11 @@ export class RunnerCi {
     const second = await guard();
     if (second) return second;
     if (m.hasRemote) await wt.push(m.branch, { rewritten: true });
-    // A high-risk card merges only the files the user approved: a fix changes them, so it asks again.
-    if (needsApproval(m.risk, this.d.settings.get().quality.approvalRisks)) {
+    // A card with an irreversible step merges only the files the user approved: a fix changes them, so it asks again.
+    const step = await this.irreversibleStep(card, wt, base);
+    if (step !== null) {
       const approval = await this.waitForApproval(project, card, {
+        step,
         git: m.git,
         worktree: wt,
         base,
@@ -695,7 +696,7 @@ export class RunnerCi {
    * A conflict the merge lock found, resolved outside the lock by the card's live fang in its own session (FIX-238):
    * the branch is rebased onto the default branch again and the conflicts go to the fang with the conflict protocol.
    * A resolution that changes only the conflicted files is pushed as it is; one that changes other files is reviewed
-   * first (and, for a card whose risk needs it, approved again). Resolves with the outcome when the card stopped, null
+   * first (and, for a card with an irreversible step, approved again). Resolves with the outcome when the card stopped, null
    * when the resolution was pushed and the merge can be tried again.
    */
   async resolveLockConflict(
@@ -771,9 +772,12 @@ export class RunnerCi {
       if (review.kind === "stopped") return review.outcome;
     }
     if (m.hasRemote) await wt.push(m.branch, { rewritten: true });
-    // A high-risk card merges only the files the user approved: a resolution beyond the conflicts asks again.
-    if (reviewed && needsApproval(m.risk, this.d.settings.get().quality.approvalRisks)) {
+    // A card with an irreversible step merges only the files the user approved: a resolution beyond the conflicts
+    // asks again.
+    const irreversible = reviewed ? await this.irreversibleStep(card, wt, base) : null;
+    if (irreversible !== null) {
       const approval = await this.waitForApproval(project, card, {
+        step: irreversible,
         git: m.git,
         worktree: wt,
         base,

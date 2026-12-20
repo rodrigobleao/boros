@@ -4,7 +4,14 @@ import type { Card, Project } from "@boros/shared";
 import { Git } from "../../git";
 import { type CiFailure, ciBrief, ciComment, readCiFailure } from "../../github/ci-log";
 import { worktreeFolder } from "../../provisioning/worktrees";
-import { effectiveRisk } from "../../scheduler/risk";
+import {
+  CONSTITUTION_FILE,
+  cardStep,
+  effectiveRisk,
+  type IrreversibleKind,
+  irreversibleKind,
+  irreversibleReason,
+} from "../../scheduler/risk";
 import { parseScope } from "../../scheduler/scope";
 import { type FangReport, parseFangReport } from "../../sessions/protocol";
 import type { CheckedOutReferences } from "../ci-heal";
@@ -50,8 +57,8 @@ export class RunnerApproval {
   }
 
   /**
-   * After a restart, a card that was awaiting approval waits for it again: its pull request stays as it is until the
-   * user approves, then it merges like any approved card. Check canResumeApproval first.
+   * Register the waiter synchronously so a tap just after restart is never lost. Recheck the branch before
+   * restoring a wait, since a previous release could have parked a reversible card solely because of risk.
    */
   async resumeApproval(this: CardRunner, project: Project, card: Card): Promise<Outcome> {
     const key = `${project.slug}/${card.id}`;
@@ -84,7 +91,20 @@ export class RunnerApproval {
       const branch = parked.pr.branch;
       // Waiting before anything async: the user may tap as soon as the heart is back (FIX-161).
       const approved = this.awaitApproval(project.slug, card.id);
-      if (await this.approvedBefore(project.slug, card.id, git, branch)) {
+      const hasRemote = (await git.tryRun("remote", "get-url", "origin")).ok;
+      if (hasRemote) await git.tryRun("fetch", "origin");
+      const defaultBranch = await git.defaultBranch();
+      const base = hasRemote ? `origin/${defaultBranch}` : defaultBranch;
+      const parkedRef = await findCardBranch(git, branch);
+      const step = parkedRef.ref
+        ? await this.irreversibleStep(
+            card,
+            git,
+            this.queueBaseOf(project.slug, card.id)?.sha ?? base,
+            parkedRef.ref,
+          )
+        : null;
+      if (!step || (await this.approvedBefore(project.slug, card.id, git, branch))) {
         // Nothing to ask again.
         this.approvals.delete(key);
       } else {
@@ -94,7 +114,10 @@ export class RunnerApproval {
           if (card.status !== "awaiting_approval")
             await this.d.setCardStatus(project, card, "awaiting_approval");
           if (this.d.queue && !this.d.queue.isWaiting(project.slug, card.id))
-            this.d.queue.awaitApproval(this.restoredEntry(project, card, parked.pr));
+            this.d.queue.awaitApproval({
+              ...this.restoredEntry(project, card, parked.pr),
+              note: irreversibleReason(step),
+            });
         }
         await approved;
         if (!this.cancelledWhy(project, card) && !this.drops.has(key))
@@ -108,10 +131,6 @@ export class RunnerApproval {
         await this.startMerging(project, this.current(project, card));
       }
       const current = this.current(project, card);
-      const hasRemote = (await git.tryRun("remote", "get-url", "origin")).ok;
-      if (hasRemote) await git.tryRun("fetch", "origin");
-      const defaultBranch = await git.defaultBranch();
-      const base = hasRemote ? `origin/${defaultBranch}` : defaultBranch;
       // The worktree of the interrupted run may be left behind: keep what is in it before removing it.
       const before = `wip(${card.id}): kept before merging`;
       if (!(await this.releaseWorktree(project, current, git, worktree, before)))
@@ -189,6 +208,30 @@ export class RunnerApproval {
   async startMerging(this: CardRunner, project: Project, card: Card): Promise<void> {
     this.merging.add(`${project.slug}/${card.id}`);
     if (card.status !== "merging") await this.d.setCardStatus(project, card, "merging");
+  }
+
+  /**
+   * The irreversible step a card's merge would take (boros#156), read from the files its branch changed since `base`
+   * and its own words, or null. Only such a card waits for the user's approval; every other one merges without
+   * waiting, whatever its risk and `quality.approvalRisks`.
+   */
+  async irreversibleStep(
+    this: CardRunner,
+    card: Card,
+    worktree: Git,
+    base: string,
+    ref = "HEAD",
+  ): Promise<IrreversibleKind | null> {
+    // A path-limited diff also catches moving the Constitution away, which --name-only may show as just its new name.
+    const file = await worktree.run(
+      "diff",
+      "--name-only",
+      "--no-renames",
+      `${base}...${ref}`,
+      "--",
+      CONSTITUTION_FILE,
+    );
+    return irreversibleKind(cardStep(card, file ? [file] : []));
   }
 
   approvalKey(this: CardRunner, project: string, cardId: string): string {

@@ -2,7 +2,7 @@ import { join } from "node:path";
 import type { Card, Settings } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import { SettingsStore } from "../settings/store";
-import { effectiveRisk } from "./risk";
+import { cardStep, effectiveRisk, irreversibleKind, irreversibleReason } from "./risk";
 
 const brain = join(import.meta.dirname, "../../../../brain");
 const defaults = new SettingsStore({
@@ -79,5 +79,60 @@ describe("effectiveRisk", () => {
     expect(effectiveRisk(c, "app", withProjects({ app: ["apps/ui/src/routes/settings.tsx"] }))).toBe("high");
     const scheduler = card("E-13", ["apps/heart/src/scheduler/**"]);
     expect(effectiveRisk(scheduler, "boros", withProjects({}))).toBe("low");
+  });
+});
+
+describe("irreversibleKind", () => {
+  const ask = (text: string[], files: string[] = ["apps/heart/src/x.ts"]) =>
+    irreversibleKind({ files, text });
+
+  it("names a change to brain/constitution.md as a constitution step", () => {
+    expect(irreversibleKind(cardStep(card("boros#1", ["brain/constitution.md"])))).toBe("constitution");
+    expect(irreversibleKind(cardStep(card("boros#2", ["brain/**"])))).toBe("constitution");
+  });
+
+  it("reads the constitution step from the files a card changed when they are known", () => {
+    const wide = card("boros#3", ["brain/**"]);
+    expect(irreversibleKind(cardStep(wide, ["brain/head.md"]))).toBeNull();
+    expect(irreversibleKind(cardStep(wide, ["brain/constitution.md"]))).toBe("constitution");
+  });
+
+  it("names a data deletion, spending money and publishing outside", () => {
+    expect(ask(["Delete the archived user data older than a year"])).toBe("data-deletion");
+    expect(ask(["Ship a destructive migration of the cards table"])).toBe("data-deletion");
+    expect(ask(["Buy a plan of the hosted CI for the project"])).toBe("spending");
+    expect(ask(["Pay $20 for the domain"])).toBe("spending");
+    expect(ask(["Run npm publish for the shared package"])).toBe("publishing");
+    expect(ask(["Publish the release to the registry"])).toBe("publishing");
+  });
+
+  it("finds nothing irreversible in any other step, whatever its words around the rule", () => {
+    expect(ask(["Add a retry to the merge queue"])).toBeNull();
+    expect(ask(["Never publish the package from a card", "Works without deleting any data"])).toBeNull();
+    expect(
+      ask([
+        "Given a card or action whose step is irreversible (a brain/constitution.md change, a data deletion, spending money, publishing outside), then it waits",
+      ]),
+    ).toBeNull();
+    expect(ask(["Delete the worktree after the merge"])).toBeNull();
+    expect(ask(["Database migration drops column"])).toBeNull();
+  });
+
+  it("distinguishes an instruction from documenting, preventing or simulating it", () => {
+    expect(ask(["Document how to publish a package to npm"])).toBeNull();
+    expect(ask(["Test the delete account button"])).toBeNull();
+    expect(ask(["Run npm publish --dry-run"])).toBeNull();
+    expect(ask(["Publish the package locally"])).toBeNull();
+    expect(ask(["Publish outside the project"])).toBe("publishing");
+    expect(ask(["Delete the user record without a backup"])).toBe("data-deletion");
+    expect(ask(["Spend $5 and do not renew"])).toBe("spending");
+    expect(ask(["The deployment publishes the package to npm"])).toBe("publishing");
+  });
+
+  it("says which kind the wait is for", () => {
+    expect(irreversibleReason("constitution")).toContain("brain/constitution.md");
+    expect(irreversibleReason("data-deletion")).toBe("it deletes data");
+    expect(irreversibleReason("spending")).toBe("it spends money");
+    expect(irreversibleReason("publishing")).toBe("it publishes outside the project");
   });
 });

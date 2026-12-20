@@ -5,7 +5,7 @@ import { decideParallelism, type ParallelDecision } from "../scheduler/parallel"
 import { unproducedContracts, unproducedReason } from "../scheduler/preflight";
 import { type LongTermHold, longTermHolds, longTermReason } from "../scheduler/promotion";
 import { queuePictureLines } from "../scheduler/queue-holders";
-import { effectiveRisk, needsApproval } from "../scheduler/risk";
+import { cardStep, effectiveRisk, irreversibleKind, irreversibleReason } from "../scheduler/risk";
 import { blockers, planBatch, readyQueue } from "../scheduler/select";
 import {
   holdLine,
@@ -265,7 +265,6 @@ const inspectMergeQueue = defineTool({
   async run(ctx, input) {
     const reach = projectsOf(ctx, input.project);
     if (typeof reach === "string") return reach;
-    const settings = ctx.settings();
     const enqueued = new Map(
       ctx.db
         .all<{ project: string; card_id: string; enqueued_at: string }>(
@@ -299,12 +298,12 @@ const inspectMergeQueue = defineTool({
           checks = `unreadable (${e instanceof Error ? e.message : String(e)})`;
         }
       }
-      const approval = needsApproval(
-        effectiveRisk(card, card.project, settings),
-        settings.quality.approvalRisks,
-      );
+      const step = irreversibleKind(cardStep(card));
+      const approval =
+        card.status === "awaiting_approval" ? "needed, waiting for the user" : step ? "needed" : "not needed";
+      const reason = step ? ` because ${irreversibleReason(step)}` : "";
       out.push(
-        `${i + 1}. ${key} [${card.status}] since ${since} ${pr} checks=${checks} approval=${approval ? (card.status === "awaiting_approval" ? "needed, waiting for the user" : "needed") : "not needed"} — ${card.title}`,
+        `${i + 1}. ${key} [${card.status}] since ${since} ${pr} checks=${checks} approval=${approval}${reason} — ${card.title}`,
       );
     }
     return out.join("\n");

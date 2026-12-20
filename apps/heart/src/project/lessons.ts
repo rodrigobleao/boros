@@ -15,7 +15,7 @@ import type { Db } from "../db/database";
 import { Git } from "../git";
 import type { CardRunner } from "../pipeline/runner";
 import { worktreeFolder } from "../provisioning/worktrees";
-import { effectiveRisk, needsApproval } from "../scheduler/risk";
+import { effectiveRisk } from "../scheduler/risk";
 import { parseScope } from "../scheduler/scope";
 import {
   type AreaRules,
@@ -293,14 +293,15 @@ export interface LessonsDeps {
   store: LessonStore;
   backend: CardsBackend;
   cardIds: CardIds;
-  runner: Pick<CardRunner, "review" | "waitForChecks" | "awaitApproval" | "awaitingApproval" | "merging">;
+  runner: Pick<CardRunner, "review" | "waitForChecks">;
   worktreesDir: string;
   projects: () => Project[];
   cards: (project: Project) => Promise<Card[]>;
   setCardStatus: (project: Project, card: Card, status: CardStatus) => Promise<void>;
   /** The card's status as the heart knows it now: the user may cancel it while it waits. */
   cardStatus: (project: string, card: string) => CardStatus | null;
-  approvalRisks: () => Risk[];
+  /** @deprecated Kept for existing callers. Lesson batches are reversible (ADR 0113). */
+  approvalRisks?: () => Risk[];
   /** The scope settings: the project's own protected patterns make a card high risk. */
   scope: () => Settings["scope"];
   /** Where lessons go: the area rules, and when an area file is consolidated. */
@@ -422,26 +423,21 @@ function describeLayout(layout: Layout, covered: CoveredLesson[]): string[] {
 
 /**
  * The periodic lessons pull request: the waiting lessons of a repository, appended by the heart to its rules file on
- * a branch of their own, recorded as a `LESSONS-N` card. It merges like any card: review, approval where its risk
- * needs one, green CI, one merge at a time. Whatever stops it, the lessons stay for a later one.
+ * a branch of their own, recorded as a `LESSONS-N` card. It merges after review and green CI. Whatever stops it,
+ * the lessons stay for a later one.
  */
 export class LessonsService {
-  /** The pull requests under way, by `project/repo`, with their card once it exists. */
-  private readonly publishing = new Map<string, { run: Promise<void>; card: string | null }>();
+  private readonly publishing = new Map<string, Promise<void>>();
 
   constructor(private readonly d: LessonsDeps) {}
 
-  /** Whether any is doing work a restart would interrupt (one awaiting approval is not). */
   isBusy(): boolean {
-    return [...this.publishing].some(([key, p]) => {
-      const project = key.slice(0, key.indexOf("/"));
-      return p.card === null || !this.d.runner.awaitingApproval(project, p.card);
-    });
+    return this.publishing.size > 0;
   }
 
   /** The pull requests under way. */
   running(): Array<Promise<void>> {
-    return [...this.publishing.values()].map((p) => p.run);
+    return [...this.publishing.values()];
   }
 
   /**
@@ -457,20 +453,17 @@ export class LessonsService {
       // Kept: the project or repository may be registered again.
       if (!project || !repo) continue;
       if (!mayStart(this.draft(project, repo, "LESSONS-0"))) continue;
-      const entry = { run: Promise.resolve(), card: null as string | null };
-      this.publishing.set(key, entry);
-      entry.run = this.publish(project, repo, (card) => {
-        entry.card = card;
-      })
+      const run = this.publish(project, repo)
         .catch((e: unknown) => {
           this.d.store.failed(project.slug, repo.name);
           this.d.problem(e, `lessons of ${key}`);
         })
         .finally(() => this.publishing.delete(key));
+      this.publishing.set(key, run);
     }
   }
 
-  private async publish(project: Project, repo: Repo, opened: (card: string) => void): Promise<void> {
+  private async publish(project: Project, repo: Repo): Promise<void> {
     const lessons = this.d.store.pending(project.slug, repo.name);
     const rules = projectAreas(this.d.lessons(), project.slug);
     const git = new Git(repo.path);
@@ -486,7 +479,6 @@ export class LessonsService {
     }
 
     const card = await this.createCard(project, repo);
-    opened(card.id);
     const worktree = join(this.d.worktreesDir, project.slug, worktreeFolder(card.id));
     const branch = `docs/${card.id}-lessons`;
     this.d.db.run(
@@ -521,19 +513,8 @@ export class LessonsService {
           "The review asked for changes:",
           ...verdict.findings.map((f) => `- ${f}`),
         ]);
-      if (needsApproval(card.risk, this.d.approvalRisks()) && !this.isCancelled(project, card)) {
-        await this.d.setCardStatus(project, card, "awaiting_approval");
-        this.d.notify(
-          "card.high_risk_approval",
-          `${card.id} needs your approval`,
-          `Lessons ready to merge: ${pr.url}`,
-          `/p/${project.slug}/board`,
-        );
-        await this.d.runner.awaitApproval(project.slug, card.id);
-        // Approved: the board shows the merge at once, without its Approve button, until it ends (done or cancelled).
-        // A cancel wakes the wait too, and its status stays.
-        if (!this.isCancelled(project, card)) await this.d.setCardStatus(project, card, "merging");
-      }
+      // Only the lesson files change. Even a lesson about an irreversible action cannot perform it.
+      if (!this.isCancelled(project, card)) await this.d.setCardStatus(project, card, "merging");
 
       const merged = await this.d.mergeLock(async () => {
         if (this.isCancelled(project, card)) return "cancelled" as const;
@@ -577,7 +558,6 @@ export class LessonsService {
       );
       throw e;
     } finally {
-      this.d.runner.merging.delete(`${project.slug}/${card.id}`);
       this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
       await git.removeWorktree(worktree);
     }

@@ -250,7 +250,7 @@ describe("kill -9 of the heart, in every card state", () => {
   });
 
   it("awaiting_approval: still waits, runs no agent, and merges once approved", async () => {
-    const { world, boros } = await eating({ agents: { risk: "high" } });
+    const { world, boros } = await eating({ agents: { irreversible: true } });
     await step("wait for approval", () => reaches(world, "awaiting_approval"));
     const before = published(world);
     const statuses = github(world).history.length;
@@ -273,7 +273,7 @@ describe("kill -9 of the heart, in every card state", () => {
   });
 
   it("approved and merging: merges without asking again", async () => {
-    const { world, boros } = await eating({ agents: { risk: "high" }, hold: { checks: true } });
+    const { world, boros } = await eating({ agents: { irreversible: true }, hold: { checks: true } });
     await step("approve the card", async () => {
       await reaches(world, "awaiting_approval");
       await eventually("the card to take the approval", async () =>

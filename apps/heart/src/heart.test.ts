@@ -174,11 +174,11 @@ describe("heart end to end (fake agents, real git)", () => {
     expect(backend.cards.get("app/APP-3")?.status).toBe("done");
   });
 
-  it("waits for approval on high-risk cards", async () => {
+  it("waits for approval on irreversible cards", async () => {
     const { heart: h, backend } = setup({
       respond: (opts) =>
         opts.level === "planner"
-          ? `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-4", { risk: "high" })] })}\n\`\`\``
+          ? `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-4", { title: "Publish the package to npm", risk: "high" })] })}\n\`\`\``
           : opts.level === "investigator"
             ? approve
             : report("done"),
@@ -194,11 +194,11 @@ describe("heart end to end (fake agents, real git)", () => {
     expect(backend.prs[0]?.merged).toBe(true);
   });
 
-  const highRisk = () =>
+  const irreversibleCard = () =>
     setup({
       respond: (opts) =>
         opts.level === "planner"
-          ? `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-4", { risk: "high" })] })}\n\`\`\``
+          ? `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-4", { title: "Publish the package to npm", risk: "high" })] })}\n\`\`\``
           : opts.level === "investigator"
             ? approve
             : report("done"),
@@ -206,7 +206,7 @@ describe("heart end to end (fake agents, real git)", () => {
     });
 
   it("shows an approved card merging until its merge ends, and takes a second approve as a no-op", async () => {
-    const { heart: h, backend } = highRisk();
+    const { heart: h, backend } = irreversibleCard();
     let release = () => {};
     const held = new Promise<void>((resolve) => {
       release = resolve;
@@ -232,7 +232,7 @@ describe("heart end to end (fake agents, real git)", () => {
   });
 
   it("moves an approved card out of merging with the reason when its merge fails", async () => {
-    const { heart: h, backend } = highRisk();
+    const { heart: h, backend } = irreversibleCard();
     backend.checkStates = ["failure"];
     await createCards(h, []);
     await h.command("app", "bite");

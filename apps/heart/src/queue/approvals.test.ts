@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ApprovalTrain } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
@@ -10,8 +11,12 @@ afterEach(stopHeart);
 const own = (id: string, extra: Record<string, unknown> = {}) =>
   newCard(id, { writeScope: [`src/${id}.ts`], ...extra });
 
+/** A card whose step is irreversible (boros#156): it publishes outside, so it waits for the user's approval. */
+const publishing = (id: string, extra: Record<string, unknown> = {}) =>
+  own(id, { title: `Publish ${id} to npm`, ...extra });
+
 /** A heart whose head plans `cards`; each fang writes a file of its own, so no two cards change the same file. */
-function planned(cards: unknown[], approvalBatchMs = 0) {
+function planned(cards: unknown[], approvalBatchMs = 0, constitutionCard?: string) {
   const t = setup(
     {
       respond: (opts) => {
@@ -20,7 +25,12 @@ function planned(cards: unknown[], approvalBatchMs = 0) {
         if (opts.level === "investigator") return approve;
         return report("done", { lessons: [] });
       },
-      writes: (opts) => ({ [`src/${opts.cwd.split("/").at(-1)}.ts`]: "x\n" }),
+      writes: (opts) => {
+        const id = opts.cwd.split("/").at(-1);
+        return id === constitutionCard
+          ? { "brain/constitution.md": "# Constitution\n" }
+          : { [`src/${id}.ts`]: "x\n" };
+      },
     },
     undefined,
     { approvalBatchMs },
@@ -31,8 +41,8 @@ function planned(cards: unknown[], approvalBatchMs = 0) {
 }
 
 describe("approvals through the merge queue (FIX-57)", () => {
-  it("lets a high-risk card wait for approval without holding an agent slot, then merges it with no further action", async () => {
-    const t = planned([own("APP-1", { risk: "high" }), own("APP-2")]);
+  it("lets an irreversible card wait for approval without holding an agent slot, then merges it with no further action", async () => {
+    const t = planned([publishing("APP-1"), own("APP-2")]);
     t.settings.update({ scheduler: { maxAgents: 1 } });
     await createCards(t.heart, []);
     await t.heart.command("app", "eat");
@@ -41,6 +51,7 @@ describe("approvals through the merge queue (FIX-57)", () => {
     await t.heart.tick();
     await until(() => t.status("APP-2") === "done");
     expect(t.status("APP-1")).toBe("awaiting_approval");
+    expect(t.heart.queue.view("app").waiting[0]?.note).toContain("publishes outside the project");
     expect(t.heart.queue.view("app").waiting.map((e) => e.card)).toEqual(["APP-1"]);
 
     expect(t.heart.approveBatch({ approve: [{ project: "app", card: "APP-1" }], drop: [] }).approved).toEqual(
@@ -48,6 +59,8 @@ describe("approvals through the merge queue (FIX-57)", () => {
     );
     await until(() => t.status("APP-1") === "done");
     expect(t.backend.prs.every((p) => p.merged)).toBe(true);
+    expect(t.heart.runner.approve("app", "APP-1")).toBe(false);
+    expect(t.heart.runner.drop("app", "APP-1", "ready", "too late")).toBe(false);
     const removed = t.heart.queue.view("app").removed;
     expect(removed.map((r) => [r.card, r.outcome])).toEqual(
       expect.arrayContaining([
@@ -59,10 +72,7 @@ describe("approvals through the merge queue (FIX-57)", () => {
   });
 
   it("tells several pending approvals in one notification, and approves the kept cards while dropped ones go back to Ready with the reason", async () => {
-    const t = planned(
-      [own("APP-1", { risk: "high" }), own("APP-2", { risk: "high" }), own("APP-3", { risk: "high" })],
-      60_000,
-    );
+    const t = planned([publishing("APP-1"), publishing("APP-2"), publishing("APP-3")], 60_000);
     await createCards(t.heart, []);
     await t.heart.command("app", "eat");
     await until(
@@ -94,7 +104,7 @@ describe("approvals through the merge queue (FIX-57)", () => {
   });
 
   it("cancels a card dropped to Cancelled", async () => {
-    const t = planned([own("APP-1", { risk: "high" })]);
+    const t = planned([publishing("APP-1")]);
     await createCards(t.heart, []);
     await t.heart.command("app", "bite");
     await until(() => t.status("APP-1") === "awaiting_approval");
@@ -105,7 +115,7 @@ describe("approvals through the merge queue (FIX-57)", () => {
   });
 
   it("serves the Approvals page and approves a batch only with biometric confirmation", async () => {
-    const t = planned([own("APP-1", { risk: "high" })]);
+    const t = planned([publishing("APP-1")]);
     await createCards(t.heart, []);
     await t.heart.command("app", "bite");
     await until(() => t.status("APP-1") === "awaiting_approval");
@@ -137,7 +147,7 @@ describe("approvals through the merge queue (FIX-57)", () => {
   });
 
   it("keeps a card waiting for approval in the Approvals page across a restart", async () => {
-    const t = planned([own("APP-1", { risk: "high" })]);
+    const t = planned([publishing("APP-1")]);
     await createCards(t.heart, []);
     await t.heart.command("app", "bite");
     await until(() => t.status("APP-1") === "awaiting_approval");
@@ -175,5 +185,94 @@ describe("approvals through the merge queue (FIX-57)", () => {
       .removed.filter((r) => r.outcome === "merged")
       .map((r) => r.card);
     expect(merged).toEqual(["APP-2", "APP-1"]);
+  });
+});
+
+describe("only an irreversible step waits for the user (boros#156)", () => {
+  it("requires a new approval when a CI fix changes the files of an irreversible card", async () => {
+    const t = setup({
+      respond: (opts, text) => {
+        if (opts.level === "planner")
+          return `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [publishing("APP-1", { writeScope: ["src/**"] })] })}\n\`\`\``;
+        if (opts.level === "investigator") return approve;
+        if (text.includes("CI failed on the pull request at commit"))
+          writeFileSync(join(opts.cwd, "src/fix.ts"), "fix\n");
+        return report("done", { lessons: [] });
+      },
+      writes: { "src/a.ts": "a\n" },
+    });
+    t.backend.checkStates = ["failure", "success"];
+    t.backend.jobRuns = [
+      [{ id: 1, name: "test", sha: "a".repeat(40), conclusion: "failure" }],
+      [{ id: 2, name: "test", sha: "b".repeat(40), conclusion: "success" }],
+    ];
+    await createCards(t.heart, []);
+    expect(t.heart.runner.approve("app", "APP-1")).toBe(false);
+    await t.heart.command("app", "bite");
+    for (const attempt of [1, 2]) {
+      await until(
+        () =>
+          t.heart.runner.awaitingApproval("app", "APP-1") &&
+          t.backend.comments.filter((c) => c.body.includes("waits for you because it publishes")).length ===
+            attempt,
+      );
+      expect(t.backend.prs[0]?.merged).toBe(false);
+      expect(t.heart.runner.approve("app", "APP-1")).toBe(true);
+    }
+    await t.heart.idle();
+    expect(t.backend.prs[0]?.merged).toBe(true);
+  });
+
+  it("waits for the user on an irreversible card and names which step it is", async () => {
+    const t = planned(
+      [
+        publishing("APP-1"),
+        own("APP-2", { title: "Delete the archived user data of APP-2" }),
+        own("APP-3", { title: "Buy a plan of the hosted CI for APP-3" }),
+        newCard("APP-4", { title: "Reword the Constitution", writeScope: ["brain/constitution.md"] }),
+      ],
+      0,
+      "APP-4",
+    );
+    t.settings.update({ quality: { approvalRisks: [] } });
+    await createCards(t.heart, []);
+    await t.heart.command("app", "eat");
+    const ids = ["APP-1", "APP-2", "APP-3", "APP-4"];
+    await until(() => ids.every((id) => t.status(id) === "awaiting_approval"), 100_000);
+    await t.heart.command("app", "bask");
+    const reason = (id: string) =>
+      t.backend.comments.find((c) => c.card === id && c.body.startsWith("### Waiting for your approval"))
+        ?.body;
+    expect(reason("APP-1")).toContain("waits for you because it publishes outside the project");
+    expect(reason("APP-2")).toContain("waits for you because it deletes data");
+    expect(reason("APP-3")).toContain("waits for you because it spends money");
+    expect(reason("APP-4")).toContain(
+      "waits for you because it changes the Constitution (brain/constitution.md)",
+    );
+    t.heart.approveBatch({ approve: ids.map((card) => ({ project: "app", card })), drop: [] });
+    await t.heart.idle();
+    expect(ids.map(t.status)).toEqual(["done", "done", "done", "done"]);
+  });
+
+  it("merges every other card without waiting, whatever its risk and quality.approvalRisks", async () => {
+    const t = planned([
+      own("APP-1", { risk: "low" }),
+      own("APP-2", { risk: "medium" }),
+      own("APP-3", { risk: "high", writeScope: ["src/APP-3.ts", "brain/**"] }),
+    ]);
+    t.settings.update({ quality: { approvalRisks: ["low", "medium", "high"] } });
+    const statuses: string[] = [];
+    const setStatus = t.backend.setStatus.bind(t.backend);
+    t.backend.setStatus = async (...args: Parameters<typeof setStatus>) => {
+      statuses.push(args[2]);
+      return await setStatus(...args);
+    };
+    await createCards(t.heart, []);
+    await t.heart.command("app", "eat");
+    await until(() => ["APP-1", "APP-2", "APP-3"].every((id) => t.status(id) === "done"), 100_000);
+    await t.heart.idle();
+    expect(statuses).not.toContain("awaiting_approval");
+    expect(t.heart.notifier.list().filter((n) => n.event === "card.high_risk_approval")).toEqual([]);
+    expect(t.backend.comments.some((c) => c.body.startsWith("### Waiting for your approval"))).toBe(false);
   });
 });

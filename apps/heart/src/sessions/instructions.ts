@@ -23,7 +23,7 @@ export class Instructions {
     return [
       `- Ask at most ${s.interview.maxQuestionsPerRound} questions per round.`,
       `- Default card token budget: ${s.cards.defaultTokenBudget}.`,
-      `- Cards of risk ${s.quality.approvalRisks.join(", ")} need the user's approval before merge.`,
+      "- Only a card whose step is irreversible (a change to brain/constitution.md, a data deletion, spending money, publishing outside) waits for the user's approval before merge; every other card merges without it, whatever its risk.",
     ].join("\n");
   }
 
