@@ -42,3 +42,10 @@ Raise `stallMinutes` when a project's agents legitimately think long without eve
 long silent builds or tests. A card blocked as `attempt_cap` is usually too large: blocked-card triage (ADR 0095) splits
 it by itself with the replan routine, its first piece continuing on its branch, and asks you only if the split fails
 or a piece is too large again. A card blocked as `stalled` can be split by hand, or retried after raising the limit.
+
+**Files under `.claude/`.** Claude Code refuses its Write and Edit tools under `.claude/` in a fang's `dontAsk`
+session, even for a file in the card's write scope, and boros grants no `.claude/` path rule (boros#1328). When a
+card's write scope names `.claude/` files (a lessons file such as `.claude/rules/lessons/heart.md`), its brief lists
+exactly those paths and tells the fang to write them with a sandboxed shell command inside its worktree; a `.claude/`
+path outside the scope is never named. `.claude/skills/**`, `.claude/agents/**`, `.claude/commands/**` and
+`.claude/hooks/**` still go through `write_request`, and `.claude/settings*.json` is never written.

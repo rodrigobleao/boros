@@ -16,6 +16,7 @@ export function cardBrief(
     `- Write scope: ${card.writeScope.join(", ")}`,
     `- Depends on: ${card.dependsOn.join(", ") || "nothing"} · Consumes: ${card.consumes.join(", ") || "nothing"} · Produces: ${card.produces.join(", ") || "nothing"}`,
     card.skills.length > 0 ? `- Project skills to use: ${card.skills.join(", ")}` : "",
+    claudeFilesNote(card.writeScope),
     "",
     "### Acceptance criteria",
     ...card.acceptance.map((a) => `- ${a}`),
@@ -29,6 +30,25 @@ export function cardBrief(
   ]
     .filter((l) => l !== "")
     .join("\n");
+}
+
+/** A path under a `.claude/` folder, at the root or deeper. */
+const CLAUDE_DIR = /(^|\/)\.claude\//;
+/** `.claude/` paths a fang never writes itself: protected folders go through write_request, settings never. */
+const NOT_BY_SHELL =
+  /(^|\/)\.claude\/(skills|agents|commands|hooks)(\/|$)|(^|\/)\.claude\/settings[^/]*\.json$/i;
+
+/**
+ * The scoped `.claude/` files a fang writes with a shell command (boros#1328): Claude Code refuses its Write and Edit
+ * tools under `.claude/` in a dontAsk session even for a scoped file, while the shell sandbox lets the worktree be
+ * written. Only the card's own scoped paths are named; empty when the scope names none.
+ */
+export function claudeFilesNote(writeScope: string[]): string {
+  const paths = writeScope
+    .map((p) => p.replace(/^\.\//, ""))
+    .filter((p) => CLAUDE_DIR.test(p) && !NOT_BY_SHELL.test(p));
+  if (paths.length === 0) return "";
+  return `- .claude/ files in this write scope: ${paths.join(", ")}. Claude Code refuses its Write and Edit tools under .claude/ in this session: write these with a sandboxed shell command inside the worktree (Bash \`cat > <path> <<'EOF'\` with the whole new content, or \`git apply\` a patch), and never write any other .claude/ path.`;
 }
 
 const CARD_ID = /\b[A-Z][A-Z0-9]*-\d+\b/g;

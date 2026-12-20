@@ -1,6 +1,6 @@
-import type { Card } from "@boros/shared";
+import type { Card, Project } from "@boros/shared";
 import { describe, expect, it } from "vitest";
-import { relatedCardIds, relatedCardsBrief } from "./brief";
+import { cardBrief, claudeFilesNote, relatedCardIds, relatedCardsBrief } from "./brief";
 
 const card: Card = {
   id: "FIX-3",
@@ -46,5 +46,34 @@ describe("related cards", () => {
 
   it("is empty when a card names no other card", () => {
     expect(relatedCardsBrief([], "origin/main")).toBe("");
+  });
+});
+
+describe("scoped .claude/ files", () => {
+  const project = { slug: "app", name: "App", repos: [] } as unknown as Project;
+  const brief = (writeScope: string[]) =>
+    cardBrief(project, { ...card, writeScope }, { references: [], preyDir: "/prey" });
+
+  it("tells the fang to write a scoped .claude/ file with a shell command in the worktree", () => {
+    const text = brief(["src/**", ".claude/rules/lessons/heart.md"]);
+    expect(text).toContain("- .claude/ files in this write scope: .claude/rules/lessons/heart.md.");
+    expect(text).toContain("sandboxed shell command inside the worktree");
+  });
+
+  it("has no .claude/ line when the write scope names no .claude/ path", () => {
+    expect(brief(["src/**", "docs/claude.md"])).not.toContain(".claude/");
+  });
+
+  it("names only the scoped .claude/ paths, never another one", () => {
+    const note = claudeFilesNote([".claude/rules/lessons/heart.md", "src/**"]);
+    expect(note).toContain(".claude/rules/lessons/heart.md");
+    expect(note).not.toContain(".claude/rules/lessons/general.md");
+    expect(note).toContain("never write any other .claude/ path");
+  });
+
+  it("leaves protected .claude/ folders and settings to write_request", () => {
+    expect(
+      claudeFilesNote([".claude/skills/x/SKILL.md", ".claude/hooks/a.sh", ".claude/settings.json"]),
+    ).toBe("");
   });
 });

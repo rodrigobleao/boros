@@ -214,6 +214,11 @@ written. The two forms (use exactly one per request):
 {"status": "write_request", "summary": "add the release command", "write": {"files": [{"path": ".claude/commands/release.md", "content": "..."}]}}
 ```
 
+Other `.claude/` files the card's write scope names (a lessons file such as `.claude/rules/lessons/heart.md`) are
+yours to write, but Claude Code refuses its Write and Edit tools under `.claude/` in your session. The card brief then
+lists them: write exactly those with a shell command inside your worktree (`cat > <path> <<'EOF'` with the whole new
+content, or `git apply` a patch), never any other `.claude/` path.
+
 A prey copy never overwrites a file the project changed since adopting it: the user is asked instead. If a
 request is rejected, you are told why. Finish the card with a normal report after your last request.
 
