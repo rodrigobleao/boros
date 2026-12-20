@@ -16,3 +16,4 @@ when it is no longer true.
 - Adding an event kind means changing packages/shared/src/events.ts (EVENT_DATA), and a new settings section means changing packages/shared/src/settings.ts: ask for both up front when a card records events or reads new settings (HEART-98)
 - review_findings.state is read by the card story (packages/shared/src/card-story.ts StoryFinding enum) and by older releases: never store a new state value there; keep extra per-finding data in kv (boros#1279)
 - A notification id must be a UUID (notification.created's `notification` is z.uuid() in packages/shared/src/events.ts): derive a deterministic one (notifications/notifier.ts notificationId) for idempotent emits (boros#1069)
+- Never run `tsc -b` in packages/shared: it emits .js files into src and a tsbuildinfo; typecheck it with `tsc --noEmit -p .` (boros#1523)

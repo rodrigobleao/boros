@@ -88,3 +88,4 @@ when it is no longer true.
 - Card statuses are in_progress and review (not running/in_review): Card.parse rejects the others in heart test fixtures (boros#1187)
 - Heart tests can give a reviewer two model families on the one fake runtime: add two AI entries with runtime fake and different family/model to settings.ais and set routing.matrix.chew to them (apps/heart/src/pipeline/runner/reviewing.test.ts) (boros#1522)
 - Heart tests tick at the real hour unless given `now`: test/heart-setup.ts sets an always-awake notification schedule, so a test of the sleep period must set notifications.schedule/defaultPeriod itself (boros#1188)
+- A heart test whose fake reviewer repeats the same findings must make each fix turn commit a file (write from respond with opts.cwd): otherwise the review loop guard (REVIEW_LOOP in pipeline/runner/reviewing.ts) holds the round on the same commit and the test times out (boros#1523)
