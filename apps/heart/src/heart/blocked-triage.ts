@@ -93,25 +93,47 @@ const IRREVERSIBLE: readonly { step: string; shows: RegExp }[] = [
   },
 ];
 
-/** A stop that only reports the review's open findings: what follows its header quotes them. */
-const REVIEW_STOP = /^(The )?review still requests changes\b[^:\n]*:/i;
+/**
+ * The header of a stop the runner writes when the review ends with findings still open (`review_exhausted`): all that
+ * follows it quotes those findings and their evidence. A rescue round that could not start is not one: what follows
+ * that header is the error that stopped it, which may be a real need.
+ */
+const REVIEW_STOP = /^Review still requests changes after \d+ rounds?\b[^:\n]*:/i;
+
+/** A passage in double quotes, straight or curly, over any number of lines. */
+const QUOTE = '(?:"[^"]*"|“[^”]*”)';
+/**
+ * Quotations the stop attributes to something else: a reporting word (`the log says`, `evidence:`, `the finding
+ * reads`) right before a quoted passage, and the quoted passages listed after it.
+ */
+const ATTRIBUTED_QUOTES = new RegExp(
+  String.raw`\b(says?|said|reads?|shows?|showed|shown|reports?|reported|states?|stated|quot(?:es?|ed|ing)|wrote|writes|prints?|printed|evidence|findings?)\s*:?\s*${QUOTE}(?:\s*(?:,|;|\band\b|\bor\b)+\s*${QUOTE})*`,
+  "gi",
+);
 
 /**
- * The words of a stop reason that say what the stop needs. A review stop quotes findings and evidence after its
- * header, and quoted text describes code, not a need of the card: it never counts (#1525). Pure.
+ * The words of a stop reason that say what the stop needs (#1525). Quoted review findings and evidence describe
+ * code, not a need of the card, and never count:
+ *
+ * - a review stop keeps only its header, since the runner fills the rest with the open findings;
+ * - any other stop loses only the passages it attributes to a source (`the log says "…"`).
+ *
+ * Everything else is the stop's own words and counts in full: a command in backticks or in quotes (`requires
+ * running "npm publish"`), and a fang's own list of what is left (`Still open: publish the package`). Dropping more
+ * would hide a real need, which triage must escalate (ADR 0095). Pure.
  */
-function statedNeed(reason: string): string {
-  const header = REVIEW_STOP.exec(reason.trim());
-  const own = header ? header[0] : reason;
-  return own
-    .replace(/\bStill open:[\s\S]*$/i, "")
-    .replace(/^\s*\[F\d+\].*$/gim, "")
-    .replace(/"[^"]*"|“[^”]*”/g, "");
+function statedNeed(reason: string, cause?: string): string {
+  const own = reason.trim();
+  const header = cause === undefined || cause === "review_exhausted" ? REVIEW_STOP.exec(own) : null;
+  return header ? header[0] : own.replace(ATTRIBUTED_QUOTES, " ");
 }
 
-/** The irreversible step a stop reason asks for (deleting data, credentials, publishing), or null. Pure. */
-export function irreversibleStep(reason: string): string | null {
-  const need = statedNeed(reason);
+/**
+ * The irreversible step a stop reason asks for (deleting data, credentials, publishing), or null. `cause` is the
+ * stop's cause when known: only a `review_exhausted` stop is read as a review stop. Pure.
+ */
+export function irreversibleStep(reason: string, cause?: string): string | null {
+  const need = statedNeed(reason, cause);
   return IRREVERSIBLE.find((i) => i.shows.test(need))?.step ?? null;
 }
 
@@ -214,7 +236,7 @@ export function classify(input: {
       : { action: "escalate", reason: why, brief: options };
   // An irreversible step is never acted on, and the human hears of it once per cause, whatever they were told of
   // before (an escalation for the bound says nothing of it). Later stops for it are held: no retry runs on them.
-  const step = irreversibleStep(stop.reason);
+  const step = irreversibleStep(stop.reason, stop.cause);
   if (step) {
     const why = `its stop needs an irreversible step (${step}), which boros never takes by itself`;
     return history.escalatedIrreversible

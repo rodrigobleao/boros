@@ -559,23 +559,76 @@ describe("blocked-card triage of an irreversible step", () => {
     expect(irreversibleStep(oneLine)).toBeNull();
   });
 
-  it("still escalates a stop that needs a GitHub token, a data deletion or publishing", () => {
-    expect(irreversibleStep("The push needs a GitHub token, which only the user holds")).toBe("credentials");
-    expect(decide("The push needs a GitHub token, which only the user holds").action).toBe("escalate");
-    expect(irreversibleStep("The release requires running `npm publish`.")).toBe("publishing");
-    expect(decide("The release requires running `npm publish`.").action).toBe("escalate");
-    expect(irreversibleStep("The migration must drop the users table and its rows")).toBe("deleting data");
-    expect(decide("The migration must drop the users table and its rows").action).toBe("escalate");
+  const blocked = (reason: string) =>
+    classify({
+      card,
+      stop: { cause: "fang_blocked", reason, plan: "retry" },
+      findings: [],
+      history: fresh,
+      rescuePending: false,
+    });
+
+  it("still escalates a stop that needs a GitHub token", () => {
+    const reason = "The push needs a GitHub token, which only the user holds";
+    expect(irreversibleStep(reason)).toBe("credentials");
+    expect(decide(reason).action).toBe("escalate");
+    expect(blocked(reason).action).toBe("escalate");
+  });
+
+  it("still escalates a stop whose migration drops user data", () => {
+    const reason = "The migration must drop the users table and its rows";
+    expect(irreversibleStep(reason)).toBe("deleting data");
+    expect(decide(reason).action).toBe("escalate");
+    expect(blocked(reason).action).toBe("escalate");
+  });
+
+  it("still escalates a stop that needs publishing, however the fang writes the command", () => {
+    const reasons = [
+      "The release requires running npm publish.",
+      "The release requires running `npm publish`.",
+      'The release requires running "npm publish".',
+      "The release requires running “npm publish”.",
+      "The release is blocked. Still open: publish the package to npm.",
+      // Its own need next to quoted evidence: the need still counts.
+      'The log says "401 Unauthorized", so the release requires running "npm publish" by hand.',
+    ];
+    for (const reason of reasons) {
+      expect(irreversibleStep(reason, "fang_blocked")).toBe("publishing");
+      // A stop with an automatic retry planned: escalated, never left to that retry.
+      expect(blocked(reason).action).toBe("escalate");
+    }
+  });
+
+  it("escalates what a fang needs even when its summary opens like a review stop", () => {
+    const reason = "Review still requests changes after 3 rounds: fixing them requires running npm publish";
+    expect(irreversibleStep(reason, "fang_blocked")).toBe("publishing");
+    expect(blocked(reason).action).toBe("escalate");
+  });
+
+  it("escalates a rescue round that could not start for a missing credential", () => {
+    const reason =
+      "The review still requests changes and the rescue round could not start: no API key for the rescue AI";
+    expect(irreversibleStep(reason, "review_exhausted")).toBe("credentials");
+    expect(decide(reason).action).toBe("escalate");
   });
 
   it("ignores words inside quoted evidence and findings alone", () => {
-    expect(
-      irreversibleStep('Blocked: the log says "delete the user data" and "rotate the secret"'),
-    ).toBeNull();
-    expect(
-      irreversibleStep('Blocked: the log says "Suggested command:\nnpm publish the package"'),
-    ).toBeNull();
-    expect(irreversibleStep("Still open: rotate the signing keys")).toBeNull();
+    const quoted = [
+      'Blocked: the log says "delete the user data" and "rotate the secret"',
+      'Blocked: the log says "Suggested command:\nnpm publish the package"',
+      "Blocked: the reviewer wrote “publish the package\nto npm with the deploy token”",
+      'The test fails. Evidence: "the fixture drops the users table", "npm publish is mocked"',
+      "Finding F4 reads: “For `The release requires running npm publish.`, line 109 removes the command”",
+    ];
+    for (const reason of quoted) {
+      expect(irreversibleStep(reason, "fang_blocked")).toBeNull();
+      expect(blocked(reason).action).toBe("defer");
+    }
+    // The rescue round's stop: its header, then the last open finding quoted after `Still open:`.
+    const rescued =
+      "Review still requests changes after 3 rounds, the last by the rescue AI claude: round 1 asked 3 changes, round 2 asked 2 changes, round 3 asked 1 change. Still open: Triage misses a required publishing step when the fang runs npm publish with a secret";
+    expect(irreversibleStep(rescued, "review_exhausted")).toBeNull();
+    expect(decide(rescued).action).toBe("defer");
   });
 
   it("escalates a blocked card whose stop needs an irreversible step and drops its pending automatic retry", async () => {

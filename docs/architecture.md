@@ -408,7 +408,10 @@ never from the card's current status or its pending retry, which a due retry may
 runs. One action follows, checked in this order:
 
 - **escalate**, never act, when the stop needs an irreversible step (deleting data, credentials, publishing, read from
-  its reason by `irreversibleStep`, which ignores the findings and evidence a review stop quotes; #1296, #1525, ADR 0095): whatever else the stop allows, triage drops its pending
+  its reason by `irreversibleStep`; #1296, #1525, ADR 0095). Only the stop's own words count: a `review_exhausted`
+  stop is read by its header alone, since the rest quotes the open findings, and any other stop loses only the
+  passages it attributes to a source (`the log says "…"`), so a command in backticks or quotes and a fang's own
+  `Still open:` list still count. Whatever else the stop allows, triage drops its pending
   automatic retry (ADR 0040) and tells the human once per cause, with options to take the step themselves, narrow the
   card or cancel it (an earlier escalation for the bound does not count); a later such stop is **held**: its
   automatic retry is dropped and nothing else is done;
