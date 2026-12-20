@@ -200,9 +200,9 @@ describe("a runtime that does not open", () => {
     web: true,
     resume: true,
   };
-  const fakeAi = (id: string, roles: Array<"fang" | "chew">) => ({
+  const fakeAi = (id: string, roles: Array<"fang" | "chew">, runtime: "fake" | "codex" = "fake") => ({
     id,
-    runtime: "fake" as const,
+    runtime,
     model: id,
     family: id.startsWith("chew") ? `family-${id}` : "fakes",
     authKind: "local" as const,
@@ -245,7 +245,60 @@ describe("a runtime that does not open", () => {
     expect(t.backend.comments.some((c) => c.body.includes("crash"))).toBe(false);
   });
 
-  it("notifies when a reviewer's runtime does not open, and not again for the next failure while it rests", async () => {
+  /** A reviewer entry whose runtime has no adapter in the test heart: routing passes over it as not installed. */
+  const missingAi = (id: string) => fakeAi(id, ["chew"], "codex");
+  const missing = (t: ReturnType<typeof routed>) =>
+    t.heart.notifier.list().filter((n) => n.title === "codex does not open");
+  /** A Ready card straight on the backend, bitten and run to its end. */
+  async function runCard(t: ReturnType<typeof routed>, id: string) {
+    await t.backend.createCard(
+      t.heart.projects.get("app"),
+      Card.parse({ ...newCard(id), project: "app", createdAt: "2026-12-05T00:00:00Z", status: "ready" }),
+    );
+    await t.heart.command("app", "bite", id);
+    await until(() => t.backend.cards.get(`app/${id}`)?.status === "done");
+  }
+
+  it("tells a reviewer whose runtime is not installed once, not again each time its rest ends", async () => {
+    const t = routed("none", [fakeAi("fang-a", ["fang"]), missingAi("chew-x"), fakeAi("chew-b", ["chew"])]);
+    t.settings.update({ runtimes: { codex: { enabled: true } } });
+    await runCard(t, "APP-1");
+    expect(t.heart.sessions.cooldowns.cooling("chew-x")).toBe(true);
+    // Its rest ends (routing.cooldownMinutes later); the next review passes over it again, and rests it again. A
+    // review's notice waits for the next fang turn, and a repeated heart.problem is held as one incident: read what
+    // the second review queued (APP-2's fang told APP-1's review's notice).
+    t.heart.sessions.cooldowns.rest("chew-x", new Date(0));
+    await runCard(t, "APP-2");
+    expect(missing(t)).toHaveLength(1);
+    expect(t.heart.sessions.cooldowns.cooling("chew-x")).toBe(true);
+    expect(t.heart.sessions.takeRestNotices()).toEqual([]);
+  });
+
+  it("links a rest notice to the page of the project whose session found it, whichever project tells it", async () => {
+    const t = routed("none", [fakeAi("fang-a", ["fang"]), missingAi("chew-x"), fakeAi("chew-b", ["chew"])]);
+    t.settings.update({ runtimes: { codex: { enabled: true } } });
+    // Another project's review session finds chew-x missing; app's card is the next to tell the heart's queue.
+    t.heart.sessions.start({
+      project: "other",
+      kind: "chew",
+      role: "chew",
+      risk: "low",
+      title: "Review OTH-1",
+      cardId: "OTH-1",
+      cwd: t.paths.home,
+      level: "investigator",
+      instructions: "Review.",
+      readDirs: [],
+      skillDirs: [],
+      allowWebSearch: false,
+    });
+    await runCard(t, "APP-1");
+    await until(() => missing(t).length > 0);
+    expect(missing(t).map((n) => n.url)).toEqual(["/p/other"]);
+  });
+
+  // That a second failure while the AI rests is no news is SessionManager's to prove (manager.test.ts).
+  it("notifies when a reviewer's runtime does not open", async () => {
     const t = routed("chew-a", [
       fakeAi("fang-a", ["fang"]),
       fakeAi("chew-a", ["chew"]),
@@ -257,8 +310,5 @@ describe("a runtime that does not open", () => {
     await until(() => notices(t).length > 0);
     expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
     expect(notices(t)).toHaveLength(1);
-    // The same AI failing again while its rest lasts is no news.
-    t.heart.sessions.cooldowns.rest("chew-a", new Date(Date.now() + 600_000));
-    expect(t.heart.sessions.takeRestNotices()).toEqual([]);
   });
 });

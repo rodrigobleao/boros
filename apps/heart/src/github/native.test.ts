@@ -328,6 +328,25 @@ describe("cards read by issue reference (HEART-140)", () => {
     expect(byId(await again.listCards(project), second.id)?.dependsOn).toEqual(["web#1"]);
   });
 
+  it("keeps a blocker in another project that has no id in its title in dependsOn (boros#1621)", async () => {
+    const { gh, store } = issueStore();
+    const ops: Project = {
+      slug: "ops",
+      name: "Ops",
+      repos: [{ name: "ops", path: "/x/ops", github: "acme/ops" }],
+    };
+    const blocker = await store.createCard(
+      ops,
+      card({ id: "OPS-1", project: "ops", repo: "ops", issueIdentity: true }),
+    );
+    const blocked = await store.createCard(project, card({ id: "WEB-5", issueIdentity: true }));
+    await gh.addBlockedBy("acme/web", 1, gh.issue("acme/ops", 1).databaseId);
+    expect(gh.issue("acme/ops", 1).title).toBe("Login");
+    expect(blocker.id).toBe("ops#1");
+    await store.listCards(ops);
+    expect(byId(await store.listCards(project), blocked.id)?.dependsOn).toEqual(["ops#1"]);
+  });
+
   it("keeps reading old ids while issue ids are off", async () => {
     const { old } = issueStore();
     const created = await old.createCard(project, card({ id: "WEB-5" }));

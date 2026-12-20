@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Card } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
@@ -92,6 +93,67 @@ describe("battery hold (boros#1555)", () => {
     expect(h.heart.runner.turnGate).toBeNull();
     await until(() => h.backend.cards.get("app/APP-1")?.status === "done");
     expect(turns).toBeGreaterThanOrEqual(2);
+  });
+
+  it("leaves a card awaiting approval uncommitted when the battery runs low", async () => {
+    const t = setup({ respond: done, writes: { "src/a.ts": "a\n" } });
+    const power = { now: AC as PowerReading };
+    t.heart.d.power = () => power.now;
+    t.settings.update({ quality: { approvalRisks: ["high"] } });
+    t.backend.cards.set(
+      "app/APP-1",
+      Card.parse({
+        ...newCard("APP-1", { risk: "high" }),
+        project: "app",
+        status: "ready",
+        createdAt: "2026-12-01T00:00:00Z",
+      }),
+    );
+    await t.heart.command("app", "bite", "APP-1");
+    await until(() => t.backend.cards.get("app/APP-1")?.status === "awaiting_approval");
+    const worktree = join(t.paths.worktrees, "app", worktreeFolder("APP-1"));
+    writeFileSync(join(worktree, "stray.txt"), "left by a tool after the approval was asked\n");
+    power.now = battery(10);
+    await t.heart.tick();
+    await until(() => t.heart.batteryHold() !== null);
+    // The checkpoint runs in the background: give it time to reach the card.
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    const log = execFileSync("git", ["log", "--format=%s"], { cwd: worktree, encoding: "utf8" });
+    expect(log).not.toContain("checkpoint on low battery");
+  });
+
+  it("leaves a broken worktree uncommitted when the battery runs low", async () => {
+    let t: ReturnType<typeof powered> | null = null;
+    let gitFile = "";
+    let pointer = "";
+    t = powered((opts, _text, turn) => {
+      if (opts.level === "investigator") return approve;
+      if (turn === 0 && t) {
+        // The worktree's repository goes missing and the battery runs low during the fang's first turn.
+        gitFile = join(t.paths.worktrees, "app", worktreeFolder("APP-1"), ".git");
+        pointer = readFileSync(gitFile, "utf8");
+        writeFileSync(gitFile, "gitdir: ../gone/.git/worktrees/wt\n");
+        t.power.now = battery(15);
+        void t.heart.tick();
+        return "Still working.";
+      }
+      return report("done", { lessons: [] });
+    });
+    const h = t;
+    const kept: string[] = [];
+    const keepWork = h.heart.runner.keepWork.bind(h.heart.runner);
+    h.heart.runner.keepWork = (...args: Parameters<typeof keepWork>) => {
+      kept.push(args[1]);
+      return keepWork(...args);
+    };
+    await h.heart.command("app", "bite", "APP-1");
+    await until(() => h.heart.batteryHold() !== null && h.heart.runner.turnGate !== null);
+    await until(() => !h.heart.runner.turnsRunning().includes("app/APP-1"));
+    // The checkpoint polls for the turn's end once a second: give it time to reach the card.
+    await new Promise((resolve) => setTimeout(resolve, 2_500));
+    expect(kept.filter((message) => message.includes("checkpoint on low battery"))).toEqual([]);
+    expect(h.logged.filter((l) => l.includes("battery checkpoint"))).toEqual([]);
+    writeFileSync(gitFile, pointer);
   });
 
   it("never changes the eat state: an eat stays on, a bask or a stopped eat stays as set", async () => {

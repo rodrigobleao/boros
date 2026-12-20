@@ -17,10 +17,11 @@ import type { HeadAction } from "../sessions/protocol";
  * - `create_cards`, `update_card` and `cancel_card`, and only on Ready and backlog cards no run holds; anything else (a
  *   `promote_card`, a command, an action on a running, in-review or done card) is refused with the reason.
  * - an `update_card` never moves a long-term backlog card to the near-term lane (ADR 0109: only the user releases it,
- *   and a near-term card is promoted by the tick), never changes a priority (the order is the heart's critical path), and it may add to a card's
- *   acceptance criteria and write scope but never take from them: one that drops or replaces a criterion or a scope
- *   entry narrows the card, and is a split. The HEART-114 replan, the one splitting routine, then narrows the card in
- *   place and creates its remainder as new cards chained to it by dependsOn, within the daily cap.
+ *   and a near-term card is promoted by the tick), never changes a priority (the order is the heart's critical path),
+ *   and it may add to a card's acceptance criteria and write scope but never take from them: one that drops or
+ *   replaces a criterion or a scope entry narrows the card, and is a split. The HEART-114 replan, the one splitting
+ *   routine, then narrows the card in place and creates its remainder as new cards chained to it by dependsOn, within
+ *   the daily cap.
  * - a `cancel_card` only cancels a duplicate: its reason starts `duplicate of <ID>`, naming another card that is open
  *   and that grooming did not create that day (a card is never cancelled and recreated).
  * - at most `loops.dailyCardCap` new cards per project per day, its own and its splits' remainders, each counted on the

@@ -65,9 +65,9 @@ export function cardToIssue(
   const native = mode.kind === "native";
   if (card.spec) return specIssue(card, card.spec, native);
   const { priority, rank } = normalizeCardPriority(card);
-  // A card read under its issue reference keeps its old id in the block, and in the title while it is named by it (HEART-140): a release before
-  // ADR 0035 still finds it there after a rollback, and the next read finds its alias. A card that is its issue has
-  // no other id, so neither holds one (boros#850).
+  // A card read under its issue reference keeps its old id in the block, and in the title while it is named by it
+  // (HEART-140): a release before ADR 0035 still finds it there after a rollback, and the next read finds its alias.
+  // A card that is its issue has no other id, so neither holds one (boros#850).
   const old = oldIdOf(card);
   const meta = {
     ...(old !== null ? { id: old } : {}),

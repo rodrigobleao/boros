@@ -206,8 +206,9 @@ export function wavePromotions(
 
 /**
  * Every promotion due now: dependencies first, then the next wave, each card once. Never a long-term backlog card
- * (ADR 0109): the one guard every automatic promotion (the tick's, grooming's) goes through. Never a `parked` card
- * either: a near-term card whose pull waits for the user's answer, failed or was kept (boros#1558).
+ * (ADR 0109): the guard of the tick's automatic promotions (grooming keeps long-term cards in their lane with its own
+ * guard, loops/grooming-guard.ts). Never a `parked` card either: a near-term card whose pull waits for the user's
+ * answer, failed or was kept (boros#1558).
  */
 export function planPromotions(
   cards: Card[],
