@@ -522,9 +522,10 @@ reads take only what was appended since) and, for the heart's own checks, the ti
   (`economy.finish` keeps an eating project's eat; no eat state ever changes), closes the runner's turn gate (shared
   with a self-update's drain through `TurnGateHolders`: neither opens the other's hold) so
   fangs start no new turn, and commits each running card's work (`wip(<card>): checkpoint on low battery`) once its
-  turn under way ends. A card awaiting approval or without a worktree is not committed, and the
-  notifications' card count leaves it out. AC power, or a charge above the threshold, opens the gate and starts cards again without user
-  action. A power source it cannot read holds nothing and logs one warning until it reads again.
+  turn under way ends. A card awaiting approval, a card without a worktree and a card whose worktree is broken are
+  left as they are: none is committed, and the notifications' card count leaves them out. AC power, or a charge above
+  the threshold, opens the gate and starts cards again without user action. A power source it cannot read holds
+  nothing and logs one warning until it reads again.
 - **Adding a detector:** write `detectors/<name>.ts` exporting a function that returns a `Detector` (its thresholds
   from a settings getter, so a change applies without a restart), with a test fed with recorded events that fires it
   and one that shows it stays quiet on healthy input (`detectors/events.test.ts` records them through the real event
