@@ -36,6 +36,7 @@ import { HeartUpdateDrain } from "./update-drain";
 import { HeartWaitingOnHuman } from "./waiting-on-human";
 
 // Self-registered modules: one import line each, kept in alphabetical order.
+import "./backlog-pull";
 import "./blocked-triage";
 import "./criteria-reconcile";
 import "./operator-loop";

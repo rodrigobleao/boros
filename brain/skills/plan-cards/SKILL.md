@@ -98,8 +98,10 @@ never starts it.
    card (rules above) and send `promote_card` with its full fields instead of creating a new card. It moves to Ready at once;
    the user may undo it from the digest. If the interview splits it into several cards, promote it as the first one and
    create the others with `create_cards`. boros promotes by itself (ADR 0073) a near-term backlog card a Ready card
-   depends on and the next milestone's near-term backlog when the current wave is nearly done: a near-term card should
-   carry its write scope and criteria so that promotion can start it. A long-term card is never promoted or started by
+   depends on and, when the current wave is nearly done, the next wave: the lowest milestone that still holds
+   near-term backlog cards, until none is left (ADR 0110). A near-term card with its write scope and criteria is
+   promoted as it is; one without them is pulled: boros opens its card chat in autonomous mode and the head plans it
+   there (head.md, "Backlog cards"). A long-term card is never promoted or started by
    boros (ADR 0109), even as a dependency: a Ready card that depends on one waits until the user promotes it. Send
    `promote_card` for a long-term card, or move it to `near-term`, only when the user asks for it in that chat: either
    is refused in a turn the user did not start.

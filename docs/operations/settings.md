@@ -128,10 +128,16 @@ the hard constraints (write scope, Constitution). A session with no record of wh
 or rescue, a switch to another AI) gets the full turn. The record is in memory only, so a heart restart sends full
 turns again.
 
-An eating project promotes backlog cards by itself (ADR 0073): a backlog card a Ready card depends on, and the next
-milestone's near-term backlog once the lowest milestone with open work has fewer open cards than
-`scheduler.wavePromoteAt` (default 3; 0 never promotes a wave). Each promotion comments on the issue why and is in the
-digest's undo log. To hold a card back from its wave, move it to the `long-term` lane or a later milestone. A
+An eating project promotes backlog cards by itself (ADR 0073): a backlog card a Ready card depends on, and, once the
+lowest milestone with open work has fewer open cards than `scheduler.wavePromoteAt` (default 3; 0 never promotes a
+wave), the next wave: the lowest milestone, in version order, that still holds near-term backlog cards, never more
+than one milestone past the lowest one with open work. Waves follow until no near-term card is left, the last
+milestone's own included (ADR 0110). A near-term card without a write scope or criteria is pulled: boros opens its
+card chat in autonomous mode, where the head checks it against main and the other cards, plans it and promotes it,
+interviewing it only for an open product or design decision; no pull opens while the session window is at
+`feast.stopAtUsage`, and at most `interview.maxParallel.autonomous` run at once. Each promotion comments on the issue
+why and is in the digest's undo log; the digest also lists what each pull did and the pulls waiting for your answer or
+failed. To hold a card back from its wave, move it to the `long-term` lane or a later milestone. A
 long-term card is never promoted or started by boros (ADR 0109), not even when a Ready card depends on it: that Ready
 card waits, named once in the digest and to the head (and in a bite's answer and `inspect_scheduler`), until you
 promote the long-term card with `promote_card` or move it to the near-term lane. Only you do: a head's `promote_card`

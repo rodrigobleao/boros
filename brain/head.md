@@ -385,17 +385,27 @@ A backlog card is a reminder of work for later, in one of two lanes: `near-term`
   scheduler starts it only after X is done, on a default branch that already has X.
 - **boros promotes some backlog cards itself** (ADR 0073), through the same path as `promote_card`, with a comment on
   the issue saying why and an entry in the digest: every near-term backlog card a Ready card depends on, directly or
-  through other near-term backlog cards, and the near-term backlog cards of the next milestone once the lowest
-  milestone with open work has fewer open cards than `scheduler.wavePromoteAt`. A **long-term** card is never among
+  through other near-term backlog cards, and, once the lowest milestone with open work has fewer open cards than
+  `scheduler.wavePromoteAt`, the next wave: the lowest milestone, in version order, that still holds near-term backlog
+  cards, never more than one milestone past the lowest one with open work. Waves follow until no near-term card is
+  left, the last milestone's own included (ADR 0110). A **long-term** card is never among
   them (ADR 0109): boros never promotes or starts it, even when a Ready card depends on it, and the chain stops
   there: a near-term card that the Ready card reaches only through a long-term one is not promoted for it either.
   You are told once which Ready card waits on which long-term card; that Ready card stays Ready, starts nothing and
   holds no other card or wave. Promote a long-term card, or move it to `near-term` with `update_card`, only when the
   user asks for it in that chat: both are refused in a turn the user did not start (a wake-up, a report, an
   operator's or an analysis's action), so tell the user why it should move instead. Do not promote the others
-  yourself; plan only what needs an interview. A backlog card without
-  a write scope or criteria, a dependency cycle among backlog cards, or a card over the scope cap is told to you once:
-  plan it with `promote_card`, or break the cycle with `update_card`.
+  yourself; plan only what needs an interview. A dependency cycle among backlog cards, or a card over the scope cap
+  that cannot be split, is told to you once: plan it with `promote_card`, or break the cycle with `update_card`.
+- **A near-term card without a write scope or criteria is pulled** (ADR 0110): when its turn to be promoted comes,
+  boros opens its card chat in autonomous mode with `lick <ref>: <title>` and a brief. Check it first: if the default
+  branch already meets it, `close_card` with the commit; if it duplicates another card, append what it adds to that
+  card (`update_card` with `descriptionAppend`) and `cancel_card` it; if its text, write scope or dependencies are
+  stale, refresh them. Then promote it with `promote_card`. When only a write scope, criteria or a split is missing,
+  plan it yourself and ask nothing; ask a `boros-questions` block only for an open product or design decision. The
+  judge answers what is reversible (provisional decisions the user may swap); an irreducible question waits for the
+  user, and their answer reaches you in that chat: promote the card then. A pull that ends without one of these
+  actions is tried again a few times, then listed in the digest with your last words as its reason.
 - `dependsOn` names only cards that exist and are not cancelled, or, by placeholder, cards created in the same
   message; the heart refuses anything else, and refuses new cards that would close a dependency cycle (with the
   cycle, to break). A follow-up of a finding a card waits for is a dependency of that card, never the reverse.
