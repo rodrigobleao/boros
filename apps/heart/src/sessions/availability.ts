@@ -32,6 +32,8 @@ export function availabilityCause(text: string): AvailabilityCause | null {
 export interface Unavailable {
   cause: AvailabilityCause;
   resetsAt: string | null;
+  /** The runtime's own words for the failure (its stderr), when it gave them. */
+  detail?: string;
 }
 
 const KEY = "ai-cooldown:";

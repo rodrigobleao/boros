@@ -150,6 +150,10 @@ export interface FailOver {
   cause: AvailabilityCause;
   /** Until when the AI that failed rests. */
   until: Date;
+  /** The runtime's own words for the failure, when it gave them. */
+  detail?: string;
+  /** False when the AI was already resting: a failure while it rests is not news again. */
+  newlyResting: boolean;
 }
 
 /** How many of a chat's last messages seed a head started again on it (a restart, a model switch, a fail-over). */
@@ -213,6 +217,8 @@ interface Live {
   route: ResolvedRole | null;
   /** Why the current turn failed for availability, other than a rate-limit rejection (that is `quota`). */
   unavailable: AvailabilityCause | null;
+  /** The runtime's own words for that failure (its stderr), when its adapter gave them. */
+  unavailableText?: string | undefined;
   /**
    * On an `apiKey` AI, until its key is known to be stored: resolves with why it cannot be used (no key, no proxy), or
    * null. Messages wait for it, so a missing key fails the turn for availability before the runtime runs.
@@ -972,6 +978,7 @@ export class SessionManager {
     const from = live?.route;
     if (!live || !from) return null;
     const until = this.restUntil(unavailable.resetsAt);
+    const newlyResting = !this.cooldowns.cooling(from.ai);
     this.rest(from, until, unavailable.cause);
     let to = this.awakeRoute(live.spec);
     // Each pass rests one more AI, so the catalogue bounds the loop.
@@ -999,7 +1006,14 @@ export class SessionManager {
     this.open({ ...spec, id: sessionId }, readmit);
     const after = this.route(sessionId);
     if (!before || !after) return null;
-    return { from: before, to: after, cause: unavailable.cause, until };
+    return {
+      from: before,
+      to: after,
+      cause: unavailable.cause,
+      until,
+      newlyResting,
+      ...(unavailable.detail ? { detail: unavailable.detail } : {}),
+    };
   }
 
   /**
@@ -1085,7 +1099,7 @@ export class SessionManager {
     );
     const after = this.route(sessionId);
     if (!after) return null;
-    return { from, to: after, cause: "rate_limit", until };
+    return { from, to: after, cause: "rate_limit", until, newlyResting: true };
   }
 
   /** Whether the runtime's quota reading shows a used-up window now. */
@@ -1478,6 +1492,7 @@ export class SessionManager {
     live.turnTools = [];
     live.quota = null;
     live.unavailable = null;
+    live.unavailableText = undefined;
     this.deps.apiKeys?.takeRejected(sessionId);
     live.idle = false;
     this.setState(live, "running");
@@ -1741,6 +1756,7 @@ export class SessionManager {
           break;
         case "error":
           if (this.keyRejected(live)) live.unavailable = "auth";
+          if (!live.unavailable && e.unavailable) live.unavailableText = e.message;
           live.unavailable ??= e.unavailable ?? availabilityCause(e.message);
           this.record(live.info.id, "system", `error: ${e.message}`);
           this.settle(live, "error");
@@ -1768,7 +1784,10 @@ export class SessionManager {
             break;
           }
           if (!isError) live.resuming = false;
-          if (isError && !live.quota) live.unavailable ??= e.unavailable ?? availabilityCause(e.text);
+          if (isError && !live.quota) {
+            if (!live.unavailable && e.unavailable) live.unavailableText = e.text;
+            live.unavailable ??= e.unavailable ?? availabilityCause(e.text);
+          }
           const costUsd = live.priorCostUsd + e.costUsd;
           const delta = Math.max(0, costUsd - live.info.costUsd);
           live.info = { ...live.info, costUsd };
@@ -1922,7 +1941,13 @@ export class SessionManager {
 
   private unavailable(live: Live): Unavailable | null {
     if (live.quota) return { cause: "rate_limit", resetsAt: live.quota.resetsAt };
-    return live.unavailable ? { cause: live.unavailable, resetsAt: null } : null;
+    if (!live.unavailable) return null;
+    return {
+      cause: live.unavailable,
+      resetsAt: null,
+      // Only an unreachable runtime is told with its own words (the notification quotes them).
+      ...(live.unavailable === "unreachable" && live.unavailableText ? { detail: live.unavailableText } : {}),
+    };
   }
 
   private record(sessionId: string, role: ChatMessage["role"], text: string): void {

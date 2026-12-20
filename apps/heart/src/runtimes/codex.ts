@@ -175,6 +175,9 @@ export class CodexAdapter implements RuntimeAdapter {
         });
         let last = "";
         let refused = false;
+        // A model turn started once the model produced a call or a message: before that, a failure is the runtime
+        // not opening (missing command, exit at startup), not the agent failing.
+        let modelTurn = false;
         for await (const line of running.iterable()) {
           const evt = safeJson(String(line));
           if (!evt) continue;
@@ -187,16 +190,21 @@ export class CodexAdapter implements RuntimeAdapter {
           for (const e of rateLimits(evt)) events.push(e);
           model = findString(evt, ["model"]) ?? model;
           const call = tokens.read(evt);
-          if (call) report(call);
+          if (call) {
+            modelTurn = true;
+            report(call);
+          }
           // Modern exec emits final text as a completed item, alongside shell and reasoning items.
           const item = evt.type === "item.completed" ? findObject(evt, "item") : null;
           if (item?.type === "agent_message" && typeof item.text === "string") {
             last = item.text;
+            modelTurn = true;
             events.push({ type: "text", text: last });
           }
           const msg = findString(evt, ["text", "message", "last_agent_message"]);
           if (msg && /agent_message|message/.test(JSON.stringify(evt.type ?? evt.msg ?? ""))) {
             last = msg;
+            modelTurn = true;
             events.push({ type: "text", text: msg });
           }
         }
@@ -207,12 +215,21 @@ export class CodexAdapter implements RuntimeAdapter {
         const rest = tokens.endTurn();
         if (rest) report(rest);
         totalMs += Date.now() - started;
+        const notOpened = result.exitCode !== 0 && !quota && !modelTurn;
+        const stderr = notOpened
+          ? String(result.stderr || result.shortMessage || `codex exited with ${result.exitCode}`)
+              .trim()
+              .slice(-500)
+          : "";
         events.push({
           type: "result",
           isError: result.exitCode !== 0,
+          ...(notOpened ? { unavailable: "unreachable" as const } : {}),
           text: quota
             ? "Codex usage limit reached"
-            : last || (result.exitCode === 0 ? "" : `codex exited with ${result.exitCode}`),
+            : notOpened
+              ? stderr
+              : last || (result.exitCode === 0 ? "" : `codex exited with ${result.exitCode}`),
           costUsd: 0,
           durationMs: totalMs,
           usage: { ...used },

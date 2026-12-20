@@ -20,6 +20,19 @@ export function switchedComment(kind: "fang" | "chew", f: FailOver): string {
   ].join("\n");
 }
 
+/**
+ * The notification for a runtime that does not open (missing command, exits before any model turn), with its real
+ * stderr. Null for any other cause, and when the AI was already resting: one notice per rest.
+ */
+export function unreachableNotice(f: FailOver): { title: string; body: string } | null {
+  if (f.cause !== "unreachable" || !f.newlyResting) return null;
+  const why = (f.detail ?? "no output").trim().slice(-200);
+  return {
+    title: `${f.from.runtime} does not open`,
+    body: `${who(f.from)} rests until ${f.until.toISOString()}; the work continues on ${who(f.to)}. ${why}`,
+  };
+}
+
 /** What the session's new AI is told: it takes over work another AI started in the same worktree. */
 export function switchedNote(f: FailOver): string {
   return `The AI that was working on this card became unavailable (${CAUSES[f.cause]}) and you take over from it. Its work so far is in the worktree: read \`git status\`, \`git diff\` and \`git log\` before you go on, and do not start over.`;

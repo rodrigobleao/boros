@@ -7,7 +7,7 @@ import { type FangReport, fangReportProblem, parseFangReport } from "../../sessi
 import { type DeltaContext, PromptDeltas } from "../prompt-delta";
 import type { BlockCause } from "../recovery";
 import type { CardRunner } from "../runner";
-import { quotaFallbackNote, switchedNote } from "./failover";
+import { quotaFallbackNote, switchedNote, unreachableNotice } from "./failover";
 import { blockedNote, onlyTheUser, questionText, SavedPullRequest, withFacts } from "./support";
 
 /** What each runner has already told its fang sessions (boros#1283), kept beside the runner like `preparingRuns`. */
@@ -185,6 +185,8 @@ export class RunnerConversation {
       if (turn.isError && turn.unavailable) {
         const switched = await this.failOver(project, card, sessionId, turn.unavailable);
         if (switched) {
+          const notice = unreachableNotice(switched);
+          if (notice) this.d.notify("heart.problem", notice.title, notice.body, `/p/${project.slug}`);
           // The next AI starts without the session's earlier turns: it is told the whole turn again.
           deltasOf(this).forget(sessionId);
           // The session's routing note says why it fell back: the quota, with its window (boros#1298).
