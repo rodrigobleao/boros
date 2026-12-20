@@ -147,6 +147,8 @@ export class RunnerConversation {
           findings: [],
         });
       }
+      // A runtime the start passed over because it is not installed is told here, before its work moves on.
+      this.tellRests(project);
       const sentAt = this.clock().getTime();
       const told = deltasOf(this).turn(
         sessionId,

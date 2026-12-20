@@ -1,5 +1,5 @@
 import type { AvailabilityCause } from "../../runtimes/types";
-import type { FailOver, SessionRoute } from "../../sessions/manager";
+import type { FailOver, RestNotice, SessionRoute } from "../../sessions/manager";
 
 const CAUSES: Record<AvailabilityCause, string> = {
   rate_limit: "its quota is used up",
@@ -18,6 +18,14 @@ export function switchedComment(kind: "fang" | "chew", f: FailOver): string {
     "",
     `${who(f.from)} could not go on: ${CAUSES[f.cause]}. It rests until ${f.until.toISOString()}, and the ${work} continues on ${who(f.to)}, the next eligible AI of the list.`,
   ].join("\n");
+}
+
+/** The notification for a runtime that does not open, with its real stderr: one per rest, from the manager's queue. */
+export function unreachableNotice(n: RestNotice): { title: string; body: string } {
+  return {
+    title: `${n.runtime} does not open`,
+    body: `\`${n.ai}\` (${n.runtime} ${n.model}) rests until ${n.until.toISOString()}; its work goes to the next eligible AI. ${n.detail.trim().slice(-200)}`,
+  };
 }
 
 /** What the session's new AI is told: it takes over work another AI started in the same worktree. */

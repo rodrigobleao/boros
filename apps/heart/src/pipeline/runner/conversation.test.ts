@@ -3,7 +3,16 @@ import { join } from "node:path";
 import { Card } from "@boros/shared";
 import { memoryLink, SupervisorClient, SupervisorHost } from "@boros/supervisor";
 import { afterEach, describe, expect, it } from "vitest";
-import { approve, git, newCard, report, setup, stopHeart, until } from "../../../test/heart-setup";
+import {
+  approve,
+  createCards,
+  git,
+  newCard,
+  report,
+  setup,
+  stopHeart,
+  until,
+} from "../../../test/heart-setup";
 import { SupervisedSessions } from "../../runtimes/supervised";
 import { hosted } from "../../runtimes/supervisor-process";
 import {
@@ -179,5 +188,77 @@ describe("the turns of a fang after review rounds", () => {
     expect(second.length).toBeLessThanOrEqual(first.length * 0.7);
     const sent = t.fake.messages.map((m) => m.text);
     expect(sent.filter((m) => m.includes(facts))).toHaveLength(1);
+  });
+});
+
+describe("a runtime that does not open", () => {
+  const caps = {
+    toolUse: true,
+    contextWindow: 200_000,
+    reasoning: true,
+    sandbox: true,
+    web: true,
+    resume: true,
+  };
+  const fakeAi = (id: string, roles: Array<"fang" | "chew">) => ({
+    id,
+    runtime: "fake" as const,
+    model: id,
+    family: id.startsWith("chew") ? `family-${id}` : "fakes",
+    authKind: "local" as const,
+    capabilities: caps,
+    roles,
+    riskCeiling: "high" as const,
+  });
+
+  function routed(broken: string, ais: ReturnType<typeof fakeAi>[]) {
+    const t = setup({
+      respond: (opts) => {
+        if (opts.level === "planner")
+          return `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-1")] })}\n\`\`\``;
+        if (opts.level === "investigator") return approve;
+        return report("done", { lessons: [] });
+      },
+      writes: { "src/a.ts": "a\n" },
+      unavailable: (opts) => (opts.model === broken ? "unreachable" : undefined),
+    });
+    t.settings.update({ ais: [...ais, ...t.settings.get().ais] });
+    return t;
+  }
+  const notices = (t: ReturnType<typeof routed>) =>
+    t.heart.notifier.list().filter((n) => n.title.endsWith("does not open"));
+
+  it("rests the fang's AI, continues the card on the next AI and notifies once with the runtime's words", async () => {
+    const t = routed("fang-a", [fakeAi("fang-a", ["fang"]), fakeAi("fang-b", ["fang"])]);
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await t.heart.idle();
+    await until(() => notices(t).length > 0);
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+    expect(t.fake.sessions.filter((o) => o.level === "executor").map((o) => o.model)).toEqual([
+      "fang-a",
+      "fang-b",
+    ]);
+    expect(t.heart.sessions.cooldowns.cooling("fang-a")).toBe(true);
+    expect(notices(t)).toHaveLength(1);
+    expect(notices(t)[0]?.body).toContain("Unavailable: unreachable.");
+    expect(t.backend.comments.some((c) => c.body.includes("crash"))).toBe(false);
+  });
+
+  it("notifies when a reviewer's runtime does not open, and not again for the next failure while it rests", async () => {
+    const t = routed("chew-a", [
+      fakeAi("fang-a", ["fang"]),
+      fakeAi("chew-a", ["chew"]),
+      fakeAi("chew-b", ["chew"]),
+    ]);
+    await createCards(t.heart, []);
+    await t.heart.command("app", "bite");
+    await t.heart.idle();
+    await until(() => notices(t).length > 0);
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+    expect(notices(t)).toHaveLength(1);
+    // The same AI failing again while its rest lasts is no news.
+    t.heart.sessions.cooldowns.rest("chew-a", new Date(Date.now() + 600_000));
+    expect(t.heart.sessions.takeRestNotices()).toEqual([]);
   });
 });

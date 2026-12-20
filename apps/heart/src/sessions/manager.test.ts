@@ -894,6 +894,29 @@ describe("routing on the AI list (ADR 0031)", () => {
     sessions.end(after.id);
   });
 
+  it("queues one notice with the runtime's own words when an AI begins to rest as unreachable", async () => {
+    const { sessions, start } = manager({ unavailable: () => "unreachable" });
+    const s = start("fang");
+    const turn = await sessions.send(s.id, "work", "heart");
+    expect(turn.unavailable).toMatchObject({ cause: "unreachable", detail: "Unavailable: unreachable." });
+    sessions.failOver(s.id, turn.unavailable ?? { cause: "unreachable", resetsAt: null });
+    expect(sessions.takeRestNotices()).toMatchObject([
+      { ai: "fake-a", runtime: "fake", detail: "Unavailable: unreachable." },
+    ]);
+    expect(sessions.takeRestNotices()).toEqual([]);
+    sessions.end(s.id);
+  });
+
+  it("queues no notice for an AI that already rests, or for another cause", async () => {
+    const { sessions, start } = manager({ unavailable: () => "unreachable" });
+    const s = start("fang");
+    const turn = await sessions.send(s.id, "work", "heart");
+    sessions.cooldowns.rest("fake-a", new Date("2026-12-08T12:05:00Z"));
+    sessions.failOver(s.id, turn.unavailable ?? { cause: "unreachable", resetsAt: null });
+    expect(sessions.takeRestNotices()).toEqual([]);
+    sessions.end(s.id);
+  });
+
   it("reads availability causes from runtime errors that do not flag them", async () => {
     const { sessions, start } = manager({ fail: () => "Error: prompt is too long" });
     const s = start("fang");

@@ -1,5 +1,6 @@
 import { execa } from "execa";
 import { z } from "zod";
+import { availabilityCause } from "../sessions/availability";
 import { codexInspector } from "./codex-inspector";
 import { type AppServerConnect, readCodexLimits, spawnAppServer } from "./codex-limits";
 import { readCodexModels } from "./codex-models";
@@ -175,6 +176,10 @@ export class CodexAdapter implements RuntimeAdapter {
         });
         let last = "";
         let refused = false;
+        // A model turn started once the model produced anything (a call, an item of any kind, a message, the turn's
+        // end): before that, a failure is the runtime not opening (missing command, exit at startup), not the agent
+        // failing.
+        let modelTurn = false;
         for await (const line of running.iterable()) {
           const evt = safeJson(String(line));
           if (!evt) continue;
@@ -186,17 +191,23 @@ export class CodexAdapter implements RuntimeAdapter {
           }
           for (const e of rateLimits(evt)) events.push(e);
           model = findString(evt, ["model"]) ?? model;
+          if (typeof evt.type === "string" && /^(item\.|turn\.completed)/.test(evt.type)) modelTurn = true;
           const call = tokens.read(evt);
-          if (call) report(call);
+          if (call) {
+            modelTurn = true;
+            report(call);
+          }
           // Modern exec emits final text as a completed item, alongside shell and reasoning items.
           const item = evt.type === "item.completed" ? findObject(evt, "item") : null;
           if (item?.type === "agent_message" && typeof item.text === "string") {
             last = item.text;
+            modelTurn = true;
             events.push({ type: "text", text: last });
           }
           const msg = findString(evt, ["text", "message", "last_agent_message"]);
           if (msg && /agent_message|message/.test(JSON.stringify(evt.type ?? evt.msg ?? ""))) {
             last = msg;
+            modelTurn = true;
             events.push({ type: "text", text: msg });
           }
         }
@@ -207,12 +218,30 @@ export class CodexAdapter implements RuntimeAdapter {
         const rest = tokens.endTurn();
         if (rest) report(rest);
         totalMs += Date.now() - started;
+        // A timeout or an interrupt is the turn being cut short, never the runtime failing to open.
+        const cutShort = result.timedOut || result.isCanceled || Boolean(result.signal);
+        // The command could not start (no exit code, or the shell's 126/127), or it said so on stderr; a bare non-zero
+        // exit says nothing about opening and stays a crash of the agent.
+        const wontOpen =
+          result.exitCode === undefined ||
+          result.exitCode === 126 ||
+          result.exitCode === 127 ||
+          availabilityCause(String(result.stderr ?? "")) === "unreachable";
+        const notOpened = result.exitCode !== 0 && !quota && !modelTurn && !cutShort && wontOpen;
+        const stderr = notOpened
+          ? String(result.stderr || result.shortMessage || `codex exited with ${result.exitCode}`)
+              .trim()
+              .slice(-500)
+          : "";
         events.push({
           type: "result",
           isError: result.exitCode !== 0,
+          ...(notOpened ? { unavailable: "unreachable" as const } : {}),
           text: quota
             ? "Codex usage limit reached"
-            : last || (result.exitCode === 0 ? "" : `codex exited with ${result.exitCode}`),
+            : notOpened
+              ? stderr
+              : last || (result.exitCode === 0 ? "" : `codex exited with ${result.exitCode}`),
           costUsd: 0,
           durationMs: totalMs,
           usage: { ...used },

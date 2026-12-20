@@ -152,6 +152,16 @@ export interface FailOver {
   until: Date;
 }
 
+/** An AI that began to rest because its runtime does not open, waiting to be told to the user once. */
+export interface RestNotice {
+  ai: string;
+  runtime: string;
+  model: string;
+  until: Date;
+  /** The runtime's own words (its stderr), or why it was passed over. */
+  detail: string;
+}
+
 /** How many of a chat's last messages seed a head started again on it (a restart, a model switch, a fail-over). */
 export const SEED_MESSAGES = 30;
 
@@ -213,6 +223,8 @@ interface Live {
   route: ResolvedRole | null;
   /** Why the current turn failed for availability, other than a rate-limit rejection (that is `quota`). */
   unavailable: AvailabilityCause | null;
+  /** The runtime's own words for that failure (its stderr), when its adapter gave them. */
+  unavailableText?: string | undefined;
   /**
    * On an `apiKey` AI, until its key is known to be stored: resolves with why it cannot be used (no key, no proxy), or
    * null. Messages wait for it, so a missing key fails the turn for availability before the runtime runs.
@@ -522,6 +534,13 @@ export class SessionManager {
       }
   }
 
+  private readonly restNotices: RestNotice[] = [];
+
+  /** The AIs that began to rest since the last call because their runtime does not open: each is told once. */
+  takeRestNotices(): RestNotice[] {
+    return this.restNotices.splice(0);
+  }
+
   /** Why an AI rests now (a failed login shows on its runtime on the AI page); null when it does not rest. */
   restCause(id: string): AvailabilityCause | null {
     if (!this.cooldowns.cooling(id)) return null;
@@ -554,12 +573,17 @@ export class SessionManager {
     for (const link of cell.chain) {
       if (link.state !== "skipped" || !link.rules.some((r) => r.rule === "not_installed")) continue;
       const entry = settings.ais.find((e) => e.id === link.ai);
-      if (entry && !this.cooldowns.cooling(entry.id))
-        this.rest(
-          { ai: entry.id, runtime: entry.runtime, model: entry.model },
-          this.restUntil(null),
-          "unreachable",
-        );
+      if (entry && !this.cooldowns.cooling(entry.id)) {
+        const until = this.restUntil(null);
+        this.rest({ ai: entry.id, runtime: entry.runtime, model: entry.model }, until, "unreachable");
+        this.restNotices.push({
+          ai: entry.id,
+          runtime: entry.runtime,
+          model: entry.model,
+          until,
+          detail: `${entry.runtime} is not installed here`,
+        });
+      }
     }
   }
 
@@ -972,7 +996,17 @@ export class SessionManager {
     const from = live?.route;
     if (!live || !from) return null;
     const until = this.restUntil(unavailable.resetsAt);
+    const newlyResting = !this.cooldowns.cooling(from.ai);
     this.rest(from, until, unavailable.cause);
+    // Only a failure the adapter flagged with its own words is told: a dropped connection is no runtime that fails to open.
+    if (newlyResting && unavailable.cause === "unreachable" && unavailable.detail)
+      this.restNotices.push({
+        ai: from.ai,
+        runtime: from.runtime,
+        model: from.model,
+        until,
+        detail: unavailable.detail,
+      });
     let to = this.awakeRoute(live.spec);
     // Each pass rests one more AI, so the catalogue bounds the loop.
     for (let left = this.deps.settings.get().ais.length; left > 0; left--) {
@@ -1478,6 +1512,7 @@ export class SessionManager {
     live.turnTools = [];
     live.quota = null;
     live.unavailable = null;
+    live.unavailableText = undefined;
     this.deps.apiKeys?.takeRejected(sessionId);
     live.idle = false;
     this.setState(live, "running");
@@ -1741,6 +1776,7 @@ export class SessionManager {
           break;
         case "error":
           if (this.keyRejected(live)) live.unavailable = "auth";
+          if (!live.unavailable && e.unavailable) live.unavailableText = e.message;
           live.unavailable ??= e.unavailable ?? availabilityCause(e.message);
           this.record(live.info.id, "system", `error: ${e.message}`);
           this.settle(live, "error");
@@ -1768,7 +1804,10 @@ export class SessionManager {
             break;
           }
           if (!isError) live.resuming = false;
-          if (isError && !live.quota) live.unavailable ??= e.unavailable ?? availabilityCause(e.text);
+          if (isError && !live.quota) {
+            if (!live.unavailable && e.unavailable) live.unavailableText = e.text;
+            live.unavailable ??= e.unavailable ?? availabilityCause(e.text);
+          }
           const costUsd = live.priorCostUsd + e.costUsd;
           const delta = Math.max(0, costUsd - live.info.costUsd);
           live.info = { ...live.info, costUsd };
@@ -1922,7 +1961,13 @@ export class SessionManager {
 
   private unavailable(live: Live): Unavailable | null {
     if (live.quota) return { cause: "rate_limit", resetsAt: live.quota.resetsAt };
-    return live.unavailable ? { cause: live.unavailable, resetsAt: null } : null;
+    if (!live.unavailable) return null;
+    return {
+      cause: live.unavailable,
+      resetsAt: null,
+      // Only an unreachable runtime is told with its own words (the notification quotes them).
+      ...(live.unavailable === "unreachable" && live.unavailableText ? { detail: live.unavailableText } : {}),
+    };
   }
 
   private record(sessionId: string, role: ChatMessage["role"], text: string): void {
