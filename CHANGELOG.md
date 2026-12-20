@@ -6,6 +6,8 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.80] - 2026-12-20
+
 ## [0.4.79] - 2026-12-20
 
 ### Added
