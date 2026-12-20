@@ -952,6 +952,7 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
       merged: (project) => this.updater.merged(project),
       now: this.now,
       scope: () => d.settings.get().scope,
+      defaultTokenBudget: () => d.settings.get().cards.defaultTokenBudget,
     });
     this.specGate = new SpecGate({
       check: specOnDefaultBranch,
@@ -972,6 +973,7 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
       merged: (project) => this.updater.merged(project),
       now: this.now,
       scope: () => d.settings.get().scope,
+      defaultTokenBudget: () => d.settings.get().cards.defaultTokenBudget,
       problem: (e, where) => this.problem(e, where),
     });
     this.lessons = new LessonsService({
@@ -988,6 +990,7 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
       approvalRisks: () => d.settings.get().quality.approvalRisks,
       scope: () => d.settings.get().scope,
       lessons: () => d.settings.get().lessons,
+      defaultTokenBudget: () => d.settings.get().cards.defaultTokenBudget,
       notify: (e, t, b, u) => this.notify(e, t, b, u),
       mergeLock: (fn) => this.mergeLock(fn),
       merged: (project) => this.updater.merged(project),

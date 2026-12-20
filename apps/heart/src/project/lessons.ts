@@ -305,6 +305,8 @@ export interface LessonsDeps {
   scope: () => Settings["scope"];
   /** Where lessons go: the area rules, and when an area file is consolidated. */
   lessons: () => Settings["lessons"];
+  /** The configured default card budget (`cards.defaultTokenBudget`): a heart-made card gets it like any other card. */
+  defaultTokenBudget: () => number;
   notify: (event: EventName, title: string, body: string, url?: string) => void;
   mergeLock: <T>(fn: () => Promise<T>) => Promise<T>;
   merged: (project: Project) => void;
@@ -630,7 +632,7 @@ export class LessonsService {
       consumes: [],
       produces: [],
       writeScope: consolidation ? [consolidation.file] : [...LESSONS_WRITE_SCOPE],
-      tokenBudget: 1,
+      tokenBudget: this.d.defaultTokenBudget(),
       acceptance: consolidation
         ? [
             `Lines of \`${consolidation.file}\` that say the same are merged into one, and lines that are no longer true are removed.`,
