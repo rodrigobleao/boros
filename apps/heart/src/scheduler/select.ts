@@ -336,7 +336,9 @@ export type Want = (c: Card) => boolean;
  * policy gates are planned after every other card, and one competes only when no non-feature card that could start
  * takes the slot it would need (one left unpicked, or one picked into the last slot) and fewer than the policy's
  * featureSlots gated features run (leases) or are picked. A
- * held feature competes for nothing: it reserves no file and never enters `waiting` (budgetHeld says why).
+ * held feature competes for nothing: it reserves no file and never enters `waiting` (budgetHeld says why). A feature
+ * a restart resumes is ungated only for the plan that resumes it (`budget.requestedCard`); once it runs, its lease
+ * counts against featureSlots like any running feature unless it holds a budget pass (ADR 0114).
  *
  * The lease of a card competing in this plan (a Ready card whose start is still in flight, or a lease kept over a
  * restart) is no writer for the other leased cards (FIX-190): such cards go first, in order, and each one holds its
