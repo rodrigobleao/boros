@@ -542,6 +542,37 @@ describe("blocked-card triage of an irreversible step", () => {
     expect(scopeTooWide({ cause: "review_exhausted", reason: "drop the users table" })).toBe(false);
   });
 
+  it("does not stop a review_exhausted card for a secret named in a quoted finding", () => {
+    const reason =
+      "Review still requests changes after 3 rounds:\n[F37] Both report responses can expose a secret in a proposal's JSON property name with transcript masking enabled. ADR 0104 requires report text to be masked like transcripts";
+    expect(irreversibleStep(reason)).toBeNull();
+    const decision = classify({
+      card,
+      stop: { cause: "review_exhausted", reason, plan: "digest" },
+      findings: [FINDING],
+      history: fresh,
+      rescuePending: false,
+    });
+    expect(decision.action).toBe("retry");
+    const oneLine =
+      "Review still requests changes after 3 rounds: Both report responses can expose a secret in a JSON property name; the credentials are masked.";
+    expect(irreversibleStep(oneLine)).toBeNull();
+  });
+
+  it("still escalates a stop that needs a GitHub token or a data deletion", () => {
+    expect(irreversibleStep("The push needs a GitHub token, which only the user holds")).toBe("credentials");
+    expect(decide("The push needs a GitHub token, which only the user holds").action).toBe("escalate");
+    expect(irreversibleStep("The migration must drop the users table and its rows")).toBe("deleting data");
+    expect(decide("The migration must drop the users table and its rows").action).toBe("escalate");
+  });
+
+  it("ignores words inside quoted evidence and findings alone", () => {
+    expect(
+      irreversibleStep('Blocked: the log says "delete the user data" and `npm publish the package`'),
+    ).toBeNull();
+    expect(irreversibleStep("Still open: rotate the signing keys")).toBeNull();
+  });
+
   it("escalates a blocked card whose stop needs an irreversible step and drops its pending automatic retry", async () => {
     const t = heartWith();
     await addCard(t);

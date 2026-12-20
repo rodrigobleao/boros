@@ -84,7 +84,7 @@ const IRREVERSIBLE: readonly { step: string; shows: RegExp }[] = [
   {
     step: "credentials",
     shows:
-      /\b(credentials?|secrets?|passwords?|api[ -]?keys?|access tokens?|private keys?|signing keys?|keychain)\b/i,
+      /\b(credentials?|secrets?|passwords?|api[ -]?keys?|access tokens?|(github|npm|auth|authentication|deploy|bot) tokens?|private keys?|signing keys?|keychain)\b/i,
   },
   {
     step: "publishing",
@@ -93,9 +93,26 @@ const IRREVERSIBLE: readonly { step: string; shows: RegExp }[] = [
   },
 ];
 
+/** A stop that only reports the review's open findings: what follows its header quotes them. */
+const REVIEW_STOP = /^(The )?review still requests changes\b[^:\n]*:/i;
+
+/**
+ * The words of a stop reason that say what the stop needs. A review stop quotes findings and evidence after its
+ * header, and quoted text describes code, not a need of the card: it never counts (#1525). Pure.
+ */
+function statedNeed(reason: string): string {
+  const header = REVIEW_STOP.exec(reason.trim());
+  const own = header ? header[0] : reason;
+  return own
+    .replace(/\bStill open:[\s\S]*$/i, "")
+    .replace(/^\s*\[F\d+\].*$/gim, "")
+    .replace(/"[^"\n]*"|“[^”\n]*”|`[^`\n]*`/g, "");
+}
+
 /** The irreversible step a stop reason asks for (deleting data, credentials, publishing), or null. Pure. */
 export function irreversibleStep(reason: string): string | null {
-  return IRREVERSIBLE.find((i) => i.shows.test(reason))?.step ?? null;
+  const need = statedNeed(reason);
+  return IRREVERSIBLE.find((i) => i.shows.test(need))?.step ?? null;
 }
 
 /** What shows, in a stop reason, that the card is too wide for one run and asks to be split. */
