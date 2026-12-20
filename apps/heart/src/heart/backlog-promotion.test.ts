@@ -1,6 +1,8 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { Card } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
-import { newCard, setup, stopHeart, until } from "../../test/heart-setup";
+import { git, newCard, setup, stopHeart, until } from "../../test/heart-setup";
 
 afterEach(stopHeart);
 
@@ -200,6 +202,55 @@ describe("a backlog dependency above the scope cap (FIX-225)", () => {
     expect([...t.backend.cards.values()].some((c) => c.title === "Two")).toBe(false);
     expect(t.logged.filter((l) => l.includes("APP-2 cannot be promoted by boros"))).toHaveLength(1);
     expect(t.logged.some((l) => l.includes("backed by a spec"))).toBe(true);
+  });
+
+  it("never starts or replans a Ready spec-backed card above the cap and tells the head once to split its phase", async () => {
+    const asked: string[] = [];
+    const t = setup({
+      respond: (opts) => {
+        if (opts.level === "investigator") {
+          asked.push(opts.cwd ?? "");
+          return `\`\`\`boros-replan\n${JSON.stringify(pieces)}\n\`\`\``;
+        }
+        if (opts.level === "planner") return "ok";
+        return "working";
+      },
+      hang: (opts) => opts.level !== "planner" && opts.level !== "investigator",
+    });
+    t.settings.update({ scheduler: { wavePromoteAt: 0, scopeCap: 2 } });
+    // The spec is on the default branch: the card is held by its scope, not by its spec (ADR 0036).
+    const dir = "specs/001-wide";
+    mkdirSync(join(t.code, dir), { recursive: true });
+    writeFileSync(join(t.code, dir, "spec.md"), "# Wide\n");
+    git(t.code, "add", "-A");
+    git(t.code, "commit", "-qm", "docs: add the spec");
+    await t.backend.createCard(
+      t.heart.projects.get("app"),
+      Card.parse({
+        ...newCard("APP-1"),
+        project: "app",
+        status: "ready",
+        writeScope: wide,
+        createdAt: "2026-12-01T00:00:00Z",
+        spec: { dir, phase: "US1" },
+      }),
+    );
+    const notes = () =>
+      [...t.heart.headNotes.values()].flat().filter((n) => n.includes("APP-1 cannot start"));
+    for (let i = 0; i < 4; i++) {
+      t.heart.economy.setEat("app", "eating", null);
+      await t.heart.tick();
+      await t.heart.idle();
+      await t.heart.specGate.idle();
+    }
+    await t.heart.command("app", "bite", "APP-1");
+    await t.heart.idle();
+    expect(notes()).toHaveLength(1);
+    expect(notes()[0]).toContain("it is backed by a spec, which boros does not split");
+    expect(asked).toHaveLength(0);
+    expect(t.fake.sessions.filter((o) => o.level === "executor")).toHaveLength(0);
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("ready");
+    expect([...t.backend.cards.values()].some((c) => c.title === "Two")).toBe(false);
   });
 
   it("tells the head once when the split fails, and does not ask again", async () => {
