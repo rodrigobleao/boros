@@ -1,5 +1,5 @@
 import type { AvailabilityCause } from "../../runtimes/types";
-import type { FailOver, SessionRoute } from "../../sessions/manager";
+import type { FailOver, RestNotice, SessionRoute } from "../../sessions/manager";
 
 const CAUSES: Record<AvailabilityCause, string> = {
   rate_limit: "its quota is used up",
@@ -20,16 +20,11 @@ export function switchedComment(kind: "fang" | "chew", f: FailOver): string {
   ].join("\n");
 }
 
-/**
- * The notification for a runtime that does not open (missing command, exits before any model turn), with its real
- * stderr. Null for any other cause, and when the AI was already resting: one notice per rest.
- */
-export function unreachableNotice(f: FailOver): { title: string; body: string } | null {
-  if (f.cause !== "unreachable" || !f.newlyResting) return null;
-  const why = (f.detail ?? "no output").trim().slice(-200);
+/** The notification for a runtime that does not open, with its real stderr: one per rest, from the manager's queue. */
+export function unreachableNotice(n: RestNotice): { title: string; body: string } {
   return {
-    title: `${f.from.runtime} does not open`,
-    body: `${who(f.from)} rests until ${f.until.toISOString()}; the work continues on ${who(f.to)}. ${why}`,
+    title: `${n.runtime} does not open`,
+    body: `\`${n.ai}\` (${n.runtime} ${n.model}) rests until ${n.until.toISOString()}; its work goes to the next eligible AI. ${n.detail.trim().slice(-200)}`,
   };
 }
 

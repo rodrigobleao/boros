@@ -894,26 +894,26 @@ describe("routing on the AI list (ADR 0031)", () => {
     sessions.end(after.id);
   });
 
-  it("carries the runtime's own words and tells a first rest from one while it rests", async () => {
-    const { sessions, start } = manager({
-      unavailable: (_o, _t, n) => (n === 0 ? "unreachable" : undefined),
-    });
-    const s = start("fang");
-    const turn = await sessions.send(s.id, "work", "heart");
-    expect(turn.unavailable).toMatchObject({ cause: "unreachable", detail: "Unavailable: unreachable." });
-    const first = sessions.failOver(s.id, turn.unavailable ?? { cause: "unreachable", resetsAt: null });
-    expect(first).toMatchObject({ newlyResting: true, detail: "Unavailable: unreachable." });
-    sessions.end(s.id);
-  });
-
-  it("marks a fail-over of an AI that already rests as not newly resting", async () => {
+  it("queues one notice with the runtime's own words when an AI begins to rest as unreachable", async () => {
     const { sessions, start } = manager({ unavailable: () => "unreachable" });
     const s = start("fang");
     const turn = await sessions.send(s.id, "work", "heart");
-    // Another session already put the same AI to rest.
+    expect(turn.unavailable).toMatchObject({ cause: "unreachable", detail: "Unavailable: unreachable." });
+    sessions.failOver(s.id, turn.unavailable ?? { cause: "unreachable", resetsAt: null });
+    expect(sessions.takeRestNotices()).toMatchObject([
+      { ai: "fake-a", runtime: "fake", detail: "Unavailable: unreachable." },
+    ]);
+    expect(sessions.takeRestNotices()).toEqual([]);
+    sessions.end(s.id);
+  });
+
+  it("queues no notice for an AI that already rests, or for another cause", async () => {
+    const { sessions, start } = manager({ unavailable: () => "unreachable" });
+    const s = start("fang");
+    const turn = await sessions.send(s.id, "work", "heart");
     sessions.cooldowns.rest("fake-a", new Date("2026-12-08T12:05:00Z"));
-    const switched = sessions.failOver(s.id, turn.unavailable ?? { cause: "unreachable", resetsAt: null });
-    expect(switched).toMatchObject({ cause: "unreachable", newlyResting: false });
+    sessions.failOver(s.id, turn.unavailable ?? { cause: "unreachable", resetsAt: null });
+    expect(sessions.takeRestNotices()).toEqual([]);
     sessions.end(s.id);
   });
 

@@ -175,8 +175,9 @@ export class CodexAdapter implements RuntimeAdapter {
         });
         let last = "";
         let refused = false;
-        // A model turn started once the model produced a call or a message: before that, a failure is the runtime
-        // not opening (missing command, exit at startup), not the agent failing.
+        // A model turn started once the model produced anything (a call, an item of any kind, a message, the turn's
+        // end): before that, a failure is the runtime not opening (missing command, exit at startup), not the agent
+        // failing.
         let modelTurn = false;
         for await (const line of running.iterable()) {
           const evt = safeJson(String(line));
@@ -189,6 +190,7 @@ export class CodexAdapter implements RuntimeAdapter {
           }
           for (const e of rateLimits(evt)) events.push(e);
           model = findString(evt, ["model"]) ?? model;
+          if (typeof evt.type === "string" && /^(item\.|turn\.completed)/.test(evt.type)) modelTurn = true;
           const call = tokens.read(evt);
           if (call) {
             modelTurn = true;
@@ -215,7 +217,9 @@ export class CodexAdapter implements RuntimeAdapter {
         const rest = tokens.endTurn();
         if (rest) report(rest);
         totalMs += Date.now() - started;
-        const notOpened = result.exitCode !== 0 && !quota && !modelTurn;
+        // A timeout or an interrupt is the turn being cut short, never the runtime failing to open.
+        const cutShort = result.timedOut || result.isCanceled || Boolean(result.signal);
+        const notOpened = result.exitCode !== 0 && !quota && !modelTurn && !cutShort;
         const stderr = notOpened
           ? String(result.stderr || result.shortMessage || `codex exited with ${result.exitCode}`)
               .trim()

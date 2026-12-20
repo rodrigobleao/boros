@@ -10,7 +10,7 @@ import { parseFangReport } from "../../sessions/protocol";
 import type { PhaseWho } from "../../timeline/record";
 import { RESTART_CALLED_OFF } from "../resume";
 import type { CardRunner } from "../runner";
-import { switchedComment } from "./failover";
+import { switchedComment, unreachableNotice } from "./failover";
 import { errorText, HELD_NOTE, HeldOffline, OFFLINE_REASON } from "./support";
 
 /** A run can stall before the session supervisor has a turn to watch. */
@@ -417,6 +417,14 @@ export class RunnerTurns {
     return true;
   }
 
+  /** Tell the user of each runtime that began to rest because it does not open (once per rest). */
+  tellRests(this: CardRunner, project: Project): void {
+    for (const rested of this.d.sessions.takeRestNotices()) {
+      const notice = unreachableNotice(rested);
+      this.d.notify("heart.problem", notice.title, notice.body, `/p/${project.slug}`);
+    }
+  }
+
   /**
    * Move a card's session to the next eligible AI after an availability failure (ADR 0031), and say so on the card's
    * issue and in the session's chat. Null when no other AI is awake: the caller handles the failure as before.
@@ -429,6 +437,8 @@ export class RunnerTurns {
     unavailable: Unavailable,
   ): Promise<FailOver | null> {
     const switched = this.d.sessions.failOver(sessionId, unavailable);
+    // A runtime that does not open is told once, however the work went on (also when no other AI was awake).
+    this.tellRests(project);
     if (!switched) return null;
     const kind = this.d.sessions.get(sessionId)?.kind === "chew" ? "chew" : "fang";
     const comment = switchedComment(kind, switched);

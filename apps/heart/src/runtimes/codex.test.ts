@@ -61,4 +61,17 @@ describe("a codex that does not open", () => {
     expect(r).toMatchObject({ isError: true });
     expect(r).not.toHaveProperty("unavailable");
   });
+
+  it("keeps a failure after the turn ran commands but wrote no message as a plain error", async () => {
+    const item = JSON.stringify({ type: "item.started", item: { type: "command_execution", command: "ls" } });
+    const r = result(await turn(`echo '{"type":"turn.started"}'\necho '${item}'\nexit 1`));
+    expect(r).toMatchObject({ isError: true });
+    expect(r).not.toHaveProperty("unavailable");
+  });
+
+  it("keeps an interrupted turn as a plain error", async () => {
+    const r = result(await turn("kill -INT $$\nsleep 1"));
+    expect(r).toMatchObject({ isError: true });
+    expect(r).not.toHaveProperty("unavailable");
+  });
 });

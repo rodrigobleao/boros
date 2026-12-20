@@ -150,10 +150,16 @@ export interface FailOver {
   cause: AvailabilityCause;
   /** Until when the AI that failed rests. */
   until: Date;
-  /** The runtime's own words for the failure, when it gave them. */
-  detail?: string;
-  /** False when the AI was already resting: a failure while it rests is not news again. */
-  newlyResting: boolean;
+}
+
+/** An AI that began to rest because its runtime does not open, waiting to be told to the user once. */
+export interface RestNotice {
+  ai: string;
+  runtime: string;
+  model: string;
+  until: Date;
+  /** The runtime's own words (its stderr), or why it was passed over. */
+  detail: string;
 }
 
 /** How many of a chat's last messages seed a head started again on it (a restart, a model switch, a fail-over). */
@@ -528,6 +534,13 @@ export class SessionManager {
       }
   }
 
+  private readonly restNotices: RestNotice[] = [];
+
+  /** The AIs that began to rest since the last call because their runtime does not open: each is told once. */
+  takeRestNotices(): RestNotice[] {
+    return this.restNotices.splice(0);
+  }
+
   /** Why an AI rests now (a failed login shows on its runtime on the AI page); null when it does not rest. */
   restCause(id: string): AvailabilityCause | null {
     if (!this.cooldowns.cooling(id)) return null;
@@ -560,12 +573,17 @@ export class SessionManager {
     for (const link of cell.chain) {
       if (link.state !== "skipped" || !link.rules.some((r) => r.rule === "not_installed")) continue;
       const entry = settings.ais.find((e) => e.id === link.ai);
-      if (entry && !this.cooldowns.cooling(entry.id))
-        this.rest(
-          { ai: entry.id, runtime: entry.runtime, model: entry.model },
-          this.restUntil(null),
-          "unreachable",
-        );
+      if (entry && !this.cooldowns.cooling(entry.id)) {
+        const until = this.restUntil(null);
+        this.rest({ ai: entry.id, runtime: entry.runtime, model: entry.model }, until, "unreachable");
+        this.restNotices.push({
+          ai: entry.id,
+          runtime: entry.runtime,
+          model: entry.model,
+          until,
+          detail: `${entry.runtime} is not installed here`,
+        });
+      }
     }
   }
 
@@ -980,6 +998,14 @@ export class SessionManager {
     const until = this.restUntil(unavailable.resetsAt);
     const newlyResting = !this.cooldowns.cooling(from.ai);
     this.rest(from, until, unavailable.cause);
+    if (newlyResting && unavailable.cause === "unreachable")
+      this.restNotices.push({
+        ai: from.ai,
+        runtime: from.runtime,
+        model: from.model,
+        until,
+        detail: unavailable.detail ?? "no output",
+      });
     let to = this.awakeRoute(live.spec);
     // Each pass rests one more AI, so the catalogue bounds the loop.
     for (let left = this.deps.settings.get().ais.length; left > 0; left--) {
@@ -1006,14 +1032,7 @@ export class SessionManager {
     this.open({ ...spec, id: sessionId }, readmit);
     const after = this.route(sessionId);
     if (!before || !after) return null;
-    return {
-      from: before,
-      to: after,
-      cause: unavailable.cause,
-      until,
-      newlyResting,
-      ...(unavailable.detail ? { detail: unavailable.detail } : {}),
-    };
+    return { from: before, to: after, cause: unavailable.cause, until };
   }
 
   /**
@@ -1099,7 +1118,7 @@ export class SessionManager {
     );
     const after = this.route(sessionId);
     if (!after) return null;
-    return { from, to: after, cause: "rate_limit", until, newlyResting: true };
+    return { from, to: after, cause: "rate_limit", until };
   }
 
   /** Whether the runtime's quota reading shows a used-up window now. */
