@@ -916,3 +916,7 @@ pipeline:
     - 4
     - 8
   loopLimit: 6
+# boros's own loops on a project (HEART-33, ADR 0104): the cards nightly grooming may create for one project in one
+# day; further creations are refused with that reason.
+loops:
+  dailyCardCap: 5
