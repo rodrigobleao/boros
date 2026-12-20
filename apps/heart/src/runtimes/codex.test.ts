@@ -48,8 +48,8 @@ describe("a codex that does not open", () => {
   });
 
   it("flags an exit before any model turn as unreachable, with its real stderr", async () => {
-    const r = result(await turn("echo 'codex: cannot open config' >&2\nexit 2"));
-    expect(r).toMatchObject({ isError: true, unavailable: "unreachable", text: "codex: cannot open config" });
+    const r = result(await turn("echo 'codex: command not found' >&2\nexit 2"));
+    expect(r).toMatchObject({ isError: true, unavailable: "unreachable", text: "codex: command not found" });
   });
 
   it("keeps a failure after a model turn started as a plain error", async () => {

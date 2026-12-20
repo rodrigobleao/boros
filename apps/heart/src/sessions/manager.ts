@@ -998,13 +998,14 @@ export class SessionManager {
     const until = this.restUntil(unavailable.resetsAt);
     const newlyResting = !this.cooldowns.cooling(from.ai);
     this.rest(from, until, unavailable.cause);
-    if (newlyResting && unavailable.cause === "unreachable")
+    // Only a failure the adapter flagged with its own words is told: a dropped connection is no runtime that fails to open.
+    if (newlyResting && unavailable.cause === "unreachable" && unavailable.detail)
       this.restNotices.push({
         ai: from.ai,
         runtime: from.runtime,
         model: from.model,
         until,
-        detail: unavailable.detail ?? "no output",
+        detail: unavailable.detail,
       });
     let to = this.awakeRoute(live.spec);
     // Each pass rests one more AI, so the catalogue bounds the loop.

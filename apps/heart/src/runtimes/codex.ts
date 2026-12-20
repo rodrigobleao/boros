@@ -1,5 +1,6 @@
 import { execa } from "execa";
 import { z } from "zod";
+import { availabilityCause } from "../sessions/availability";
 import { codexInspector } from "./codex-inspector";
 import { type AppServerConnect, readCodexLimits, spawnAppServer } from "./codex-limits";
 import { readCodexModels } from "./codex-models";
@@ -219,7 +220,14 @@ export class CodexAdapter implements RuntimeAdapter {
         totalMs += Date.now() - started;
         // A timeout or an interrupt is the turn being cut short, never the runtime failing to open.
         const cutShort = result.timedOut || result.isCanceled || Boolean(result.signal);
-        const notOpened = result.exitCode !== 0 && !quota && !modelTurn && !cutShort;
+        // The command could not start (no exit code, or the shell's 126/127), or it said so on stderr; a bare non-zero
+        // exit says nothing about opening and stays a crash of the agent.
+        const wontOpen =
+          result.exitCode === undefined ||
+          result.exitCode === 126 ||
+          result.exitCode === 127 ||
+          availabilityCause(String(result.stderr ?? "")) === "unreachable";
+        const notOpened = result.exitCode !== 0 && !quota && !modelTurn && !cutShort && wontOpen;
         const stderr = notOpened
           ? String(result.stderr || result.shortMessage || `codex exited with ${result.exitCode}`)
               .trim()
