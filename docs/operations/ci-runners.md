@@ -6,8 +6,8 @@ runners, no card could start). macOS-only tools (launchctl, hdiutil, diskutil, K
 they were before the self-hosted period (2026-12-08 to 2026-12-10).
 
 Each check is its own job, in parallel (ADR 0064): `lint + typecheck`, `unit (shared, ui, supervisor, watchdog)`,
-`unit (heart)`, `heart.test.ts (1/2)` and `(2/2)`, `e2e` and `crash`. The `CI passed` job needs all of them and is the
-one check branch protection requires (Settings → Branches → `main` → required status checks: `CI passed` only).
+`unit (heart)`, `integration (heart) (1/2)` and `(2/2)`, `e2e` and `crash`. The `CI passed` job needs all of them and
+is the one check branch protection requires (Settings → Branches → `main` → required status checks: `CI passed` only).
 Locally, `pnpm check` still runs every check in one command; each job also has its own script (`pnpm test:packages`,
 `test:heart-unit`, `test:heart`, `test:e2e`, `test:crash`) to run one part alone.
 
