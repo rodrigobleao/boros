@@ -836,6 +836,8 @@ export type ServerMessage =
   | { type: "decisions.updated"; project: string }
   /** The project's digest or undo log changed (ADR 0026): fetch its digest again. */
   | { type: "digest.updated"; project: string }
+  /** The heart narrated an event of the project (boros#314): fetch its narrations again. */
+  | { type: "narration.added"; project: string; id: number }
   /** The project's `lick all` queue changed (ADR 0030): fetch it again. */
   | { type: "interviews.updated"; project: string }
   /** A chat's review changed (findings applied or skipped): fetch it again. */

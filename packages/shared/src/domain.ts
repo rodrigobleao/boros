@@ -756,3 +756,26 @@ export interface IdleReason {
   label: string;
   detail: string;
 }
+
+/**
+ * What the heart narrates about an event of its log (boros#314): what happened, why, and what boros did or will do.
+ * One narration per event; `group` joins the routine events of one project and hour, so the user reads one story
+ * for them. `source` says who wrote the text: the writing role, or the fixed English template when it failed.
+ */
+export const Narration = z.object({
+  id: z.number().int().positive(),
+  /** The `seq` of the event it narrates: unique, so a replayed event narrates nothing twice. */
+  event: z.number().int().positive(),
+  project: z.string(),
+  card: z.string().nullable(),
+  kind: z.string().min(1),
+  /** `<project>:<hour>` for routine events, `event:<seq>` for one that stands alone. */
+  group: z.string().min(1),
+  language: z.string().min(2),
+  what: z.string().min(1),
+  why: z.string().min(1),
+  did: z.string().min(1),
+  source: z.enum(["role", "template"]),
+  at: z.iso.datetime(),
+});
+export type Narration = z.infer<typeof Narration>;

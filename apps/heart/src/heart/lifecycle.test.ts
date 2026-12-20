@@ -99,3 +99,82 @@ describe("the restart notification (FIX-80)", () => {
     expect(notice?.title).toBe("APP-1 is resuming");
   });
 });
+
+describe("the heart narrates its event log (boros#314)", () => {
+  it("narrates an event the heart records", async () => {
+    const t = setup({ respond: () => "ok" });
+    t.heart.d.db.kvSet("narrator.language", "en");
+    t.heart.events.append({
+      kind: "card.merged",
+      project: "app",
+      card: "app#9",
+      actor: "heart",
+      data: { pr: 12 },
+    });
+    await t.heart.eventConsumers.idle();
+    expect(t.heart.narrator.list("app")[0]).toMatchObject({
+      kind: "card.merged",
+      language: "en",
+      source: "template",
+      what: "card app#9 was merged with pull request #12.",
+    });
+  });
+});
+
+describe("the narration language of the heart (boros#314)", () => {
+  const narrated =
+    '```boros-narration\n[{"n":1,"what":"um cartão foi integrado","why":"as checagens passaram","did":"boros segue"}]\n```';
+  const narrators = (t: ReturnType<typeof setup>) =>
+    t.fake.sessions.filter((s) => s.instructions?.includes("You are boros's narrator"));
+  const mergedEvent = {
+    kind: "card.merged" as const,
+    project: "app",
+    card: "app#9",
+    actor: "heart" as const,
+    data: { pr: 3 },
+  };
+  /** A heart whose user reads Portuguese, with the cheap role the narrator writes with on the fake runtime. */
+  const portuguese = () => {
+    const t = setup({ respond: () => narrated });
+    t.settings.update({ roles: { scope: [{ runtime: "fake", tier: "standard" }] } });
+    t.heart.d.db.kvSet("narrator.language", "pt-BR");
+    return t;
+  };
+
+  it("writes in the language kv holds, through the heart's writing role", async () => {
+    const t = portuguese();
+    t.heart.events.append(mergedEvent);
+    await t.heart.eventConsumers.idle();
+    expect(narrators(t)).toHaveLength(1);
+    expect(t.heart.narrator.list("app")[0]).toMatchObject({
+      language: "pt-BR",
+      source: "role",
+      what: "um cartão foi integrado",
+    });
+  });
+
+  it("starts no writing session while eating is paused for usage", async () => {
+    const t = portuguese();
+    t.heart.economy.setEat("app", "paused", "usage");
+    t.heart.events.append(mergedEvent);
+    await t.heart.eventConsumers.idle();
+    expect(narrators(t)).toHaveLength(0);
+    expect(t.heart.narrator.list("app")[0]).toMatchObject({ language: "en", source: "template" });
+  });
+
+  it("starts one writing session for many routine and notable events, not one per event", async () => {
+    const t = portuguese();
+    for (let i = 0; i < 20; i++) {
+      t.heart.events.append({
+        kind: "board.listed",
+        project: "",
+        card: null,
+        actor: "heart",
+        data: { project: "app" },
+      });
+      t.heart.events.append({ ...mergedEvent, card: `app#${i + 10}` });
+    }
+    await t.heart.eventConsumers.idle();
+    expect(narrators(t)).toHaveLength(1);
+  });
+});
