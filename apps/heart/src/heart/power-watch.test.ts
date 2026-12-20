@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { approve, newCard, report, setup, stopHeart, until } from "../../test/heart-setup";
 import { worktreeFolder } from "../provisioning/worktrees";
 import type { PowerReading } from "../scheduler/power";
-import { TurnGateHolders } from "./power-watch";
+import { batteryCheckpointDone, TurnGateHolders } from "./power-watch";
 
 afterEach(() => stopHeart());
 
@@ -116,8 +116,8 @@ describe("battery hold (boros#1555)", () => {
     power.now = battery(10);
     await t.heart.tick();
     await until(() => t.heart.batteryHold() !== null);
-    // The checkpoint runs in the background: give it time to reach the card.
-    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    // The checkpoint runs in the background: wait until it has gone through the cards.
+    await batteryCheckpointDone(t.heart);
     const log = execFileSync("git", ["log", "--format=%s"], { cwd: worktree, encoding: "utf8" });
     expect(log).not.toContain("checkpoint on low battery");
   });
