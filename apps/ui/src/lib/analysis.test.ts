@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { canStart, lastCostLine, proposalLine, reviewChanged } from "./analysis";
+import {
+  allowed,
+  canStart,
+  lastCostLine,
+  proposalLabels,
+  proposalLine,
+  reviewChanged,
+  stateOf,
+  stateText,
+} from "./analysis";
 
 describe("analysis report", () => {
   it("reads the chat again when the heart says its report changed", () => {
@@ -77,5 +86,51 @@ describe("cost before an analysis", () => {
         changes: { title: "New", priority: "high" },
       } as never),
     ).toBe('update_card #4 (title="New", priority="high")');
+  });
+});
+
+describe("proposal actions", () => {
+  it("names every proposal of a report distinctly, lick all near-term and long-term by lane (F26)", () => {
+    const lick = (lane?: string) => ({
+      action: "run_command",
+      command: "lick_all",
+      ...(lane ? { lane } : {}),
+    });
+    const f = (proposals: unknown[]) => ({
+      title: "t",
+      detail: "d",
+      severity: "info",
+      evidence: [],
+      proposals,
+    });
+    const labels = proposalLabels({
+      type: "backlog",
+      summary: "s",
+      findings: [f([lick("near-term"), lick("long-term")]), f([lick()])],
+    } as never).flat();
+    expect(new Set(labels).size).toBe(labels.length);
+    expect(labels[1]).toBe("run_command lick_all long-term");
+    expect(proposalLine(lick() as never)).toBe("run_command lick_all near-term");
+  });
+
+  it("allows Apply and Skip only on a pending or failed proposal", () => {
+    expect(allowed("pending")).toEqual({ apply: true, skip: true });
+    expect(allowed("failed")).toEqual({ apply: true, skip: true });
+    for (const s of ["running", "waiting_confirmation", "applied", "skipped"] as const)
+      expect(allowed(s)).toEqual({ apply: false, skip: false });
+    expect(stateText({ state: "failed", reason: "boom" })).toBe("failed: boom");
+  });
+});
+
+describe("states of an older review", () => {
+  it("reads a finding saved as applied or skipped as such, so no Apply is offered (F4)", () => {
+    const review = {
+      applied: [0],
+      skipped: [1],
+      report: { findings: [] },
+    } as never;
+    expect(stateOf(review, 0, 0).state).toBe("applied");
+    expect(stateOf(review, 1, 0).state).toBe("skipped");
+    expect(stateOf(review, 2, 0).state).toBe("pending");
   });
 });

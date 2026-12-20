@@ -11,7 +11,19 @@ export function maskReview(review: ReviewState, mask: (text: string) => string):
         : v !== null && typeof v === "object"
           ? Object.fromEntries(Object.entries(v).map(([k, x]) => [mask(k), walk(x)]))
           : v;
-  return { ...review, report: walk(review.report) as ReviewState["report"] };
+  const proposals = review.proposals
+    ? Object.fromEntries(
+        Object.entries(review.proposals).map(([k, v]) => [
+          k,
+          v.reason === undefined ? v : { ...v, reason: mask(v.reason) },
+        ]),
+      )
+    : undefined;
+  return {
+    ...review,
+    report: walk(review.report) as ReviewState["report"],
+    ...(proposals ? { proposals } : {}),
+  };
 }
 
 /**
@@ -27,5 +39,7 @@ export function withReview(
   if (!held) return messages;
   const review = mask ? maskReview(held, mask) : held;
   const at = messages.findLastIndex((m) => m.role === "system" && announcesReport(m.text, review.type));
-  return at < 0 ? messages : messages.map((m, i) => (i === at ? { ...m, review } : m));
+  return at < 0
+    ? messages
+    : messages.map((m, i) => (i === at ? { ...m, review: { ...review, chat: m.sessionId } } : m));
 }

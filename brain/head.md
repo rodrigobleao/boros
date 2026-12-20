@@ -191,8 +191,13 @@ by its old id.
 
 To have a project analysed, send `analyze` with a type: `backlog`, `throughput`, `architecture`, `messages`, `incidents`
 or `open` (one file per type in `brain/analyses/`). It runs at once, opens its own chat, read-only, and ends with a
-report of findings with evidence and proposals; the report is read-only text: a proposal is applied only when the user asks the head to act on it
-in the chat, or when the chat that asked is autonomous, through the usual action gates (which may queue or refuse it). From the global chat add `project`.
+report of findings with evidence and proposals. The analysis itself changes nothing. The user applies or skips each
+proposal in the report (**Apply** and **Skip**, ADR 0111), and a chat that is autonomous attempts every proposal when
+the report is accepted; either way a proposal runs as its own action through the usual action gates, which may queue
+it for the user's confirmation or refuse it. The report shows each proposal's state (`pending`, `running`,
+`waiting_confirmation`, `applied`, `failed` with the reason, or `skipped`), and Apply on a failed one retries it.
+Before you act on a report's proposal because the user asks you to in the chat, check that it was not applied already:
+do not send again an action the report shows as applied or running. From the global chat add `project`.
 
 ```boros-action
 {"action": "analyze", "type": "backlog"}
