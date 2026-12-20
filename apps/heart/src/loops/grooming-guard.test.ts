@@ -214,6 +214,33 @@ describe("grooming guard (ADR 0104)", () => {
     expect(t.backend.cards.get("app/APP-1")?.priority).not.toBe("critical");
   });
 
+  it("refuses to move a long-term backlog card to the near-term lane, and lets a near-term card be parked long-term", async () => {
+    const t = groomingSetup(["backlog", "backlog"]);
+    const lane = (id: string, backlog: Card["backlog"]) => {
+      const card = t.backend.cards.get(`app/${id}`) as Card;
+      t.backend.cards.set(`app/${id}`, { ...card, backlog });
+    };
+    lane("APP-1", "long-term");
+    lane("APP-2", "near-term");
+    await expect(
+      t.groom({ action: "update_card", card: "APP-1", changes: { lane: "near-term" }, reason: "due soon" }),
+    ).rejects.toThrow("APP-1 is in the long-term backlog: only the user moves it to near-term");
+    expect(t.backend.cards.get("app/APP-1")?.backlog).toBe("long-term");
+    expect(t.notes()).toHaveLength(1);
+
+    await t.groom({
+      action: "update_card",
+      card: "APP-2",
+      changes: { lane: "long-term" },
+      reason: "some day",
+    });
+    expect(t.backend.cards.get("app/APP-2")?.backlog).toBe("long-term");
+    // Nothing the tick does afterwards releases either.
+    t.heart.economy.setEat("app", "eating", null);
+    await t.heart.tick();
+    expect([t.status("APP-1"), t.status("APP-2")]).toEqual(["backlog", "backlog"]);
+  });
+
   it("guards nothing for a session that is not grooming", async () => {
     const t = groomingSetup(["in_progress"]);
     await t.heart.execute(

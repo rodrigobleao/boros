@@ -6,6 +6,7 @@ import type { CardIds } from "../db/card-ids";
 import type { Db } from "../db/database";
 import { Git } from "../git";
 import { cardFacts } from "../judge/judge";
+import { isLongTerm } from "../scheduler/promotion";
 import { parseScope } from "../scheduler/scope";
 import { overCap } from "../scheduler/scope-cap";
 import { isGlob } from "../scheduler/scope-refresh";
@@ -589,6 +590,13 @@ export async function replanCard(
   const [first, ...rest] = asked.pieces;
   if (!first) return { ok: false, reason: "no piece" };
   const all = await d.backend.listCards(project);
+  // The session was slow: a card the user parked long-term meanwhile is not split into Ready pieces (ADR 0109).
+  const latest = all.find((c) => c.id === card.id);
+  if (latest && isLongTerm(latest) && !isLongTerm(card))
+    return {
+      ok: false,
+      reason: `${card.id} was moved to the long-term backlog while it was being split: only the user brings it back`,
+    };
   // One creation time for every piece: they are admitted, and counted, together.
   const at = d.now();
   const refused = d.admit?.(rest.length, at) ?? null;

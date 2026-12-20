@@ -254,11 +254,21 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   `scheduler.mergeablePaths`, so implied files make no card wait.
   Backlog cards are promoted by the scheduler itself (ADR 0073, `scheduler/promotion.ts`): each tick of an eating
   project promotes the backlog cards Ready cards depend on (transitively; cancelled or done ones never, a cycle is told
-  once) and, when the lowest milestone with open work has fewer than `scheduler.wavePromoteAt` open cards, the next
+  once; a long-term one never, nor what lies behind it, ADR 0109) and, when the lowest milestone with open work has fewer than `scheduler.wavePromoteAt` open cards, the next
   milestone's near-term backlog, one wave at a time. Each runs through the head's `promote_card` (scope cap, risk,
   undo log) with a comment naming why. A backlog card above `scheduler.scopeCap` is first split by the replan session
   into chained pieces under the cap, in the background (FIX-225): its first piece is promoted, the others follow by `dependsOn`, and a
-  failed split is told to the head once, never retried while the scope is the same. A spec-backed card is never split (its pieces would read back with the whole spec phase's scope): the head is told once to split the phase in the spec.
+  failed split is told to the head once, never retried while the scope is the same. A long-term backlog card is never
+  promoted or started by boros (ADR 0109): `planPromotions` drops it, `Economy.eligible` and `launch` refuse it, and
+  triage skips it; only the user's `promote_card` or a move to the near-term lane makes it Ready. `promote_card` and an
+  `update_card` taking a card out of the long-term lane run only when the user asked for them in the chat
+  (`longTermRefusal` in `heart/actions.ts`, the `asked` of FIX-232): the heart's own promotion, an operator, an
+  analysis proposal applied by itself and a head's automatic turn are refused. A plan is older than its awaits, so the
+  stored card decides again right before each promotion and over-cap split (`stillDue`), in the replan before it
+  creates pieces, in `launch` and after triage prepared a retry. A Ready card it holds (`longTermHolds`: directly or
+  through any unfinished card) is told to the head once, listed once in the digest, and named with the card and its
+  lane in a bite's answer and queued reason and in `inspect_scheduler`; it keeps no eat alive, is not open work of its
+  wave (`wavePromotions`) and is no candidate for a breaker's half-open try (`readyCached`). A spec-backed card is never split (its pieces would read back with the whole spec phase's scope): the head is told once to split the phase in the spec.
 - **Specs written by heads** (`pipeline/spec-docs.ts`, `specs/writer.ts`, ADR 0036): a head's `create_spec` holds
   one spec per repository. Each is rendered and checked with the spec reader first; any error refuses the whole
   action back to the chat, with the reader's errors, before anything is written. Each valid spec takes the next free
@@ -600,7 +610,8 @@ take the room); once a quota window of a runtime its turn may run on (the pick o
 Nightly grooming's actions pass a guard (`apps/heart/src/loops/grooming-guard.ts`, ADR 0104): the head batch runner
 refuses any action of a session marked as grooming other than `create_cards`, `update_card` and `cancel_card` before
 it runs or waits for the user, and `executeNow` judges those three: Ready and backlog cards no run holds, held in
-`editing` while the action runs; no priority change; an `update_card` that takes acceptance criteria or write scope
+`editing` while the action runs; no priority change; no lane change of a long-term backlog card (ADR 0109: the tick
+would promote it as near-term); an `update_card` that takes acceptance criteria or write scope
 from a card runs the HEART-114 replan instead, limited for grooming (`ReplanLimits`: at most the new cards the cap
 leaves, backlog pieces stay in the backlog, only Ready and backlog dependents move); cancels only of duplicates
 (`duplicate of <ID>`); at most `loops.dailyCardCap` new cards per project per day, each counted on the day it is

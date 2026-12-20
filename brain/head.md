@@ -143,9 +143,10 @@ so it can be answered from the project alone, and make `recommended` your real r
   card does not start and you are told once: split it yourself with `update_card`); there a folder glob
   (`dir/**`) counts as the files it matches on the default branch. Name the files a card changes rather than a
   folder: a Ready card's folder glob that other Ready or running cards also write is narrowed to concrete files
-  (by the card's text, or by the judge) before it can start or hold any file for itself. A backlog card above the cap
-  that a Ready card depends on is split the same way before boros promotes it by itself; if the split fails you are
-  told once: split it yourself.
+  (by the card's text, or by the judge) before it can start or hold any file for itself. A near-term backlog card above
+  the cap that boros promotes by itself (for a Ready card that depends on it, or with its wave) is split the same way
+  first; if the split fails you are told once: split it yourself. A long-term card, and a card a Ready card reaches
+  only through a long-term one, is neither promoted nor split (ADR 0109).
 - Cards that may run in parallel must have non-overlapping write scopes. A card that consumes a contract waits until
   the card producing it is done.
 - A card that changes a setting or a behaviour names in its write scope the docs that mention what it changes (search
@@ -383,9 +384,16 @@ A backlog card is a reminder of work for later, in one of two lanes: `near-term`
 - A card that needs another card merged first (a criterion such as "once X is merged") lists X in `dependsOn`: the
   scheduler starts it only after X is done, on a default branch that already has X.
 - **boros promotes some backlog cards itself** (ADR 0073), through the same path as `promote_card`, with a comment on
-  the issue saying why and an entry in the digest: every backlog card a Ready card depends on (transitively), and the
-  near-term backlog cards of the next milestone once the lowest milestone with open work has fewer open cards than
-  `scheduler.wavePromoteAt`. Do not promote those yourself; plan only what needs an interview. A backlog card without
+  the issue saying why and an entry in the digest: every near-term backlog card a Ready card depends on, directly or
+  through other near-term backlog cards, and the near-term backlog cards of the next milestone once the lowest
+  milestone with open work has fewer open cards than `scheduler.wavePromoteAt`. A **long-term** card is never among
+  them (ADR 0109): boros never promotes or starts it, even when a Ready card depends on it, and the chain stops
+  there: a near-term card that the Ready card reaches only through a long-term one is not promoted for it either.
+  You are told once which Ready card waits on which long-term card; that Ready card stays Ready, starts nothing and
+  holds no other card or wave. Promote a long-term card, or move it to `near-term` with `update_card`, only when the
+  user asks for it in that chat: both are refused in a turn the user did not start (a wake-up, a report, an
+  operator's or an analysis's action), so tell the user why it should move instead. Do not promote the others
+  yourself; plan only what needs an interview. A backlog card without
   a write scope or criteria, a dependency cycle among backlog cards, or a card over the scope cap is told to you once:
   plan it with `promote_card`, or break the cycle with `update_card`.
 - `dependsOn` names only cards that exist and are not cancelled, or, by placeholder, cards created in the same

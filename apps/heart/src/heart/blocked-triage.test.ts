@@ -466,6 +466,31 @@ describe("blocked-card triage of a card too wide for one run", () => {
     expect(triageNotes(t)[0]?.title).toContain(`triage split it into APP-1, ${second?.id}`);
   });
 
+  it("leaves the first piece in the long-term backlog when the user parks it while its retry is prepared (ADR 0109)", async () => {
+    const t = wideHeart();
+    await addCard(t, "APP-1", { writeScope: files(0, 4) });
+    await block(t, "APP-1", "attempt_cap", "The run reached the attempt cap twice, even after a wrap-up");
+    const prepare = t.heart.runner.prepareRetry.bind(t.heart.runner);
+    t.heart.runner.prepareRetry = async (...args: Parameters<typeof prepare>) => {
+      const done = await prepare(...args);
+      const card = t.backend.cards.get("app/APP-1");
+      if (!card) throw new Error("APP-1 is missing");
+      const parked = { ...card, status: "backlog" as const, backlog: "long-term" as const };
+      await t.backend.updateCard(t.project, parked);
+      t.heart.cacheCard("app", parked);
+      return done;
+    };
+    await triaged(t);
+
+    const [row] = triageRows(t.heart, "app", "APP-1");
+    expect(row).toMatchObject({
+      action: "split",
+      outcome: "split: the card was left in the long-term backlog",
+    });
+    expect(t.heart.cachedCard("app", "APP-1")).toMatchObject({ status: "backlog", backlog: "long-term" });
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("backlog");
+  });
+
   it("splits a card whose fang asks for smaller cards in place of its pending automatic retry", async () => {
     const t = wideHeart();
     await addCard(t, "APP-1", { writeScope: files(0, 4) });
@@ -781,3 +806,32 @@ describe("blocked-card triage history (sweep #49, #50)", () => {
 function FAIL(): never {
   throw new Error("missing card");
 }
+
+describe("blocked-card triage of a card moved to the long-term backlog (boros#1553, ADR 0109)", () => {
+  it("never brings back to Ready a card the user parked in the long-term backlog before triage acted", async () => {
+    const t = heartWith();
+    // The first heart dies after deciding, before acting: its read of the cards never returns.
+    const read = t.heart.cards.bind(t.heart);
+    t.heart.cards = (p) =>
+      t.heart.cachedCard("app", "APP-1")?.status === "blocked" ? new Promise(() => {}) : read(p);
+    await exhaustedReview(t);
+    await until(() => triageRows(t.heart, "app", "APP-1").length === 1);
+    expect(triageRows(t.heart, "app", "APP-1")[0]?.action).toBe("retry");
+
+    // Meanwhile the user parks it in the long-term backlog.
+    const card = t.backend.cards.get("app/APP-1");
+    if (!card) throw new Error("APP-1 is missing");
+    await t.backend.updateCard(t.project, { ...card, status: "backlog", backlog: "long-term" });
+
+    stopHeart();
+    const h = new Heart({ ...t.heart.d });
+    replaceHeart(h);
+    await h.cards(t.project);
+    await triaged({ heart: h });
+    await t.later(triageBackoffMs(0), h);
+
+    expect(triageRows(h, "app", "APP-1")[0]?.outcome).toBe("skipped: the card is in the long-term backlog");
+    expect(h.cachedCard("app", "APP-1")?.status).toBe("backlog");
+    expect(retryComments(t)).toHaveLength(0);
+  });
+});

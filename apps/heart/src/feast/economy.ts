@@ -1,5 +1,6 @@
 import type { Card, EventName, FeastState, FeastUpdate, RuntimeId, UsageSnapshot } from "@boros/shared";
 import type { Db } from "../db/database";
+import { isLongTerm } from "../scheduler/promotion";
 import { effectiveRisk } from "../scheduler/risk";
 import type { SettingsStore } from "../settings/store";
 import { actualShares, nextProject, type ProjectFeastState } from "./allocate";
@@ -298,12 +299,13 @@ export class Economy {
   /**
    * Which cards a project may start: everything while eating; only eligible risks under self-consumption. Whether
    * self-consumption is on is {@link hungry}'s to say: this filter is also read for cards a bite or a reservation
-   * weighs, with the mode off.
+   * weighs, with the mode off. Never a long-term backlog card, under an eat or self-consumption (ADR 0109).
    */
   eligible(project: string): (c: Card) => boolean {
     const risks = this.d.settings.get().selfConsumption.eligibleRisks;
     return (c) =>
       !this.locked(project) &&
+      !isLongTerm(c) &&
       (this.eatState(project).state === "eating" ||
         this.probes.has(project) ||
         risks.includes(effectiveRisk(c, project, this.d.settings.get())));

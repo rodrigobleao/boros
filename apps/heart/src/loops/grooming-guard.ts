@@ -6,6 +6,7 @@ import type { Heart } from "../heart";
 import { CLOCK_SKEW_MS, sameTitle } from "../heart/head-batches";
 import { splitKey } from "../pipeline/replan";
 import { scopeMatcher } from "../pipeline/write-request";
+import { isLongTerm } from "../scheduler/promotion";
 import { isGlob } from "../scheduler/scope-refresh";
 import type { HeadAction } from "../sessions/protocol";
 
@@ -15,7 +16,8 @@ import type { HeadAction } from "../sessions/protocol";
  *
  * - `create_cards`, `update_card` and `cancel_card`, and only on Ready and backlog cards no run holds; anything else (a
  *   `promote_card`, a command, an action on a running, in-review or done card) is refused with the reason.
- * - an `update_card` never changes a priority (the order is the heart's critical path), and it may add to a card's
+ * - an `update_card` never moves a long-term backlog card to the near-term lane (ADR 0109: only the user releases it,
+ *   and a near-term card is promoted by the tick), never changes a priority (the order is the heart's critical path), and it may add to a card's
  *   acceptance criteria and write scope but never take from them: one that drops or replaces a criterion or a scope
  *   entry narrows the card, and is a split. The HEART-114 replan, the one splitting routine, then narrows the card in
  *   place and creates its remainder as new cards chained to it by dependsOn, within the daily cap.
@@ -230,6 +232,9 @@ export function groomingRefusal(c: GroomingCheck): string | null {
     const priority = PRIORITY_FIELDS.filter((f) => action.changes[f] !== undefined);
     if (priority.length > 0)
       return `grooming never changes priorities (${priority.join(", ")}): the order is the heart's critical path (ADR 0104)`;
+    // A near-term card is promoted by the tick (ADR 0073): moving a long-term one there would release it (ADR 0109).
+    if (isLongTerm(card) && action.changes.lane !== undefined && action.changes.lane !== card.backlog)
+      return `${card.id} is in the long-term backlog: only the user moves it to ${action.changes.lane} (with promote_card or update_card), never grooming (ADR 0109)`;
     if (!narrows(card, action.changes)) return null;
     // A card too large is split by the replan: what must hold for it to run.
     const beside = Object.keys(action.changes).filter((f) => !SPLIT_FIELDS.has(f));

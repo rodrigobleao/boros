@@ -53,7 +53,15 @@ import { isCriticalFix, pickPreemptable } from "../scheduler/express";
 import { memoryInUse } from "../scheduler/machine";
 import { decideParallelism, diskLimit, type LoadSignals } from "../scheduler/parallel";
 import { specHoldReason, unproducedContracts } from "../scheduler/preflight";
-import { type Promotion, planPromotions } from "../scheduler/promotion";
+import {
+  dependencyPromotions,
+  heldByLongTerm,
+  isLongTerm,
+  longTermHolds,
+  longTermReason,
+  type Promotion,
+  planPromotions,
+} from "../scheduler/promotion";
 import { type QueueLine, queueEntries } from "../scheduler/ready-queue";
 import { effectiveRisk } from "../scheduler/risk";
 import { parseScope, type Scope, scopesOverlap } from "../scheduler/scope";
@@ -684,10 +692,12 @@ export class HeartScheduling {
     const now = this.now();
     const resuming = new Set(this.resumeList());
     const ready = new Map<string, Card[]>();
+    // A Ready card a long-term backlog card holds never starts: it is no candidate for a breaker's one try (ADR 0109).
+    const parked = heldByLongTerm(cards);
     const readyIn = (project: string): Card[] => {
       const known = ready.get(project);
       if (known) return known;
-      const list = cards.filter((c) => c.project === project && c.status === "ready");
+      const list = cards.filter((c) => c.project === project && c.status === "ready" && !parked.has(c.id));
       ready.set(project, list);
       return list;
     };
@@ -889,7 +899,9 @@ export class HeartScheduling {
    * candidates, nor is a card a spec hold holds (a spec hold never degrades: see `degrades`).
    */
   holdPicture(this: Heart, slug: string, cards: Card[]): { holds: Hold[]; degraded: Card[] } {
-    const ready = cards.filter((c) => c.status === "ready" && !isHeartCard(c));
+    // Not the cards a long-term backlog card holds (ADR 0109): none can be a breaker's half-open try.
+    const parked = heldByLongTerm(cards);
+    const ready = cards.filter((c) => c.status === "ready" && !isHeartCard(c) && !parked.has(c.id));
     if (ready.length === 0) return { holds: [], degraded: [] };
     const eligible = this.dispatchable(slug);
     const unproduced = unproducedContracts(cards);
@@ -987,7 +999,9 @@ export class HeartScheduling {
    * a quota wake-up (its wakeAt) or an open breaker (its halfOpenAt). Null otherwise: the eat ends as before.
    */
   heldUntil(this: Heart, slug: string, cards: Card[]): string | null {
-    const ready = cards.filter((c) => c.status === "ready" && !isHeartCard(c));
+    // A card a long-term backlog card holds waits for no expiry, and never keeps an eat (ADR 0109).
+    const parked = heldByLongTerm(cards);
+    const ready = cards.filter((c) => c.status === "ready" && !isHeartCard(c) && !parked.has(c.id));
     const now = this.now();
     const breaker = this.safety.breakers.view(slug);
     return heldOnlyUntil(
@@ -1016,7 +1030,9 @@ export class HeartScheduling {
     const active = this.activeCount();
     const out: IdleWithWork[] = [];
     for (const [slug, cards] of input.cardsBy) {
-      const ready = cards.filter((c) => c.status === "ready" && !isHeartCard(c));
+      // A card a long-term backlog card holds is not idle work: boros never starts that card's dependency (ADR 0109).
+      const parked = heldByLongTerm(cards);
+      const ready = cards.filter((c) => c.status === "ready" && !isHeartCard(c) && !parked.has(c.id));
       // Quota is available unless the window Feast plans around is known full: an unknown reading holds nothing back.
       const quota = this.economy.quotaRoom() || this.economy.windowPct() === null;
       if (ready.length === 0 || !quota) continue;
@@ -1059,9 +1075,14 @@ export class HeartScheduling {
     );
   }
 
-  /** The project's Ready cards as the heart last stored them: the candidates for a half-open breaker's one try. */
+  /**
+   * The project's Ready cards as the heart last stored them: the candidates for a half-open breaker's one try. Never
+   * one a long-term backlog card holds (ADR 0109): it cannot start, so as the try it would hold every other card.
+   */
   readyCached(this: Heart, project: string): Card[] {
-    return this.cachedCards(project).filter((c) => c.status === "ready");
+    const cards = this.cachedCards(project);
+    const parked = heldByLongTerm(cards);
+    return cards.filter((c) => c.status === "ready" && !parked.has(c.id));
   }
 
   /** Why a card cannot take its files now because they are reserved for an aged card ahead of it, or null (FIX-99). */
@@ -1247,6 +1268,10 @@ export class HeartScheduling {
   launch(this: Heart, project: Project, picked: Card, express = false, degraded = false): void {
     const key = `${project.slug}/${picked.id}`;
     if (this.running.has(key) || this.editing.has(key)) return;
+    // A long-term backlog card never starts, whichever path picked it (ADR 0109): only the user makes it Ready.
+    // The pick may be older than the user's change (a promotion undone, the card parked): the stored card decides.
+    const stored = this.cachedCard(project.slug, picked.id);
+    if (isLongTerm(picked) || (stored && isLongTerm(stored))) return;
     // Every way a card starts passes here: a kill switch or an open breaker refuses it (HEART-36). A start in the one
     // slot of a degraded hold (boros#1424) passes the breaker, never the kill switch.
     const ready = picked.status === "ready" ? this.readyCached(project.slug) : [];
@@ -1934,8 +1959,12 @@ export class HeartScheduling {
 
     // A project held by a kill switch or an open breaker keeps its eat: its cards start once the hold ends (HEART-36).
     // So does one with a Ready card whose write scope the judge decides or a replan splits (FIX-170).
-    const scopePendingIn = (p: string) =>
-      (cardsBy.get(p) ?? []).some((c) => c.status === "ready" && this.scopePending(p, c.id));
+    // Never for a Ready card a long-term backlog card holds: it waits for the user, and keeps no eat (ADR 0109).
+    const scopePendingIn = (p: string) => {
+      const cards = cardsBy.get(p) ?? [];
+      const parked = heldByLongTerm(cards);
+      return cards.some((c) => c.status === "ready" && !parked.has(c.id) && this.scopePending(p, c.id));
+    };
     // And one with a blocked card waiting for its automatic retry (FIX-207): idle, nothing would start it once Ready.
     // An overlapping tick's retry counts while it is being prepared, and one that ended during this tick, whose Ready
     // card this tick's lists may miss, leaves the end to the next tick.
@@ -1999,7 +2028,8 @@ export class HeartScheduling {
 
   /**
    * Promotes the backlog cards boros starts by itself (HEART-148, ADR 0073): the backlog dependencies of Ready cards,
-   * transitively, and the next milestone's near-term backlog once the lowest is nearly done. Each goes through the
+   * transitively, and the next milestone's near-term backlog once the lowest is nearly done; never a long-term card
+   * (ADR 0109), whose Ready dependents are told to the head once instead. Each goes through the
    * head's promote_card (scope cap, risk, audit in the digest) and gets a comment saying why. A dependency cycle and a
    * card that cannot be promoted are told to the head once. Whether anything was promoted.
    */
@@ -2018,12 +2048,19 @@ export class HeartScheduling {
         `${project.slug}/cycle/${cycle.join(",")}`,
         `Backlog cards ${[...cycle, cycle[0]].join(" → ")} depend on one another in a cycle: boros promotes none of them. Break the cycle with update_card.`,
       );
+    // A Ready card a long-term backlog card holds waits for the user (ADR 0109): said once per card and dependency.
+    for (const hold of longTermHolds(cards))
+      once(`${project.slug}/long-term/${hold.card}/${hold.dependency}`, longTermReason(hold));
     if (plan.promotions.length === 0) return false;
     runs.busy.add(project.slug);
     let promoted = false;
     try {
       const cap = this.d.settings.get().scheduler.scopeCap;
-      for (const p of plan.promotions) {
+      for (const planned of plan.promotions) {
+        // The plan is older than every await of this loop: the user may have parked the card long-term, or one on
+        // its way to the Ready card that needs it, since (ADR 0109). The stored cards decide.
+        const p = this.stillDue(project.slug, planned);
+        if (!p) continue;
         const c = p.card;
         // A card above the cap cannot be promoted as it is (FIX-225): a replan session splits it into chained pieces
         // under the cap, in the background (it never holds up the tick, FIX-97). The next tick promotes the first
@@ -2044,6 +2081,9 @@ export class HeartScheduling {
           runs.splitting.add(key);
           void this.replan(project, c, capReason(c, cap))
             .then((r) => {
+              // Parked long-term while it was being split: nothing failed, and nothing is promoted (ADR 0109).
+              const now = this.cachedCard(project.slug, c.id);
+              if (now && isLongTerm(now)) return;
               if (!r.ok || !r.pieces[0]) {
                 runs.told.add(key);
                 const text = `${c.id} cannot be promoted by boros (${promotionReason(p)}): its write scope is above scheduler.scopeCap and the split failed (${r.ok ? "no piece" : r.reason}). Split it with update_card or promote_card.`;
@@ -2092,6 +2132,21 @@ export class HeartScheduling {
       runs.busy.delete(project.slug);
     }
     return promoted;
+  }
+
+  /**
+   * A planned promotion as the stored cards have it now, or null when it is no longer due: the card left the backlog
+   * or was parked long-term, or (a dependency promotion) no Ready card reaches it any more without passing a
+   * long-term card (ADR 0109).
+   */
+  stillDue(this: Heart, slug: string, planned: Promotion): Promotion | null {
+    const cards = this.cachedCards(slug);
+    const card = cards.find((c) => c.id === planned.card.id);
+    if (card?.status !== "backlog" || isLongTerm(card)) return null;
+    if (planned.neededBy === undefined) return { ...planned, card };
+    // Still needed by a Ready card; the plan's own reason (the Ready card the chain started from) is kept.
+    const needed = dependencyPromotions(cards).promotions.some((p) => p.card.id === card.id);
+    return needed ? { ...planned, card } : null;
   }
 
   /** Whether an automatic retry of the card was claimed and is being prepared now (its card is still blocked). */
