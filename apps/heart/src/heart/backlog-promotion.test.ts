@@ -133,7 +133,7 @@ describe("a backlog dependency above the scope cap (FIX-225)", () => {
       { title: "Two", acceptance: ["b"], writeScope: wide.slice(2) },
     ],
   };
-  async function wideSeed(answer: string, asked: string[] = []) {
+  async function wideSeed(answer: string, asked: string[] = [], dependency: Partial<Card> = {}) {
     const t = setup({
       respond: (opts) => {
         if (opts.level === "investigator") {
@@ -159,7 +159,7 @@ describe("a backlog dependency above the scope cap (FIX-225)", () => {
         }),
       );
     await make("APP-1", { status: "ready", dependsOn: ["APP-2"] });
-    await make("APP-2", { status: "backlog", backlog: "near-term", writeScope: wide });
+    await make("APP-2", { status: "backlog", backlog: "near-term", writeScope: wide, ...dependency });
     return t;
   }
 
@@ -183,6 +183,23 @@ describe("a backlog dependency above the scope cap (FIX-225)", () => {
       "src/wide/f1.test.ts",
     ]);
     expect(t.backend.cards.get("app/APP-1")?.dependsOn).toEqual([second?.id]);
+  });
+
+  it("never replans a spec-backed dependency above the cap and tells the head once to split its phase", async () => {
+    const asked: string[] = [];
+    const t = await wideSeed(`\`\`\`boros-replan\n${JSON.stringify(pieces)}\n\`\`\``, asked, {
+      spec: { dir: "specs/001-wide", phase: "US1" },
+    });
+    for (let i = 0; i < 4; i++) {
+      t.heart.economy.setEat("app", "eating", null);
+      await t.heart.tick();
+      await t.heart.idle();
+    }
+    expect(asked).toHaveLength(0);
+    expect(t.backend.cards.get("app/APP-2")?.status).toBe("backlog");
+    expect([...t.backend.cards.values()].some((c) => c.title === "Two")).toBe(false);
+    expect(t.logged.filter((l) => l.includes("APP-2 cannot be promoted by boros"))).toHaveLength(1);
+    expect(t.logged.some((l) => l.includes("backed by a spec"))).toBe(true);
   });
 
   it("tells the head once when the split fails, and does not ask again", async () => {
