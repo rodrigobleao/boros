@@ -411,7 +411,8 @@ runs. One action follows, checked in this order:
   its reason by `irreversibleStep`; #1296, #1525, ADR 0095). Only the stop's own words count: a `review_exhausted`
   stop is read by its header alone, since the rest quotes the open findings, and any other stop loses only the
   passages it attributes to a source (`the log says "…"`), so a command in backticks or quotes and a fang's own
-  `Still open:` list still count. Whatever else the stop allows, triage drops its pending
+  `Still open:` list still count. The operator's blocked-card diagnosis reads a stop the same way: it passes the
+  stop's recorded cause to `irreversibleStep` (#1547). Whatever else the stop allows, triage drops its pending
   automatic retry (ADR 0040) and tells the human once per cause, with options to take the step themselves, narrow the
   card or cancel it (an earlier escalation for the bound does not count); a later such stop is **held**: its
   automatic retry is dropped and nothing else is done;

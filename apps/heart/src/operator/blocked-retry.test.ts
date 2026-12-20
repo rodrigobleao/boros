@@ -123,6 +123,7 @@ function world(
       throw e;
     },
   };
+  const irreversibleReads: Array<{ reason: string; cause: string }> = [];
   const charged: Array<{ tokens: number; turns: number }> = [];
   const warnings: string[] = [];
   const notes: string[] = [];
@@ -137,7 +138,10 @@ function world(
     triaging: () => opts.triaging?.() ?? false,
     hold: () => opts.hold?.() ?? null,
     // The triage's own reading of a stop reason (heart/blocked-triage.ts irreversibleStep), in short.
-    irreversible: (reason) => (/credentials?|api key/i.test(reason) ? "credentials" : null),
+    irreversible: (reason, cause) => {
+      irreversibleReads.push({ reason, cause });
+      return /credentials?|api key/i.test(reason) ? "credentials" : null;
+    },
     current: async (_p, id) => {
       opts.reading?.();
       return card(id, statuses.get(id) ?? "blocked");
@@ -214,6 +218,7 @@ function world(
     calls,
     runtime,
     charged,
+    irreversibleReads,
     warnings,
     notes,
     diagnosis,
@@ -339,6 +344,17 @@ describe("what the diagnosis never acts on (boros#1455)", () => {
     expect(w.diagnosis.tried("app", "APP-1", "review_exhausted")).toBe(false);
     // The ladder is still its fallback.
     expect(first.climbed.map((o) => o.outcome)).toEqual(["waiting"]);
+  });
+
+  it("reads a stop for irreversible steps with the stop's cause, as triage does", async () => {
+    const w = world();
+    w.recovery.spendRescue("app", "APP-1");
+    w.block("APP-1", "review_exhausted", REASON);
+    await w.diagnosis.pass(project, [card("APP-1")]);
+    expect(w.irreversibleReads.length).toBeGreaterThan(0);
+    expect(w.irreversibleReads.every((r) => r.cause === "review_exhausted" && r.reason === REASON)).toBe(
+      true,
+    );
   });
 
   it("drops the instruction when the card stopped again while it was diagnosed", async () => {
