@@ -2,6 +2,7 @@ import type { Card } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { newCard, replaceHeart, setup, stopHeart, until } from "../../test/heart-setup";
 import { Heart } from "../heart";
+import { describeHeartAction } from "./support";
 
 afterEach(stopHeart);
 
@@ -283,5 +284,74 @@ describe("a lick all interview whose action keeps failing (FIX-242)", () => {
     await until(() => t.state().join() === "waiting");
     await t.heart.idle();
     expect(t.heard).toEqual([]);
+  });
+});
+
+describe("update_heart cut by its own restart (boros#1657)", () => {
+  const update = { action: "update_heart", reason: "newest release" };
+  type T = Awaited<ReturnType<typeof board>>;
+  /** updateNow answers `outcomes` in order; a null outcome is the process exiting inside it. */
+  function updating(t: T, outcomes: ("current" | null)[]) {
+    let calls = 0;
+    t.heart.updater.updateNow = async () => {
+      const next = outcomes[calls++];
+      if (next === null || next === undefined) return new Promise<never>(() => {});
+      return { outcome: next, release: "v0.1.0", why: null } as never;
+    };
+    return () => calls;
+  }
+  it("does not replay the action its own restart cut, and posts nothing in the chat", async () => {
+    const t = await board([update]);
+    const calls = updating(t, [null]);
+    void t.heart.chat(t.head.id, "go");
+    await until(() => calls() === 1);
+    expect(t.states()).toEqual(["running"]);
+    const next = await restart(t);
+    expect(calls()).toBe(1);
+    expect(t.states()).toEqual(["done"]);
+    const told = next.sessions
+      .messages(t.head.id)
+      .filter((m) => m.role === "system")
+      .map((m) => m.text);
+    expect(told.filter((text) => /taken effect|newest version/.test(text))).toEqual([]);
+  });
+
+  /** The nth audit of the heart's undo log goes nowhere: the heart stopped before it was written. */
+  function loseAudit(t: T, nth: number) {
+    const record = t.heart.undoLog.record.bind(t.heart.undoLog);
+    let n = 0;
+    t.heart.undoLog.record = (input) =>
+      ++n === nth ? ({ ...input, id: "lost", at: new Date().toISOString() } as never) : record(input);
+  }
+
+  it("runs the second of two identical updates as a fresh action when it was cut before its own audit", async () => {
+    const t = await board([]);
+    const calls = updating(t, ["current", null]);
+    loseAudit(t, 2);
+    // A head's message runs a block written twice once, so the batch is opened as a restart finds it.
+    const id = t.heart.openBatch("app", t.head.id, [{ action: update }, { action: update }] as never, false, true);
+    void t.heart.runBatch(id);
+    await until(() => calls() === 2);
+    expect(t.states()).toEqual(["done", "running"]);
+    // The first action's entry is not this action's: it runs again, once.
+    await restart(t);
+    expect(calls()).toBe(3);
+  });
+
+  it("ignores an identical entry another chat of the project made before the action began", async () => {
+    const t = await board([update]);
+    const calls = updating(t, [null]);
+    loseAudit(t, 1);
+    const summary = describeHeartAction(update as never);
+    const stamp = t.heart.stampAudit.bind(t.heart);
+    t.heart.stampAudit = (...args) => {
+      t.heart.undoLog.record({ project: "app", card: "heart", action: "update_heart", summary, before: null });
+      stamp(...args);
+    };
+    void t.heart.chat(t.head.id, "go");
+    await until(() => calls() === 1);
+    await restart(t);
+    expect(t.db.all("SELECT position, state, result FROM head_actions")).toEqual([]);
+    expect(calls()).toBe(2);
   });
 });
