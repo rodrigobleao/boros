@@ -62,7 +62,10 @@ async function perform(app: Application, pending: PendingEffect): Promise<Stream
       return { type: "ReportSeal", step, commit };
     }
     case "Integrate":
-      return { type: "ReportIntegration", outcome: await app.workspaces.integrate(project, stream) };
+      return {
+        type: "ReportIntegration",
+        outcome: await app.workspaces.integrate(project, stream, effect.head),
+      };
   }
 }
 

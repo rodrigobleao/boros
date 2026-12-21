@@ -90,6 +90,8 @@ export function evolve(state: StreamState, event: StreamEvent): StreamState {
     case "StreamMerged":
       return from(state, "integrating", event, () => ({ status: "merged", commit: event.commit }));
     case "StreamParked":
-      return isInFlight(state) ? { status: "parked", reason: event.reason } : inconsistent(state, event);
+      return isInFlight(state)
+        ? { status: "parked", reason: event.reason, detail: event.detail }
+        : inconsistent(state, event);
   }
 }

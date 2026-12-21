@@ -1,0 +1,70 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
+import { createRepository } from "@boros/workspace-git/testing";
+import { type Request, RequestSchema } from "../commands.ts";
+
+/**
+ * The gate of the test project. It fails while any text file at the top says BROKEN, and also when
+ * left.txt and right.txt are both there: two changes that pass alone and break together.
+ */
+const CHECK_SCRIPT = `import { existsSync, readdirSync, readFileSync } from "node:fs";
+const texts = readdirSync(".").filter((name) => name.endsWith(".txt"));
+const broken = texts.some((name) => readFileSync(name, "utf8").includes("BROKEN"));
+const clash = existsSync("left.txt") && existsSync("right.txt");
+process.exit(broken || clash ? 1 : 0);
+`;
+
+export type TestInstallation = {
+  readonly folder: string;
+  readonly dataDir: string;
+  readonly project: ProjectConfig;
+  remove(): void;
+};
+
+/** A project with one commit and one gate, in a folder of its own, and an empty data folder. */
+export async function installTestProject(): Promise<TestInstallation> {
+  const folder = mkdtempSync(join(tmpdir(), "boros-scenario-"));
+  const repository = await createRepository(folder, {
+    "README.md": "A shop.\n",
+    "prices.txt": "10\n",
+    "check.mjs": CHECK_SCRIPT,
+  });
+  const project = ProjectConfigSchema.parse({
+    id: "shop",
+    organization: "acme",
+    repository,
+    gates: [{ name: "check", command: ["node", "check.mjs"] }],
+  });
+  return {
+    folder,
+    dataDir: join(folder, "data"),
+    project,
+    remove: () => rmSync(folder, { recursive: true, force: true }),
+  };
+}
+
+type FileToWrite = {
+  readonly title: string;
+  readonly path: string;
+  readonly content: string;
+  readonly waitMs?: number;
+};
+
+/** A request whose steps each write one file, optionally after a pause. */
+export function requestOf(stream: string, ...files: FileToWrite[]): Request {
+  return RequestSchema.parse({
+    stream,
+    intent: "Sell books in the shop.",
+    steps: files.map(({ title, path, content, waitMs }) => ({
+      title,
+      script: {
+        actions: [
+          ...(waitMs === undefined ? [] : [{ kind: "wait", ms: waitMs }]),
+          { kind: "write", path, content },
+        ],
+      },
+    })),
+  });
+}

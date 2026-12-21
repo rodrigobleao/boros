@@ -52,6 +52,8 @@ the API is stable.
 - **Core.** Streams of work, an event log, a scheduler, budgets, gates by risk tier, merge by risk tier.
 - **Agents.** Claude and Codex under one contract, other vendors through the Agent Client Protocol, a
   scripted runtime for tests and replays.
+- **Context.** Code intelligence behind one port: a built-in map of modules, and graphify as a second
+  adapter. It serves planning, navigation, scheduling by area and the choice of tests to run.
 - **Autonomy.** Decisions without consultation, a resolution ladder for stuck work, an active search for
   bugs, and improvement of itself under a budget cap.
 - **Governance.** Organizations, projects, people and roles; sign-in by passkey and OIDC; an exportable
@@ -133,17 +135,17 @@ The kernel starts from zero. The knowledge does not.
 
 ## Plan
 
-| Phase                        | Delivers                                                               |
-| ---------------------------- | ---------------------------------------------------------------------- |
-| 0. Foundation                | This repository: harness, first kernel types, founding documents       |
-| 1. Kernel skeleton           | Stream, event log, outbox, scheduler, scripted runtime, local gates    |
-| 2. Real agents and fast lane | Claude and Codex adapters under contract, budgets, routing, telemetry  |
-| 3. Streams and verification  | Several steps, risk tiers, review with evidence, the resolution ladder |
-| 4. API and governance        | OpenAPI, CLI, organizations, roles, OIDC, audit trail                  |
-| 5. Scale and operation       | Postgres, remote runners, containers, secrets, deployment              |
-| 6. Integrations              | GitHub App, a second forge, a tracker, notices, enterprise models      |
-| 7. Security and cutover      | Threat model, signed releases, this branch becomes the trunk           |
-| 8. Self-improvement          | boros works on itself, under its cap and with a metric per change      |
+| Phase                        | Delivers                                                                                 |
+| ---------------------------- | ---------------------------------------------------------------------------------------- |
+| 0. Foundation                | This repository: harness, first kernel types, founding documents                         |
+| 1. Kernel skeleton           | Stream, event log, outbox, scheduler, scripted runtime, local gates                      |
+| 2. Real agents and fast lane | Claude and Codex adapters under contract, budgets, routing, telemetry                    |
+| 3. Streams and verification  | Planning with code intelligence, risk tiers, review with evidence, the resolution ladder |
+| 4. API and governance        | OpenAPI, CLI, organizations, roles, OIDC, audit trail                                    |
+| 5. Scale and operation       | Postgres, remote runners, containers, secrets, deployment                                |
+| 6. Integrations              | GitHub App, a second forge, a tracker, notices, enterprise models                        |
+| 7. Security and cutover      | Threat model, signed releases, this branch becomes the trunk                             |
+| 8. Self-improvement          | boros works on itself, under its cap and with a metric per change                        |
 
 Each phase ends with a demonstration and a measurement. boros works on itself only in phase 8. Until
 then, the real test is building another project, which is what it is for.

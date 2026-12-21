@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
@@ -60,6 +60,23 @@ describe("a workspace", () => {
     expect(await gitOutput(path, ["rev-parse", "HEAD"])).toBe(sealed);
   });
 
+  it("is created again when its folder was left half created", async () => {
+    mkdirSync(join(root, `case-${cases}`, "workspaces", "stream-1"), { recursive: true });
+    const { path } = await workspaces.prepare(project, first);
+    expect(readFileSync(join(path, "README.md"), "utf8")).toBe("A shop.\n");
+  });
+
+  it("is not blocked by a lock that a dead process left behind", async () => {
+    const { path } = await workspaces.prepare(project, first);
+    const gitDir = await gitOutput(path, ["rev-parse", "--absolute-git-dir"]);
+    writeFileSync(join(gitDir, "index.lock"), "");
+    writeFileSync(join(project.repository, "refs", "heads", "main.lock"), "");
+    writeFileSync(join(path, "model.txt"), "a book");
+
+    const commit = await workspaces.seal(project, first, label);
+    expect(await workspaces.integrate(project, first, commit)).toEqual({ kind: "merged", commit });
+  });
+
   it("cannot be located before it was prepared", async () => {
     await expect(workspaces.locate(project, first)).rejects.toThrow("is missing");
   });
@@ -95,26 +112,27 @@ describe("sealing a step", () => {
 describe("integrating a stream", () => {
   it("moves the trunk to the commit of the stream", async () => {
     const commit = await work(first, "model.txt", "a book");
-    expect(await workspaces.integrate(project, first)).toEqual({ kind: "merged", commit });
+    expect(await workspaces.integrate(project, first, commit)).toEqual({ kind: "merged", commit });
     expect(await commitAt(project.repository, "main")).toBe(commit);
     expect(await fileAt(project.repository, "main", "model.txt")).toBe("a book");
   });
 
   it("answers the same when it is repeated", async () => {
     const commit = await work(first, "model.txt", "a book");
-    await workspaces.integrate(project, first);
-    expect(await workspaces.integrate(project, first)).toEqual({ kind: "merged", commit });
+    await workspaces.integrate(project, first, commit);
+    expect(await workspaces.integrate(project, first, commit)).toEqual({ kind: "merged", commit });
     expect(await subjectsOf(project.repository, "main")).toEqual(["Add the book model", "Start the project"]);
   });
 
   it("rebases a stream when the trunk moved, and merges it on the next call", async () => {
-    await work(first, "model.txt", "a book", "Add the model");
-    await work(second, "endpoint.txt", "GET /books", "Add the endpoint");
-    await workspaces.integrate(project, first);
+    const model = await work(first, "model.txt", "a book", "Add the model");
+    const endpoint = await work(second, "endpoint.txt", "GET /books", "Add the endpoint");
+    await workspaces.integrate(project, first, model);
 
-    const rebased = await workspaces.integrate(project, second);
-    expect(rebased.kind).toBe("rebased");
-    expect(await workspaces.integrate(project, second)).toMatchObject({ kind: "merged" });
+    const rebased = await workspaces.integrate(project, second, endpoint);
+    if (rebased.kind !== "rebased") throw new Error(`Expected a rebase, got ${rebased.kind}.`);
+    expect(await commitAt(project.repository, "main")).toBe(model);
+    expect(await workspaces.integrate(project, second, rebased.head)).toMatchObject({ kind: "merged" });
     expect(await subjectsOf(project.repository, "main")).toEqual([
       "Add the endpoint",
       "Add the model",
@@ -122,13 +140,24 @@ describe("integrating a stream", () => {
     ]);
   });
 
-  it("reports a conflict, leaves the trunk alone and leaves the workspace usable", async () => {
-    await work(first, "prices.txt", "12\n", "Raise the price");
-    await work(second, "prices.txt", "8\n", "Lower the price");
-    const merged = await workspaces.integrate(project, first);
+  it("sends back to the gates a branch that moved after it was verified, and leaves the trunk alone", async () => {
+    const verified = await work(first, "model.txt", "a book");
+    const trunkBefore = await commitAt(project.repository, "main");
+    const { path } = await workspaces.locate(project, first);
+    writeFileSync(join(path, "later.txt"), "added after the gates ran");
+    const moved = await workspaces.seal(project, first, { ...label, attempt: 2 });
 
-    expect(await workspaces.integrate(project, second)).toEqual({ kind: "conflict" });
-    expect(await commitAt(project.repository, "main")).toBe(merged.kind === "merged" ? merged.commit : "");
+    expect(await workspaces.integrate(project, first, verified)).toEqual({ kind: "rebased", head: moved });
+    expect(await commitAt(project.repository, "main")).toBe(trunkBefore);
+  });
+
+  it("reports a conflict, leaves the trunk alone and leaves the workspace usable", async () => {
+    const raised = await work(first, "prices.txt", "12\n", "Raise the price");
+    const lowered = await work(second, "prices.txt", "8\n", "Lower the price");
+    await workspaces.integrate(project, first, raised);
+
+    expect(await workspaces.integrate(project, second, lowered)).toEqual({ kind: "conflict" });
+    expect(await commitAt(project.repository, "main")).toBe(raised);
     const { path } = await workspaces.locate(project, second);
     expect(await gitOutput(path, ["status", "--porcelain"])).toBe("");
     expect(readFileSync(join(path, "prices.txt"), "utf8")).toBe("8\n");

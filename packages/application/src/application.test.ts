@@ -102,7 +102,11 @@ describe("a planned stream", () => {
     plan(app, stream, twoSteps);
     await runUntilIdle(app);
 
-    expect(statusOf(app, stream)).toEqual({ status: "parked", reason: "attempts_exhausted" });
+    expect(statusOf(app, stream)).toEqual({
+      status: "parked",
+      reason: "attempts_exhausted",
+      detail: "The gate tests failed.",
+    });
     expect(app.world.trunk).toBe(trunkBefore);
   });
 });
@@ -166,7 +170,11 @@ describe("an adapter that fails", () => {
     await runUntilIdle(app);
 
     expect(calls).toBe(3);
-    expect(statusOf(app, stream)).toEqual({ status: "parked", reason: "effect_failed" });
+    expect(statusOf(app, stream)).toEqual({
+      status: "parked",
+      reason: "effect_failed",
+      detail: "the disk is full",
+    });
   });
 });
 

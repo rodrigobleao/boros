@@ -82,13 +82,37 @@ unit in the name and one line saying why this value.
 
 ## Packages
 
-| Package                        | Phase   | Holds                                             |
-| ------------------------------ | ------- | ------------------------------------------------- |
-| `packages/kernel`              | 0       | Ids, envelopes. Streams and scheduling in phase 1 |
-| `tools/verify`                 | 0       | Repository rules                                  |
-| `packages/application`         | 1       | Use cases and ports                               |
-| `packages/adapters/*`          | 1 on    | One folder per adapter                            |
-| `packages/runner`              | 1       | The process that owns one agent session           |
-| `packages/api`, `packages/cli` | 1 and 4 | Surfaces                                          |
-| `skills`                       | 2       | shape, implement, review, diagnose                |
-| `config`                       | 1       | Policy files                                      |
+| Package                              | Since   | Holds                                                                |
+| ------------------------------------ | ------- | -------------------------------------------------------------------- |
+| `packages/kernel`                    | Phase 0 | Envelopes, the state machine of a stream, effects, scheduler, policy |
+| `packages/application`               | Phase 1 | Handling a command, dispatching an effect, the loop, and the ports   |
+| `packages/adapters/store-sqlite`     | Phase 1 | Commands, events and effects in one SQLite file                      |
+| `packages/adapters/workspace-git`    | Phase 1 | One worktree per stream, and the way into the trunk                  |
+| `packages/adapters/runtime-scripted` | Phase 1 | A runtime that follows a script, for tests and replays               |
+| `packages/adapters/gates-command`    | Phase 1 | Gates that are commands of the project                               |
+| `packages/cli`                       | Phase 1 | The `boros` command and the wiring of adapters                       |
+| `tools/verify`                       | Phase 0 | Repository rules                                                     |
+
+Real agent runtimes, the runner process and policy files arrive in phase 2. The API arrives in phase 4.
+
+## The life of a request
+
+1. A command is recorded. In the same transaction, the rules of the stream decide which events happen,
+   and each event that needs the outside world leaves an effect to carry out.
+2. The dispatcher takes the oldest pending effect and carries it out through a port: prepare a
+   workspace and run the step, run the gates, commit, or move the trunk.
+3. The answer comes back as a report, which is a command like any other. The report and the completion
+   of the effect are recorded together.
+4. The scheduler starts the next step of the oldest ready streams, within what the policy allows.
+
+## Dying at any moment
+
+Everything boros knows is in the store, so the process may be killed and started again at any point.
+
+- Between steps 1 and 3 an effect may run twice. Every operation of an adapter gives the same result
+  when repeated.
+- A report that arrives twice is refused the second time by the rules of the stream.
+- Only the commit that passed the gates may enter the trunk. If the branch moved after it was verified,
+  the gates run again.
+
+`docs/adr/0009-effects-run-at-least-once.md` has the reasons and the case that led to the last rule.

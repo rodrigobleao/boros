@@ -97,8 +97,12 @@ export interface Workspaces {
   locate(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef>;
   /** Commits what the run changed, and answers the commit the branch is at. */
   seal(project: ProjectConfig, stream: StreamId, label: SealLabel): Promise<CommitId>;
-  /** Takes the stream into the trunk, or says why it could not. */
-  integrate(project: ProjectConfig, stream: StreamId): Promise<IntegrationOutcome>;
+  /**
+   * Takes the stream into the trunk, or says why it could not. Only `verified`, the commit that
+   * passed the gates, may enter. If the branch is at another commit, for example because a process
+   * died right after rebasing it, the answer is `rebased` and the gates run again.
+   */
+  integrate(project: ProjectConfig, stream: StreamId, verified: CommitId): Promise<IntegrationOutcome>;
 }
 
 export type RunRequest = {

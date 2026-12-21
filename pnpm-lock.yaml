@@ -258,6 +258,30 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
 
+  packages/cli:
+    dependencies:
+      '@boros/application':
+        specifier: workspace:*
+        version: link:../application
+      '@boros/gates-command':
+        specifier: workspace:*
+        version: link:../adapters/gates-command
+      '@boros/kernel':
+        specifier: workspace:*
+        version: link:../kernel
+      '@boros/runtime-scripted':
+        specifier: workspace:*
+        version: link:../adapters/runtime-scripted
+      '@boros/store-sqlite':
+        specifier: workspace:*
+        version: link:../adapters/store-sqlite
+      '@boros/workspace-git':
+        specifier: workspace:*
+        version: link:../adapters/workspace-git
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+
   packages/kernel:
     dependencies:
       zod:

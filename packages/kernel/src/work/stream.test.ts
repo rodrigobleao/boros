@@ -218,6 +218,6 @@ describe("a failing step", () => {
 
     const second = failRun(apply(first.after, { type: "StartStep" }, DEFAULT_POLICY).after, 2);
     expect(second.events.map((event) => event.type)).toEqual(["RunFailed", "StreamParked"]);
-    expect(second.after).toEqual({ status: "parked", reason: "attempts_exhausted" });
+    expect(second.after).toEqual({ status: "parked", reason: "attempts_exhausted", detail: "no" });
   });
 });

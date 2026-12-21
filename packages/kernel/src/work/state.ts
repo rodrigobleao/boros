@@ -28,7 +28,7 @@ export type StreamState =
   | { readonly status: "integrating"; readonly plan: Plan; readonly head: CommitId }
   | { readonly status: "reverifying"; readonly plan: Plan; readonly head: CommitId }
   | { readonly status: "merged"; readonly commit: CommitId }
-  | { readonly status: "parked"; readonly reason: ParkReason }
+  | { readonly status: "parked"; readonly reason: ParkReason; readonly detail: string }
   | {
       readonly status: "inconsistent";
       readonly event: StreamEvent["type"];

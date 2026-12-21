@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { GateRequest, GateRunner, GateSpec } from "@boros/application";
 import type { GateOutcome } from "@boros/kernel";
 
@@ -48,7 +48,7 @@ export class CommandGates implements GateRunner {
 
   /** `evidenceDir` is where the output of each gate is kept, one folder per stream. */
   constructor(evidenceDir: string) {
-    this.evidenceDir = evidenceDir;
+    this.evidenceDir = resolve(evidenceDir);
   }
 
   async run(request: GateRequest): Promise<GateOutcome> {

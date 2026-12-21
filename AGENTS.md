@@ -17,12 +17,15 @@ how to fix it.
 
 ## Where things are
 
-| Path              | What lives there                                                            |
-| ----------------- | --------------------------------------------------------------------------- |
-| `packages/kernel` | Pure rules: states, decisions, envelopes. No I/O, no clock, no randomness.  |
-| `tools/verify`    | Checks that a linter cannot express.                                        |
-| `lint-rules`      | Custom lint rules and their fixtures.                                       |
-| `docs`            | Charter, architecture map, glossary, decision records, capability contract. |
+| Path                   | What lives there                                                                |
+| ---------------------- | ------------------------------------------------------------------------------- |
+| `packages/kernel`      | Pure rules: states, decisions, envelopes. No I/O, no clock, no randomness.      |
+| `packages/application` | Use cases and ports. As pure as the kernel: it reaches the world through ports. |
+| `packages/adapters/*`  | One adapter per folder. An adapter implements ports for one technology.         |
+| `packages/cli`         | The command line, and the only place that wires adapters together.              |
+| `tools/verify`         | Checks that a linter cannot express.                                            |
+| `lint-rules`           | Custom lint rules and their fixtures.                                           |
+| `docs`                 | Charter, architecture map, glossary, decision records, capability contract.     |
 
 Packages arrive in the order of the plan in `docs/charter.md`. Do not create one before its phase.
 
@@ -67,6 +70,10 @@ events. The linter refuses the rest.
 - Kernel rules get property tests over generated inputs. Generators are in `packages/kernel/src/testing`.
 - Test behavior at the edge of a module, not its internals.
 - A lint rule is tested by a fixture: mark the offending line with `// expect: <rule>`.
+- An operation of an adapter may run twice after a crash. Make it give the same result when repeated, and
+  test it by repeating it.
+- A use case is tested with the process dying before and after every call to the outside world. See
+  `mortal` in `@boros/application/testing`.
 
 ## Files
 

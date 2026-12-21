@@ -16,6 +16,8 @@ export type Rejection = {
   readonly status: StreamStatus;
 };
 
+const CONFLICT_DETAIL = "The stream changes the same lines as a commit that entered the trunk first.";
+
 type Decision = Result<StreamEvent[], Rejection>;
 type CommandOf<Type extends StreamCommand["type"]> = Extract<StreamCommand, { type: Type }>;
 
@@ -24,11 +26,15 @@ function reject(state: StreamState, reason: Rejection["reason"]): Decision {
 }
 
 /** After a failure: one more attempt while the policy allows it. Otherwise the stream is parked. */
-function retryOrPark(progress: Progress, policy: Policy): StreamEvent[] {
+function retryOrPark(progress: Progress, policy: Policy, lastFailure: string): StreamEvent[] {
   if (progress.attempt < policy.maxAttemptsPerStep) {
     return [{ type: "StepRetryGranted", step: progress.step, attempt: progress.attempt + 1 }];
   }
-  return [{ type: "StreamParked", reason: "attempts_exhausted" }];
+  return [{ type: "StreamParked", reason: "attempts_exhausted", detail: lastFailure }];
+}
+
+function gateFailure(gate: string): string {
+  return `The gate ${gate} failed.`;
 }
 
 function onRunReport(state: StreamState, command: CommandOf<"ReportRun">, policy: Policy): Decision {
@@ -40,7 +46,7 @@ function onRunReport(state: StreamState, command: CommandOf<"ReportRun">, policy
   }
   return accept([
     { type: "RunFailed", step, attempt, why: command.outcome.why },
-    ...retryOrPark(state, policy),
+    ...retryOrPark(state, policy, command.outcome.why),
   ]);
 }
 
@@ -49,7 +55,7 @@ function onStepGates(state: StreamState, command: CommandOf<"ReportGates">, poli
   if (command.outcome.kind === "passed") return accept([{ type: "GatesPassed", purpose: "step" }]);
   return accept([
     { type: "GatesFailed", purpose: "step", gate: command.outcome.gate },
-    ...retryOrPark(state, policy),
+    ...retryOrPark(state, policy, gateFailure(command.outcome.gate)),
   ]);
 }
 
@@ -59,7 +65,7 @@ function onIntegrationGates(state: StreamState, command: CommandOf<"ReportGates"
   if (command.outcome.kind === "passed") return accept([{ type: "GatesPassed", purpose: "integration" }]);
   return accept([
     { type: "GatesFailed", purpose: "integration", gate: command.outcome.gate },
-    { type: "StreamParked", reason: "broken_after_rebase" },
+    { type: "StreamParked", reason: "broken_after_rebase", detail: gateFailure(command.outcome.gate) },
   ]);
 }
 
@@ -71,7 +77,7 @@ function onIntegrationReport(state: StreamState, command: CommandOf<"ReportInteg
     case "rebased":
       return accept([{ type: "StreamRebased", head: command.outcome.head }]);
     case "conflict":
-      return accept([{ type: "StreamParked", reason: "conflict" }]);
+      return accept([{ type: "StreamParked", reason: "conflict", detail: CONFLICT_DETAIL }]);
   }
 }
 
@@ -104,6 +110,6 @@ export function decide(state: StreamState, command: StreamCommand, policy: Polic
       return onIntegrationReport(state, command);
     case "ReportEffectFailure":
       if (!isInFlight(state)) return reject(state, "stale_report");
-      return accept([{ type: "StreamParked", reason: "effect_failed" }]);
+      return accept([{ type: "StreamParked", reason: "effect_failed", detail: command.why }]);
   }
 }

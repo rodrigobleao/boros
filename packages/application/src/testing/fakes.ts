@@ -107,10 +107,15 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner {
     return workspace.head;
   }
 
-  async integrate(_project: ProjectConfig, stream: StreamId): Promise<IntegrationOutcome> {
+  async integrate(
+    _project: ProjectConfig,
+    stream: StreamId,
+    verified: CommitId,
+  ): Promise<IntegrationOutcome> {
     const scripted = this.onIntegrate(stream);
     if (scripted) return scripted;
     const { head } = this.workspace(stream);
+    if (head !== verified) return { kind: "rebased", head };
     if (this.trunk !== head) this.log.push(`merge ${stream}`);
     this.trunk = head;
     return { kind: "merged", commit: head };

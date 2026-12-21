@@ -1,0 +1,22 @@
+{
+  "name": "@boros/cli",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The command line of boros, and the place where the adapters are wired together.",
+  "type": "module",
+  "bin": {
+    "boros": "./bin/boros.mjs"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@boros/application": "workspace:*",
+    "@boros/gates-command": "workspace:*",
+    "@boros/kernel": "workspace:*",
+    "@boros/runtime-scripted": "workspace:*",
+    "@boros/store-sqlite": "workspace:*",
+    "@boros/workspace-git": "workspace:*",
+    "zod": "4.6.7"
+  }
+}

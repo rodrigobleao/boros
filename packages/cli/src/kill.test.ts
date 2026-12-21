@@ -1,0 +1,151 @@
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileAt, subjectsOf } from "@boros/workspace-git/testing";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { installTestProject, requestOf, type TestInstallation } from "./testing/installation.ts";
+
+const TIMEOUT_MS = 60_000;
+const BOROS = join(import.meta.dirname, "..", "bin", "boros.mjs");
+const NODE_FLAGS = ["--disable-warning=ExperimentalWarning"];
+
+/** Each step pauses this long, so that a kill has a good chance of landing in the middle of the work. */
+const STEP_PAUSE_MS = 120;
+
+/** Long enough for a second boros to start and find the first one still working, on any machine. */
+const LONG_PAUSE_MS = 3_000;
+
+/**
+ * How long after the start each run is killed. The whole run takes about a second, so these land
+ * before the first effect, during each step and around the merge.
+ */
+const KILL_AFTER_MS = [0, 90, 180, 280, 400, 540, 700, 900];
+
+/**
+ * A killed process may leave a child of its own still finishing, such as a git command. The next
+ * start waits this long, as a service manager would before restarting. Phase 2 replaces the wait by
+ * ending what the dead process left running.
+ */
+const RESTART_DELAY_MS = 250;
+
+let installed: TestInstallation;
+beforeEach(async () => {
+  installed = await installTestProject();
+  // The paths in the files are relative, and boros is started from the folder that holds them.
+  writeFileSync(
+    join(installed.folder, "project.json"),
+    JSON.stringify({ ...installed.project, repository: "project.git" }),
+  );
+  const request = requestOf(
+    "books",
+    { title: "Add the book model", path: "model.txt", content: "a book\n", waitMs: STEP_PAUSE_MS },
+    { title: "Add the endpoint", path: "endpoint.txt", content: "GET /books\n", waitMs: STEP_PAUSE_MS },
+  );
+  writeFileSync(join(installed.folder, "request.json"), JSON.stringify(request));
+});
+afterEach(() => installed.remove());
+
+const withProject = ["--project", "project.json", "--data", "data"];
+
+function boros(...args: string[]) {
+  return spawnSync(process.execPath, [...NODE_FLAGS, BOROS, ...args], {
+    cwd: installed.folder,
+    encoding: "utf8",
+  });
+}
+
+function startBoros(...args: string[]): ChildProcess {
+  return spawn(process.execPath, [...NODE_FLAGS, BOROS, ...args], { cwd: installed.folder, stdio: "ignore" });
+}
+
+describe("the boros command", () => {
+  it(
+    "delivers a request from files, through the real entry point",
+    async () => {
+      expect(boros("submit", "request.json", ...withProject).stdout).toBe("books  accepted\n");
+      const run = boros("run", ...withProject);
+
+      expect(run.status).toBe(0);
+      expect(run.stdout).toMatch(/^books {2}merged at [0-9a-f]{10}\n$/);
+      expect(boros("status", ...withProject).stdout).toBe(run.stdout);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "explains how to use it when the command is missing, and fails",
+    () => {
+      const result = boros();
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain("usage: boros <command>");
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "refuses a request it cannot read, says why, and records nothing",
+    () => {
+      writeFileSync(join(installed.folder, "bad.json"), JSON.stringify({ intent: "No steps." }));
+      const result = boros("submit", "bad.json", ...withProject);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("boros:");
+      expect(boros("status", ...withProject).stdout).toBe("");
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "refuses to work in a folder where another boros is working",
+    async () => {
+      const slow = requestOf("slow", {
+        title: "Take a while",
+        path: "slow.txt",
+        content: "done\n",
+        waitMs: LONG_PAUSE_MS,
+      });
+      writeFileSync(join(installed.folder, "slow.json"), JSON.stringify(slow));
+      boros("submit", "slow.json", ...withProject);
+      const running = startBoros("run", ...withProject);
+      const finished = once(running, "exit");
+      await sleep(LONG_PAUSE_MS / 2);
+      const second = boros("run", ...withProject);
+      await finished;
+
+      expect(second.status).toBe(1);
+      expect(second.stderr).toContain("Another boros is working in this folder");
+      expect(boros("status", ...withProject).stdout).toContain("merged");
+    },
+    TIMEOUT_MS,
+  );
+});
+
+describe("the boros process, killed for real", () => {
+  it.each(KILL_AFTER_MS)(
+    "%i ms after it started: the next run delivers the request once",
+    async (killAfterMs) => {
+      boros("submit", "request.json", ...withProject);
+      const doomed = startBoros("run", ...withProject);
+      // Listening from the start: a late kill may find the process already finished.
+      const gone = once(doomed, "exit");
+      await sleep(killAfterMs);
+      doomed.kill("SIGKILL");
+      await gone;
+      await sleep(RESTART_DELAY_MS);
+
+      const survivor = boros("run", ...withProject);
+      const { repository } = installed.project;
+      expect(survivor.stderr).toBe("");
+      expect(survivor.stdout).toMatch(/^books {2}merged at [0-9a-f]{10}\n$/);
+      expect(await subjectsOf(repository, "main")).toEqual([
+        "Add the endpoint",
+        "Add the book model",
+        "Start the project",
+      ]);
+      expect(await fileAt(repository, "main", "model.txt")).toBe("a book");
+      expect(await fileAt(repository, "main", "endpoint.txt")).toBe("GET /books");
+    },
+    TIMEOUT_MS,
+  );
+});

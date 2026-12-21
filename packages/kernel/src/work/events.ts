@@ -39,6 +39,6 @@ export const StreamEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("StepSealed"), step: StepIndexSchema, commit: CommitIdSchema }),
   z.object({ type: z.literal("StreamRebased"), head: CommitIdSchema }),
   z.object({ type: z.literal("StreamMerged"), commit: CommitIdSchema }),
-  z.object({ type: z.literal("StreamParked"), reason: ParkReasonSchema }),
+  z.object({ type: z.literal("StreamParked"), reason: ParkReasonSchema, detail: SummarySchema }),
 ]);
 export type StreamEvent = z.infer<typeof StreamEventSchema>;
