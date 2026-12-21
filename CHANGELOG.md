@@ -6,6 +6,17 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.84] - 2026-12-21
+
+### Added
+
+- Apply accepted messages findings to memory and project cards (boros#795)
+- Verify the irreversible merge rule against ADR 0113 and the shipped classifier (boros#1667)
+
+### Fixed
+
+- with no device subscribed, every notification routed to push leaves a push.undelivered:<id> kv entry that is never remov (boros#1759)
+
 ## [0.4.83] - 2026-12-21
 
 ### Fixed
