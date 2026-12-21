@@ -36,13 +36,32 @@ describe("updateLine", () => {
     const since = new Date(2026, 11, 8, 13, 35).toISOString();
     const later = new Date(2026, 11, 8, 15, 0);
     const line = updateLine(
-      { state: "draining", applyAt: at, merges: 0, waitsFor: { work: ["boros/BOR-1", "a merge"], since } },
+      {
+        state: "draining",
+        applyAt: at,
+        merges: 0,
+        waitsFor: { work: ["boros/BOR-1", "a merge"], since, cardsStart: false },
+      },
       later,
     );
     expect(line).toBe(
       "boros is updating itself: new cards wait; since 13:35 it waits for boros/BOR-1, a merge",
     );
     expect(line).not.toContain("14:05");
+  });
+
+  it("says new cards start meanwhile while an update past its deadline gives way to the work it waits for", () => {
+    const since = new Date(2026, 11, 8, 13, 35).toISOString();
+    const line = updateLine(
+      {
+        state: "draining",
+        applyAt: at,
+        merges: 0,
+        waitsFor: { work: ["boros/BOR-1"], since, cardsStart: true },
+      },
+      new Date(2026, 11, 8, 14, 20),
+    );
+    expect(line).toBe("update pending: since 13:35 it waits for boros/BOR-1; new cards start meanwhile");
   });
 
   it("never shows a past drain deadline as a time to come, even without what it waits for", () => {
@@ -63,7 +82,12 @@ describe("updateLine", () => {
     const since = new Date(2026, 11, 7, 23, 40).toISOString();
     expect(
       updateLine(
-        { state: "draining", applyAt: at, merges: 0, waitsFor: { work: ["a merge"], since } },
+        {
+          state: "draining",
+          applyAt: at,
+          merges: 0,
+          waitsFor: { work: ["a merge"], since, cardsStart: false },
+        },
         new Date(2026, 11, 8, 15, 0),
       ),
     ).toBe("boros is updating itself: new cards wait; since Mon 7 Dec 23:40 it waits for a merge");

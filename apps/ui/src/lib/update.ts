@@ -44,8 +44,8 @@ export function waitText(wait: FeastUpdateWait): string {
  * The line the board shows for a self-update of boros waiting to apply (FIX-75), or null when none is due. Batched
  * merges say when they apply, or, once that time passed or Update now was asked for, what they wait for. A drain says
  * no new card starts (none does, small or not: HEART-118) and when the cards still running are checkpointed; once its
- * deadline passed it names what the update waits for and since when, never the past time as one to come (boros#1704).
- * A time on another day than `now` shows its day.
+ * deadline passed it names what the update waits for and since when, never the past time as one to come, and
+ * whether new cards start meanwhile (card 1704). A time on another day than `now` shows its day.
  */
 export function updateLine(update: FeastUpdate | null | undefined, now: Date = new Date()): string | null {
   if (!update) return null;
@@ -58,7 +58,11 @@ export function updateLine(update: FeastUpdate | null | undefined, now: Date = n
   }
   if (update.waitsFor) {
     const work = update.waitsFor.work.length > 0 ? update.waitsFor.work.join(", ") : "running work";
-    return `boros is updating itself: new cards wait; since ${whenTime(update.waitsFor.since, now)} it waits for ${work}`;
+    const since = whenTime(update.waitsFor.since, now);
+    // Past the deadline the update may give way to that work: new cards start meanwhile (FIX-160).
+    if (update.waitsFor.cardsStart)
+      return `update pending: since ${since} it waits for ${work}; new cards start meanwhile`;
+    return `boros is updating itself: new cards wait; since ${since} it waits for ${work}`;
   }
   // The deadline passed before the heart said what it waits for (an older heart): no past time as a future one.
   if (Date.parse(update.applyAt) <= now.getTime())

@@ -78,20 +78,22 @@ export class HeartUpdateDrain {
 
   /** The self-update waiting to apply, for the board, or null when none is due. */
   feastUpdate(this: Heart): FeastUpdate | null {
-    const drain = this.updater.drain();
-    if (drain) {
-      const update: FeastUpdate = {
-        state: "draining",
-        applyAt: new Date(drain.deadline).toISOString(),
-        merges: 0,
-      };
-      // Past its deadline the time is gone: the board names what the update waits for, and since when (boros#1704).
-      if (this.now().getTime() < drain.deadline) return update;
+    // Past its deadline the time is gone, whether the update holds new cards or gives way to the work it waits for:
+    // the board names that work, since when, and whether new cards start meanwhile (boros#1704).
+    const overdue = this.updater.overdue();
+    if (overdue)
       return {
-        ...update,
-        waitsFor: { work: this.drainWaitsFor(), since: new Date(drain.since).toISOString() },
+        state: "draining",
+        applyAt: new Date(overdue.deadline).toISOString(),
+        merges: 0,
+        waitsFor: {
+          work: this.drainWaitsFor(),
+          since: new Date(overdue.since).toISOString(),
+          cardsStart: !this.updater.holding(),
+        },
       };
-    }
+    const drain = this.updater.drain();
+    if (drain) return { state: "draining", applyAt: new Date(drain.deadline).toISOString(), merges: 0 };
     const batch = this.updater.batch();
     if (this.updater.holding()) return null;
     if (batch)
@@ -121,7 +123,7 @@ export class HeartUpdateDrain {
     const blockers = this.restartBlockers();
     if (blockers.length > 0) return blockers;
     const turns = this.runner.turnsRunning();
-    return turns.length > 0 ? turns.map((key) => `${key}'s turn under way`) : ["the restart"];
+    return turns.length > 0 ? turns.map((key) => `${key}'s turn under way`) : ["the next tick to apply it"];
   }
 
   /**
@@ -146,9 +148,16 @@ export class HeartUpdateDrain {
     const batch = this.updater.batch();
     if (batch && !this.updater.holding())
       return `update batched: applies at ${clock(new Date(batch.applyAt))} (${batch.merges} merge${batch.merges === 1 ? "" : "s"}); ${meanwhile}.`;
-    const waits = this.updater.waitingPastDeadline();
-    if (waits)
-      return `Update pending: it waits for ${waits.join(", ")}, past the drain deadline; new cards and interviews start meanwhile.`;
+    // Past the drain deadline the line names what the update waits for and since when, whether it holds new cards or
+    // gives way to that work (FIX-160, boros#1704).
+    const overdue = this.updater.overdue();
+    if (overdue) {
+      const since = clock(new Date(overdue.since));
+      const work = this.drainWaitsFor().join(", ");
+      return this.updater.holding()
+        ? `Update pending: no new card or interview starts; since ${since} it waits for ${work}.`
+        : `Update pending: since ${since} it waits for ${work}, past the drain deadline; new cards and interviews start meanwhile.`;
+    }
     if (!this.updater.holding()) {
       const patch = this.releases?.patchBatch();
       if (patch) {
@@ -171,11 +180,7 @@ export class HeartUpdateDrain {
     const drain = this.updater.drain();
     if (running === 0 || !drain)
       return "Update: boros is updating itself; new cards and interviews start after it.";
-    const now = this.now().getTime();
-    // Past its deadline "in 0 min" says nothing: the line names what it waits for and since when (boros#1704).
-    if (now >= drain.deadline)
-      return `Update pending: no new card or interview starts; since ${clock(new Date(drain.since))} it waits for ${this.drainWaitsFor().join(", ")}.`;
-    const left = Math.max(0, Math.ceil((drain.deadline - now) / 60_000));
+    const left = Math.max(0, Math.ceil((drain.deadline - this.now().getTime()) / 60_000));
     return `Update pending: no new card or interview starts; draining ${running} running card(s). In ${left} min any still running are checkpointed and continue after the restart.`;
   }
 }

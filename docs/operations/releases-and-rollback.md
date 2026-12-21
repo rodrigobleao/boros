@@ -117,15 +117,17 @@ one that replaces the supervisor drains (ADR 0058). The board and the head show 
 update applied (FIX-128). A heart running releases is not batched: a new tag (already a batch, or a patch release, itself
 batched by `release.patchBatchMinutes` unless urgent) applies at the next safe point. During the drain before a supervisor update:
 
-- no new card starts, small or not, and no agent starts a new turn; the restart waits only for the agent turns under
-  way, at most until the deadline, never for cards to end (HEART-118): running cards are checkpointed and resume
-  their sessions after the restart;
+- no new card starts, small or not (no backfill, ADR 0115). While nothing a restart cannot checkpoint runs, no agent
+  starts a new turn (the turn gate is closed) and the restart waits only for the agent turns under way, at most until
+  the deadline, never for cards to end (HEART-118): running cards are checkpointed and resume their sessions after
+  the restart. While a merge or a review round holds the restart (below), turns go on until the wait limit;
 - a card merging, or in the middle of a review round, is never checkpointed: the restart waits for it, even past the
   deadline. A card in review that waits at the turn gate between rounds runs nothing, so it is checkpointed like any
   other and resumes after the restart (ADR 0084);
-- a card paused for a quota reset (a fix turn, a review or its rescue round refused for quota) runs nothing either:
-  it never holds the update nor, through it, new cards. It is checkpointed, keeps its stored wake-up, and resumes from
-  its checkpoint once the window resets (boros#1704, ADR 0115);
+- a card paused for a quota reset (a fix turn, a review or its rescue round refused for quota) runs nothing either,
+  also once woken while the turn gate is closed: it never holds the update nor, through it, new cards. It is
+  checkpointed in the session that was paused (its rescue session for a rescue round), keeps its stored wake-up, and
+  resumes from its checkpoint once the window resets (boros#1704, ADR 0115);
 - that wait holds new cards for at most `scheduler.updateDrainMinutes`: past the deadline Ready cards start again
   while the update stays pending (the same for a heart-only update, and while a rescue or an adoption runs). When what
   it waited for ends, the update applies as usual and its notification says how long it waited and for what. If other
@@ -134,10 +136,14 @@ batched by `release.patchBatchMinutes` unless urgent) applies at the next safe p
   it no new card and no new review round or fix turn starts until the update applies: the turn gate stays closed, so
   a card in review stops at it after its round, is checkpointed, and resumes after the restart. Cards entering
   review one after another can no longer keep boros on old code;
-- the board says `boros is updating itself: new cards wait; cards still running at HH:MM are checkpointed`; past the
-  deadline it names what the update waits for and since when (`… since HH:MM it waits for boros/BOR-1, a merge`), and
-  a time on another day shows its day (`Tue 22 Dec 09:05`);
-- after the restart, the checkpointed cards start again on the first tick, whether or not the project is eating.
+- the board says `boros is updating itself: new cards wait; cards still running at HH:MM are checkpointed`. Past the
+  deadline it names what the update waits for and since when, and whether new cards start meanwhile (`update
+  pending: since HH:MM it waits for boros/BOR-1; new cards start meanwhile`, or `boros is updating itself: new cards
+  wait; since HH:MM it waits for boros/BOR-1, a merge` past the wait limit); `boros status` says the same. A time on
+  another day shows its day (`Tue 22 Dec 09:05`);
+- after the restart, the checkpointed cards start again on the first tick, whether or not the project is eating,
+  except a card paused for quota: its stored wake-up holds it until the window resets, then it resumes ahead of new
+  cards.
 
 `updateBatchMinutes: 0` applies the update at once.
 

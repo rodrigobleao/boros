@@ -900,12 +900,15 @@ export interface FeastUpdate {
     waiting: FeastUpdateWait | null;
   };
   /**
-   * Present only on a drain past its deadline (boros#1704): what the update still waits for (cards in review, a merge,
-   * turns under way) and since when the drain started (ISO), so the board never shows the deadline as a time to come.
+   * Present only once the update is past its drain deadline (boros#1704): what it still waits for (cards in review, a
+   * merge, turns under way), since when it was due (ISO), and whether new cards start meanwhile (`cardsStart`: the
+   * update gives way to that work, FIX-160) or are held until it applies. The board never shows the deadline as a time
+   * to come.
    */
   waitsFor?: {
     work: string[];
     since: string;
+    cardsStart: boolean;
   };
 }
 
