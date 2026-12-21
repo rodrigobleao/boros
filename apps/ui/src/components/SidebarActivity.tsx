@@ -1,11 +1,10 @@
-import { type CardAttempt, CardAttempts, displayCardRefs, type SessionInfo } from "@boros/shared";
-import { useQuery } from "@tanstack/react-query";
+import { type CardAttempt, displayCardRefs, type SessionInfo } from "@boros/shared";
 import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
-import { api } from "../lib/api";
 import { useCards, useHeart, useSessions } from "../lib/hooks";
 import { useSingleRepo } from "../lib/project";
 import { agentState, localTime, quotaResetOf, sidebarActivity } from "../lib/status";
+import { useCardAttempts } from "./CardDetails";
 
 const row =
   "flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm hover:bg-highlight [&.active]:bg-selected hover:text-hover transition-colors";
@@ -98,20 +97,10 @@ export function SidebarActivityView({
   );
 }
 
-/** What the card attempts say now: the same polled reading the board uses. */
-function useAttempts(project: string) {
-  return useQuery({
-    queryKey: ["attempts", project],
-    queryFn: async () =>
-      CardAttempts.parse(await api("GET", `/api/projects/${encodeURIComponent(project)}/attempts`)),
-    refetchInterval: 15_000,
-  });
-}
-
 export function SidebarActivity({ project }: { project: string }): React.JSX.Element {
   const sessions = useSessions(project);
   const cards = useCards(project);
-  const attempts = useAttempts(project);
+  const attempts = useCardAttempts(project);
   const usage = useHeart().data?.usage ?? [];
   return (
     <SidebarActivityView
