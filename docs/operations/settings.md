@@ -162,8 +162,9 @@ other cards' files or a circuit breaker's half-open try.
 
 Every scheduler hold declares its remedy (boros#1424, ADR 0101): the error budget, an open or half-open circuit
 breaker, a red main, a wait for files and a spec not on the default branch each say what ends them and when (an ISO
-time or `unknown`): `inspect_scheduler` lists each hold with its reason, its remedy and the cards it holds. A hold whose remedy is not in flight (no fix card running or startable, no half-open try possible, a lease whose
-card no longer runs) degrades to one slot: in an eating project, one card it alone holds starts at a time, and its
+time or `unknown`): `inspect_scheduler` lists each hold with its reason, its remedy and the cards it holds. A hold
+whose remedy is not in flight (no fix card running or startable, no half-open try possible, a lease whose card no
+longer runs) degrades to one slot: in an eating project, one card it alone holds starts at a time, and its
 reason says `nothing is fixing it now, so it degrades to one slot`. The kill switch and a spec hold never degrade.
 After `scheduler.idleAlertMinutes` (default 15) with free slots, quota available and Ready cards but no card started,
 the `idle-with-work` detector notes it once to the project's head and adds one digest item naming each hold and how
