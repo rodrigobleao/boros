@@ -320,7 +320,7 @@ scheduler:
 quality:
   # The fang fixes the first maxReviewRounds reviews; later fixes run on the rescue role's model (a low-risk card's
   # fang fixes while its rounds progress). Rounds go on while each one lowers the open blocking findings, up to
-  # reviewRoundCap rounds and the card's token budget (ADR 0107, ADR 0115).
+  # reviewRoundCap rounds and the card's token budget (ADR 0107, ADR 0116).
   maxReviewRounds: 2
   reviewRoundCap: 5
   cardFailureLimit: 2
@@ -544,7 +544,7 @@ sweep:
   cardMaxAgeDays: 3
   cardMaxItems: 10
   judgeAfterFailures: 2
-  # At most cardsPerDay sweep cards a day per project (ADR 0115): one card covers every area due.
+  # At most cardsPerDay sweep cards a day per project (ADR 0116): one card covers every area due.
   cardsPerDay: 1
 
 # Supervision of each fang, chew and judge attempt (HEART-107, HEART-122). An attempt with no agent event for
@@ -685,7 +685,7 @@ scope:
 lessons:
   consolidateAfter: 10
   maxLines: 80
-  # At most cardsPerDay consolidation cards a day per project (ADR 0115): one card covers every lesson file due.
+  # At most cardsPerDay consolidation cards a day per project (ADR 0116): one card covers every lesson file due.
   cardsPerDay: 1
   # The rules of a project that has none of its own under `projects`.
   defaults:

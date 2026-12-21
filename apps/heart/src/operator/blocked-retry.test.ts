@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { Card, type Project } from "@boros/shared";
 import { describe, expect, it } from "vitest";
-import { climb, LADDER_GRACE_MS, type LadderDeps, LadderStore } from "../autopilot/ladder";
+import { climb, FINAL_ROUND_STOP, LADDER_GRACE_MS, type LadderDeps, LadderStore } from "../autopilot/ladder";
 import { Db } from "../db/database";
 import { type BlockCause, RecoveryStore } from "../pipeline/recovery";
 import { FakeAdapter } from "../runtimes/fake";
@@ -317,6 +317,24 @@ describe("the operator's blocked-card diagnosis (boros#1455)", () => {
     const first = await w.tick(["APP-1", "APP-3"]);
     expect(first.diagnosed).toEqual([]);
     expect(w.runtime.sessions).toEqual([]);
+  });
+
+  it("never diagnoses a card that had its final clean round: it waits in the digest (boros#1703, ADR 0116)", async () => {
+    const w = world();
+    w.recovery.spendRescue("app", "APP-1");
+    w.block(
+      "APP-1",
+      "review_exhausted",
+      `The review still requests changes ${FINAL_ROUND_STOP} by the strongest AI (open blocking findings after each round: 2, 2), and the card cannot be split (it writes one file, src/a.ts): it goes to the digest with this reason.`,
+    );
+    const first = await w.tick(["APP-1"]);
+    expect(first.diagnosed).toEqual([]);
+    expect(w.runtime.sessions).toEqual([]);
+    w.advance(LADDER_GRACE_MS);
+    const later = await w.tick(["APP-1"]);
+    expect(later.diagnosed).toEqual([]);
+    expect(later.climbed).toEqual([]);
+    expect(w.calls.filter((c) => c.what !== "ask")).toEqual([]);
   });
 
   it("diagnoses nothing while the operator is held, and diagnoses once the hold lifts", async () => {

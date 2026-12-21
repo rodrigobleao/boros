@@ -95,4 +95,24 @@ describe("splitting a card over the scope cap (FIX-1152)", () => {
     // One replan attempt (the session's own retry included), never asked again for the same scope.
     expect(t.replans()).toBe(2);
   });
+
+  it("starts a card whose replan answers one piece, never telling the head it could not be split (boros#1703)", async () => {
+    const t = heartWith([{ title: "Whole", acceptance: ["all"], writeScope: files(0, 4) }]);
+    await t.put({ id: "APP-1", writeScope: files(0, 4) });
+    const notes: string[] = [];
+    const note = t.heart.noteForHead.bind(t.heart);
+    t.heart.noteForHead = (...args: Parameters<typeof note>) => {
+      notes.push(args[1]);
+      return note(...args);
+    };
+    const said = (text: string) => notes.filter((n) => n.includes(text)).length;
+
+    await t.heart.command("app", "eat");
+    await until(() => t.fangs.length > 0, 10_000);
+    await t.heart.idle();
+
+    expect(said("could not be split")).toBe(0);
+    expect(said("APP-1 starts above scheduler.scopeCap")).toBeGreaterThan(0);
+    expect(t.heart.splitHeld("app", { id: "APP-1", writeScope: files(0, 4) })).toBe(false);
+  });
 });

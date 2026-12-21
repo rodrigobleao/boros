@@ -41,7 +41,7 @@ export const lessonsSection = z
     /** An area file holding more lessons than this gets a consolidation card, however few were added. */
     maxLines: z.number().int().min(1),
     /**
-     * Consolidation cards a project gets per day at most (ADR 0115, upkeep): one card covers every lesson file due, so
+     * Consolidation cards a project gets per day at most (ADR 0116, upkeep): one card covers every lesson file due, so
      * the upkeep costs one card a day, not one per area. Defaulted, so an older settings file still loads.
      */
     cardsPerDay: z.number().int().min(1).default(1),

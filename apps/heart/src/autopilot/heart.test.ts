@@ -2,6 +2,7 @@ import { Card } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { approve, newCard, replaceHeart, report, setup, stopHeart, until } from "../../test/heart-setup";
 import { Heart } from "../heart";
+import { finalRoundOf } from "../pipeline/runner/rescue-round";
 import type { FakeScript } from "../runtimes/fake";
 import { DbStepJournal } from "../supervision/journal";
 import { IDLE_ANOMALY_MS } from "./anomaly";
@@ -107,6 +108,46 @@ describe("autopilot in the heart's tick (FIX-61)", () => {
     expect(t.status()).toBe("cancelled");
     expect(t.heart.autopilot.store.last("app", "APP-1", "unrecorded")?.step).toBe("cancel");
     expect(t.heart.notifier.list().filter((n) => n.event === "card.needs_decision")).toEqual([]);
+  });
+
+  it("gives a card whose split answers one piece its final round, never a cancel (boros#1703)", async () => {
+    const t = await heartWith(
+      {
+        respond: (opts, text) => {
+          if (opts.instructions.includes("You are the boros replanner"))
+            return `\`\`\`boros-replan\n${JSON.stringify({
+              pieces: [{ title: "Whole", acceptance: ["all"], writeScope: ["src/a.ts"] }],
+            })}\n\`\`\``;
+          if (text.startsWith("You are the boros rescue"))
+            return '```boros-remedy\n{"remedy": "split", "reason": "it is too wide"}\n```';
+          if (opts.instructions.includes("You are the boros judge"))
+            return `\`\`\`boros-judgement\n${JSON.stringify({
+              answers: [
+                {
+                  id: "remedy",
+                  verdict: "decide",
+                  choice: "Approve: split",
+                  rationale: "a smaller card may finish",
+                  confidence: "high",
+                  reversalCost: "low",
+                  door: "two-way",
+                },
+              ],
+            })}\n\`\`\``;
+          return approve;
+        },
+      },
+      "blocked",
+    );
+    t.settings.update({ roles: { rescue: [{ runtime: "fake", tier: "reasoning" }] } });
+    t.db.run(
+      "INSERT INTO autopilot_seen (project, card_id, seen_at) VALUES ('app', 'APP-1', '1970-01-01T00:00:00.000Z')",
+    );
+    await t.later(0);
+    expect(t.status()).toBe("ready");
+    expect(finalRoundOf(t.db, "app", "APP-1")).toBe("due");
+    expect(t.heart.autopilot.store.last("app", "APP-1", "unrecorded")?.step).toBe("split");
+    expect(t.comments().join("\n")).not.toContain("could not be split");
   });
 
   it("puts a card blocked before the autopilot existed on the ladder at the first tick", async () => {

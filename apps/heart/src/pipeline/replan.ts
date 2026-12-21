@@ -41,7 +41,7 @@ export type ReplanPiece = z.infer<typeof ReplanPiece>;
 
 export const ReplanAnswer = z.object({ pieces: z.array(ReplanPiece).min(2).max(10) });
 
-/** A replan session's answer of one piece: the card has no smaller split (ADR 0115). */
+/** A replan session's answer of one piece: the card has no smaller split (ADR 0116). */
 const OnePiece = z.object({ pieces: z.array(ReplanPiece).length(1) });
 
 export interface ReplanDeps {
@@ -245,7 +245,7 @@ export function splitBrief(split: SplitRecord, cardId: string): string {
 
 /**
  * What a replan came to. `unsplittable`: the session gave one piece, so the card cannot be split; never an error, the
- * caller treats it like a card that writes one file (ADR 0115).
+ * caller treats it like a card that writes one file (ADR 0116).
  */
 export type ReplanResult =
   | { ok: true; pieces: Card[]; dependents: string[] }

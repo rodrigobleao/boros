@@ -9,7 +9,7 @@ export const qualitySection = z.object({
    */
   maxReviewRounds: z.number().int().min(1),
   /**
-   * The absolute bound on a card run's review rounds (ADR 0107, ADR 0115), whatever their progress: at it the card is
+   * The absolute bound on a card run's review rounds (ADR 0107, ADR 0116), whatever their progress: at it the card is
    * split like a card whose rounds stalled, or, when it cannot be split, gets one final clean round. The card's token
    * budget bounds the rounds too.
    */

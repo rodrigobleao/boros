@@ -16,7 +16,7 @@ export function areaOf(path: string): string {
 export interface DueSweep {
   /** Its first area (the one with the oldest item). */
   area: string;
-  /** Every area it covers (ADR 0115): one card a day takes every area due. */
+  /** Every area it covers (ADR 0116): one card a day takes every area due. */
   areas: string[];
   items: SweepItem[];
   /** Why now: which trigger fired, per area. */
@@ -54,7 +54,7 @@ function interleave(areas: DueArea[], limit: number): SweepItem[] {
 }
 
 /**
- * The sweep cards due (HEART-125, ADR 0115): an area with `cardMinItems` open items, or whose oldest open item is
+ * The sweep cards due (HEART-125, ADR 0116): an area with `cardMinItems` open items, or whose oldest open item is
  * `cardMaxAgeDays` old, is due; never an area in `busy` (one of its sweep cards is open). A project gets at most
  * `cardsPerDay` sweep cards a day (`upkeep.madeToday` counts those of the last day), and one card covers every area
  * due of a group (a repository), taking items from each area in turn, at most `cardMaxItems` (or one per area when

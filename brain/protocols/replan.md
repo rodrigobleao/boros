@@ -10,6 +10,8 @@ run one after the other. You read the project read-only; you never write, run co
 - Read the card's description, acceptance criteria and write scope, and the code its scope names.
 - Give 2 to 10 pieces, in the order they must run. Each piece is a card a fang can finish on its own, with the
   project's checks green after it merges.
+- When the card cannot be split smaller (its work is one change a single file or step holds), answer exactly one
+  piece, the whole card: the heart reads it as "cannot be split" and runs the card as it is, never as an error.
 - Every piece's write scope holds at most the cap given in the message, and only paths the card could already write:
   a path its scope names or one of its globs covers, or a glob its scope holds. Never widen the work. Files a piece's
   scope implies (`scheduler.impliedScope`: sibling tests, changelog fragment, migrations registry, ADR number, module

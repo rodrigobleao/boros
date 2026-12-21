@@ -3,12 +3,13 @@ import { join } from "node:path";
 import { Card, type Risk } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { approve, newCard, report, setup, stopHeart, until } from "../../../test/heart-setup";
+import { FINAL_ROUND_STOP } from "../../autopilot/ladder";
 import { triageRows } from "../../heart/blocked-triage";
 import type { FakeScript } from "../../runtimes/fake";
 import type { StartOptions } from "../../runtimes/types";
 import { splitKey } from "../replan";
 import { ReviewLedger, type TrackedFinding } from "../review";
-import { cannotSplit, FINAL_ROUND_STOP, finalRoundOf } from "./rescue-round";
+import { cannotSplit, finalRoundOf } from "./rescue-round";
 import { mergeBlockers, nextRoundStep, openBlocking, ReviewerDropped, reviewRoundsOf } from "./reviewing";
 
 afterEach(stopHeart);
@@ -516,7 +517,7 @@ const tracked = (id: number, state: TrackedFinding["state"], extra: Partial<Trac
 
 const step = (over: Partial<Parameters<typeof nextRoundStep>[0]>) =>
   nextRoundStep({
-    // ADR 0107's rule, which medium and high risk keep; low risk has its own (ADR 0115).
+    // ADR 0107's rule, which medium and high risk keep; low risk has its own (ADR 0116).
     risk: "medium",
     round: 1,
     open: 3,
@@ -700,7 +701,7 @@ describe("review rounds continue while they make progress (boros#1523)", () => {
   });
 });
 
-describe("review rounds spend less on late rounds (boros#1703, ADR 0115)", () => {
+describe("review rounds spend less on late rounds (boros#1703, ADR 0116)", () => {
   const same = later([FIVE[0]]);
   const ONE_FILE = ["src/mod/f00.ts"];
 

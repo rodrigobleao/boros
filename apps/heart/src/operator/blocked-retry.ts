@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { Card, Project } from "@boros/shared";
 import { z } from "zod";
-import { type Situation, situationOf } from "../autopilot/ladder";
+import { finalRoundEnded, type Situation, situationOf } from "../autopilot/ladder";
 import type { RecoveryRecord } from "../pipeline/recovery";
 import { runbookPath } from "./session";
 
@@ -314,6 +314,8 @@ export class BlockedRetry {
     if (record?.dueAt) return null;
     const situation = situationOf(record);
     if (!DIAGNOSED_SITUATIONS.includes(situation)) return null;
+    // A card that cannot be split had its final clean round: it waits in the digest for the user (ADR 0116).
+    if (finalRoundEnded(record)) return null;
     // A review_exhausted card still waiting for its one rescue round (ADR 0053) is the rescue's first.
     if (
       situation === "review_exhausted" &&

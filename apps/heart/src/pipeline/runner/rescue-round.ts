@@ -1,4 +1,5 @@
 import type { Card, Project } from "@boros/shared";
+import { FINAL_ROUND_STOP } from "../../autopilot/ladder";
 import type { Db } from "../../db/database";
 import { Git } from "../../git";
 import { cardBrief } from "../../project/brief";
@@ -16,7 +17,7 @@ import { CONTINUE, errorText, type Outcome, QuotaParked, withFacts } from "./sup
 export type { ReviewRoundFindings };
 
 /**
- * A card's final clean round (ADR 0115), kept in kv `final-round:<project>/<card>`: `due` when triage found that its
+ * A card's final clean round (ADR 0116), kept in kv `final-round:<project>/<card>`: `due` when triage found that its
  * replan gives one piece (the card cannot be split), `spent` once the round has started. Absent: never needed.
  */
 export type FinalRound = "due" | "spent";
@@ -41,7 +42,7 @@ export function setFinalRound(
 }
 
 /**
- * Why a card cannot be split (ADR 0115), or null when it can: it writes one file, it is already a piece of a split,
+ * Why a card cannot be split (ADR 0116), or null when it can: it writes one file, it is already a piece of a split,
  * or its replan gave one piece (its final round was recorded). Such a card gets one final clean round instead.
  */
 export function cannotSplit(
@@ -57,13 +58,7 @@ export function cannotSplit(
   return null;
 }
 
-/**
- * The words of the stop after a final round that still asks for changes: blocked-card triage reads them and leaves the
- * card to the digest, never retried or split (ADR 0115).
- */
-export const FINAL_ROUND_STOP = "after its final clean round";
-
-/** Why the review loop stops a card whose final round still asks for changes. */
+/** Why the review loop stops a card whose final round still asks for changes (read by finalRoundEnded). */
 export function finalRoundStop(why: string, opens: readonly number[]): string {
   return `The review still requests changes ${FINAL_ROUND_STOP} by the strongest AI (open blocking findings after each round: ${opens.join(", ")}), and the card cannot be split (${why}): it goes to the digest with this reason.`;
 }
@@ -125,7 +120,7 @@ export async function rescueRound(
     pr?: number;
     /** The review round the fix is for (the review that follows it); 3 by default, the first rescue round. */
     round?: number;
-    /** The card's final clean round (ADR 0115): it cannot be split, and this is its last fix. */
+    /** The card's final clean round (ADR 0116): it cannot be split, and this is its last fix. */
     final?: boolean;
   },
 ): Promise<RescueResult> {

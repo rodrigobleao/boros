@@ -124,12 +124,12 @@ export type RoundStep =
   | { kind: "budget"; used: number; budget: number };
 
 /**
- * Decide what follows review round `round`, which left `open` blocking findings (ADR 0107, ADR 0115). The hard bounds
+ * Decide what follows review round `round`, which left `open` blocking findings (ADR 0107, ADR 0116). The hard bounds
  * come first: the fixers' tokens reaching the card's budget, then `reviewRoundCap` rounds. A round makes progress when
  * its open findings fall below the previous round's (the first round always does); `STALLED_ROUNDS` rounds in a row
  * without it stop the card for a split. Otherwise the next fix runs: on the rescue role's model from round
  * `maxReviewRounds` on, or at once when the card reached that level before (ADR 0107). A low-risk card's fang still makes
- * every fix of a round that progressed, and the rescue level takes only a round that did not (ADR 0115). Pure.
+ * every fix of a round that progressed, and the rescue level takes only a round that did not (ADR 0116). Pure.
  */
 export function nextRoundStep(s: {
   risk: Card["risk"];
@@ -166,7 +166,7 @@ export function roundsStop(
       cause: "budget_exhausted",
       why: `The review rounds used the card's token budget (${step.used} of ${step.budget} tokens) after ${round} rounds, with blocking findings still open (${trail} after each round).`,
     };
-  // At the cap the card is split like one whose rounds stalled (ADR 0115): triage reads the same words.
+  // At the cap the card is split like one whose rounds stalled (ADR 0116): triage reads the same words.
   if (step.kind === "cap")
     return {
       cause: "review_exhausted",
@@ -729,7 +729,7 @@ export class RunnerReviewing {
     const fixers: string[] = [fang];
     let rescues = 0;
     let rescueAi: string | null = null;
-    /** Whether this run gave the card its final clean round (ADR 0115): the review after it is the last. */
+    /** Whether this run gave the card its final clean round (ADR 0116): the review after it is the last. */
     let finalRan = false;
     for (let round = 1; ; round++) {
       if (this.cancelledWhy(project, card))
@@ -835,7 +835,7 @@ export class RunnerReviewing {
             roundsAppendix(asked),
           ),
         );
-      // A card that cannot be split gets one final clean round instead of a split (ADR 0115): when its review still
+      // A card that cannot be split gets one final clean round instead of a split (ADR 0116): when its review still
       // asks for changes, it goes to the digest. The budget still ends the loop first.
       const final = finalRoundOf(this.d.db, project.slug, card.id);
       const unsplittable =
@@ -899,7 +899,7 @@ export class RunnerReviewing {
         `/p/${project.slug}`,
       );
       // The rescue level, once reached, stays for every later round and run of the card (ADR 0107).
-      // A low-risk card's fang fixes while its rounds progress, whatever level it reached before (ADR 0115).
+      // A low-risk card's fang fixes while its rounds progress, whatever level it reached before (ADR 0116).
       const byRescue =
         step.by === "rescue" ||
         ((risk !== "low" || step.stalled > 0) &&

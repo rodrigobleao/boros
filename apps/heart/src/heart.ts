@@ -56,6 +56,7 @@ import { CiRecord } from "./pipeline/ci-record";
 import { conflictProtocol, RecoveryStore } from "./pipeline/recovery";
 import { RescueService } from "./pipeline/rescue";
 import { CardRunner } from "./pipeline/runner";
+import { setFinalRound } from "./pipeline/runner/rescue-round";
 import { SpecDocsService } from "./pipeline/spec-docs";
 import { PreyService } from "./prey/service";
 import { projectContext } from "./project/context";
@@ -674,6 +675,19 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
         },
         split: async (project, card, reason) => {
           const r = await this.replan(project, card, reason);
+          if (!r.ok && r.unsplittable) {
+            // A replan of one piece: the card cannot be split, so it gets its final clean round on its branch
+            // (ADR 0116) instead of a cancel.
+            setFinalRound(this.d.db, project.slug, card.id, "due");
+            await this.runner.prepareRetry(
+              project,
+              card,
+              `The autopilot found ${card.id} cannot be split (${r.reason}): its branch and pull request stay, and its next review that asks for changes is fixed once by a stronger AI, the final clean round. ${reason}`,
+              "branch",
+            );
+            await this.setCardStatus(project, card, "ready");
+            return r;
+          }
           if (!r.ok) return r;
           // The first piece keeps the card's id with a narrower scope: it starts over on a new branch.
           const head = r.pieces[0] ?? card;

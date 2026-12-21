@@ -159,7 +159,7 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   the merge queue, without waiting for approval (it only appends lessons; ADR 0113). If it does not merge, the card is cancelled and the lessons wait
   at least a day for another; a lesson refused 3 times (by the review, or by cancelling the card) is dropped. After a
   merge, the lesson files that got `lessons.consolidateAfter` lines since their last consolidation, or hold more than
-  `lessons.maxLines`, get one consolidation card together (`DOCS-N`, scoped to those files, ADR 0115), except a file
+  `lessons.maxLines`, get one consolidation card together (`DOCS-N`, scoped to those files, ADR 0116), except a file
   an open consolidation card covers; a project gets at most `lessons.cardsPerDay` (1) consolidation cards and lessons
   pull requests a day, and no other card waits for them.
 - **Economy** (`feast/economy.ts`): pure policy over reported quota — eat stop and resume, self-consumption, fair
@@ -864,7 +864,7 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
    0106): the open blocking findings, counted by identity in the review ledger, fall from one round to the next. The
    fang fixes the first `quality.maxReviewRounds` reviews of a medium or high risk card; later fixes are rescue rounds
    on the rescue role's model, and a retry starts at the level reached. A low-risk card's fang fixes every round that
-   made progress; from that level on, the rescue role takes only a round that did not (ADR 0115). Two rounds in a
+   made progress; from that level on, the rescue role takes only a round that did not (ADR 0116). Two rounds in a
    row without progress, or `quality.reviewRoundCap` (5) rounds, stop the card for `review_exhausted` with a reason
    triage reads as too wide, so it splits the card; a card that cannot be split gets one final clean round by the
    strongest AI, then goes to the digest. The card's `tokenBudget` (spent by the fixing sessions) always ends the
@@ -932,7 +932,7 @@ A fang's small findings (documentation drift, cleanups) go to the project's **sw
 cards (HEART-108), and come back as **sweep cards** (HEART-125, `apps/heart/src/sweep/`). Every minute the tick
 groups the open items by area (a repository's folder, two levels deep). An area with `sweep.cardMinItems` (8) open
 items, or whose oldest item is `sweep.cardMaxAgeDays` (3) old, is due, never while another sweep card of that area is
-open. A project gets at most `sweep.cardsPerDay` (1) `SWEEP-N` cards a day (ADR 0115), each covering every area due
+open. A project gets at most `sweep.cardsPerDay` (1) `SWEEP-N` cards a day (ADR 0116), each covering every area due
 of a repository with at most `sweep.cardMaxItems` (10) items, taken from each area in turn (one per area when more
 areas are due). Its write scope is the items' files. Its fang fixes
 each item in its own commit naming it (`sweep #<id>`) and reports each item's outcome: done, obsolete or promoted

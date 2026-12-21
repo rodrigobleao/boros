@@ -37,7 +37,7 @@ const DAY_MS = 24 * 60 * 60_000;
 const areaKey = (project: string, card: string): string => `sweep-area:${project}/${card}`;
 
 /**
- * Sweep cards (HEART-125, ADR 0115): the sweep ledger's open items are fixed together, at most `cardsPerDay` cards a
+ * Sweep cards (HEART-125, ADR 0116): the sweep ledger's open items are fixed together, at most `cardsPerDay` cards a
  * day per project, each covering every area due of a repository, one commit per item.
  * The tick creates the cards and settles the ones that ended; the card runner settles each item from the fang's
  * report. An item that failed `judgeAfterFailures` sweeps goes to the judge.
@@ -73,7 +73,7 @@ export class SweepService {
   }
 
   /**
-   * The sweep cards due now (ADR 0115): never for an area with an open sweep card, and at most `cardsPerDay` a day for
+   * The sweep cards due now (ADR 0116): never for an area with an open sweep card, and at most `cardsPerDay` a day for
    * the project, each covering every area due of its repository.
    */
   due(project: Project, cards: Card[]): DueSweep[] {
@@ -149,7 +149,7 @@ export class SweepService {
       createdAt: this.d.now().toISOString(),
     };
     // Recorded before the card exists: a tick that reads the new card always knows it as a sweep card.
-    // Every area it covers, one per line: each stays busy while the card is open (ADR 0115).
+    // Every area it covers, one per line: each stays busy while the card is open (ADR 0116).
     this.d.db.kvSet(areaKey(project.slug, id), due.areas.join("\n"));
     const card = await this.d.backend.createCard(project, {
       ...draft,

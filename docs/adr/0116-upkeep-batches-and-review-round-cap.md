@@ -1,4 +1,4 @@
-# 0115. Upkeep batches and the review round cap
+# 0116. Upkeep batches and the review round cap
 
 - Status: accepted
 - Date: 2026-12-21
@@ -30,8 +30,9 @@ merges), and so does ADR 0085's layout of lesson files.
 - **Cannot split:** a card that writes one file (no glob), is already a piece of a split, or whose replan gives one
   piece gets one final clean round by the strongest AI (the rescue role) with only the open findings, instead of a
   split. If the review after it still asks for changes, the card is blocked for `review_exhausted` with a reason that
-  triage leaves to the digest. Triage neither retries it nor splits it. A replan of one piece is never an error and is
-  never escalated.
+  triage leaves to the digest. Triage, the operator's diagnosis and the autopilot's ladder neither retry, split nor
+  cancel it. A replan of one piece is never an error and is never escalated: before a start above
+  `scheduler.scopeCap` the card starts as it is, and is not replanned again for that write scope.
 - **Spend:** the digest's last line shows the week's cost per merged card grouped by review rounds, and the share of
   tokens spent on upkeep (lessons and sweep cards) and on rescue sessions.
 
@@ -42,7 +43,7 @@ The kv `final-round:<project>/<card>` state is one of: absent, `due`, `spent`.
 | State | Event | Next state and outcome |
 | --- | --- | --- |
 | absent | a round reaches the cap or a second stall, and the card cannot split | `spent` before the session starts; the final round runs in this run |
-| absent | triage's replan gives one piece | `due`; the card goes back to Ready on its branch, with no escalation |
+| absent | triage's or the autopilot ladder's replan gives one piece | `due`; the card goes back to Ready on its branch, with no escalation and no cancel |
 | `due` | the next review that asks for changes | `spent`; the final round runs |
 | `spent` | the review after the final round approves | the card merges |
 | `spent` | the review after the final round asks for changes | the card is blocked and goes to the digest; triage defers |
