@@ -710,9 +710,10 @@ unchanged action gates: one that needs the user's tap (an offered command, a rel
 acceptance of a report, publishes `review.updated`, on which the UI reads the chat's messages again. The report's text
 and the reasons are masked like transcripts when `transcripts.maskSecrets` is on.
 
-A new analysis type is added by one file in `brain/analyses/` (its question, sources and checklist); the file name is the
-type. No code changes: the heart lists the types from that folder (`GET /api/analyses/types`), and the **Analyze**
-control offers exactly those. The decisions are recorded in [ADR 0106](adr/0106-backlog-review.md) and [ADR 0111](adr/0111-analysis-proposal-states.md).
+A new analysis type is added by one file in `brain/analyses/` (its question, sources and checklist); the file name is
+the type. No code changes: the heart lists the types from that folder (`GET /api/analyses/types`), and the **Analyze**
+control offers exactly those. The decisions are recorded in [ADR 0106](adr/0106-backlog-review.md) and
+[ADR 0111](adr/0111-analysis-proposal-states.md).
 
 A card with states, concurrent actions, retries or confirmations defines its rules before code: a table of states,
 allowed transitions, and the outcome of duplicate, late and failed requests, which the fang writes or confirms first
