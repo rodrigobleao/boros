@@ -60,7 +60,7 @@ describe("the answer of boros to a tool call that Claude Code would ask about", 
   it("refuses a tool that a run does not have, and a call it cannot read, saying why", () => {
     expect(answerFor(workspace, "WebFetch", { url: "https://example.com" })).toMatchObject({
       behavior: "deny",
-      message: expect.stringContaining("A run works alone"),
+      message: expect.stringContaining("not allowed in a run"),
     });
     expect(answerFor(workspace, "Edit", { path: "no file_path here" })).toMatchObject({
       behavior: "deny",

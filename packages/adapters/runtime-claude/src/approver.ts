@@ -36,7 +36,7 @@ const OUTSIDE: PermissionResult = {
 
 const NOT_FOR_A_RUN: PermissionResult = {
   behavior: "deny",
-  message: "A run works alone: there is nobody to approve this. Do the step with the tools you have.",
+  message: "This call is not allowed in a run, and nobody can approve it while the run goes on.",
 };
 
 /**

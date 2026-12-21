@@ -57,7 +57,11 @@ describe("a run", () => {
     await runUntilIdle(app);
 
     const failed = historyOf(app, stream).find((event) => event.body.type === "GatesFailed");
-    expect(failed?.body).toMatchObject({ detail: expect.stringMatching(/^x{1993}the end$/) });
+    expect(failed?.body).toMatchObject({
+      detail: expect.stringMatching(/^\[the start of the output is not shown\]\nx+the end$/),
+    });
+    expect(failed?.body).toMatchObject({ detail: expect.any(String) });
+    expect(JSON.stringify(failed?.body).length).toBeLessThan(2_200);
   });
 
   it("is counted: the stream knows how many runs it had and what they consumed", async () => {
@@ -205,5 +209,17 @@ describe("a project whose workspace has to be made ready", () => {
 
     expect(app.world.requests[1]?.brief.followUp).toContain("The check install refused your work.");
     expect(statusOf(app, stream).status).toBe("merged");
+  });
+});
+
+describe("what a run says about itself", () => {
+  it("is cut with a mark when it is longer than an event may hold", async () => {
+    const app = testApplication({});
+    app.world.onRun = () => ({ kind: "succeeded", summary: "y".repeat(900) });
+    plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    const succeeded = historyOf(app, stream).find((event) => event.body.type === "RunSucceeded");
+    expect(succeeded?.body).toMatchObject({ summary: expect.stringMatching(/^y{494} \[cut\]$/) });
   });
 });

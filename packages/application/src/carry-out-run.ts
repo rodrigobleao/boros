@@ -21,8 +21,12 @@ type RunEffect = Extract<Effect, { kind: "ExecuteRun" }>;
  */
 const SHORTEST_POSTPONEMENT_MS = MS_PER_MINUTE;
 
+/** What ends a text that was cut, so that the next agent to read it knows there was more. */
+const CUT_MARK = " [cut]";
+
 function clip(text: string): string {
-  return text.slice(0, MAX_SUMMARY_CHARS);
+  if (text.length <= MAX_SUMMARY_CHARS) return text;
+  return `${text.slice(0, MAX_SUMMARY_CHARS - CUT_MARK.length)}${CUT_MARK}`;
 }
 
 /**

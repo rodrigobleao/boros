@@ -19,7 +19,11 @@ export function guideIn(workspace: string): string | undefined {
   for (const name of GUIDE_FILES) {
     const content = read(join(workspace, name))?.trim();
     if (content) {
-      return `How to work in this repository, from its ${name}:\n\n${content.slice(0, MAX_GUIDE_CHARS)}`;
+      const cut =
+        content.length > MAX_GUIDE_CHARS
+          ? `\n\n[The rest of ${name} is not shown here. Read the file for it.]`
+          : "";
+      return `How to work in this repository, from its ${name}:\n\n${content.slice(0, MAX_GUIDE_CHARS)}${cut}`;
     }
   }
   return undefined;

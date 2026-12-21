@@ -20,10 +20,14 @@ type Attempt =
   | { readonly kind: "done"; readonly report: StreamCommand }
   | { readonly kind: "failed"; readonly why: string };
 
+/** What stands where the start of the output of a gate was cut, so nobody takes the rest for all of it. */
+const CUT_MARK = "[the start of the output is not shown]\n";
+
 /** A failing check says what failed in its last lines, so the end of its output is what is kept. */
 function withTail(outcome: GateOutcome): GateOutcome {
-  if (outcome.kind === "passed") return outcome;
-  return { ...outcome, detail: outcome.detail.slice(-MAX_GATE_DETAIL_CHARS) };
+  if (outcome.kind === "passed" || outcome.detail.length <= MAX_GATE_DETAIL_CHARS) return outcome;
+  const kept = outcome.detail.slice(CUT_MARK.length - MAX_GATE_DETAIL_CHARS);
+  return { ...outcome, detail: `${CUT_MARK}${kept}` };
 }
 
 /** A command that boros issues by itself, on behalf of the organization and project of the stream. */
