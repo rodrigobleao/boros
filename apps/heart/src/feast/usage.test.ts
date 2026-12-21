@@ -436,3 +436,20 @@ describe("a quota reader read while it matters (boros#1349)", () => {
     expect(t.usage.readDue("codex", 5 * MIN)).toBe(true);
   });
 });
+
+describe("reset listeners", () => {
+  it("tells them a retry after a refusal right after a reset is a retry, not a reset", () => {
+    const t = setup();
+    const told: string[] = [];
+    t.usage.onReset((runtime, window, cause) => told.push(`${runtime}/${window}/${cause}`));
+    t.usage.onRateLimit("codex", reading());
+    // The next window's reading: the old one reset.
+    t.usage.onRateLimit("codex", reading({ resetsAt: iso(NOW + 420 * MIN) }));
+    expect(told).toEqual(["codex/session/reset"]);
+    // The provider lags behind its own reset and refuses: nothing pauses, the retry comes later.
+    t.usage.onRateLimit("codex", reading({ rejected: true, utilization: null, resetsAt: null }));
+    t.advance(2);
+    t.usage.checkResets();
+    expect(told).toEqual(["codex/session/reset", "codex/session/retry"]);
+  });
+});

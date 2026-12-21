@@ -458,7 +458,7 @@ time and its source.
   A change of limits never stands for the reset, whether it is recorded before the accepted try (a reading the try
   itself reports before its answer) or found by it, so the work's resumption is always narrated as `quota.reset`.
   A refusal that comes right after a window's reset is tried again a minute later (FIX-253): that retry is no reset
-  and records none, so the window stays refused until the retry is accepted, and a retry that fails or is refused
+  (the tracker tells its reset listeners `retry`, not `reset`) and records none, so the window stays refused until the retry is accepted, and a retry that fails or is refused
   again changes nothing. A restart keeps the state: the first accepted try of the next heart ends a refusal the
   previous one recorded. The next heart records a refusal it meets again even with the same reset time (which
   refusals were already told is in memory). A `quota.reset` that could not be stored leaves the window refused,
