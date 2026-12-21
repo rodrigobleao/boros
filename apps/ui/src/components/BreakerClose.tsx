@@ -1,5 +1,6 @@
 import type { BreakerView } from "@boros/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ReactElement } from "react";
 import { closeBreaker, fetchBreaker } from "../lib/api";
 
 const ACTION = "text-link underline hover:text-hover transition-colors";
@@ -25,7 +26,7 @@ export function BreakerLine({
   busy: boolean;
   error: string | null;
   onClose: () => void;
-}) {
+}): ReactElement | null {
   const text = breakerText(breaker);
   if (text === null) return null;
   return (
@@ -49,7 +50,7 @@ export function BreakerLine({
  * A project's circuit breaker, shown while open or half-open, with a Close action (card 1428): the same close as
  * `boros breaker close <project>`, recorded in the digest; the line updates from the heart's answer.
  */
-export function BreakerClose({ project }: { project: string }) {
+export function BreakerClose({ project }: { project: string }): ReactElement | null {
   const qc = useQueryClient();
   const breaker = useQuery({
     queryKey: ["breaker", project],
