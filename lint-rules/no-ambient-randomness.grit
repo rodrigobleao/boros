@@ -1,0 +1,3 @@
+`Math.random($arguments)` as $call where {
+  register_diagnostic(span=$call, message="boros/no-ambient-randomness: a random value makes a run impossible to replay. Take the value as a parameter and let the caller supply it.", severity="error")
+}

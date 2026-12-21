@@ -1,0 +1,14 @@
+{
+  "name": "@boros/verify",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Repository rules that a linter cannot express, checked by program.",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  }
+}

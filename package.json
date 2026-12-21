@@ -1,0 +1,25 @@
+{
+  "name": "boros",
+  "private": true,
+  "description": "A thin, deterministic control plane over coding agents.",
+  "type": "module",
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "verify": "pnpm run lint && pnpm run typecheck && pnpm run rules && pnpm run test",
+    "lint": "biome ci .",
+    "format": "biome check --write .",
+    "typecheck": "pnpm -r run typecheck",
+    "rules": "node tools/verify/src/cli.ts",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "@types/node": "24.19.5",
+    "fast-check": "5.0.1",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  }
+}

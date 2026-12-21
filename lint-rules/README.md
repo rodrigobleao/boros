@@ -1,0 +1,37 @@
+# Lint rules of this repository
+
+Rules that a program can check are not written as instructions. They are lint rules, and each message says
+how to fix the problem.
+
+| Rule                          | Where it applies                        | What it refuses                                                   |
+| ----------------------------- | --------------------------------------- | ----------------------------------------------------------------- |
+| `boros/no-loose-number`       | Everywhere, except tests and `testing/` | A number in the logic that is not `0`, `1` or `2` and has no name |
+| `boros/no-type-assertion`     | Everywhere                              | `value as Type`. `as const` is allowed                            |
+| `boros/no-ambient-randomness` | Everywhere                              | `Math.random()`                                                   |
+| `boros/kernel-purity`         | `packages/kernel`                       | The clock, the environment, timers, logging, I/O                  |
+| `boros/kernel-boundary`       | `packages/kernel`                       | Any import other than `zod` and the kernel's own files            |
+| `boros/package-boundary`      | Everywhere                              | A relative import that climbs out of its package                  |
+
+The first three are GritQL plugins in this folder. The last three are Biome rules configured in
+`biome.json`: `noRestrictedGlobals` and `noRestrictedImports`.
+
+## Testing a rule
+
+`fixtures/` holds small files that break or respect each rule. A line that must be reported carries a
+marker:
+
+```ts
+return attempt * 250; // expect: boros/no-loose-number
+```
+
+`tools/verify/src/lint-rules.test.ts` runs Biome over the fixtures with the real configuration and checks
+that it reports exactly the marked lines. `fixtures/kernel` is linted as if it were kernel code.
+
+The fixtures are excluded from the normal lint run. `fixture-config/biome.json` extends the main
+configuration only to include them again.
+
+## Adding a rule
+
+1. Write the rule, with a message that starts with its name and says the fix.
+2. Add a fixture with at least one marked line, and a good example next to it.
+3. Add the rule name to the list in `lint-rules.test.ts`.

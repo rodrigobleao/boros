@@ -1,0 +1,8 @@
+`$number` where {
+  $number <: r"^(?:0[xXbBoO][0-9a-fA-F_]+|[0-9][0-9_]*(?:\.[0-9_]+)?(?:[eE][+-]?[0-9_]+)?)n?$",
+  not $number <: r"^[012]$",
+  not $filename <: r".*(?:\.test\.ts|/testing/[^/]+\.ts)$",
+  not $number <: within `const $name = $init` where { $name <: r"^[A-Z][A-Z0-9_]*$" },
+  not $number <: within `const $name: $type = $init` where { $name <: r"^[A-Z][A-Z0-9_]*$" },
+  register_diagnostic(span=$number, message="boros/no-loose-number: give this number a name. Declare an UPPER_SNAKE_CASE constant at the top of the file or in constants.ts, with the unit in the name, and use the constant here.", severity="error")
+}

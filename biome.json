@@ -1,0 +1,127 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "includes": ["**", "!lint-rules/fixtures", "!lint-rules/fixture-config"]
+  },
+  "plugins": [
+    "./lint-rules/no-loose-number.grit",
+    "./lint-rules/no-type-assertion.grit",
+    "./lint-rules/no-ambient-randomness.grit"
+  ],
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 110
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "double",
+      "semicolons": "always"
+    }
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "complexity": {
+        "noExcessiveCognitiveComplexity": {
+          "level": "error",
+          "options": {
+            "maxAllowedComplexity": 15
+          }
+        },
+        "useLiteralKeys": "off"
+      },
+      "correctness": {
+        "noUnusedImports": "error",
+        "noUnusedVariables": "error"
+      },
+      "style": {
+        "noDefaultExport": "error",
+        "noExcessiveLinesPerFile": {
+          "level": "error",
+          "options": {
+            "maxLines": 300
+          }
+        },
+        "noNonNullAssertion": "error",
+        "noParameterAssign": "error",
+        "noRestrictedImports": {
+          "level": "error",
+          "options": {
+            "patterns": [
+              {
+                "group": ["../../../**"],
+                "message": "boros/package-boundary: do not climb out of a package with relative imports. Import the other package by its name."
+              }
+            ]
+          }
+        },
+        "useImportType": "error",
+        "useSingleVarDeclarator": "error"
+      },
+      "suspicious": {
+        "noExplicitAny": "error"
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["packages/kernel/**", "lint-rules/fixtures/kernel/**", "!**/*.test.ts", "!**/testing/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "Date": "boros/kernel-purity: the kernel never reads the clock. Take an Instant as a parameter.",
+                  "performance": "boros/kernel-purity: the kernel never reads the clock. Take an Instant as a parameter.",
+                  "crypto": "boros/kernel-purity: the kernel never draws ids or randomness. Take the value as a parameter.",
+                  "process": "boros/kernel-purity: the kernel never reads the environment. Take the value as a parameter.",
+                  "console": "boros/kernel-purity: the kernel does not log. Return a value or an event.",
+                  "fetch": "boros/kernel-purity: the kernel does no I/O. Emit an effect and let an adapter run it.",
+                  "setTimeout": "boros/kernel-purity: the kernel does not schedule. Emit an effect with a due time.",
+                  "setInterval": "boros/kernel-purity: the kernel does not schedule. Emit an effect with a due time.",
+                  "setImmediate": "boros/kernel-purity: the kernel does not schedule. Emit an effect with a due time.",
+                  "globalThis": "boros/kernel-purity: the kernel reaches nothing through globalThis."
+                }
+              }
+            },
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["*", "*/**", "!zod", "!./**", "!../**"],
+                    "message": "boros/kernel-boundary: the kernel imports only zod and its own files. Move I/O to an adapter, or take the value as a parameter."
+                  },
+                  {
+                    "group": ["../../../**"],
+                    "message": "boros/package-boundary: do not climb out of a package with relative imports. Import the other package by its name."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["vitest.config.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noDefaultExport": "off"
+          }
+        }
+      }
+    }
+  ]
+}
