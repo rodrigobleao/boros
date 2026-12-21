@@ -29,6 +29,8 @@ const RESET_DRIFT_MS = 5 * 60_000;
  * window (FIX-253): it is retried after RETRY_AFTER_RESET_MS before anything pauses on it.
  */
 export const RIGHT_AFTER_RESET_MS = 15 * 60_000;
+/** Why the reset listeners are called: a window that reset, or the retry after a refusal right after one. */
+export type ResetCause = "reset" | "retry";
 /** How long after such a refusal the work waiting on the window tries again. */
 export const RETRY_AFTER_RESET_MS = 60_000;
 
@@ -131,7 +133,7 @@ export class UsageTracker {
   private pendingReads = new Map<RuntimeId, Promise<boolean>>();
   /** The causes of each runtime's reader failures already warned about since its last good read (boros#1300). */
   private warnedCauses = new Map<RuntimeId, Set<string>>();
-  private resetListeners: Array<(runtime: RuntimeId, window: QuotaWindow) => void> = [];
+  private resetListeners: Array<(runtime: RuntimeId, window: QuotaWindow, cause: ResetCause) => void> = [];
   private changeListeners: Array<(runtime: RuntimeId, why: string) => void> = [];
   /** When each window's reset was last announced (runtime/window -> ms), and whether a refusal was retried since. */
   private announced = new Map<string, { at: number; retried: boolean }>();
@@ -411,8 +413,11 @@ export class UsageTracker {
     return readerFailures(this.db).find((f) => f.runtime === runtime) ?? null;
   }
 
-  /** Called when a reading shows that a window reset (on time or early): paused work may resume. */
-  onReset(listener: (runtime: RuntimeId, window: QuotaWindow) => void): void {
+  /**
+   * Called when a reading shows that a window reset (on time or early), and again for the short retry after a refusal
+   * that came right after a reset: paused work may resume. `cause` says which; a "retry" is no reset.
+   */
+  onReset(listener: (runtime: RuntimeId, window: QuotaWindow, cause: ResetCause) => void): void {
     this.resetListeners.push(listener);
   }
 
@@ -502,7 +507,7 @@ export class UsageTracker {
       if (at > now) continue;
       this.retries.delete(key);
       const [runtime, window] = key.split("/") as [RuntimeId, QuotaWindow];
-      for (const listener of this.resetListeners) listener(runtime, window);
+      for (const listener of this.resetListeners) listener(runtime, window, "retry");
     }
     const runtimes = new Set<RuntimeId>(this.latest.keys());
     for (const r of this.db.all<{ runtime: RuntimeId }>("SELECT DISTINCT runtime FROM usage")) {
@@ -652,7 +657,7 @@ export class UsageTracker {
     const label = window === "weekly" ? "weekly" : windowLabel(u.session.minutes);
     this.notify("usage.reset", this.phrases.next(window), resetBody(runtime, label));
     this.announced.set(`${runtime}/${window}`, { at: this.now().getTime(), retried: false });
-    for (const listener of this.resetListeners) listener(runtime, window);
+    for (const listener of this.resetListeners) listener(runtime, window, "reset");
   }
 
   /**

@@ -75,26 +75,12 @@ export class RecordingUsageTracker extends UsageTracker {
     ...deps: ConstructorParameters<typeof UsageTracker>
   ) {
     const [db, hub, notify, ...rest] = deps;
-    // The tracker tells its reset listeners in two cases: a window that reset, which it announces first (the
-    // usage.reset notification), and the short retry after a refusal that came right after a reset (FIX-253), which
-    // it does not announce. Only the first is a reset to record.
-    const announced = { reset: false };
-    super(
-      db,
-      hub,
-      (event, title, body) => {
-        if (event === "usage.reset") announced.reset = true;
-        notify(event, title, body);
-      },
-      ...rest,
-    );
+    super(db, hub, notify, ...rest);
     this.log = db;
-    this.onReset((runtime, window) => {
-      const reset = announced.reset;
-      announced.reset = false;
+    this.onReset((runtime, window, cause) => {
       // The retry of a refusal right after a reset: the runtime has accepted nothing yet. The refusal stays in the
       // log until the retry is accepted (`restored`); a retry that fails or is refused again changes nothing.
-      if (!reset) return;
+      if (cause !== "reset") return;
       this.recordReset(runtime, window);
     });
     this.onLimitsChanged((runtime) => {
