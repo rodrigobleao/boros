@@ -297,7 +297,8 @@ describe("the window a resumed card reports as restored (boros#1699)", () => {
     t.advance(10 * MINUTE);
     await t.heart.tick();
     await until(() => t.turns() === 2 && t.heart.wakeups.get("app", "APP-1")?.consumedAt === null);
-    t.advance(10 * MINUTE);
+    // The second refusal came at once, so its wake-up waits a minute of backoff past the reset.
+    t.advance(12 * MINUTE);
     await t.heart.tick();
     await t.heart.idle();
     expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
