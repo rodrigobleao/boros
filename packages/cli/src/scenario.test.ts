@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { IsolationSchema, ProjectConfigSchema } from "@boros/application";
+import { StreamIdSchema } from "@boros/kernel";
 import { sandboxWorks } from "@boros/sandbox-srt";
 import { commitAt, fileAt, subjectsOf } from "@boros/workspace-git/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -122,10 +123,48 @@ describe("two requests at once", () => {
       const lower = requestOf("lower", { title: "Lower the price", path: "prices.txt", content: "8\n" });
       const lines = await deliver(raise, lower);
 
-      expect(lines[0]).toContain("merged");
-      expect(lines[1]).toContain("parked: conflict");
-      expect(await fileAt(installed.project.repository, "main", "prices.txt")).toBe("12");
-      expect(existsSync(join(installed.dataDir, "workspaces", "lower"))).toBe(true);
+      // The two work at once from the same trunk, so either may get there first. The other is parked.
+      const merged = lines.filter((line) => line.includes("merged at"));
+      const parked = lines.filter((line) => line.includes("parked: conflict"));
+      expect([merged.length, parked.length]).toEqual([1, 1]);
+      const winner = merged[0]?.startsWith("raise") ? "12" : "8";
+      const loser = merged[0]?.startsWith("raise") ? "lower" : "raise";
+      expect(await fileAt(installed.project.repository, "main", "prices.txt")).toBe(winner);
+      expect(existsSync(join(installed.dataDir, "workspaces", loser))).toBe(true);
+    },
+    TIMEOUT_MS,
+  );
+});
+
+describe("two requests, under a policy that lets two streams work at once", () => {
+  it(
+    "are both under way at the same time, and both enter the trunk",
+    async () => {
+      const twoAtOnce = settingsFrom({
+        maxConcurrentStreams: 2,
+        routes: { implement: { runtime: "scripted" } },
+        isolation: { gates: "open" },
+      });
+      const slow = (stream: string, path: string) =>
+        requestOf(stream, { title: `Add ${path}`, path, content: "done\n", waitMs: 400 });
+      const app = compose({ ...installed, settings: twoAtOnce });
+      try {
+        submit(app, installed.project, slow("one", "one.txt"));
+        submit(app, installed.project, slow("two", "two.txt"));
+        await work(app, installed.dataDir);
+
+        const order = app.store.transaction((tx) =>
+          [...tx.eventsOf(StreamIdSchema.parse("one")), ...tx.eventsOf(StreamIdSchema.parse("two"))]
+            .sort((a, b) => a.meta.occurredAt - b.meta.occurredAt)
+            .map((event) => `${event.meta.stream} ${event.body.type}`),
+        );
+        expect(order.indexOf("two RunStarted")).toBeLessThan(order.indexOf("one RunSucceeded"));
+        expect(overview(app)).toEqual([expect.stringContaining("merged"), expect.stringContaining("merged")]);
+        expect(await fileAt(installed.project.repository, "main", "one.txt")).toBe("done");
+        expect(await fileAt(installed.project.repository, "main", "two.txt")).toBe("done");
+      } finally {
+        app.store.close();
+      }
     },
     TIMEOUT_MS,
   );

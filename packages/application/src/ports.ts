@@ -57,7 +57,8 @@ export interface WorkTransaction {
   /** Adds events at the end of their streams. Refuses a sequence number that is already taken. */
   append(events: readonly StoredEvent[]): void;
   enqueue(effects: readonly PendingEffect[]): void;
-  oldestPendingEffect(): PendingEffect | undefined;
+  /** The effects that still wait to be carried out, the oldest first. */
+  pendingEffects(): PendingEffect[];
   completeEffect(id: EffectId): void;
   /** Notes that carrying out the effect failed, and answers how many times it has failed so far. */
   countEffectFailure(id: EffectId, why: string): number;

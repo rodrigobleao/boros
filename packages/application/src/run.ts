@@ -1,5 +1,11 @@
-import { type Instant, nextRelease, type StreamSnapshot, selectStartable } from "@boros/kernel";
-import { dispatchNext, systemCommandMeta } from "./dispatch.ts";
+import {
+  type Instant,
+  nextRelease,
+  type StreamId,
+  type StreamSnapshot,
+  selectStartable,
+} from "@boros/kernel";
+import { dispatch, systemCommandMeta } from "./dispatch.ts";
 import { handleCommand } from "./handle-command.ts";
 import { originOf, stateOf } from "./history.ts";
 import type { Application, WorkTransaction } from "./ports.ts";
@@ -26,14 +32,24 @@ export function startReadyStreams(app: Application): number {
 
 /**
  * Works until nothing is left to do now: no stream to start and no effect to carry out.
+ * Effects of different streams are carried out at the same time, and the effects of one stream one
+ * after the other, in the order they were asked for. How many streams work at once is decided by
+ * the scheduler, not here.
+ *
  * Everything it knows is in the store, so it may be stopped at any moment and started again.
  * Streams that wait for a runtime on hold are left waiting: `nextWake` says until when.
  */
 export async function runUntilIdle(app: Application): Promise<void> {
+  const underWay = new Map<StreamId, Promise<void>>();
   for (;;) {
-    const started = startReadyStreams(app);
-    const dispatched = await dispatchNext(app);
-    if (started === 0 && dispatched === "idle") return;
+    startReadyStreams(app);
+    for (const pending of app.store.transaction((tx) => tx.pendingEffects())) {
+      if (underWay.has(pending.stream)) continue;
+      const carried = dispatch(app, pending).finally(() => underWay.delete(pending.stream));
+      underWay.set(pending.stream, carried);
+    }
+    if (underWay.size === 0) return;
+    await Promise.race(underWay.values());
   }
 }
 

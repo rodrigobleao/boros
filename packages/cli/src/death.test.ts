@@ -93,13 +93,13 @@ describe("with real git and a real database, the process dying at any call to th
 });
 
 /**
- * Two requests that pass their gate alone and fail it together. The first enters the trunk. The
- * second is rebased on top of it, fails the gate there and must be parked, whenever the process dies.
+ * Two requests that pass their gate alone and fail it together. One of them enters the trunk. The
+ * other is rebased on top of it, fails the gate there and must be parked, whenever the process dies.
  */
 const left = requestOf("left", { title: "Add the left half", path: "left.txt", content: "left\n" });
 const right = requestOf("right", { title: "Add the right half", path: "right.txt", content: "right\n" });
 
-/** Four calls for the first request, and five for the second: its run, gates, commit, rebase and gates again. */
+/** Four calls for the request that gets there first, and five for the other: its run, gates, commit, rebase and gates again. */
 const CALLS_WITH_A_REBASE = 9;
 const everyDeathWithARebase: Death[] = Array.from(
   { length: CALLS_WITH_A_REBASE },
@@ -116,10 +116,16 @@ describe("a request that breaks on top of the trunk, the process dying at any ca
       await workUntilDeath(death, left, right);
       const lines = await surviveAndFinish();
 
+      // The two work at once from the same trunk, so either half may get there first. The other one
+      // is rebased on top of it, fails the gate there, and must stay out.
       const { repository } = installed.project;
-      expect(await subjectsOf(repository, "main")).toEqual(["Add the left half", "Start the project"]);
-      expect(lines[0]).toContain("merged");
-      expect(lines[1]).toMatch(/^right {2}parked: broken_after_rebase\. The gate check failed\./);
+      const subjects = await subjectsOf(repository, "main");
+      expect(subjects).toHaveLength(2);
+      expect(["Add the left half", "Add the right half"]).toContain(subjects[0]);
+      expect(lines.filter((line) => line.includes("merged at"))).toHaveLength(1);
+      expect(
+        lines.filter((line) => /parked: broken_after_rebase\. The gate check failed\./.test(line)),
+      ).toHaveLength(1);
     },
     TIMEOUT_MS,
   );

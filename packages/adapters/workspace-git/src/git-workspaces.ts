@@ -42,6 +42,8 @@ async function isAncestor(repository: string, ancestor: string, descendant: stri
  */
 export class GitWorkspaces implements Workspaces {
   private readonly workspacesDir: string;
+  /** The last operation on each repository that the others must not overlap. */
+  private readonly turns = new Map<string, Promise<unknown>>();
 
   /** `workspacesDir` is the folder that holds one workspace per stream. */
   constructor(workspacesDir: string) {
@@ -50,6 +52,21 @@ export class GitWorkspaces implements Workspaces {
 
   private pathOf(stream: StreamId): string {
     return join(this.workspacesDir, stream);
+  }
+
+  /**
+   * Runs an operation that changes what the workspaces of a repository share: the list of
+   * workspaces, or the trunk. Streams work at the same time, and two of these at once would step on
+   * each other, so each waits for the one before. Work inside one workspace needs no turn.
+   */
+  private inTurn<Value>(repository: string, operation: () => Promise<Value>): Promise<Value> {
+    const before = this.turns.get(repository) ?? Promise.resolve();
+    const mine = before.then(operation, operation);
+    this.turns.set(
+      repository,
+      mine.catch(() => undefined),
+    );
+    return mine;
   }
 
   /**
@@ -94,7 +111,8 @@ export class GitWorkspaces implements Workspaces {
   private async opened(project: ProjectConfig, stream: StreamId): Promise<Bound> {
     const path = this.pathOf(stream);
     const checkout =
-      (await checkoutAt(project.repository, path)) ?? (await this.create(project, stream, path));
+      (await checkoutAt(project.repository, path)) ??
+      (await this.inTurn(project.repository, () => this.create(project, stream, path)));
     await this.clearStaleLocks(project, checkout);
     await restoreLink(checkout);
     // A rebase that a dead process left half done. Nothing to abort is the usual case.
@@ -139,7 +157,15 @@ export class GitWorkspaces implements Workspaces {
     return headOf(checkout);
   }
 
-  async integrate(project: ProjectConfig, stream: StreamId, verified: CommitId): Promise<IntegrationOutcome> {
+  integrate(project: ProjectConfig, stream: StreamId, verified: CommitId): Promise<IntegrationOutcome> {
+    return this.inTurn(project.repository, () => this.integrateInTurn(project, stream, verified));
+  }
+
+  private async integrateInTurn(
+    project: ProjectConfig,
+    stream: StreamId,
+    verified: CommitId,
+  ): Promise<IntegrationOutcome> {
     const checkout = await this.existing(project, stream);
     // A rebase that a dead process left half done would make every later step fail.
     await inside(checkout, ["rebase", "--abort"]);

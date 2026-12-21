@@ -138,6 +138,51 @@ describe("an adapter that fails", () => {
   });
 });
 
+describe("streams that the policy lets work at once", () => {
+  const ids = ["stream-1", "stream-2"].map((id) => StreamIdSchema.parse(id));
+
+  it("work at the same time: the run of one does not wait for the run of the other", async () => {
+    const app = testApplication({});
+    let secondStarted: () => void = () => {};
+    const untilTheSecondStarts = new Promise<void>((resolve) => {
+      secondStarted = resolve;
+    });
+    // The first run ends only after the second one started. One at a time, this would never end.
+    app.world.onRun = async ({ workspace }) => {
+      if (workspace.stream === ids[1]) secondStarted();
+      else await untilTheSecondStarts;
+      return { kind: "succeeded", summary: "done" };
+    };
+    for (const id of ids) plan(app, id, PlanSchema.parse([twoSteps[0]]));
+    await runUntilIdle(app);
+
+    expect(ids.map((id) => statusOf(app, id).status)).toEqual(["merged", "merged"]);
+  });
+
+  it("never have two effects of the same stream under way", async () => {
+    const app = testApplication({});
+    const underWay = new Set<string>();
+    let overlapped = false;
+    const exclusive = async <Value>(stream: string, work: () => Promise<Value>): Promise<Value> => {
+      overlapped = overlapped || underWay.has(stream);
+      underWay.add(stream);
+      await Promise.resolve();
+      const value = await work();
+      underWay.delete(stream);
+      return value;
+    };
+    const { start, run, seal } = app.world;
+    app.world.start = (request) => exclusive(request.workspace.stream, () => start.call(app.world, request));
+    app.world.run = (request) => exclusive(request.workspace.stream, () => run.call(app.world, request));
+    app.world.seal = (project, id, label) => exclusive(id, () => seal.call(app.world, project, id, label));
+    for (const id of ids) plan(app, id, twoSteps);
+    await runUntilIdle(app);
+
+    expect(overlapped).toBe(false);
+    expect(ids.map((id) => statusOf(app, id).status)).toEqual(["merged", "merged"]);
+  });
+});
+
 describe("the application, with several streams", () => {
   it("never has more of them in flight than the policy allows", async () => {
     const policy = PolicySchema.parse({ ...TEST_POLICY, maxConcurrentStreams: 1 });

@@ -1,5 +1,5 @@
 export { type BriefInput, briefOf } from "./brief.ts";
-export { dispatchNext, systemCommandMeta } from "./dispatch.ts";
+export { dispatch, systemCommandMeta } from "./dispatch.ts";
 export { type CommandResult, handleCommand } from "./handle-command.ts";
 export { originOf, runsOf, stateOf, usageOf } from "./history.ts";
 export type {

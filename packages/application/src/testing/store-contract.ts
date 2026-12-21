@@ -104,7 +104,7 @@ export function describeWorkStore(name: string, open: () => WorkStore): void {
       expect(failing).toThrow();
       store.transaction((tx) => {
         expect(tx.hasCommand(command(2).id)).toBe(false);
-        expect(tx.oldestPendingEffect()).toBeUndefined();
+        expect(tx.pendingEffects()).toEqual([]);
         expect(tx.eventsOf(streamA)).toHaveLength(1);
       });
       store.close();
@@ -125,11 +125,11 @@ export function describeWorkStore(name: string, open: () => WorkStore): void {
       const first = effect("effect-1", "stream-a");
       const second = effect("effect-2", "stream-b");
       store.transaction((tx) => tx.enqueue([first, second]));
-      expect(store.transaction((tx) => tx.oldestPendingEffect())).toEqual(first);
+      expect(store.transaction((tx) => tx.pendingEffects())).toEqual([first, second]);
       store.transaction((tx) => tx.completeEffect(first.id));
-      expect(store.transaction((tx) => tx.oldestPendingEffect())).toEqual(second);
+      expect(store.transaction((tx) => tx.pendingEffects())).toEqual([second]);
       store.transaction((tx) => tx.completeEffect(second.id));
-      expect(store.transaction((tx) => tx.oldestPendingEffect())).toBeUndefined();
+      expect(store.transaction((tx) => tx.pendingEffects())).toEqual([]);
       store.close();
     });
 
@@ -139,7 +139,7 @@ export function describeWorkStore(name: string, open: () => WorkStore): void {
       store.transaction((tx) => tx.enqueue([pending]));
       expect(store.transaction((tx) => tx.countEffectFailure(pending.id, "no disk"))).toBe(1);
       expect(store.transaction((tx) => tx.countEffectFailure(pending.id, "no disk"))).toBe(2);
-      expect(store.transaction((tx) => tx.oldestPendingEffect())).toEqual(pending);
+      expect(store.transaction((tx) => tx.pendingEffects())).toEqual([pending]);
       store.close();
     });
   });

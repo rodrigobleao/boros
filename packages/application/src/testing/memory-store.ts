@@ -40,7 +40,7 @@ function transactionOver(draft: Tables): WorkTransaction {
     enqueue: (effects) => {
       for (const pending of effects) draft.effects.push({ pending, done: false, failures: 0 });
     },
-    oldestPendingEffect: () => draft.effects.find((row) => !row.done)?.pending,
+    pendingEffects: () => draft.effects.filter((row) => !row.done).map((row) => row.pending),
     completeEffect: (id) => {
       effect(id).done = true;
     },

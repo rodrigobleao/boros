@@ -86,7 +86,10 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner {
   /** How each workspace was opened for a run: `prepare` discards loose work, `reopen` keeps it. */
   readonly opened: string[] = [];
   trunk: CommitId = FakeWorld.commit(0);
-  onRun: (request: RunRequest) => RunEnding = () => ({ kind: "succeeded", summary: "done" });
+  onRun: (request: RunRequest) => RunEnding | Promise<RunEnding> = () => ({
+    kind: "succeeded",
+    summary: "done",
+  });
   onGates: (request: GateRequest) => GateOutcome = () => ({ kind: "passed" });
   onIntegrate: (stream: StreamId) => IntegrationOutcome | undefined = () => undefined;
   /** What every run consumes. */
@@ -133,8 +136,9 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner {
     this.log.push(`run ${request.workspace.stream} step ${request.step} attempt ${request.attempt}`);
     this.requests.push(request);
     this.workspace(request.workspace.stream).dirty = true;
+    const ending = await this.onRun(request);
     const report = {
-      ending: this.onRun(request),
+      ending,
       usage: this.usage,
       session: `session-of-${request.run.id}`,
     };

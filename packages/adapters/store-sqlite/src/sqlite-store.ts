@@ -90,11 +90,11 @@ class SqliteTransaction implements WorkTransaction {
     }
   }
 
-  oldestPendingEffect(): PendingEffect | undefined {
-    const row = this.db
-      .prepare("select id, stream, origin, body from effects where done = 0 order by position limit 1")
-      .get();
-    return row === undefined ? undefined : toPendingEffect(row);
+  pendingEffects(): PendingEffect[] {
+    return this.db
+      .prepare("select id, stream, origin, body from effects where done = 0 order by position")
+      .all()
+      .map(toPendingEffect);
   }
 
   completeEffect(id: EffectId): void {

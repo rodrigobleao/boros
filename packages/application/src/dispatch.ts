@@ -79,13 +79,12 @@ async function attempt(app: Application, pending: PendingEffect): Promise<Attemp
 }
 
 /**
- * Carries out the oldest pending effect. The report and the completion of the effect are recorded in
- * one transaction. If the process dies after the effect ran and before that transaction, the effect
- * is still pending and runs again: that is why every effect must give the same result when repeated.
+ * Carries out one pending effect. The report and the completion of the effect are recorded in one
+ * transaction. If the process dies after the effect ran and before that transaction, the effect is
+ * still pending and is asked for again: that is why every effect must give the same result when
+ * repeated.
  */
-export async function dispatchNext(app: Application): Promise<"dispatched" | "idle"> {
-  const pending = app.store.transaction((tx) => tx.oldestPendingEffect());
-  if (!pending) return "idle";
+export async function dispatch(app: Application, pending: PendingEffect): Promise<void> {
   const result = await attempt(app, pending);
   app.store.transaction((tx) => {
     if (result.kind === "failed" && tx.countEffectFailure(pending.id, result.why) < MAX_EFFECT_ATTEMPTS) {
@@ -98,5 +97,4 @@ export async function dispatchNext(app: Application): Promise<"dispatched" | "id
     handleCommand(app, tx, systemCommandMeta(app, pending.origin), pending.stream, report);
     tx.completeEffect(pending.id);
   });
-  return "dispatched";
 }
