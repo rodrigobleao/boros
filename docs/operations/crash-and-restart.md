@@ -34,6 +34,24 @@ the new heart posts the result in the chat that asked. It is refused, changing n
 rescue or an adoption would be cut, and within `operator.restartMinIntervalMinutes` (default 60) of the last one, with
 the next allowed time. Each restart is in the digest with its reason.
 
+`restart_heart` and `update_heart` end the process they run in, so their `head_actions` row stays `running`. At the next
+boot the batch's resume asks `effectOf` (`heart/head-batches.ts`) first. When the action starts, its row saves in
+`head_actions.result` the ids of the undo-log entries the chat's project already had since the batch opened
+(`stampAudit`). An entry of the action's summary that is not among them was made by this action, so it ran: the
+action ends `done` without running again, and posts nothing in the chat. A card action (`cancel_card`, `close_card`,
+`retry_card`, `update_card`, `promote_card`, `reply_fang`) is recognised the same way. The announcement of the restart
+(`announceRestart`) is the only message about how a heart action went.
+
+| Row state at boot | Audit entry of the batch | Outcome |
+| --- | --- | --- |
+| `running` | present | `done`, not run again: no second restart, no second `updateNow` ("already current") |
+| `running` | absent, or only entries its row saw at its start (the heart stopped before the action audited) | runs once, as a fresh action |
+| `done`, `failed`, `not_run` | any | left as it ended; its result is told to the head again |
+| `waiting` or confirmed by a tap | any | never repeated: ended `not_run` or `failed` with a note |
+
+A duplicate of the action sent later is a new action and runs on its own (`restartMinIntervalMinutes` still
+refuses a second restart); a late one, after the restart, finds `isRestarting` false and runs normally.
+
 **The crash-only suite** (`pnpm test:crash`, part of `pnpm check` and a CI job on every pull request) proves this:
 each test of `apps/heart/test/crash` runs a heart in a process of its own, on the fake agents and a local GitHub,
 sends it SIGKILL in one of these states and starts another on the same folders. It has no case for a cut Head

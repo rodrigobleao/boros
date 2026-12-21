@@ -4,10 +4,16 @@ import { z } from "zod";
 import type { Heart } from "../heart";
 import { actAsGrooming } from "../loops/grooming";
 import { groomingProject, interruptedGrooming, refuseOutsideGrooming } from "../loops/grooming-guard";
-import { PREY_SLUG } from "../projects";
+import { BOROS_SLUG, PREY_SLUG } from "../projects";
 import { actionCards, dependsOnFailed, HeadAction, needsTap, resolveActionRefs } from "../sessions/protocol";
 import { holdsChanges, replacing } from "./actions";
-import { actionName, describeAction, type FailedAction, type HeadBlock } from "./support";
+import {
+  actionName,
+  describeAction,
+  describeHeartAction,
+  type FailedAction,
+  type HeadBlock,
+} from "./support";
 
 /**
  * The actions of one head message, persisted (FIX-104): each one ends done, failed or not run, and says so in the
@@ -296,6 +302,7 @@ export class HeartHeadBatches {
       return;
     }
     this.startAction(row);
+    if (!interrupted) this.stampAudit(batch, row, action);
     try {
       // The card it names by `#12`, `repo#12` or an old id, as the card's own id (HEART-152); unknown ones fail here.
       action = await this.resolveActionCards(project, action);
@@ -308,9 +315,10 @@ export class HeartHeadBatches {
           this.endAction(row, "done", split);
           return;
         }
-        const found = await this.effectOf(batch, action, assigned);
+        const found = await this.effectOf(batch, action, assigned, row);
         if (found && "done" in found) {
-          this.noteForHead(project, found.done, sessionId);
+          // A heart action's own restart announcement is the only message about how it went.
+          if (!found.quiet) this.noteForHead(project, found.done, sessionId);
           this.endAction(row, "done", found.done);
           return;
         }
@@ -341,6 +349,26 @@ export class HeartHeadBatches {
   startAction(this: Heart, row: ActionRow): void {
     this.d.db.run(
       "UPDATE head_actions SET state = 'running' WHERE batch = ? AND position = ?",
+      row.batch,
+      row.position,
+    );
+  }
+
+  /**
+   * What identifies this action's audit entry if the restart it causes cuts it short: the entries the chat's project
+   * already had when the action began. The row (batch and position) carries them in its `result`, which a running
+   * action does not use; an entry of the action's summary that is not among them was made by this action.
+   */
+  stampAudit(this: Heart, batch: BatchRow, row: ActionRow, action: HeadAction): void {
+    const slug = auditProject(this, batch, action);
+    if (!slug) return;
+    const seen = this.undoLog
+      .list(slug)
+      .filter((e) => e.at >= batch.created_at)
+      .map((e) => e.id);
+    this.d.db.run(
+      "UPDATE head_actions SET result = ? WHERE batch = ? AND position = ?",
+      JSON.stringify({ audit: seen }),
       row.batch,
       row.position,
     );
@@ -531,8 +559,15 @@ export class HeartHeadBatches {
     batch: BatchRow,
     action: HeadAction,
     assigned: Map<string, string>,
-  ): Promise<{ done: string } | { rest: HeadAction } | null> {
+    row: Pick<ActionRow, "result">,
+  ): Promise<{ done: string; quiet?: boolean } | { rest: HeadAction } | null> {
     const done = (what: string) => ({ done: `${what} (it had taken effect before boros restarted).` });
+    // An entry counts only when this action made it: after the batch opened and not among those its row saw at its
+    // start (a row without that record, from before it existed, proves nothing).
+    const own = (e: { id: string; at: string }): boolean => {
+      const seen = seenAtStart(row.result);
+      return seen !== null && e.at >= batch.created_at && !seen.has(e.id);
+    };
     switch (action.action) {
       case "create_cards": {
         const target = action.project ?? batch.project;
@@ -581,7 +616,7 @@ export class HeartHeadBatches {
         const summary = describeAction(action);
         const audited = this.undoLog
           .list(project.slug)
-          .some((e) => e.card === action.card && e.summary === summary && e.at >= batch.created_at);
+          .some((e) => e.card === action.card && e.summary === summary && own(e));
         if (audited) return done(`${action.action} of ${action.card} is done`);
         if (action.action === "reply_fang") return null;
         const card = await this.findCard(project, action.card);
@@ -589,9 +624,51 @@ export class HeartHeadBatches {
           ? done(`${card.id} is ${card.status}: ${action.action} is done`)
           : null;
       }
+      case "restart_heart":
+      case "update_heart": {
+        // The action audits itself before it restarts the heart, and the restart exits the process inside it (the
+        // updater's inside updateNow), so its row stays 'running': the entry of this batch shows it ran, and the
+        // heart that booted is the effect. Running it again would answer 'already current' (clearing the restart
+        // announcement) or restart a second time.
+        const summary = describeHeartAction(action);
+        const audited = this.undoLog
+          .list(batch.project ?? BOROS_SLUG)
+          .some((e) => e.summary === summary && own(e));
+        return audited ? { ...done(`${action.action} is done: the heart restarted`), quiet: true } : null;
+      }
       default:
         return null;
     }
+  }
+}
+
+/** The project whose undo log an action audits in; null for an action that does not audit. */
+function auditProject(heart: Heart, batch: BatchRow, action: HeadAction): string | null {
+  switch (action.action) {
+    case "restart_heart":
+    case "update_heart":
+      return batch.project ?? BOROS_SLUG;
+    case "cancel_card":
+    case "close_card":
+    case "retry_card":
+    case "update_card":
+    case "promote_card":
+    case "reply_fang":
+      return heart.ownProject(batch.project).slug;
+    default:
+      return null;
+  }
+}
+
+/** The audit entry ids an action's row recorded when it began; null when it recorded none. */
+function seenAtStart(result: string | null): Set<string> | null {
+  if (!result) return null;
+  try {
+    const parsed: unknown = JSON.parse(result);
+    const audit = (parsed as { audit?: unknown } | null)?.audit;
+    return Array.isArray(audit) ? new Set(audit.filter((x): x is string => typeof x === "string")) : null;
+  } catch {
+    return null;
   }
 }
 
