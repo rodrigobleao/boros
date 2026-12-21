@@ -136,6 +136,19 @@ describe("SettingsStore", () => {
     expect(SettingsSchema.parse(defaults).loops.dailyCardCap).toBe(5);
   });
 
+  it("loads a settings file from before the irreversible-step gate, keeping the shipped approval defaults (boros#1667)", () => {
+    // The gate (scheduler/risk.ts irreversibleKind) reads the card and its diff, no setting: an older file that
+    // sets only some quality fields, and no approvalRisks, still loads with the defaults filled in.
+    const dir = tempDir("settings");
+    writeFileSync(join(dir, "settings.yaml"), ["quality:", "  maxReviewRounds: 3", ""].join("\n"));
+    const s = new SettingsStore({
+      defaultsFile: join(brain, "defaults.yaml"),
+      userFile: join(dir, "settings.yaml"),
+      changelogFile: join(dir, "changelog.jsonl"),
+    });
+    expect(s.get().quality).toMatchObject({ maxReviewRounds: 3, approvalRisks: ["high"] });
+  });
+
   it("provides a cache dir per package manager with the variables that point at it", () => {
     const { s } = store();
     const { cacheDirs } = s.get().sandbox;
