@@ -1,4 +1,5 @@
 import type {
+  Change,
   CommandId,
   CommandMeta,
   CommitId,
@@ -85,6 +86,8 @@ export type SealLabel = {
   readonly step: number;
   readonly attempt: number;
   readonly title: string;
+  /** Who did the work, for the record that the commit carries: the runtime and its model. */
+  readonly madeBy?: string;
 };
 
 /**
@@ -100,6 +103,8 @@ export interface Workspaces {
   locate(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef>;
   /** Commits what the run changed, and answers the commit the branch is at. */
   seal(project: ProjectConfig, stream: StreamId, label: SealLabel): Promise<CommitId>;
+  /** What the commit `head` of the stream changed since it left the trunk: the files, and how many lines. */
+  changes(project: ProjectConfig, stream: StreamId, head: CommitId): Promise<Change>;
   /**
    * Takes the stream into the trunk, or says why it could not. Only `verified`, the commit that
    * passed the gates, may enter. If the branch is at another commit, for example because a process
@@ -126,6 +131,7 @@ export interface AgentRuntime {
 /** How to work, by kind of run: short texts that the owner may tune, given to the agent as they are. */
 export type Skills = {
   readonly implement: string;
+  readonly review: string;
 };
 
 export type GateRequest = {

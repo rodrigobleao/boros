@@ -1,4 +1,4 @@
-import type { Continuation, Feedback } from "@boros/kernel";
+import type { Continuation, Feedback, Finding } from "@boros/kernel";
 import type { GateSpec } from "./project.ts";
 import type { Brief } from "./run-contract.ts";
 
@@ -37,40 +37,64 @@ function shown(part: string): string {
   return /^[A-Za-z0-9_./:=@-]+$/.test(part) ? part : JSON.stringify(part);
 }
 
-function listed(commands: readonly GateSpec[]): string[] {
+function commandsOf(commands: readonly GateSpec[]): string[] {
   return commands.map((gate) => `- ${gate.name}: \`${gate.command.map(shown).join(" ")}\``);
 }
 
 function checksOf(gates: readonly GateSpec[]): string {
-  return gates.length === 0 ? NO_CHECKS : [CHECKS, ...listed(gates)].join("\n");
+  return gates.length === 0 ? NO_CHECKS : [CHECKS, ...commandsOf(gates)].join("\n");
 }
 
 function setupOf(setup: readonly GateSpec[]): string {
-  return setup.length === 0 ? "" : [SETUP, ...listed(setup)].join("\n");
+  return setup.length === 0 ? "" : [SETUP, ...commandsOf(setup)].join("\n");
 }
+
+/** The problems that a review found, each with what shows it. */
+export function listed(findings: readonly Finding[]): string {
+  return findings
+    .map((finding, index) => {
+      const where = finding.line === undefined ? finding.path : `${finding.path}:${finding.line}`;
+      return `${index + 1}. ${where}: ${finding.problem}\n   What shows it: ${finding.evidence}`;
+    })
+    .join("\n");
+}
+
+const FIX_EACH = "Fix each one, or say in your report why it is not a problem.";
 
 /** What the last run got back, told to an agent that does not remember it. */
 function refusedHere(feedback: Feedback): string {
-  if (feedback.kind === "run_failed") {
-    return `An earlier run of this step stopped and said: ${feedback.why}\nIts work, if any, is in this folder.`;
+  switch (feedback.kind) {
+    case "run_failed":
+      return `An earlier run of this step stopped and said: ${feedback.why}\nIts work, if any, is in this folder.`;
+    case "gate_failed":
+      return [
+        `An earlier run of this step left its work in this folder, and the check ${feedback.gate} refused it. The end of what the check printed:`,
+        feedback.detail,
+        "Start from the work that is here and make the checks pass.",
+      ].join("\n");
+    case "review_rejected":
+      return [
+        "The work of this step is in this folder and passes the checks. A review of it found these problems:",
+        listed(feedback.findings),
+        FIX_EACH,
+      ].join("\n");
   }
-  return [
-    `An earlier run of this step left its work in this folder, and the check ${feedback.gate} refused it. The end of what the check printed:`,
-    feedback.detail,
-    "Start from the work that is here and make the checks pass.",
-  ].join("\n");
 }
 
 /** The same, told to the agent that did the work and still has it in mind. */
 function refused(feedback: Feedback): string {
-  if (feedback.kind === "run_failed") {
-    return `Your last run stopped and said: ${feedback.why}\nGo on with the step.`;
+  switch (feedback.kind) {
+    case "run_failed":
+      return `Your last run stopped and said: ${feedback.why}\nGo on with the step.`;
+    case "gate_failed":
+      return [
+        `The check ${feedback.gate} refused your work. The end of what it printed:`,
+        feedback.detail,
+        "Fix it and run the checks again.",
+      ].join("\n");
+    case "review_rejected":
+      return ["A review of your work found these problems:", listed(feedback.findings), FIX_EACH].join("\n");
   }
-  return [
-    `The check ${feedback.gate} refused your work. The end of what it printed:`,
-    feedback.detail,
-    "Fix it and run the checks again.",
-  ].join("\n");
 }
 
 function earlierRun(continues: Continuation): string {

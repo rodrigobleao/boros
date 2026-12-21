@@ -3,9 +3,8 @@ import {
   decide,
   EffectIdSchema,
   EventIdSchema,
-  effectsOf,
+  effectsAfter,
   eventMetaFor,
-  evolve,
   FIRST_SEQUENCE,
   type Rejection,
   SequenceSchema,
@@ -38,7 +37,7 @@ function belongsElsewhere(history: readonly StoredEvent[], meta: CommandMeta): b
   return origin.organization !== meta.organization || origin.project !== meta.project;
 }
 
-/** Gives each new event its envelope, and collects the effects that the events call for. */
+/** Gives each new event its envelope, and collects the effects that the decision calls for. */
 function record(
   app: Recorder,
   meta: CommandMeta,
@@ -47,23 +46,22 @@ function record(
   before: StreamState,
   happened: readonly StreamEvent[],
 ): { events: StoredEvent[]; effects: PendingEffect[] } {
-  const events: StoredEvent[] = [];
-  const effects: PendingEffect[] = [];
   const origin = { organization: meta.organization, project: meta.project };
-  let state = before;
-  happened.forEach((body, index) => {
+  const events = happened.map((body, index) => {
     const placement = {
       id: EventIdSchema.parse(app.ids.next()),
       stream,
       sequence: SequenceSchema.parse(history.length + index + FIRST_SEQUENCE),
       occurredAt: app.clock.now(),
     };
-    events.push({ meta: eventMetaFor(meta, placement), body });
-    state = evolve(state, body);
-    for (const effect of effectsOf(state, body)) {
-      effects.push({ id: EffectIdSchema.parse(app.ids.next()), stream, origin, effect });
-    }
+    return { meta: eventMetaFor(meta, placement), body };
   });
+  const effects = effectsAfter(before, happened).effects.map((effect) => ({
+    id: EffectIdSchema.parse(app.ids.next()),
+    stream,
+    origin,
+    effect,
+  }));
   return { events, effects };
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PolicySchema, routeOf, streamBudgetMicroUsd } from "./policy.ts";
+import { PolicySchema, reviewerOf, routeOf, streamBudgetMicroUsd } from "./policy.ts";
 
 const routes = { implement: { runtime: "scripted" } };
 
@@ -11,6 +11,8 @@ describe("the policy", () => {
       routes,
       budget: { runUsd: 2, streamUsd: 6, runMinutes: 30 },
       quota: { retryMinutes: 10 },
+      risk: expect.objectContaining({ otherwise: "T1", largeChangeLines: 400, autonomy: "T2" }),
+      review: { fromTier: "T2", maxRounds: 2 },
     });
     expect(PolicySchema.safeParse({}).success).toBe(false);
   });
@@ -41,5 +43,27 @@ describe("the policy", () => {
     const policy = PolicySchema.parse({ routes, budget: { streamUsd: 1.5 } });
     expect(routeOf(policy)).toEqual({ runtime: "scripted" });
     expect(streamBudgetMicroUsd(policy)).toBe(1_500_000);
+  });
+
+  it("sends a review and a rescue to the usual route when no other is named for them", () => {
+    const one = PolicySchema.parse({ routes });
+    expect([reviewerOf(one), routeOf(one, true)]).toEqual([routes.implement, routes.implement]);
+
+    const strong = { runtime: "claude", model: "the-strongest" };
+    const other = { runtime: "codex" };
+    const three = PolicySchema.parse({ routes: { ...routes, review: other, rescue: strong } });
+    expect([reviewerOf(three), routeOf(three, true), routeOf(three)]).toEqual([
+      other,
+      strong,
+      routes.implement,
+    ]);
+  });
+
+  it("refuses a review with no round, and a tier that does not exist", () => {
+    const refuses = (part: object) => expect(PolicySchema.safeParse({ routes, ...part }).success).toBe(false);
+    refuses({ review: { maxRounds: 0 } });
+    refuses({ review: { fromTier: "T4" } });
+    refuses({ risk: { autonomy: "high" } });
+    refuses({ routes: { ...routes, reviewer: { runtime: "codex" } } });
   });
 });

@@ -67,11 +67,18 @@ export const route = fc.record({
 });
 
 /** Budgets small enough for a walk to reach them: the runs of a walk cost up to a few dollars each. */
+const tier = fc.constantFrom("T0", "T1", "T2", "T3");
+
+/** Routes with and without a reviewer of its own and a rescue, as an owner may or may not name them. */
+const routes = fc.record({ implement: route, review: route, rescue: route }, { requiredKeys: ["implement"] });
+
 export const policy = fc
   .record({
     maxAttemptsPerStep: fc.integer({ min: 1, max: 5 }),
     maxConcurrentStreams: fc.integer({ min: 1, max: 16 }),
-    routes: fc.record({ implement: route }),
+    routes,
     budget: fc.record({ streamUsd: fc.integer({ min: 1, max: 12 }) }),
+    risk: fc.record({ autonomy: tier }),
+    review: fc.record({ fromTier: tier, maxRounds: fc.integer({ min: 1, max: 4 }) }),
   })
   .map((raw) => PolicySchema.parse(raw));

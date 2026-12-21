@@ -45,12 +45,47 @@ async function follow(request: RunRequest): Promise<RunEnding> {
     const ending = await carryOut(action, request);
     if (ending) return ending;
   }
-  return { kind: "succeeded", summary: `Carried out ${parsed.script.actions.length} actions.` };
+  const summary = `Carried out ${parsed.script.actions.length} actions.`;
+  return { kind: "answered", answer: { status: "done", summary } };
+}
+
+const APPROVAL = { verdict: "approve", findings: [] };
+
+const REJECTION = {
+  verdict: "reject",
+  findings: [
+    {
+      path: "README.md",
+      problem: "The scripted reviewer was told to find a problem.",
+      evidence: "The route of the review names a reviewer that rejects.",
+    },
+  ],
+};
+
+/**
+ * The reviewers that this runtime has in place of models, by the name the route gives: one that
+ * approves, one that rejects, and one that rejects the first time it reads a change.
+ */
+const REVIEWERS: Readonly<Record<string, (round: number) => unknown>> = {
+  approve: () => APPROVAL,
+  reject: () => REJECTION,
+  "reject-once": (round) => (round === 1 ? REJECTION : APPROVAL),
+};
+
+const DEFAULT_REVIEWER = "approve";
+
+/** A review has no script to follow: its reviewer answers, and touches nothing. */
+function review(request: RunRequest): RunEnding {
+  const name = request.route.model ?? DEFAULT_REVIEWER;
+  const reviewer = REVIEWERS[name];
+  if (!reviewer) return { kind: "failed", why: `The scripted runtime has no reviewer named ${name}.` };
+  return { kind: "answered", answer: reviewer(request.attempt) };
 }
 
 /**
  * A runtime with no model behind it: the instructions of the step are a script, and it follows the
- * script. It makes the whole path from an intent to the trunk testable, repeatable and free.
+ * script. A review is answered by a reviewer that always says the same. It makes the whole path
+ * from an intent to the trunk testable, repeatable and free.
  * It remembers nothing: a run that is asked for again is followed again, which costs nothing.
  */
 export class ScriptedRuntime implements AgentRuntime {
@@ -60,7 +95,7 @@ export class ScriptedRuntime implements AgentRuntime {
 
   async start(request: RunRequest): Promise<RunReport> {
     const startedAt = Date.now();
-    const ending = await follow(request);
+    const ending = request.purpose === "review" ? review(request) : await follow(request);
     return { ending, usage: { ...NO_USAGE, durationMs: Date.now() - startedAt } };
   }
 }

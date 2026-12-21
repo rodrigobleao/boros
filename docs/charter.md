@@ -108,6 +108,9 @@ Each target has a measured baseline in 0.4 and is checked with the same scripts.
 There is a stopping point. If a small task does not cost at least five times fewer tokens than in 0.4 by
 the end of phase 2, the design is reviewed before anything else is built.
 
+What was measured in each phase, and the review that the stopping point asked for, are in
+`docs/measurements.md`.
+
 ## How boros decides
 
 boros does not ask. It decides, records the reason and keeps the decision cheap to undo. It consults, in

@@ -1,7 +1,12 @@
 import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import type { AgentRuntime } from "../ports.ts";
-import { IsolationSchema, RunReportSchema, type RunRequest } from "../run-contract.ts";
+import {
+  IsolationSchema,
+  RUN_VERDICT_JSON_SCHEMA,
+  RunReportSchema,
+  type RunRequest,
+} from "../run-contract.ts";
 
 /** A request with the parts that every runtime needs, for tests that only care about a few of them. */
 export function runRequest(parts: Partial<RunRequest> & { path: string; id?: string }): RunRequest {
@@ -9,6 +14,7 @@ export function runRequest(parts: Partial<RunRequest> & { path: string; id?: str
   const stream = StreamIdSchema.parse("stream-1");
   return {
     run: { stream, id: EffectIdSchema.parse(id ?? "run-1") },
+    purpose: "implement",
     workspace: { stream, path },
     step: 0,
     attempt: 1,
@@ -18,6 +24,8 @@ export function runRequest(parts: Partial<RunRequest> & { path: string; id?: str
     limits: { costUsd: 1, timeoutMs: 60_000 },
     isolation: IsolationSchema.parse({}),
     environment: {},
+    access: "write",
+    answer: RUN_VERDICT_JSON_SCHEMA,
     ...rest,
   };
 }
@@ -46,7 +54,7 @@ export function describeAgentRuntime(
       const { runtime, request } = await make();
       const report = await runtime.start(request("first"));
       expect(RunReportSchema.safeParse(report).success).toBe(true);
-      expect(report.ending.kind).toBe("succeeded");
+      expect(report.ending.kind).toBe("answered");
     });
 
     it("gives the same report, or none, when asked again about a run that ended", async () => {

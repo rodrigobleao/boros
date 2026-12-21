@@ -30,7 +30,8 @@ const runtime: StoppableRuntime = {
   async start(request, stop): Promise<RunReport> {
     for (const word of request.instructions.split(" ")) await behave(word, request, stop);
     const usage = { ...NO_USAGE, outputTokens: 7, costMicroUsd: 1_000 };
-    return { ending: { kind: "succeeded", summary: request.instructions }, usage, session: "session-1" };
+    const answer = { status: "done", summary: request.instructions };
+    return { ending: { kind: "answered", answer }, usage, session: "session-1" };
   },
 };
 

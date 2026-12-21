@@ -26,6 +26,8 @@ export const RouteSchema = z
     runtime: RuntimeNameSchema,
     model: z.string().min(1).max(MAX_NAME_CHARS).optional(),
     effort: EffortSchema.optional(),
+    /** A named way of running the runtime, when it has more than one. Only the runtime knows the names. */
+    variant: RuntimeNameSchema.optional(),
   })
   .readonly();
 export type Route = z.infer<typeof RouteSchema>;
@@ -79,7 +81,29 @@ export function totalTokens(usage: RunUsage): number {
   return usage.inputTokens + usage.cacheWriteTokens + usage.cacheReadTokens + usage.outputTokens;
 }
 
-/** Why a run that finished was not enough: it said so itself, or a gate refused its work. */
+/** A review names at most this many problems. More than that is a change to redo, not to fix. */
+const MAX_FINDINGS = 10;
+const MAX_FINDING_CHARS = 600;
+const MAX_FINDING_PATH_CHARS = 400;
+
+/**
+ * One problem that a review found: where it is, what is wrong, and what shows it. A finding with no
+ * evidence is an opinion, and an opinion does not send work back.
+ */
+export const FindingSchema = z.object({
+  path: z.string().min(1).max(MAX_FINDING_PATH_CHARS),
+  line: z.number().int().positive().optional(),
+  problem: z.string().min(1).max(MAX_FINDING_CHARS),
+  evidence: z.string().min(1).max(MAX_FINDING_CHARS),
+});
+export type Finding = z.infer<typeof FindingSchema>;
+
+export const FindingsSchema = z.array(FindingSchema).min(1).max(MAX_FINDINGS);
+
+/**
+ * Why a run that finished was not enough: it said so itself, a gate refused its work, or a review
+ * found problems in it.
+ */
 export const FeedbackSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("run_failed"), why: SummarySchema }),
   z.object({
@@ -87,6 +111,7 @@ export const FeedbackSchema = z.discriminatedUnion("kind", [
     gate: GateNameSchema,
     detail: z.string().max(MAX_GATE_DETAIL_CHARS),
   }),
+  z.object({ kind: z.literal("review_rejected"), findings: FindingsSchema }),
 ]);
 export type Feedback = z.infer<typeof FeedbackSchema>;
 

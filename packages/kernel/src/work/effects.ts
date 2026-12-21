@@ -1,6 +1,9 @@
 import { z } from "zod";
+import { InstantSchema } from "../shared/instant.ts";
 import type { StreamEvent } from "./events.ts";
+import { evolve } from "./evolve.ts";
 import {
+  AskSchema,
   AttemptSchema,
   CommitIdSchema,
   type GatePurpose,
@@ -10,8 +13,12 @@ import {
   StepIndexSchema,
   TitleSchema,
 } from "./plan.ts";
+import { TierSchema } from "./risk.ts";
 import { type Continuation, ContinuationSchema, RouteSchema } from "./run.ts";
 import type { StreamState } from "./state.ts";
+
+/** What every effect says first: which ask of the stream it is, for the report to name. */
+const asked = { ask: AskSchema };
 
 /**
  * A request for something outside the kernel. The kernel never runs an agent or touches git: it
@@ -20,6 +27,7 @@ import type { StreamState } from "./state.ts";
 export const EffectSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("ExecuteRun"),
+    ...asked,
     step: StepIndexSchema,
     attempt: AttemptSchema,
     title: TitleSchema,
@@ -31,16 +39,37 @@ export const EffectSchema = z.discriminatedUnion("kind", [
     /** Present when the step already had a run: this one goes on from its work instead of starting clean. */
     continues: ContinuationSchema.optional(),
   }),
-  z.object({ kind: z.literal("RunGates"), purpose: GatePurposeSchema }),
+  z.object({ kind: z.literal("RunGates"), ...asked, purpose: GatePurposeSchema }),
   z.object({
     kind: z.literal("SealStep"),
+    ...asked,
     step: StepIndexSchema,
     attempt: AttemptSchema,
     title: TitleSchema,
   }),
-  z.object({ kind: z.literal("Integrate"), head: CommitIdSchema }),
+  /** Asks what the stream changed, compared with the trunk. */
+  z.object({ kind: z.literal("AssessChange"), ...asked, head: CommitIdSchema }),
+  z.object({
+    kind: z.literal("ReviewChange"),
+    ...asked,
+    head: CommitIdSchema,
+    round: z.number().int().positive(),
+    tier: TierSchema,
+    route: RouteSchema,
+    /** What the stream is for and what its steps were, so the review reads the change against them. */
+    intent: IntentSchema,
+    steps: z.array(TitleSchema),
+    /** Not to be carried out before this instant, when the reviewer could not take the work. */
+    notBefore: InstantSchema.optional(),
+  }),
+  z.object({ kind: z.literal("Integrate"), ...asked, head: CommitIdSchema }),
 ]);
 export type Effect = z.infer<typeof EffectSchema>;
+
+type Unnumbered<Kind> = Kind extends unknown ? Omit<Kind, "ask"> : never;
+
+/** What is asked for, before it gets the number of the ask. */
+type Wanted = Unnumbered<Effect>;
 
 function continuationOf(state: Extract<StreamState, { status: "running" }>): Continuation | undefined {
   const { feedback, interrupted, session } = state;
@@ -52,7 +81,7 @@ function continuationOf(state: Extract<StreamState, { status: "running" }>): Con
   };
 }
 
-function runOf(after: StreamState): Effect[] {
+function runOf(after: StreamState): Wanted[] {
   if (after.status !== "running") return [];
   const step = after.plan[after.step];
   if (!step) return [];
@@ -72,7 +101,7 @@ function runOf(after: StreamState): Effect[] {
   ];
 }
 
-function afterGates(after: StreamState, purpose: GatePurpose): Effect[] {
+function afterGates(after: StreamState, purpose: GatePurpose): Wanted[] {
   if (purpose === "integration") {
     return after.status === "integrating" ? [{ kind: "Integrate", head: after.head }] : [];
   }
@@ -82,11 +111,29 @@ function afterGates(after: StreamState, purpose: GatePurpose): Effect[] {
   return [{ kind: "SealStep", step: after.step, attempt: after.attempt, title: step.title }];
 }
 
-/**
- * What an event calls for, given the state it led to. Most events call for nothing.
- * The effects are stored together with the events, so none is lost and none is invented on replay.
- */
-export function effectsOf(after: StreamState, event: StreamEvent): Effect[] {
+/** A review that was put off waits for the instant its runtime gave. */
+function review(after: StreamState): Wanted[] {
+  if (after.status !== "reviewing") return [];
+  const { head, tier, reviewer, intent, plan, reviewRound, hold } = after;
+  const steps = plan.map((step) => step.title);
+  const wanted: Wanted = {
+    kind: "ReviewChange",
+    head,
+    round: reviewRound,
+    tier,
+    route: reviewer,
+    intent,
+    steps,
+    ...(hold ? { notBefore: hold.until } : {}),
+  };
+  return [wanted];
+}
+
+function integrate(after: StreamState): Wanted[] {
+  return after.status === "integrating" ? [{ kind: "Integrate", head: after.head }] : [];
+}
+
+function wantedAfter(after: StreamState, event: StreamEvent): Wanted[] {
   switch (event.type) {
     case "RunStarted":
       return runOf(after);
@@ -95,10 +142,42 @@ export function effectsOf(after: StreamState, event: StreamEvent): Effect[] {
     case "GatesPassed":
       return afterGates(after, event.purpose);
     case "StepSealed":
-      return after.status === "integrating" ? [{ kind: "Integrate", head: after.head }] : [];
+      return after.status === "assessing" ? [{ kind: "AssessChange", head: after.head }] : [];
+    case "ChangeAssessed":
+      return [...review(after), ...integrate(after)];
+    case "ReviewFailed":
+    case "ReviewPostponed":
+      return review(after);
+    case "ReviewPassed":
+      return integrate(after);
     case "StreamRebased":
       return [{ kind: "RunGates", purpose: "integration" }];
     default:
       return [];
   }
+}
+
+/**
+ * What an event calls for, given the state it led to. Most events call for nothing.
+ * The effects are stored together with the events, so none is lost and none is invented on replay.
+ */
+export function effectsOf(after: StreamState, event: StreamEvent): Effect[] {
+  if (!("ask" in after)) return [];
+  const { ask } = after;
+  return wantedAfter(after, event).map((wanted) => ({ ...wanted, ask }));
+}
+
+/**
+ * What a decision calls for. A decision is one or more events that happen together, and only its
+ * last event calls for anything, in the state the decision ends in: an event that is followed by
+ * another was overtaken by it. A change that is assessed and parked in the same decision is parked,
+ * and nothing is asked of the outside world on its behalf.
+ */
+export function effectsAfter(
+  before: StreamState,
+  events: readonly StreamEvent[],
+): { readonly state: StreamState; readonly effects: Effect[] } {
+  const state = events.reduce(evolve, before);
+  const last = events.at(-1);
+  return { state, effects: last ? effectsOf(state, last) : [] };
 }

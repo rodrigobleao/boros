@@ -8,7 +8,17 @@ import {
 import { dispatch, systemCommandMeta } from "./dispatch.ts";
 import { handleCommand } from "./handle-command.ts";
 import { originOf, stateOf } from "./history.ts";
-import type { Application, WorkTransaction } from "./ports.ts";
+import type { Application, PendingEffect, WorkTransaction } from "./ports.ts";
+
+/** The instant before which an effect is not carried out, when it has one. */
+function dueAt(pending: PendingEffect): Instant | undefined {
+  return pending.effect.kind === "ReviewChange" ? pending.effect.notBefore : undefined;
+}
+
+function isDue(pending: PendingEffect, now: Instant): boolean {
+  const due = dueAt(pending);
+  return due === undefined || due <= now;
+}
 
 function snapshotsIn(tx: WorkTransaction): StreamSnapshot[] {
   return tx.streams().map((id) => ({ id, state: stateOf(tx.eventsOf(id)) }));
@@ -43,8 +53,9 @@ export async function runUntilIdle(app: Application): Promise<void> {
   const underWay = new Map<StreamId, Promise<void>>();
   for (;;) {
     startReadyStreams(app);
+    const now = app.clock.now();
     for (const pending of app.store.transaction((tx) => tx.pendingEffects())) {
-      if (underWay.has(pending.stream)) continue;
+      if (underWay.has(pending.stream) || !isDue(pending, now)) continue;
       const carried = dispatch(app, pending).finally(() => underWay.delete(pending.stream));
       underWay.set(pending.stream, carried);
     }
@@ -53,7 +64,12 @@ export async function runUntilIdle(app: Application): Promise<void> {
   }
 }
 
-/** When there will be work again: the instant the next runtime on hold takes work. Nothing when none waits. */
+/**
+ * When there will be work again: the instant the next runtime on hold takes work. A stream waits
+ * for its runtime before a run, and a change waits for its reviewer, and both say so in their
+ * state. Nothing when nothing waits.
+ */
 export function nextWake(app: Pick<Application, "store" | "clock">): Instant | undefined {
-  return app.store.transaction((tx) => nextRelease(snapshotsIn(tx), app.clock.now()));
+  const now = app.clock.now();
+  return app.store.transaction((tx) => nextRelease(snapshotsIn(tx), now));
 }

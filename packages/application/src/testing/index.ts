@@ -1,6 +1,7 @@
 export { type Death, mortal } from "./deaths.ts";
 export {
   directoryOf,
+  type FakeEnding,
   FakeWorld,
   handClock,
   sequentialIds,

@@ -17,7 +17,10 @@ import { deniedOnThisMachine, isolationOn, loadSettings, type Settings } from ".
 /** The entry point of the process that carries out one run. */
 const RUNNER_MAIN = fileURLToPath(new URL("./runner-main.ts", import.meta.url));
 
-const IMPLEMENT_SKILL = fileURLToPath(new URL("../skills/implement.md", import.meta.url));
+/** How to work, by kind of run: one short text each, in the folder of skills. */
+function skill(name: string): string {
+  return readFileSync(fileURLToPath(new URL(`../skills/${name}.md`, import.meta.url)), "utf8");
+}
 
 export type Installation = {
   readonly dataDir: string;
@@ -45,7 +48,7 @@ export function compose({ dataDir, project, settings }: Installation): Applicati
     runtime: new ProcessRuntime(join(dataDir, RUNS_FOLDER), (dir) => nodeJob(RUNNER_MAIN, [dir])),
     workspaces: new GitWorkspaces(join(dataDir, WORKSPACES_FOLDER)),
     gates: new CommandGates(join(dataDir, EVIDENCE_FOLDER), held),
-    skills: { implement: readFileSync(IMPLEMENT_SKILL, "utf8") },
+    skills: { implement: skill("implement"), review: skill("review") },
     isolation,
   };
 }

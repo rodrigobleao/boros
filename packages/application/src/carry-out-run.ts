@@ -1,57 +1,39 @@
-import {
-  type Effect,
-  EffectIdSchema,
-  type Instant,
-  InstantSchema,
-  MAX_SUMMARY_CHARS,
-  MS_PER_MINUTE,
-  type RunOutcome,
-  type StreamCommand,
-} from "@boros/kernel";
+import { type Answer, type Effect, EffectIdSchema, type RunOutcome } from "@boros/kernel";
+import { clip, limitsOf, reportOf, waitUntil } from "./ask-runtime.ts";
 import { briefOf } from "./brief.ts";
 import type { Application, PendingEffect, WorkspaceRef } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
-import type { RunEnding, RunReport, RunRequest } from "./run-contract.ts";
+import {
+  RUN_VERDICT_JSON_SCHEMA,
+  type RunEnding,
+  type RunRequest,
+  RunVerdictSchema,
+} from "./run-contract.ts";
 
 type RunEffect = Extract<Effect, { kind: "ExecuteRun" }>;
 
-/**
- * A runtime that refuses work and names an instant that already passed is asked again after this
- * long, so a mistaken answer becomes one request a minute instead of a loop.
- */
-const SHORTEST_POSTPONEMENT_MS = MS_PER_MINUTE;
+/** What the round of setup of a run is called: the name of the run, marked. */
+const SETUP_SUFFIX = "-setup";
 
-/** What ends a text that was cut, so that the next agent to read it knows there was more. */
-const CUT_MARK = " [cut]";
+const NO_REPORT = "The agent ended without the report that was asked.";
 
-function clip(text: string): string {
-  if (text.length <= MAX_SUMMARY_CHARS) return text;
-  return `${text.slice(0, MAX_SUMMARY_CHARS - CUT_MARK.length)}${CUT_MARK}`;
-}
-
-/**
- * Until when the stream waits: the instant the runtime gave when it is still to come, and otherwise
- * a pause, which is the interval of the policy when the runtime said nothing at all.
- */
-function waitUntil(app: Pick<Application, "clock" | "policy">, told: Instant | undefined): Instant {
-  const now = app.clock.now();
-  if (told === undefined) return InstantSchema.parse(now + app.policy.quota.retryMinutes * MS_PER_MINUTE);
-  return told > now ? told : InstantSchema.parse(now + SHORTEST_POSTPONEMENT_MS);
-}
-
+/** An agent that says it is blocked gave an honest answer: the run did not do the step. */
 function outcomeOf(app: Pick<Application, "clock" | "policy">, ending: RunEnding): RunOutcome {
   switch (ending.kind) {
-    case "succeeded":
-      return { kind: "succeeded", summary: clip(ending.summary) };
+    case "answered": {
+      const verdict = RunVerdictSchema.safeParse(ending.answer);
+      if (!verdict.success) return { kind: "failed", why: NO_REPORT };
+      const { status, summary } = verdict.data;
+      return status === "done"
+        ? { kind: "succeeded", summary: clip(summary) }
+        : { kind: "failed", why: clip(summary) };
+    }
     case "failed":
       return { kind: "failed", why: clip(ending.why) };
     case "postponed":
       return { kind: "postponed", why: clip(ending.why), until: waitUntil(app, ending.until) };
   }
 }
-
-/** What the round of setup of a run is called: the name of the run, marked. */
-const SETUP_SUFFIX = "-setup";
 
 /**
  * Makes the workspace ready for the run with the commands of the project. A run in a workspace that
@@ -101,6 +83,7 @@ async function requestOf(
   });
   return {
     run: { stream, id: pending.id },
+    purpose: "implement",
     workspace,
     step,
     attempt,
@@ -108,32 +91,24 @@ async function requestOf(
     instructions,
     brief,
     ...(continues?.session === undefined ? {} : { session: continues.session }),
-    limits: {
-      costUsd: app.policy.budget.runUsd,
-      timeoutMs: app.policy.budget.runMinutes * MS_PER_MINUTE,
-    },
+    limits: limitsOf(app),
     isolation: app.isolation,
     environment: project.environment,
+    access: "write",
+    answer: RUN_VERDICT_JSON_SCHEMA,
   };
 }
 
-/**
- * Carries out a run, unless it already happened. If the process died while a run was under way,
- * the run is found again here and waited for: its workspace is not touched and nothing is paid twice.
- */
+/** Carries out a run of a step, unless it already happened, and turns its report into the one for the stream. */
 export async function carryOutRun(
   app: Application,
   project: ProjectConfig,
   pending: PendingEffect,
   effect: RunEffect,
-): Promise<StreamCommand> {
-  const earlier = await app.runtime.resume({ stream: pending.stream, id: pending.id });
-  const report: RunReport =
-    earlier ?? (await app.runtime.start(await requestOf(app, project, pending, effect)));
+): Promise<Answer> {
+  const report = await reportOf(app, pending, () => requestOf(app, project, pending, effect));
   return {
     type: "ReportRun",
-    step: effect.step,
-    attempt: effect.attempt,
     outcome: outcomeOf(app, report.ending),
     usage: report.usage,
     ...(report.session === undefined ? {} : { session: report.session }),

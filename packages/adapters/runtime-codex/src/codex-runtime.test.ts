@@ -32,7 +32,7 @@ const request = (behavior: string, parts: Parameters<typeof runRequest>[0] | obj
   });
 
 /** What the stand-in was called with, the last time it ran. */
-function lastCall(): { args: string[]; prompt: string; cwd: string } {
+function lastCall(): { args: string[]; prompt: string; cwd: string; schema: unknown } {
   const lines = readFileSync(log, "utf8").trim().split("\n");
   return JSON.parse(lines.at(-1) ?? "{}");
 }
@@ -50,7 +50,10 @@ describe("a run with Codex", () => {
   it("gives the brief on the standard input, in the workspace, and reports the answer of the agent", async () => {
     const report = await runtime.start(request("done"));
 
-    expect(report.ending).toEqual({ kind: "succeeded", summary: "Added the model and its test." });
+    expect(report.ending).toEqual({
+      kind: "answered",
+      answer: { status: "done", summary: "Added the model and its test." },
+    });
     expect(report.session).toBe("01a29aca-7afe-7ea2-97be-53bae4e84d81");
     expect(lastCall()).toMatchObject({ prompt: "The whole brief.", cwd: workspace });
   });
@@ -67,15 +70,28 @@ describe("a run with Codex", () => {
     });
   });
 
-  it("fails the run when the agent says it is blocked, with its reason", async () => {
+  it("hands on what the agent answered as it is: what the answer means is not for the runtime to say", async () => {
     expect((await runtime.start(request("blocked"))).ending).toEqual({
+      kind: "answered",
+      answer: { status: "blocked", summary: "The schema file is missing." },
+    });
+  });
+
+  it("holds the answer of the agent to the schema that the request asks for", async () => {
+    const answer = { type: "object", properties: { verdict: { type: "string" } }, required: ["verdict"] };
+    await runtime.start(request("done", { answer }));
+    expect(lastCall().schema).toEqual(answer);
+  });
+
+  it("fails the run when the agent answered nothing that can be read", async () => {
+    expect((await runtime.start(request("prose"))).ending).toEqual({
       kind: "failed",
-      why: "The schema file is missing.",
+      why: "The agent ended without the answer that was asked. I think it is done.",
     });
   });
 
   it("reads the answer from what the agent last wrote when Codex left no file with it", async () => {
-    expect((await runtime.start(request("no-answer-file"))).ending.kind).toBe("succeeded");
+    expect((await runtime.start(request("no-answer-file"))).ending.kind).toBe("answered");
   });
 
   it("is put off until the instant Codex names when the plan is out of quota", async () => {
@@ -98,7 +114,7 @@ describe("a run with Codex", () => {
   it("starts over in a new session, told everything, when the session could not be picked up", async () => {
     const report = await runtime.start(request("lost-session", { session: "gone-session" }));
 
-    expect(report.ending.kind).toBe("succeeded");
+    expect(report.ending.kind).toBe("answered");
     expect(lastCall().args[1]).not.toBe("resume");
     expect(lastCall().prompt).toBe("The whole brief.");
   });
@@ -149,6 +165,13 @@ describe("how Codex is called for a run", () => {
     expect(args.endsWith("--output-schema /scratch/schema.json -o /scratch/answer.json -")).toBe(true);
   });
 
+  it("lets a run that only reads write nowhere", () => {
+    const args = argumentsFor(request("done", { isolation, access: "read" }), files, undefined);
+    expect(args).toContain('sandbox_mode="read-only"');
+    expect(args).not.toContain('sandbox_mode="workspace-write"');
+    expect(args).not.toContain("--add-dir");
+  });
+
   it("leaves the folder and the extra folders to the session when it picks one up", () => {
     const args = argumentsFor(asked, files, "earlier-session");
     expect(args.slice(0, 3)).toEqual(["exec", "resume", "earlier-session"]);
@@ -185,6 +208,6 @@ describe("the refusal of Codex for quota", () => {
     const answer = JSON.stringify({ status: "done", summary: LIMIT });
     observer.see(JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: answer } }));
     observer.see("not a line of JSON");
-    expect(observer.report(answer, 0, 10).ending.kind).toBe("succeeded");
+    expect(observer.report(answer, 0, 10).ending.kind).toBe("answered");
   });
 });

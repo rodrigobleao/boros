@@ -14,7 +14,7 @@ import { WORKSPACE_LINK } from "./constants.ts";
  *   Code asks about folders such as `.claude` or `.vscode` because they configure tools on the
  *   machine of a developer. Here they are content of the project like any other: nothing in a
  *   workspace configures a session of boros, and what reaches the trunk passes the gates first.
- * - Everything else is refused.
+ * - Everything else is refused, and so is every change to a file in a run that only reads.
  *
  * The link between the workspace and its repository is never approved.
  */
@@ -32,6 +32,11 @@ const APPROVED: PermissionResult = { behavior: "allow" };
 const OUTSIDE: PermissionResult = {
   behavior: "deny",
   message: "This run may change files only inside its own workspace, and never the .git of the workspace.",
+};
+
+const READS_ONLY: PermissionResult = {
+  behavior: "deny",
+  message: "This run only reads: it may change no file, and nobody can approve a change while it goes on.",
 };
 
 const NOT_FOR_A_RUN: PermissionResult = {
@@ -57,16 +62,24 @@ export function isWorkOf(workspace: string, path: string): boolean {
   return inside.split(sep)[0] !== WORKSPACE_LINK;
 }
 
+export type Access = "write" | "read";
+
 /** The answer of boros to one call of a tool that Claude Code would ask a person about. */
-export function answerFor(workspace: string, tool: string, input: unknown): PermissionResult {
+export function answerFor(
+  workspace: string,
+  tool: string,
+  input: unknown,
+  access: Access = "write",
+): PermissionResult {
   if (tool === SHELL) return APPROVED;
   if (!FILE_WRITERS.has(tool)) return NOT_FOR_A_RUN;
+  if (access === "read") return READS_ONLY;
   const target = TargetSchema.safeParse(input);
   const path = target.success ? (target.data.file_path ?? target.data.notebook_path) : undefined;
   return path !== undefined && isWorkOf(workspace, path) ? APPROVED : OUTSIDE;
 }
 
 /** What Claude Code calls in the place of a person, for a run in this workspace. */
-export function approverFor(workspace: string): CanUseTool {
-  return async (tool, input) => answerFor(workspace, tool, input);
+export function approverFor(workspace: string, access: Access = "write"): CanUseTool {
+  return async (tool, input) => answerFor(workspace, tool, input, access);
 }

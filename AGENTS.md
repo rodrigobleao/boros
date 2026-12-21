@@ -26,7 +26,7 @@ how to fix it.
 | `packages/cli`         | The command line, and the only place that wires adapters together.              |
 | `tools/verify`         | Checks that a linter cannot express.                                            |
 | `lint-rules`           | Custom lint rules and their fixtures.                                           |
-| `docs`                 | Charter, architecture map, glossary, decision records, capability contract.     |
+| `docs`                 | Charter, architecture map, glossary, decision records, measurements, parity.    |
 
 Packages arrive in the order of the plan in `docs/charter.md`. Do not create one before its phase.
 

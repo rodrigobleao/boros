@@ -1,13 +1,19 @@
 import {
+  type Answer,
+  type Change,
   CommandIdSchema,
   type CommandMeta,
   type GateOutcome,
+  MAX_CHANGED_PATH_CHARS,
+  MAX_CHANGED_PATHS,
   MAX_GATE_DETAIL_CHARS,
   MAX_SUMMARY_CHARS,
   type StreamCommand,
 } from "@boros/kernel";
+import { carryOutReview } from "./carry-out-review.ts";
 import { carryOutRun } from "./carry-out-run.ts";
 import { handleCommand } from "./handle-command.ts";
+import { madeBy } from "./history.ts";
 import type { Application, Origin, PendingEffect } from "./ports.ts";
 
 /**
@@ -17,8 +23,7 @@ import type { Application, Origin, PendingEffect } from "./ports.ts";
 const MAX_EFFECT_ATTEMPTS = 3;
 
 type Attempt =
-  | { readonly kind: "done"; readonly report: StreamCommand }
-  | { readonly kind: "failed"; readonly why: string };
+  { readonly kind: "done"; readonly answer: Answer } | { readonly kind: "failed"; readonly why: string };
 
 /** What stands where the start of the output of a gate was cut, so nobody takes the rest for all of it. */
 const CUT_MARK = "[the start of the output is not shown]\n";
@@ -28,6 +33,17 @@ function withTail(outcome: GateOutcome): GateOutcome {
   if (outcome.kind === "passed" || outcome.detail.length <= MAX_GATE_DETAIL_CHARS) return outcome;
   const kept = outcome.detail.slice(CUT_MARK.length - MAX_GATE_DETAIL_CHARS);
   return { ...outcome, detail: `${CUT_MARK}${kept}` };
+}
+
+/**
+ * What of a change fits in a report. A file that does not fit is counted, never dropped in silence
+ * and never cut: the risk of a file that is not named whole cannot be known.
+ */
+function withinLimits(change: Change): Change {
+  const named = change.paths.filter((path) => path.length <= MAX_CHANGED_PATH_CHARS);
+  const paths = named.slice(0, MAX_CHANGED_PATHS);
+  const omitted = (change.omitted ?? 0) + change.paths.length - paths.length;
+  return { paths, lines: change.lines, ...(omitted > 0 ? { omitted } : {}) };
 }
 
 /** A command that boros issues by itself, on behalf of the organization and project of the stream. */
@@ -41,8 +57,8 @@ export function systemCommandMeta(app: Pick<Application, "clock" | "ids">, origi
   };
 }
 
-/** Carries out one effect through the ports, and turns the answer into the report for the stream. */
-async function perform(app: Application, pending: PendingEffect): Promise<StreamCommand> {
+/** Carries out one effect through the ports, and says what it found. */
+async function perform(app: Application, pending: PendingEffect): Promise<Answer> {
   const project = app.projects.find(pending.origin.project);
   if (!project) throw new Error(`The project ${pending.origin.project} is not registered.`);
   const { effect, stream } = pending;
@@ -55,13 +71,20 @@ async function perform(app: Application, pending: PendingEffect): Promise<Stream
       // The setup comes first: what the run changed may need installing before it can be checked.
       const gates = [...project.setup, ...project.gates];
       const outcome = await app.gates.run({ ref, workspace, gates, environment: project.environment });
-      return { type: "ReportGates", purpose: effect.purpose, outcome: withTail(outcome) };
+      return { type: "ReportGates", outcome: withTail(outcome) };
     }
     case "SealStep": {
       const { step, attempt, title } = effect;
-      const commit = await app.workspaces.seal(project, stream, { step, attempt, title });
-      return { type: "ReportSeal", step, commit };
+      const by = app.store.transaction((tx) => madeBy(tx.eventsOf(stream), step));
+      const label = { step, attempt, title, ...(by === undefined ? {} : { madeBy: by }) };
+      return { type: "ReportSeal", commit: await app.workspaces.seal(project, stream, label) };
     }
+    case "AssessChange": {
+      const change = await app.workspaces.changes(project, stream, effect.head);
+      return { type: "ReportChange", change: withinLimits(change) };
+    }
+    case "ReviewChange":
+      return carryOutReview(app, project, pending, effect);
     case "Integrate":
       return {
         type: "ReportIntegration",
@@ -72,7 +95,7 @@ async function perform(app: Application, pending: PendingEffect): Promise<Stream
 
 async function attempt(app: Application, pending: PendingEffect): Promise<Attempt> {
   try {
-    return { kind: "done", report: await perform(app, pending) };
+    return { kind: "done", answer: await perform(app, pending) };
   } catch (error) {
     return { kind: "failed", why: error instanceof Error ? error.message : String(error) };
   }
@@ -82,7 +105,8 @@ async function attempt(app: Application, pending: PendingEffect): Promise<Attemp
  * Carries out one pending effect. The report and the completion of the effect are recorded in one
  * transaction. If the process dies after the effect ran and before that transaction, the effect is
  * still pending and is asked for again: that is why every effect must give the same result when
- * repeated.
+ * repeated. The report names the ask of the effect, so the stream takes it only if it still waits
+ * for it.
  */
 export async function dispatch(app: Application, pending: PendingEffect): Promise<void> {
   const result = await attempt(app, pending);
@@ -90,10 +114,11 @@ export async function dispatch(app: Application, pending: PendingEffect): Promis
     if (result.kind === "failed" && tx.countEffectFailure(pending.id, result.why) < MAX_EFFECT_ATTEMPTS) {
       return;
     }
-    const report: StreamCommand =
+    const answer: Answer =
       result.kind === "done"
-        ? result.report
+        ? result.answer
         : { type: "ReportEffectFailure", why: result.why.slice(0, MAX_SUMMARY_CHARS) };
+    const report: StreamCommand = { ...answer, ask: pending.effect.ask };
     handleCommand(app, tx, systemCommandMeta(app, pending.origin), pending.stream, report);
     tx.completeEffect(pending.id);
   });

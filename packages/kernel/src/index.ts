@@ -10,8 +10,9 @@ export {
   type Sequence,
   SequenceSchema,
 } from "./envelope/event.ts";
-export { type Policy, PolicySchema, routeOf, streamBudgetMicroUsd } from "./policy/policy.ts";
+export { type Policy, PolicySchema, reviewerOf, routeOf, streamBudgetMicroUsd } from "./policy/policy.ts";
 export { holdsOf, nextRelease, type StreamSnapshot, selectStartable } from "./scheduling/schedule.ts";
+export { matchesAny, matchesGlob } from "./shared/glob.ts";
 export {
   type ActorId,
   ActorIdSchema,
@@ -32,14 +33,17 @@ export { type Instant, InstantSchema } from "./shared/instant.ts";
 export { accept, type Result, refuse } from "./shared/result.ts";
 export { MICRO_USD_PER_USD, MS_PER_MINUTE, MS_PER_SECOND, SECONDS_PER_MINUTE } from "./shared/units.ts";
 export {
+  type Answer,
   type GateOutcome,
   type IntegrationOutcome,
+  type Report,
+  type ReviewOutcome,
   type RunOutcome,
   type StreamCommand,
   StreamCommandSchema,
 } from "./work/commands.ts";
 export { decide, type Rejection } from "./work/decide.ts";
-export { type Effect, EffectSchema, effectsOf } from "./work/effects.ts";
+export { type Effect, EffectSchema, effectsAfter, effectsOf } from "./work/effects.ts";
 export { type StreamEvent, StreamEventSchema } from "./work/events.ts";
 export { evolve } from "./work/evolve.ts";
 export {
@@ -58,11 +62,27 @@ export {
   StepSchema,
 } from "./work/plan.ts";
 export {
+  type Assessment,
+  assess,
+  type Change,
+  ChangeSchema,
+  isAtLeast,
+  MAX_CHANGED_PATH_CHARS,
+  MAX_CHANGED_PATHS,
+  type Risk,
+  RiskSchema,
+  type Tier,
+  TierSchema,
+} from "./work/risk.ts";
+export {
   addUsage,
   type Continuation,
   type Effort,
   EffortSchema,
   type Feedback,
+  type Finding,
+  FindingSchema,
+  FindingsSchema,
   MAX_GATE_DETAIL_CHARS,
   NO_USAGE,
   type Route,

@@ -1,9 +1,9 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { routeOf } from "../policy/policy.ts";
+import { PolicySchema, routeOf } from "../policy/policy.ts";
 import { StreamIdSchema } from "../shared/ids.ts";
 import { plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
-import { apply, instantAt, lastState, walk } from "../testing/walk.ts";
+import { apply, askOf, instantAt, lastState, walk } from "../testing/walk.ts";
 import { PlanSchema } from "../work/plan.ts";
 import { NO_USAGE } from "../work/run.ts";
 import { ABSENT, isInFlight } from "../work/state.ts";
@@ -36,36 +36,43 @@ describe("the scheduler", () => {
     );
   });
 
-  it("starts only streams that are ready, the oldest first and each one once", async () => {
+  it("starts only streams that are ready, in the order they were created and each one once", async () => {
     await fc.assert(
       fc.property(streams, policy, now, (snapshots, limits, at) => {
         const ready = snapshots.filter((s) => s.state.status === "ready").map((s) => s.id);
         const started = selectStartable(snapshots, limits, at);
-        expect(started).toEqual(ready.slice(0, started.length));
+        expect(new Set(started).size).toBe(started.length);
+        expect(ready.filter((id) => started.includes(id))).toEqual(started);
       }),
     );
   });
 
-  it("starts a stream whenever one is ready, there is room and its runtime takes work", async () => {
+  it("leaves a ready stream waiting only when there is no room or its runtime is on hold", async () => {
     await fc.assert(
       fc.property(streams, policy, now, (snapshots, limits, at) => {
-        const hasReady = snapshots.some((s) => s.state.status === "ready");
-        const hasRoom = inFlight(snapshots) < limits.maxConcurrentStreams;
-        const heldUntil = holdsOf(snapshots).get(routeOf(limits).runtime);
-        const takesWork = heldUntil === undefined || heldUntil <= at;
-        if (hasReady && hasRoom && takesWork) {
-          expect(selectStartable(snapshots, limits, at).length).toBeGreaterThan(0);
+        const started = selectStartable(snapshots, limits, at);
+        const room = Math.max(0, limits.maxConcurrentStreams - inFlight(snapshots));
+        const holds = holdsOf(snapshots);
+        for (const { id, state } of snapshots) {
+          if (state.status !== "ready" || started.includes(id)) continue;
+          const heldUntil = holds.get(routeOf(limits, state.rescued).runtime);
+          const onHold = heldUntil !== undefined && heldUntil > at;
+          expect(onHold || started.length === room).toBe(true);
         }
       }),
     );
   });
 
-  it("starts nothing on a runtime that refused work, until the instant it gave", async () => {
+  it("starts no stream on a runtime that refused work, until the instant it gave", async () => {
     await fc.assert(
       fc.property(streams, policy, now, (snapshots, limits, at) => {
-        const heldUntil = holdsOf(snapshots).get(routeOf(limits).runtime);
-        if (heldUntil !== undefined && heldUntil > at) {
-          expect(selectStartable(snapshots, limits, at)).toEqual([]);
+        const holds = holdsOf(snapshots);
+        const byId = new Map(snapshots.map((snapshot) => [snapshot.id, snapshot.state]));
+        for (const id of selectStartable(snapshots, limits, at)) {
+          const state = byId.get(id);
+          const rescued = state?.status === "ready" && state.rescued;
+          const heldUntil = holds.get(routeOf(limits, rescued).runtime);
+          expect(heldUntil === undefined || heldUntil <= at).toBe(true);
         }
       }),
     );
@@ -85,13 +92,37 @@ describe("the scheduler", () => {
     );
   });
 
+  it("starts no run on a runtime that refused a review, until the instant it gave", () => {
+    const onePlan = PlanSchema.parse([{ title: "Add the file", instructions: "Write it." }]);
+    const room = PolicySchema.parse({ ...TEST_POLICY, maxConcurrentStreams: 2, review: { fromTier: "T0" } });
+    const planned = apply(ABSENT, { type: "PlanStream", intent: "a request", plan: onePlan }, room);
+    // The first answer to each thing the stream asks: a start, a run, its gates, its commit, its change.
+    const reviewing = lastState(walk(onePlan, room, [0, 0, 0, 0, 0], false));
+    expect(reviewing.status).toBe("reviewing");
+    const refusal = { kind: "postponed", until: instantAt(40), why: "out of quota" } as const;
+    const report = {
+      type: "ReportReview",
+      ask: askOf(reviewing),
+      outcome: refusal,
+      usage: NO_USAGE,
+    } as const;
+    const snapshots = [
+      { id: StreamIdSchema.parse("reviewed"), state: apply(reviewing, report, room).after },
+      { id: StreamIdSchema.parse("waiting"), state: planned.after },
+    ];
+
+    expect(holdsOf(snapshots).get("scripted")).toBe(instantAt(40));
+    expect(selectStartable(snapshots, room, instantAt(10))).toEqual([]);
+    expect(selectStartable(snapshots, room, instantAt(40))).toEqual([StreamIdSchema.parse("waiting")]);
+  });
+
   it("waits for the latest instant when the same runtime refused two streams", () => {
     const onePlan = PlanSchema.parse([{ title: "Add the file", instructions: "Write it." }]);
     const refusedUntil = (id: string, seconds: number): StreamSnapshot => {
       const planned = apply(ABSENT, { type: "PlanStream", intent: "a request", plan: onePlan }, TEST_POLICY);
       const running = apply(planned.after, { type: "StartStep" }, TEST_POLICY).after;
       const outcome = { kind: "postponed", until: instantAt(seconds), why: "out of quota" } as const;
-      const report = { type: "ReportRun", step: 0, attempt: 1, outcome, usage: NO_USAGE } as const;
+      const report = { type: "ReportRun", ask: askOf(running), outcome, usage: NO_USAGE } as const;
       return { id: StreamIdSchema.parse(id), state: apply(running, report, TEST_POLICY).after };
     };
     const snapshots = [refusedUntil("first", 50), refusedUntil("second", 20)];

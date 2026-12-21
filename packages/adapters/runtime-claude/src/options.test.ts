@@ -1,4 +1,4 @@
-import { IsolationSchema, RUN_VERDICT_JSON_SCHEMA } from "@boros/application";
+import { IsolationSchema, REVIEW_VERDICT_JSON_SCHEMA, RUN_VERDICT_JSON_SCHEMA } from "@boros/application";
 import { runRequest } from "@boros/application/testing";
 import { describe, expect, it } from "vitest";
 import { environmentFor, optionsFor } from "./options.ts";
@@ -80,8 +80,10 @@ describe("how Claude Code is started for a run", () => {
     expect(options.mcpServers).toBeUndefined();
   });
 
-  it("holds the agent to the report that boros reads", () => {
+  it("holds the agent to the answer that the request asks for", () => {
     expect(options.outputFormat).toEqual({ type: "json_schema", schema: RUN_VERDICT_JSON_SCHEMA });
+    const review = optionsFor({ ...request, answer: REVIEW_VERDICT_JSON_SCHEMA }, parts);
+    expect(review.outputFormat).toEqual({ type: "json_schema", schema: REVIEW_VERDICT_JSON_SCHEMA });
   });
 
   it("starts a new session unless it is given one to pick up", () => {
@@ -96,6 +98,18 @@ describe("how Claude Code is started for a run", () => {
       preset: "claude_code",
       append: "Run pnpm verify.",
     });
+  });
+
+  it("reads less on every turn in its lean variant: a short prompt, and no tools for searching", () => {
+    const lean = { ...request, route: { ...request.route, variant: "lean" } };
+    const bare = optionsFor(lean, parts);
+    expect(bare.systemPrompt).toMatch(/^You are a software engineer working alone/);
+    expect(bare.tools).toEqual(["Read", "Edit", "Write", "Bash"]);
+    expect(optionsFor(lean, { ...parts, guide: "Run pnpm verify." }).systemPrompt).toMatch(
+      /Say what you did plainly and briefly\.\n\nRun pnpm verify\.$/,
+    );
+    expect(bare.sandbox).toEqual(optionsFor(request, parts).sandbox);
+    expect(bare.settings).toEqual(optionsFor(request, parts).settings);
   });
 
   it("leaves the model and the effort to Claude Code when the route names none", () => {
@@ -124,5 +138,35 @@ describe("what the agent sees of the environment of boros", () => {
       CLAUDE_CODE_USE_BEDROCK: "1",
     });
     expect(optionsFor(request, parts).env).toEqual({ PATH: "/usr/bin", HOME: "/home/ana" });
+  });
+});
+
+describe("how Claude Code is started for a run that only reads, such as a review", () => {
+  const reading = optionsFor({ ...request, access: "read" }, parts);
+
+  it("has no tool that changes a file, and no rule that approves a change", () => {
+    expect(reading.tools).toEqual(["Read", "Glob", "Grep", "Bash"]);
+    expect(reading.allowedTools).toEqual([]);
+    const lean = { ...request, access: "read" as const, route: { ...request.route, variant: "lean" } };
+    expect(optionsFor(lean, parts).tools).toEqual(["Read", "Bash"]);
+  });
+
+  it("runs its commands in a sandbox that writes nowhere in the workspace, nor where the policy adds", () => {
+    expect(reading.sandbox).toMatchObject({
+      enabled: true,
+      failIfUnavailable: true,
+      allowUnsandboxedCommands: false,
+      filesystem: {
+        allowWrite: [],
+        denyWrite: ["/data/workspaces/books"],
+        denyRead: ["/home/ana/.ssh", "/data/boros.db"],
+      },
+    });
+  });
+
+  it("answers no to every change of a file that Claude Code would ask about", async () => {
+    const asked = { signal: new AbortController().signal, toolUseID: "tool-1", requestId: "request-1" };
+    const answer = await reading.canUseTool?.("Write", { file_path: "/data/workspaces/books/a.txt" }, asked);
+    expect(answer).toMatchObject({ behavior: "deny", message: expect.stringContaining("only reads") });
   });
 });

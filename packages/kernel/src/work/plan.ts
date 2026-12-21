@@ -38,6 +38,15 @@ export type Plan = z.infer<typeof PlanSchema>;
 export const IntentSchema = z.string().min(1).max(MAX_INTENT_CHARS);
 
 export const StepIndexSchema = z.number().int().min(FIRST_STEP);
+
+/**
+ * A stream asks one thing of the outside world at a time, and numbers what it asks. A report says
+ * which ask it answers, so one that arrives twice, or late, answers nothing.
+ */
+export const AskSchema = z.number().int().positive();
+
+/** The ask of a stream that asked nothing yet. */
+export const NOTHING_ASKED = 0;
 export const AttemptSchema = z.number().int().min(FIRST_ATTEMPT);
 export const SummarySchema = z.string().max(MAX_SUMMARY_CHARS);
 
@@ -62,5 +71,8 @@ export const ParkReasonSchema = z.enum([
   "broken_after_rebase",
   "effect_failed",
   "budget_exhausted",
+  "review_not_converging",
+  "review_failed",
+  "needs_authorization",
 ]);
 export type ParkReason = z.infer<typeof ParkReasonSchema>;

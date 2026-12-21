@@ -1,10 +1,4 @@
-import {
-  endingOf,
-  type RunEnding,
-  type RunLimits,
-  type RunReport,
-  RunVerdictSchema,
-} from "@boros/application";
+import type { RunEnding, RunLimits, RunReport } from "@boros/application";
 import { type Instant, InstantSchema, MICRO_USD_PER_USD, NO_USAGE, type RunUsage } from "@boros/kernel";
 import { MS_PER_RESET_UNIT } from "./constants.ts";
 import { AssistantSchema, InitSchema, RateLimitSchema, type Result, ResultSchema } from "./messages.ts";
@@ -71,7 +65,7 @@ function failureOf(result: Result, limits: RunLimits): string {
     case "error_max_turns":
       return "The run reached its limit of turns and was stopped.";
     case "error_max_structured_output_retries":
-      return "The agent did not give its report in the form that was asked.";
+      return "The agent did not give its answer in the form that was asked.";
     default:
       return `Claude Code stopped with an error: ${textOf(result) || "it gave no detail."}`;
   }
@@ -152,9 +146,10 @@ export class RunObserver {
     }
     const endedWell = result.subtype === "success" && !result.is_error;
     if (endedWell) {
-      const verdict = RunVerdictSchema.safeParse(result.structured_output);
-      if (verdict.success) return endingOf(verdict.data);
-      return { kind: "failed", why: `The agent ended without the report that was asked. ${textOf(result)}` };
+      // What the answer means is not for the runtime to say: it hands it on as the agent gave it.
+      const answer = result.structured_output;
+      if (answer !== undefined && answer !== null) return { kind: "answered", answer };
+      return { kind: "failed", why: `The agent ended without the answer that was asked. ${textOf(result)}` };
     }
     // A turn that did not end well after a refusal, or with the words of one, was refused.
     if (this.refusal) return this.postponed(this.refusal);

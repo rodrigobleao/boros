@@ -42,6 +42,7 @@ function doomedBy(app: Application, death: Death): { app: Application; died: Pro
     reopen: app.workspaces.reopen.bind(app.workspaces),
     locate: app.workspaces.locate.bind(app.workspaces),
     seal: app.workspaces.seal.bind(app.workspaces),
+    changes: app.workspaces.changes.bind(app.workspaces),
     integrate: app.workspaces.integrate.bind(app.workspaces),
   };
   const { ports, died } = mortal(real, death);

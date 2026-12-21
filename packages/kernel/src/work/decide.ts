@@ -1,8 +1,10 @@
-import { type Policy, routeOf, streamBudgetMicroUsd } from "../policy/policy.ts";
+import { type Policy, reviewerOf, routeOf, streamBudgetMicroUsd } from "../policy/policy.ts";
 import { accept, type Result, refuse } from "../shared/result.ts";
 import { MICRO_USD_PER_USD } from "../shared/units.ts";
 import type { StreamCommand } from "./commands.ts";
 import type { StreamEvent } from "./events.ts";
+import { FIRST_ATTEMPT } from "./plan.ts";
+import { assess, filesOf, isAtLeast } from "./risk.ts";
 import type { Feedback } from "./run.ts";
 import { isInFlight, type Progress, type StreamState, type StreamStatus } from "./state.ts";
 
@@ -34,9 +36,16 @@ function dollars(microUsd: number): string {
   return `$${(microUsd / MICRO_USD_PER_USD).toFixed(CENT_DIGITS)}`;
 }
 
-/** What the failure was, in one sentence, for whoever reads why a stream is parked. */
+/** What was wrong, in one sentence, for whoever reads why a stream is parked. */
 function failureOf(feedback: Feedback): string {
-  return feedback.kind === "run_failed" ? feedback.why : `The gate ${feedback.gate} failed.`;
+  switch (feedback.kind) {
+    case "run_failed":
+      return feedback.why;
+    case "gate_failed":
+      return `The gate ${feedback.gate} failed.`;
+    case "review_rejected":
+      return `The review still finds problems. The first one: ${feedback.findings[0]?.problem ?? ""}`;
+  }
 }
 
 /** No run starts once the stream spent what it may. What it proved stays on its branch. */
@@ -47,24 +56,33 @@ function parkedForBudget(spentMicroUsd: number, policy: Policy): StreamEvent[] {
   return [{ type: "StreamParked", reason: "budget_exhausted", detail }];
 }
 
-/** After a failure: one more attempt while the policy and the budget allow it. Otherwise the stream is parked. */
+/** Whether the stream can still be handed to the rescue route: there is one, and it was not used yet. */
+function canBeRescued(progress: Progress, policy: Policy): boolean {
+  return policy.routes.rescue !== undefined && !progress.rescued;
+}
+
+/**
+ * After a failure: one more attempt while the policy and the budget allow it. When the attempts are
+ * over, the step is handed once to the rescue route, if there is one. Otherwise the stream is parked.
+ */
 function retryOrPark(
   progress: Progress,
   spentMicroUsd: number,
   policy: Policy,
   feedback: Feedback,
 ): StreamEvent[] {
-  if (progress.attempt >= policy.maxAttemptsPerStep) {
+  const attemptsLeft = progress.attempt < policy.maxAttemptsPerStep;
+  if (!attemptsLeft && !canBeRescued(progress, policy)) {
     return [{ type: "StreamParked", reason: "attempts_exhausted", detail: failureOf(feedback) }];
   }
   const broke = parkedForBudget(spentMicroUsd, policy);
   if (broke.length > 0) return broke;
-  return [{ type: "StepRetryGranted", step: progress.step, attempt: progress.attempt + 1, feedback }];
+  const { step } = progress;
+  return [{ type: "StepRetryGranted", step, attempt: progress.attempt + 1, feedback, rescue: !attemptsLeft }];
 }
 
 function onRunReport(state: StreamState, command: CommandOf<"ReportRun">, policy: Policy): Decision {
   if (state.status !== "running") return reject(state, "stale_report");
-  if (command.step !== state.step || command.attempt !== state.attempt) return reject(state, "stale_report");
   const { step, attempt } = state;
   const { outcome, usage } = command;
   const ran = {
@@ -127,7 +145,7 @@ function onIntegrationReport(state: StreamState, command: CommandOf<"ReportInteg
 
 /** A sealed step that is not the last one needs another run, so the budget is checked here too. */
 function onSealReport(state: StreamState, command: CommandOf<"ReportSeal">, policy: Policy): Decision {
-  if (state.status !== "sealing" || command.step !== state.step) return reject(state, "stale_report");
+  if (state.status !== "sealing") return reject(state, "stale_report");
   const isLastStep = state.step === state.plan.length - 1;
   return accept([
     { type: "StepSealed", step: state.step, commit: command.commit },
@@ -136,31 +154,126 @@ function onSealReport(state: StreamState, command: CommandOf<"ReportSeal">, poli
 }
 
 /**
+ * What the stream changed decides what happens to it. A tier that the policy wants reviewed goes to
+ * a reviewer. A tier above what boros takes into the trunk by itself is finished work that waits:
+ * nobody is asked, and the branch holds it.
+ */
+function onChangeReport(state: StreamState, command: CommandOf<"ReportChange">, policy: Policy): Decision {
+  if (state.status !== "assessing") return reject(state, "stale_report");
+  const { tier, because } = assess(command.change, policy.risk);
+  const needsReview = isAtLeast(tier, policy.review.fromTier);
+  const assessed: StreamEvent = {
+    type: "ChangeAssessed",
+    head: state.head,
+    tier,
+    because,
+    files: filesOf(command.change),
+    lines: command.change.lines,
+    ...(needsReview ? { reviewer: reviewerOf(policy) } : {}),
+  };
+  if (isAtLeast(policy.risk.autonomy, tier)) return accept([assessed]);
+  const detail = `The change is ${tier}, above the ${policy.risk.autonomy} that enters the trunk without authorization. ${because}`;
+  return accept([assessed, { type: "StreamParked", reason: "needs_authorization", detail }]);
+}
+
+/**
+ * A review that finds problems sends the work back with them, a limited number of times. After
+ * that the stream is handed once to the rescue route, with everything the reviews found. If that is
+ * not enough either, more of the same will not converge, and the stream is parked.
+ */
+function afterRejection(
+  state: Extract<StreamState, { status: "reviewing" }>,
+  spentMicroUsd: number,
+  policy: Policy,
+  feedback: Feedback,
+): StreamEvent[] {
+  const roundsLeft = state.reviewRound < policy.review.maxRounds;
+  if (!roundsLeft && !canBeRescued(state, policy)) {
+    return [{ type: "StreamParked", reason: "review_not_converging", detail: failureOf(feedback) }];
+  }
+  const broke = parkedForBudget(spentMicroUsd, policy);
+  if (broke.length > 0) return broke;
+  return [
+    { type: "StepRetryGranted", step: state.step, attempt: FIRST_ATTEMPT, feedback, rescue: !roundsLeft },
+  ];
+}
+
+/**
+ * A review that ended without a verdict says nothing about the change, so it is asked again, as
+ * many times as a step is attempted. After that the stream is parked: a change that could not be
+ * reviewed does not enter the trunk as if it had been.
+ */
+function afterNoVerdict(state: Extract<StreamState, { status: "reviewing" }>, policy: Policy): StreamEvent[] {
+  if (state.failures + 1 < policy.maxAttemptsPerStep) return [];
+  const detail = `The review ended ${state.failures + 1} times without a verdict.`;
+  return [{ type: "StreamParked", reason: "review_failed", detail }];
+}
+
+function onReviewReport(state: StreamState, command: CommandOf<"ReportReview">, policy: Policy): Decision {
+  if (state.status !== "reviewing") return reject(state, "stale_report");
+  const { usage, outcome } = command;
+  const round = state.reviewRound;
+  const spent = state.spentMicroUsd + usage.costMicroUsd;
+  switch (outcome.kind) {
+    case "approved":
+      return accept([{ type: "ReviewPassed", round, usage }]);
+    case "rejected": {
+      const { findings } = outcome;
+      return accept([
+        { type: "ReviewRejected", round, findings, usage },
+        ...afterRejection(state, spent, policy, { kind: "review_rejected", findings }),
+      ]);
+    }
+    case "failed":
+      return accept([
+        { type: "ReviewFailed", round, why: outcome.why, usage },
+        ...afterNoVerdict(state, policy),
+      ]);
+    case "postponed": {
+      const { until, why } = outcome;
+      return accept([{ type: "ReviewPostponed", round, runtime: state.reviewer.runtime, until, why, usage }]);
+    }
+  }
+}
+
+/**
+ * A report counts only for the ask the stream is waiting on. Any other was answered already: it is
+ * the second delivery of a report, or the report of work that the stream stopped waiting for.
+ */
+function isAwaited(state: StreamState, ask: number): boolean {
+  return isInFlight(state) && "ask" in state && state.ask === ask;
+}
+
+/**
  * The rules of a stream: given its state and what is asked of it, the events that happen.
  * A pure function. It reads no clock and calls nothing, so the same input always decides the same.
  */
 export function decide(state: StreamState, command: StreamCommand, policy: Policy): Decision {
+  if ("ask" in command && !isAwaited(state, command.ask)) return reject(state, "stale_report");
   switch (command.type) {
     case "PlanStream":
       if (state.status !== "absent") return reject(state, "already_planned");
       return accept([{ type: "StreamPlanned", intent: command.intent, plan: command.plan }]);
-    case "StartStep":
+    case "StartStep": {
       if (state.status !== "ready") return reject(state, "unexpected_command");
-      return accept([
-        { type: "RunStarted", step: state.step, attempt: state.attempt, route: routeOf(policy) },
-      ]);
+      const { step, attempt, rescued } = state;
+      return accept([{ type: "RunStarted", step, attempt, route: routeOf(policy, rescued) }]);
+    }
     case "ReportRun":
       return onRunReport(state, command, policy);
     case "ReportGates":
-      return command.purpose === "step"
-        ? onStepGates(state, command, policy)
-        : onIntegrationGates(state, command);
+      return state.status === "reverifying"
+        ? onIntegrationGates(state, command)
+        : onStepGates(state, command, policy);
     case "ReportSeal":
       return onSealReport(state, command, policy);
+    case "ReportChange":
+      return onChangeReport(state, command, policy);
+    case "ReportReview":
+      return onReviewReport(state, command, policy);
     case "ReportIntegration":
       return onIntegrationReport(state, command);
     case "ReportEffectFailure":
-      if (!isInFlight(state)) return reject(state, "stale_report");
       return accept([{ type: "StreamParked", reason: "effect_failed", detail: command.why }]);
   }
 }

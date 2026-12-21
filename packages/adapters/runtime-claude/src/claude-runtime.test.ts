@@ -72,7 +72,10 @@ describe("a run with Claude Code", () => {
     expect(started[0]).toMatchObject({ told: "The whole brief.", closed: true, interrupted: false });
     expect(started[0]?.options).not.toHaveProperty("resume");
     expect(started[0]?.options.cwd).toBe(workspace);
-    expect(report.ending).toEqual({ kind: "succeeded", summary: "Added the model and its test." });
+    expect(report.ending).toEqual({
+      kind: "answered",
+      answer: { status: "done", summary: "Added the model and its test." },
+    });
     expect(report.usage.outputTokens).toBe(800);
   });
 
@@ -103,7 +106,7 @@ describe("a run with Claude Code", () => {
 
     expect(started.map((session) => session.told)).toEqual(["Only the news.", "The whole brief."]);
     expect(started[1]?.options).not.toHaveProperty("resume");
-    expect(report.ending.kind).toBe("succeeded");
+    expect(report.ending.kind).toBe("answered");
     expect(readSessionRef(report.session ?? "").id).toBe(SESSION);
   });
 

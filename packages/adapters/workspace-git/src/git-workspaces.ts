@@ -1,7 +1,13 @@
 import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { ProjectConfig, SealLabel, WorkspaceRef, Workspaces } from "@boros/application";
-import { type CommitId, CommitIdSchema, type IntegrationOutcome, type StreamId } from "@boros/kernel";
+import {
+  type Change,
+  type CommitId,
+  CommitIdSchema,
+  type IntegrationOutcome,
+  type StreamId,
+} from "@boros/kernel";
 import { checkoutAt, restoreLink } from "./checkout.ts";
 import { type Bound, git, gitOutput } from "./git.ts";
 
@@ -11,11 +17,56 @@ const BRANCH_PREFIX = "boros/";
 /** The line that names the run in the message of the commit that sealed it. */
 const RUN_TRAILER = "Boros-Run";
 
+/** The line that says who did the work of the commit: the runtime and its model. */
+const MODEL_TRAILER = "Boros-Model";
+
+/** What ends each entry when git is asked for a list that a program reads. */
+const ENTRY_END = "\0";
+
+/** How git separates the lines added, the lines removed and the path of each file of a change. */
+const FIELD_SEPARATOR = "\t";
+
 /** Lock files that git creates in the data of a workspace while it writes. */
 const WORKSPACE_LOCKS = ["index.lock", "HEAD.lock"];
 
 function trailerOf(stream: StreamId, label: SealLabel): string {
   return `${RUN_TRAILER}: ${stream} step ${label.step} attempt ${label.attempt}`;
+}
+
+function oneLine(text: string): string {
+  return text.replaceAll(/\s+/g, " ").trim();
+}
+
+/** The message of the commit of a step: its title, the run that did it and, when known, who did the work. */
+function messageOf(label: SealLabel, trailer: string): string {
+  const madeBy = label.madeBy === undefined ? "" : `\n${MODEL_TRAILER}: ${oneLine(label.madeBy)}`;
+  return `${oneLine(label.title)}\n\n${trailer}${madeBy}`;
+}
+
+/** Git prints its counts in base ten. */
+const DECIMAL = 10;
+
+/** A count of lines as git prints it. A file that is not text has none. */
+function countOf(printed: string): number {
+  const count = Number.parseInt(printed, DECIMAL);
+  return Number.isFinite(count) ? count : 0;
+}
+
+/**
+ * Reads what `git diff --numstat -z` printed: for each file the lines added, the lines removed and
+ * the path, as it is. A rename is told as one file that went and one that came.
+ */
+function changeOf(numstat: string): Change {
+  const paths: string[] = [];
+  let lines = 0;
+  for (const entry of numstat.split(ENTRY_END)) {
+    const [added, removed, ...rest] = entry.split(FIELD_SEPARATOR);
+    const path = rest.join(FIELD_SEPARATOR);
+    if (added === undefined || removed === undefined || path.length === 0) continue;
+    paths.push(path);
+    lines += countOf(added) + countOf(removed);
+  }
+  return { paths, lines };
 }
 
 /** Git in a workspace, told by boros where the data of the workspace is. */
@@ -149,12 +200,18 @@ export class GitWorkspaces implements Workspaces {
     if (!alreadySealed) {
       await outputInside(checkout, ["add", "--all"]);
       const nothingToCommit = (await inside(checkout, ["diff", "--cached", "--quiet"])).ok;
-      const title = label.title.replaceAll(/\s+/g, " ").trim();
       if (!nothingToCommit) {
-        await outputInside(checkout, ["commit", "--quiet", "--message", `${title}\n\n${trailer}`]);
+        await outputInside(checkout, ["commit", "--quiet", "--message", messageOf(label, trailer)]);
       }
     }
     return headOf(checkout);
+  }
+
+  async changes(project: ProjectConfig, _stream: StreamId, head: CommitId): Promise<Change> {
+    // Three dots: what the commit changed since its branch left the trunk, whatever the trunk did since.
+    const range = `${project.trunk}...${head}`;
+    const listed = ["diff", "--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", range];
+    return changeOf(await gitOutput(project.repository, listed));
   }
 
   integrate(project: ProjectConfig, stream: StreamId, verified: CommitId): Promise<IntegrationOutcome> {

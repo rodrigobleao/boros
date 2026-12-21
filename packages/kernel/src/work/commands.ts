@@ -1,16 +1,15 @@
 import { z } from "zod";
 import { InstantSchema } from "../shared/instant.ts";
 import {
-  AttemptSchema,
+  AskSchema,
   CommitIdSchema,
   GateNameSchema,
-  GatePurposeSchema,
   IntentSchema,
   PlanSchema,
-  StepIndexSchema,
   SummarySchema,
 } from "./plan.ts";
-import { MAX_GATE_DETAIL_CHARS, RunUsageSchema, SessionRefSchema } from "./run.ts";
+import { ChangeSchema } from "./risk.ts";
+import { FindingsSchema, MAX_GATE_DETAIL_CHARS, RunUsageSchema, SessionRefSchema } from "./run.ts";
 
 /**
  * How a run ended. `postponed` is not a failure: the runtime could not take the work now, as when
@@ -41,6 +40,21 @@ const IntegrationOutcomeSchema = z.discriminatedUnion("kind", [
 export type IntegrationOutcome = z.infer<typeof IntegrationOutcomeSchema>;
 
 /**
+ * What a review concluded. Like a run, a review that its runtime could not take is put off, not
+ * failed. One that ended without a verdict is `failed`: it says nothing about the change.
+ */
+const ReviewOutcomeSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("approved") }),
+  z.object({ kind: z.literal("rejected"), findings: FindingsSchema }),
+  z.object({ kind: z.literal("failed"), why: SummarySchema }),
+  z.object({ kind: z.literal("postponed"), until: InstantSchema, why: SummarySchema }),
+]);
+export type ReviewOutcome = z.infer<typeof ReviewOutcomeSchema>;
+
+/** What every report says first: which ask of the stream it answers. */
+const answering = { ask: AskSchema };
+
+/**
  * Everything that can be asked of a stream. `PlanStream` comes from whoever wants the work,
  * `StartStep` from the scheduler, and the reports from whatever carried out an effect.
  */
@@ -49,15 +63,29 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("StartStep") }),
   z.object({
     type: z.literal("ReportRun"),
-    step: StepIndexSchema,
-    attempt: AttemptSchema,
+    ...answering,
     outcome: RunOutcomeSchema,
     usage: RunUsageSchema,
     session: SessionRefSchema.optional(),
   }),
-  z.object({ type: z.literal("ReportGates"), purpose: GatePurposeSchema, outcome: GateOutcomeSchema }),
-  z.object({ type: z.literal("ReportSeal"), step: StepIndexSchema, commit: CommitIdSchema }),
-  z.object({ type: z.literal("ReportIntegration"), outcome: IntegrationOutcomeSchema }),
-  z.object({ type: z.literal("ReportEffectFailure"), why: SummarySchema }),
+  z.object({ type: z.literal("ReportGates"), ...answering, outcome: GateOutcomeSchema }),
+  z.object({ type: z.literal("ReportSeal"), ...answering, commit: CommitIdSchema }),
+  z.object({ type: z.literal("ReportChange"), ...answering, change: ChangeSchema }),
+  z.object({
+    type: z.literal("ReportReview"),
+    ...answering,
+    outcome: ReviewOutcomeSchema,
+    usage: RunUsageSchema,
+  }),
+  z.object({ type: z.literal("ReportIntegration"), ...answering, outcome: IntegrationOutcomeSchema }),
+  z.object({ type: z.literal("ReportEffectFailure"), ...answering, why: SummarySchema }),
 ]);
 export type StreamCommand = z.infer<typeof StreamCommandSchema>;
+
+/** The answer to one thing a stream asked of the outside world. */
+export type Report = Extract<StreamCommand, { readonly ask: number }>;
+
+type Unaddressed<Command> = Command extends unknown ? Omit<Command, "ask"> : never;
+
+/** What carrying out an effect found, before it is addressed to the ask of that effect. */
+export type Answer = Unaddressed<Report>;

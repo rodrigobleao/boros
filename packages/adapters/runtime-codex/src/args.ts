@@ -23,8 +23,9 @@ export function environmentFor(
 /**
  * The arguments of `codex exec` for a run. The prompt is given on the standard input, so it is never
  * read as an option. Codex holds its shell commands in its own sandbox: they write in the workspace
- * and in the folders the isolation adds, and reach no network. It never asks a person: what it may
- * not do, it does not do. No settings of the user and no rules of the folder are loaded.
+ * and in the folders the isolation adds, and reach no network. A run that only reads, such as a
+ * review, writes nowhere. Codex never asks a person: what it may not do, it does not do. No
+ * settings of the user and no rules of the folder are loaded.
  *
  * `session` is the session to pick up. A session picked up keeps the model it started with.
  */
@@ -35,6 +36,8 @@ export function argumentsFor(
 ): string[] {
   const { route, isolation, workspace } = request;
   const start = session === undefined ? ["exec"] : ["exec", "resume", session];
+  const writes = request.access === "write";
+  const added = writes && session === undefined ? isolation.writablePaths : [];
   return [
     ...start,
     "--json",
@@ -44,13 +47,13 @@ export function argumentsFor(
     "-c",
     'approval_policy="never"',
     "-c",
-    'sandbox_mode="workspace-write"',
+    `sandbox_mode="${writes ? "workspace-write" : "read-only"}"`,
     "-c",
     "sandbox_workspace_write.network_access=false",
     ...(route.effort === undefined ? [] : ["-c", `model_reasoning_effort="${route.effort}"`]),
     ...(route.model === undefined ? [] : ["-m", route.model]),
     ...(session === undefined ? ["-C", workspace.path] : []),
-    ...(session === undefined ? isolation.writablePaths.flatMap((path) => ["--add-dir", path]) : []),
+    ...added.flatMap((path) => ["--add-dir", path]),
     "--output-schema",
     files.schema,
     "-o",

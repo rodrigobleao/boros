@@ -33,7 +33,10 @@ describe("the scripted runtime", () => {
       { kind: "write", path: "old.txt", content: "to remove" },
       { kind: "remove", path: "old.txt" },
     ]);
-    expect(ending).toEqual({ kind: "succeeded", summary: "Carried out 3 actions." });
+    expect(ending).toEqual({
+      kind: "answered",
+      answer: { status: "done", summary: "Carried out 3 actions." },
+    });
     expect(readFileSync(join(workspace, "src/books/model.txt"), "utf8")).toBe("a book");
     expect(existsSync(join(workspace, "old.txt"))).toBe(false);
   });
@@ -59,7 +62,7 @@ describe("the scripted runtime", () => {
   it("fails only the attempts before the one the script names", async () => {
     const actions = [{ kind: "fail", why: "not yet", untilAttempt: 2 }];
     expect((await endingOf(actions, 1)).kind).toBe("failed");
-    expect((await endingOf(actions, 2)).kind).toBe("succeeded");
+    expect((await endingOf(actions, 2)).kind).toBe("answered");
   });
 
   it("fails the run when the instructions are not a script", async () => {
@@ -78,9 +81,36 @@ describe("the scripted runtime", () => {
     expect(first.kind === "postponed" && first.until).toBeGreaterThanOrEqual(before + 5_000);
     expect(existsSync(join(workspace, "after.txt"))).toBe(false);
 
-    expect((await endingOf(actions)).kind).toBe("succeeded");
+    expect((await endingOf(actions)).kind).toBe("answered");
     expect(existsSync(join(workspace, "come-back.marker"))).toBe(false);
     expect(readFileSync(join(workspace, "after.txt"), "utf8")).toBe("done");
+  });
+
+  it("answers a review with the reviewer that its route names, and touches nothing", async () => {
+    const asked = (model: string | undefined, round: number) =>
+      runtime.start(
+        runRequest({
+          path: workspace,
+          purpose: "review",
+          access: "read",
+          attempt: round,
+          instructions: "Review the change.",
+          route: { runtime: "scripted", ...(model === undefined ? {} : { model }) },
+        }),
+      );
+    const verdictOf = async (model: string | undefined, round = 1) => {
+      const { ending } = await asked(model, round);
+      return ending.kind === "answered" ? ending.answer : ending;
+    };
+
+    expect(await verdictOf(undefined)).toEqual({ verdict: "approve", findings: [] });
+    expect(await verdictOf("reject")).toMatchObject({ verdict: "reject", findings: [{ path: "README.md" }] });
+    expect(await verdictOf("reject-once", 1)).toMatchObject({ verdict: "reject" });
+    expect(await verdictOf("reject-once", 2)).toMatchObject({ verdict: "approve" });
+    expect(await verdictOf("nobody")).toEqual({
+      kind: "failed",
+      why: "The scripted runtime has no reviewer named nobody.",
+    });
   });
 
   it("says how long it took and that it cost nothing", async () => {

@@ -3,12 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import {
-  type AgentRuntime,
-  RUN_VERDICT_JSON_SCHEMA,
-  type RunReport,
-  type RunRequest,
-} from "@boros/application";
+import type { AgentRuntime, RunReport, RunRequest } from "@boros/application";
 import { NO_USAGE } from "@boros/kernel";
 import { argumentsFor, environmentFor } from "./args.ts";
 import { ANSWER_FILE, CODEX_PROGRAM, INTERRUPT_GRACE_MS, SCHEMA_FILE } from "./constants.ts";
@@ -75,7 +70,7 @@ export class CodexRuntime implements AgentRuntime {
   ): Promise<RunReport> {
     const scratch = mkdtempSync(join(tmpdir(), "boros-codex-"));
     const files = { schema: join(scratch, SCHEMA_FILE), answer: join(scratch, ANSWER_FILE) };
-    writeFileSync(files.schema, JSON.stringify(RUN_VERDICT_JSON_SCHEMA));
+    writeFileSync(files.schema, JSON.stringify(request.answer));
     const told =
       session === undefined ? request.brief.opening : (request.brief.followUp ?? request.brief.opening);
     const observer = new CodexObserver(session);

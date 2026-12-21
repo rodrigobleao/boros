@@ -30,6 +30,11 @@ export async function subjectsOf(repository: string, ref: string): Promise<strin
   return (await gitOutput(repository, ["log", "--format=%s", ref])).split("\n");
 }
 
+/** The whole message of the commit at the tip of `ref`. */
+export function messageAt(repository: string, ref: string): Promise<string> {
+  return gitOutput(repository, ["log", "-1", "--format=%B", ref]);
+}
+
 export function commitAt(repository: string, ref: string): Promise<string> {
   return gitOutput(repository, ["rev-parse", ref]);
 }

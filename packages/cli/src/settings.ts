@@ -9,9 +9,16 @@ import { DATABASE_FILE, POLICY_FILE } from "./constants.ts";
 /**
  * Who carries out the work when the policy file does not say. The entry point is the one place that
  * knows which runtimes exist, so the default lives here and not in the kernel.
+ *
+ * The everyday work goes to a model that is fast and cheap. A change that needs a review is read by
+ * a stronger one, so that a second reading is not the first one repeated. A step that the everyday
+ * model could not finish is handed once to the strongest. A policy file that names its routes
+ * replaces all of these: a route it leaves out is not filled in from here.
  */
 export const DEFAULT_ROUTES = {
   implement: { runtime: "claude", model: "claude-sonnet-5-5", effort: "medium" },
+  review: { runtime: "claude", model: "claude-opus-5-5", effort: "high" },
+  rescue: { runtime: "claude", model: "claude-fable-5-2", effort: "high" },
 } as const;
 
 /** What the owner tunes in the policy file: the rules of the work, and what a run may touch. */

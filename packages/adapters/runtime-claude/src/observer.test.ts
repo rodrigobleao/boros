@@ -17,7 +17,10 @@ function reportOf(messages: unknown[], before?: Parameters<typeof writeSessionRe
 describe("the report of a run of Claude Code", () => {
   it("says what the agent reported, what the run consumed and the session it left", () => {
     const report = reportOf([init, assistant("Working on it."), result()]);
-    expect(report.ending).toEqual({ kind: "succeeded", summary: "Added the model and its test." });
+    expect(report.ending).toEqual({
+      kind: "answered",
+      answer: { status: "done", summary: "Added the model and its test." },
+    });
     expect(report.usage).toEqual({
       inputTokens: 1_200,
       cacheWriteTokens: 9_000,
@@ -33,18 +36,19 @@ describe("the report of a run of Claude Code", () => {
     });
   });
 
-  it("fails the run when the agent says it is blocked, with its reason", () => {
-    const blocked = result({
-      structured_output: { status: "blocked", summary: "The schema file is missing." },
+  it("hands on what the agent answered as it is: what the answer means is not for the runtime to say", () => {
+    const answer = { verdict: "reject", findings: [{ path: "a.ts", problem: "p", evidence: "e" }] };
+    expect(reportOf([init, result({ structured_output: answer })]).ending).toEqual({
+      kind: "answered",
+      answer,
     });
-    expect(reportOf([init, blocked]).ending).toEqual({ kind: "failed", why: "The schema file is missing." });
   });
 
-  it("fails the run when the agent ended without the report that was asked", () => {
+  it("fails the run when the agent ended without the answer that was asked", () => {
     const { ending } = reportOf([init, result({ structured_output: undefined, result: "All good!" })]);
     expect(ending).toEqual({
       kind: "failed",
-      why: "The agent ended without the report that was asked. All good!",
+      why: "The agent ended without the answer that was asked. All good!",
     });
   });
 
@@ -60,7 +64,7 @@ describe("the report of a run of Claude Code", () => {
   it.each([
     ["error_max_budget_usd", "The run reached its cost limit of $2.00 and was stopped."],
     ["error_max_turns", "The run reached its limit of turns and was stopped."],
-    ["error_max_structured_output_retries", "The agent did not give its report in the form that was asked."],
+    ["error_max_structured_output_retries", "The agent did not give its answer in the form that was asked."],
   ])("says why a turn that ended with %s failed, and still counts what it consumed", (subtype, why) => {
     const report = reportOf([init, result({ subtype, is_error: true, structured_output: undefined })]);
     expect(report.ending).toEqual({ kind: "failed", why });
@@ -199,12 +203,12 @@ describe("a run that Claude could not take", () => {
 
   it("is not put off by a notice that only warns, nor when the turn ended well after a rejection", () => {
     expect(reportOf([rateLimit("allowed_warning", 1_800_000_000), refusedResult]).ending.kind).toBe("failed");
-    expect(reportOf([rateLimit("rejected", 1_800_000_000), result()]).ending.kind).toBe("succeeded");
+    expect(reportOf([rateLimit("rejected", 1_800_000_000), result()]).ending.kind).toBe("answered");
   });
 
   it("is not put off when the agent itself quotes the refusal in an answer that ended well", () => {
     const quoting = result({ result: QUOTA_REFUSAL });
-    expect(reportOf([init, assistant(QUOTA_REFUSAL), quoting]).ending.kind).toBe("succeeded");
+    expect(reportOf([init, assistant(QUOTA_REFUSAL), quoting]).ending.kind).toBe("answered");
   });
 });
 

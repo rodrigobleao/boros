@@ -1,6 +1,7 @@
 import type { Instant } from "../shared/instant.ts";
 import type { StreamEvent } from "./events.ts";
 import type { CommitId, ParkReason, Plan } from "./plan.ts";
+import type { Tier } from "./risk.ts";
 import type { Feedback, Route, RuntimeName } from "./run.ts";
 
 /** Where a stream is in its plan, and what its runs left behind so far. */
@@ -17,7 +18,14 @@ export type Progress = {
   readonly feedback: Feedback | undefined;
   /** Whether the last run of this step was cut short, so the next one goes on from its work. */
   readonly interrupted: boolean;
-};
+  /** Whether the stream was handed to the rescue route. It is handed once and stays there. */
+  readonly rescued: boolean;
+  /** How many reviews the change of the stream had so far. */
+  readonly reviewRound: number;
+} & Asked;
+
+/** The number of the last thing the stream asked of the outside world. A report must name it to count. */
+type Asked = { readonly ask: number };
 
 /** A runtime that cannot take work before an instant, as told by the run it refused. */
 export type Hold = {
@@ -33,6 +41,8 @@ export type Hold = {
  * - `running`: an agent, to finish the run
  * - `verifying`: the gates of the step
  * - `sealing`: the commit of the step
+ * - `assessing`: the list of what the stream changed, to know how much proof it needs
+ * - `reviewing`: another model, to read the change. With a `hold`, not before its runtime takes work again.
  * - `integrating`: the trunk, to take the stream
  * - `reverifying`: the gates again, because the stream was rebased
  * - `merged`, `parked`: nothing. The stream is over.
@@ -44,8 +54,19 @@ export type StreamState =
   | ({ readonly status: "running"; readonly route: Route } & Progress)
   | ({ readonly status: "verifying" } & Progress)
   | ({ readonly status: "sealing" } & Progress)
-  | { readonly status: "integrating"; readonly plan: Plan; readonly head: CommitId }
-  | { readonly status: "reverifying"; readonly plan: Plan; readonly head: CommitId }
+  | ({ readonly status: "assessing"; readonly head: CommitId } & Progress)
+  | ({
+      readonly status: "reviewing";
+      readonly head: CommitId;
+      readonly tier: Tier;
+      readonly reviewer: Route;
+      /** How many times this review was asked and ended without a verdict. */
+      readonly failures: number;
+      /** Set when the reviewer could not take the work: the review is asked again after it. */
+      readonly hold: Hold | undefined;
+    } & Progress)
+  | ({ readonly status: "integrating"; readonly plan: Plan; readonly head: CommitId } & Asked)
+  | ({ readonly status: "reverifying"; readonly plan: Plan; readonly head: CommitId } & Asked)
   | { readonly status: "merged"; readonly commit: CommitId }
   | { readonly status: "parked"; readonly reason: ParkReason; readonly detail: string }
   | {
@@ -64,6 +85,8 @@ const IN_FLIGHT: ReadonlySet<StreamStatus> = new Set([
   "running",
   "verifying",
   "sealing",
+  "assessing",
+  "reviewing",
   "integrating",
   "reverifying",
 ]);
@@ -82,5 +105,18 @@ export function isOver(state: StreamState): boolean {
 /** The progress of a stream, without what belongs to one status only. */
 export function progressOf(state: Progress): Progress {
   const { intent, plan, step, attempt, spentMicroUsd, session, feedback, interrupted } = state;
-  return { intent, plan, step, attempt, spentMicroUsd, session, feedback, interrupted };
+  const { rescued, reviewRound, ask } = state;
+  return {
+    intent,
+    plan,
+    step,
+    attempt,
+    spentMicroUsd,
+    session,
+    feedback,
+    interrupted,
+    rescued,
+    reviewRound,
+    ask,
+  };
 }

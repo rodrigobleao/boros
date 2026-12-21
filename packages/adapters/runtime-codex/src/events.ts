@@ -1,4 +1,4 @@
-import { endingOf, type RunEnding, type RunReport, RunVerdictSchema } from "@boros/application";
+import type { RunEnding, RunReport } from "@boros/application";
 import { type Instant, InstantSchema, NO_USAGE, type RunUsage } from "@boros/kernel";
 import { z } from "zod";
 
@@ -104,11 +104,12 @@ export class CodexObserver {
     if (this.lastError !== undefined)
       return { kind: "failed", why: `Codex stopped with an error: ${this.lastError}` };
     if (exitCode !== 0) return { kind: "failed", why: `Codex ended with exit code ${exitCode}.` };
-    const verdict = RunVerdictSchema.safeParse(parsed(answer ?? this.lastMessage));
-    if (verdict.success) return endingOf(verdict.data);
+    // What the answer means is not for the runtime to say: it hands it on as the agent gave it.
+    const answered = parsed(answer ?? this.lastMessage);
+    if (answered !== undefined) return { kind: "answered", answer: answered };
     return {
       kind: "failed",
-      why: `The agent ended without the report that was asked. ${this.lastMessage ?? ""}`.trim(),
+      why: `The agent ended without the answer that was asked. ${this.lastMessage ?? ""}`.trim(),
     };
   }
 

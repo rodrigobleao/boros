@@ -14,6 +14,7 @@ import {
 import {
   ActorSchema,
   CommandIdSchema,
+  type Hold,
   IntentSchema,
   PlanSchema,
   type StreamId,
@@ -90,10 +91,9 @@ export async function work(app: Application, dataDir: string, wait = false): Pro
   }
 }
 
-function waiting(state: Extract<StreamState, { status: "ready" }>): string {
-  if (!state.hold) return "";
-  const until = new Date(state.hold.until).toISOString();
-  return `, waiting for ${state.hold.runtime} until ${until}: ${state.hold.why}`;
+function waiting(hold: Hold | undefined): string {
+  if (!hold) return "";
+  return `, waiting for ${hold.runtime} until ${new Date(hold.until).toISOString()}: ${hold.why}`;
 }
 
 function describeState(state: StreamState): string {
@@ -103,11 +103,15 @@ function describeState(state: StreamState): string {
     case "parked":
       return `parked: ${state.reason}. ${state.detail}`;
     case "ready":
-      return `ready, step ${state.step + 1} of ${state.plan.length}, attempt ${state.attempt}${waiting(state)}`;
+      return `ready, step ${state.step + 1} of ${state.plan.length}, attempt ${state.attempt}${waiting(state.hold)}`;
     case "running":
     case "verifying":
     case "sealing":
       return `${state.status}, step ${state.step + 1} of ${state.plan.length}, attempt ${state.attempt}`;
+    case "assessing":
+      return "assessing what it changed";
+    case "reviewing":
+      return `reviewing, round ${state.reviewRound}, tier ${state.tier}${waiting(state.hold)}`;
     default:
       return state.status;
   }

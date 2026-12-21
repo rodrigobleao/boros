@@ -1,4 +1,5 @@
 import {
+  type Change,
   type CommitId,
   CommitIdSchema,
   type GateOutcome,
@@ -27,6 +28,7 @@ import { type ProjectConfig, ProjectConfigSchema } from "../project.ts";
 import {
   type EffectRef,
   IsolationSchema,
+  type ReviewVerdict,
   type RunEnding,
   type RunReport,
   type RunRequest,
@@ -73,23 +75,46 @@ export function directoryOf(...projects: ProjectConfig[]): ProjectDirectory {
 type Workspace = { head: CommitId; dirty: boolean };
 
 /**
+ * How a run of a step ends, in the words of a test. A run that succeeded is an agent that answered
+ * that the step is done.
+ */
+export type FakeEnding =
+  { readonly kind: "succeeded"; readonly summary: string } | Exclude<RunEnding, { kind: "answered" }>;
+
+function endingOf(fake: FakeEnding): RunEnding {
+  if (fake.kind !== "succeeded") return fake;
+  return { kind: "answered", answer: { status: "done", summary: fake.summary } };
+}
+
+const APPROVED: ReviewVerdict = { verdict: "approve", findings: [] };
+
+/**
  * A world in memory behind the three ports that carry out effects. Like the real adapters, every
- * operation may be repeated and gives the same answer. Tests can script what a run, a gate or the
- * trunk answers, and read what was asked in `log`, `requests` and `opened`.
+ * operation may be repeated and gives the same answer. Tests can script what a run, a review, a
+ * gate or the trunk answers, and read what was asked in `log`, `requests` and `opened`.
  */
 export class FakeWorld implements AgentRuntime, Workspaces, GateRunner {
   readonly log: string[] = [];
-  /** Every run that was started, as it was asked for. */
+  /** Every run and every review that was started, as it was asked for. */
   readonly requests: RunRequest[] = [];
   /** Every round of gates, as it was asked for. */
   readonly rounds: GateRequest[] = [];
   /** How each workspace was opened for a run: `prepare` discards loose work, `reopen` keeps it. */
   readonly opened: string[] = [];
+  /** Who each commit says did its work. */
+  readonly madeBy: (string | undefined)[] = [];
   trunk: CommitId = FakeWorld.commit(0);
-  onRun: (request: RunRequest) => RunEnding | Promise<RunEnding> = () => ({
+  onRun: (request: RunRequest) => FakeEnding | Promise<FakeEnding> = () => ({
     kind: "succeeded",
     summary: "done",
   });
+  /** What a reviewer answers, or how its run ends when it does not answer. */
+  onReview: (request: RunRequest) => ReviewVerdict | Exclude<RunEnding, { kind: "answered" }> = () =>
+    APPROVED;
+  /** What a reviewer answers when a test wants an answer of another shape than a verdict. */
+  onAnswer: ((request: RunRequest) => unknown) | undefined = undefined;
+  /** What a stream changed. Ordinary code by default, which the usual policy does not send to review. */
+  onChange: (stream: StreamId) => Change = () => ({ paths: ["src/model.ts"], lines: 10 });
   onGates: (request: GateRequest) => GateOutcome = () => ({ kind: "passed" });
   onIntegrate: (stream: StreamId) => IntegrationOutcome | undefined = () => undefined;
   /** What every run consumes. */
@@ -133,17 +158,28 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner {
   }
 
   async start(request: RunRequest): Promise<RunReport> {
-    this.log.push(`run ${request.workspace.stream} step ${request.step} attempt ${request.attempt}`);
     this.requests.push(request);
-    this.workspace(request.workspace.stream).dirty = true;
-    const ending = await this.onRun(request);
-    const report = {
-      ending,
-      usage: this.usage,
-      session: `session-of-${request.run.id}`,
-    };
+    const ending = request.purpose === "review" ? this.review(request) : await this.work(request);
+    const report = { ending, usage: this.usage, session: `session-of-${request.run.id}` };
     this.reports.set(request.run.id, report);
     return report;
+  }
+
+  private async work(request: RunRequest): Promise<RunEnding> {
+    this.log.push(`run ${request.workspace.stream} step ${request.step} attempt ${request.attempt}`);
+    this.workspace(request.workspace.stream).dirty = true;
+    return endingOf(await this.onRun(request));
+  }
+
+  private review(request: RunRequest): RunEnding {
+    this.log.push(`review ${request.workspace.stream} round ${request.attempt}`);
+    if (this.onAnswer) return { kind: "answered", answer: this.onAnswer(request) };
+    const answered = this.onReview(request);
+    return "verdict" in answered ? { kind: "answered", answer: answered } : answered;
+  }
+
+  async changes(_project: ProjectConfig, stream: StreamId, _head: CommitId): Promise<Change> {
+    return this.onChange(stream);
   }
 
   async run(request: GateRequest): Promise<GateOutcome> {
@@ -158,6 +194,7 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner {
       workspace.head = FakeWorld.commit(++this.commits);
       workspace.dirty = false;
       this.log.push(`commit ${stream} step ${label.step}`);
+      this.madeBy.push(label.madeBy);
     }
     return workspace.head;
   }
@@ -200,7 +237,7 @@ export function testApplication(parts: {
     runtime: ports,
     workspaces: ports,
     gates: ports,
-    skills: { implement: "Leave your changes uncommitted." },
+    skills: { implement: "Leave your changes uncommitted.", review: "Leave style to the linter." },
     isolation: IsolationSchema.parse({}),
     world,
   };

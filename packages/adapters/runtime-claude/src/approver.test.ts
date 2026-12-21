@@ -71,6 +71,18 @@ describe("the answer of boros to a tool call that Claude Code would ask about", 
   });
 });
 
+describe("the answer of boros in a run that only reads", () => {
+  it("approves a shell command, which the sandbox keeps from writing, and no change to a file", () => {
+    const file = { file_path: join(workspace, "src", "model.ts") };
+    expect(answerFor(workspace, "Bash", { command: "git diff main...HEAD" }, "read").behavior).toBe("allow");
+    expect(answerFor(workspace, "Edit", file, "read")).toMatchObject({
+      behavior: "deny",
+      message: expect.stringContaining("only reads"),
+    });
+    expect(answerFor(workspace, "Write", file, "read").behavior).toBe("deny");
+  });
+});
+
 describe("what Claude Code calls in the place of a person", () => {
   it("gives the same answers", async () => {
     const ask = approverFor(workspace);

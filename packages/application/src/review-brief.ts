@@ -1,0 +1,61 @@
+import type { Finding, Tier } from "@boros/kernel";
+import { listed } from "./brief.ts";
+import type { GateSpec } from "./project.ts";
+
+export type ReviewBriefInput = {
+  readonly intent: string;
+  readonly steps: readonly string[];
+  readonly tier: Tier;
+  /** The branch that the change will enter, to compare the change with. */
+  readonly trunk: string;
+  readonly gates: readonly GateSpec[];
+  /** How to review here: the text of the `review` skill. */
+  readonly guidance: string;
+  /** What an earlier review of this change found, when the change comes back after being sent away. */
+  readonly earlier?: readonly Finding[];
+};
+
+const FRAME =
+  "You are reviewing a change before it enters the trunk of this repository. Someone else wrote it. You may read and run anything here, and change nothing.";
+
+const ANSWER =
+  "Answer approve when you found no problem that has evidence. Otherwise answer reject, with one finding for each problem.";
+
+const AGAIN_FRAME =
+  "You are reviewing a change for another time before it enters the trunk of this repository. An earlier review found problems in it, and its author changed the work to answer them. You may read and run anything here, and change nothing.";
+
+/**
+ * A second reading looks at what the first one found, and at what was done about it. A reviewer
+ * that starts over each time finds something new each time, and the change never gets in.
+ */
+const AGAIN_ANSWER =
+  "Check each of those problems against the change as it is now. Answer approve when none of them is left and nothing was broken by what was done about them. Otherwise answer reject, with one finding for each problem that is still there, or that the answer to one of them caused. A problem somewhere else, which the earlier review did not raise, is not a reason to reject now.";
+
+function checked(gates: readonly GateSpec[]): string {
+  if (gates.length === 0) return "No automatic check ran on this change.";
+  const names = gates.map((gate) => gate.name).join(", ");
+  return `These checks of the project already pass on it, so there is no need to run them again: ${names}.`;
+}
+
+/**
+ * What a reviewer is told. It says what the change was meant to do and how to see it, and asks for
+ * problems with evidence. What a program can check is left to the checks.
+ */
+export function reviewBriefOf(input: ReviewBriefInput): string {
+  const { intent, steps, tier, trunk, gates, guidance } = input;
+  const earlier = input.earlier ?? [];
+  const again = earlier.length > 0;
+  const numbered = steps.map((title, index) => `${index + 1}. ${title}`).join("\n");
+  return [
+    again ? AGAIN_FRAME : FRAME,
+    `What the change is for:\n${intent}`,
+    `The steps it was meant to carry out:\n${numbered}`,
+    `See the whole change with: git diff ${trunk}...HEAD\nIts risk tier is ${tier}.`,
+    checked(gates),
+    guidance.trim(),
+    again ? `The earlier review found these problems:\n${listed(earlier)}` : "",
+    again ? AGAIN_ANSWER : ANSWER,
+  ]
+    .filter((part) => part.length > 0)
+    .join("\n\n");
+}

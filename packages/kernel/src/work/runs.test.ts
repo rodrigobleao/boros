@@ -2,13 +2,13 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { PolicySchema, streamBudgetMicroUsd } from "../policy/policy.ts";
 import { plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
-import { apply, instantAt, type Turn, usageAt, walk } from "../testing/walk.ts";
+import { apply, askOf, instantAt, type Turn, usageAt, walk } from "../testing/walk.ts";
 import { effectsOf } from "./effects.ts";
 import { CommitIdSchema, PlanSchema } from "./plan.ts";
 import { NO_USAGE } from "./run.ts";
 import { ABSENT, type StreamState } from "./state.ts";
 
-const choices = fc.array(fc.nat(), { maxLength: 80 });
+const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 const onePlan = PlanSchema.parse([{ title: "Add the file", instructions: "Write it." }]);
 
 const runEffectOf = (state: StreamState, event: Turn["events"][number]) =>
@@ -38,9 +38,8 @@ describe("the money of a stream", () => {
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         let reported = 0;
         for (const turn of walk(steps, limits, picks, true)) {
-          if (turn.command.type === "ReportRun" && turn.events.length > 0) {
-            reported += turn.command.usage.costMicroUsd;
-          }
+          const consumed = turn.command.type === "ReportRun" || turn.command.type === "ReportReview";
+          if (consumed && turn.events.length > 0) reported += turn.command.usage.costMicroUsd;
           if ("spentMicroUsd" in turn.after) expect(turn.after.spentMicroUsd).toBe(reported);
         }
       }),
@@ -65,13 +64,15 @@ describe("the money of a stream", () => {
     const commit = CommitIdSchema.parse("b".repeat(40));
     let state = runningUnder(tight);
     const done = { kind: "succeeded", summary: "done" } as const;
+    state = apply(state, { type: "ReportRun", ask: askOf(state), outcome: done, usage: costly }, tight).after;
     state = apply(
       state,
-      { type: "ReportRun", step: 0, attempt: 1, outcome: done, usage: costly },
+      { type: "ReportGates", ask: askOf(state), outcome: { kind: "passed" } },
       tight,
     ).after;
-    state = apply(state, { type: "ReportGates", purpose: "step", outcome: { kind: "passed" } }, tight).after;
-    expect(apply(state, { type: "ReportSeal", step: 0, commit }, tight).after.status).toBe("integrating");
+    expect(apply(state, { type: "ReportSeal", ask: askOf(state), commit }, tight).after.status).toBe(
+      "assessing",
+    );
   });
 
   it("parks the stream after a sealed step when the next step would need a run it cannot pay for", () => {
@@ -81,15 +82,15 @@ describe("the money of a stream", () => {
     const done = { kind: "succeeded", summary: "done" } as const;
     let state = apply(ABSENT, { type: "PlanStream", intent: "a request", plan: twoSteps }, tight).after;
     state = apply(state, { type: "StartStep" }, tight).after;
+    state = apply(state, { type: "ReportRun", ask: askOf(state), outcome: done, usage: costly }, tight).after;
     state = apply(
       state,
-      { type: "ReportRun", step: 0, attempt: 1, outcome: done, usage: costly },
+      { type: "ReportGates", ask: askOf(state), outcome: { kind: "passed" } },
       tight,
     ).after;
-    state = apply(state, { type: "ReportGates", purpose: "step", outcome: { kind: "passed" } }, tight).after;
     const sealed = apply(
       state,
-      { type: "ReportSeal", step: 0, commit: CommitIdSchema.parse("c".repeat(40)) },
+      { type: "ReportSeal", ask: askOf(state), commit: CommitIdSchema.parse("c".repeat(40)) },
       tight,
     );
 
@@ -104,7 +105,7 @@ describe("the money of a stream", () => {
     const failed = { kind: "failed", why: "no" } as const;
     const turn = apply(
       state,
-      { type: "ReportRun", step: 0, attempt: 1, outcome: failed, usage: costly },
+      { type: "ReportRun", ask: askOf(state), outcome: failed, usage: costly },
       tight,
     );
     expect(turn.events.map((event) => event.type)).toEqual(["RunFailed", "StreamParked"]);
@@ -152,10 +153,10 @@ describe("the run that a stream asks for", () => {
   it("carries the gate that failed, and the session of the run it judged, into the retry", () => {
     let state = runningUnder();
     const done = { kind: "succeeded", summary: "done" } as const;
-    const report = { type: "ReportRun", step: 0, attempt: 1, outcome: done, usage: usageAt(1) } as const;
+    const report = { type: "ReportRun", ask: askOf(state), outcome: done, usage: usageAt(1) } as const;
     state = apply(state, { ...report, session: "session-a" }, TEST_POLICY).after;
     const gate = { kind: "failed", gate: "tests", detail: "expected 2, got 3" } as const;
-    state = apply(state, { type: "ReportGates", purpose: "step", outcome: gate }, TEST_POLICY).after;
+    state = apply(state, { type: "ReportGates", ask: askOf(state), outcome: gate }, TEST_POLICY).after;
     const retry = apply(state, { type: "StartStep" }, TEST_POLICY);
 
     expect(retry.events[0] && runEffectOf(retry.after, retry.events[0])).toMatchObject({
@@ -188,7 +189,7 @@ describe("a postponed run, step by step", () => {
     const outcome = { kind: "postponed", until: instantAt(60), why: "out of quota" } as const;
     const postponed = apply(
       state,
-      { type: "ReportRun", step: 0, attempt: 1, outcome, usage: NO_USAGE, session: "session-a" },
+      { type: "ReportRun", ask: askOf(state), outcome, usage: NO_USAGE, session: "session-a" },
       TEST_POLICY,
     );
     expect(postponed.events.map((event) => event.type)).toEqual(["RunPostponed"]);

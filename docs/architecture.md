@@ -92,6 +92,7 @@ unit in the name and one line saying why this value.
 | `packages/adapters/runtime-scripted` | Phase 1 | A runtime that follows a script, for tests and replays               |
 | `packages/adapters/runtime-process`  | Phase 2 | Each run of a runtime in a process of its own                        |
 | `packages/adapters/runtime-claude`   | Phase 2 | A run carried out by Claude Code, and the reading of its quota       |
+| `packages/adapters/runtime-codex`    | Phase 2 | A run carried out by the command line of Codex                       |
 | `packages/adapters/sandbox-srt`      | Phase 2 | The sandbox that holds the commands of the gates                     |
 | `packages/adapters/gates-command`    | Phase 1 | Gates that are commands of the project, each one a job               |
 | `packages/cli`                       | Phase 1 | The `boros` command, the process of a run, the wiring of adapters    |
@@ -103,12 +104,27 @@ The API arrives in phase 4.
 
 1. A command is recorded. In the same transaction, the rules of the stream decide which events happen,
    and each event that needs the outside world leaves an effect to carry out.
-2. The dispatcher takes the oldest pending effect and carries it out through a port: run the step in a
-   workspace, run the gates, commit, or move the trunk.
-3. The answer comes back as a report, which is a command like any other. The report and the completion
-   of the effect are recorded together.
+2. The dispatcher takes the oldest pending effect of each stream and carries it out through a port: run
+   the step in a workspace, run the gates, commit, list what changed, have it reviewed, or move the
+   trunk.
+3. The answer comes back as a report, which is a command like any other. It names the ask it answers,
+   and the report and the completion of the effect are recorded together.
 4. The scheduler starts the next step of the oldest ready streams, within what the policy allows and on
    a runtime that takes work.
+
+## Before the trunk
+
+When the last step of a stream is committed, boros lists what the stream changed and the kernel gives
+the change a risk tier, from the paths and the size, with the rules of the policy.
+
+- Below the tier that the policy wants reviewed, the change goes to the trunk on the proof of its gates.
+- From that tier on, another model reads it first. The reviewer may change nothing, and only a finding
+  with evidence sends the work back. The fix is read again against those findings. After the rounds of
+  the policy the work goes once to the strongest model, and then the stream is parked.
+- Above the tier that boros takes into the trunk by itself, the work is done, kept on its branch and
+  parked. Nobody is asked.
+
+`docs/adr/0014-a-change-is-held-to-its-tier.md` has the reasons.
 
 ## A run
 
@@ -147,7 +163,8 @@ Everything boros knows is in the store, so the process may be killed and started
 
 - Between steps 1 and 3 an effect may be asked for twice. Every operation of an adapter gives the same
   result when repeated, and a run or a gate that already ran is found again instead of repeated.
-- A report that arrives twice is refused the second time by the rules of the stream.
+- A stream numbers what it asks, and takes a report only for the ask it waits on. A report that
+  arrives twice, or after the stream moved on, is refused by the rules of the stream.
 - Only the commit that passed the gates may enter the trunk. If the branch moved after it was verified,
   the gates run again.
 

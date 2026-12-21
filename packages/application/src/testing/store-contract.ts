@@ -48,7 +48,7 @@ function effect(id: string, stream: string): PendingEffect {
     id: EffectIdSchema.parse(id),
     stream: StreamIdSchema.parse(stream),
     origin,
-    effect: { kind: "RunGates", purpose: "step" },
+    effect: { kind: "RunGates", ask: 1, purpose: "step" },
   };
 }
 

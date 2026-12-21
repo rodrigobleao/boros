@@ -4,7 +4,8 @@ import type { StreamCommand } from "../work/commands.ts";
 import { decide } from "../work/decide.ts";
 import type { StreamEvent } from "../work/events.ts";
 import { evolve } from "../work/evolve.ts";
-import { CommitIdSchema, type Plan } from "../work/plan.ts";
+import { CommitIdSchema, NOTHING_ASKED, type Plan } from "../work/plan.ts";
+import type { Change } from "../work/risk.ts";
 import { NO_USAGE, type RunUsage } from "../work/run.ts";
 import { ABSENT, type StreamState } from "../work/state.ts";
 
@@ -25,9 +26,15 @@ export function commitNumber(n: number) {
   return CommitIdSchema.parse(n.toString(16).padStart(40, "0"));
 }
 
-/** What a run of the walk consumed: between nothing and a few dollars, decided by the turn. */
+/** One run in this many is costly. The others cost little, so most walks get far before they run out of money. */
+const COSTLY_EVERY = 6;
+const COSTLY_MICRO_USD = 1_500_000;
+const USUAL_MICRO_USD = 20_000;
+
+/** What a run of the walk consumed, decided by the turn: usually little, now and then a lot. */
 export function usageAt(turn: number): RunUsage {
-  return { ...NO_USAGE, inputTokens: turn, outputTokens: 1, costMicroUsd: (turn % 4) * 1_500_000, turns: 1 };
+  const costMicroUsd = turn % COSTLY_EVERY === 0 ? COSTLY_MICRO_USD : USUAL_MICRO_USD;
+  return { ...NO_USAGE, inputTokens: turn, outputTokens: 1, costMicroUsd, turns: 1 };
 }
 
 /** Each turn of a walk is one second, so a postponement of a few turns ends inside the walk. */
@@ -37,18 +44,36 @@ export function instantAt(turn: number) {
 
 const failedGate = { kind: "failed", gate: "tests", detail: "1 test failed" } as const;
 
+/** What a stream may have changed, from text that nobody runs to a secret. The first needs no review. */
+export const CHANGES: readonly Change[] = [
+  { paths: ["README.md"], lines: 4 },
+  { paths: ["src/model.ts", "src/model.test.ts"], lines: 60 },
+  { paths: ["src/model.ts", "package.json"], lines: 12 },
+  { paths: [".env.production"], lines: 1 },
+  { paths: ["src/model.ts"], lines: 900 },
+  { paths: ["README.md"], lines: 3, omitted: 2 },
+];
+
+export const FINDING = {
+  path: "src/model.ts",
+  line: 12,
+  problem: "The price is rounded before the discount is applied.",
+  evidence: "priceOf(10.05, 0.5) gives 5.03 and the test expects 5.02.",
+};
+
+/** The number of the last thing the stream asked for. */
+export function askOf(state: StreamState): number {
+  return "ask" in state ? state.ask : NOTHING_ASKED;
+}
+
 /** The reports that whatever the stream is waiting for could send back. */
 export function answers(state: StreamState, turn: number): StreamCommand[] {
+  const ask = askOf(state);
   switch (state.status) {
     case "ready":
       return [{ type: "StartStep" }];
     case "running": {
-      const ran = {
-        type: "ReportRun",
-        step: state.step,
-        attempt: state.attempt,
-        usage: usageAt(turn),
-      } as const;
+      const ran = { type: "ReportRun", ask, usage: usageAt(turn) } as const;
       const until = instantAt(turn + 3);
       return [
         { ...ran, outcome: { kind: "succeeded", summary: "done" }, session: `session-${turn}` },
@@ -57,42 +82,59 @@ export function answers(state: StreamState, turn: number): StreamCommand[] {
       ];
     }
     case "verifying":
-      return [
-        { type: "ReportGates", purpose: "step", outcome: { kind: "passed" } },
-        { type: "ReportGates", purpose: "step", outcome: failedGate },
-      ];
-    case "sealing":
-      return [{ type: "ReportSeal", step: state.step, commit: commitNumber(turn) }];
-    case "integrating":
-      return [
-        { type: "ReportIntegration", outcome: { kind: "merged", commit: state.head } },
-        { type: "ReportIntegration", outcome: { kind: "rebased", head: commitNumber(turn) } },
-        { type: "ReportIntegration", outcome: { kind: "conflict" } },
-      ];
     case "reverifying":
       return [
-        { type: "ReportGates", purpose: "integration", outcome: { kind: "passed" } },
-        { type: "ReportGates", purpose: "integration", outcome: failedGate },
+        { type: "ReportGates", ask, outcome: { kind: "passed" } },
+        { type: "ReportGates", ask, outcome: failedGate },
+      ];
+    case "sealing":
+      return [{ type: "ReportSeal", ask, commit: commitNumber(turn) }];
+    case "assessing":
+      return CHANGES.map((change) => ({ type: "ReportChange", ask, change }));
+    case "reviewing": {
+      const reviewed = { type: "ReportReview", ask, usage: usageAt(turn) } as const;
+      return [
+        { ...reviewed, outcome: { kind: "approved" } },
+        { ...reviewed, outcome: { kind: "rejected", findings: [FINDING] } },
+        { ...reviewed, outcome: { kind: "failed", why: "the reviewer gave no verdict" } },
+        { ...reviewed, outcome: { kind: "postponed", until: instantAt(turn + 3), why: "out of quota" } },
+      ];
+    }
+    case "integrating":
+      return [
+        { type: "ReportIntegration", ask, outcome: { kind: "merged", commit: state.head } },
+        { type: "ReportIntegration", ask, outcome: { kind: "rebased", head: commitNumber(turn) } },
+        { type: "ReportIntegration", ask, outcome: { kind: "conflict" } },
       ];
     default:
       return [];
   }
 }
 
-/** Commands that may arrive at any moment, whether the stream waits for them or not. */
-function noise(plan: Plan, turn: number): StreamCommand[] {
+/** The reports of the ask before this one: what a second delivery of an old report looks like. */
+function lateAnswers(state: StreamState, turn: number): StreamCommand[] {
+  if (!("ask" in state) || state.ask <= 1) return [];
+  return answers({ ...state, ask: state.ask - 1 }, turn);
+}
+
+/**
+ * Commands that may arrive at any moment, whether the stream waits for them or not: the request
+ * again, a start, the failure of what it waits for, a report of each kind for the ask it waits on,
+ * and reports of the ask before.
+ */
+function noise(state: StreamState, plan: Plan, turn: number): StreamCommand[] {
+  const ask = Math.max(askOf(state), 1);
+  const usage = usageAt(turn);
   return [
     { type: "PlanStream", intent: "the same request again", plan },
     { type: "StartStep" },
-    { type: "ReportEffectFailure", why: "the adapter failed" },
-    { type: "ReportSeal", step: 99, commit: commitNumber(turn) },
-    {
-      type: "ReportRun",
-      step: 0,
-      attempt: 99,
-      outcome: { kind: "succeeded", summary: "late" },
-      usage: usageAt(turn),
-    },
+    { type: "ReportEffectFailure", ask, why: "the adapter failed" },
+    { type: "ReportSeal", ask, commit: commitNumber(turn) },
+    { type: "ReportChange", ask, change: { paths: ["README.md"], lines: 1 } },
+    { type: "ReportReview", ask, outcome: { kind: "approved" }, usage },
+    { type: "ReportRun", ask, outcome: { kind: "succeeded", summary: "out of place" }, usage },
+    { type: "ReportGates", ask, outcome: { kind: "passed" } },
+    ...lateAnswers(state, turn),
   ];
 }
 
@@ -106,14 +148,34 @@ function pick<T>(options: readonly T[], choice: number): T | undefined {
   return options[choice % options.length];
 }
 
+/** One turn in this many is a command that the stream does not wait for. More than that and a walk never gets far. */
+const NOISE_EVERY = 5;
+
+/** Of the turns that answer what the stream waits for, this many in eight take the answer that moves it on. */
+const FORWARD_IN_EIGHT = 5;
+const EIGHT = 8;
+
+/**
+ * The command of a turn. Most turns answer what the stream waits for, and most of those with the
+ * answer that moves it on, so that a walk reaches the later states of a stream. With noise, some
+ * turns bring a command out of place instead, and so does every turn of a stream that waits for
+ * nothing.
+ */
+function commandAt(state: StreamState, plan: Plan, turn: number, choice: number, withNoise: boolean) {
+  const expected = answers(state, turn);
+  const outOfPlace = withNoise && (choice % NOISE_EVERY === 0 || expected.length === 0);
+  const rest = Math.floor(choice / NOISE_EVERY);
+  if (outOfPlace) return pick(noise(state, plan, turn), rest);
+  return rest % EIGHT < FORWARD_IN_EIGHT ? expected[0] : pick(expected, Math.floor(rest / EIGHT));
+}
+
 /** Plans the stream, then lets each number choose the next command. */
 export function walk(plan: Plan, policy: Policy, choices: readonly number[], withNoise: boolean): Turn[] {
   const planned = apply(ABSENT, { type: "PlanStream", intent: "a request", plan }, policy);
   const turns = [planned];
   let state = planned.after;
   choices.forEach((choice, turn) => {
-    const options = [...answers(state, turn), ...(withNoise ? noise(plan, turn) : [])];
-    const command = pick(options, choice);
+    const command = commandAt(state, plan, turn, choice, withNoise);
     if (!command) return;
     const next = apply(state, command, policy);
     turns.push(next);

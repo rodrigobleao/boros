@@ -7,6 +7,24 @@ import { MS_PER_SECOND } from "@boros/kernel";
 export const TOOLS = ["Read", "Glob", "Grep", "Edit", "Write", "Bash"];
 
 /**
+ * The variant of this runtime that reads less on every turn: a short prompt in place of the one of
+ * Claude Code, and no tools for searching, which the shell does. Measured on 21 December 2026, one
+ * turn reads 5,300 tokens before the work instead of 9,300.
+ */
+export const LEAN_VARIANT = "lean";
+
+export const LEAN_TOOLS = ["Read", "Edit", "Write", "Bash"];
+
+export const LEAN_PROMPT = [
+  "You are a software engineer working alone in the folder you are started in.",
+  "Use your tools to read, search, change files and run commands. Make independent calls together.",
+  "Say what you did plainly and briefly.",
+].join("\n");
+
+/** The tools that change files. A run that only reads, such as a review, does not have them. */
+export const FILE_WRITERS = ["Edit", "Write"];
+
+/**
  * What is approved by rule: changing and creating files in the working folder, each file tool by its
  * own rule. Reading in the working folder needs no approval, and a shell command held in the sandbox
  * runs without one. Whatever is left would be asked of a person, and `approver.ts` answers it.

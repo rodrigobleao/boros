@@ -58,7 +58,7 @@ describe("a run in a process of its own", () => {
     const report = await runtime.start(request);
 
     expect(report).toEqual({
-      ending: { kind: "succeeded", summary: "count" },
+      ending: { kind: "answered", answer: { status: "done", summary: "count" } },
       usage: expect.objectContaining({ outputTokens: 7, costMicroUsd: 1_000 }),
       session: "session-1",
     });
@@ -80,7 +80,7 @@ describe("a run in a process of its own", () => {
     await fileIn(request.workspace.path, "count.txt");
 
     const report = await newRuntime().resume(request.run);
-    expect(report?.ending).toEqual({ kind: "succeeded", summary: "count slow" });
+    expect(report?.ending).toEqual({ kind: "answered", answer: { status: "done", summary: "count slow" } });
     expect(await fileIn(request.workspace.path, "count.txt")).toBe("x");
   });
 
@@ -125,7 +125,7 @@ describe("a run whose process is killed", () => {
     expect((await inspectJob(runtime.folderOf(request.run))).state).toBe("lost");
 
     const again = { ...request, instructions: "count" };
-    expect((await runtime.start(again)).ending.kind).toBe("succeeded");
+    expect((await runtime.start(again)).ending.kind).toBe("answered");
     expect(await fileIn(request.workspace.path, "count.txt")).toBe("xx");
   });
 });

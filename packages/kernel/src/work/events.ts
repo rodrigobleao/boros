@@ -11,8 +11,10 @@ import {
   StepIndexSchema,
   SummarySchema,
 } from "./plan.ts";
+import { TierSchema } from "./risk.ts";
 import {
   FeedbackSchema,
+  FindingsSchema,
   MAX_GATE_DETAIL_CHARS,
   RouteSchema,
   RuntimeNameSchema,
@@ -61,8 +63,41 @@ export const StreamEventSchema = z.discriminatedUnion("type", [
     step: StepIndexSchema,
     attempt: AttemptSchema,
     feedback: FeedbackSchema,
+    /** Whether the step is handed to the rescue route from here on. */
+    rescue: z.boolean().default(false),
   }),
   z.object({ type: z.literal("StepSealed"), step: StepIndexSchema, commit: CommitIdSchema }),
+  z.object({
+    type: z.literal("ChangeAssessed"),
+    head: CommitIdSchema,
+    tier: TierSchema,
+    because: SummarySchema,
+    files: z.number().int().nonnegative(),
+    lines: z.number().int().nonnegative(),
+    /** Who reviews the change. Absent when its tier needs no review. */
+    reviewer: RouteSchema.optional(),
+  }),
+  z.object({ type: z.literal("ReviewPassed"), round: z.number().int().positive(), usage: RunUsageSchema }),
+  z.object({
+    type: z.literal("ReviewRejected"),
+    round: z.number().int().positive(),
+    findings: FindingsSchema,
+    usage: RunUsageSchema,
+  }),
+  z.object({
+    type: z.literal("ReviewFailed"),
+    round: z.number().int().positive(),
+    why: SummarySchema,
+    usage: RunUsageSchema,
+  }),
+  z.object({
+    type: z.literal("ReviewPostponed"),
+    round: z.number().int().positive(),
+    runtime: RuntimeNameSchema,
+    until: InstantSchema,
+    why: SummarySchema,
+    usage: RunUsageSchema,
+  }),
   z.object({ type: z.literal("StreamRebased"), head: CommitIdSchema }),
   z.object({ type: z.literal("StreamMerged"), commit: CommitIdSchema }),
   z.object({ type: z.literal("StreamParked"), reason: ParkReasonSchema, detail: SummarySchema }),

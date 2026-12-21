@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MICRO_USD_PER_USD } from "../shared/units.ts";
+import { RiskSchema, TierSchema } from "../work/risk.ts";
 import { type Route, RouteSchema } from "../work/run.ts";
 
 const MIN_ATTEMPTS_PER_STEP = 1;
@@ -40,6 +41,38 @@ const MIN_QUOTA_RETRY_MINUTES = 1;
 /** How long to wait before asking again a runtime that refused work and did not say until when. */
 const DEFAULT_QUOTA_RETRY_MINUTES = 10;
 const MAX_QUOTA_RETRY_MINUTES = 240;
+
+const MIN_REVIEW_ROUNDS = 1;
+
+/**
+ * Two rounds of review catch what a second look catches. In version 0.4 a stream that went past
+ * them took 3.8 more on average, so past two rounds something else has to change.
+ */
+const DEFAULT_REVIEW_ROUNDS = 2;
+const MAX_REVIEW_ROUNDS = 4;
+
+const ReviewSchema = z
+  .strictObject({
+    /** A change of this tier or above is read by another model before it enters the trunk. */
+    fromTier: TierSchema.default("T2"),
+    /** How many times a review may send the work back before the stream stops trying the same way. */
+    maxRounds: z.number().int().min(MIN_REVIEW_ROUNDS).max(MAX_REVIEW_ROUNDS).default(DEFAULT_REVIEW_ROUNDS),
+  })
+  .readonly();
+
+/**
+ * Who does each kind of work. Only the one that implements is required. A review falls to it when
+ * no other is named, and without a rescue a step that keeps failing is parked.
+ */
+const RoutesSchema = z
+  .strictObject({
+    implement: RouteSchema,
+    /** Who reads a change before it enters the trunk. Another family of models sees what the first missed. */
+    review: RouteSchema.optional(),
+    /** Who takes over a step that the usual route could not finish: the strongest model there is. */
+    rescue: RouteSchema.optional(),
+  })
+  .readonly();
 
 const usd = (fallback: number) => z.number().min(MIN_BUDGET_USD).max(MAX_BUDGET_USD).default(fallback);
 
@@ -85,17 +118,23 @@ export const PolicySchema = z
       .min(MIN_CONCURRENT_STREAMS)
       .max(MAX_CONCURRENT_STREAMS)
       .default(DEFAULT_CONCURRENT_STREAMS),
-    /** Who carries out each kind of run. */
-    routes: z.strictObject({ implement: RouteSchema }).readonly(),
+    routes: RoutesSchema,
     budget: BudgetSchema.default(BudgetSchema.parse({})),
     quota: QuotaSchema.default(QuotaSchema.parse({})),
+    risk: RiskSchema.default(RiskSchema.parse({})),
+    review: ReviewSchema.default(ReviewSchema.parse({})),
   })
   .readonly();
 export type Policy = z.infer<typeof PolicySchema>;
 
-/** Who carries out a run of a step. One route today; the resolution ladder adds the others. */
-export function routeOf(policy: Policy): Route {
-  return policy.routes.implement;
+/** Who carries out a run of a step: the usual route, or the rescue once the stream was handed to it. */
+export function routeOf(policy: Policy, rescued = false): Route {
+  return rescued ? (policy.routes.rescue ?? policy.routes.implement) : policy.routes.implement;
+}
+
+/** Who reviews a change: the route named for it, or the one that implements when there is no other. */
+export function reviewerOf(policy: Policy): Route {
+  return policy.routes.review ?? policy.routes.implement;
 }
 
 /** What a stream may spend, in the unit that usage is counted in. */

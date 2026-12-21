@@ -92,6 +92,21 @@ describe("sealing a step", () => {
     expect(await gitOutput(path, ["rev-parse", "HEAD"])).toBe(commit);
   });
 
+  it("says who did the work, on a line of its own, when that is known", async () => {
+    const { path } = await workspaces.prepare(project, first);
+    writeFileSync(join(path, "model.txt"), "a book");
+    await workspaces.seal(project, first, {
+      ...label,
+      madeBy: "claude/claude-sonnet-5-5\nSigned-off-by: nobody",
+    });
+    expect(await gitOutput(path, ["log", "-1", "--format=%B"])).toBe(
+      "Add the book model\n\nBoros-Run: stream-1 step 0 attempt 1\nBoros-Model: claude/claude-sonnet-5-5 Signed-off-by: nobody",
+    );
+    // Sealed again, as after a crash, it is still one commit.
+    await workspaces.seal(project, first, { ...label, madeBy: "claude/claude-sonnet-5-5" });
+    expect(await subjectsOf(project.repository, "boros/stream-1")).toHaveLength(2);
+  });
+
   it("commits once when it is repeated", async () => {
     const once = await work(first, "model.txt", "a book");
     const again = await workspaces.seal(project, first, label);

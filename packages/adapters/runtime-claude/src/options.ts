@@ -1,8 +1,17 @@
 import { join } from "node:path";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
-import { RUN_VERDICT_JSON_SCHEMA, type RunRequest } from "@boros/application";
+import type { RunRequest } from "@boros/application";
 import { approverFor } from "./approver.ts";
-import { APPROVED, PASSED_ON, TOOLS, WORKSPACE_LINK } from "./constants.ts";
+import {
+  APPROVED,
+  FILE_WRITERS,
+  LEAN_PROMPT,
+  LEAN_TOOLS,
+  LEAN_VARIANT,
+  PASSED_ON,
+  TOOLS,
+  WORKSPACE_LINK,
+} from "./constants.ts";
 
 export type SessionParts = {
   /** Ends the process of the agent when it is aborted. */
@@ -31,6 +40,35 @@ function neverRead(path: string): string[] {
   return [`Read(/${path})`, `Read(/${path}/**)`];
 }
 
+/** The prompt of the session: the one of Claude Code, or a short one, each followed by the guide of the repository. */
+function promptFor(
+  variant: string | undefined,
+  guide: string | undefined,
+): NonNullable<Options["systemPrompt"]> {
+  if (variant === LEAN_VARIANT) return guide === undefined ? LEAN_PROMPT : `${LEAN_PROMPT}\n\n${guide}`;
+  return { type: "preset", preset: "claude_code", ...(guide === undefined ? {} : { append: guide }) };
+}
+
+/** The tools of a run: those of its variant, without the ones that change files when it only reads. */
+function toolsFor(request: RunRequest): string[] {
+  const all = request.route.variant === LEAN_VARIANT ? LEAN_TOOLS : TOOLS;
+  return request.access === "write" ? [...all] : all.filter((tool) => !FILE_WRITERS.includes(tool));
+}
+
+/**
+ * Where the shell commands of a run may write. A run that changes its workspace writes there and
+ * where the isolation adds, and never on the link to its repository. A run that only reads writes
+ * nowhere: its commands still run, and what they would change in the workspace is refused.
+ */
+function writableFor(request: RunRequest): { allowWrite: string[]; denyWrite: string[] } {
+  const workspace = request.workspace.path;
+  if (request.access === "read") return { allowWrite: [], denyWrite: [workspace] };
+  return {
+    allowWrite: [workspace, ...request.isolation.writablePaths],
+    denyWrite: [join(workspace, WORKSPACE_LINK)],
+  };
+}
+
 /**
  * How Claude Code is started for a run. Three things keep the agent in its place, because none of
  * them does it alone: the sandbox holds every shell command to the workspace and to no network, the
@@ -42,25 +80,22 @@ function neverRead(path: string): string[] {
 export function optionsFor(request: RunRequest, parts: SessionParts): Options {
   const workspace = request.workspace.path;
   const { isolation, route, limits } = request;
+  const writes = request.access === "write";
   return {
     abortController: parts.abort,
     cwd: workspace,
     env: { ...environmentFor(parts.environment), ...request.environment },
     ...(route.model === undefined ? {} : { model: route.model }),
     ...(route.effort === undefined ? {} : { effort: route.effort }),
-    systemPrompt: {
-      type: "preset",
-      preset: "claude_code",
-      ...(parts.guide === undefined ? {} : { append: parts.guide }),
-    },
+    systemPrompt: promptFor(route.variant, parts.guide),
     settingSources: [],
     strictMcpConfig: true,
-    tools: [...TOOLS],
-    allowedTools: [...APPROVED],
+    tools: toolsFor(request),
+    allowedTools: writes ? [...APPROVED] : [],
     disallowedTools: isolation.deniedReadPaths.flatMap(neverRead),
     // What would be asked of a person is asked of boros. Nothing is left to the session to decide.
     permissionMode: "default",
-    canUseTool: approverFor(workspace),
+    canUseTool: approverFor(workspace, request.access),
     settings: {
       permissions: {
         blockReadsOutsideWorkingDirectories: true,
@@ -72,14 +107,10 @@ export function optionsFor(request: RunRequest, parts: SessionParts): Options {
       failIfUnavailable: true,
       autoAllowBashIfSandboxed: true,
       allowUnsandboxedCommands: false,
-      filesystem: {
-        allowWrite: [workspace, ...isolation.writablePaths],
-        denyWrite: [join(workspace, WORKSPACE_LINK)],
-        denyRead: [...isolation.deniedReadPaths],
-      },
+      filesystem: { ...writableFor(request), denyRead: [...isolation.deniedReadPaths] },
       network: { allowedDomains: [...isolation.allowedDomains], strictAllowlist: true },
     },
-    outputFormat: { type: "json_schema", schema: RUN_VERDICT_JSON_SCHEMA },
+    outputFormat: { type: "json_schema", schema: request.answer },
     maxBudgetUsd: limits.costUsd,
     ...(parts.resume === undefined ? {} : { resume: parts.resume }),
   };

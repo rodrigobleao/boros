@@ -69,9 +69,14 @@ export const RunLimitsSchema = z
   .readonly();
 export type RunLimits = z.infer<typeof RunLimitsSchema>;
 
+/** What a run is for. A runtime with a model needs only the brief; logs and stand-ins read this. */
+export const RunPurposeSchema = z.enum(["implement", "review"]);
+export type RunPurpose = z.infer<typeof RunPurposeSchema>;
+
 export const RunRequestSchema = z
   .object({
     run: EffectRefSchema,
+    purpose: RunPurposeSchema.default("implement"),
     workspace: z.object({ stream: StreamIdSchema, path: PathSchema }).readonly(),
     step: z.number().int().nonnegative(),
     attempt: z.number().int().positive(),
@@ -85,16 +90,22 @@ export const RunRequestSchema = z
     isolation: IsolationSchema,
     /** Variables of the project that the agent gets on top of what its runtime passes on. */
     environment: z.record(z.string(), z.string()).default({}),
+    /** Whether the run may change its workspace. One that only reads, such as a review, may not. */
+    access: z.enum(["write", "read"]).default("write"),
+    /** The JSON Schema that the answer of the agent is held to. */
+    answer: z.record(z.string(), z.unknown()),
   })
   .readonly();
 export type RunRequest = z.infer<typeof RunRequestSchema>;
 
 /**
- * How a run ended, as its runtime tells it. `postponed` means the runtime could not take the work,
- * with the instant it takes work again when the runtime knows it.
+ * How a run ended, as its runtime tells it. `answered` carries what the agent answered, in the
+ * shape that was asked: what the answer means is for the application to read, not for the runtime.
+ * `postponed` means the runtime could not take the work, with the instant it takes work again when
+ * the runtime knows it.
  */
 export const RunEndingSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("succeeded"), summary: z.string().max(MAX_ENDING_CHARS) }),
+  z.object({ kind: z.literal("answered"), answer: z.unknown() }),
   z.object({ kind: z.literal("failed"), why: z.string().max(MAX_ENDING_CHARS) }),
   z.object({
     kind: z.literal("postponed"),
@@ -109,7 +120,7 @@ export const RunReportSchema = z
   .readonly();
 export type RunReport = z.infer<typeof RunReportSchema>;
 
-/** What an agent answers at the end of a run. `blocked` is an honest answer, not a fault. */
+/** What an agent answers at the end of a run of a step. `blocked` is an honest answer, not a fault. */
 export const RunVerdictSchema = z.object({
   status: z.enum(["done", "blocked"]),
   summary: z.string().min(1).max(MAX_ENDING_CHARS),
@@ -137,8 +148,53 @@ export const RUN_VERDICT_JSON_SCHEMA = {
   additionalProperties: false,
 } as const;
 
-export function endingOf(verdict: RunVerdict): RunEnding {
-  return verdict.status === "done"
-    ? { kind: "succeeded", summary: verdict.summary }
-    : { kind: "failed", why: verdict.summary };
-}
+/**
+ * What a reviewer answers. The findings are read leniently and cut to size afterwards: a review
+ * that found problems must not be lost because it wrote too much about one of them.
+ */
+export const ReviewVerdictSchema = z.object({
+  verdict: z.enum(["approve", "reject"]),
+  findings: z
+    .array(
+      z.object({
+        path: z.string().min(1),
+        line: z.number().int().positive().optional(),
+        problem: z.string().min(1),
+        evidence: z.string().min(1),
+      }),
+    )
+    .default([]),
+});
+export type ReviewVerdict = z.infer<typeof ReviewVerdictSchema>;
+
+export const REVIEW_VERDICT_JSON_SCHEMA = {
+  type: "object",
+  properties: {
+    verdict: {
+      type: "string",
+      enum: ["approve", "reject"],
+      description: "approve when you found no problem that has evidence; reject otherwise",
+    },
+    findings: {
+      type: "array",
+      description: "One entry for each problem. Empty when you approve.",
+      items: {
+        type: "object",
+        properties: {
+          path: { type: "string", description: "The file, as a path from the root of the repository" },
+          line: { type: "integer", description: "The line, when the problem is at one" },
+          problem: { type: "string", description: "What is wrong, in one or two sentences" },
+          evidence: {
+            type: "string",
+            description:
+              "What shows it: a command you ran and what it printed, or the lines that contradict each other",
+          },
+        },
+        required: ["path", "problem", "evidence"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["verdict", "findings"],
+  additionalProperties: false,
+} as const;
