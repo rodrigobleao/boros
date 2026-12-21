@@ -416,10 +416,52 @@ time and its source.
   is not resting and whose runtime's quota reading shows no used-up window, seeded with the chat's last messages. A
   model chosen for the chat by hand rests like any other. The new AI is told which tool calls the refused turn had
   already made, and an action it already ran is not run again. Each AI of the chain is tried at most once per turn,
-  and the chat's log names every AI passed over and why. When none is left, the chat says when the window resets and
-  boros sends the message again by itself after it (plus a minute), also across a restart. Claude's "Prompt is too
-  long · automatic compaction failed: You've hit your … limit · resets …" is read as that quota refusal, not as a
-  context overflow, and never shows as the head's answer.
+  and the chat's log names every AI passed over and why. When none is left, the chat says that no AI of the chain
+  can take the turn, and boros sends the message again by itself after the window resets (plus a minute) or at the
+  next try (`feast.quotaRetryMinutes`), whichever comes first, also across a restart. In the Boros
+  Head chat the pause is not a chat message (boros#1600): the narration of the quota refusal (boros#314) says it,
+  with the reset time when the provider gave one, and its end is the narration of the window's reset
+  (`quota.reset`), by the rules below. A free or a card chat is still told when its message is sent again. Claude's
+  "Prompt is too long · automatic compaction failed: You've hit your … limit · resets …" is read as that quota
+  refusal, not as a context overflow, and never shows as the head's answer.
+
+  A window's refusal in the event log (per runtime and window; boros#1600, ADR 0112). The log holds the window as
+  **clear** or **refused**: it is refused when its open-pause record exists, or (a refusal an earlier release
+  recorded) when the last of its `quota.refused` and `quota.reset` events is a `quota.refused`. A restart and an
+  event that could not be stored leave the state as it was. An accepted try is a turn of work that was paused for quota (a card, a review, a research,
+  a judge or a head chat) and that the runtime took. It counts for the runtime that took the turn, and only that
+  one: when the paused runtime refuses the try again and another AI answers it (a fallback), the window of the
+  runtime that refused stays refused. It counts for every window of that runtime, since a turn the runtime took
+  proves room on both: each window of it the log holds as refused ends, whichever refusal the work itself waited
+  on.
+
+  | State | Refusal | Announced reset (see below) | Reset time passed with no call of boros in the window | Accepted try | Failed try (an error that is not quota) | Limits changed |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | clear | `quota.refused` → refused | `quota.reset` (the usual reset), stays clear | nothing | nothing (a **duplicate** of the try that ended the refusal, or one that is **late**, after the reset), unless the stored reading says the limits changed: then `quota.limits_changed` | nothing | `quota.limits_changed`, stays clear |
+  | refused | nothing for the same reset time (a retry refused again, a replayed refusal); `quota.refused` again when the reset time differs | `quota.reset` → clear | nothing, stays refused: only an accepted try ends it | `quota.reset` → clear, once; when the stored reading says the limits changed, `quota.limits_changed` first and then `quota.reset`, so the narration says that the work resumed | nothing: the work stays paused and tries again | `quota.limits_changed`, stays refused: the readings are cleared, and the work that waited is not yet taken. Its next accepted try records the `quota.reset`; a refusal it meets is recorded as a new `quota.refused` |
+
+  The clock alone never records a reset. A reset is **announced**, and recorded as `quota.reset`, in two cases, once
+  per window and reset time. A reading of the runtime shows the window's next reset time: no call is needed. Or the
+  reset time of the stored reading has passed, by less than the window's length, and boros made at least one call on
+  that runtime since the window started (the tick's check, `checkResets`): boros can only say a window it consumed
+  has reset. A window boros made no call on, a refusal that named no reset time and a reading whose reset passed
+  more than a window's length ago record nothing when the time passes: a refused window then stays refused until an
+  accepted try ends it, and the paused work still tries again every `feast.quotaRetryMinutes`.
+  A change of limits never stands for the reset, whether it is recorded before the accepted try (a reading the try
+  itself reports before its answer) or found by it, so the work's resumption is always narrated as `quota.reset`.
+  A refusal that comes right after a window's reset is tried again a minute later (FIX-253): that retry is no reset
+  and records none, so the window stays refused until the retry is accepted, and a retry that fails or is refused
+  again changes nothing. A restart keeps the state: the first accepted try of the next heart ends a refusal the
+  previous one recorded. The next heart records a refusal it meets again even with the same reset time (which
+  refusals were already told is in memory). A `quota.reset` that could not be stored leaves the window refused,
+  also after a stored `quota.limits_changed`, and the next accepted try records it. A try that ends accepted while
+  another turn was refused meanwhile still clears the window: the work that waits tries again at once, and a
+  refusal it meets is recorded as a new `quota.refused`, so the log ends on the provider's last answer. An open
+  pause is current state, not log history: the heart keeps a small record per runtime and window (kv
+  `quota.open:<runtime>/<window>`) from the refusal until its reset, so pruning system events
+  (`disk.systemEventDays`) never decides whether the end of a pause is narrated: the accepted try after the refusal
+  event was pruned still records one `quota.reset`, and a retry refused again against the same reset leaves the
+  record as it is.
 - A review or a rescue round the runtime refused for quota is a quota event, never a crash (boros#1298): the refusal
   is recorded once in the event log as `quota.refused` (its window, `session` or `weekly`, and its reset when known),
   (a runtime that replays the same refusal, or a retry refused again against the same reset, adds none) and the work

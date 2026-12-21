@@ -246,6 +246,11 @@ export interface LadderDeps {
   ask: (project: Project, card: Card, question: string, options: string[]) => Promise<void>;
   /** A note for the project's head: what the autopilot did. */
   note: (project: string, text: string) => void;
+  /**
+   * A note about a routine step the event log already narrates (a retry, the card's move out of Blocked): the head
+   * hears it without a chat message (boros#1600). Without it, `note` takes it.
+   */
+  routine?: (project: string, text: string) => void;
   /** Reports a remedy that failed (the heart's problem callback): the card climbs that rung again next pass. */
   problem: (e: unknown, where: string) => void;
 }
@@ -413,7 +418,7 @@ async function apply(
     await d.rewrite(project, card, brief, record);
     // Recorded once applied: a rewrite that throws is climbed again at the next pass.
     d.store.record(slug, card.id, situation, "rewrite", `rewrote the brief after \`${situation}\`: ${why}`);
-    d.note(
+    (d.routine ?? d.note)(
       slug,
       `${card.id} was blocked for \`${situation}\`: the autopilot rewrote its brief and retried it.`,
     );

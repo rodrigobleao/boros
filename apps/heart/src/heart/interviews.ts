@@ -367,13 +367,26 @@ export class HeartInterviews {
     questions: JudgeQuestion[],
   ): Promise<JudgeAnswer[] | null> {
     const turns = this.headTurns.get(headId);
+    // The refusal the questions wait on: the last one, with the runtime that gave it.
     let paused: { runtime: RuntimeId; window: QuotaWindow; since: Date } | null = null;
+    let since: Date | null = null;
+    const judges = () =>
+      this.sessions.list(project.slug).filter((s) => s.kind === "judge" && s.cardId === null);
     for (;;) {
       const mark = this.usage.refusalMark();
-      const verdicts = await this.judge.judge({ project, card: null, risk: null, questions });
+      // The judge opens a newly routed session for each attempt, before it first waits: the one that appears
+      // during the call itself is this attempt's, whatever other interviews ask their judges meanwhile.
+      const before = new Set(judges().map((s) => s.id));
+      const asking = this.judge.judge({ project, card: null, risk: null, questions });
+      const [mine] = judges().filter((s) => !before.has(s.id));
+      const verdicts = await asking;
       const unanswered = verdicts.some((v) => v.verdict === "research" && v.why === NO_VERDICT);
       if (!unanswered) {
-        if (paused) this.quotaRestored(paused.runtime, paused.window, paused.since);
+        // The runtime that gave this verdict has room again, and only that one: a verdict from another runtime the
+        // routing chose meanwhile says nothing about the runtime that refused, nor is that refusal's window its own.
+        const runtime = mine ? (this.sessions.get(mine.id)?.runtime ?? mine.runtime) : null;
+        if (paused && runtime)
+          this.quotaRestored(runtime, runtime === paused.runtime ? paused.window : null, paused.since);
         return verdicts;
       }
       const refused = this.usage.refusalSince(mark);
@@ -382,7 +395,8 @@ export class HeartInterviews {
         "The quota stopped the judge before your questions were answered: ask them again in a boros-questions block.";
       if (this.pauseInterview(project.slug, headId, refused, again)) return null;
       await this.waitForJudgeQuota(project.slug, headId, refused, paused === null);
-      paused ??= { runtime: refused.runtime, window: refused.window, since: this.now() };
+      since ??= this.now();
+      paused = { runtime: refused.runtime, window: refused.window, since };
       const chat = this.sessions.chats.get(headId);
       if (!chat || chat.info.archivedAt || this.headTurns.get(headId) !== turns) return null;
       if (this.sessions.chatMode(headId) !== "autonomous") {
@@ -394,7 +408,8 @@ export class HeartInterviews {
 
   /**
    * Wait until the window resets, or until the next try (`feast.quotaRetryMinutes`) in case the provider reset it
-   * early, whichever comes first. Only the first pause of a refusal is told in the chat.
+   * early, whichever comes first. Only the first pause of a refusal is told in the chat, and never in the Boros Head
+   * chat.
    */
   async waitForJudgeQuota(
     this: Heart,
@@ -425,7 +440,9 @@ export class HeartInterviews {
       };
       this.judgeWaits.add(wait);
     });
-    if (first) {
+    // In the Boros Head chat the wait is its narration only, from the quota.refused event (boros#314, boros#1600);
+    // a free or a card chat (ADR 0027) is still told when its questions are answered.
+    if (first && headId !== this.borosHeadId(project)) {
       const at = new Date(now + untilReset).toLocaleTimeString(undefined, {
         hour: "2-digit",
         minute: "2-digit",

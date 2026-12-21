@@ -110,13 +110,18 @@ describe("several head chats per project (ADR 0027)", () => {
     expect(chatSays(t.heart, b.id, "The user rejected")).toBe(false);
   });
 
-  it("sends project-wide events to the current Boros Head, which a new one replaces", async () => {
+  it("tells project-wide events to the current Boros Head, which a new one replaces", async () => {
     const t = heads();
     t.backlogCard("APP-2");
     const first = t.heart.head("app");
     const free = t.heart.createChat("app");
+    /** What a chat's head hears from the heart with its next turn. */
+    const hears = (id: string) => (t.heart.headNotes.get(id) ?? []).join("\n");
     await t.heart.editCard("app", "APP-2", { title: "Renamed" });
-    expect(chatSays(t.heart, first.id, "The user edited APP-2")).toBe(true);
+    expect(hears(first.id)).toContain("The user edited APP-2");
+    expect(hears(free.id)).not.toContain("The user edited APP-2");
+    // The user's own edit is told to the head, never echoed in a chat (boros#1600).
+    expect(chatSays(t.heart, first.id, "The user edited APP-2")).toBe(false);
     expect(chatSays(t.heart, free.id, "The user edited APP-2")).toBe(false);
 
     const second = t.heart.newBorosHead("app");
@@ -124,7 +129,11 @@ describe("several head chats per project (ADR 0027)", () => {
     expect(t.heart.sessions.get(first.id)?.chat?.archivedAt).not.toBeNull();
     expect(t.heart.sessions.chats.open("app").map((c) => c.sessionId)).not.toContain(first.id);
     await t.heart.editCard("app", "APP-2", { title: "Again" });
-    expect(chatSays(t.heart, second.id, "The user edited APP-2")).toBe(true);
+    expect(hears(second.id)).toContain("The user edited APP-2");
+    // A notice that is posted goes to the new Boros Head's chat too.
+    t.heart.noteForHead("app", "Main of web is green again.");
+    expect(chatSays(t.heart, second.id, "Main of web is green again.")).toBe(true);
+    expect(chatSays(t.heart, free.id, "Main of web is green again.")).toBe(false);
     expect(t.heart.head("app").id).toBe(second.id);
   });
 

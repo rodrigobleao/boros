@@ -1204,3 +1204,95 @@ describe("spec-backed cards wait for their spec (ADR 0036)", () => {
     expect(t.heart.specHold(plain)).toBeNull();
   });
 });
+
+describe("routine heart events and the Boros Head chat (boros#1600)", () => {
+  /** A project with its Boros Head open, one Ready card, and everything any chat message of that head says. */
+  async function routine() {
+    const t = setup({
+      respond: (opts) => {
+        if (opts.level === "planner") return "ok";
+        if (opts.level === "investigator") return approve;
+        mkdirSync(join(opts.cwd, "src"), { recursive: true });
+        writeFileSync(join(opts.cwd, "src/a.ts"), "a\n");
+        return report("done", { lessons: [] });
+      },
+    });
+    const head = t.heart.head("app");
+    const published: string[] = [];
+    t.heart.hub.subscribe("*", (m) => {
+      if (m.type === "chat.message" && m.message.sessionId === head.id) published.push(m.message.text);
+    });
+    await t.backend.createCard(
+      t.heart.projects.get("app"),
+      Card.parse({ ...newCard("APP-1"), project: "app", status: "ready", createdAt: "2026-12-08T12:00:00Z" }),
+    );
+    /** What the Boros Head chat holds and what was published to it. */
+    const inChat = () => [...t.heart.sessions.messages(head.id).map((m) => m.text), ...published];
+    /** The narrations of one kind, as `what` texts, once the narrator read the whole log. */
+    const narrated = async (kind: string) => {
+      await t.heart.eventConsumers.idle();
+      return t.heart.narrator
+        .list(null, 1000)
+        .filter((n) => n.kind === kind)
+        .map((n) => n.what);
+    };
+    return { ...t, head, inChat, narrated };
+  }
+
+  it("narrates a card's start and merge and posts neither in the Boros Head chat", async () => {
+    const t = await routine();
+    await t.heart.command("app", "eat");
+    await t.heart.idle();
+    await until(() => t.backend.cards.get("app/APP-1")?.status === "done");
+
+    expect(await t.narrated("card.status_changed")).toContain("card APP-1 moved from ready to in_progress.");
+    expect((await t.narrated("card.merged")).some((what) => what.startsWith("card APP-1 was merged"))).toBe(
+      true,
+    );
+    expect(t.inChat()).toEqual([]);
+  });
+
+  it("narrates an eat paused and resumed and posts neither in the Boros Head chat", async () => {
+    const t = await routine();
+    await t.heart.command("app", "bask");
+    expect(await t.narrated("eat.changed")).toEqual(["Eating of app is paused."]);
+    await t.heart.command("app", "eat");
+    await t.heart.idle();
+
+    expect(await t.narrated("eat.changed")).toContain("Eating of app is eating.");
+    expect(t.inChat()).toEqual([]);
+  });
+
+  it("posts a stalled card's nudge and its kill-and-resume in the Boros Head chat, since no event narrates them", async () => {
+    const t = await routine();
+    const project = t.heart.projects.get("app");
+    const [card] = await t.heart.cards(project);
+    if (!card) throw new Error("the fixture's card is missing");
+    await t.heart.command("app", "bask");
+    const before = (await t.narrated("card.status_changed")).length;
+
+    t.heart.stallNudge(project, card, "APP-1 has not moved for 40 minutes");
+    t.heart.stallKillAndResume(project, card, "APP-1 has not moved for 50 minutes");
+    // Neither changed the card's status: the log has nothing to narrate, so the chat says it.
+    expect(await t.narrated("card.status_changed")).toHaveLength(before);
+    const posted = t.heart.sessions.messages(t.head.id).map((m) => m.text);
+    expect(posted).toEqual([
+      "APP-1 has not moved for 40 minutes. boros nudges it: the next step kills and resumes its run.",
+      "APP-1 has not moved for 50 minutes. boros killed and resumed its run.",
+    ]);
+  });
+
+  it("posts the idle anomaly's start of a card in the Boros Head chat, since the launched card may not start", async () => {
+    const t = await routine();
+    const project = t.heart.projects.get("app");
+    await t.heart.command("app", "bask");
+    const before = (await t.narrated("card.status_changed")).length;
+
+    // The anomaly check only launched the card: no start is in the log yet, and none may follow.
+    t.heart.idleOutcome(project, { project: "app", outcome: "started", card: "APP-1" });
+    expect(await t.narrated("card.status_changed")).toHaveLength(before);
+    expect(t.heart.sessions.messages(t.head.id).map((m) => m.text)).toEqual([
+      expect.stringMatching(/nothing running for \d+ minutes: the anomaly check started APP-1\.$/),
+    ]);
+  });
+});

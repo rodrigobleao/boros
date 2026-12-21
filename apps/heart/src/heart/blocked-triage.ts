@@ -9,6 +9,7 @@ import { ReviewLedger, sentText, type TrackedFinding } from "../pipeline/review"
 import { setFinalRound } from "../pipeline/runner/rescue-round";
 import { SavedPullRequest } from "../pipeline/runner/support";
 import { isLongTerm } from "../scheduler/promotion";
+import { quietNote } from "./card-changes";
 import { CRITERIA_CONSUMER } from "./criteria-reconcile";
 import { registerHeartModule } from "./registry";
 
@@ -566,7 +567,8 @@ async function retry(heart: Heart, project: Project, card: Card, row: TriageRow)
     return true;
   });
   if (!scheduled) return;
-  heart.noteForHead(
+  quietNote(
+    heart,
     project.slug,
     `${card.id} was blocked: boros triage retries it on its branch at ${dueAt} (${row.reason}).`,
   );
@@ -716,6 +718,7 @@ async function split(heart: Heart, project: Project, card: Card, row: TriageRow)
     );
     setStep(heart, row.seq, "done", moved ? `split: the card was left ${moved}` : "split");
   });
+  // No event narrates a split, and its first piece may stay where it was moved: it stays a chat message (boros#1600).
   heart.noteForHead(
     project.slug,
     `${card.id} was blocked as too wide for one run: boros triage split it into ${pieces.join(", ")} (${row.reason}).`,
