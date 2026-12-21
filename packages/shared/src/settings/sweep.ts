@@ -28,6 +28,11 @@ export const sweepSection = z
     cardMaxItems: z.number().int().min(1).default(10),
     /** An item that failed this many sweeps goes to the judge: try again, promote it to a card, or drop it. */
     judgeAfterFailures: z.number().int().min(1).default(2),
+    /**
+     * Sweep cards a project gets per day at most (ADR 0115, upkeep): one card covers every area due, so the upkeep
+     * costs one card a day, not one per area.
+     */
+    cardsPerDay: z.number().int().min(1).default(1),
   })
   .default({
     enabled: true,
@@ -39,4 +44,5 @@ export const sweepSection = z
     cardMaxAgeDays: 3,
     cardMaxItems: 10,
     judgeAfterFailures: 2,
+    cardsPerDay: 1,
   });

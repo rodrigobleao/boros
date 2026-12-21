@@ -6,6 +6,8 @@
 # consolidateAfter lessons were added to it since its last one, or once it holds more than maxLines lessons.
 consolidateAfter: 10
 maxLines: 80
+# At most cardsPerDay consolidation cards a day per project (ADR 0115): one card covers every lesson file due.
+cardsPerDay: 1
 # The rules of a project that has none of its own under `projects`.
 defaults:
   general: []

@@ -17,6 +17,7 @@ const settings: Settings["sweep"] = {
   cardMaxAgeDays: 3,
   cardMaxItems: 10,
   judgeAfterFailures: 2,
+  cardsPerDay: 1,
 };
 
 const project = { slug: "app", repos: [{ name: "app", path: "/repo" }] } as unknown as Project;
@@ -159,12 +160,20 @@ describe("sweep cards: triggers (HEART-125)", () => {
     expect(await t.service.tick(project, t.cards())).toEqual(["SWEEP-2"]);
   });
 
-  it("creates one card per due area", async () => {
+  it("creates one sweep card a day that covers every due area (boros#1703)", async () => {
     const t = setup();
     t.add(8, "docs/ops.md");
     t.add(8, "apps/ui/src/x.ts");
-    expect(await t.service.tick(project, t.cards())).toEqual(["SWEEP-1", "SWEEP-2"]);
-    expect(t.created.map((c) => c.writeScope)).toEqual([["docs/ops.md"], ["apps/ui/src/x.ts"]]);
+    expect(await t.service.tick(project, t.cards())).toEqual(["SWEEP-1"]);
+    expect(t.created[0]?.writeScope).toEqual(["docs/ops.md", "apps/ui/src/x.ts"]);
+    expect(t.created[0]?.title).toBe("Sweep docs, apps/ui: 10 small findings");
+    // Both areas stay busy while it is open, and no second card comes the same day once it ended.
+    t.add(8, "apps/ui/src/y.ts");
+    expect(await t.service.tick(project, t.cards())).toEqual([]);
+    t.setStatus("SWEEP-1", "done");
+    expect(await t.service.tick(project, t.cards())).toEqual([]);
+    t.later(DAY);
+    expect(await t.service.tick(project, t.cards())).toEqual(["SWEEP-2"]);
   });
 });
 
@@ -279,12 +288,16 @@ describe("sweep cards: each item's outcome (HEART-125)", () => {
     );
     t.setStatus("SWEEP-1", "cancelled");
     await t.service.tick(project, t.cards());
-    // Back in the ledger, and old enough to be taken by the next sweep card at once.
+    // Back in the ledger; the project already got its sweep card of the day (boros#1703).
     expect(t.ledger.get("app", 1)).toMatchObject({
       failures: 1,
       outcomeReason: "SWEEP-1 was cancelled",
-      sweepCard: "SWEEP-2",
+      status: "open",
     });
+    // Old enough to be taken by the next day's sweep card at once.
+    t.later(DAY);
+    await t.service.tick(project, t.cards());
+    expect(t.ledger.get("app", 1)).toMatchObject({ failures: 1, sweepCard: "SWEEP-2" });
   });
 
   it("maps every item to its commit or its outcome in the checklist", async () => {

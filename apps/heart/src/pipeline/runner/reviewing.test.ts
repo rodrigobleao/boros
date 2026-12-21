@@ -6,8 +6,10 @@ import { approve, newCard, report, setup, stopHeart, until } from "../../../test
 import { triageRows } from "../../heart/blocked-triage";
 import type { FakeScript } from "../../runtimes/fake";
 import type { StartOptions } from "../../runtimes/types";
+import { splitKey } from "../replan";
 import { ReviewLedger, type TrackedFinding } from "../review";
-import { mergeBlockers, nextRoundStep, openBlocking, ReviewerDropped } from "./reviewing";
+import { cannotSplit, FINAL_ROUND_STOP, finalRoundOf } from "./rescue-round";
+import { mergeBlockers, nextRoundStep, openBlocking, ReviewerDropped, reviewRoundsOf } from "./reviewing";
 
 afterEach(stopHeart);
 
@@ -399,8 +401,17 @@ const falling = (n: number) =>
  */
 async function looping(
   review: (n: number, split: boolean) => string,
-  opts: { tokenBudget?: number; replan?: boolean; before?: (env: ReturnType<typeof setup>) => void } = {},
+  opts: {
+    tokenBudget?: number;
+    /** false: the replanner gives no split; "one": it answers one piece (the card cannot be split). */
+    replan?: boolean | "one";
+    risk?: Card["risk"];
+    /** The card's write scope (FILES by default): every write goes to its first file. */
+    writeScope?: string[];
+    before?: (env: ReturnType<typeof setup>) => void;
+  } = {},
 ) {
+  const own = opts.writeScope?.[0];
   let reviews = 0;
   let replans = 0;
   let fixes = 0;
@@ -420,6 +431,10 @@ async function looping(
       if (isReplanner(o)) {
         replans++;
         if (opts.replan === false) return "I cannot split this card.";
+        if (opts.replan === "one")
+          return `\`\`\`boros-replan\n${JSON.stringify({
+            pieces: [{ title: "All of it", acceptance: ["it works"], writeScope: opts.writeScope ?? FILES }],
+          })}\n\`\`\``;
         return `\`\`\`boros-replan\n${JSON.stringify({
           pieces: [
             { title: "First half", acceptance: ["the first half works"], writeScope: FILES.slice(0, 2) },
@@ -434,17 +449,18 @@ async function looping(
       if (text.startsWith(FIX) || isRescue(o)) {
         mkdirSync(join(o.cwd, "src/mod"), { recursive: true });
         writeFileSync(
-          join(o.cwd, o.cwd.endsWith("APP-1") ? "src/mod/f01.ts" : "src/mod/f02.ts"),
+          join(o.cwd, own ?? (o.cwd.endsWith("APP-1") ? "src/mod/f01.ts" : "src/mod/f02.ts")),
           `fix ${++fixes}\n`,
         );
       }
       return report("done");
     },
-    writes: (o) => ({ [o.cwd.endsWith("APP-1") ? "src/mod/f00.ts" : "src/mod/f03.ts"]: "a\n" }),
+    writes: (o) => ({ [own ?? (o.cwd.endsWith("APP-1") ? "src/mod/f00.ts" : "src/mod/f03.ts")]: "a\n" }),
   });
   env.settings.update({
     roles: { rescue: [{ runtime: "fake", tier: "reasoning", model: "rescue-model" }] },
-    quality: { approvalRisks: [] },
+    // One reviewer on every risk: these tests count reviews.
+    quality: { approvalRisks: [], dualReviewRisks: [] },
   });
   const project = env.heart.projects.get("app");
   await env.backend.createCard(
@@ -452,7 +468,8 @@ async function looping(
     Card.parse({
       ...newCard("APP-1"),
       project: "app",
-      writeScope: FILES,
+      writeScope: opts.writeScope ?? FILES,
+      risk: opts.risk ?? "low",
       tokenBudget: opts.tokenBudget ?? 300_000,
       createdAt: "2026-12-08T00:00:00Z",
       status: "ready",
@@ -499,6 +516,8 @@ const tracked = (id: number, state: TrackedFinding["state"], extra: Partial<Trac
 
 const step = (over: Partial<Parameters<typeof nextRoundStep>[0]>) =>
   nextRoundStep({
+    // ADR 0107's rule, which medium and high risk keep; low risk has its own (ADR 0115).
+    risk: "medium",
     round: 1,
     open: 3,
     previousOpen: null,
@@ -513,7 +532,9 @@ const step = (over: Partial<Parameters<typeof nextRoundStep>[0]>) =>
 
 describe("review rounds continue while they make progress (boros#1523)", () => {
   it("continues past quality.maxReviewRounds while the open blocking findings fall, then merges", async () => {
-    const t = await looping((n) => falling(n));
+    const t = await looping((n) => falling(n), {
+      before: (env) => env.settings.update({ quality: { reviewRoundCap: 8 } }),
+    });
     expect(t.status()).toBe("done");
     // Five findings, one fewer each round: the sixth review approves, past the default two rounds.
     expect(t.reviews()).toBe(6);
@@ -541,8 +562,11 @@ describe("review rounds continue while they make progress (boros#1523)", () => {
     expect(step({ round: 2, open: 1, previousOpen: 2 })).toMatchObject({ kind: "fix", stalled: 0 });
   });
 
-  it("runs the fixes from review round 3 on the rescue role's model, one clean rescue session a round", async () => {
-    const t = await looping((n) => falling(n));
+  it("runs a medium-risk card's fixes from review round 3 on the rescue role's model, one clean rescue session a round", async () => {
+    const t = await looping((n) => falling(n), {
+      risk: "medium",
+      before: (env) => env.settings.update({ quality: { reviewRoundCap: 8 } }),
+    });
     expect(t.status()).toBe("done");
     // The fang fixes the first review; the fixes for rounds 3 to 6 are rescue rounds, never limited to one.
     expect(t.fangFixes).toHaveLength(1);
@@ -554,6 +578,7 @@ describe("review rounds continue while they make progress (boros#1523)", () => {
 
   it("starts a retry at the rescue level the card already reached, never back at the fang", async () => {
     const t = await looping((n) => (n === 1 ? later([FIVE[0]]) : approve), {
+      risk: "medium",
       before: (env) => env.heart.recovery.spendRescue("app", "APP-1"),
     });
     expect(t.status()).toBe("done");
@@ -600,15 +625,22 @@ describe("review rounds continue while they make progress (boros#1523)", () => {
     expect(notes.at(-1)?.detail).toContain("the split could not be made");
   });
 
-  it("ends the loop at quality.reviewRoundCap rounds, even while they make progress", async () => {
-    const t = await looping((n) => falling(n), {
-      before: (env) => env.settings.update({ quality: { reviewRoundCap: 3 } }),
-    });
-    expect(t.status()).toBe("blocked");
-    expect(t.reviews()).toBe(3);
-    expect(t.stops().at(-1)).toContain("quality.reviewRoundCap (3)");
+  it("splits a card at quality.reviewRoundCap (5 by default) like one whose rounds stalled, even while they make progress", async () => {
+    const t = await looping((n, split) => (split ? approve : falling(n)));
+    expect(t.settings.get().quality.reviewRoundCap).toBe(5);
+    // Five findings, one fewer each round: the fifth review still asks for one change, and the cap ends the rounds.
+    expect(t.reviews()).toBe(5);
+    expect(t.stops().at(-1)).toContain("quality.reviewRoundCap (5)");
+    expect(t.stops().at(-1)).toContain("boros splits the card into smaller cards");
     expect(t.stops().at(-1)).toContain("**Cause:** `review_exhausted`");
-    expect(step({ round: 8, open: 1, previousOpen: 2 })).toEqual({ kind: "cap" });
+    expect(await t.triaged()).toMatchObject({ action: "split", outcome: "split" });
+    expect(t.replans()).toBe(1);
+    expect(step({ round: 5, open: 1, previousOpen: 2, reviewRoundCap: 5 })).toEqual({ kind: "cap" });
+    // Two rounds in a row without progress still split earlier than the cap.
+    expect(step({ round: 3, open: 1, previousOpen: 1, stalled: 1, reviewRoundCap: 5 })).toEqual({
+      kind: "split",
+      stalled: 2,
+    });
   });
 
   it("ends the loop when the fixing sessions used the card's token budget", async () => {
@@ -665,5 +697,104 @@ describe("review rounds continue while they make progress (boros#1523)", () => {
     expect(t.fangFixes[0]).toContain("the token is never checked [F7]");
     expect(t.reviews()).toBe(2);
     expect(t.backend.prs[0]?.merged).toBe(true);
+  });
+});
+
+describe("review rounds spend less on late rounds (boros#1703, ADR 0115)", () => {
+  const same = later([FIVE[0]]);
+  const ONE_FILE = ["src/mod/f00.ts"];
+
+  it("lets a low-risk card's own fang fix every round while the rounds progress, with no rescue session", async () => {
+    const t = await looping((n) => falling(n), {
+      before: (env) => env.settings.update({ quality: { reviewRoundCap: 8 } }),
+    });
+    expect(t.status()).toBe("done");
+    expect(t.reviews()).toBe(6);
+    expect(t.fangFixes).toHaveLength(5);
+    expect(t.rescues()).toHaveLength(0);
+    // Every review round is counted for the digest's spend line.
+    expect(reviewRoundsOf(t.db, "app", "APP-1")).toBe(6);
+    expect(step({ risk: "low", round: 4, open: 2, previousOpen: 3 })).toEqual({
+      kind: "fix",
+      by: "fang",
+      stalled: 0,
+    });
+    expect(step({ risk: "low", round: 2, open: 2, previousOpen: 3, rescueReached: true })).toMatchObject({
+      by: "fang",
+    });
+  });
+
+  it("has the rescue AI fix a low-risk round that made no progress", async () => {
+    const two = later(FIVE.slice(0, 2));
+    const t = await looping((n) => (n <= 2 ? two : approve));
+    expect(t.status()).toBe("done");
+    // The fang fixed the first review; the second left as many findings open, so the rescue AI fixed it.
+    expect(t.fangFixes).toHaveLength(1);
+    expect(t.rescues()).toHaveLength(1);
+    expect(step({ risk: "low", round: 2, open: 2, previousOpen: 2 })).toEqual({
+      kind: "fix",
+      by: "rescue",
+      stalled: 1,
+    });
+    // Before quality.maxReviewRounds, the fang fixes it still.
+    expect(step({ risk: "low", round: 1, open: 2, previousOpen: 2, maxReviewRounds: 3 })).toMatchObject({
+      by: "fang",
+    });
+  });
+
+  it("keeps ADR 0107's rescue rule for medium and high risk", () => {
+    for (const risk of ["medium", "high"] as const) {
+      expect(step({ risk, round: 2, open: 2, previousOpen: 3 })).toMatchObject({ by: "rescue" });
+      expect(step({ risk, round: 1, rescueReached: true })).toMatchObject({ by: "rescue" });
+      expect(step({ risk, round: 1 })).toMatchObject({ by: "fang" });
+    }
+  });
+
+  it("gives a one-file card one final clean round instead of a split, then sends it to the digest", async () => {
+    const t = await looping(() => same, { writeScope: ONE_FILE });
+    expect(t.status()).toBe("blocked");
+    // Round 2 made no progress (a rescue round), round 3 would split: the final round fixes it, and review 4 is the last.
+    expect(t.reviews()).toBe(4);
+    expect(t.rescues()).toHaveLength(2);
+    expect(t.replans()).toBe(0);
+    expect(t.stops().at(-1)).toContain(FINAL_ROUND_STOP);
+    expect(t.stops().at(-1)).toContain("it writes one file, src/mod/f00.ts");
+    expect(await t.triaged()).toMatchObject({ action: "defer" });
+    expect(finalRoundOf(t.db, "app", "APP-1")).toBe("spent");
+    expect(cannotSplit(t.db, "app", { id: "APP-2", writeScope: ["src/mod/**"] })).toBeNull();
+  });
+
+  it("merges a split piece whose final clean round satisfies the review, without a replan", async () => {
+    const t = await looping((n) => (n <= 3 ? same : approve), {
+      before: (env) =>
+        env.db.kvSet(
+          splitKey("app", "APP-1"),
+          JSON.stringify({ from: "APP-0", siblings: [{ id: "APP-9", writeScope: ["src/other.ts"] }] }),
+        ),
+    });
+    expect(t.status()).toBe("done");
+    expect(t.reviews()).toBe(4);
+    expect(t.rescues()).toHaveLength(2);
+    expect(t.replans()).toBe(0);
+  });
+
+  it("treats a replan of one piece as a card that cannot be split: one final round, then the digest, never an error", async () => {
+    const t = await looping(() => same, { replan: "one" });
+    expect(await t.triaged()).toMatchObject({ action: "split", outcome: "final round" });
+    expect(t.status()).toBe("ready");
+    const rescuesBefore = t.rescues().length;
+    const reviewsBefore = t.reviews();
+    await t.bite();
+    // The retry's first review asks for changes: the final round fixes it, and the next review is the last.
+    expect(t.reviews()).toBe(reviewsBefore + 2);
+    expect(t.rescues()).toHaveLength(rescuesBefore + 1);
+    expect(t.status()).toBe("blocked");
+    expect(t.stops().at(-1)).toContain(FINAL_ROUND_STOP);
+    expect(t.stops().at(-1)).toContain("its replan found no smaller split");
+    expect(await t.triaged()).toMatchObject({ action: "defer" });
+    const escalated = t.db.all<{ title: string }>(
+      "SELECT title FROM digest_items WHERE ref LIKE 'blocked-triage:%' AND title LIKE '%could not split%'",
+    );
+    expect(escalated).toEqual([]);
   });
 });

@@ -1,7 +1,8 @@
-# The fang fixes the first maxReviewRounds reviews; later fixes run on the rescue role's model. Rounds go on while
-# each one lowers the open blocking findings, up to reviewRoundCap rounds and the card's token budget (ADR 0107).
+# The fang fixes the first maxReviewRounds reviews; later fixes run on the rescue role's model (a low-risk card's fang
+# fixes while its rounds progress). Rounds go on while each one lowers the open blocking findings, up to reviewRoundCap
+# rounds and the card's token budget (ADR 0107, ADR 0115).
 maxReviewRounds: 2
-reviewRoundCap: 8
+reviewRoundCap: 5
 cardFailureLimit: 2
 loopDetection: 3
 approvalRisks: [high]

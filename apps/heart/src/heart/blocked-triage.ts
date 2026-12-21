@@ -5,6 +5,7 @@ import type { CardStop } from "../pipeline/card-stops";
 import { REMEDY } from "../pipeline/recovery";
 import { readSplit } from "../pipeline/replan";
 import { ReviewLedger, sentText, type TrackedFinding } from "../pipeline/review";
+import { FINAL_ROUND_STOP, setFinalRound } from "../pipeline/runner/rescue-round";
 import { SavedPullRequest } from "../pipeline/runner/support";
 import { isLongTerm } from "../scheduler/promotion";
 import { CRITERIA_CONSUMER } from "./criteria-reconcile";
@@ -245,6 +246,14 @@ export function classify(input: {
       ? { action: "hold", reason: `${why}; the human was already told, so its automatic retry is dropped` }
       : { action: "escalate", reason: why, brief: IRREVERSIBLE_OPTIONS };
   }
+  // A card that cannot be split had its one final clean round (ADR 0115): its digest entry holds the reason, and
+  // neither a retry nor a split runs on it.
+  if (stop.cause === "review_exhausted" && statedNeed(stop.reason, stop.cause).includes(FINAL_ROUND_STOP))
+    return {
+      action: "defer",
+      reason:
+        "it cannot be split and had its final clean round (ADR 0115): its digest entry holds the reason",
+    };
   if (scopeTooWide(stop)) {
     if (history.split || input.alreadySplit)
       return bound(`it stopped as too wide for one run again, after it was already split`);
@@ -667,6 +676,8 @@ async function split(heart: Heart, project: Project, card: Card, row: TriageRow)
     pieces = [card.id, ...saved.siblings.map((p) => p.id).filter((p) => p !== card.id)];
   } else {
     const r = await heart.replan(project, card, row.reason);
+    // One piece is no error (ADR 0115): the card cannot be split, so it goes back for its one final clean round.
+    if (!r.ok && r.unsplittable) return finalRound(heart, project, card, row, r.reason);
     if (!r.ok) {
       const text = escalationText(
         card.id,
@@ -708,6 +719,44 @@ async function split(heart: Heart, project: Project, card: Card, row: TriageRow)
     project.slug,
     `${card.id} was blocked as too wide for one run: boros triage split it into ${pieces.join(", ")} (${row.reason}).`,
   );
+}
+
+/**
+ * A card whose replan gave one piece cannot be split (ADR 0115): its final clean round is recorded as due and it goes
+ * back to Ready on its branch, where its next review that asks for changes is fixed once by the strongest AI; if that
+ * round's review still asks for changes, the card goes to the digest. Audited, never told to the user as an error.
+ */
+async function finalRound(
+  heart: Heart,
+  project: Project,
+  card: Card,
+  row: TriageRow,
+  why: string,
+): Promise<void> {
+  setFinalRound(heart.d.db, project.slug, card.id, "due");
+  const head = (await heart.cards(project)).find((c) => c.id === card.id);
+  let moved: string | null = null;
+  if (head && head.status === "blocked") {
+    await heart.runner.prepareRetry(
+      project,
+      head,
+      `boros triage: ${card.id} stopped for \`${row.cause ?? "unrecorded"}\`, and ${why}, so it cannot be split. Its branch and pull request stay; its next review that asks for changes is fixed once by a stronger AI, the final clean round.`,
+      "branch",
+    );
+    const now = heart.cachedCard(project.slug, head.id);
+    if (now?.status === "blocked") await heart.setCardStatus(project, now, "ready");
+    else moved = now ? statusText(now) : "gone";
+  }
+  heart.d.db.tx(() => {
+    audit(
+      heart,
+      project.slug,
+      row,
+      `${card.id}: triage found it cannot be split and gave it a final round`,
+      `${row.reason}, but ${why}. It ${moved ? `was left ${moved}, where it was moved meanwhile` : "is back in Ready for its final clean round"}.`,
+    );
+    setStep(heart, row.seq, "done", moved ? `final round: the card was left ${moved}` : "final round");
+  });
 }
 
 /** The heart module of triage: no methods, only its own wiring (a consumer of the event log, ADR 0072). */

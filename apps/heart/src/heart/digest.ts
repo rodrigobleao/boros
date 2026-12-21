@@ -8,6 +8,7 @@ import {
   type SloReportView,
   type UndoEntry,
 } from "@boros/shared";
+import type { Db } from "../db/database";
 import { type DigestSources, type DigestView, RELEASE_REF } from "../digest/digest";
 import { windowText } from "../feast/usage";
 import type { Heart } from "../heart";
@@ -17,6 +18,7 @@ import { groomingActions } from "../loops/grooming";
 import { type MemoryAction, memoryStore, runMemoryAction } from "../memory/actions";
 import { incidentInDigest } from "../notifications/route";
 import { blockedWhy, digestWhy } from "../pipeline/recovery";
+import { reviewRoundsOf } from "../pipeline/runner/reviewing";
 import { NO_TOKENS, type RunFacts, runSummaryLine } from "../runs/summary";
 import { unproducedContracts, unproducedReason } from "../scheduler/preflight";
 import { longTermHolds, longTermReason } from "../scheduler/promotion";
@@ -334,6 +336,18 @@ export class HeartDigest {
     const quota = this.usage
       .all()
       .map((u) => `${u.runtime} session ${windowText(u.session)}, weekly ${windowText(u.weekly)}`);
+    // What the week's merged cards cost by review rounds, and the share of upkeep and rescue (boros#1703, ADR 0115).
+    const until = this.now();
+    const since = new Date(until.getTime() - SPEND_WINDOW_MS).toISOString();
+    const spend = spendLine(this.d.db, projectSlug, {
+      since,
+      until: until.toISOString(),
+      merged: this.digest.mergedBetween(projectSlug, since, until.toISOString()).map((m) => m.card),
+      upkeep: (id) => {
+        const card = byId.get(id);
+        return card?.version === "lessons" || this.sweeps.areaOfCard(projectSlug, id) !== null;
+      },
+    });
     // The digest has no disk section: its last line (quota) carries the footprint too.
     // Flaky tests in quarantine (FIX-139): each one a note until it leaves quarantine.
     const quarantine = this.runner.ci.quarantined(projectSlug, this.now());
@@ -356,7 +370,7 @@ export class HeartDigest {
       actions,
       stuck,
       idle,
-      quota: [...quota, this.diskStatus()],
+      quota: [...quota, ...(spend ? [spend] : []), this.diskStatus()],
       quarantine,
       sweep,
       singleRepo,
@@ -458,6 +472,86 @@ export class HeartDigest {
       idle: sources.idle,
     };
   }
+}
+
+/** The window of the digest's spend line: a week. */
+export const SPEND_WINDOW_MS = 7 * 24 * 60 * 60_000;
+
+/** Tokens of an llm_calls row: every kind of input and the output. */
+const ROW_TOKENS = "input_tokens + output_tokens + cache_read_input_tokens + cache_creation_input_tokens";
+
+/** A token count in a few characters: 950, 12k, 3.4M. */
+function tokensText(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${Math.round(n / 1_000)}k`;
+  return String(Math.round(n));
+}
+
+const share = (part: number, whole: number): string => `${whole > 0 ? Math.round((100 * part) / whole) : 0}%`;
+
+/**
+ * The digest's spend line (boros#1703, ADR 0115): what each card merged in the window cost (its tokens over every run,
+ * and dollars when the runtime prices them), grouped by the review rounds it took, and the share of the window's
+ * tokens spent on upkeep (lessons and sweep cards, `upkeep`) and on rescue sessions. Null when the window spent
+ * nothing and merged nothing.
+ */
+export function spendLine(
+  db: Db,
+  project: string,
+  w: { since: string; until: string; merged: readonly string[]; upkeep: (card: string) => boolean },
+): string | null {
+  const perCard = db.all<{ card_id: string; tokens: number; usd: number | null }>(
+    `SELECT card_id, SUM(${ROW_TOKENS}) AS tokens, SUM(cost_usd) AS usd FROM llm_calls
+     WHERE project = ? AND card_id IN (SELECT value FROM json_each(?)) GROUP BY card_id`,
+    project,
+    JSON.stringify(w.merged),
+  );
+  const window = db.all<{ card_id: string | null; tokens: number }>(
+    `SELECT card_id, SUM(${ROW_TOKENS}) AS tokens FROM llm_calls WHERE project = ? AND at >= ? AND at <= ?
+     GROUP BY card_id`,
+    project,
+    w.since,
+    w.until,
+  );
+  const rescue =
+    db.get<{ tokens: number | null }>(
+      `SELECT SUM(l.input_tokens + l.output_tokens + l.cache_read_input_tokens + l.cache_creation_input_tokens) AS tokens
+       FROM llm_calls l JOIN sessions s ON s.id = l.session_id
+       WHERE l.project = ? AND l.at >= ? AND l.at <= ? AND s.role = 'rescue'`,
+      project,
+      w.since,
+      w.until,
+    )?.tokens ?? 0;
+  const total = window.reduce((sum, r) => sum + r.tokens, 0);
+  if (total === 0 && w.merged.length === 0) return null;
+  const upkeep = window.reduce(
+    (sum, r) => sum + (r.card_id !== null && w.upkeep(r.card_id) ? r.tokens : 0),
+    0,
+  );
+  const cost = new Map(perCard.map((r) => [r.card_id, r]));
+  const groups = new Map<number, { cards: number; tokens: number; usd: number | null }>();
+  for (const card of w.merged) {
+    const rounds = reviewRoundsOf(db, project, card);
+    const c = cost.get(card);
+    const g = groups.get(rounds) ?? { cards: 0, tokens: 0, usd: null };
+    groups.set(rounds, {
+      cards: g.cards + 1,
+      tokens: g.tokens + (c?.tokens ?? 0),
+      usd: c?.usd == null ? g.usd : (g.usd ?? 0) + c.usd,
+    });
+  }
+  const byRounds = [...groups]
+    .sort(([a], [b]) => a - b)
+    .map(
+      ([rounds, g]) =>
+        `${rounds} review round${rounds === 1 ? "" : "s"} ${g.cards} card${g.cards === 1 ? "" : "s"}, ${tokensText(g.tokens / g.cards)} tokens${g.usd === null ? "" : ` ($${(g.usd / g.cards).toFixed(2)})`} each`,
+    );
+  return [
+    `Spend of the last 7 days: ${tokensText(total)} tokens`,
+    `merged cards by review rounds: ${byRounds.length > 0 ? byRounds.join(", ") : "none"}`,
+    `upkeep (lessons and sweep) ${share(upkeep, total)}`,
+    `rescue ${share(rescue, total)}`,
+  ].join("; ");
 }
 
 /** `global` or `project:<slug>` into the project a memory action runs for and the scope it names. */

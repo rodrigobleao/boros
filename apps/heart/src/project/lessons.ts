@@ -211,9 +211,10 @@ export class LessonStore {
 
   /**
    * The repositories whose lessons pull request is due: enough lessons wait, or the oldest has waited a day. After a
-   * failed one, nothing is due for a day, however many wait.
+   * failed one, nothing is due for a day, however many wait; and a project that got `perDay` lessons pull requests in
+   * the last day gets no other until the day is over (ADR 0115).
    */
-  due(): Array<{ project: string; repo: string }> {
+  due(perDay = Number.POSITIVE_INFINITY): Array<{ project: string; repo: string }> {
     const dayAgo = new Date(this.now().getTime() - LESSONS_INTERVAL_MS).toISOString();
     return this.db
       .all<{ project: string; repo: string; n: number; oldest: string }>(
@@ -224,7 +225,25 @@ export class LessonStore {
         const failed = this.db.kvGet(failedKey(r.project, r.repo));
         return failed === null || failed <= dayAgo;
       })
+      .filter((r) => this.startedToday(r.project) < perDay)
       .map(({ project, repo }) => ({ project, repo }));
+  }
+
+  /** A lessons pull request of the project was opened: it counts against the day's upkeep (ADR 0115). */
+  started(project: string): void {
+    const recent = this.recentStarts(project);
+    this.db.kvSet(startedKey(project), [...recent, this.now().toISOString()].join("\n"));
+  }
+
+  /** Lessons pull requests the project got in the last day. */
+  startedToday(project: string): number {
+    return this.recentStarts(project).length;
+  }
+
+  /** The start times of the last day, one ISO time per line of the kv record. */
+  private recentStarts(project: string): string[] {
+    const dayAgo = this.now().getTime() - LESSONS_INTERVAL_MS;
+    return (this.db.kvGet(startedKey(project)) ?? "").split("\n").filter((at) => Date.parse(at) > dayAgo);
   }
 
   /** The lessons are merged (or already in the file): forget them. */
@@ -286,6 +305,7 @@ export class LessonStore {
 const addedKey = (project: string, repo: string, file: string): string =>
   `lessons.added:${project}/${repo}:${file}`;
 const failedKey = (project: string, repo: string): string => `lessons.failed:${project}/${repo}`;
+const startedKey = (project: string): string => `lessons.started:${project}`;
 
 export interface LessonsDeps {
   db: Db;
@@ -314,14 +334,19 @@ export interface LessonsDeps {
 
 type Repo = Project["repos"][number];
 
-/** A lesson file's consolidation card: the file, and the cap it must get under when it passed it. */
+/** A lesson file a consolidation card covers: the file, and the cap it must get under when it passed it. */
 interface Consolidation {
   file: string;
   maxLines: number | null;
 }
 
-/** The title of a lesson file's consolidation card: one open card per file. */
-export const consolidationTitle = (file: string): string => `Consolidate the lessons learned in ${file}`;
+const CONSOLIDATION_TITLE = "Consolidate the lessons learned in ";
+
+/** The title of a consolidation card: the lesson files it covers (ADR 0115: one card covers every file due). */
+export const consolidationTitle = (...files: string[]): string => `${CONSOLIDATION_TITLE}${files.join(", ")}`;
+
+/** Whether a card is a consolidation card of lesson files. */
+const isConsolidation = (card: Pick<Card, "title">): boolean => card.title.startsWith(CONSOLIDATION_TITLE);
 
 /** What writing a batch of lessons into a worktree did. */
 interface Layout {
@@ -442,9 +467,15 @@ export class LessonsService {
    * economy's word on a card: lessons of a project that may not start it now keep waiting.
    */
   publishDue(mayStart: (card: Card) => boolean): void {
-    for (const due of this.d.store.due()) {
+    const perDay = this.d.lessons().cardsPerDay;
+    /** Pull requests started by this pass, per project: they count against the day before their card exists. */
+    const startedNow = new Map<string, number>();
+    for (const due of this.d.store.due(perDay)) {
       const key = `${due.project}/${due.repo}`;
       if (this.publishing.has(key)) continue;
+      // At most `cardsPerDay` lessons pull requests a day per project (ADR 0115).
+      const started = startedNow.get(due.project) ?? 0;
+      if (this.d.store.startedToday(due.project) + started >= perDay) continue;
       const project = this.d.projects().find((p) => p.slug === due.project);
       const repo = project?.repos.find((r) => r.name === due.repo);
       // Kept: the project or repository may be registered again.
@@ -457,6 +488,7 @@ export class LessonsService {
         })
         .finally(() => this.publishing.delete(key));
       this.publishing.set(key, run);
+      startedNow.set(due.project, started + 1);
     }
   }
 
@@ -476,6 +508,7 @@ export class LessonsService {
     }
 
     const card = await this.createCard(project, repo);
+    this.d.store.started(project.slug);
     const worktree = join(this.d.worktreesDir, project.slug, worktreeFolder(card.id));
     const branch = `docs/${card.id}-lessons`;
     this.d.db.run(
@@ -566,36 +599,49 @@ export class LessonsService {
   }
 
   /**
-   * Each lesson file gets its own consolidation card, once `consolidateAfter` lines were added to it since its last
-   * one, or once it holds more than `maxLines` lessons. A file waits while its consolidation card is open, and every
-   * file waits while another lessons pull request of the repository is open (the counts are kept).
+   * One consolidation card covers every lesson file due (ADR 0115): a file is due once `consolidateAfter` lines were
+   * added to it since its last card, or once it holds more than `maxLines` lessons. A project gets at most
+   * `cardsPerDay` consolidation cards a day; a file an open consolidation card covers waits for it, and every file
+   * waits while another lessons pull request of the repository is open (the counts are kept). The card is an ordinary
+   * Ready card: no other card depends on it or waits for the files.
    */
   private async consolidateIfDue(project: Project, repo: Repo, files: Map<string, string>): Promise<void> {
-    const { consolidateAfter, maxLines } = this.d.lessons();
+    const { consolidateAfter, maxLines, cardsPerDay } = this.d.lessons();
     const own = `${project.slug}/${repo.name}`;
     // This pull request is still registered while it finishes: any other entry of the repository is open.
     if ([...this.publishing.keys()].some((k) => k !== own)) return;
-    const open = new Set(
-      (await this.d.cards(project))
+    const consolidations = (await this.d.cards(project)).filter(isConsolidation);
+    const covered = new Set(
+      consolidations
         .filter((c) => c.status !== "done" && c.status !== "cancelled")
-        .map((c) => c.title),
+        .flatMap((c) => c.writeScope),
     );
+    const due: Consolidation[] = [];
     for (const [file, content] of [...files].sort(([a], [b]) => a.localeCompare(b))) {
       const added = this.d.store.addedSince(project.slug, repo.name, file);
       const size = lessonItems(content).length;
       if (added < consolidateAfter && size <= maxLines) continue;
-      if (open.has(consolidationTitle(file))) continue;
-      await this.createCard(project, repo, { file, maxLines: size > maxLines ? maxLines : null });
-      this.d.store.consolidated(project.slug, repo.name, file);
+      if (covered.has(file)) continue;
+      due.push({ file, maxLines: size > maxLines ? maxLines : null });
     }
+    if (due.length === 0) return;
+    const dayAgo = this.d.now().getTime() - LESSONS_INTERVAL_MS;
+    if (consolidations.filter((c) => Date.parse(c.createdAt) > dayAgo).length >= cardsPerDay) return;
+    await this.createCard(project, repo, due);
+    for (const { file } of due) this.d.store.consolidated(project.slug, repo.name, file);
   }
 
   /** The card a lessons pull request (or a lesson file's consolidation) is recorded as, with the risk boros enforces. */
-  private draft(project: Project, repo: Repo, id: string, consolidation: Consolidation | null = null): Card {
+  private draft(
+    project: Project,
+    repo: Repo,
+    id: string,
+    consolidation: Consolidation[] | null = null,
+  ): Card {
     const card: Card = {
       id,
       title: consolidation
-        ? consolidationTitle(consolidation.file)
+        ? consolidationTitle(...consolidation.map((c) => c.file))
         : "Add the lessons learned to the project's rules",
       project: project.slug,
       repo: repo.name,
@@ -608,15 +654,13 @@ export class LessonsService {
       dependsOn: [],
       consumes: [],
       produces: [],
-      writeScope: consolidation ? [consolidation.file] : [...LESSONS_WRITE_SCOPE],
+      writeScope: consolidation ? consolidation.map((c) => c.file) : [...LESSONS_WRITE_SCOPE],
       tokenBudget: this.d.defaultTokenBudget(),
       acceptance: consolidation
-        ? [
-            `Lines of \`${consolidation.file}\` that say the same are merged into one, and lines that are no longer true are removed.`,
-            ...(consolidation.maxLines === null
-              ? []
-              : [`\`${consolidation.file}\` holds at most ${consolidation.maxLines} lessons.`]),
-          ]
+        ? consolidation.flatMap((c) => [
+            `Lines of \`${c.file}\` that say the same are merged into one, and lines that are no longer true are removed.`,
+            ...(c.maxLines === null ? [] : [`\`${c.file}\` holds at most ${c.maxLines} lessons.`]),
+          ])
         : [...LESSONS_ACCEPTANCE],
       references: [],
       createdAt: this.d.now().toISOString(),
@@ -627,7 +671,7 @@ export class LessonsService {
   private async createCard(
     project: Project,
     repo: Repo,
-    consolidation: Consolidation | null = null,
+    consolidation: Consolidation[] | null = null,
   ): Promise<Card> {
     const existing = (await this.d.cards(project)).map((c) => c.id);
     // A consolidation is an ordinary card a fang carries out: a LESSONS id is never started by the scheduler.

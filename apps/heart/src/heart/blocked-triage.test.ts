@@ -5,6 +5,7 @@ import { approve, git, newCard, replaceHeart, report, setup, stopHeart, until } 
 import { Heart } from "../heart";
 import type { BlockCause, RecoveryPlan } from "../pipeline/recovery";
 import { ReviewLedger, type TrackedFinding } from "../pipeline/review";
+import { finalRoundOf, finalRoundStop } from "../pipeline/runner/rescue-round";
 import type { FakeScript } from "../runtimes/fake";
 import {
   classify,
@@ -335,13 +336,18 @@ describe("blocked-card triage on a real run", () => {
       },
       writes: () => ({ "src/a.ts": `turn ${++turns}\n` }),
     });
-    t.settings.update({
-      roles: { rescue: [{ runtime: "fake", tier: "reasoning", model: "rescue-model" }] },
-      // The round cap ends the rounds before two without progress would split the card (ADR 0107).
-      quality: { approvalRisks: [], reviewRoundCap: 3 },
+    // No rescue AI can start: the second round's fix stops the card for review_exhausted with no split asked (the cap
+    // and rounds without progress ask for one since ADR 0115).
+    t.settings.update({ quality: { approvalRisks: [] } });
+    const start = t.heart.sessions.start.bind(t.heart.sessions);
+    Object.assign(t.heart.sessions, {
+      start: (...args: Parameters<typeof start>) => {
+        if (args[0].role === "rescue") throw new Error("no rescue AI is installed");
+        return start(...args);
+      },
     });
     await addCard(t);
-    // The review asks for the same change in both rounds and the rescue round: the cap stops it for review_exhausted.
+    // The review asks for the same change in both rounds: the rescue round cannot start, so it stops for review_exhausted.
     await t.heart.command("app", "bite", "APP-1");
     await t.heart.idle();
     expect(status(t)).toBe("blocked");
@@ -422,14 +428,14 @@ describe("blocked-card triage of a card too wide for one run", () => {
     { title: "Second half", acceptance: ["the second half works"], writeScope: files(2, 4) },
   ];
 
-  /** A heart whose replan sessions answer with PIECES. */
-  function wideHeart() {
+  /** A heart whose replan sessions answer with PIECES (or the pieces given). */
+  function wideHeart(pieces: unknown[] = PIECES) {
     let replans = 0;
     const t = heartWith({
       respond: (opts) => {
         if (opts.instructions.includes("You are the boros replanner")) {
           replans++;
-          return `\`\`\`boros-replan\n${JSON.stringify({ pieces: PIECES })}\n\`\`\``;
+          return `\`\`\`boros-replan\n${JSON.stringify({ pieces })}\n\`\`\``;
         }
         return report("done");
       },
@@ -509,6 +515,49 @@ describe("blocked-card triage of a card too wide for one run", () => {
     // ADR 0040's retry was dropped: the card went back to Ready once, as the first piece.
     expect(retryComments(t)).toHaveLength(1);
     expect(t.froms).toEqual(["branch"]);
+  });
+
+  it("gives a card whose replan answers one piece its final round, never escalating it as an error (boros#1703)", async () => {
+    const t = wideHeart([{ title: "All of it", acceptance: ["it works"], writeScope: files(0, 4) }]);
+    await addCard(t, "APP-1", { writeScope: files(0, 4) });
+    await block(
+      t,
+      "APP-1",
+      "review_exhausted",
+      "The review rounds reached quality.reviewRoundCap (5) with blocking findings still open (3, 2, 2, 1, 1 after each round): boros splits the card into smaller cards, each reviewed in full.",
+    );
+    await triaged(t);
+
+    expect(triageRows(t.heart, "app", "APP-1")[0]).toMatchObject({ action: "split", outcome: "final round" });
+    expect(t.replans()).toBe(1);
+    expect(escalations(t)).toEqual([]);
+    expect(finalRoundOf(t.db, "app", "APP-1")).toBe("due");
+    expect(status(t)).toBe("ready");
+    expect(t.froms).toEqual(["branch"]);
+    expect(retryComments(t).at(-1)?.body).toContain("final clean round");
+    expect([...t.backend.cards.values()].map((c) => c.id)).toEqual(["APP-1"]);
+  });
+
+  it("leaves a card that had its final clean round to the digest, neither retried nor split (boros#1703)", () => {
+    const decision = classify({
+      card: { id: "APP-1", acceptance: ["it works"] },
+      stop: {
+        cause: "review_exhausted",
+        reason: `${finalRoundStop("it writes one file, src/a.ts", [2, 2, 2, 1])}\n\nReview still requests changes after 4 rounds: round 4 asked 1 change. Still open: split the card`,
+        plan: "digest",
+      },
+      findings: [],
+      history: {
+        retriesOfCause: 0,
+        retriesOfCard: 0,
+        escalated: false,
+        escalatedIrreversible: false,
+        split: false,
+      },
+      rescuePending: false,
+    });
+    expect(decision).toMatchObject({ action: "defer" });
+    expect(decision.reason).toContain("final clean round");
   });
 
   it("escalates instead of splitting a card that is too wide again after a split", async () => {

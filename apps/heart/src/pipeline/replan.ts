@@ -41,6 +41,9 @@ export type ReplanPiece = z.infer<typeof ReplanPiece>;
 
 export const ReplanAnswer = z.object({ pieces: z.array(ReplanPiece).min(2).max(10) });
 
+/** A replan session's answer of one piece: the card has no smaller split (ADR 0115). */
+const OnePiece = z.object({ pieces: z.array(ReplanPiece).length(1) });
+
 export interface ReplanDeps {
   sessions: Pick<SessionManager, "start" | "send" | "end">;
   /** brain/protocols/replan.md. */
@@ -240,7 +243,13 @@ export function splitBrief(split: SplitRecord, cardId: string): string {
   ].join("\n");
 }
 
-export type ReplanResult = { ok: true; pieces: Card[]; dependents: string[] } | { ok: false; reason: string };
+/**
+ * What a replan came to. `unsplittable`: the session gave one piece, so the card cannot be split; never an error, the
+ * caller treats it like a card that writes one file (ADR 0115).
+ */
+export type ReplanResult =
+  | { ok: true; pieces: Card[]; dependents: string[] }
+  | { ok: false; reason: string; unsplittable?: true };
 
 /** The fenced JSON block a replan session ends with, or null. */
 function lastReplanBlock(text: string): unknown {
@@ -511,7 +520,7 @@ async function askPieces(
   cap: number,
   reason: string,
   kept: readonly string[],
-): Promise<{ pieces: ReplanPiece[] } | { reason: string }> {
+): Promise<{ pieces: ReplanPiece[] } | { reason: string; unsplittable?: true }> {
   const repo = project.repos.find((r) => r.name === card.repo) ?? project.repos[0];
   if (!repo) return { reason: `${project.slug} has no repository` };
   const session = d.sessions.start({
@@ -535,6 +544,11 @@ async function askPieces(
       const turn = await d.sessions.send(session.id, message, "heart");
       if (turn.isError || turn.quota)
         return { reason: `the replan session failed: ${turn.text.slice(0, 200)}` };
+      if (OnePiece.safeParse(lastReplanBlock(turn.text)).success)
+        return {
+          reason: "the replan session found no smaller split: the card is one piece",
+          unsplittable: true,
+        };
       const parsed = ReplanAnswer.safeParse(lastReplanBlock(turn.text));
       if (parsed.success) {
         // The first piece keeps the branch, so it owns what the branch already changed (boros#1299).
@@ -586,7 +600,10 @@ export async function replanCard(
   const inScope = withinScope(card);
   const keptFiles = [...new Set(onBranch)].filter((f) => inScope(f));
   const asked = await askPieces(d, project, card, cap, reason, keptFiles);
-  if ("reason" in asked) return { ok: false, reason: asked.reason };
+  if ("reason" in asked)
+    return asked.unsplittable
+      ? { ok: false, reason: asked.reason, unsplittable: true }
+      : { ok: false, reason: asked.reason };
   const [first, ...rest] = asked.pieces;
   if (!first) return { ok: false, reason: "no piece" };
   const all = await d.backend.listCards(project);
