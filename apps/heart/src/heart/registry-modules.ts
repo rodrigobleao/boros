@@ -40,6 +40,7 @@ import "./backlog-pull";
 import "./blocked-triage";
 import "./criteria-reconcile";
 import "./finished-card-sessions";
+import "./head-resume";
 import "./operator-loop";
 import "./power-watch";
 

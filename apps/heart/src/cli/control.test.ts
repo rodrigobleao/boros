@@ -9,6 +9,7 @@ import {
   noTokenMessage,
   readHeartRuns,
   runControl,
+  SAY_STORED,
   sendControl,
 } from "./control";
 import { homeProblem } from "./doctor";
@@ -411,15 +412,42 @@ describe("say, reply and retry while the heart restarts", () => {
     expect(r.sent.count).toBe(1);
   });
 
-  it("fails say instead of printing an empty answer", async () => {
+  it("fails say instead of printing an empty answer, saying where the stored answer will appear", async () => {
     const fetch = vi.fn(async () => Response.json({ reply: "" }));
     const out = await runControl("say", {
       waiting: () => null,
       send: () => sendControl({ token: "t", port: 1, fetch }, { path: "/api/cli/say", body: {} }),
     });
     expect(out.ok).toBe(false);
-    expect(out.text).toContain("the head gave no answer");
+    expect(out.text).toBe(SAY_STORED);
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("says the message is stored and where its answer will appear when the heart restarts mid-answer", async () => {
+    // The connection the heart held for the answer is cut when it restarts: fetch rejects with "fetch failed".
+    for (const cut of [
+      () =>
+        new TypeError("fetch failed", { cause: Object.assign(new Error("reset"), { code: "ECONNRESET" }) }),
+      () =>
+        new TypeError("fetch failed", {
+          cause: Object.assign(new Error("closed"), { code: "UND_ERR_SOCKET" }),
+        }),
+      () => new TypeError("fetch failed"),
+    ]) {
+      const r = restarting(1, cut);
+      const out = await runControl("say", r.deps);
+      expect(out).toEqual({ ok: true, text: SAY_STORED });
+      expect(out.text).not.toContain("fetch failed");
+      expect(out.text).toContain("your message is stored");
+      expect(out.text).toContain("Boros Head chat");
+      // Never sent again: the heart already has it.
+      expect(r.sent.count).toBe(1);
+    }
+  });
+
+  it("prints the head's answer when the heart comes back before answering", async () => {
+    const r = restarting(3);
+    expect(await runControl("say", r.deps)).toEqual({ ok: true, text: "the head's answer" });
   });
 });
 

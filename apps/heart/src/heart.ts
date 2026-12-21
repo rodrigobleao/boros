@@ -1052,6 +1052,10 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
       batchMs: () => d.settings.get().scheduler.updateBatchMinutes * 60_000,
       // The drain happens only before an update that replaces the session supervisor (ADR 0058).
       drainMs: () => d.settings.get().scheduler.updateDrainMinutes * 60_000,
+      // An update that ends Head sessions waits for a Head turn under way, and holds new ones (boros#1717).
+      headTurning: () => this.headTurnsUnderWay() > 0,
+      holdHeads: (held) => this.holdHeadTurns(held),
+      headWaitMs: () => d.settings.get().scheduler.updateHeadTurnMinutes * 60_000,
       replacesSupervisor: async (from, to) => {
         const supervisor = d.supervisor;
         // Without a supervisor the sessions run in this process: every restart ends them.

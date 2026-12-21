@@ -42,6 +42,12 @@ export const schedulerSection = z.object({
    */
   updateMaxWaitMinutes: z.number().min(1).default(60),
   /**
+   * How long an update that ends Head sessions (one that replaces the session supervisor) waits for a Head turn under
+   * way before it restarts (boros#1717): meanwhile no new Head turn starts, and a message the user sends is stored and
+   * answered after the restart. At most 30 minutes; 0 never waits (the turn is taken up again after the restart).
+   */
+  updateHeadTurnMinutes: z.number().min(0).max(30).default(5),
+  /**
    * Optimistic concurrency (FIX-87): how many cards may write the same file at once. Overlaps are resolved when the
    * later card merges; 1 makes any overlap between two writing cards wait. A card in CI, in the merge or waiting for
    * its review writes nothing and counts toward no limit (boros#1426).
