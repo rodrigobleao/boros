@@ -379,8 +379,8 @@ export class Updater {
   }
 
   /**
-   * Whether an update is draining or under way: the heart starts no new card or interview meanwhile (but backfill,
-   * see `drain`). While the batch window is open it does not hold. Nor does it once the tick has not reached the
+   * Whether an update is draining or under way: the heart starts no new card or interview meanwhile (no backfill
+   * since HEART-118). While the batch window is open it does not hold. Nor does it once the tick has not reached the
    * update for the whole drain deadline: a tick that fails or hangs before `maybeUpdate` would hold new work forever.
    * Nor while work a restart cannot checkpoint has outlived that deadline (see `yielding`).
    */
@@ -403,6 +403,17 @@ export class Updater {
     return (
       this.drainSince !== null && this.now() - this.drainSince >= Math.max(this.maxWaitMs, this.drainMs())
     );
+  }
+
+  /**
+   * A due update past its drain deadline that has not applied yet, or null: since when it was due, its deadline, and
+   * whether new work starts meanwhile (`yielding`, FIX-160) or is held until it applies (boros#1704).
+   */
+  overdue(): { since: number; deadline: number; yielding: boolean } | null {
+    if (this.drainSince === null || this.updating || this.restarting) return null;
+    const deadline = this.drainSince + this.drainMs();
+    if (this.now() < deadline) return null;
+    return { since: this.drainSince, deadline, yielding: this.yielding() };
   }
 
   /** What a pending update waits for past its deadline while new work starts, or null while it does not. */

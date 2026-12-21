@@ -1,9 +1,20 @@
-import type { Card, Project } from "@boros/shared";
+import type { Card, Project, RuntimeId } from "@boros/shared";
 import type { QuotaWindow } from "../../feast/usage";
 import { nextWakeup } from "../../feast/wakeups";
 import { Git } from "../../git";
 import type { CardRunner } from "../runner";
 import { baseOf, QuotaParked, type QuotaPauseMatch } from "./support";
+
+/** The cards (project/card) of each runner waiting in this process for a quota reset (see `quotaPausedCards`). */
+const quotaWaits = new WeakMap<CardRunner, Set<string>>();
+
+/**
+ * The cards (project/card) waiting in this process for their runtime's quota to reset: no agent turn of theirs runs,
+ * and their wake-up is stored (HEART-23), so a restart checkpoints them and they resume when it is due (boros#1704).
+ */
+export function quotaPausedCards(runner: CardRunner): ReadonlySet<string> {
+  return quotaWaits.get(runner) ?? new Set();
+}
 
 /** Pausing cards for quota and parking them for other cards, and waking them again. */
 export class RunnerParking {
@@ -206,6 +217,42 @@ export class RunnerParking {
     }
     const key = `${project.slug}/${card.id}`;
     const wakeAt = next.wakeAt.getTime();
+    const waiting = quotaWaits.get(this) ?? new Set<string>();
+    quotaWaits.set(this, waiting);
+    waiting.add(key);
+    // A rescue session is the card's fang while it works (rescue-round.ts): a restart during its pause checkpoints it,
+    // so the next run must resume it, not the fang it replaced (ADR 0071, ADR 0107). Put back once it goes on here.
+    const rescue =
+      this.active.get(key)?.fang === sessionId && this.d.sessions.get(sessionId)?.role === "rescue";
+    const replaced = rescue ? this.resumable.interrupted("fang", project.slug, card.id, worktree) : null;
+    if (rescue) this.resumable.remember("fang", project.slug, card.id, sessionId, worktree);
+    try {
+      await this.quotaPause(project, card, key, runtime, window, wakeAt, Boolean(stored));
+      this.pauses.delete(key);
+      // Woken while an update closed the turn gate: it still runs nothing, so it stays a card a restart checkpoints
+      // until the gate opens. A reviewer's resend does not pass the gate by itself (boros#1704).
+      await this.atTurnGate();
+    } finally {
+      waiting.delete(key);
+      if (rescue) {
+        if (replaced) this.resumable.remember("fang", project.slug, card.id, replaced.session, worktree);
+        else this.resumable.forget("fang", project.slug, card.id);
+      }
+    }
+    return this.cancelledWhy(project, card) ? "cancelled" : "resumed";
+  }
+
+  /** Wait in this process until the card's stored wake-up (or, without one, its wake time) is due, or it is woken. */
+  async quotaPause(
+    this: CardRunner,
+    project: Project,
+    card: Card,
+    key: string,
+    runtime: RuntimeId | null,
+    window: QuotaWindow,
+    wakeAt: number,
+    stored: boolean,
+  ): Promise<void> {
     await new Promise<void>((resolve) => {
       let timer: ReturnType<typeof setTimeout> | null = null;
       const done = () => {
@@ -226,8 +273,6 @@ export class RunnerParking {
       this.pauses.set(key, { project: project.slug, runtime, window, wake: done });
       arm();
     });
-    this.pauses.delete(key);
-    return this.cancelledWhy(project, card) ? "cancelled" : "resumed";
   }
 
   /**

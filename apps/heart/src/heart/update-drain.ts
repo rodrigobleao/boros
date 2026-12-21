@@ -1,6 +1,7 @@
 import type { Card, FeastUpdate, Project } from "@boros/shared";
 import { clock } from "../connectivity/connectivity";
 import type { Heart } from "../heart";
+import { quotaPausedCards } from "../pipeline/runner/parking";
 import { reviewsAtGate } from "../pipeline/runner/reviewing";
 import type { BatchWait } from "../release/release";
 import type { RunSample } from "../scheduler/estimate";
@@ -13,19 +14,24 @@ import { anyOverlap, parseScope, type Scope } from "../scheduler/scope";
 export class HeartUpdateDrain {
   /**
    * Running cards in review: a restart cannot checkpoint them, so it waits for them. Not those waiting at the turn
-   * gate between rounds: nothing of theirs runs, so they are checkpointed and resume after the restart (FIX-256,
-   * ADR 0084).
+   * gate between rounds (FIX-256, ADR 0084), nor those paused for a quota reset, a rescue round's included
+   * (boros#1704): nothing of theirs runs, so they are checkpointed and resume after the restart, the paused ones once
+   * their stored wake-up is due.
    */
   inReview(this: Heart): string[] {
-    const waiting = reviewsAtGate(this.runner);
+    const atGate = reviewsAtGate(this.runner);
+    const quota = quotaPausedCards(this.runner);
     return this.busyCards().filter((key) => {
-      if (waiting.has(key)) return false;
+      if (atGate.has(key) || quota.has(key)) return false;
       const slash = key.indexOf("/");
       return this.cachedCard(key.slice(0, slash), key.slice(slash + 1))?.status === "review";
     });
   }
 
-  /** Names the running work a restart cannot checkpoint: cards in review, a merge, a rescue, an adoption. */
+  /**
+   * Names the running work a restart cannot checkpoint: cards in review, a merge, a rescue, an adoption. A card paused
+   * for quota is never one of them (boros#1704).
+   */
   restartBlockers(this: Heart): string[] {
     return [
       ...this.inReview(),
@@ -72,6 +78,20 @@ export class HeartUpdateDrain {
 
   /** The self-update waiting to apply, for the board, or null when none is due. */
   feastUpdate(this: Heart): FeastUpdate | null {
+    // Past its deadline the time is gone, whether the update holds new cards or gives way to the work it waits for:
+    // the board names that work, since when, and whether new cards start meanwhile (boros#1704).
+    const overdue = this.updater.overdue();
+    if (overdue)
+      return {
+        state: "draining",
+        applyAt: new Date(overdue.deadline).toISOString(),
+        merges: 0,
+        waitsFor: {
+          work: this.drainWaitsFor(),
+          since: new Date(overdue.since).toISOString(),
+          cardsStart: !this.updater.holding(),
+        },
+      };
     const drain = this.updater.drain();
     if (drain) return { state: "draining", applyAt: new Date(drain.deadline).toISOString(), merges: 0 };
     const batch = this.updater.batch();
@@ -98,6 +118,14 @@ export class HeartUpdateDrain {
     };
   }
 
+  /** What a drain past its deadline waits for: the work a restart cannot checkpoint, else the turns under way. */
+  drainWaitsFor(this: Heart): string[] {
+    const blockers = this.restartBlockers();
+    if (blockers.length > 0) return blockers;
+    const turns = this.runner.turnsRunning();
+    return turns.length > 0 ? turns.map((key) => `${key}'s turn under way`) : ["the next tick to apply it"];
+  }
+
   /**
    * Why the batched patch release waits past its window or after Update now (boros#1390), or null. The tick starts no
    * release under the global kill switch or offline, so those name the hold instead of "going out now".
@@ -120,9 +148,16 @@ export class HeartUpdateDrain {
     const batch = this.updater.batch();
     if (batch && !this.updater.holding())
       return `update batched: applies at ${clock(new Date(batch.applyAt))} (${batch.merges} merge${batch.merges === 1 ? "" : "s"}); ${meanwhile}.`;
-    const waits = this.updater.waitingPastDeadline();
-    if (waits)
-      return `Update pending: it waits for ${waits.join(", ")}, past the drain deadline; new cards and interviews start meanwhile.`;
+    // Past the drain deadline the line names what the update waits for and since when, whether it holds new cards or
+    // gives way to that work (FIX-160, boros#1704).
+    const overdue = this.updater.overdue();
+    if (overdue) {
+      const since = clock(new Date(overdue.since));
+      const work = this.drainWaitsFor().join(", ");
+      return this.updater.holding()
+        ? `Update pending: no new card or interview starts; since ${since} it waits for ${work}.`
+        : `Update pending: since ${since} it waits for ${work}, past the drain deadline; new cards and interviews start meanwhile.`;
+    }
     if (!this.updater.holding()) {
       const patch = this.releases?.patchBatch();
       if (patch) {
