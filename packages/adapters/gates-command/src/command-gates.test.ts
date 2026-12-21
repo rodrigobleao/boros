@@ -11,7 +11,7 @@ afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
 const evidence = join(folder, "evidence");
 const workspace = { stream: StreamIdSchema.parse("stream-1"), path: folder };
-const gates = new CommandGates(evidence, 50);
+const gates = new CommandGates(evidence, { slowestPollMs: 50 });
 
 let rounds = 0;
 /** A round of gates under a name of its own, as each effect of a stream has. */

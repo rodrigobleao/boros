@@ -1,9 +1,13 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { IsolationSchema, ProjectConfigSchema } from "@boros/application";
+import { sandboxWorks } from "@boros/sandbox-srt";
 import { commitAt, fileAt, subjectsOf } from "@boros/workspace-git/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { overview, RequestSchema, submit, work } from "./commands.ts";
 import { compose } from "./compose.ts";
+import { settingsFrom } from "./settings.ts";
 import { installTestProject, requestOf, type TestInstallation } from "./testing/installation.ts";
 
 /** These tests run real git, a real database and real commands. Each one may take a few seconds. */
@@ -152,7 +156,7 @@ describe("a request whose runtime cannot take it now", () => {
         await work(app, installed.dataDir);
         expect(overview(app)).toEqual([
           expect.stringMatching(
-            /^later {2}ready, step 1 of 1, attempt 1, waiting for scripted until \d{4}-\d{2}-\d{2}T.+Z {2}\(1 run, /,
+            /^later {2}ready, step 1 of 1, attempt 1, waiting for scripted until \d{4}-\d{2}-\d{2}T.+Z: The script says to come back later\. {2}\(1 run, /,
           ),
         ]);
 
@@ -197,3 +201,43 @@ describe("a request written for an agent", () => {
     expect(RequestSchema.safeParse({ intent: "x", steps: [{ title: "Add the model" }] }).success).toBe(false);
   });
 });
+
+/** The sandbox needs what the system offers for it. Where that is missing, there is nothing to prove here. */
+const scratch = mkdtempSync(join(tmpdir(), "boros-probe-"));
+const canSandbox = await sandboxWorks(scratch, IsolationSchema.parse({}));
+rmSync(scratch, { recursive: true, force: true });
+
+describe.skipIf(!canSandbox)(
+  "the gates of a project, held in a sandbox as the policy says by default",
+  () => {
+    const sandboxed = settingsFrom({ routes: { implement: { runtime: "scripted" } } });
+
+    it(
+      "pass when the work is good, and cannot write outside the workspace of the stream",
+      async () => {
+        const escaped = join(installed.folder, "escaped.txt");
+        const writeOutside = `require("node:fs").writeFileSync(${JSON.stringify(escaped)}, "x")`;
+        const project = ProjectConfigSchema.parse({
+          ...installed.project,
+          gates: [...installed.project.gates, { name: "escape", command: ["node", "-e", writeOutside] }],
+        });
+        const app = compose({ ...installed, project, settings: sandboxed });
+        try {
+          submit(app, project, books);
+          await work(app, installed.dataDir);
+
+          expect(overview(app)).toEqual([
+            expect.stringMatching(/^books {2}parked: attempts_exhausted\. The gate escape failed\./),
+          ]);
+          expect(existsSync(escaped)).toBe(false);
+          const first = readdirSync(join(installed.dataDir, "evidence", "books"))[0] ?? "";
+          const passed = join(installed.dataDir, "evidence", "books", first, "1-check", "result.json");
+          expect(JSON.parse(readFileSync(passed, "utf8"))).toMatchObject({ exitCode: 0 });
+        } finally {
+          app.store.close();
+        }
+      },
+      TIMEOUT_MS,
+    );
+  },
+);

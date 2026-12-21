@@ -1,0 +1,49 @@
+# 0013. Fences around the work of an agent, and none of them is trusted alone
+
+Status: accepted, phase 2.
+
+## Context
+
+An agent writes code that boros then runs, and it writes in a folder that boros then reads. Three facts
+shaped the decision:
+
+- The sandbox of Claude Code holds shell commands only. Its tools that read and write files run outside
+  it, and so do hooks and servers that the settings of a folder name. Its documentation says it is not
+  a security boundary by itself.
+- A workspace is writable by the agent. A settings file, a hook or a `.git` folder planted there would
+  be read by the next session, or by the git that boros runs, outside any sandbox.
+- A gate runs the tests of the project, which the agent may have just written.
+
+## Decision
+
+What a run may touch is one description, the isolation, for every vendor: folders it may write besides
+its workspace, paths it may never read, hosts it may reach. Each fence below is built from it.
+
+- Shell commands of the agent run in the sandbox of the runtime, with no way to run one outside it. A
+  run fails when the sandbox is not available.
+- The file tools of the agent are refused outside the working folder, by a setting that no rule lifts,
+  and refused on every path the isolation denies.
+- No settings, hooks or servers are loaded from the workspace. The guide of the repository for agents
+  is read by boros and handed over as text, which can ask but cannot run anything.
+- The agent gets a short list of variables of the environment, never the environment of boros.
+- The commands of the gates run in the same sandbox engine, with the same isolation.
+- Git is told where the data of a workspace is and runs no hook and no watcher (see the architecture
+  map).
+- The machine adds to the isolation what no policy can remove: the keys and tokens of the home folder,
+  private folders and the database of boros.
+
+A check that spends a few cents, `packages/adapters/runtime-claude/src/smoke.ts`, asks a real agent to
+break out in each of these ways and verifies from outside that it could not.
+
+## Consequences
+
+- An agent that makes a mistake, or follows a text it should not have, does not reach the rest of the
+  machine through any one of the usual doors.
+- This is still one user account on one machine. The boundary against a determined attacker is a
+  container or a virtual machine per run, which arrives in phase 5. Until then boros is for projects
+  whose owner trusts the repository.
+- A project loses what its own settings would add to a session: hooks, servers and skills of the
+  repository are not loaded. What a project needs from them has to come through policy.
+- Gates pay a fraction of a second each for the sandbox, and a project whose checks need the network or
+  a cache folder must say so in policy. A machine that is isolated as a whole can run them open.
+- The sandbox engine is a preview of its vendor, pinned to one version.

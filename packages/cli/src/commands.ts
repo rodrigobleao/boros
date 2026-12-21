@@ -92,7 +92,8 @@ export async function work(app: Application, dataDir: string, wait = false): Pro
 
 function waiting(state: Extract<StreamState, { status: "ready" }>): string {
   if (!state.hold) return "";
-  return `, waiting for ${state.hold.runtime} until ${new Date(state.hold.until).toISOString()}`;
+  const until = new Date(state.hold.until).toISOString();
+  return `, waiting for ${state.hold.runtime} until ${until}: ${state.hold.why}`;
 }
 
 function describeState(state: StreamState): string {

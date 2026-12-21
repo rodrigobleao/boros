@@ -27,4 +27,5 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
                           runtime that is out of quota and go on when it takes work again
   status                  list the streams, where each one is and what it consumed
   stop                    end the runs and the gates under way; the next run starts them again
+  quota                   say how much of the plan of the runtime is used, without spending any
 `;

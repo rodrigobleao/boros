@@ -91,6 +91,8 @@ unit in the name and one line saying why this value.
 | `packages/adapters/workspace-git`    | Phase 1 | One worktree per stream, and the way into the trunk                  |
 | `packages/adapters/runtime-scripted` | Phase 1 | A runtime that follows a script, for tests and replays               |
 | `packages/adapters/runtime-process`  | Phase 2 | Each run of a runtime in a process of its own                        |
+| `packages/adapters/runtime-claude`   | Phase 2 | A run carried out by Claude Code, and the reading of its quota       |
+| `packages/adapters/sandbox-srt`      | Phase 2 | The sandbox that holds the commands of the gates                     |
 | `packages/adapters/gates-command`    | Phase 1 | Gates that are commands of the project, each one a job               |
 | `packages/cli`                       | Phase 1 | The `boros` command, the process of a run, the wiring of adapters    |
 | `tools/verify`                       | Phase 0 | Repository rules                                                     |
@@ -127,11 +129,17 @@ have the reasons.
 ## What a run may touch
 
 An agent writes only in its workspace and in the folders the policy adds. It never reads the keys and
-tokens of the machine, private folders or the database of boros. Each runtime turns that into its own
-sandbox.
+tokens of the machine, private folders or the database of boros, and it reaches only the hosts the
+policy allows. That description is the isolation. Each runtime turns it into its own sandbox, and the
+commands of the gates, which run what the agent wrote, are held in a sandbox built from the same
+description.
 
-Nothing found in a workspace may choose a program that boros runs. Git is told where the data of a
-workspace is instead of believing the `.git` file of the folder, and runs no hook and no watcher.
+Nothing found in a workspace may choose a program that boros runs. No settings or hooks are loaded from
+it, and git is told where the data of a workspace is instead of believing the `.git` file of the
+folder, and runs no hook and no watcher.
+
+`docs/adr/0013-fences-around-the-work-of-an-agent.md` has the reasons, and says what these fences are
+not.
 
 ## Dying at any moment
 

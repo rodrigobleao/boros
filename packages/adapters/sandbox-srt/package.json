@@ -1,0 +1,19 @@
+{
+  "name": "@boros/sandbox-srt",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Holds a command that boros runs on the work of an agent in the sandbox of the Anthropic Sandbox Runtime.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@anthropic-ai/sandbox-runtime": "0.0.84",
+    "@boros/application": "workspace:*",
+    "@boros/jobs": "workspace:*",
+    "zod": "4.6.7"
+  }
+}

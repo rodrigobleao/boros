@@ -5,6 +5,7 @@ import { type Application, type ProjectConfig, ProjectConfigSchema } from "@boro
 import { overview, RequestSchema, submit, work } from "./commands.ts";
 import { compose } from "./compose.ts";
 import { DEFAULT_DATA_DIR, EXIT_FAILED, EXIT_OK, EXIT_USAGE, USAGE } from "./constants.ts";
+import { quotaLines } from "./quota.ts";
 import { loadSettings } from "./settings.ts";
 import { stopAll } from "./stop.ts";
 
@@ -66,6 +67,9 @@ async function carryOut(asked: Invocation, app: Application, project: ProjectCon
       say(`stopped ${jobs} under way${worker ? ", and the boros that was working" : ""}`);
       return EXIT_OK;
     }
+    case "quota":
+      for (const line of await quotaLines(app.policy.routes.implement.runtime)) say(line);
+      return EXIT_OK;
     default:
       return EXIT_USAGE;
   }

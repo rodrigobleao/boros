@@ -1,0 +1,61 @@
+import { MS_PER_SECOND } from "@boros/kernel";
+
+/**
+ * The tools a run has. Reading, searching, editing and the shell are what a step of code needs.
+ * No web, no subagents and no questions to a person: a run is one agent, alone, in one folder.
+ */
+export const TOOLS = ["Read", "Glob", "Grep", "Edit", "Write", "Bash"];
+
+/**
+ * What is approved without asking. Changing and creating files are approved in the working folder
+ * only, and every shell command runs inside the sandbox. Reading in the working folder needs no
+ * approval. Each file tool needs its own rule: the rule of one does not cover the other.
+ */
+export const APPROVED = ["Edit(*)", "Write(*)", "Bash"];
+
+/** The file that ties a workspace to its repository. A run reads through it and never writes it. */
+export const WORKSPACE_LINK = ".git";
+
+/** Where a repository says how to work in it, in the order they are looked for. */
+export const GUIDE_FILES = ["AGENTS.md", "CLAUDE.md"];
+
+/** A guide longer than this is cut: it is read on every run, and a map is short. */
+export const MAX_GUIDE_CHARS = 30_000;
+
+/** How long a run has to end after it was asked to, before its process is ended. */
+export const INTERRUPT_GRACE_MS = 10 * MS_PER_SECOND;
+
+/** Claude Code reports the instant a limit resets in seconds. */
+export const MS_PER_RESET_UNIT = MS_PER_SECOND;
+
+/**
+ * What the process of the agent may see of the environment of boros: what a program needs to run,
+ * and what tells Claude Code how to reach its model. Nothing else is passed on.
+ */
+export const PASSED_ON = [
+  "PATH",
+  "HOME",
+  "USER",
+  "LOGNAME",
+  "SHELL",
+  "LANG",
+  "LC_ALL",
+  "TMPDIR",
+  "TERM",
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_AUTH_TOKEN",
+  "ANTHROPIC_BASE_URL",
+  "CLAUDE_CONFIG_DIR",
+  "CLAUDE_CODE_OAUTH_TOKEN",
+  "CLAUDE_CODE_USE_BEDROCK",
+  "CLAUDE_CODE_USE_VERTEX",
+  "CLAUDE_CODE_USE_FOUNDRY",
+  "ANTHROPIC_VERTEX_PROJECT_ID",
+  "CLOUD_ML_REGION",
+  "AWS_PROFILE",
+  "AWS_REGION",
+  "AWS_ACCESS_KEY_ID",
+  "AWS_SECRET_ACCESS_KEY",
+  "AWS_SESSION_TOKEN",
+  "GOOGLE_APPLICATION_CREDENTIALS",
+];

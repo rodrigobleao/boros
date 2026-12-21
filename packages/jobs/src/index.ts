@@ -13,6 +13,7 @@ export {
   ExecResultSchema,
   type ExecSpec,
   ExecSpecSchema,
+  type ExecWrapper,
   nodeJob,
   runCommand,
 } from "./exec.ts";

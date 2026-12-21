@@ -125,7 +125,11 @@ describe("a run that the runtime could not take", () => {
           if (!postponed || turn.before.status !== "running" || turn.after.status !== "ready") continue;
           expect(turn.after.attempt).toBe(turn.before.attempt);
           expect(turn.after.interrupted).toBe(true);
-          expect(turn.after.hold).toEqual({ runtime: turn.before.route.runtime, until: postponed.until });
+          expect(turn.after.hold).toEqual({
+            runtime: turn.before.route.runtime,
+            until: postponed.until,
+            why: postponed.why,
+          });
         }
       }),
     );
@@ -191,7 +195,7 @@ describe("a postponed run, step by step", () => {
     expect(postponed.after).toMatchObject({
       status: "ready",
       attempt: 1,
-      hold: { runtime: "scripted", until: instantAt(60) },
+      hold: { runtime: "scripted", until: instantAt(60), why: "out of quota" },
     });
 
     const again = apply(postponed.after, { type: "StartStep" }, TEST_POLICY);

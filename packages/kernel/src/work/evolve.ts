@@ -128,7 +128,7 @@ export function evolve(state: StreamState, event: StreamEvent): StreamState {
         ...afterRun(running, event),
         status: "ready",
         interrupted: true,
-        hold: { runtime: event.runtime, until: event.until },
+        hold: { runtime: event.runtime, until: event.until, why: event.why },
       }));
     case "GatesPassed":
       return afterGatesPassed(state, event);

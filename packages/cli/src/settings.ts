@@ -64,25 +64,14 @@ export function loadSettings(dataDir: string, named?: string): Settings {
 }
 
 /** What no run on this machine may read, whatever the policy says: secrets, private folders, the database. */
-export function machineIsolation(home: string, dataDir: string): Isolation {
-  return {
-    writablePaths: [],
-    allowedDomains: [],
-    deniedReadPaths: [
-      ...[...SECRETS_AT_HOME, ...PRIVATE_AT_HOME].map((name) => join(home, name)),
-      ...DATABASE_SIDE_FILES.map((suffix) => join(dataDir, `${DATABASE_FILE}${suffix}`)),
-    ],
-  };
+export function deniedOnThisMachine(home: string, dataDir: string): string[] {
+  return [
+    ...[...SECRETS_AT_HOME, ...PRIVATE_AT_HOME].map((name) => join(home, name)),
+    ...DATABASE_SIDE_FILES.map((suffix) => join(dataDir, `${DATABASE_FILE}${suffix}`)),
+  ];
 }
 
-/** The isolation of the policy, plus what the machine adds. The policy can add to a list, never take from it. */
-export function isolationOn(policy: Isolation, machine: Isolation): Isolation {
-  const both = (pick: (isolation: Isolation) => readonly string[]) => [
-    ...new Set([...pick(machine), ...pick(policy)]),
-  ];
-  return {
-    writablePaths: both((isolation) => isolation.writablePaths),
-    deniedReadPaths: both((isolation) => isolation.deniedReadPaths),
-    allowedDomains: both((isolation) => isolation.allowedDomains),
-  };
+/** The isolation of the policy, with what the machine denies added. The policy cannot take from that list. */
+export function isolationOn(policy: Isolation, deniedByMachine: readonly string[]): Isolation {
+  return { ...policy, deniedReadPaths: [...new Set([...deniedByMachine, ...policy.deniedReadPaths])] };
 }

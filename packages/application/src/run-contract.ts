@@ -35,8 +35,8 @@ export const EffectRefSchema = z.object({ stream: StreamIdSchema, id: EffectIdSc
 export type EffectRef = z.infer<typeof EffectRefSchema>;
 
 /**
- * What a run may touch, whatever the vendor of its runtime. Each runtime turns this into its own
- * sandbox. The workspace of the run is always writable and is not listed here.
+ * What the work of an agent may touch, whatever the vendor of its runtime. Each runtime turns this
+ * into its own sandbox. The workspace of the run is always writable and is not listed here.
  */
 export const IsolationSchema = z
   .strictObject({
@@ -46,6 +46,11 @@ export const IsolationSchema = z
     deniedReadPaths: z.array(PathSchema).max(MAX_LISTED).default([]),
     /** Hosts a run may reach besides those its own runtime needs. */
     allowedDomains: z.array(z.string().min(1).max(MAX_DOMAIN_CHARS)).max(MAX_LISTED).default([]),
+    /**
+     * Whether the commands of the gates are held to the same limits. They run what an agent wrote,
+     * so they are, unless boros itself already runs somewhere that is isolated as a whole.
+     */
+    gates: z.enum(["sandboxed", "open"]).default("sandboxed"),
   })
   .readonly();
 export type Isolation = z.infer<typeof IsolationSchema>;

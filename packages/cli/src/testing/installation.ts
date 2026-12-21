@@ -6,10 +6,17 @@ import { createRepository } from "@boros/workspace-git/testing";
 import { type Request, RequestSchema } from "../commands.ts";
 import { type Settings, settingsFrom } from "../settings.ts";
 
-/** The policy of the tests, as it is written in a file: the work is done by the runtime that follows scripts. */
-export const TEST_POLICY_FILE = "routes:\n  implement:\n    runtime: scripted\n";
+/**
+ * The policy of the tests, as it is written in a file. The work is done by the runtime that follows
+ * scripts, and the gates run open: what they run is written by the test, and a sandbox per gate
+ * would only make every test slower. The sandbox has tests of its own.
+ */
+export const TEST_POLICY_FILE = "routes:\n  implement:\n    runtime: scripted\nisolation:\n  gates: open\n";
 
-const TEST_SETTINGS = settingsFrom({ routes: { implement: { runtime: "scripted" } } });
+const TEST_SETTINGS = settingsFrom({
+  routes: { implement: { runtime: "scripted" } },
+  isolation: { gates: "open" },
+});
 
 /**
  * The gate of the test project. It fails while any text file at the top says BROKEN, and also when

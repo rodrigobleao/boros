@@ -8,10 +8,11 @@ import { CommandGates } from "@boros/gates-command";
 import { nodeJob } from "@boros/jobs";
 import { InstantSchema } from "@boros/kernel";
 import { ProcessRuntime } from "@boros/runtime-process";
+import { sandboxFor } from "@boros/sandbox-srt";
 import { SqliteStore } from "@boros/store-sqlite";
 import { GitWorkspaces } from "@boros/workspace-git";
 import { DATABASE_FILE, EVIDENCE_FOLDER, RUNS_FOLDER, WORKSPACES_FOLDER } from "./constants.ts";
-import { isolationOn, loadSettings, machineIsolation, type Settings } from "./settings.ts";
+import { deniedOnThisMachine, isolationOn, loadSettings, type Settings } from "./settings.ts";
 
 /** The entry point of the process that carries out one run. */
 const RUNNER_MAIN = fileURLToPath(new URL("./runner-main.ts", import.meta.url));
@@ -31,7 +32,10 @@ export type Installation = {
  */
 export function compose({ dataDir, project, settings }: Installation): Application {
   mkdirSync(dataDir, { recursive: true });
-  const { policy, isolation } = settings ?? loadSettings(dataDir);
+  const { policy, isolation: tuned } = settings ?? loadSettings(dataDir);
+  const isolation = isolationOn(tuned, deniedOnThisMachine(homedir(), dataDir));
+  // The gates run what an agent wrote, so they are held to the limits of a run.
+  const held = isolation.gates === "sandboxed" ? { wrap: sandboxFor(isolation) } : {};
   return {
     store: new SqliteStore(join(dataDir, DATABASE_FILE)),
     clock: { now: () => InstantSchema.parse(Date.now()) },
@@ -40,8 +44,8 @@ export function compose({ dataDir, project, settings }: Installation): Applicati
     projects: { find: (id) => (id === project.id ? project : undefined) },
     runtime: new ProcessRuntime(join(dataDir, RUNS_FOLDER), (dir) => nodeJob(RUNNER_MAIN, [dir])),
     workspaces: new GitWorkspaces(join(dataDir, WORKSPACES_FOLDER)),
-    gates: new CommandGates(join(dataDir, EVIDENCE_FOLDER)),
+    gates: new CommandGates(join(dataDir, EVIDENCE_FOLDER), held),
     skills: { implement: readFileSync(IMPLEMENT_SKILL, "utf8") },
-    isolation: isolationOn(isolation, machineIsolation(homedir(), dataDir)),
+    isolation,
   };
 }

@@ -1,0 +1,79 @@
+/**
+ * Messages as Claude Code sends them, for tests. They are plain data, built here with only the
+ * fields that matter to a test, the way they were seen on the wire of version 0.4 and of this one.
+ */
+
+export const SESSION = "0b5c1b7e-6f0e-4c0f-9a43-0d7f9d0c1a11";
+
+export const init = { type: "system", subtype: "init", session_id: SESSION, tools: ["Read", "Bash"] };
+
+/** What a session consumed so far: tokens that were read, written to the cache, read from it, and written. */
+export function totals(input: number, cacheWrite: number, cacheRead: number, output: number) {
+  return {
+    "claude-sonnet-5-5": {
+      inputTokens: input,
+      outputTokens: output,
+      cacheReadInputTokens: cacheRead,
+      cacheCreationInputTokens: cacheWrite,
+      webSearchRequests: 0,
+      costUSD: 0,
+      contextWindow: 1_000_000,
+      maxOutputTokens: 128_000,
+    },
+  };
+}
+
+type ResultParts = {
+  subtype?: string;
+  is_error?: boolean;
+  result?: string;
+  errors?: string[];
+  structured_output?: unknown;
+  total_cost_usd?: number;
+  num_turns?: number;
+  modelUsage?: Record<string, unknown>;
+};
+
+/** The end of a turn. By default it ended well, with the report that boros asks for. */
+export function result(parts: ResultParts = {}) {
+  return {
+    type: "result",
+    subtype: "success",
+    is_error: false,
+    session_id: SESSION,
+    duration_ms: 4_200,
+    num_turns: 5,
+    result: "Done.",
+    structured_output: { status: "done", summary: "Added the model and its test." },
+    total_cost_usd: 0.0421,
+    modelUsage: totals(1_200, 9_000, 30_000, 800),
+    permission_denials: [],
+    ...parts,
+  };
+}
+
+/** A notice about a limit of the plan. A rejected one means the request was not served. */
+export function rateLimit(status: string, resetsAtSeconds?: number) {
+  return {
+    type: "rate_limit_event",
+    session_id: SESSION,
+    rate_limit_info: {
+      status,
+      rateLimitType: "five_hour",
+      ...(resetsAtSeconds === undefined ? {} : { resetsAt: resetsAtSeconds }),
+    },
+  };
+}
+
+/** What the agent said. With `error`, it is Claude Code speaking in its place after a failed request. */
+export function assistant(text: string, error?: string, model = "claude-sonnet-5-5") {
+  return {
+    type: "assistant",
+    session_id: SESSION,
+    parent_tool_use_id: null,
+    ...(error === undefined ? {} : { error }),
+    message: { role: "assistant", model, content: [{ type: "text", text }] },
+  };
+}
+
+export const QUOTA_REFUSAL = "You've hit your 5-hour limit · resets 4:50pm (America/Fortaleza)";

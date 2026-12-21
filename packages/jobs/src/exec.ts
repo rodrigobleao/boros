@@ -16,6 +16,12 @@ export const ExecSpecSchema = z.object({
 });
 export type ExecSpec = z.infer<typeof ExecSpecSchema>;
 
+/**
+ * Something that changes how a command is run without changing what it does, such as putting it in a
+ * sandbox. It may keep files of its own in the folder of the job.
+ */
+export type ExecWrapper = (spec: ExecSpec, dir: string) => ExecSpec;
+
 /** How the command ended. `startError` says why it could not start at all. */
 export const ExecResultSchema = z.object({
   exitCode: z.number().int().nullable(),

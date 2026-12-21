@@ -1,7 +1,7 @@
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { GateRequest, GateRunner, GateSpec } from "@boros/application";
-import { type ExecResult, OUTPUT_FILE, runCommand } from "@boros/jobs";
+import { type ExecResult, type ExecWrapper, OUTPUT_FILE, runCommand } from "@boros/jobs";
 import { type GateOutcome, MAX_GATE_DETAIL_CHARS } from "@boros/kernel";
 
 /** What a gate may see of the environment of boros. Nothing else is passed on, secrets least of all. */
@@ -60,14 +60,21 @@ function folderNameOf(position: number, gate: GateSpec): string {
  * printed as evidence. Asked again under the same name, a round goes on from where it was: a gate
  * that ended is not run again, and one still running is waited for.
  */
+export type GateOptions = {
+  /** How each command is held in: a sandbox, for example. Run as it is when not given. */
+  readonly wrap?: ExecWrapper;
+  /** The longest that a round goes without looking at a command it waits for. */
+  readonly slowestPollMs?: number;
+};
+
 export class CommandGates implements GateRunner {
   private readonly evidenceDir: string;
-  private readonly pollMs: number | undefined;
+  private readonly options: GateOptions;
 
   /** `evidenceDir` is where the output of each gate is kept: a folder per stream, and in it one per round. */
-  constructor(evidenceDir: string, pollMs?: number) {
+  constructor(evidenceDir: string, options: GateOptions = {}) {
     this.evidenceDir = resolve(evidenceDir);
-    this.pollMs = pollMs;
+    this.options = options;
   }
 
   /** Where a round of gates keeps its evidence. */
@@ -89,7 +96,8 @@ export class CommandGates implements GateRunner {
         env: environment(),
         timeoutMs: gate.timeoutMs,
       };
-      const result = await runCommand(dir, spec, this.pollMs);
+      const held = this.options.wrap?.(spec, dir) ?? spec;
+      const result = await runCommand(dir, held, this.options.slowestPollMs);
       if (!result) throw new Error(`The gate ${gate.name} ended without saying how. Its folder is ${dir}.`);
       if (result.exitCode === 0 && !result.timedOut) continue;
       const detail = detailOf(tailOf(join(dir, OUTPUT_FILE)), endingOf(gate, result));

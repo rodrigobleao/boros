@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { NO_USAGE } from "@boros/kernel";
 import { afterAll, describe, expect, it } from "vitest";
 import { costShown, durationShown, tokensShown, usageShown } from "./format.ts";
-import { isolationOn, loadSettings, machineIsolation, settingsFrom } from "./settings.ts";
+import { deniedOnThisMachine, isolationOn, loadSettings, settingsFrom } from "./settings.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "boros-settings-"));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
@@ -18,7 +18,12 @@ describe("the settings", () => {
       effort: "medium",
     });
     expect(policy.maxAttemptsPerStep).toBe(2);
-    expect(isolation).toEqual({ writablePaths: [], deniedReadPaths: [], allowedDomains: [] });
+    expect(isolation).toEqual({
+      writablePaths: [],
+      deniedReadPaths: [],
+      allowedDomains: [],
+      gates: "sandboxed",
+    });
   });
 
   it("are read from the policy file of the data folder when it has one", () => {
@@ -61,10 +66,10 @@ describe("the settings", () => {
 });
 
 describe("what a run may touch", () => {
-  const machine = machineIsolation("/home/ana", "/data/boros");
+  const denied = deniedOnThisMachine("/home/ana", "/data/boros");
 
   it("never includes the keys of the person, their private folders or the database of boros", () => {
-    expect(machine.deniedReadPaths).toEqual(
+    expect(denied).toEqual(
       expect.arrayContaining([
         "/home/ana/.ssh",
         "/home/ana/.aws",
@@ -77,19 +82,27 @@ describe("what a run may touch", () => {
     );
   });
 
-  it("is what the policy adds on top of that: a policy cannot give back what the machine denies", () => {
+  it("is what the policy says, with what the machine denies always added", () => {
     const policy = settingsFrom({
       isolation: {
-        deniedReadPaths: ["/srv/secrets"],
+        deniedReadPaths: ["/srv/secrets", "/home/ana/.ssh"],
         allowedDomains: ["pypi.org"],
         writablePaths: ["/cache"],
+        gates: "open",
       },
     }).isolation;
-    const combined = isolationOn(policy, machine);
+    const combined = isolationOn(policy, denied);
 
-    expect(combined.deniedReadPaths).toEqual([...machine.deniedReadPaths, "/srv/secrets"]);
-    expect(combined.allowedDomains).toEqual(["pypi.org"]);
-    expect(combined.writablePaths).toEqual(["/cache"]);
+    expect(combined.deniedReadPaths).toEqual([...denied, "/srv/secrets"]);
+    expect(combined).toMatchObject({
+      allowedDomains: ["pypi.org"],
+      writablePaths: ["/cache"],
+      gates: "open",
+    });
+  });
+
+  it("holds the gates in a sandbox unless the policy says they run open", () => {
+    expect(settingsFrom({}).isolation.gates).toBe("sandboxed");
   });
 });
 

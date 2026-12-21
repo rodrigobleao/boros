@@ -23,6 +23,8 @@ export type Progress = {
 export type Hold = {
   readonly runtime: RuntimeName;
   readonly until: Instant;
+  /** What the runtime said when it refused. */
+  readonly why: string;
 };
 
 /**
