@@ -64,7 +64,7 @@ describe("the sidebar's running work", () => {
     );
     const paused = phase([session("f", "fang", { state: "waiting_user" })], "in_progress", {
       attempts: [{ cardId: "APP-1", state: "waiting-quota", sessionId: "f", kind: "fang" }],
-      quotaResetsAt: "2026-12-21T15:30:00.000Z",
+      quotaResetsAt: () => "2026-12-21T15:30:00.000Z",
     });
     expect(paused).toContain("paused for quota until ");
   });

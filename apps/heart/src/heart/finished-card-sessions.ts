@@ -4,6 +4,9 @@ import { registerHeartModule } from "./registry";
 /** Name of the event consumer that ends the sessions of a card that became done or cancelled (boros#1709). */
 export const FINISHED_CARD_CONSUMER = "finished-card-sessions";
 
+/** The kv key holding when the consumer began on this heart's database: earlier status changes end nothing. */
+export const FINISHED_CARD_SINCE = "finished-card-sessions.since";
+
 /** The session kinds that belong to a card's work; chats are archived with their card, not ended. */
 const CARD_WORK = ["fang", "chew", "rescue", "research", "judge"];
 
@@ -49,9 +52,17 @@ declare module "./registry" {
 
 registerHeartModule(HeartFinishedCardSessions, {
   init: (heart) => {
+    // The consumer reads every retained event on its first run: only changes from now on end sessions.
+    if (heart.d.db.kvGet(FINISHED_CARD_SINCE) === null)
+      heart.d.db.kvSet(FINISHED_CARD_SINCE, heart.now().toISOString());
     heart.eventConsumers.register(FINISHED_CARD_CONSUMER, (event) => {
       if (event.kind !== "card.status_changed" || event.card === null) return;
       if (event.data.to !== "done" && event.data.to !== "cancelled") return;
+      const since = heart.d.db.kvGet(FINISHED_CARD_SINCE);
+      if (since !== null && event.at < since) return;
+      // A late or replayed delivery: a card reopened since (cancelled, then ready again) keeps its live sessions.
+      const status = heart.cachedCard(event.project, event.card)?.status;
+      if (status !== "done" && status !== "cancelled") return;
       heart.endCardSessions(event.project, event.card);
     });
   },

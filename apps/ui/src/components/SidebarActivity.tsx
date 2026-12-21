@@ -5,7 +5,7 @@ import clsx from "clsx";
 import { api } from "../lib/api";
 import { useCards, useHeart, useSessions } from "../lib/hooks";
 import { useSingleRepo } from "../lib/project";
-import { agentState, localTime, sidebarActivity } from "../lib/status";
+import { agentState, localTime, quotaResetOf, sidebarActivity } from "../lib/status";
 
 const row =
   "flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm hover:bg-highlight [&.active]:bg-selected hover:text-hover transition-colors";
@@ -42,7 +42,7 @@ export function SidebarActivityView({
   sessions: readonly SessionInfo[];
   cards: ReadonlyArray<Parameters<typeof sidebarActivity>[1][number]>;
   attempts?: readonly CardAttempt[];
-  quotaResetsAt?: string | null;
+  quotaResetsAt?: (runtime: string) => string | null;
 }): React.JSX.Element {
   const single = useSingleRepo(project);
   const { cards: lines, tasks } = sidebarActivity(sessions, cards, { attempts, quotaResetsAt });
@@ -113,14 +113,13 @@ export function SidebarActivity({ project }: { project: string }): React.JSX.Ele
   const cards = useCards(project);
   const attempts = useAttempts(project);
   const usage = useHeart().data?.usage ?? [];
-  const resets = (usage[0]?.session.resetsAt ?? null) as string | null;
   return (
     <SidebarActivityView
       project={project}
       sessions={sessions.data ?? []}
       cards={cards.data ?? []}
       attempts={attempts.data}
-      quotaResetsAt={resets}
+      quotaResetsAt={(runtime) => quotaResetOf(usage, runtime)}
     />
   );
 }

@@ -1,4 +1,4 @@
-import type { CardAttempt, CardStatus, SessionInfo } from "@boros/shared";
+import type { CardAttempt, CardStatus, SessionInfo, UsageSnapshot, UsageWindow } from "@boros/shared";
 
 /** The text colour of each card state, from the scheme's status roles (src/themes). */
 export const STATUS_TEXT: Record<CardStatus, string> = {
@@ -100,6 +100,27 @@ export function localTime(iso: string): string {
   return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
+/**
+ * When the quota of `runtime` comes back: the latest reset among its windows that are used up, else its session
+ * window's, never another runtime's. Null when the reading says nothing.
+ */
+export function quotaResetOf(
+  usage: ReadonlyArray<Pick<UsageSnapshot, "runtime" | "session" | "weekly">>,
+  runtime: string,
+  now: number = Date.now(),
+): string | null {
+  const own = usage.find((u) => u.runtime === runtime);
+  if (!own) return null;
+  const future = (w: UsageWindow) =>
+    w.resetsAt !== null && new Date(w.resetsAt).getTime() > now ? w.resetsAt : null;
+  const used = [own.session, own.weekly]
+    .filter((w) => w.usedPct !== null && w.usedPct >= 100)
+    .map(future)
+    .filter((r): r is string => r !== null)
+    .sort();
+  return used.at(-1) ?? future(own.session);
+}
+
 const newestFirst = (a: SessionInfo, b: SessionInfo): number => b.startedAt.localeCompare(a.startedAt);
 
 /** The phase of a card with these open sessions, in the order of what the user can act on. */
@@ -107,20 +128,22 @@ function phaseOf(
   card: CardStatus,
   open: SessionInfo[],
   attempt: CardAttempt | undefined,
-  quotaResetsAt: string | null,
+  quotaResetsAt: ((runtime: string) => string | null) | undefined,
 ): { phase: CardLine["phase"]; lead: SessionInfo | null } {
   const rescue = open.find((s) => s.kind === "rescue");
   const reviewer = open.find((s) => s.kind === "chew" && s.state === "running");
   const fang = open.find((s) => s.kind === "fang");
   const lead = rescue ?? reviewer ?? fang ?? open[0] ?? null;
-  if (attempt?.state === "waiting-quota")
+  if (attempt?.state === "waiting-quota") {
+    const resets = lead ? (quotaResetsAt?.(lead.runtime) ?? null) : null;
     return {
       phase: {
-        label: quotaResetsAt ? `paused for quota until ${localTime(quotaResetsAt)}` : "paused for quota",
+        label: resets ? `paused for quota until ${localTime(resets)}` : "paused for quota",
         className: "text-status-idle",
       },
       lead,
     };
+  }
   if (rescue)
     return {
       phase:
@@ -160,7 +183,11 @@ function phaseOf(
 export function sidebarActivity(
   sessions: readonly SessionInfo[],
   cards: ReadonlyArray<{ id: string; title: string; status: CardStatus }>,
-  context: { attempts?: readonly CardAttempt[]; quotaResetsAt?: string | null } = {},
+  context: {
+    attempts?: readonly CardAttempt[];
+    /** When the quota of a runtime comes back, or null when unknown. */
+    quotaResetsAt?: (runtime: string) => string | null;
+  } = {},
 ): { cards: CardLine[]; tasks: TaskLine[] } {
   const open = sessions.filter((s) => WORK_KINDS.has(s.kind) && s.state !== "ended");
   const lines: CardLine[] = [];
@@ -168,7 +195,7 @@ export function sidebarActivity(
     if (!RUNNING_COLUMNS.has(card.status)) continue;
     const mine = open.filter((s) => s.cardId === card.id).sort(newestFirst);
     const attempt = context.attempts?.find((a) => a.cardId === card.id);
-    const { phase, lead } = phaseOf(card.status, mine, attempt, context.quotaResetsAt ?? null);
+    const { phase, lead } = phaseOf(card.status, mine, attempt, context.quotaResetsAt);
     lines.push({
       cardId: card.id,
       title: mine.find((s) => s.kind === "fang")?.title ?? card.title,

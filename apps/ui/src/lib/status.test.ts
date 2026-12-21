@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentState } from "./status";
+import { agentState, quotaResetOf } from "./status";
 
 const fang = (state: string) => ({ kind: "fang", state });
 
@@ -51,5 +51,34 @@ describe("working shows only while a turn runs", () => {
 
   it("says working while a turn runs", () => {
     expect(agentState(fang("running"), "in_progress").label).toBe("working");
+  });
+});
+
+describe("when a paused card's quota comes back", () => {
+  const win = (usedPct: number | null, resetsAt: string | null) => ({ usedPct, resetsAt, minutes: null });
+  const now = Date.parse("2026-12-21T10:00:00.000Z");
+  const usage = [
+    {
+      runtime: "claude",
+      session: win(40, "2026-12-21T12:00:00.000Z"),
+      weekly: win(100, "2026-12-23T09:00:00.000Z"),
+    },
+    {
+      runtime: "codex",
+      session: win(100, "2026-12-21T11:00:00.000Z"),
+      weekly: win(10, "2026-12-27T00:00:00.000Z"),
+    },
+  ] as never;
+
+  it("reads the runtime of the session, never the first runtime listed", () => {
+    expect(quotaResetOf(usage, "codex", now)).toBe("2026-12-21T11:00:00.000Z");
+  });
+
+  it("reads the window that is used up, even when it is not the session window", () => {
+    expect(quotaResetOf(usage, "claude", now)).toBe("2026-12-23T09:00:00.000Z");
+  });
+
+  it("knows nothing for a runtime without a reading", () => {
+    expect(quotaResetOf(usage, "other", now)).toBeNull();
   });
 });
