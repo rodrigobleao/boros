@@ -435,11 +435,18 @@ time and its source.
   proves room on both: each window of it the log holds as refused ends, whichever refusal the work itself waited
   on.
 
-  | State | Refusal | Reset time passed, or a reading shows the reset | Accepted try | Failed try (an error that is not quota) | Limits changed |
-  | --- | --- | --- | --- | --- | --- |
-  | clear | `quota.refused` → refused | `quota.reset` (the usual reset), stays clear | nothing (a **duplicate** of the try that ended the refusal, or one that is **late**, after the reset), unless the stored reading says the limits changed: then `quota.limits_changed` | nothing | `quota.limits_changed`, stays clear |
-  | refused | nothing for the same reset time (a retry refused again, a replayed refusal); `quota.refused` again when the reset time differs | `quota.reset` → clear | `quota.reset` → clear, once; when the stored reading says the limits changed, `quota.limits_changed` first and then `quota.reset`, so the narration says that the work resumed | nothing: the work stays paused and tries again | `quota.limits_changed`, stays refused: the readings are cleared, and the work that waited is not yet taken. Its next accepted try records the `quota.reset`; a refusal it meets is recorded as a new `quota.refused` |
+  | State | Refusal | Announced reset (see below) | Reset time passed with no call of boros in the window | Accepted try | Failed try (an error that is not quota) | Limits changed |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | clear | `quota.refused` → refused | `quota.reset` (the usual reset), stays clear | nothing | nothing (a **duplicate** of the try that ended the refusal, or one that is **late**, after the reset), unless the stored reading says the limits changed: then `quota.limits_changed` | nothing | `quota.limits_changed`, stays clear |
+  | refused | nothing for the same reset time (a retry refused again, a replayed refusal); `quota.refused` again when the reset time differs | `quota.reset` → clear | nothing, stays refused: only an accepted try ends it | `quota.reset` → clear, once; when the stored reading says the limits changed, `quota.limits_changed` first and then `quota.reset`, so the narration says that the work resumed | nothing: the work stays paused and tries again | `quota.limits_changed`, stays refused: the readings are cleared, and the work that waited is not yet taken. Its next accepted try records the `quota.reset`; a refusal it meets is recorded as a new `quota.refused` |
 
+  The clock alone never records a reset. A reset is **announced**, and recorded as `quota.reset`, in two cases, once
+  per window and reset time. A reading of the runtime shows the window's next reset time: no call is needed. Or the
+  reset time of the stored reading has passed, by less than the window's length, and boros made at least one call on
+  that runtime since the window started (the tick's check, `checkResets`): boros can only say a window it consumed
+  has reset. A window boros made no call on, a refusal that named no reset time and a reading whose reset passed
+  more than a window's length ago record nothing when the time passes: a refused window then stays refused until an
+  accepted try ends it, and the paused work still tries again every `feast.quotaRetryMinutes`.
   A change of limits never stands for the reset, whether it is recorded before the accepted try (a reading the try
   itself reports before its answer) or found by it, so the work's resumption is always narrated as `quota.reset`.
   A refusal that comes right after a window's reset is tried again a minute later (FIX-253): that retry is no reset

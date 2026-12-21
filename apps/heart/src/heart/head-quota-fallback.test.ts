@@ -1,6 +1,7 @@
 import { Card } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { newCard, replaceHeart, setup, stopHeart, until } from "../../test/heart-setup";
+import { refusedWindows } from "../events/feast";
 import { Heart } from "../heart";
 import { FakeAdapter, type FakeScript } from "../runtimes/fake";
 
@@ -838,6 +839,61 @@ describe("a refused window's resumption in the event log (boros#1600; the table 
     // The runtime takes the retry: only now is the refusal over.
     t.heart().quotaRestored("claude", "session", new Date(T0));
     expect(logged()).toEqual(["quota.reset", "quota.refused", "quota.reset"]);
+  });
+
+  it("records a reset when the reset time passes only for a window boros made a call on, refused or clear, and when a reading shows it", async () => {
+    const t = fallbackSetup(["claude-opus"]);
+    const logged = (window: string) =>
+      t.db
+        .all<{ kind: string }>(
+          "SELECT kind FROM events WHERE kind LIKE 'quota.%' AND json_extract(data, '$.window') = ? ORDER BY seq",
+          window,
+        )
+        .map((e) => e.kind);
+    const usage = t.heart().usage;
+    const reading = { type: "rate_limit" as const, source: "fake" };
+    const session = { ...reading, window: "session" as const, windowMinutes: 300 };
+    const weekly = { ...reading, window: "weekly" as const, windowMinutes: 7 * 1440 };
+    const called = (at: number) =>
+      t.db.run(
+        `INSERT INTO llm_calls (semconv_version, at, provider, runtime, request_model, input_tokens, output_tokens,
+           cache_read_input_tokens, cache_creation_input_tokens, cache_creation_1h_input_tokens, web_search_requests,
+           session_id, phase, attempt, source, price_table_version)
+         VALUES ('v', ?, 'p', 'claude', 'm', 1, 1, 0, 0, 0, 0, 's', 'review', 1, 'call', 'v')`,
+        new Date(at).toISOString(),
+      );
+    // The session window is refused and the weekly one is clear; both name a reset an hour ahead.
+    const first = new Date(T0 + HOUR).toISOString();
+    usage.onRateLimit("claude", { ...session, utilization: 1, resetsAt: first, rejected: true });
+    usage.onRateLimit("claude", { ...weekly, utilization: 0.5, resetsAt: first, rejected: false });
+    expect(logged("session")).toEqual(["quota.refused"]);
+    expect(logged("weekly")).toEqual([]);
+
+    // The reset time passes with no call of boros on the runtime in either window: the clock alone records nothing.
+    t.advance(HOUR + MINUTE);
+    usage.checkResets();
+    expect(logged("session")).toEqual(["quota.refused"]);
+    expect(logged("weekly")).toEqual([]);
+    expect(refusedWindows(t.db, "claude")).toEqual(["session"]);
+
+    // The refused window stays refused until a turn the runtime takes ends it.
+    t.heart().quotaRestored("claude", "session", new Date(T0));
+    expect(logged("session")).toEqual(["quota.refused", "quota.reset"]);
+
+    // With a call of boros in the window, the passed reset time is recorded for a refused and for a clear window.
+    const base = T0 + HOUR + MINUTE;
+    const next = new Date(base + HOUR).toISOString();
+    usage.onRateLimit("claude", { ...session, utilization: 1, resetsAt: next, rejected: true });
+    // A reading of the next weekly window shows the reset by itself, with no call needed.
+    usage.onRateLimit("claude", { ...weekly, utilization: 0.5, resetsAt: next, rejected: false });
+    expect(logged("session")).toEqual(["quota.refused", "quota.reset", "quota.refused"]);
+    expect(logged("weekly")).toEqual(["quota.reset"]);
+    called(base);
+    t.advance(HOUR + MINUTE);
+    usage.checkResets();
+    expect(logged("session")).toEqual(["quota.refused", "quota.reset", "quota.refused", "quota.reset"]);
+    expect(logged("weekly")).toEqual(["quota.reset", "quota.reset"]);
+    expect(refusedWindows(t.db, "claude")).toEqual([]);
   });
 
   it("ends every refused window of the runtime that took the turn, whichever refusal the work waited on, and no other runtime's", async () => {
