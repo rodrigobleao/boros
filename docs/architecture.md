@@ -327,7 +327,11 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   notification keeps the producer's whole text for the detail screen.
 - **Digest** (`digest/`): the undo log of head card actions, with each card's previous state, and each project's
   digest: an inbox of provisional decisions, actions to undo, what nightly grooming did, failures, parked cards and
-  merges, sent once a day when there is something new, with its open and veto rates (ADR 0026).
+  merges, sent once a day when there is something new, with its open and veto rates (ADR 0026). Only an irreversible
+  step waits for the user (`scheduler/risk.ts` irreversibleKind, ADR 0113); every other card and action goes on
+  without them, whatever its risk level, and the digest lists it: an action with its undo, a merged card with the
+  risk it merged at (`risk high: merged without waiting for the user`, marked `(high risk)` in the text digest's
+  Merged line; boros#1594).
 - **Settings** (`settings/`): defaults from `brain/defaults.d/` (one file per section, ADR 0080) merged with your
   overrides; validated, with a change log; invariants such as "every role has an enabled runtime" and "shares sum to 100".
 - **Heart loop** (`heart.ts`, its methods by subject in `heart/`): every few seconds — asks the economy what may
@@ -911,7 +915,7 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
    changes `brain/constitution.md`, deletes data, spends money or publishes outside the project
    (`scheduler/risk.ts` irreversibleKind; the request and the card's issue say which, boros#156,
    [ADR 0113](adr/0113-irreversible-merge-approval.md)). Every other card merges without waiting, whatever its risk
-   and `quality.approvalRisks`. A card
+   and `quality.approvalRisks`, and the digest lists it with that risk for you to audit (boros#1594). A card
    whose write scope can touch one of its project's own protected patterns (`scope.projects[<slug>]` in the
    settings; for boros: Constitution, defaults, sandbox, scheduler, merge rules, scope widening, update, safety,
    settings schema) is always high risk, and so is every card of `boros-prey`. The generic `scope.protected` list

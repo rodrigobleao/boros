@@ -129,6 +129,10 @@ export const IDLE_MINUTES_REF = "idle-minutes:";
 /** Refs of non-critical incidents (boros#1237): notes, recorded when the incident changes. */
 export const INCIDENT_REF = "incident:";
 const recorded = (ref: string) => ref.startsWith(EXTENSION_REF) || ref.startsWith(RELEASE_REF);
+/** The detail of a merged item: the risk its card merged at, without waiting for the user (boros#1594). */
+export function mergedDetail(risk: Card["risk"]): string {
+  return `risk ${risk}: merged without waiting for the user`;
+}
 /** Kinds of routine items: they expire after notifications.routineExpiryDays (HEART-80); the others never do. */
 export const ROUTINE_KINDS = ["merged", "action", "note"] as const satisfies readonly DigestKind[];
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -180,15 +184,20 @@ const minutes = (hhmm: string) => {
 export class DigestService {
   constructor(private readonly d: DigestDeps) {}
 
-  /** A merged card goes in the next digest, collapsed with the others into one line. */
-  recordMerged(project: string, card: Pick<Card, "id" | "title">): void {
+  /**
+   * A merged card goes in the next digest, collapsed with the others into one line. Only an irreversible step waits
+   * for the user (boros#156, boros#1594): every other card merges without waiting, whatever its risk, so its item
+   * keeps the risk it merged at for the user to audit.
+   */
+  recordMerged(project: string, card: Pick<Card, "id" | "title"> & { risk?: Card["risk"] }): void {
     this.d.db.run(
-      `INSERT INTO digest_items (project, kind, ref, card_id, title, detail, created_at) VALUES (?, 'merged', ?, ?, ?, '', ?)
+      `INSERT INTO digest_items (project, kind, ref, card_id, title, detail, created_at) VALUES (?, 'merged', ?, ?, ?, ?, ?)
        ON CONFLICT(project, kind, ref) DO NOTHING`,
       project,
       card.id,
       card.id,
       card.title,
+      card.risk ? mergedDetail(card.risk) : "",
       this.d.now().toISOString(),
     );
   }
@@ -857,7 +866,7 @@ function burnText(s: SloResultView): string {
 
 /**
  * A digest as text, in its order: decisions to audit, actions to undo, what nightly grooming did with the critical path
- * of the Ready cards, failures and parked cards, notes, why Ready cards did not run, merged cards in one line, quota, boros's SLOs, the week's review findings opened late, then the week's flow metrics (last, so a notification cut short keeps
+ * of the Ready cards, failures and parked cards, notes, why Ready cards did not run, merged cards in one line (high-risk ones marked), quota, boros's SLOs, the week's review findings opened late, then the week's flow metrics (last, so a notification cut short keeps
  * what waits for the user).
  */
 export function digestText(
@@ -903,7 +912,13 @@ export function digestText(
   const merged = digest.items.filter((i) => i.kind === "merged");
   if (merged.length > 0)
     lines.push(
-      `Merged (${merged.length}): ${merged.map((i) => displayCardRef(i.ref, digest.singleRepo === true)).join(", ")}`,
+      `Merged (${merged.length}): ${merged
+        .map((i) => {
+          const ref = displayCardRef(i.ref, digest.singleRepo === true);
+          // A high-risk card merged without waiting (boros#1594): the line says so, for the user to audit it.
+          return i.detail === mergedDetail("high") ? `${ref} (high risk)` : ref;
+        })
+        .join(", ")}`,
     );
   if (digest.sweep) lines.push(...sweepText(digest.sweep));
   if (digest.quota.length > 0) lines.push(`Quota: ${digest.quota.join("; ")}`);

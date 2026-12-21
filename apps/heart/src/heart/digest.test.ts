@@ -1,6 +1,6 @@
 import { Card } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
-import { newCard, report, setup, stopHeart } from "../../test/heart-setup";
+import { approve, createCards, newCard, report, setup, stopHeart } from "../../test/heart-setup";
 
 afterEach(stopHeart);
 
@@ -145,5 +145,40 @@ describe("the digest's spend line (boros#1703, ADR 0117)", () => {
       "Spend of the last 7 days: 1.0M tokens; merged cards by review rounds: 1 review round 1 card, 100k tokens ($1.00) each, 3 review rounds 2 cards, 300k tokens ($4.50) each; upkeep (lessons and sweep) 30%; rescue 10%",
     );
     expect((await t.heart.digestOf("app")).quota).toContain(line);
+  });
+});
+
+describe("cards and actions that did not wait (boros#1594)", () => {
+  it("runs a high-risk card and its action without waiting for the user, and lists both in the digest", async () => {
+    const t = setup({
+      respond: (o) => {
+        if (o.level === "planner")
+          return `\`\`\`boros-action\n${JSON.stringify({ action: "create_cards", cards: [newCard("APP-1", { risk: "high" })] })}\n\`\`\``;
+        return o.level === "investigator" ? approve : report("done", { lessons: [] });
+      },
+      writes: { "src/a.ts": "a\n" },
+    });
+    // Even a setting that names every risk level makes nothing wait: only an irreversible step does.
+    t.settings.update({ quality: { approvalRisks: ["low", "medium", "high"] } });
+    await createCards(t.heart, []);
+    expect(t.heart.listPendingActions()).toEqual([]);
+    await t.heart.command("app", "bite");
+    await t.heart.idle();
+
+    const card = t.backend.cards.get("app/APP-1");
+    expect(card).toMatchObject({ risk: "high", status: "done" });
+    expect(t.heart.runner.pendingApprovals()).toEqual([]);
+    expect(t.heart.listPendingActions()).toEqual([]);
+    expect(t.backend.prs.at(-1)).toMatchObject({ card: "APP-1", merged: true });
+
+    const items = (await t.heart.digestOf("app")).items.filter(
+      (i) => i.kind === "action" || i.kind === "merged",
+    );
+    expect(items.map((i) => [i.kind, i.ref])).toEqual([
+      ["action", "U-1"],
+      ["merged", "APP-1"],
+    ]);
+    expect(items[0]?.detail).toContain("risk high");
+    expect(items[1]?.detail).toBe("risk high: merged without waiting for the user");
   });
 });

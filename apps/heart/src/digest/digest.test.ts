@@ -93,6 +93,18 @@ describe("the digest", () => {
     expect(text).toContain("Merged (2): APP-4, APP-5");
   });
 
+  it("keeps the risk each merged card merged at, and marks the high-risk ones in the text (boros#1594)", async () => {
+    const t = setup();
+    t.digest.recordMerged("app", { id: "APP-4", title: "Card APP-4", risk: "low" });
+    t.digest.recordMerged("app", { id: "APP-5", title: "Card APP-5", risk: "high" });
+    const view = await t.digest.view("app");
+    expect(view.items.map((i) => [i.ref, i.detail])).toEqual([
+      ["APP-4", "risk low: merged without waiting for the user"],
+      ["APP-5", "risk high: merged without waiting for the user"],
+    ]);
+    expect(digestText(view)).toContain("Merged (2): APP-4, APP-5 (high risk)");
+  });
+
   it("keeps a note once per ref, after failures and before merged cards", async () => {
     const t = setup();
     t.sources.stuck.push({ card: blocked, why: "CI failed" });
