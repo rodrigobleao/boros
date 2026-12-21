@@ -4,10 +4,16 @@ import { z } from "zod";
 import type { Heart } from "../heart";
 import { actAsGrooming } from "../loops/grooming";
 import { groomingProject, interruptedGrooming, refuseOutsideGrooming } from "../loops/grooming-guard";
-import { PREY_SLUG } from "../projects";
+import { BOROS_SLUG, PREY_SLUG } from "../projects";
 import { actionCards, dependsOnFailed, HeadAction, needsTap, resolveActionRefs } from "../sessions/protocol";
 import { holdsChanges, replacing } from "./actions";
-import { actionName, describeAction, type FailedAction, type HeadBlock } from "./support";
+import {
+  actionName,
+  describeAction,
+  describeHeartAction,
+  type FailedAction,
+  type HeadBlock,
+} from "./support";
 
 /**
  * The actions of one head message, persisted (FIX-104): each one ends done, failed or not run, and says so in the
@@ -588,6 +594,18 @@ export class HeartHeadBatches {
         return hasEffect(action, card)
           ? done(`${card.id} is ${card.status}: ${action.action} is done`)
           : null;
+      }
+      case "restart_heart":
+      case "update_heart": {
+        // The action audits itself before it restarts the heart, and the restart exits the process inside it (the
+        // updater's inside updateNow), so its row stays 'running': the entry of this batch shows it ran, and the
+        // heart that booted is the effect. Running it again would answer 'already current' (clearing the restart
+        // announcement) or restart a second time.
+        const summary = describeHeartAction(action);
+        const audited = this.undoLog
+          .list(batch.project ?? BOROS_SLUG)
+          .some((e) => e.summary === summary && e.at >= batch.created_at);
+        return audited ? done(`${action.action} is done: the heart restarted`) : null;
       }
       default:
         return null;

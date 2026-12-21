@@ -198,9 +198,12 @@ export class HeartInterviews {
           if (opts.resuming && this.pauseHead(info, refusal, message, paused, sent)) return handedOver;
         } else {
           if (opts.resuming) this.answeredHead(info.id, opts.resuming);
-          // A failover during the send can have moved the live session to another runtime: restore that one.
-          const runtime = this.sessions.get(info.id)?.runtime ?? info.runtime;
-          this.quotaRestored(runtime, paused.window, new Date(paused.since));
+          // The runtime that took this turn has room again, and only that one: when the paused runtime refused
+          // again and another AI of the chain answered (boros#1285), the chat is on that AI now, and the answer
+          // says nothing about the runtime that refused, nor does that refusal's window name one of this AI's.
+          const answeredOn = this.sessions.get(info.id)?.runtime ?? info.runtime;
+          const window = answeredOn === paused.runtime ? paused.window : null;
+          this.quotaRestored(answeredOn, window, new Date(paused.since));
         }
       }
       accepted = !turn.isError;
