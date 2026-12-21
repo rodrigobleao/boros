@@ -1,0 +1,48 @@
+import * as fc from "fast-check";
+import type { Actor } from "../envelope/actor.ts";
+import type { CommandMeta } from "../envelope/command.ts";
+import { type EventPlacement, FIRST_SEQUENCE, SequenceSchema } from "../envelope/event.ts";
+import {
+  ActorIdSchema,
+  CommandIdSchema,
+  EventIdSchema,
+  OrganizationIdSchema,
+  ProjectIdSchema,
+  StreamIdSchema,
+} from "../shared/ids.ts";
+import { InstantSchema } from "../shared/instant.ts";
+
+/** Generators of valid kernel values for property tests. Each one goes through the real schema. */
+
+export const idText = fc.stringMatching(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/);
+
+export const organizationId = idText.map((raw) => OrganizationIdSchema.parse(raw));
+export const projectId = idText.map((raw) => ProjectIdSchema.parse(raw));
+export const actorId = idText.map((raw) => ActorIdSchema.parse(raw));
+export const streamId = idText.map((raw) => StreamIdSchema.parse(raw));
+export const commandId = idText.map((raw) => CommandIdSchema.parse(raw));
+export const eventId = idText.map((raw) => EventIdSchema.parse(raw));
+
+export const instant = fc.nat().map((ms) => InstantSchema.parse(ms));
+export const sequence = fc.integer({ min: FIRST_SEQUENCE }).map((position) => SequenceSchema.parse(position));
+
+export const actor: fc.Arbitrary<Actor> = fc.oneof(
+  fc.record({ kind: fc.constant("person" as const), id: actorId }),
+  fc.record({ kind: fc.constant("service" as const), id: actorId }),
+  fc.constant({ kind: "system" as const }),
+);
+
+export const commandMeta: fc.Arbitrary<CommandMeta> = fc.record({
+  id: commandId,
+  organization: organizationId,
+  project: projectId,
+  actor,
+  issuedAt: instant,
+});
+
+export const eventPlacement: fc.Arbitrary<EventPlacement> = fc.record({
+  id: eventId,
+  stream: streamId,
+  sequence,
+  occurredAt: instant,
+});

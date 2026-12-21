@@ -1,0 +1,16 @@
+{
+  "name": "@boros/kernel",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The pure core of boros: states, rules and envelopes. No I/O, no clock, no randomness.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  }
+}
