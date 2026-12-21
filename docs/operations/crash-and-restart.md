@@ -7,6 +7,7 @@ The heart is meant to be safe to kill at any moment (`kill -9`, crash, reboot, p
 | a fang works | the fang keeps running in the session supervisor and finishes its turn (at most 30 minutes); then the card goes back to Ready and runs again, on its branch with the work it had, and on its pull request when it had one |
 | a reviewer works | the card goes back to Ready and runs again, as above |
 | a chat's head answers | the same head keeps answering in the session supervisor; an inspector call it made is answered by the new heart, and its answer reaches the chat and its actions run |
+| a user message's Head turn is cut | the message is marked interrupted at boot and the chat is told at once; once its stored action batches finish, it is answered again in the same chat. Cut again during its second take-up, it is not answered: it ends failed and the chat says to send it again ([ADR 0118](../adr/0118-head-message-state.md)) |
 | a card waits for the runtime's quota | the same; if the quota is still used up, it pauses again |
 | a card is held because boros is offline | it stays In progress and resumes in its own session once the internet answers |
 | a card awaits your approval | it still waits, with the same pull request; no agent runs |
@@ -23,7 +24,8 @@ on its branch), and the next session starts a new supervisor. A self-update that
 `package.json`) replaces it by itself after the drain before a
 supervisor update (see [releases](releases-and-rollback.md)): its sessions end cleanly, never lost, and the next heart
 starts the new supervisor. When the heart attaches, both agree on a protocol version: a heart one version ahead speaks
-the older supervisor's, and a heart that cannot speak it refuses it with the reason in its log.
+the older supervisor's, and a heart that cannot speak it refuses it with the reason in its log. An update that ends
+Head sessions also waits up to `scheduler.updateHeadTurnMinutes` for a Head turn under way ([settings](settings.md)).
 
 **A restart on purpose.** A head or the operator restarts the heart with `restart_heart` (HEART-157), without Face
 ID: the heart restarts through its launchd agent on the code it runs, the sessions keep running in the supervisor and
@@ -34,7 +36,9 @@ the next allowed time. Each restart is in the digest with its reason.
 
 **The crash-only suite** (`pnpm test:crash`, part of `pnpm check` and a CI job on every pull request) proves this:
 each test of `apps/heart/test/crash` runs a heart in a process of its own, on the fake agents and a local GitHub,
-sends it SIGKILL in one of these states and starts another on the same folders.
+sends it SIGKILL in one of these states and starts another on the same folders. It has no case for a cut Head
+message: that row is proved by `apps/heart/src/heart/head-resume.test.ts`, which restarts the heart on the same
+database.
 
 ## The rescue round
 
