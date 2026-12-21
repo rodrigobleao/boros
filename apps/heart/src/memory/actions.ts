@@ -44,19 +44,21 @@ function scopeOf(chatProject: string | null, action: MemoryAction): MemoryScope 
 /**
  * Run a memory action for a head: validated, written at once to the settings repository, recorded with its source
  * chat, listed in the digest and kept for an undo. Throws with the reason (and changes nothing) when refused.
- * Resolves with the result for the head.
+ * Resolves with the result for the head. `source` replaces the source chat when the item comes from elsewhere (the
+ * user message a messages analysis quoted, boros#795).
  */
 export function runMemoryAction(
   heart: Heart,
   chatProject: string | null,
   action: MemoryAction,
   origin: string | undefined,
+  source?: string,
 ): string {
   const store = memoryStore(heart);
   const scope = scopeOf(chatProject, action);
   const where = scope === "global" ? "global" : `project ${scope.project}`;
   const existing = store.list(scope).items.find((i) => i.name === action.name) ?? null;
-  const source = `chat ${origin ?? (chatProject ? `${chatProject} head` : "global head")}`;
+  const from = source ?? `chat ${origin ?? (chatProject ? `${chatProject} head` : "global head")}`;
   const refuse = (why: string): never => {
     throw new Error(`${action.action} refused: ${why}`);
   };
@@ -71,7 +73,7 @@ export function runMemoryAction(
         description: action.description,
         type: action.type,
         body: action.body,
-        source,
+        source: from,
       });
       break;
     case "update": {
@@ -81,7 +83,7 @@ export function runMemoryAction(
         description: action.description ?? existing.description,
         type: action.type ?? existing.type,
         body: action.body ?? existing.body,
-        source,
+        source: from,
       });
       break;
     }

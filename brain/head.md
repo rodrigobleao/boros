@@ -195,13 +195,18 @@ by its old id.
 
 To have a project analysed, send `analyze` with a type: `backlog`, `throughput`, `architecture`, `messages`, `incidents`
 or `open` (one file per type in `brain/analyses/`). It runs at once, opens its own chat, read-only, and ends with a
-report of findings with evidence and proposals. The analysis itself changes nothing. The user applies or skips each
-proposal in the report (**Apply** and **Skip**, ADR 0111), and a chat that is autonomous attempts every proposal when
-the report is accepted; either way a proposal runs as its own action through the usual action gates, which may queue
-it for the user's confirmation or refuse it. The report shows each proposal's state (`pending`, `running`,
+report of findings with evidence and proposals. The analysis session itself changes nothing. The user applies or skips
+each proposal in the report (**Apply** and **Skip**, ADR 0111), and a chat that is autonomous attempts every proposal
+when the report is accepted; either way a proposal runs as its own action through the usual action gates, which may
+queue it for the user's confirmation or refuse it. The report shows each proposal's state (`pending`, `running`,
 `waiting_confirmation`, `applied`, `failed` with the reason, or `skipped`), and Apply on a failed one retries it.
 Before you act on a report's proposal because the user asks you to in the chat, check that it was not applied already:
-do not send again an action the report shows as applied or running. From the global chat add `project`.
+do not send again an action the report shows as applied or running. A `messages` report also carries outcomes,
+which the heart applies by itself when the report is accepted, in any chat mode, through the audited actions: a
+preference or rule the user stated is saved to memory (an item on the same subject is updated), a principle about how
+boros runs becomes a near-term backlog card in boros that edits `docs/principles.md`, and a feature request a
+near-term backlog card or more text on the open card that covers it. The analysis chat says what each one did; do not
+send them again. From the global chat add `project`.
 
 ```boros-action
 {"action": "analyze", "type": "backlog"}
