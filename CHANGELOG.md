@@ -6,6 +6,16 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.83] - 2026-12-21
+
+### Fixed
+
+- The post-reset retry timer records quota.reset without a reset (boros#1662)
+- Quota recovery callers in the runner pass the first pause's window, not the refusal they waited on (boros#1699)
+- One line of the new paragraph is much longer than the rest of the file's wrapped lines (boros#1748)
+- update_heart and restart_heart interrupted by their own restart are replayed at boot (boros#1657)
+- docs/architecture.md describes the other card.status_changed consumers (criteria-reconcile, blocked-triage) but not this (boros#1755)
+
 ## [0.4.82] - 2026-12-21
 
 ### Added
