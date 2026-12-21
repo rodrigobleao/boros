@@ -8,6 +8,11 @@ import { baseOf, QuotaParked, type QuotaPauseMatch } from "./support";
 /** The cards (project/card) of each runner waiting in this process for a quota reset (see `quotaPausedCards`). */
 const quotaWaits = new WeakMap<CardRunner, Set<string>>();
 
+type Refusal = { runtime: RuntimeId | null; window: QuotaWindow };
+
+/** The last quota refusal each session waited on (runtime and window), kept until a turn is accepted again. */
+const lastRefusals = new WeakMap<CardRunner, Map<string, Refusal>>();
+
 /**
  * The cards (project/card) waiting in this process for their runtime's quota to reset: no agent turn of theirs runs,
  * and their wake-up is stored (HEART-23), so a restart checkpoints them and they resume when it is due (boros#1704).
@@ -135,8 +140,15 @@ export class RunnerParking {
     paused: { window: QuotaWindow; since: Date },
   ): void {
     this.d.tell(project.slug, sessionId, `Resumed: the runtime accepts work again.`);
+    // The last refusal waited on, not the first pause's window: a fallback or a later refusal may have moved both.
+    // A refusal of another runtime than the one that answered says nothing about the answering runtime's windows.
+    const refusal = lastRefusals.get(this)?.get(sessionId) ?? null;
+    lastRefusals.get(this)?.delete(sessionId);
     const runtime = this.d.sessions.get(sessionId)?.runtime;
-    if (runtime) this.d.quotaRestored?.(runtime, paused.window, paused.since);
+    if (runtime) {
+      const window = refusal && refusal.runtime === runtime ? refusal.window : null;
+      this.d.quotaRestored?.(runtime, window, paused.since);
+    }
   }
 
   /**
@@ -176,6 +188,10 @@ export class RunnerParking {
     const window: QuotaWindow = quota.window === "weekly" ? "weekly" : "session";
     const runtime = this.d.sessions.get(sessionId)?.runtime ?? null;
     const now = this.clock();
+    // The refusal the card waits on now, whatever window or runtime an earlier pause of it was on (boros#1699).
+    const refusals = lastRefusals.get(this) ?? new Map();
+    lastRefusals.set(this, refusals);
+    refusals.set(sessionId, { runtime, window });
     const next = nextWakeup({
       now,
       previous: this.d.wakeups?.get(project.slug, card.id) ?? null,
