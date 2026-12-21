@@ -118,6 +118,7 @@ export class HeartLifecycle {
         // A restart a heart action asked for is told in the chat that asked (HEART-157).
         this.inBackground(this.announceRestart(resumed), "telling the chat that asked for the restart");
       })
+      .then(() => this.endFinishedCardSessions())
       .then(() => this.readQuotas(true))
       .then(() => Promise.all(this.projects.list().map((p) => this.refreshStatus(p.slug))))
       // The first sweep removes the temp folders of sessions that did not outlive the restart; those reattached to
@@ -126,7 +127,11 @@ export class HeartLifecycle {
       // Agent turns never hold up recovery: lick all resumes last, its interviews in the background.
       .then(() => this.resumeInterviews())
       .catch((e) => this.problem(e));
-    this.timer = setInterval(() => this.wake(), tickMs);
+    this.timer = setInterval(() => {
+      // Sessions of a card already done or cancelled end on every interval, before the tick (boros#1709).
+      this.endFinishedCardSessions();
+      this.wake();
+    }, tickMs);
     this.janitorTimer = setInterval(() => void this.sweepDisk(), this.d.janitorEveryMs ?? JANITOR_EVERY_MS);
     // A heart left behind the newest release for an hour outside a drain opens one incident for that tag (HEART-159).
     clearInterval(releaseLagTimers.get(this));
