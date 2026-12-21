@@ -6,6 +6,17 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.82] - 2026-12-21
+
+### Added
+
+- Stop posting card, quota and operator events in the Boros Head chat (boros#1600)
+
+### Fixed
+
+- A restart never loses what the user asked the Head (boros#1717)
+- Flaky test: src/heart/resume-merge-queue.test.ts > cards a restart interrupted resume through a full merge queue (FIX-24 (boros#1728)
+
 ## [0.4.81] - 2026-12-21
 
 ### Fixed
