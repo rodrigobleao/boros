@@ -98,6 +98,7 @@ import {
 } from "../scheduler/waits";
 import { HeadAction } from "../sessions/protocol";
 import { needsPlanning } from "./backlog-pull";
+import { quietNote } from "./card-changes";
 import { isHeartCard } from "./support";
 import { tickSteps } from "./tick-step";
 
@@ -307,7 +308,7 @@ export class HeartScheduling {
         if (!cards) continue;
         const created = await this.sweeps.tick(project, cards);
         if (created.length > 0) {
-          this.noteForHead(project.slug, `Sweep cards created from the sweep ledger: ${created.join(", ")}.`);
+          quietNote(this, project.slug, `Sweep cards created from the sweep ledger: ${created.join(", ")}.`);
           this.wake();
         }
       }
@@ -1588,10 +1589,7 @@ export class HeartScheduling {
       const victim = pickPreemptable(candidates, cards);
       if (!victim || !this.runner.requestPause(slug, victim.id, [id])) continue;
       this.preempting.set(key, `${slug}/${victim.id}`);
-      this.noteForHead(
-        slug,
-        `${victim.id} yields its slot to ${id}, a fix for a bug that blocks every card.`,
-      );
+      quietNote(this, slug, `${victim.id} yields its slot to ${id}, a fix for a bug that blocks every card.`);
     }
   }
 
@@ -2062,7 +2060,7 @@ export class HeartScheduling {
       if (runs.told.has(key)) return;
       runs.told.add(key);
       this.d.log?.warn(`${project.slug}: ${text}`);
-      this.noteForHead(project.slug, text);
+      quietNote(this, project.slug, text);
     };
     for (const cycle of plan.cycles)
       once(
@@ -2115,7 +2113,7 @@ export class HeartScheduling {
                 runs.told.add(key);
                 const text = `${c.id} cannot be promoted by boros (${promotionReason(p)}): its write scope is above scheduler.scopeCap and the split failed (${r.ok ? "no piece" : r.reason}). Split it with update_card or promote_card.`;
                 this.d.log?.warn(`${project.slug}: ${text}`);
-                this.noteForHead(project.slug, text);
+                quietNote(this, project.slug, text);
               }
             })
             .finally(() => {

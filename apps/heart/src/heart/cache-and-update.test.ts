@@ -1184,3 +1184,39 @@ describe("open issues lose their old id title prefix once (boros#850)", () => {
     expect(found.ok && found.card.id).toBe("web#1");
   });
 });
+
+describe("routine scheduling notes stay out of the Boros Head chat (boros#1653)", () => {
+  it("tells the head about a backlog cycle without posting a chat message", async () => {
+    const t = setup({ respond: () => "ok" });
+    const project = t.heart.projects.get("app");
+    for (const [id, status, dep] of [
+      ["APP-1", "ready", "APP-2"],
+      ["APP-2", "backlog", "APP-3"],
+      ["APP-3", "backlog", "APP-2"],
+    ] as const)
+      await t.backend.createCard(
+        project,
+        Card.parse({
+          ...newCard(id),
+          project: "app",
+          createdAt: "2026-12-08T00:00:00Z",
+          status,
+          ...(status === "backlog" ? { backlog: "near-term" } : {}),
+          dependsOn: [dep],
+        }),
+      );
+    const head = t.heart.createChat("app");
+    const posted: string[] = [];
+    t.heart.hub.subscribe("*", (m) => {
+      if (m.type === "chat.message") posted.push(m.message.text);
+    });
+    t.heart.economy.setEat("app", "eating", null);
+    await t.heart.tick();
+    await t.heart.idle();
+
+    const heard = [...t.heart.headNotes.values()].flat().filter((n) => n.includes("depend on one another"));
+    expect(heard).toHaveLength(1);
+    expect(posted.filter((p) => p.includes("depend on one another"))).toEqual([]);
+    expect(head.id).toBeTruthy();
+  });
+});
