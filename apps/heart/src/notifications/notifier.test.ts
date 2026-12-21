@@ -1,5 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { type EventName, NOTIFICATION_KIND_OF } from "@boros/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { tempDir } from "../../test/temp";
 import { Hub } from "../core/hub";
@@ -23,6 +24,8 @@ vi.mock("web-push", () => ({
     return { statusCode: 201 };
   },
 }));
+
+import { noticeProblems } from "./format";
 
 const { Notifier, pushHealth, SUBSCRIPTIONS_FILE } = await import("./notifier");
 const brain = join(import.meta.dirname, "../../../../brain");
@@ -76,14 +79,14 @@ describe("push notifications", () => {
     expect(pushHealth(db)).toEqual({ devices: 1, problems: [] });
   });
 
-  it("keeps a long body whole in the notification center and shortens only the push", async () => {
+  it("keeps a long body whole in the notification center and shortens the push to one short line", async () => {
     const { n } = setup();
     sent.payloads = [];
     const body = "Which database? ".repeat(400);
     await n.emit("card.needs_decision", "APP-1 needs you", body);
     expect(n.list()[0]?.body).toBe(body);
     const pushed = JSON.parse(sent.payloads[0] ?? "{}") as { body: string };
-    expect(pushed.body.length).toBe(1000);
+    expect(pushed.body.length).toBeLessThanOrEqual(90);
     expect(pushed.body.endsWith("…")).toBe(true);
   });
 
@@ -262,5 +265,104 @@ describe("a level for one notification (HEART-183)", () => {
       false,
     );
     expect(n.sent("breaker.opened", [], ...around)).toBe(false);
+  });
+});
+
+describe("what the phone shows for every event", () => {
+  beforeEach(() => {
+    sent.reply = [];
+    sent.payloads = [];
+  });
+
+  /** What producers outside the formatter still write: card ids, ISO times, links, raw errors, long text. */
+  const RAW: Array<{ title: string; body: string }> = [
+    {
+      title: "APP-1 parked until 2026-12-21T16:30:00.000Z",
+      body: "Quota is out. It resumes at 2026-12-21T16:30:00.000Z",
+    },
+    { title: "APP-1: PR opened", body: "https://github.com/acme/app/pull/12" },
+    {
+      title: "APP-1 blocked",
+      body: 'Invalid write_request for APP-1 on main: [{"path":["files",0],"message":"Required"}]',
+    },
+    {
+      title: "APP-1 needs you",
+      body: "Which database should it use?\nsqlite keeps it simple\npostgres scales\nreply with the name",
+    },
+    { title: "Paused", body: "Paused until 14:05 UTC: background work. ".repeat(12) },
+    { title: "APP-1 merged", body: "[true]" },
+  ];
+
+  it("shows no ISO time, UTC, JSON, link, card id or body over the limit for any event, and stores the whole text", async () => {
+    const { n, db } = setup();
+    db.run(
+      "INSERT INTO cards (project, id, status, risk, json, updated_at) VALUES ('app', 'APP-1', 'ready', 'low', ?, 'x')",
+      JSON.stringify({ id: "APP-1", title: "Add password reset" }),
+    );
+    const events = Object.keys(NOTIFICATION_KIND_OF) as EventName[];
+    for (const event of events)
+      for (const raw of RAW)
+        await n.emit(event, raw.title, raw.body, "/p/app/board", { level: "time_sensitive" });
+    expect(sent.payloads).toHaveLength(events.length * RAW.length);
+    for (const payload of sent.payloads) {
+      const { title, body } = JSON.parse(payload) as { title: string; body: string };
+      expect(noticeProblems(title, body), `${title} / ${body}`).toEqual([]);
+      expect(`${title}\n${body}`).not.toMatch(/APP-1|https?:|write_request/);
+    }
+    const first = JSON.parse(sent.payloads[0] ?? "{}") as { title: string; body: string };
+    expect(first.title).toMatch(/^Add password reset parked until/);
+    // The detail screen keeps what the producer wrote.
+    const stored = n.list(1000).find((r) => r.title === "APP-1 blocked");
+    expect(stored?.body).toContain("write_request");
+    expect(stored?.body).toContain('"path"');
+  });
+
+  it("pushes a body that already reads well as it was written, both lines", async () => {
+    const { n } = setup();
+    const bodies = [
+      "Spend is high: background work waits until 02:01, holding about $47/h.\nThe 2 cards under way go on.",
+      "3 failures on api.github.com in 1/2 min\nboros tries again.",
+      "OAuth/OIDC login, node.js upgrade\nOpen Approvals to review each one.",
+    ];
+    for (const body of bodies)
+      await n.emit("heart.problem", "Spend alarm", body, undefined, { level: "time_sensitive" });
+    expect(sent.payloads.map((p) => (JSON.parse(p) as { body: string }).body)).toEqual(bodies);
+  });
+
+  it("tells a push no device received apart from one a device did", async () => {
+    const { n } = setup();
+    sent.reply = [{ statusCode: 500, body: "down" }];
+    await expect(n.emit("heart.problem", "t", "b", undefined, { level: "time_sensitive" })).resolves.toBe(
+      false,
+    );
+    await expect(n.emit("heart.problem", "u", "b", undefined, { level: "time_sensitive" })).resolves.toBe(
+      true,
+    );
+    const at = new Date(2026, 11, 7, 10, 0);
+    expect(n.sent("heart.problem", ["t"], at, at, { pushed: true })).toBe(false);
+    expect(n.sent("heart.problem", ["u"], at, at, { pushed: true })).toBe(true);
+  });
+
+  it("counts a push stored before deliveries were recorded as received, and a failed one since as not", async () => {
+    const { n, db } = setup();
+    const at = new Date(2026, 11, 7, 10, 0);
+    // What a release before the delivery record stored: the row alone.
+    db.run(
+      "INSERT INTO notifications (id, event, level, period, title, body, url, pushed, at) VALUES ('old', 'heart.problem', 'time_sensitive', 'work', 'old push', 'b', NULL, 1, ?)",
+      at.toISOString(),
+    );
+    db.run(
+      "INSERT INTO notifications (id, event, level, period, title, body, url, pushed, at) VALUES ('quiet', 'heart.problem', 'passive', 'work', 'old inbox', 'b', NULL, 0, ?)",
+      at.toISOString(),
+    );
+    expect(n.sent("heart.problem", ["old push"], at, at, { pushed: true })).toBe(true);
+    expect(n.sent("heart.problem", ["old inbox"], at, at, { pushed: true })).toBe(false);
+    // A delivered push leaves no record behind; an undelivered one keeps its own.
+    sent.reply = [{ statusCode: 500, body: "down" }];
+    await n.emit("heart.problem", "failed", "b", undefined, { level: "time_sensitive" });
+    await n.emit("heart.problem", "received", "b", undefined, { level: "time_sensitive" });
+    const marks = db.all<{ key: string }>("SELECT key FROM kv WHERE key LIKE 'push.undelivered:%'");
+    expect(marks).toHaveLength(1);
+    expect(n.sent("heart.problem", ["failed"], at, at, { pushed: true })).toBe(false);
   });
 });

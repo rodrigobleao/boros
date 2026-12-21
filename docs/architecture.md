@@ -318,7 +318,11 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   answer to that message ends the pause: a turn of the heart's meanwhile never replaces it, a further message of the
   user waits with it, and a lick all interview that gave up gets no failure turn (`interview.actionRetries` bounds it).
 - **Notifier** (`notifications/`): stores every event and pushes it by its level: `passive` never, `active` in the
-  work and awake periods, `time_sensitive` in every period (ADR 0026).
+  work and awake periods, `time_sensitive` in every period (ADR 0026). The push shows the phone view of the text
+  (`notifications/format.ts` `phoneView`): times in the user's zone on a 24-hour clock, cards by their short title,
+  no links, JSON, ids or setting names, and a body of at most two short lines. Each line is shown as written unless
+  it holds such machine detail, and then only up to it, never with words missing from its middle; the stored
+  notification keeps the producer's whole text for the detail screen.
 - **Digest** (`digest/`): the undo log of head card actions, with each card's previous state, and each project's
   digest: an inbox of provisional decisions, actions to undo, what nightly grooming did, failures, parked cards and
   merges, sent once a day when there is something new, with its open and veto rates (ADR 0026).
@@ -579,8 +583,11 @@ One open problem is one incident (HEART-98, `apps/heart/src/incidents/`). After 
   sends one `heart.problem` notification per `incident.changed` event, whoever made the change. A repeat records no
   event, so it sends nothing; a severity that rises records a change from the state to itself (the incident got
   worse). Only a critical incident pushes (`incidentLevel`, `time_sensitive`); any other is stored as `passive`, never
-  pushed. The notification's id comes from the event's `seq` (`Notifier.emit`'s `key`), so an event delivered again
-  is never stored or pushed twice. The consumer reads every retained event but tells only the changes made since it
+  pushed. The one exception is the resolution (ADR 0116): it is pushed when a push about that incident reached a
+  device since it opened (`pushedToUser`: a stored notification of the incident routed to push, without the kv
+  record `push.undelivered:<id>` that `Notifier.emit` keeps for a push no device received), whatever severity it ended
+  with, and is `passive` otherwise. The notification's id comes from the event's `seq` (`Notifier.emit`'s `key`), so
+  an event delivered again is never stored or pushed twice. The consumer reads every retained event but tells only the changes made since it
   first ran on the database (kv `incident-notifications.since`). A producer that alerts on its own keeps that alert as
   the change's one notification (`OWN_ALERTS`: the breaker's `breaker.opened`, the release lag's Needs you alert,
   the `heart.problem` of an idle anomaly or a waiting case the heart caused, a heart problem's, the spend alarm's): for a problem

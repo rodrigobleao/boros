@@ -2,6 +2,7 @@ import type { EventName, RuntimeId, SessionKind, Settings, UsageSnapshot } from 
 import type { Db } from "../db/database";
 import type { RoleSpend, SpendAlarmFacts, SpendRateDeps, SpendReading } from "../detectors";
 import type { Heart } from "../heart";
+import { formatClock, notice } from "../notifications/format";
 import type { PausedStart, StartLimiter } from "../sessions/start-limiter";
 
 export interface SpendAlarmDeps {
@@ -254,14 +255,12 @@ export class SpendAlarm {
     const top = facts.top.map(roleLine).join("; ") || "no role spent in the last hour";
     const held = round(this.backgroundUsdPerHour(now));
     this.d.log?.(`spend alarm: ${facts.reasons.join("; ")}; top: ${top}`);
-    this.d.notify(
-      "heart.problem",
+    const alarm = notice(
       SPEND_ALARM_TITLE,
-      `Paused until ${until.slice(11, 16)} UTC: scope questions, research, other background work. The ${cardsWord(facts.cardsUnderWay)} under way go on with reviews and fixes. Effect: holds ~$${held}/h. Top: ${top}. Why: ${facts.reasons.join("; ")}`.slice(
-        0,
-        300,
-      ),
+      `Spend is high: background work waits until ${formatClock(until)}, holding about $${held}/h.`,
+      `The ${cardsWord(facts.cardsUnderWay)} under way go on.`,
     );
+    this.d.notify("heart.problem", SPEND_ALARM_TITLE, alarm.body);
     const brief = spendBrief(facts, until, held);
     const projects = [...new Set(facts.top.flatMap((r) => r.projects))];
     if (projects.length === 0) this.d.wake(null, brief);
@@ -276,14 +275,14 @@ export class SpendAlarm {
     this.d.log?.(
       `spend alarm: spend kept rising during the pause, new card starts wait: ${facts.reasons.join("; ")}`,
     );
-    this.d.notify(
-      "heart.problem",
+    const worse = notice(
       SPEND_ESCALATED_TITLE,
-      `Spend kept rising during the pause. Until ${pause.kept ? "spend.alarm.keep is off" : `${pause.until.slice(11, 16)} UTC`}, Ready cards do not start; the ${cardsWord(facts.cardsUnderWay)} under way finish, with their reviews. ${facts.reasons.join("; ")}.`.slice(
-        0,
-        300,
-      ),
+      "Spend kept rising during the pause.",
+      pause.kept
+        ? "Ready cards wait until you lift it."
+        : `Ready cards wait until ${formatClock(pause.until)}.`,
     );
+    this.d.notify("heart.problem", SPEND_ESCALATED_TITLE, worse.body);
   }
 }
 

@@ -2,6 +2,7 @@ import { type EventName, RuntimeId, type UsageForecast, type UsageSnapshot } fro
 import { z } from "zod";
 import type { Hub } from "../core/hub";
 import type { Db } from "../db/database";
+import { formatWhen } from "../notifications/format";
 import type { AgentEvent, QuotaReading } from "../runtimes/types";
 import { maskSecrets } from "../transcripts/mask";
 import { WindowCapacity } from "./capacity";
@@ -749,7 +750,7 @@ export class UsageTracker {
           this.notify(
             `usage.${t}`,
             `${runtime}: ${t}% of the ${windowLabel(u.session.minutes)} window used`,
-            `Resets at ${u.session.resetsAt}`,
+            `It resets ${formatWhen(u.session.resetsAt, { now: this.now() })}.`,
           );
         }
       }

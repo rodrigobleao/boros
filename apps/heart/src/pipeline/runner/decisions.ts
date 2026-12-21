@@ -1,6 +1,7 @@
 import type { Card, Project } from "@boros/shared";
 import { deniedMessage, judgedMessage, splitMessage } from "../../decisions/format";
 import type { JudgeQuestion } from "../../judge/judge";
+import { headline, notice } from "../../notifications/format";
 import type { FangReport } from "../../sessions/protocol";
 import type { CardRunner } from "../runner";
 import { applyWrite, type PreparedWrite, prepareWrite } from "../write-request";
@@ -205,12 +206,13 @@ export class RunnerDecisions {
     await this.d.setCardStatus(project, card, "needs_decision");
     this.d.sessions.setState(sessionId, "waiting_user");
     this.d.tell(project.slug, sessionId, `${summary}\nWaiting for your approval in the approvals panel.`);
-    this.d.notify(
-      "card.needs_decision",
-      `${card.id} needs your approval`,
-      summary.slice(0, 200),
-      `/p/${project.slug}/fang/${card.id}`,
+    const files = request.files.length;
+    const ask = notice(
+      headline(card.title, "needs your approval"),
+      `It wants to write ${files} protected file${files === 1 ? "" : "s"}.`,
+      "Approve or reject it in the approvals panel.",
     );
+    this.d.notify("card.needs_decision", ask.title, ask.body, `/p/${project.slug}/fang/${card.id}`);
     const decision = await decided;
 
     if (decision.kind === "reply" && /^cancel\b/i.test(decision.text.trim())) return { next: "cancel" };

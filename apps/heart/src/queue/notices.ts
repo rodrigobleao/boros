@@ -1,4 +1,5 @@
 import type { EventName } from "@boros/shared";
+import { headline, notice } from "../notifications/format";
 
 /** Approval requests arriving within this time of the first are told together. */
 export const APPROVAL_BATCH_MS = 60_000;
@@ -44,24 +45,37 @@ export class ApprovalNotices {
     const only = batch[0];
     if (!only) return;
     if (batch.length === 1) {
-      this.notify(
-        "card.high_risk_approval",
-        `${only.card} needs your approval`,
-        `High-risk change ready to merge: ${only.pr}`,
-        `/p/${only.project}/board`,
+      const { subject, step } = splitStep(only.title);
+      const one = notice(
+        headline(subject, "needs your approval"),
+        step ? `This card ${step}.` : "A high-risk change is ready to merge.",
+        "Review it and approve.",
       );
+      this.notify("card.high_risk_approval", one.title, one.body, `/p/${only.project}/board`);
       return;
     }
-    this.notify(
-      "card.high_risk_approval",
+    // Each card's irreversible step is told, never hidden behind a count: a list of steps, then where to see each.
+    const steps = [
+      ...new Set(batch.map((n) => splitStep(n.title).step).filter((s): s is string => s !== null)),
+    ];
+    const many = notice(
       `${batch.length} cards need your approval`,
-      batch.map((n) => `${n.card} ${n.title}`).join("\n"),
-      "/approvals",
+      steps.length > 0
+        ? `Waiting because ${steps.map((s) => s.replace(/^waits for you because /, "")).join("; ")}.`
+        : batch.map((n) => splitStep(n.title).subject).join(", "),
+      "Open Approvals to review each one.",
     );
+    this.notify("card.high_risk_approval", many.title, many.body, "/approvals");
   }
 
   stop(): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
   }
+}
+
+/** A waiting card's title is `<short title> (<the irreversible step>)` when the runner names the step. */
+function splitStep(title: string): { subject: string; step: string | null } {
+  const m = title.match(/^(.*) \(([^()]+)\)$/);
+  return m ? { subject: m[1] ?? title, step: m[2] ?? null } : { subject: title, step: null };
 }

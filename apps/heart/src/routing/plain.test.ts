@@ -19,7 +19,8 @@ it("explains every health state and rest cause with an action", () => {
       const { plain, action } = explainHealth({ state, restingUntil }, cause);
       expect(plain).toMatch(/\w+.*\.$/);
       expect(action).toMatch(/\w/);
-      if (restingUntil) expect(plain).toContain("14:05");
+      if (restingUntil) expect(plain).toMatch(/It rests until .+ at \d\d:\d\d\.$/);
+      expect(plain).not.toMatch(/UTC|T\d\d:\d\d/);
     }
   }
 });

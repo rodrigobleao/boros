@@ -19,6 +19,7 @@ import type { ChecksRunner } from "../evals/run";
 import { evalTempIn } from "../evals/temp";
 import type { Heart } from "../heart";
 import type { IncidentChange } from "../incidents";
+import { formatClock } from "../notifications/format";
 import { type Candidate, ProblemMatcher } from "../pipeline/duplicates";
 import { environmentCode } from "../scheduler/environment";
 import { effectiveRisk } from "../scheduler/risk";
@@ -65,7 +66,7 @@ export function problemKey(where: string, message: string): string {
 const COUNTED_BODY = 250;
 
 /** The count `notify` appends to an alert that follows held repeats of its cause. */
-const COUNT_SUFFIX = / \(\d+ times since \d\d:\d\d UTC\)$/;
+const COUNT_SUFFIX = / \(\d+ times since \d\d:\d\d(?: UTC)?\)$/;
 
 /**
  * Whether a stored `heart.problem` alert's body is of the same cause as `body`: the cause `notify` holds a repeat
@@ -103,7 +104,7 @@ export class HeartProblems {
         return;
       }
       if (last?.held)
-        body = `${body.slice(0, COUNTED_BODY)} (${last.held + 1} times since ${last.since.toISOString().slice(11, 16)} UTC)`;
+        body = `${body.slice(0, COUNTED_BODY)} (${last.held + 1} times since ${formatClock(last.since)})`;
       seen.set(key, { at: now.getTime(), since: now, held: 0 });
     }
     void this.notifier.emit(event, title, body, url).catch(() => {});

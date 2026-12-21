@@ -1,4 +1,5 @@
 import type { AiHealth, RuntimeTool } from "@boros/shared";
+import { formatWhen } from "../notifications/format";
 import type { AvailabilityCause } from "../runtimes/types";
 
 const isolation = "Run boros doctor to check isolation.";
@@ -39,7 +40,7 @@ export function explainHealth(health: AiHealth, cause: AvailabilityCause | null)
       const { plain, action } = cause
         ? rests[cause]
         : { plain: "This AI is temporarily unavailable.", action: "Wait and try again." };
-      const until = health.restingUntil?.replace("T", " ").replace(/(\.000)?Z$/, " UTC");
+      const until = health.restingUntil ? formatWhen(health.restingUntil, { now: new Date() }) : null;
       return { plain: until ? `${plain} It rests until ${until}.` : plain, action };
     }
   }

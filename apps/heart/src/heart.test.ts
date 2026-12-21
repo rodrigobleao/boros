@@ -1111,7 +1111,11 @@ describe("write requests for protected paths", () => {
     const t = await bite([authored], { type: "chore" });
     await t.waiting();
     expect(t.heart.notifier.list()).toContainEqual(
-      expect.objectContaining({ title: "APP-1 needs your approval", url: "/p/app/fang/APP-1" }),
+      expect.objectContaining({
+        title: expect.stringMatching(/ needs your approval$/),
+        body: "It wants to write 1 protected file.\nApprove or reject it in the approvals panel.",
+        url: "/p/app/fang/APP-1",
+      }),
     );
     await t.heart.approveAction(t.heart.listPendingActions()[0]?.id ?? "");
     await t.heart.idle();

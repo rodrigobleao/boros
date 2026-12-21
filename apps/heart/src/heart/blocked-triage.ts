@@ -1,5 +1,6 @@
 import type { Card, LoggedEvent, Project } from "@boros/shared";
 import type { Heart } from "../heart";
+import { headline, notice, plainReason } from "../notifications/format";
 import type { CardStop } from "../pipeline/card-stops";
 import { REMEDY } from "../pipeline/recovery";
 import { readSplit } from "../pipeline/replan";
@@ -632,7 +633,13 @@ async function tell(
     setStep(heart, row.seq, back);
     throw e;
   }
-  heart.notify("card.needs_decision", `${card.id} needs you`, text, `/p/${project.slug}/board`);
+  // The phone gets the cause in a sentence; the options, ids and settings stay in the card's comment and detail.
+  const ask = notice(
+    headline(card.title, "needs you"),
+    plainReason(row.reason, "boros could not unblock it by itself."),
+    "Open the card to decide what comes next.",
+  );
+  heart.notify("card.needs_decision", ask.title, ask.body, `/p/${project.slug}/board`);
 }
 
 /**

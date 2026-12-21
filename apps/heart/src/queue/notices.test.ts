@@ -19,7 +19,7 @@ describe("approval notifications", () => {
     expect(t.sent).toEqual([
       {
         title: "3 cards need your approval",
-        body: expect.stringContaining("APP-2 Card APP-2"),
+        body: "Card APP-1, Card APP-2, Card APP-3\nOpen Approvals to review each one.",
         url: "/approvals",
       },
     ]);
@@ -32,8 +32,8 @@ describe("approval notifications", () => {
     t.notices.flush();
     expect(t.sent).toEqual([
       {
-        title: "APP-1 needs your approval",
-        body: expect.stringContaining("memory://APP-1"),
+        title: "Card APP-1 needs your approval",
+        body: "A high-risk change is ready to merge.\nReview it and approve.",
         url: "/p/app/board",
       },
     ]);
