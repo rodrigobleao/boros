@@ -228,6 +228,18 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
 
+  packages/adapters/runtime-codex:
+    dependencies:
+      '@boros/application':
+        specifier: workspace:*
+        version: link:../../application
+      '@boros/kernel':
+        specifier: workspace:*
+        version: link:../../kernel
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+
   packages/adapters/runtime-process:
     dependencies:
       '@boros/application':
@@ -317,6 +329,9 @@ importers:
       '@boros/runtime-claude':
         specifier: workspace:*
         version: link:../adapters/runtime-claude
+      '@boros/runtime-codex':
+        specifier: workspace:*
+        version: link:../adapters/runtime-codex
       '@boros/runtime-process':
         specifier: workspace:*
         version: link:../adapters/runtime-process

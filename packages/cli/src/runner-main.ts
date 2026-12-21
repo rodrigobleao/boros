@@ -9,6 +9,7 @@ import { runAsJob, type StoppableRuntime } from "@boros/runtime-process";
  */
 const RUNTIMES: Readonly<Record<string, () => Promise<StoppableRuntime>>> = {
   claude: async () => new (await import("@boros/runtime-claude")).ClaudeRuntime(),
+  codex: async () => new (await import("@boros/runtime-codex")).CodexRuntime(),
   scripted: async () => new (await import("@boros/runtime-scripted")).ScriptedRuntime(),
 };
 

@@ -16,6 +16,7 @@
     "@boros/jobs": "workspace:*",
     "@boros/kernel": "workspace:*",
     "@boros/runtime-claude": "workspace:*",
+    "@boros/runtime-codex": "workspace:*",
     "@boros/runtime-process": "workspace:*",
     "@boros/runtime-scripted": "workspace:*",
     "@boros/sandbox-srt": "workspace:*",
