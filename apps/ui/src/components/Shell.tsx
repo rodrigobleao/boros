@@ -1,4 +1,4 @@
-import { type CardStatus, type ConnectivityState, displayCardRefs, type SessionInfo } from "@boros/shared";
+import type { ConnectivityState } from "@boros/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useRouter } from "@tanstack/react-router";
 import clsx from "clsx";
@@ -12,19 +12,9 @@ import {
   connectivityRefetchMs,
   offlineBanner,
 } from "../lib/connectivity";
-import {
-  hoursLabel,
-  timeUntil,
-  unread,
-  useCards,
-  useFeast,
-  useHeart,
-  useLive,
-  useSessions,
-} from "../lib/hooks";
+import { hoursLabel, timeUntil, unread, useFeast, useHeart, useLive, useSessions } from "../lib/hooks";
 import { keepsScroll } from "../lib/inbox";
-import { useCurrentProject, useSingleRepo } from "../lib/project";
-import { agentState } from "../lib/status";
+import { useCurrentProject } from "../lib/project";
 import {
   requestUpdateNow,
   shownAnswer,
@@ -39,6 +29,7 @@ import { DigestNavLink } from "./DigestViews";
 import { MigrationBanner } from "./MigrationBanner";
 import { ProjectSwitcher } from "./ProjectTabs";
 import { RunStatus } from "./RunStatus";
+import { SidebarActivity } from "./SidebarActivity";
 
 /** A self-update of boros waiting to apply (FIX-75): batched merges or a drain; nothing when none is due. */
 function UpdateBanner() {
@@ -163,31 +154,6 @@ function UsageChip() {
   );
 }
 
-function SessionLink({
-  s,
-  project,
-  card,
-  reviewerRunning,
-}: {
-  s: SessionInfo;
-  project: string;
-  card: CardStatus | undefined;
-  reviewerRunning: boolean;
-}) {
-  const state = agentState(s, card, reviewerRunning);
-  const single = useSingleRepo(project);
-  return (
-    <Link
-      to="/p/$project/fang/$session"
-      params={{ project, session: s.id }}
-      className="flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm hover:bg-highlight [&.active]:bg-selected hover:text-hover transition-colors"
-    >
-      <span className="truncate">{displayCardRefs(s.title, single)}</span>
-      <span className={clsx("shrink-0 text-xs", state.className)}>{state.label}</span>
-    </Link>
-  );
-}
-
 export function Sidebar({
   project,
   onNavigate,
@@ -196,10 +162,6 @@ export function Sidebar({
   onNavigate?: () => void;
 }): React.JSX.Element {
   const sessions = useSessions(project ?? null);
-  const cards = useCards(project ?? "");
-  const active = (sessions.data ?? []).filter(
-    (s) => (s.kind === "fang" || s.kind === "chew" || s.kind === "rescue") && s.state !== "ended",
-  );
   const item =
     "block rounded-lg px-3 py-2 transition-colors hover:bg-highlight hover:text-hover [&.active]:bg-selected [&.active]:font-semibold";
   return (
@@ -208,24 +170,7 @@ export function Sidebar({
       {project ? (
         <>
           <ChatList project={project} sessions={sessions.data ?? []} />
-          <section>
-            <h2 className="px-3 pb-1 text-sm text-muted">Fangs</h2>
-            {active.length === 0 ? (
-              <p className="px-3 text-sm text-muted">No agent is working. Say "bite" to Boros Head.</p>
-            ) : (
-              active.map((s) => (
-                <SessionLink
-                  key={s.id}
-                  s={s}
-                  project={project}
-                  card={cards.data?.find((c) => c.id === s.cardId)?.status}
-                  reviewerRunning={active.some(
-                    (o) => o.kind === "chew" && o.cardId === s.cardId && o.state === "running",
-                  )}
-                />
-              ))
-            )}
-          </section>
+          <SidebarActivity project={project} />
           <div className="flex flex-col gap-1">
             <Link to="/p/$project/trail" params={{ project }} className={item}>
               Trail

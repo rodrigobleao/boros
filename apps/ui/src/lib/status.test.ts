@@ -6,7 +6,7 @@ const fang = (state: string) => ({ kind: "fang", state });
 describe("agent state in the sidebar", () => {
   it("never says the user is needed just because the fang is idle", () => {
     expect(agentState(fang("waiting_user"), "review", true).label).toBe("being reviewed");
-    expect(agentState(fang("waiting_user"), "in_progress").label).toBe("working");
+    expect(agentState(fang("waiting_user"), "in_progress").label).toBe("between turns");
   });
 
   it("never says a reviewer is awaited when none runs", () => {
@@ -34,5 +34,22 @@ describe("agent state in the sidebar", () => {
     expect(agentState({ kind: "chew", state: "running" }, "review").label).toBe("reviewing");
     expect(agentState({ kind: "rescue", state: "waiting_user" }, undefined).label).toBe("your turn");
     expect(agentState({ kind: "rescue", state: "running" }, undefined).label).toBe("rescue");
+  });
+});
+
+describe("working shows only while a turn runs", () => {
+  it("never says working for a session whose card is done or cancelled", () => {
+    expect(agentState(fang("running"), "done").label).toBe("finished");
+    expect(agentState(fang("running"), "cancelled").label).toBe("finished");
+  });
+
+  it("never says working for a session whose turn is not running", () => {
+    expect(agentState(fang("waiting_user"), "in_progress").label).toBe("between turns");
+    expect(agentState(fang("waiting_user"), undefined).label).toBe("between turns");
+    expect(agentState(fang("ended"), "in_progress").label).toBe("ended");
+  });
+
+  it("says working while a turn runs", () => {
+    expect(agentState(fang("running"), "in_progress").label).toBe("working");
   });
 });

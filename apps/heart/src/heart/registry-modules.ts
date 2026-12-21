@@ -39,6 +39,7 @@ import { HeartWaitingOnHuman } from "./waiting-on-human";
 import "./backlog-pull";
 import "./blocked-triage";
 import "./criteria-reconcile";
+import "./finished-card-sessions";
 import "./operator-loop";
 import "./power-watch";
 
