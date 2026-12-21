@@ -35,9 +35,9 @@ tick: an origin that does not answer within 30 seconds makes that reading fail, 
 - When main is green again the incident closes: cards blocked during it for `ci_failed` or `conflict` are retried at
   once without spending an attempt, and the digest notes the incident. What happens to the fix card depends on where
   main turned green:
-  - At the very commit it was red at, with no new code commit (its CI passed when it ran again, so the failure was
-    not the code's): the fix card, unless it is already done or cancelled, is cancelled whatever its status and its
-    running fang stopped, with the cause stated on the card.
+  - **At the same commit** it was red at, with no new code commit (its CI passed when it ran again, so the failure
+    was not the code's): the fix card, unless it is already done or cancelled, is cancelled whatever its status, its
+    running fang is stopped, and the cause is stated on the card.
   - At a new commit: a fix card that is ready, blocked or waiting for approval is cancelled; one that is running is
     not stopped and runs to its end.
 - The incident is kept in the state database (`kv` keys `main-health:<project>/<repo>`): it survives a restart.
