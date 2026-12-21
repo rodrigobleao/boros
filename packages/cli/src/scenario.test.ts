@@ -1,8 +1,8 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { commitAt, fileAt, subjectsOf } from "@boros/workspace-git/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { overview, submit, work } from "./commands.ts";
+import { overview, RequestSchema, submit, work } from "./commands.ts";
 import { compose } from "./compose.ts";
 import { installTestProject, requestOf, type TestInstallation } from "./testing/installation.ts";
 
@@ -47,7 +47,9 @@ describe("a scripted request, with real git, a real database and a real gate", (
       ]);
       expect(await fileAt(repository, "main", "model.txt")).toBe("a book");
       expect(await fileAt(repository, "main", "endpoint.txt")).toBe("GET /books");
-      expect(lines).toEqual([expect.stringMatching(/^books {2}merged at [0-9a-f]{10}$/)]);
+      expect(lines).toEqual([
+        expect.stringMatching(/^books {2}merged at [0-9a-f]{10} {2}\(2 runs, 0 tokens, \$0\.00, \d+s\)$/),
+      ]);
     },
     TIMEOUT_MS,
   );
@@ -63,10 +65,18 @@ describe("a scripted request, with real git, a real database and a real gate", (
       });
       const lines = await deliver(broken);
 
-      expect(lines).toEqual(["broken  parked: attempts_exhausted. The gate check failed."]);
+      expect(lines).toEqual([
+        expect.stringMatching(
+          /^broken {2}parked: attempts_exhausted\. The gate check failed\. {2}\(2 runs, /,
+        ),
+      ]);
       expect(await commitAt(installed.project.repository, "main")).toBe(trunkBefore);
-      const evidence = readFileSync(join(installed.dataDir, "evidence", "broken", "check.log"), "utf8");
-      expect(evidence.trimEnd().endsWith("failed")).toBe(true);
+      const rounds = readdirSync(join(installed.dataDir, "evidence", "broken"));
+      expect(rounds).toHaveLength(2);
+      for (const round of rounds) {
+        const folder = join(installed.dataDir, "evidence", "broken", round, "1-check");
+        expect(JSON.parse(readFileSync(join(folder, "result.json"), "utf8"))).toMatchObject({ exitCode: 1 });
+      }
     },
     TIMEOUT_MS,
   );
@@ -115,4 +125,75 @@ describe("two requests at once", () => {
     },
     TIMEOUT_MS,
   );
+});
+
+describe("a request whose runtime cannot take it now", () => {
+  it(
+    "is left waiting, and delivered when boros waits for the runtime to take work again",
+    async () => {
+      const later = RequestSchema.parse({
+        stream: "later",
+        intent: "Sell books in the shop.",
+        steps: [
+          {
+            title: "Add the late file",
+            script: {
+              actions: [
+                { kind: "postpone", ms: 1_200, marker: "come-back.marker" },
+                { kind: "write", path: "late.txt", content: "done\n" },
+              ],
+            },
+          },
+        ],
+      });
+      const app = compose(installed);
+      try {
+        submit(app, installed.project, later);
+        await work(app, installed.dataDir);
+        expect(overview(app)).toEqual([
+          expect.stringMatching(
+            /^later {2}ready, step 1 of 1, attempt 1, waiting for scripted until \d{4}-\d{2}-\d{2}T.+Z {2}\(1 run, /,
+          ),
+        ]);
+
+        await work(app, installed.dataDir, true);
+        const { repository } = installed.project;
+        expect(overview(app)).toEqual([
+          expect.stringMatching(/^later {2}merged at [0-9a-f]{10} {2}\(2 runs, /),
+        ]);
+        expect(await fileAt(repository, "main", "late.txt")).toBe("done");
+        await expect(fileAt(repository, "main", "come-back.marker")).rejects.toThrow();
+      } finally {
+        app.store.close();
+      }
+    },
+    TIMEOUT_MS,
+  );
+});
+
+describe("a request written for an agent", () => {
+  it(
+    "is recorded with its words as the instructions of the step",
+    async () => {
+      const app = compose(installed);
+      try {
+        const request = RequestSchema.parse({
+          stream: "words",
+          intent: "Sell books in the shop.",
+          steps: [{ title: "Add the model", instructions: "Create the book model and test it." }],
+        });
+        expect(submit(app, installed.project, request).result.kind).toBe("accepted");
+        expect(overview(app)).toEqual(["words  ready, step 1 of 1, attempt 1"]);
+      } finally {
+        app.store.close();
+      }
+    },
+    TIMEOUT_MS,
+  );
+
+  it("is refused when a step has both words and a script, or neither", () => {
+    const step = { title: "Add the model", instructions: "Create it.", script: { actions: [] } };
+    expect(RequestSchema.safeParse({ intent: "x", steps: [step] }).success).toBe(false);
+    expect(RequestSchema.safeParse({ intent: "x", steps: [{ title: "Add the model" }] }).success).toBe(false);
+  });
 });

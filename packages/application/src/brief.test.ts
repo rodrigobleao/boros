@@ -1,0 +1,74 @@
+import { describe, expect, it } from "vitest";
+import { type BriefInput, briefOf } from "./brief.ts";
+import { GateSpecSchema } from "./project.ts";
+
+const step: BriefInput = {
+  intent: "Let readers search the catalogue by author.",
+  step: 0,
+  steps: 1,
+  title: "Add the search endpoint",
+  instructions: "Expose GET /books?author= and cover it with a test.",
+  gates: [GateSpecSchema.parse({ name: "tests", command: ["pnpm", "test", "--filter", "my app"] })],
+  guidance: "Leave your changes uncommitted.\n",
+};
+
+describe("the brief of a run", () => {
+  it("says the goal, the step, the checks, how to work and what to answer, and nothing else", () => {
+    expect(briefOf(step)).toEqual({
+      opening: [
+        "You are carrying out one step of a larger piece of work in this repository.",
+        "The goal of the whole work:\nLet readers search the catalogue by author.",
+        "Step 1 of 1: Add the search endpoint\nExpose GET /books?author= and cover it with a test.",
+        'When you finish, these checks run on your work, in this order, and every one has to pass:\n- tests: `pnpm test --filter "my app"`',
+        "Leave your changes uncommitted.",
+        "End with your report: whether the step is done or you are blocked, and one or two sentences about what you did or what stops you.",
+      ].join("\n\n"),
+    });
+  });
+
+  it("says so when the project has no check", () => {
+    const { opening } = briefOf({ ...step, gates: [] });
+    expect(opening).toContain("No automatic check runs on this step");
+    expect(opening).not.toContain("these checks run");
+  });
+
+  it("stays small: the frame around the step is a few hundred characters", () => {
+    const frame = briefOf({ ...step, intent: "", title: "", instructions: "", guidance: "" }).opening;
+    expect(frame.length).toBeLessThan(700);
+  });
+
+  it("tells a new agent what the refused run left, and the agent that did it only what came back", () => {
+    const feedback = { kind: "gate_failed", gate: "tests", detail: "expected 2, got 3" } as const;
+    const { opening, followUp } = briefOf({ ...step, continues: { interrupted: false, feedback } });
+    expect(opening).toContain(
+      "the check tests refused it. The end of what the check printed:\nexpected 2, got 3",
+    );
+    expect(opening).toContain("Start from the work that is here");
+    expect(followUp).toMatch(
+      /^The check tests refused your work\. The end of what it printed:\nexpected 2, got 3\n/,
+    );
+    expect(followUp).not.toContain("The goal of the whole work");
+    expect(followUp).toContain("End with your report");
+  });
+
+  it("passes on what a run that gave up said", () => {
+    const feedback = { kind: "run_failed", why: "The schema file is missing." } as const;
+    const { opening, followUp } = briefOf({ ...step, continues: { interrupted: false, feedback } });
+    expect(opening).toContain("An earlier run of this step stopped and said: The schema file is missing.");
+    expect(followUp).toContain("Your last run stopped and said: The schema file is missing.");
+  });
+
+  it("tells a run that follows one cut short to look at what is there, and its own agent just to go on", () => {
+    const { opening, followUp } = briefOf({ ...step, continues: { interrupted: true } });
+    expect(opening).toContain("An earlier run of this step was cut short.");
+    expect(followUp).toMatch(/^You were cut short\. Go on with the step from where you stopped\./);
+  });
+
+  it("gives a new agent both facts when a refused run was repeated and cut short", () => {
+    const feedback = { kind: "gate_failed", gate: "lint", detail: "unused import" } as const;
+    const { opening, followUp } = briefOf({ ...step, continues: { interrupted: true, feedback } });
+    expect(opening).toContain("the check lint refused it");
+    expect(opening).toContain("was cut short");
+    expect(followUp).not.toContain("lint");
+  });
+});

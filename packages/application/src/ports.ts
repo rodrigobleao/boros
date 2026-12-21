@@ -11,11 +11,11 @@ import type {
   OrganizationId,
   Policy,
   ProjectId,
-  RunOutcome,
   StreamEvent,
   StreamId,
 } from "@boros/kernel";
 import type { GateSpec, ProjectConfig } from "./project.ts";
+import type { EffectRef, Isolation, RunReport, RunRequest } from "./run-contract.ts";
 
 /** The clock, as a port: the application asks for the time and never reads it by itself. */
 export interface Clock {
@@ -93,7 +93,9 @@ export type SealLabel = {
 export interface Workspaces {
   /** A clean workspace on the branch of the stream: created if missing, loose changes discarded. */
   prepare(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef>;
-  /** The workspace as the last run left it. */
+  /** The workspace for a run that goes on from the last one: created if missing, nothing discarded. */
+  reopen(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef>;
+  /** The workspace as the last run left it. It has to exist. */
   locate(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef>;
   /** Commits what the run changed, and answers the commit the branch is at. */
   seal(project: ProjectConfig, stream: StreamId, label: SealLabel): Promise<CommitId>;
@@ -105,24 +107,34 @@ export interface Workspaces {
   integrate(project: ProjectConfig, stream: StreamId, verified: CommitId): Promise<IntegrationOutcome>;
 }
 
-export type RunRequest = {
-  readonly workspace: WorkspaceRef;
-  readonly step: number;
-  readonly attempt: number;
-  readonly title: string;
-  readonly instructions: string;
-};
-
-/** Something that carries out a step in a workspace: an agent of a vendor, or a script. */
+/**
+ * Something that carries out a step in a workspace: an agent of a vendor, or a script.
+ * A run costs time and money, so a runtime that can tell that a run already happened says so
+ * instead of doing it again.
+ */
 export interface AgentRuntime {
-  execute(request: RunRequest): Promise<RunOutcome>;
+  /**
+   * The report of a run that already started: at once if it finished, or when it finishes if it
+   * is still running. Nothing when the run never started or left no report, and so has to start.
+   */
+  resume(run: EffectRef): Promise<RunReport | undefined>;
+  /** Carries out the run in its workspace, and answers when it ends. */
+  start(request: RunRequest): Promise<RunReport>;
 }
 
+/** How to work, by kind of run: short texts that the owner may tune, given to the agent as they are. */
+export type Skills = {
+  readonly implement: string;
+};
+
 export type GateRequest = {
+  /** The effect that asked for the gates. Asked again under the same name, they are not run twice. */
+  readonly ref: EffectRef;
   readonly workspace: WorkspaceRef;
   readonly gates: readonly GateSpec[];
 };
 
+/** Runs the gates of a project on a workspace, and keeps what each one printed as evidence. */
 export interface GateRunner {
   run(request: GateRequest): Promise<GateOutcome>;
 }
@@ -141,4 +153,7 @@ export type Application = {
   readonly runtime: AgentRuntime;
   readonly workspaces: Workspaces;
   readonly gates: GateRunner;
+  readonly skills: Skills;
+  /** What every run may touch besides its own workspace. */
+  readonly isolation: Isolation;
 };

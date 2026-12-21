@@ -86,31 +86,59 @@ unit in the name and one line saying why this value.
 | ------------------------------------ | ------- | -------------------------------------------------------------------- |
 | `packages/kernel`                    | Phase 0 | Envelopes, the state machine of a stream, effects, scheduler, policy |
 | `packages/application`               | Phase 1 | Handling a command, dispatching an effect, the loop, and the ports   |
+| `packages/jobs`                      | Phase 2 | Processes that outlive boros and leave their result in a folder      |
 | `packages/adapters/store-sqlite`     | Phase 1 | Commands, events and effects in one SQLite file                      |
 | `packages/adapters/workspace-git`    | Phase 1 | One worktree per stream, and the way into the trunk                  |
 | `packages/adapters/runtime-scripted` | Phase 1 | A runtime that follows a script, for tests and replays               |
-| `packages/adapters/gates-command`    | Phase 1 | Gates that are commands of the project                               |
-| `packages/cli`                       | Phase 1 | The `boros` command and the wiring of adapters                       |
+| `packages/adapters/runtime-process`  | Phase 2 | Each run of a runtime in a process of its own                        |
+| `packages/adapters/gates-command`    | Phase 1 | Gates that are commands of the project, each one a job               |
+| `packages/cli`                       | Phase 1 | The `boros` command, the process of a run, the wiring of adapters    |
 | `tools/verify`                       | Phase 0 | Repository rules                                                     |
 
-Real agent runtimes, the runner process and policy files arrive in phase 2. The API arrives in phase 4.
+The API arrives in phase 4.
 
 ## The life of a request
 
 1. A command is recorded. In the same transaction, the rules of the stream decide which events happen,
    and each event that needs the outside world leaves an effect to carry out.
-2. The dispatcher takes the oldest pending effect and carries it out through a port: prepare a
-   workspace and run the step, run the gates, commit, or move the trunk.
+2. The dispatcher takes the oldest pending effect and carries it out through a port: run the step in a
+   workspace, run the gates, commit, or move the trunk.
 3. The answer comes back as a report, which is a command like any other. The report and the completion
    of the effect are recorded together.
-4. The scheduler starts the next step of the oldest ready streams, within what the policy allows.
+4. The scheduler starts the next step of the oldest ready streams, within what the policy allows and on
+   a runtime that takes work.
+
+## A run
+
+A run is asked for with everything it needs: the goal of the stream, the step, the checks that will
+judge it, the route, its limits and what it may touch. The application writes the brief. An adapter only
+delivers it.
+
+- The run happens in a process of its own, which goes on if boros dies. Its folder keeps what was
+  asked, what it printed and its report.
+- The first run of a step starts from a clean workspace. A run that follows a refused or interrupted
+  one keeps the work that is there, and picks up the session of the agent when the runtime has one.
+- The report says how the run ended and what it consumed. A runtime that cannot take work says so, and
+  the stream waits for it without spending an attempt.
+
+`docs/adr/0011-a-run-is-a-job.md` and `docs/adr/0012-what-a-run-cost-and-why-it-stopped-are-events.md`
+have the reasons.
+
+## What a run may touch
+
+An agent writes only in its workspace and in the folders the policy adds. It never reads the keys and
+tokens of the machine, private folders or the database of boros. Each runtime turns that into its own
+sandbox.
+
+Nothing found in a workspace may choose a program that boros runs. Git is told where the data of a
+workspace is instead of believing the `.git` file of the folder, and runs no hook and no watcher.
 
 ## Dying at any moment
 
 Everything boros knows is in the store, so the process may be killed and started again at any point.
 
-- Between steps 1 and 3 an effect may run twice. Every operation of an adapter gives the same result
-  when repeated.
+- Between steps 1 and 3 an effect may be asked for twice. Every operation of an adapter gives the same
+  result when repeated, and a run or a gate that already ran is found again instead of repeated.
 - A report that arrives twice is refused the second time by the rules of the stream.
 - Only the commit that passed the gates may enter the trunk. If the branch moved after it was verified,
   the gates run again.

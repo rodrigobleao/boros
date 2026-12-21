@@ -4,8 +4,8 @@ import { commandMeta, eventPlacement } from "../testing/arbitraries.ts";
 import { EventMetaSchema, eventMetaFor, FIRST_SEQUENCE, SequenceSchema } from "./event.ts";
 
 describe("the envelope of an event that a command produced", () => {
-  it("stays in the organization and project of the command, under the same actor", () => {
-    fc.assert(
+  it("stays in the organization and project of the command, under the same actor", async () => {
+    await fc.assert(
       fc.property(commandMeta, eventPlacement, (command, placement) => {
         const event = eventMetaFor(command, placement);
         expect(event.organization).toBe(command.organization);
@@ -15,16 +15,16 @@ describe("the envelope of an event that a command produced", () => {
     );
   });
 
-  it("names the command that caused it", () => {
-    fc.assert(
+  it("names the command that caused it", async () => {
+    await fc.assert(
       fc.property(commandMeta, eventPlacement, (command, placement) => {
         expect(eventMetaFor(command, placement).causedBy).toBe(command.id);
       }),
     );
   });
 
-  it("goes exactly where the caller placed it", () => {
-    fc.assert(
+  it("goes exactly where the caller placed it", async () => {
+    await fc.assert(
       fc.property(commandMeta, eventPlacement, (command, placement) => {
         const event = eventMetaFor(command, placement);
         expect(event.id).toBe(placement.id);
@@ -35,8 +35,8 @@ describe("the envelope of an event that a command produced", () => {
     );
   });
 
-  it("is always a valid envelope", () => {
-    fc.assert(
+  it("is always a valid envelope", async () => {
+    await fc.assert(
       fc.property(commandMeta, eventPlacement, (command, placement) => {
         expect(EventMetaSchema.safeParse(eventMetaFor(command, placement)).success).toBe(true);
       }),

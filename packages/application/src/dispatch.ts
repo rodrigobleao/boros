@@ -1,10 +1,12 @@
 import {
   CommandIdSchema,
   type CommandMeta,
+  type GateOutcome,
+  MAX_GATE_DETAIL_CHARS,
   MAX_SUMMARY_CHARS,
-  type RunOutcome,
   type StreamCommand,
 } from "@boros/kernel";
+import { carryOutRun } from "./carry-out-run.ts";
 import { handleCommand } from "./handle-command.ts";
 import type { Application, Origin, PendingEffect } from "./ports.ts";
 
@@ -18,14 +20,10 @@ type Attempt =
   | { readonly kind: "done"; readonly report: StreamCommand }
   | { readonly kind: "failed"; readonly why: string };
 
-function clip(text: string): string {
-  return text.slice(0, MAX_SUMMARY_CHARS);
-}
-
-function clipped(outcome: RunOutcome): RunOutcome {
-  return outcome.kind === "succeeded"
-    ? { kind: "succeeded", summary: clip(outcome.summary) }
-    : { kind: "failed", why: clip(outcome.why) };
+/** A failing check says what failed in its last lines, so the end of its output is what is kept. */
+function withTail(outcome: GateOutcome): GateOutcome {
+  if (outcome.kind === "passed") return outcome;
+  return { ...outcome, detail: outcome.detail.slice(-MAX_GATE_DETAIL_CHARS) };
 }
 
 /** A command that boros issues by itself, on behalf of the organization and project of the stream. */
@@ -45,16 +43,13 @@ async function perform(app: Application, pending: PendingEffect): Promise<Stream
   if (!project) throw new Error(`The project ${pending.origin.project} is not registered.`);
   const { effect, stream } = pending;
   switch (effect.kind) {
-    case "ExecuteRun": {
-      const workspace = await app.workspaces.prepare(project, stream);
-      const { step, attempt, title, instructions } = effect;
-      const outcome = await app.runtime.execute({ workspace, step, attempt, title, instructions });
-      return { type: "ReportRun", step, attempt, outcome: clipped(outcome) };
-    }
+    case "ExecuteRun":
+      return carryOutRun(app, project, pending, effect);
     case "RunGates": {
       const workspace = await app.workspaces.locate(project, stream);
-      const outcome = await app.gates.run({ workspace, gates: project.gates });
-      return { type: "ReportGates", purpose: effect.purpose, outcome };
+      const ref = { stream, id: pending.id };
+      const outcome = await app.gates.run({ ref, workspace, gates: project.gates });
+      return { type: "ReportGates", purpose: effect.purpose, outcome: withTail(outcome) };
     }
     case "SealStep": {
       const { step, attempt, title } = effect;
@@ -91,7 +86,9 @@ export async function dispatchNext(app: Application): Promise<"dispatched" | "id
       return;
     }
     const report: StreamCommand =
-      result.kind === "done" ? result.report : { type: "ReportEffectFailure", why: clip(result.why) };
+      result.kind === "done"
+        ? result.report
+        : { type: "ReportEffectFailure", why: result.why.slice(0, MAX_SUMMARY_CHARS) };
     handleCommand(app, tx, systemCommandMeta(app, pending.origin), pending.stream, report);
     tx.completeEffect(pending.id);
   });

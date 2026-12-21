@@ -5,7 +5,12 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileAt, subjectsOf } from "@boros/workspace-git/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { installTestProject, requestOf, type TestInstallation } from "./testing/installation.ts";
+import {
+  installTestProject,
+  requestOf,
+  TEST_POLICY_FILE,
+  type TestInstallation,
+} from "./testing/installation.ts";
 
 const TIMEOUT_MS = 60_000;
 const BOROS = join(import.meta.dirname, "..", "bin", "boros.mjs");
@@ -23,13 +28,6 @@ const LONG_PAUSE_MS = 3_000;
  */
 const KILL_AFTER_MS = [0, 90, 180, 280, 400, 540, 700, 900];
 
-/**
- * A killed process may leave a child of its own still finishing, such as a git command. The next
- * start waits this long, as a service manager would before restarting. Phase 2 replaces the wait by
- * ending what the dead process left running.
- */
-const RESTART_DELAY_MS = 250;
-
 let installed: TestInstallation;
 beforeEach(async () => {
   installed = await installTestProject();
@@ -44,10 +42,11 @@ beforeEach(async () => {
     { title: "Add the endpoint", path: "endpoint.txt", content: "GET /books\n", waitMs: STEP_PAUSE_MS },
   );
   writeFileSync(join(installed.folder, "request.json"), JSON.stringify(request));
+  writeFileSync(join(installed.folder, "policy.yaml"), TEST_POLICY_FILE);
 });
 afterEach(() => installed.remove());
 
-const withProject = ["--project", "project.json", "--data", "data"];
+const withProject = ["--project", "project.json", "--data", "data", "--policy", "policy.yaml"];
 
 function boros(...args: string[]) {
   return spawnSync(process.execPath, [...NODE_FLAGS, BOROS, ...args], {
@@ -68,7 +67,7 @@ describe("the boros command", () => {
       const run = boros("run", ...withProject);
 
       expect(run.status).toBe(0);
-      expect(run.stdout).toMatch(/^books {2}merged at [0-9a-f]{10}\n$/);
+      expect(run.stdout).toMatch(/^books {2}merged at [0-9a-f]{10} {2}\(2 runs, .+\)\n$/);
       expect(boros("status", ...withProject).stdout).toBe(run.stdout);
     },
     TIMEOUT_MS,
@@ -121,6 +120,37 @@ describe("the boros command", () => {
   );
 });
 
+describe("the stop command", () => {
+  it(
+    "ends the boros that is working and the run under way, and the next run delivers the request",
+    async () => {
+      const slow = requestOf("slow", {
+        title: "Take a while",
+        path: "slow.txt",
+        content: "done\n",
+        waitMs: LONG_PAUSE_MS,
+      });
+      writeFileSync(join(installed.folder, "slow.json"), JSON.stringify(slow));
+      boros("submit", "slow.json", ...withProject);
+      const working = startBoros("run", ...withProject);
+      const finished = once(working, "exit");
+      await sleep(LONG_PAUSE_MS / 2);
+
+      expect(boros("stop", ...withProject).stdout).toBe(
+        "stopped 1 under way, and the boros that was working\n",
+      );
+      await finished;
+      expect(boros("status", ...withProject).stdout).toMatch(/^slow {2}running, step 1 of 1, attempt 1/);
+      expect(boros("stop", ...withProject).stdout).toBe("stopped 0 under way\n");
+
+      const again = boros("run", ...withProject);
+      expect(again.stderr).toBe("");
+      expect(again.stdout).toMatch(/^slow {2}merged at [0-9a-f]{10} {2}\(1 run, /);
+    },
+    TIMEOUT_MS,
+  );
+});
+
 describe("the boros process, killed for real", () => {
   it.each(KILL_AFTER_MS)(
     "%i ms after it started: the next run delivers the request once",
@@ -132,12 +162,11 @@ describe("the boros process, killed for real", () => {
       await sleep(killAfterMs);
       doomed.kill("SIGKILL");
       await gone;
-      await sleep(RESTART_DELAY_MS);
 
       const survivor = boros("run", ...withProject);
       const { repository } = installed.project;
       expect(survivor.stderr).toBe("");
-      expect(survivor.stdout).toMatch(/^books {2}merged at [0-9a-f]{10}\n$/);
+      expect(survivor.stdout).toMatch(/^books {2}merged at [0-9a-f]{10} {2}\(\d runs, .+\)\n$/);
       expect(await subjectsOf(repository, "main")).toEqual([
         "Add the endpoint",
         "Add the book model",

@@ -58,9 +58,20 @@ export const step = fc.record({
 
 export const plan = fc.array(step, { minLength: 1, maxLength: 4 }).map((steps) => PlanSchema.parse(steps));
 
+/** A policy with the defaults, and a runtime that exists only in tests. */
+export const TEST_POLICY = PolicySchema.parse({ routes: { implement: { runtime: "scripted" } } });
+
+export const route = fc.record({
+  runtime: fc.constantFrom("scripted", "claude", "codex"),
+  model: fc.constantFrom("small", "large"),
+});
+
+/** Budgets small enough for a walk to reach them: the runs of a walk cost up to a few dollars each. */
 export const policy = fc
   .record({
     maxAttemptsPerStep: fc.integer({ min: 1, max: 5 }),
     maxConcurrentStreams: fc.integer({ min: 1, max: 16 }),
+    routes: fc.record({ implement: route }),
+    budget: fc.record({ streamUsd: fc.integer({ min: 1, max: 12 }) }),
   })
   .map((raw) => PolicySchema.parse(raw));

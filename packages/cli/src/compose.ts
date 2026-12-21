@@ -1,34 +1,47 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Application, ProjectConfig } from "@boros/application";
 import { CommandGates } from "@boros/gates-command";
-import { DEFAULT_POLICY, InstantSchema, type Policy } from "@boros/kernel";
-import { ScriptedRuntime } from "@boros/runtime-scripted";
+import { nodeJob } from "@boros/jobs";
+import { InstantSchema } from "@boros/kernel";
+import { ProcessRuntime } from "@boros/runtime-process";
 import { SqliteStore } from "@boros/store-sqlite";
 import { GitWorkspaces } from "@boros/workspace-git";
-import { DATABASE_FILE, EVIDENCE_FOLDER, WORKSPACES_FOLDER } from "./constants.ts";
+import { DATABASE_FILE, EVIDENCE_FOLDER, RUNS_FOLDER, WORKSPACES_FOLDER } from "./constants.ts";
+import { isolationOn, loadSettings, machineIsolation, type Settings } from "./settings.ts";
+
+/** The entry point of the process that carries out one run. */
+const RUNNER_MAIN = fileURLToPath(new URL("./runner-main.ts", import.meta.url));
+
+const IMPLEMENT_SKILL = fileURLToPath(new URL("../skills/implement.md", import.meta.url));
 
 export type Installation = {
   readonly dataDir: string;
   readonly project: ProjectConfig;
-  readonly policy?: Policy;
+  /** The settings to work under. Read from the data folder when not given. */
+  readonly settings?: Settings;
 };
 
 /**
  * Builds the application with real adapters. This is the only place that knows which adapter
  * stands behind each port.
  */
-export function compose({ dataDir, project, policy }: Installation): Application {
+export function compose({ dataDir, project, settings }: Installation): Application {
   mkdirSync(dataDir, { recursive: true });
+  const { policy, isolation } = settings ?? loadSettings(dataDir);
   return {
     store: new SqliteStore(join(dataDir, DATABASE_FILE)),
     clock: { now: () => InstantSchema.parse(Date.now()) },
     ids: { next: () => randomUUID() },
-    policy: policy ?? DEFAULT_POLICY,
+    policy,
     projects: { find: (id) => (id === project.id ? project : undefined) },
-    runtime: new ScriptedRuntime(),
+    runtime: new ProcessRuntime(join(dataDir, RUNS_FOLDER), (dir) => nodeJob(RUNNER_MAIN, [dir])),
     workspaces: new GitWorkspaces(join(dataDir, WORKSPACES_FOLDER)),
     gates: new CommandGates(join(dataDir, EVIDENCE_FOLDER)),
+    skills: { implement: readFileSync(IMPLEMENT_SKILL, "utf8") },
+    isolation: isolationOn(isolation, machineIsolation(homedir(), dataDir)),
   };
 }

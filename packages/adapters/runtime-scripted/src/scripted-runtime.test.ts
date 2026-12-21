@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RunRequest } from "@boros/application";
-import { StreamIdSchema } from "@boros/kernel";
+import { describeAgentRuntime, runRequest } from "@boros/application/testing";
 import { afterAll, describe, expect, it } from "vitest";
 import { ScriptedRuntime } from "./scripted-runtime.ts";
 
@@ -13,25 +13,27 @@ const workspace = join(outside, "workspace");
 const runtime = new ScriptedRuntime();
 
 function request(actions: unknown, attempt = 1): RunRequest {
-  return {
-    workspace: { stream: StreamIdSchema.parse("stream-1"), path: workspace },
-    step: 0,
-    attempt,
-    title: "A step",
-    instructions: JSON.stringify({ actions }),
-  };
+  return runRequest({ path: workspace, attempt, instructions: JSON.stringify({ actions }) });
 }
+
+/** How a run with these actions ends. */
+async function endingOf(actions: unknown, attempt = 1) {
+  return (await runtime.start(request(actions, attempt))).ending;
+}
+
+describeAgentRuntime("the scripted runtime", () => ({
+  runtime,
+  request: (id) => runRequest({ path: workspace, id, instructions: JSON.stringify({ actions: [] }) }),
+}));
 
 describe("the scripted runtime", () => {
   it("writes and removes files inside the workspace, creating folders as needed", async () => {
-    const outcome = await runtime.execute(
-      request([
-        { kind: "write", path: "src/books/model.txt", content: "a book" },
-        { kind: "write", path: "old.txt", content: "to remove" },
-        { kind: "remove", path: "old.txt" },
-      ]),
-    );
-    expect(outcome).toEqual({ kind: "succeeded", summary: "Carried out 3 actions." });
+    const ending = await endingOf([
+      { kind: "write", path: "src/books/model.txt", content: "a book" },
+      { kind: "write", path: "old.txt", content: "to remove" },
+      { kind: "remove", path: "old.txt" },
+    ]);
+    expect(ending).toEqual({ kind: "succeeded", summary: "Carried out 3 actions." });
     expect(readFileSync(join(workspace, "src/books/model.txt"), "utf8")).toBe("a book");
     expect(existsSync(join(workspace, "old.txt"))).toBe(false);
   });
@@ -39,31 +41,52 @@ describe("the scripted runtime", () => {
   it.each(["../escaped.txt", "/tmp/absolute.txt", "src/../../escaped.txt", ".git/config"])(
     "refuses to touch %s, which is outside the workspace",
     async (path) => {
-      const outcome = await runtime.execute(request([{ kind: "write", path, content: "x" }]));
-      expect(outcome.kind).toBe("failed");
+      const ending = await endingOf([{ kind: "write", path, content: "x" }]);
+      expect(ending.kind).toBe("failed");
       expect(existsSync(join(outside, "escaped.txt"))).toBe(false);
     },
   );
 
   it("fails the run when the script says so, and stops there", async () => {
-    const outcome = await runtime.execute(
-      request([
-        { kind: "fail", why: "the tests do not pass" },
-        { kind: "write", path: "never.txt", content: "x" },
-      ]),
-    );
-    expect(outcome).toEqual({ kind: "failed", why: "the tests do not pass" });
+    const ending = await endingOf([
+      { kind: "fail", why: "the tests do not pass" },
+      { kind: "write", path: "never.txt", content: "x" },
+    ]);
+    expect(ending).toEqual({ kind: "failed", why: "the tests do not pass" });
     expect(existsSync(join(workspace, "never.txt"))).toBe(false);
   });
 
   it("fails only the attempts before the one the script names", async () => {
     const actions = [{ kind: "fail", why: "not yet", untilAttempt: 2 }];
-    expect((await runtime.execute(request(actions, 1))).kind).toBe("failed");
-    expect((await runtime.execute(request(actions, 2))).kind).toBe("succeeded");
+    expect((await endingOf(actions, 1)).kind).toBe("failed");
+    expect((await endingOf(actions, 2)).kind).toBe("succeeded");
   });
 
   it("fails the run when the instructions are not a script", async () => {
-    const outcome = await runtime.execute({ ...request([]), instructions: "Please add a book model." });
-    expect(outcome).toEqual({ kind: "failed", why: "Not a script. The instructions are not JSON." });
+    const report = await runtime.start({ ...request([]), instructions: "Please add a book model." });
+    expect(report.ending).toEqual({ kind: "failed", why: "Not a script. The instructions are not JSON." });
+  });
+
+  it("puts a run off once when the script says so, and goes on the next time", async () => {
+    const actions = [
+      { kind: "postpone", ms: 5_000, marker: "come-back.marker" },
+      { kind: "write", path: "after.txt", content: "done" },
+    ];
+    const before = Date.now();
+    const first = await endingOf(actions);
+    expect(first).toMatchObject({ kind: "postponed" });
+    expect(first.kind === "postponed" && first.until).toBeGreaterThanOrEqual(before + 5_000);
+    expect(existsSync(join(workspace, "after.txt"))).toBe(false);
+
+    expect((await endingOf(actions)).kind).toBe("succeeded");
+    expect(existsSync(join(workspace, "come-back.marker"))).toBe(false);
+    expect(readFileSync(join(workspace, "after.txt"), "utf8")).toBe("done");
+  });
+
+  it("says how long it took and that it cost nothing", async () => {
+    const report = await runtime.start(request([{ kind: "wait", ms: 30 }]));
+    expect(report.usage.durationMs).toBeGreaterThanOrEqual(25);
+    expect(report.usage.costMicroUsd).toBe(0);
+    expect(report).not.toHaveProperty("session");
   });
 });

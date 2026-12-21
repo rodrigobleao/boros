@@ -1,0 +1,17 @@
+{
+  "name": "@boros/jobs",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Processes that outlive the one that started them, leave their result in a folder and never leave children behind.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@boros/kernel": "workspace:*",
+    "zod": "4.6.7"
+  }
+}

@@ -6,9 +6,11 @@ import {
   type GatePurpose,
   GatePurposeSchema,
   InstructionsSchema,
+  IntentSchema,
   StepIndexSchema,
   TitleSchema,
 } from "./plan.ts";
+import { type Continuation, ContinuationSchema, RouteSchema } from "./run.ts";
 import type { StreamState } from "./state.ts";
 
 /**
@@ -22,6 +24,12 @@ export const EffectSchema = z.discriminatedUnion("kind", [
     attempt: AttemptSchema,
     title: TitleSchema,
     instructions: InstructionsSchema,
+    /** What the whole stream is for, and how many steps it has, so the step can be read in its place. */
+    intent: IntentSchema,
+    steps: z.number().int().min(1),
+    route: RouteSchema,
+    /** Present when the step already had a run: this one goes on from its work instead of starting clean. */
+    continues: ContinuationSchema.optional(),
   }),
   z.object({ kind: z.literal("RunGates"), purpose: GatePurposeSchema }),
   z.object({
@@ -34,12 +42,34 @@ export const EffectSchema = z.discriminatedUnion("kind", [
 ]);
 export type Effect = z.infer<typeof EffectSchema>;
 
+function continuationOf(state: Extract<StreamState, { status: "running" }>): Continuation | undefined {
+  const { feedback, interrupted, session } = state;
+  if (!feedback && !interrupted) return undefined;
+  return {
+    interrupted,
+    ...(feedback ? { feedback } : {}),
+    ...(session === undefined ? {} : { session }),
+  };
+}
+
 function runOf(after: StreamState): Effect[] {
   if (after.status !== "running") return [];
   const step = after.plan[after.step];
   if (!step) return [];
-  const { title, instructions } = step;
-  return [{ kind: "ExecuteRun", step: after.step, attempt: after.attempt, title, instructions }];
+  const continues = continuationOf(after);
+  return [
+    {
+      kind: "ExecuteRun",
+      step: after.step,
+      attempt: after.attempt,
+      title: step.title,
+      instructions: step.instructions,
+      intent: after.intent,
+      steps: after.plan.length,
+      route: after.route,
+      ...(continues ? { continues } : {}),
+    },
+  ];
 }
 
 function afterGates(after: StreamState, purpose: GatePurpose): Effect[] {

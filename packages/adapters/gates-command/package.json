@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@boros/application": "workspace:*",
-    "@boros/kernel": "workspace:*",
-    "zod": "4.6.7"
+    "@boros/jobs": "workspace:*",
+    "@boros/kernel": "workspace:*"
   }
 }

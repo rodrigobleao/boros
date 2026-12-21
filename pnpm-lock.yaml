@@ -206,12 +206,24 @@ importers:
       '@boros/application':
         specifier: workspace:*
         version: link:../../application
+      '@boros/jobs':
+        specifier: workspace:*
+        version: link:../../jobs
       '@boros/kernel':
         specifier: workspace:*
         version: link:../../kernel
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
+
+  packages/adapters/runtime-process:
+    dependencies:
+      '@boros/application':
+        specifier: workspace:*
+        version: link:../../application
+      '@boros/jobs':
+        specifier: workspace:*
+        version: link:../../jobs
+      '@boros/kernel':
+        specifier: workspace:*
+        version: link:../../kernel
 
   packages/adapters/runtime-scripted:
     dependencies:
@@ -266,9 +278,15 @@ importers:
       '@boros/gates-command':
         specifier: workspace:*
         version: link:../adapters/gates-command
+      '@boros/jobs':
+        specifier: workspace:*
+        version: link:../jobs
       '@boros/kernel':
         specifier: workspace:*
         version: link:../kernel
+      '@boros/runtime-process':
+        specifier: workspace:*
+        version: link:../adapters/runtime-process
       '@boros/runtime-scripted':
         specifier: workspace:*
         version: link:../adapters/runtime-scripted
@@ -278,6 +296,18 @@ importers:
       '@boros/workspace-git':
         specifier: workspace:*
         version: link:../adapters/workspace-git
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+
+  packages/jobs:
+    dependencies:
+      '@boros/kernel':
+        specifier: workspace:*
+        version: link:../kernel
       zod:
         specifier: 4.6.7
         version: 4.6.7

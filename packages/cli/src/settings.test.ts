@@ -1,0 +1,120 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { NO_USAGE } from "@boros/kernel";
+import { afterAll, describe, expect, it } from "vitest";
+import { costShown, durationShown, tokensShown, usageShown } from "./format.ts";
+import { isolationOn, loadSettings, machineIsolation, settingsFrom } from "./settings.ts";
+
+const folder = mkdtempSync(join(tmpdir(), "boros-settings-"));
+afterAll(() => rmSync(folder, { recursive: true, force: true }));
+
+describe("the settings", () => {
+  it("have a default for everything, and send the work to a real agent", () => {
+    const { policy, isolation } = settingsFrom({});
+    expect(policy.routes.implement).toEqual({
+      runtime: "claude",
+      model: "claude-sonnet-5-5",
+      effort: "medium",
+    });
+    expect(policy.maxAttemptsPerStep).toBe(2);
+    expect(isolation).toEqual({ writablePaths: [], deniedReadPaths: [], allowedDomains: [] });
+  });
+
+  it("are read from the policy file of the data folder when it has one", () => {
+    const dataDir = join(folder, "with-policy");
+    const file = join(folder, "policy.yaml");
+    const content = [
+      "maxConcurrentStreams: 3",
+      "routes:",
+      "  implement: { runtime: codex }",
+      "budget: { streamUsd: 10 }",
+      "isolation:",
+      "  allowedDomains: [registry.npmjs.org]",
+    ].join("\n");
+    writeFileSync(file, content);
+
+    const named = loadSettings(dataDir, file);
+    expect(named.policy).toMatchObject({
+      maxConcurrentStreams: 3,
+      routes: { implement: { runtime: "codex" } },
+      budget: { runUsd: 2, streamUsd: 10 },
+    });
+    expect(named.isolation.allowedDomains).toEqual(["registry.npmjs.org"]);
+    expect(loadSettings(dataDir).policy.routes.implement.runtime).toBe("claude");
+  });
+
+  it.each([
+    ["a key that boros does not know", "maxConcurentStreams: 3"],
+    ["a key it does not know inside a section", "budget: { streamDollars: 10 }"],
+    ["a value outside its range", "maxAttemptsPerStep: 9"],
+    ["an isolation setting it does not know", "isolation: { allowDomains: [example.com] }"],
+  ])("refuse %s, instead of ignoring it", (_what, content) => {
+    const file = join(folder, "bad.yaml");
+    writeFileSync(file, content);
+    expect(() => loadSettings(folder, file)).toThrow();
+  });
+
+  it("fail when the policy file that was named does not exist", () => {
+    expect(() => loadSettings(folder, join(folder, "missing.yaml"))).toThrow();
+  });
+});
+
+describe("what a run may touch", () => {
+  const machine = machineIsolation("/home/ana", "/data/boros");
+
+  it("never includes the keys of the person, their private folders or the database of boros", () => {
+    expect(machine.deniedReadPaths).toEqual(
+      expect.arrayContaining([
+        "/home/ana/.ssh",
+        "/home/ana/.aws",
+        "/home/ana/.config/gh",
+        "/home/ana/Library/Keychains",
+        "/home/ana/Documents",
+        "/data/boros/boros.db",
+        "/data/boros/boros.db-wal",
+      ]),
+    );
+  });
+
+  it("is what the policy adds on top of that: a policy cannot give back what the machine denies", () => {
+    const policy = settingsFrom({
+      isolation: {
+        deniedReadPaths: ["/srv/secrets"],
+        allowedDomains: ["pypi.org"],
+        writablePaths: ["/cache"],
+      },
+    }).isolation;
+    const combined = isolationOn(policy, machine);
+
+    expect(combined.deniedReadPaths).toEqual([...machine.deniedReadPaths, "/srv/secrets"]);
+    expect(combined.allowedDomains).toEqual(["pypi.org"]);
+    expect(combined.writablePaths).toEqual(["/cache"]);
+  });
+});
+
+describe("what a stream consumed, as shown to a person", () => {
+  it("is short and rounded", () => {
+    expect([tokensShown(950), tokensShown(14_230), tokensShown(2_800_000)]).toEqual(["950", "14.2k", "2.8M"]);
+    expect([durationShown(400), durationShown(59_600), durationShown(200_000)]).toEqual([
+      "0s",
+      "1m 0s",
+      "3m 20s",
+    ]);
+    expect(costShown(123_456)).toBe("$0.12");
+  });
+
+  it("says the runs, the tokens of every kind together, the cost and the time", () => {
+    const usage = {
+      ...NO_USAGE,
+      inputTokens: 1_000,
+      cacheWriteTokens: 2_000,
+      cacheReadTokens: 30_000,
+      outputTokens: 500,
+      costMicroUsd: 81_000,
+      durationMs: 65_000,
+    };
+    expect(usageShown(1, usage)).toBe("1 run, 33.5k tokens, $0.08, 1m 5s");
+    expect(usageShown(3, NO_USAGE)).toBe("3 runs, 0 tokens, $0.00, 0s");
+  });
+});

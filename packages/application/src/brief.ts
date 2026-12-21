@@ -1,0 +1,99 @@
+import type { Continuation, Feedback } from "@boros/kernel";
+import type { GateSpec } from "./project.ts";
+import type { Brief } from "./run-contract.ts";
+
+export type BriefInput = {
+  readonly intent: string;
+  readonly step: number;
+  readonly steps: number;
+  readonly title: string;
+  readonly instructions: string;
+  readonly gates: readonly GateSpec[];
+  /** How to work on a step here: the text of the `implement` skill. */
+  readonly guidance: string;
+  readonly continues?: Continuation | undefined;
+};
+
+const FRAME = "You are carrying out one step of a larger piece of work in this repository.";
+
+const NO_CHECKS = "No automatic check runs on this step, so verify your work yourself before you finish.";
+
+const CHECKS = "When you finish, these checks run on your work, in this order, and every one has to pass:";
+
+const REPORT =
+  "End with your report: whether the step is done or you are blocked, and one or two sentences about what you did or what stops you.";
+
+const CUT_SHORT_HERE =
+  "An earlier run of this step was cut short. Part of its work may be in this folder: look at what changed before you go on.";
+
+const CUT_SHORT = "You were cut short. Go on with the step from where you stopped.";
+
+/** A part of a command as a person would type it: quoted only when it has to be. */
+function shown(part: string): string {
+  return /^[A-Za-z0-9_./:=@-]+$/.test(part) ? part : JSON.stringify(part);
+}
+
+function checksOf(gates: readonly GateSpec[]): string {
+  if (gates.length === 0) return NO_CHECKS;
+  const lines = gates.map((gate) => `- ${gate.name}: \`${gate.command.map(shown).join(" ")}\``);
+  return [CHECKS, ...lines].join("\n");
+}
+
+/** What the last run got back, told to an agent that does not remember it. */
+function refusedHere(feedback: Feedback): string {
+  if (feedback.kind === "run_failed") {
+    return `An earlier run of this step stopped and said: ${feedback.why}\nIts work, if any, is in this folder.`;
+  }
+  return [
+    `An earlier run of this step left its work in this folder, and the check ${feedback.gate} refused it. The end of what the check printed:`,
+    feedback.detail,
+    "Start from the work that is here and make the checks pass.",
+  ].join("\n");
+}
+
+/** The same, told to the agent that did the work and still has it in mind. */
+function refused(feedback: Feedback): string {
+  if (feedback.kind === "run_failed") {
+    return `Your last run stopped and said: ${feedback.why}\nGo on with the step.`;
+  }
+  return [
+    `The check ${feedback.gate} refused your work. The end of what it printed:`,
+    feedback.detail,
+    "Fix it and run the checks again.",
+  ].join("\n");
+}
+
+function earlierRun(continues: Continuation): string {
+  const parts = [
+    ...(continues.feedback ? [refusedHere(continues.feedback)] : []),
+    ...(continues.interrupted ? [CUT_SHORT_HERE] : []),
+  ];
+  return parts.join("\n\n");
+}
+
+/** An agent that was cut short already heard the feedback, so it only needs to go on. */
+function followUpOf(continues: Continuation): string | undefined {
+  if (continues.interrupted) return `${CUT_SHORT}\n\n${REPORT}`;
+  return continues.feedback ? `${refused(continues.feedback)}\n\n${REPORT}` : undefined;
+}
+
+/**
+ * What an agent is told to carry out a step. It says what is wanted and how the work is judged,
+ * and leaves the how to the agent. Everything else the agent needs, it reads in the repository.
+ */
+export function briefOf(input: BriefInput): Brief {
+  const { intent, step, steps, title, instructions, gates, guidance, continues } = input;
+  const opening = [
+    FRAME,
+    `The goal of the whole work:\n${intent}`,
+    `Step ${step + 1} of ${steps}: ${title}\n${instructions}`,
+    checksOf(gates),
+    guidance.trim(),
+    ...(continues ? [earlierRun(continues)] : []),
+    REPORT,
+  ]
+    .filter((part) => part.length > 0)
+    .join("\n\n");
+  const followUp = continues ? followUpOf(continues) : undefined;
+  return followUp === undefined ? { opening } : { opening, followUp };
+}

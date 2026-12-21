@@ -1,0 +1,131 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { describeAgentRuntime, runRequest } from "@boros/application/testing";
+import { inspectJob, nodeJob } from "@boros/jobs";
+import { afterAll, describe, expect, it } from "vitest";
+import { ProcessRuntime } from "./process-runtime.ts";
+
+const root = mkdtempSync(join(tmpdir(), "boros-runs-"));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+const RUNNER = fileURLToPath(new URL("./testing/runner.ts", import.meta.url));
+const runs = join(root, "runs");
+
+/** A new instance over the same folder is what a boros that starts again is. */
+const newRuntime = () => new ProcessRuntime(runs, (dir) => nodeJob(RUNNER, [dir]), 50);
+const runtime = newRuntime();
+
+let cases = 0;
+function asked(instructions: string, limits = { costUsd: 1, timeoutMs: 30_000 }) {
+  const id = `run-${++cases}`;
+  const path = join(root, id);
+  mkdirSync(path);
+  return runRequest({ path, id, instructions, limits });
+}
+
+async function fileIn(path: string, name: string): Promise<string> {
+  for (;;) {
+    if (existsSync(join(path, name))) return readFileSync(join(path, name), "utf8");
+    await sleep(25);
+  }
+}
+
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function ended(pid: number): Promise<boolean> {
+  for (let tries = 0; tries < 80 && isRunning(pid); tries++) await sleep(50);
+  return !isRunning(pid);
+}
+
+describeAgentRuntime("a runtime in a process of its own", () => ({
+  runtime,
+  request: (id) => runRequest({ path: root, id: `contract-${id}-${++cases}`, instructions: "nothing" }),
+}));
+
+describe("a run in a process of its own", () => {
+  it("gets what was asked and leaves its report, with what it consumed and its session", async () => {
+    const request = asked("count");
+    const report = await runtime.start(request);
+
+    expect(report).toEqual({
+      ending: { kind: "succeeded", summary: "count" },
+      usage: expect.objectContaining({ outputTokens: 7, costMicroUsd: 1_000 }),
+      session: "session-1",
+    });
+    expect(await fileIn(request.workspace.path, "count.txt")).toBe("x");
+  });
+
+  it("is not carried out again when boros starts again after it ended", async () => {
+    const request = asked("count");
+    const report = await runtime.start(request);
+
+    expect(await newRuntime().resume(request.run)).toEqual(report);
+    expect(await fileIn(request.workspace.path, "count.txt")).toBe("x");
+  });
+
+  it("goes on when boros dies, and the boros that starts again waits for it", async () => {
+    const request = asked("count slow");
+    // Nobody waits for this call: it stands for a boros that started the run and died.
+    void runtime.start(request);
+    await fileIn(request.workspace.path, "count.txt");
+
+    const report = await newRuntime().resume(request.run);
+    expect(report?.ending).toEqual({ kind: "succeeded", summary: "count slow" });
+    expect(await fileIn(request.workspace.path, "count.txt")).toBe("x");
+  });
+
+  it("leaves nothing running when it ends", async () => {
+    const request = asked("child");
+    await runtime.start(request);
+    expect(await ended(Number(await fileIn(request.workspace.path, "child.pid")))).toBe(true);
+  });
+});
+
+describe("a run that passes its time limit", () => {
+  it("is told to stop, and fails saying so", async () => {
+    const report = await runtime.start(asked("obey", { costUsd: 1, timeoutMs: 600 }));
+    expect(report.ending).toEqual({
+      kind: "failed",
+      why: "The run passed its time limit of 0 minutes and was stopped.",
+    });
+    expect(report.usage.costMicroUsd).toBe(1_000);
+  });
+
+  it("is ended anyway when its runtime does not listen, with everything it started", async () => {
+    const request = asked("child hang", { costUsd: 1, timeoutMs: 600 });
+    const report = await runtime.start(request);
+
+    expect(report.ending.kind).toBe("failed");
+    expect(await ended(Number(await fileIn(request.workspace.path, "child.pid")))).toBe(true);
+  });
+});
+
+describe("a run whose runtime fails", () => {
+  it("reports the failure instead of leaving no report", async () => {
+    const report = await runtime.start(asked("crash"));
+    expect(report.ending).toEqual({ kind: "failed", why: "The runtime failed: the vendor is down" });
+  });
+});
+
+describe("a run whose process is killed", () => {
+  it("leaves no report: boros is told so, finds nothing to pick up, and may start it again", async () => {
+    const request = asked("count die");
+    await expect(runtime.start(request)).rejects.toThrow("ended without a report");
+    expect(await runtime.resume(request.run)).toBeUndefined();
+    expect((await inspectJob(runtime.folderOf(request.run))).state).toBe("lost");
+
+    const again = { ...request, instructions: "count" };
+    expect((await runtime.start(again)).ending.kind).toBe("succeeded");
+    expect(await fileIn(request.workspace.path, "count.txt")).toBe("xx");
+  });
+});

@@ -5,6 +5,8 @@ import { type Application, type ProjectConfig, ProjectConfigSchema } from "@boro
 import { overview, RequestSchema, submit, work } from "./commands.ts";
 import { compose } from "./compose.ts";
 import { DEFAULT_DATA_DIR, EXIT_FAILED, EXIT_OK, EXIT_USAGE, USAGE } from "./constants.ts";
+import { loadSettings } from "./settings.ts";
+import { stopAll } from "./stop.ts";
 
 function readJson(path: string): unknown {
   return JSON.parse(readFileSync(path, "utf8"));
@@ -19,12 +21,19 @@ type Invocation = {
   readonly argument: string | undefined;
   readonly dataDir: string;
   readonly projectFile: string | undefined;
+  readonly policyFile: string | undefined;
+  readonly wait: boolean;
 };
 
 function invocation(): Invocation {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { data: { type: "string" }, project: { type: "string" } },
+    options: {
+      data: { type: "string" },
+      project: { type: "string" },
+      policy: { type: "string" },
+      wait: { type: "boolean", default: false },
+    },
   });
   const [command, argument] = positionals;
   return {
@@ -32,6 +41,8 @@ function invocation(): Invocation {
     argument,
     dataDir: resolve(values.data ?? DEFAULT_DATA_DIR),
     projectFile: values.project,
+    policyFile: values.policy,
+    wait: values.wait,
   };
 }
 
@@ -44,12 +55,17 @@ async function carryOut(asked: Invocation, app: Application, project: ProjectCon
       return result.kind === "accepted" || result.kind === "duplicate" ? EXIT_OK : EXIT_FAILED;
     }
     case "run":
-      await work(app, asked.dataDir);
+      await work(app, asked.dataDir, asked.wait);
       for (const line of overview(app)) say(line);
       return EXIT_OK;
     case "status":
       for (const line of overview(app)) say(line);
       return EXIT_OK;
+    case "stop": {
+      const { worker, jobs } = await stopAll(asked.dataDir);
+      say(`stopped ${jobs} under way${worker ? ", and the boros that was working" : ""}`);
+      return EXIT_OK;
+    }
     default:
       return EXIT_USAGE;
   }
@@ -61,7 +77,8 @@ async function main(): Promise<number> {
   const written = ProjectConfigSchema.parse(readJson(asked.projectFile));
   // Git runs inside the repository, so every path it is given must not depend on where boros was started.
   const project = { ...written, repository: resolve(written.repository) };
-  const app = compose({ dataDir: asked.dataDir, project });
+  const settings = loadSettings(asked.dataDir, asked.policyFile);
+  const app = compose({ dataDir: asked.dataDir, project, settings });
   try {
     return await carryOut(asked, app, project);
   } finally {

@@ -4,19 +4,19 @@ import { idText } from "../testing/arbitraries.ts";
 import { OrganizationIdSchema, type ProjectId, ProjectIdSchema } from "./ids.ts";
 
 describe("an id", () => {
-  it("is accepted when it has the documented shape", () => {
-    fc.assert(
+  it("is accepted when it has the documented shape", async () => {
+    await fc.assert(
       fc.property(idText, (raw) => {
         expect(ProjectIdSchema.safeParse(raw).success).toBe(true);
       }),
     );
   });
 
-  it("is refused when it holds a character outside letters, digits, dash and underscore", () => {
+  it("is refused when it holds a character outside letters, digits, dash and underscore", async () => {
     const withForbiddenCharacter = fc
       .tuple(idText, fc.constantFrom(" ", "/", ".", "#", ":", "\n"), idText)
       .map(([before, forbidden, after]) => `${before}${forbidden}${after}`);
-    fc.assert(
+    await fc.assert(
       fc.property(withForbiddenCharacter, (raw) => {
         expect(ProjectIdSchema.safeParse(raw).success).toBe(false);
       }),

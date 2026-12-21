@@ -1,58 +1,18 @@
 import {
-  ActorSchema,
   CommandIdSchema,
-  type CommandMeta,
-  InstantSchema,
   isInFlight,
-  type Plan,
   PlanSchema,
   PolicySchema,
   ProjectIdSchema,
-  type StreamId,
   StreamIdSchema,
 } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { handleCommand } from "./handle-command.ts";
-import { stateOf } from "./history.ts";
 import { runUntilIdle } from "./run.ts";
 import { type Death, mortal } from "./testing/deaths.ts";
-import {
-  FakeWorld,
-  sequentialIds,
-  TEST_PROJECT,
-  type TestApplication,
-  testApplication,
-} from "./testing/fakes.ts";
+import { FakeWorld, sequentialIds, TEST_POLICY, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
-
-const stream = StreamIdSchema.parse("stream-1");
-const twoSteps = PlanSchema.parse([
-  { title: "Add the model", instructions: "Create the book model." },
-  { title: "Add the endpoint", instructions: "Expose the books." },
-]);
-
-function fromOwner(commandId: string, project = TEST_PROJECT.id): CommandMeta {
-  return {
-    id: CommandIdSchema.parse(commandId),
-    organization: TEST_PROJECT.organization,
-    project,
-    actor: ActorSchema.parse({ kind: "person", id: "ana" }),
-    issuedAt: InstantSchema.parse(1),
-  };
-}
-
-function plan(app: TestApplication, id: StreamId, steps: Plan, commandId = `plan-${id}`) {
-  return app.store.transaction((tx) =>
-    handleCommand(app, tx, fromOwner(commandId), id, {
-      type: "PlanStream",
-      intent: "Sell books",
-      plan: steps,
-    }),
-  );
-}
-
-const historyOf = (app: TestApplication, id: StreamId) => app.store.transaction((tx) => tx.eventsOf(id));
-const statusOf = (app: TestApplication, id: StreamId) => stateOf(historyOf(app, id));
+import { fromOwner, historyOf, plan, statusOf, stream, twoSteps } from "./testing/requests.ts";
 
 describe("a planned stream", () => {
   it("runs each step, passes the gates, commits and enters the trunk", async () => {
@@ -98,7 +58,7 @@ describe("a planned stream", () => {
   it("is parked, with the trunk untouched, when a step keeps failing its gates", async () => {
     const app = testApplication({});
     const trunkBefore = app.world.trunk;
-    app.world.onGates = () => ({ kind: "failed", gate: "tests" });
+    app.world.onGates = () => ({ kind: "failed", gate: "tests", detail: "1 test failed" });
     plan(app, stream, twoSteps);
     await runUntilIdle(app);
 
@@ -180,7 +140,7 @@ describe("an adapter that fails", () => {
 
 describe("the application, with several streams", () => {
   it("never has more of them in flight than the policy allows", async () => {
-    const policy = PolicySchema.parse({ maxConcurrentStreams: 1 });
+    const policy = PolicySchema.parse({ ...TEST_POLICY, maxConcurrentStreams: 1 });
     const app = testApplication({ policy });
     const ids = ["stream-1", "stream-2", "stream-3"].map((id) => StreamIdSchema.parse(id));
     let mostInFlight = 0;
@@ -206,12 +166,16 @@ const everyDeath: Death[] = Array.from({ length: CALLS_IN_A_FULL_RUN }, (_, inde
   ],
 );
 
-describe("the process dying at any call to the outside world", () => {
+describe.each([
+  { remembers: true, runtime: "a runtime that finds its runs again" },
+  { remembers: false, runtime: "a runtime that forgets its runs" },
+])("the process dying at any call to the outside world, with $runtime", ({ remembers }) => {
   it.each(everyDeath)(
     "at call $atCall, $moment it took effect: a new process finishes the stream once",
     async (death) => {
       const store = new MemoryStore();
       const world = new FakeWorld();
+      world.remembers = remembers;
       const dying = mortal(world, death);
       const doomed = testApplication({ store, world, ports: dying.ports, ids: sequentialIds("first") });
       plan(doomed, stream, twoSteps);
@@ -221,10 +185,13 @@ describe("the process dying at any call to the outside world", () => {
       await runUntilIdle(survivor);
 
       const sealed = historyOf(survivor, stream).filter((event) => event.body.type === "StepSealed");
+      const runs = world.log.filter((line) => line.startsWith("run"));
       expect(statusOf(survivor, stream)).toEqual({ status: "merged", commit: world.trunk });
       expect(sealed).toHaveLength(twoSteps.length);
       expect(world.log.filter((line) => line.startsWith("commit"))).toHaveLength(twoSteps.length);
       expect(world.log.filter((line) => line.startsWith("merge"))).toHaveLength(1);
+      // A run that ended is paid once when the runtime finds it again. One that forgets pays at most one more.
+      expect(runs.length).toBeLessThanOrEqual(twoSteps.length + (remembers ? 0 : 1));
     },
   );
 });

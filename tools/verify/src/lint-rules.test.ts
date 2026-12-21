@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
@@ -21,6 +21,19 @@ const PLUGIN_CATEGORY = "plugin";
 /** A plugin finding starts with its rule name: "boros/no-loose-number: give this number a name." */
 const PLUGIN_RULE_NAME = /^(boros\/[a-z-]+):/;
 const FIRST_LINE = 1;
+
+/**
+ * The one rule that needs the types of the whole project. With it on, Biome looks at every folder
+ * and refuses the second configuration it finds, so the fixtures are linted without it and the rule
+ * has a test of its own below.
+ */
+const TYPED_RULE = "nursery/noFloatingPromises";
+
+/** A test whose property assertion is not awaited: its failure would be reported outside the test. */
+const FLOATING_ASSERTION = `import * as fc from "fast-check";
+
+fc.assert(fc.property(fc.nat(), (n) => n >= 0));
+`;
 
 const ReportSchema = z.object({
   diagnostics: z.array(
@@ -57,6 +70,7 @@ function reportedFindings(): string[] {
     [
       "lint",
       `--config-path=${FIXTURE_CONFIG_DIR}`,
+      `--skip=${TYPED_RULE}`,
       "--reporter=json",
       "--max-diagnostics=none",
       FIXTURES_DIR,
@@ -87,5 +101,24 @@ describe("the lint rules", () => {
       "lint/style/noRestrictedGlobals",
       "lint/style/noRestrictedImports",
     ]);
+  });
+
+  it("report a promise that nobody waits for, such as a property assertion that is not awaited", () => {
+    // Inside the repository and not in the fixtures, so the normal configuration is the one that applies.
+    const dir = mkdtempSync(join(REPO_ROOT, "tools", "verify", "floating-"));
+    try {
+      writeFileSync(join(dir, "floating.test.ts"), FLOATING_ASSERTION);
+      const run = spawnSync(
+        BIOME_BIN,
+        ["lint", "--reporter=json", "--max-diagnostics=none", relative(REPO_ROOT, dir)],
+        { cwd: REPO_ROOT, encoding: "utf8" },
+      );
+      const categories = ReportSchema.parse(JSON.parse(run.stdout)).diagnostics.map(
+        (found) => found.category,
+      );
+      expect(categories).toEqual([`lint/${TYPED_RULE}`]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

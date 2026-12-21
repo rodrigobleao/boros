@@ -20,6 +20,10 @@ export const FIRST_STEP = 0;
 /** Attempts at a step are counted from here. */
 export const FIRST_ATTEMPT = 1;
 
+/** The longest name of a gate, as written in the configuration of a project. */
+const MAX_GATE_NAME_CHARS = 60;
+export const GateNameSchema = z.string().min(1).max(MAX_GATE_NAME_CHARS);
+
 export const TitleSchema = z.string().min(1).max(MAX_TITLE_CHARS);
 
 /** What the agent is asked to do in a step. The kernel carries it and never reads it. */
@@ -57,5 +61,6 @@ export const ParkReasonSchema = z.enum([
   "conflict",
   "broken_after_rebase",
   "effect_failed",
+  "budget_exhausted",
 ]);
 export type ParkReason = z.infer<typeof ParkReasonSchema>;

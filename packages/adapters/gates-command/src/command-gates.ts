@@ -1,16 +1,14 @@
-import { execFile } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
+import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { GateRequest, GateRunner, GateSpec } from "@boros/application";
-import type { GateOutcome } from "@boros/kernel";
-
-/** Output of a gate kept in memory. A gate that prints more than this fails, with what fit. */
-const MAX_OUTPUT_BYTES = 1_000_000;
+import { type ExecResult, OUTPUT_FILE, runCommand } from "@boros/jobs";
+import { type GateOutcome, MAX_GATE_DETAIL_CHARS } from "@boros/kernel";
 
 /** What a gate may see of the environment of boros. Nothing else is passed on, secrets least of all. */
 const PASSED_ON = ["PATH", "HOME", "TMPDIR", "LANG"];
 
-type GateResult = { readonly passed: boolean; readonly detail: string };
+/** A character takes at most four bytes, so this many bytes hold the end of the output that is kept. */
+const TAIL_BYTES = MAX_GATE_DETAIL_CHARS * 4;
 
 function environment(): Record<string, string> {
   const entries = PASSED_ON.flatMap((name) => {
@@ -20,48 +18,82 @@ function environment(): Record<string, string> {
   return Object.fromEntries(entries);
 }
 
-/** Runs the command of a gate as given, with no shell in between. */
-function runGate(gate: GateSpec, cwd: string): Promise<GateResult> {
-  const [program, ...args] = gate.command;
-  if (program === undefined) return Promise.resolve({ passed: false, detail: "The gate has no command." });
-  const options = { cwd, env: environment(), timeout: gate.timeoutMs, maxBuffer: MAX_OUTPUT_BYTES };
-  return new Promise((resolve) => {
-    execFile(program, args, options, (error, stdout, stderr) => {
-      const output = `${stdout}${stderr}`;
-      if (!error) return resolve({ passed: true, detail: output });
-      const reason = error.killed ? `stopped after ${gate.timeoutMs} ms` : error.message;
-      resolve({ passed: false, detail: `${output}\n${reason}` });
-    });
-  });
+/** The end of a file, without reading the rest of it. */
+function tailOf(path: string): string {
+  let file: number;
+  try {
+    file = openSync(path, "r");
+  } catch {
+    return "";
+  }
+  try {
+    const { size } = fstatSync(file);
+    const length = Math.min(size, TAIL_BYTES);
+    const buffer = Buffer.alloc(length);
+    readSync(file, buffer, 0, length, size - length);
+    return buffer.toString("utf8");
+  } finally {
+    closeSync(file);
+  }
 }
 
-function fileNameOf(gate: GateSpec): string {
-  return `${gate.name.replaceAll(/[^A-Za-z0-9_-]/g, "-")}.log`;
+/** How the command ended, in the words a person would use. */
+function endingOf(gate: GateSpec, result: ExecResult): string {
+  if (result.startError !== undefined) return `could not start: ${result.startError}`;
+  if (result.timedOut) return `stopped after ${gate.timeoutMs} ms`;
+  return `exit code ${result.exitCode}`;
+}
+
+/** What a failed gate printed last, and how it ended, within what an event may hold. */
+function detailOf(output: string, ending: string): string {
+  const room = MAX_GATE_DETAIL_CHARS - ending.length - 1;
+  return `${output.trimEnd().slice(-room)}\n${ending}`;
+}
+
+function folderNameOf(position: number, gate: GateSpec): string {
+  return `${position}-${gate.name.replaceAll(/[^A-Za-z0-9_-]/g, "-")}`;
 }
 
 /**
  * Gates that are commands of the project. They run in order in the workspace, and the first one
- * that fails ends the run. What each one printed is kept as evidence, one file per gate.
+ * that fails ends the round. Each command runs as a job in a folder of its own, which keeps what it
+ * printed as evidence. Asked again under the same name, a round goes on from where it was: a gate
+ * that ended is not run again, and one still running is waited for.
  */
 export class CommandGates implements GateRunner {
   private readonly evidenceDir: string;
+  private readonly pollMs: number | undefined;
 
-  /** `evidenceDir` is where the output of each gate is kept, one folder per stream. */
-  constructor(evidenceDir: string) {
+  /** `evidenceDir` is where the output of each gate is kept: a folder per stream, and in it one per round. */
+  constructor(evidenceDir: string, pollMs?: number) {
     this.evidenceDir = resolve(evidenceDir);
+    this.pollMs = pollMs;
+  }
+
+  /** Where a round of gates keeps its evidence. */
+  folderOf(ref: GateRequest["ref"]): string {
+    return join(this.evidenceDir, ref.stream, ref.id);
   }
 
   async run(request: GateRequest): Promise<GateOutcome> {
-    const folder = join(this.evidenceDir, request.workspace.stream);
-    await mkdir(folder, { recursive: true });
-    for (const gate of request.gates) {
-      const result = await runGate(gate, request.workspace.path);
-      const verdict = result.passed ? "passed" : "failed";
-      await writeFile(
-        join(folder, fileNameOf(gate)),
-        `$ ${gate.command.join(" ")}\n${result.detail}\n${verdict}\n`,
-      );
-      if (!result.passed) return { kind: "failed", gate: gate.name };
+    const folder = this.folderOf(request.ref);
+    for (const [index, gate] of request.gates.entries()) {
+      const dir = join(folder, folderNameOf(index + 1, gate));
+      const [program, ...args] = gate.command;
+      if (program === undefined)
+        return { kind: "failed", gate: gate.name, detail: "The gate has no command." };
+      const spec = {
+        program,
+        args,
+        cwd: request.workspace.path,
+        env: environment(),
+        timeoutMs: gate.timeoutMs,
+      };
+      const result = await runCommand(dir, spec, this.pollMs);
+      if (!result) throw new Error(`The gate ${gate.name} ended without saying how. Its folder is ${dir}.`);
+      if (result.exitCode === 0 && !result.timedOut) continue;
+      const detail = detailOf(tailOf(join(dir, OUTPUT_FILE)), endingOf(gate, result));
+      return { kind: "failed", gate: gate.name, detail };
     }
     return { kind: "passed" };
   }

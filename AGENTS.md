@@ -22,6 +22,7 @@ how to fix it.
 | `packages/kernel`      | Pure rules: states, decisions, envelopes. No I/O, no clock, no randomness.      |
 | `packages/application` | Use cases and ports. As pure as the kernel: it reaches the world through ports. |
 | `packages/adapters/*`  | One adapter per folder. An adapter implements ports for one technology.         |
+| `packages/jobs`        | Processes that outlive boros. Runs and gates are jobs.                          |
 | `packages/cli`         | The command line, and the only place that wires adapters together.              |
 | `tools/verify`         | Checks that a linter cannot express.                                            |
 | `lint-rules`           | Custom lint rules and their fixtures.                                           |
@@ -35,8 +36,8 @@ Packages arrive in the order of the plan in `docs/charter.md`. Do not create one
 | -------------------------------------------- | -------------------------------------------------------------------------- |
 | A state, a transition, an invariant          | The kernel, as a pure function with a property test                        |
 | Something a program can check                | A lint rule or a check in `tools/verify`, with a message that says the fix |
-| A value someone may tune without programming | Policy, a validated file (arrives in phase 1)                              |
-| How to plan, implement, review or diagnose   | A skill (arrives in phase 2)                                               |
+| A value someone may tune without programming | Policy: `PolicySchema` in the kernel, read from a file by the entry point  |
+| How to plan, implement, review or diagnose   | A skill: a short text in `packages/cli/skills`, with a typed answer        |
 | Why a hard-to-reverse choice was made        | A decision record in `docs/adr`                                            |
 
 If you are about to write the same instruction a second time, turn it into a check.
@@ -68,12 +69,14 @@ events. The linter refuses the rest.
 ## Tests
 
 - Kernel rules get property tests over generated inputs. Generators are in `packages/kernel/src/testing`.
+  `fc.assert` returns a promise: await it, or its failure is reported outside the test.
 - Test behavior at the edge of a module, not its internals.
 - A lint rule is tested by a fixture: mark the offending line with `// expect: <rule>`.
 - An operation of an adapter may run twice after a crash. Make it give the same result when repeated, and
   test it by repeating it.
 - A use case is tested with the process dying before and after every call to the outside world. See
   `mortal` in `@boros/application/testing`.
+- A runtime passes `describeAgentRuntime`, and a store passes `describeWorkStore`, from the same place.
 
 ## Files
 

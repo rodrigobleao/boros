@@ -10,6 +10,10 @@ export type Death = { readonly atCall: number; readonly moment: "before" | "afte
  * the process is killed while it waits. Nothing is thrown and nothing more is written by the dead
  * instance. `died` resolves at that moment, so a test can abandon the instance and start another
  * one over the same store and the same world.
+ *
+ * The calls that count are the ones that change the world: starting a run, the gates, the commit
+ * and the trunk. Opening a workspace and asking whether a run already happened change nothing that
+ * a repetition would not redo, so they pass through.
  */
 export function mortal(ports: Ports, death: Death): { ports: Ports; died: Promise<void> } {
   let calls = 0;
@@ -30,9 +34,11 @@ export function mortal(ports: Ports, death: Death): { ports: Ports; died: Promis
   return {
     died,
     ports: {
-      execute: (request) => guarded(() => ports.execute(request)),
+      resume: (run) => ports.resume(run),
+      start: (request) => guarded(() => ports.start(request)),
       run: (request) => guarded(() => ports.run(request)),
       prepare: (project, stream) => ports.prepare(project, stream),
+      reopen: (project, stream) => ports.reopen(project, stream),
       locate: (project, stream) => ports.locate(project, stream),
       seal: (project, stream, label) => guarded(() => ports.seal(project, stream, label)),
       integrate: (project, stream, verified) => guarded(() => ports.integrate(project, stream, verified)),

@@ -1,0 +1,29 @@
+import { spawn } from "node:child_process";
+import { join } from "node:path";
+import { COMMAND_FILE } from "./constants.ts";
+import { type ExecResult, ExecSpecSchema } from "./exec.ts";
+import { readJson } from "./job-files.ts";
+import { joinJob } from "./member.ts";
+
+/**
+ * The entry point of a job that runs one command: `node exec-main.ts <folder of the job>`.
+ * The command is read from the folder. Its output goes where the output of this process goes.
+ */
+const dir = process.argv.at(-1) ?? "";
+const job = joinJob(dir);
+const spec = ExecSpecSchema.parse(readJson(join(dir, COMMAND_FILE)));
+
+let timedOut = false;
+const child = spawn(spec.program, spec.args, { cwd: spec.cwd, env: spec.env, stdio: "inherit" });
+const limit = setTimeout(() => {
+  timedOut = true;
+  child.kill("SIGKILL");
+}, spec.timeoutMs);
+
+function end(result: ExecResult): never {
+  clearTimeout(limit);
+  return job.finish(result);
+}
+
+child.once("error", (error) => end({ exitCode: null, timedOut, startError: error.message }));
+child.once("exit", (exitCode) => end({ exitCode, timedOut }));

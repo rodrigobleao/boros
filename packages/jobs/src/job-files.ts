@@ -1,0 +1,58 @@
+import { closeSync, fsyncSync, openSync, readFileSync, renameSync, statSync, writeSync } from "node:fs";
+import { join } from "node:path";
+import { z } from "zod";
+import { ALIVE_FILE, JOB_FILE, RESULT_FILE, SPAWNED_FILE } from "./constants.ts";
+
+/** Who a job is: its process, and when that process started. Written by the job itself. */
+export const JobRecordSchema = z.object({
+  pid: z.number().int().positive(),
+  startedAt: z.string().min(1),
+});
+export type JobRecord = z.infer<typeof JobRecordSchema>;
+
+/** What a file holds, read as JSON. Nothing when the file is missing or was cut short. */
+export function readJson(path: string): unknown {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return undefined;
+  }
+}
+
+/** Writes a file so that a reader sees either nothing or all of it, also if the machine stops halfway. */
+export function writeWhole(path: string, value: unknown): void {
+  const draft = `${path}.${process.pid}.tmp`;
+  const file = openSync(draft, "w");
+  try {
+    writeSync(file, JSON.stringify(value));
+    fsyncSync(file);
+  } finally {
+    closeSync(file);
+  }
+  renameSync(draft, path);
+}
+
+function modifiedAt(path: string): number | undefined {
+  return statSync(path, { throwIfNoEntry: false })?.mtimeMs;
+}
+
+export function recordOf(dir: string): JobRecord | undefined {
+  const parsed = JobRecordSchema.safeParse(readJson(join(dir, JOB_FILE)));
+  return parsed.success ? parsed.data : undefined;
+}
+
+/** The result a job left, wrapped so that a result that is `null` is still a result. */
+export function resultOf(dir: string): { readonly result: unknown } | undefined {
+  const path = join(dir, RESULT_FILE);
+  return modifiedAt(path) === undefined ? undefined : { result: readJson(path) };
+}
+
+/** When the job was spawned, if it was. */
+export function spawnedAt(dir: string): number | undefined {
+  return modifiedAt(join(dir, SPAWNED_FILE));
+}
+
+/** The last moment the job is known to have been alive. */
+export function lastSignOfLife(dir: string): number | undefined {
+  return modifiedAt(join(dir, ALIVE_FILE)) ?? modifiedAt(join(dir, JOB_FILE));
+}

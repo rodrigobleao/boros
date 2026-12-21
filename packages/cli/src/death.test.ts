@@ -35,9 +35,11 @@ afterEach(() => installed.remove());
 /** The same application, with the calls to the outside world going through ports that will die. */
 function doomedBy(app: Application, death: Death): { app: Application; died: Promise<void> } {
   const real = {
-    execute: app.runtime.execute.bind(app.runtime),
+    resume: app.runtime.resume.bind(app.runtime),
+    start: app.runtime.start.bind(app.runtime),
     run: app.gates.run.bind(app.gates),
     prepare: app.workspaces.prepare.bind(app.workspaces),
+    reopen: app.workspaces.reopen.bind(app.workspaces),
     locate: app.workspaces.locate.bind(app.workspaces),
     seal: app.workspaces.seal.bind(app.workspaces),
     integrate: app.workspaces.integrate.bind(app.workspaces),
@@ -117,7 +119,7 @@ describe("a request that breaks on top of the trunk, the process dying at any ca
       const { repository } = installed.project;
       expect(await subjectsOf(repository, "main")).toEqual(["Add the left half", "Start the project"]);
       expect(lines[0]).toContain("merged");
-      expect(lines[1]).toBe("right  parked: broken_after_rebase. The gate check failed.");
+      expect(lines[1]).toMatch(/^right {2}parked: broken_after_rebase\. The gate check failed\./);
     },
     TIMEOUT_MS,
   );

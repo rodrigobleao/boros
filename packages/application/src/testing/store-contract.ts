@@ -39,7 +39,7 @@ function event(stream: string, sequence: number): StoredEvent {
       causedBy: CommandIdSchema.parse("command-1"),
       occurredAt: InstantSchema.parse(sequence),
     },
-    body: { type: "RunStarted", step: sequence, attempt: 1 },
+    body: { type: "RunStarted", step: sequence, attempt: 1, route: { runtime: "fake" } },
   };
 }
 

@@ -1,24 +1,35 @@
 import { z } from "zod";
-import { GateNameSchema } from "./events.ts";
+import { InstantSchema } from "../shared/instant.ts";
 import {
   AttemptSchema,
   CommitIdSchema,
+  GateNameSchema,
   GatePurposeSchema,
   IntentSchema,
   PlanSchema,
   StepIndexSchema,
   SummarySchema,
 } from "./plan.ts";
+import { MAX_GATE_DETAIL_CHARS, RunUsageSchema, SessionRefSchema } from "./run.ts";
 
+/**
+ * How a run ended. `postponed` is not a failure: the runtime could not take the work now, as when
+ * its quota is used up, and the same attempt is made again after `until`.
+ */
 const RunOutcomeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("succeeded"), summary: SummarySchema }),
   z.object({ kind: z.literal("failed"), why: SummarySchema }),
+  z.object({ kind: z.literal("postponed"), until: InstantSchema, why: SummarySchema }),
 ]);
 export type RunOutcome = z.infer<typeof RunOutcomeSchema>;
 
 const GateOutcomeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("passed") }),
-  z.object({ kind: z.literal("failed"), gate: GateNameSchema }),
+  z.object({
+    kind: z.literal("failed"),
+    gate: GateNameSchema,
+    detail: z.string().max(MAX_GATE_DETAIL_CHARS),
+  }),
 ]);
 export type GateOutcome = z.infer<typeof GateOutcomeSchema>;
 
@@ -41,6 +52,8 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
     step: StepIndexSchema,
     attempt: AttemptSchema,
     outcome: RunOutcomeSchema,
+    usage: RunUsageSchema,
+    session: SessionRefSchema.optional(),
   }),
   z.object({ type: z.literal("ReportGates"), purpose: GatePurposeSchema, outcome: GateOutcomeSchema }),
   z.object({ type: z.literal("ReportSeal"), step: StepIndexSchema, commit: CommitIdSchema }),

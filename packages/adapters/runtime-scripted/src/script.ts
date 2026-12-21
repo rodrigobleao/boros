@@ -23,6 +23,15 @@ const ActionSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("write"), path: PathSchema, content: z.string().max(MAX_CONTENT_CHARS) }),
   z.object({ kind: z.literal("remove"), path: PathSchema }),
   z.object({ kind: z.literal("wait"), ms: z.number().int().min(0).max(MAX_WAIT_MS) }),
+  /**
+   * Ends the run as one that the runtime could not take, to be tried again after `ms`. It does so
+   * once: it leaves `marker` in the workspace, and the run that finds the marker removes it and goes on.
+   */
+  z.object({
+    kind: z.literal("postpone"),
+    ms: z.number().int().min(0).max(MAX_WAIT_MS),
+    marker: PathSchema,
+  }),
   /** Fails the run. With `untilAttempt`, it fails only the attempts before that one. */
   z.object({
     kind: z.literal("fail"),

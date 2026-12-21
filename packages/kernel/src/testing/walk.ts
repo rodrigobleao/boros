@@ -1,9 +1,11 @@
 import type { Policy } from "../policy/policy.ts";
+import { InstantSchema } from "../shared/instant.ts";
 import type { StreamCommand } from "../work/commands.ts";
 import { decide } from "../work/decide.ts";
 import type { StreamEvent } from "../work/events.ts";
 import { evolve } from "../work/evolve.ts";
 import { CommitIdSchema, type Plan } from "../work/plan.ts";
+import { NO_USAGE, type RunUsage } from "../work/run.ts";
 import { ABSENT, type StreamState } from "../work/state.ts";
 
 /**
@@ -23,22 +25,41 @@ export function commitNumber(n: number) {
   return CommitIdSchema.parse(n.toString(16).padStart(40, "0"));
 }
 
+/** What a run of the walk consumed: between nothing and a few dollars, decided by the turn. */
+export function usageAt(turn: number): RunUsage {
+  return { ...NO_USAGE, inputTokens: turn, outputTokens: 1, costMicroUsd: (turn % 4) * 1_500_000, turns: 1 };
+}
+
+/** Each turn of a walk is one second, so a postponement of a few turns ends inside the walk. */
+export function instantAt(turn: number) {
+  return InstantSchema.parse(turn * 1_000);
+}
+
+const failedGate = { kind: "failed", gate: "tests", detail: "1 test failed" } as const;
+
 /** The reports that whatever the stream is waiting for could send back. */
 export function answers(state: StreamState, turn: number): StreamCommand[] {
   switch (state.status) {
     case "ready":
       return [{ type: "StartStep" }];
     case "running": {
-      const { step, attempt } = state;
+      const ran = {
+        type: "ReportRun",
+        step: state.step,
+        attempt: state.attempt,
+        usage: usageAt(turn),
+      } as const;
+      const until = instantAt(turn + 3);
       return [
-        { type: "ReportRun", step, attempt, outcome: { kind: "succeeded", summary: "done" } },
-        { type: "ReportRun", step, attempt, outcome: { kind: "failed", why: "the agent gave up" } },
+        { ...ran, outcome: { kind: "succeeded", summary: "done" }, session: `session-${turn}` },
+        { ...ran, outcome: { kind: "failed", why: "the agent gave up" } },
+        { ...ran, outcome: { kind: "postponed", until, why: "out of quota" }, session: `session-${turn}` },
       ];
     }
     case "verifying":
       return [
         { type: "ReportGates", purpose: "step", outcome: { kind: "passed" } },
-        { type: "ReportGates", purpose: "step", outcome: { kind: "failed", gate: "tests" } },
+        { type: "ReportGates", purpose: "step", outcome: failedGate },
       ];
     case "sealing":
       return [{ type: "ReportSeal", step: state.step, commit: commitNumber(turn) }];
@@ -51,7 +72,7 @@ export function answers(state: StreamState, turn: number): StreamCommand[] {
     case "reverifying":
       return [
         { type: "ReportGates", purpose: "integration", outcome: { kind: "passed" } },
-        { type: "ReportGates", purpose: "integration", outcome: { kind: "failed", gate: "tests" } },
+        { type: "ReportGates", purpose: "integration", outcome: failedGate },
       ];
     default:
       return [];
@@ -65,7 +86,13 @@ function noise(plan: Plan, turn: number): StreamCommand[] {
     { type: "StartStep" },
     { type: "ReportEffectFailure", why: "the adapter failed" },
     { type: "ReportSeal", step: 99, commit: commitNumber(turn) },
-    { type: "ReportRun", step: 0, attempt: 99, outcome: { kind: "succeeded", summary: "late" } },
+    {
+      type: "ReportRun",
+      step: 0,
+      attempt: 99,
+      outcome: { kind: "succeeded", summary: "late" },
+      usage: usageAt(turn),
+    },
   ];
 }
 

@@ -1,7 +1,9 @@
 import { z } from "zod";
+import { InstantSchema } from "../shared/instant.ts";
 import {
   AttemptSchema,
   CommitIdSchema,
+  GateNameSchema,
   GatePurposeSchema,
   IntentSchema,
   ParkReasonSchema,
@@ -9,10 +11,22 @@ import {
   StepIndexSchema,
   SummarySchema,
 } from "./plan.ts";
+import {
+  FeedbackSchema,
+  MAX_GATE_DETAIL_CHARS,
+  RouteSchema,
+  RuntimeNameSchema,
+  RunUsageSchema,
+  SessionRefSchema,
+} from "./run.ts";
 
-/** The longest name of a gate, as written in the configuration of a project. */
-const MAX_GATE_NAME_CHARS = 60;
-export const GateNameSchema = z.string().min(1).max(MAX_GATE_NAME_CHARS);
+/** What every event about a run that ended says: which run, what it consumed and the session it left. */
+const ranFields = {
+  step: StepIndexSchema,
+  attempt: AttemptSchema,
+  usage: RunUsageSchema,
+  session: SessionRefSchema.optional(),
+};
 
 /**
  * Everything that can happen to a stream. Events are facts: they are recorded once, never changed,
@@ -20,22 +34,34 @@ export const GateNameSchema = z.string().min(1).max(MAX_GATE_NAME_CHARS);
  */
 export const StreamEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("StreamPlanned"), intent: IntentSchema, plan: PlanSchema }),
-  z.object({ type: z.literal("RunStarted"), step: StepIndexSchema, attempt: AttemptSchema }),
   z.object({
-    type: z.literal("RunSucceeded"),
+    type: z.literal("RunStarted"),
     step: StepIndexSchema,
     attempt: AttemptSchema,
-    summary: SummarySchema,
+    route: RouteSchema,
   }),
+  z.object({ type: z.literal("RunSucceeded"), ...ranFields, summary: SummarySchema }),
+  z.object({ type: z.literal("RunFailed"), ...ranFields, why: SummarySchema }),
   z.object({
-    type: z.literal("RunFailed"),
-    step: StepIndexSchema,
-    attempt: AttemptSchema,
+    type: z.literal("RunPostponed"),
+    ...ranFields,
+    runtime: RuntimeNameSchema,
+    until: InstantSchema,
     why: SummarySchema,
   }),
   z.object({ type: z.literal("GatesPassed"), purpose: GatePurposeSchema }),
-  z.object({ type: z.literal("GatesFailed"), purpose: GatePurposeSchema, gate: GateNameSchema }),
-  z.object({ type: z.literal("StepRetryGranted"), step: StepIndexSchema, attempt: AttemptSchema }),
+  z.object({
+    type: z.literal("GatesFailed"),
+    purpose: GatePurposeSchema,
+    gate: GateNameSchema,
+    detail: z.string().max(MAX_GATE_DETAIL_CHARS),
+  }),
+  z.object({
+    type: z.literal("StepRetryGranted"),
+    step: StepIndexSchema,
+    attempt: AttemptSchema,
+    feedback: FeedbackSchema,
+  }),
   z.object({ type: z.literal("StepSealed"), step: StepIndexSchema, commit: CommitIdSchema }),
   z.object({ type: z.literal("StreamRebased"), head: CommitIdSchema }),
   z.object({ type: z.literal("StreamMerged"), commit: CommitIdSchema }),

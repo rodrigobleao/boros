@@ -4,6 +4,12 @@ import { join } from "node:path";
 import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
 import { createRepository } from "@boros/workspace-git/testing";
 import { type Request, RequestSchema } from "../commands.ts";
+import { type Settings, settingsFrom } from "../settings.ts";
+
+/** The policy of the tests, as it is written in a file: the work is done by the runtime that follows scripts. */
+export const TEST_POLICY_FILE = "routes:\n  implement:\n    runtime: scripted\n";
+
+const TEST_SETTINGS = settingsFrom({ routes: { implement: { runtime: "scripted" } } });
 
 /**
  * The gate of the test project. It fails while any text file at the top says BROKEN, and also when
@@ -20,6 +26,7 @@ export type TestInstallation = {
   readonly folder: string;
   readonly dataDir: string;
   readonly project: ProjectConfig;
+  readonly settings: Settings;
   remove(): void;
 };
 
@@ -41,6 +48,7 @@ export async function installTestProject(): Promise<TestInstallation> {
     folder,
     dataDir: join(folder, "data"),
     project,
+    settings: TEST_SETTINGS,
     remove: () => rmSync(folder, { recursive: true, force: true }),
   };
 }

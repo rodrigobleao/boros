@@ -1,6 +1,7 @@
+export { type BriefInput, briefOf } from "./brief.ts";
 export { dispatchNext, systemCommandMeta } from "./dispatch.ts";
 export { type CommandResult, handleCommand } from "./handle-command.ts";
-export { originOf, stateOf } from "./history.ts";
+export { originOf, runsOf, stateOf, usageOf } from "./history.ts";
 export type {
   AgentRuntime,
   Application,
@@ -12,8 +13,8 @@ export type {
   Origin,
   PendingEffect,
   ProjectDirectory,
-  RunRequest,
   SealLabel,
+  Skills,
   StoredEvent,
   WorkStore,
   WorkspaceRef,
@@ -21,4 +22,23 @@ export type {
   WorkTransaction,
 } from "./ports.ts";
 export { type GateSpec, GateSpecSchema, type ProjectConfig, ProjectConfigSchema } from "./project.ts";
-export { runUntilIdle, startReadyStreams } from "./run.ts";
+export { nextWake, runUntilIdle, startReadyStreams } from "./run.ts";
+export {
+  type Brief,
+  BriefSchema,
+  type EffectRef,
+  EffectRefSchema,
+  endingOf,
+  type Isolation,
+  IsolationSchema,
+  RUN_VERDICT_JSON_SCHEMA,
+  type RunEnding,
+  RunEndingSchema,
+  type RunLimits,
+  type RunReport,
+  RunReportSchema,
+  type RunRequest,
+  RunRequestSchema,
+  type RunVerdict,
+  RunVerdictSchema,
+} from "./run-contract.ts";

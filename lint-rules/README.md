@@ -11,9 +11,11 @@ how to fix the problem.
 | `boros/kernel-purity`         | `packages/kernel`                       | The clock, the environment, timers, logging, I/O                  |
 | `boros/kernel-boundary`       | `packages/kernel`                       | Any import other than `zod` and the kernel's own files            |
 | `boros/package-boundary`      | Everywhere                              | A relative import that climbs out of its package                  |
+| `noFloatingPromises`          | Everywhere                              | A promise that nobody waits for, such as `fc.assert` not awaited  |
 
-The first three are GritQL plugins in this folder. The last three are Biome rules configured in
-`biome.json`: `noRestrictedGlobals` and `noRestrictedImports`.
+The first three are GritQL plugins in this folder. The others are Biome rules configured in
+`biome.json`: `noRestrictedGlobals`, `noRestrictedImports` and `noFloatingPromises`. The last one needs
+the types of the whole project, so it is tested by itself in `lint-rules.test.ts` and not by a fixture.
 
 ## Testing a rule
 

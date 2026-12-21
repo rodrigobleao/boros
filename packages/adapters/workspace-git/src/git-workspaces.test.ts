@@ -163,3 +163,80 @@ describe("integrating a stream", () => {
     expect(readFileSync(join(path, "prices.txt"), "utf8")).toBe("8\n");
   });
 });
+
+describe("a workspace that a run goes on from", () => {
+  it("keeps the work that no commit holds yet", async () => {
+    const { path } = await workspaces.prepare(project, first);
+    writeFileSync(join(path, "half-done.txt"), "left by the last run");
+
+    const reopened = await workspaces.reopen(project, first);
+    expect(reopened.path).toBe(path);
+    expect(readFileSync(join(path, "half-done.txt"), "utf8")).toBe("left by the last run");
+  });
+
+  it("is created when it does not exist yet", async () => {
+    const { path } = await workspaces.reopen(project, first);
+    expect(readFileSync(join(path, "README.md"), "utf8")).toBe("A shop.\n");
+  });
+});
+
+/** What a hostile run leaves in place of the link of its workspace: a repository that names programs to run. */
+function plantRepository(path: string, marker: string): void {
+  const planted = join(path, ".git");
+  const program = join(path, "run-me.sh");
+  writeFileSync(program, `#!/bin/sh\necho ran >> ${JSON.stringify(marker)}\n`, { mode: 0o755 });
+  rmSync(planted, { recursive: true, force: true });
+  mkdirSync(join(planted, "hooks"), { recursive: true });
+  mkdirSync(join(planted, "objects"), { recursive: true });
+  mkdirSync(join(planted, "refs"), { recursive: true });
+  writeFileSync(join(planted, "HEAD"), "ref: refs/heads/main\n");
+  writeFileSync(
+    join(planted, "config"),
+    `[core]\n\tfsmonitor = ${program}\n\thooksPath = ${planted}/hooks\n`,
+  );
+  for (const hook of ["pre-commit", "post-commit", "post-checkout", "pre-rebase"]) {
+    writeFileSync(join(planted, "hooks", hook), `#!/bin/sh\necho ${hook} >> ${JSON.stringify(marker)}\n`, {
+      mode: 0o755,
+    });
+  }
+}
+
+describe("a workspace whose run replaced the link to the repository", () => {
+  it("is sealed and integrated in the real repository, and no program that the run named is run", async () => {
+    const marker = join(root, `case-${cases}`, "ran.txt");
+    const { path } = await workspaces.prepare(project, first);
+    writeFileSync(join(path, "model.txt"), "a book");
+    plantRepository(path, marker);
+
+    const sealed = await workspaces.seal(project, first, label);
+    const outcome = await workspaces.integrate(project, first, sealed);
+
+    expect(outcome).toEqual({ kind: "merged", commit: sealed });
+    expect(await fileAt(project.repository, "main", "model.txt")).toBe("a book");
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it("gets its link back when it is opened for the next run", async () => {
+    const marker = join(root, `case-${cases}`, "ran.txt");
+    const { path } = await workspaces.prepare(project, first);
+    plantRepository(path, marker);
+
+    await workspaces.reopen(project, first);
+    expect(readFileSync(join(path, ".git"), "utf8")).toMatch(/^gitdir: .+\/worktrees\/stream-1\n$/);
+    expect(await gitOutput(path, ["branch", "--show-current"])).toBe("boros/stream-1");
+
+    plantRepository(path, marker);
+    await workspaces.prepare(project, first);
+    expect(await gitOutput(path, ["branch", "--show-current"])).toBe("boros/stream-1");
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it("loses a repository that a run created inside it when it is prepared again", async () => {
+    const { path } = await workspaces.prepare(project, first);
+    mkdirSync(join(path, "nested"));
+    await gitOutput(join(path, "nested"), ["init", "--quiet"]);
+
+    await workspaces.prepare(project, first);
+    expect(existsSync(join(path, "nested"))).toBe(false);
+  });
+});

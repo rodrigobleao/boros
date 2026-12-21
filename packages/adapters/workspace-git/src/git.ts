@@ -10,10 +10,26 @@ const AUTHOR_NAME = "boros";
 const AUTHOR_EMAIL = "boros@localhost";
 
 /**
- * Git runs with no configuration of the machine or of the user: no hooks, no signing, no aliases.
- * The same command gives the same result on every machine.
+ * Settings given on every call, which no file can override. Git runs programs that a repository
+ * names: hooks, and a watcher of the file system. An agent writes in a workspace, so nothing found
+ * there may choose a program that boros then runs outside the sandbox of the agent.
  */
-function environment(): Record<string, string> {
+const NO_PROGRAMS = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"];
+
+/**
+ * Where the data of a checkout is, said by boros. Without it git believes the `.git` file of the
+ * folder it runs in, and that file is in reach of whatever worked there.
+ */
+export type Bound = {
+  readonly gitDir: string;
+  readonly workTree: string;
+};
+
+/**
+ * Git runs with no configuration of the machine or of the user: no signing, no aliases. The same
+ * command gives the same result on every machine.
+ */
+function environment(bound: Bound | undefined): Record<string, string> {
   return {
     PATH: process.env["PATH"] ?? "",
     GIT_CONFIG_GLOBAL: "/dev/null",
@@ -23,6 +39,7 @@ function environment(): Record<string, string> {
     GIT_AUTHOR_EMAIL: AUTHOR_EMAIL,
     GIT_COMMITTER_NAME: AUTHOR_NAME,
     GIT_COMMITTER_EMAIL: AUTHOR_EMAIL,
+    ...(bound ? { GIT_DIR: bound.gitDir, GIT_WORK_TREE: bound.workTree } : {}),
   };
 }
 
@@ -32,18 +49,18 @@ export type GitResult = {
 };
 
 /** Runs git and answers whether it succeeded. For questions whose answer is the exit status. */
-export function git(cwd: string, args: readonly string[]): Promise<GitResult> {
-  const options = { cwd, env: environment(), timeout: GIT_TIMEOUT_MS, maxBuffer: MAX_OUTPUT_BYTES };
+export function git(cwd: string, args: readonly string[], bound?: Bound): Promise<GitResult> {
+  const options = { cwd, env: environment(bound), timeout: GIT_TIMEOUT_MS, maxBuffer: MAX_OUTPUT_BYTES };
   return new Promise((resolve) => {
-    execFile("git", [...args], options, (error, stdout, stderr) => {
+    execFile("git", [...NO_PROGRAMS, ...args], options, (error, stdout, stderr) => {
       resolve({ ok: !error, output: error ? `${stdout}${stderr}`.trim() : stdout.trim() });
     });
   });
 }
 
 /** Runs git and answers what it printed. Throws when git fails, with what it said. */
-export async function gitOutput(cwd: string, args: readonly string[]): Promise<string> {
-  const result = await git(cwd, args);
+export async function gitOutput(cwd: string, args: readonly string[], bound?: Bound): Promise<string> {
+  const result = await git(cwd, args, bound);
   if (!result.ok) throw new Error(`git ${args.join(" ")} failed in ${cwd}: ${result.output}`);
   return result.output;
 }

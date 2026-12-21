@@ -1,9 +1,9 @@
-import { existsSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { ProjectConfig, SealLabel, WorkspaceRef, Workspaces } from "@boros/application";
 import { type CommitId, CommitIdSchema, type IntegrationOutcome, type StreamId } from "@boros/kernel";
-import { git, gitOutput } from "./git.ts";
+import { checkoutAt, restoreLink } from "./checkout.ts";
+import { type Bound, git, gitOutput } from "./git.ts";
 
 /** Every stream works on its own branch, under this prefix. */
 const BRANCH_PREFIX = "boros/";
@@ -11,15 +11,24 @@ const BRANCH_PREFIX = "boros/";
 /** The line that names the run in the message of the commit that sealed it. */
 const RUN_TRAILER = "Boros-Run";
 
-/** Lock files that git creates in the folder of a worktree while it writes. */
+/** Lock files that git creates in the data of a workspace while it writes. */
 const WORKSPACE_LOCKS = ["index.lock", "HEAD.lock"];
 
 function trailerOf(stream: StreamId, label: SealLabel): string {
   return `${RUN_TRAILER}: ${stream} step ${label.step} attempt ${label.attempt}`;
 }
 
-async function headOf(path: string): Promise<CommitId> {
-  return CommitIdSchema.parse(await gitOutput(path, ["rev-parse", "HEAD"]));
+/** Git in a workspace, told by boros where the data of the workspace is. */
+function inside(checkout: Bound, args: readonly string[]) {
+  return git(checkout.workTree, args, checkout);
+}
+
+function outputInside(checkout: Bound, args: readonly string[]): Promise<string> {
+  return gitOutput(checkout.workTree, args, checkout);
+}
+
+async function headOf(checkout: Bound): Promise<CommitId> {
+  return CommitIdSchema.parse(await outputInside(checkout, ["rev-parse", "HEAD"]));
 }
 
 async function isAncestor(repository: string, ancestor: string, descendant: string): Promise<boolean> {
@@ -43,33 +52,20 @@ export class GitWorkspaces implements Workspaces {
     return join(this.workspacesDir, stream);
   }
 
-  /** Whether the folder is a checkout that git can work in. A folder left half created is not. */
-  private async isWorkspace(path: string): Promise<boolean> {
-    return existsSync(path) && (await git(path, ["rev-parse", "--is-inside-work-tree"])).ok;
-  }
-
   /**
    * Removes the locks that a dead process left behind. One process works on a data folder at a time,
    * so a lock found before an operation starts belongs to nobody.
    */
-  private async clearStaleLocks(project: ProjectConfig, path: string): Promise<void> {
-    const gitDir = await gitOutput(path, ["rev-parse", "--absolute-git-dir"]);
+  private async clearStaleLocks(project: ProjectConfig, checkout: Bound): Promise<void> {
     const locks = [
-      ...WORKSPACE_LOCKS.map((name) => join(gitDir, name)),
+      ...WORKSPACE_LOCKS.map((name) => join(checkout.gitDir, name)),
       join(project.repository, "packed-refs.lock"),
       join(project.repository, "refs", "heads", `${project.trunk}.lock`),
     ];
     await Promise.all(locks.map((lock) => rm(lock, { force: true })));
   }
 
-  /** The workspace of a stream, ready for an operation: it exists and nothing is left locked. */
-  private async open(project: ProjectConfig, stream: StreamId): Promise<string> {
-    const { path } = await this.locate(project, stream);
-    await this.clearStaleLocks(project, path);
-    return path;
-  }
-
-  private async create(project: ProjectConfig, stream: StreamId, path: string): Promise<void> {
+  private async create(project: ProjectConfig, stream: StreamId, path: string): Promise<Bound> {
     await rm(path, { recursive: true, force: true });
     await mkdir(this.workspacesDir, { recursive: true });
     await git(project.repository, ["worktree", "prune"]);
@@ -81,46 +77,74 @@ export class GitWorkspaces implements Workspaces {
       ? ["worktree", "add", "--quiet", path, branch]
       : ["worktree", "add", "--quiet", "-b", branch, path, project.trunk];
     await gitOutput(project.repository, add);
+    const created = await checkoutAt(project.repository, path);
+    if (!created) throw new Error(`The workspace of the stream ${stream} could not be created at ${path}.`);
+    return created;
+  }
+
+  /** The workspace of a stream as an existing checkout that nothing holds locked. */
+  private async existing(project: ProjectConfig, stream: StreamId): Promise<Bound> {
+    const checkout = await checkoutAt(project.repository, this.pathOf(stream));
+    if (!checkout) throw new Error(`The workspace of the stream ${stream} is missing.`);
+    await this.clearStaleLocks(project, checkout);
+    return checkout;
+  }
+
+  /** The workspace of a stream, created if it is missing, ready for a run to work in it. */
+  private async opened(project: ProjectConfig, stream: StreamId): Promise<Bound> {
+    const path = this.pathOf(stream);
+    const checkout =
+      (await checkoutAt(project.repository, path)) ?? (await this.create(project, stream, path));
+    await this.clearStaleLocks(project, checkout);
+    await restoreLink(checkout);
+    // A rebase that a dead process left half done. Nothing to abort is the usual case.
+    await inside(checkout, ["rebase", "--abort"]);
+    return checkout;
   }
 
   async prepare(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef> {
-    const path = this.pathOf(stream);
-    if (!(await this.isWorkspace(path))) await this.create(project, stream, path);
-    await this.clearStaleLocks(project, path);
-    // A rebase that a dead process left half done. Nothing to abort is the usual case.
-    await git(path, ["rebase", "--abort"]);
-    await gitOutput(path, ["reset", "--hard", "--quiet", "HEAD"]);
-    await gitOutput(path, ["clean", "-fd", "--quiet"]);
-    return { stream, path };
+    const checkout = await this.opened(project, stream);
+    await outputInside(checkout, ["reset", "--hard", "--quiet", "HEAD"]);
+    // Twice forced: a repository that a run created inside the workspace goes too.
+    await outputInside(checkout, ["clean", "-ffd", "--quiet"]);
+    return { stream, path: checkout.workTree };
   }
 
-  async locate(_project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef> {
+  async reopen(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef> {
+    const checkout = await this.opened(project, stream);
+    return { stream, path: checkout.workTree };
+  }
+
+  async locate(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef> {
     const path = this.pathOf(stream);
-    if (!(await this.isWorkspace(path))) throw new Error(`The workspace of the stream ${stream} is missing.`);
+    if (!(await checkoutAt(project.repository, path))) {
+      throw new Error(`The workspace of the stream ${stream} is missing.`);
+    }
     return { stream, path };
   }
 
   async seal(project: ProjectConfig, stream: StreamId, label: SealLabel): Promise<CommitId> {
-    const path = await this.open(project, stream);
+    const checkout = await this.existing(project, stream);
     const trailer = trailerOf(stream, label);
-    const lastMessage = await gitOutput(path, ["log", "-1", "--format=%B"]);
+    const lastMessage = await outputInside(checkout, ["log", "-1", "--format=%B"]);
     const alreadySealed = lastMessage.split("\n").includes(trailer);
     if (!alreadySealed) {
-      await gitOutput(path, ["add", "--all"]);
-      const nothingToCommit = (await git(path, ["diff", "--cached", "--quiet"])).ok;
+      await outputInside(checkout, ["add", "--all"]);
+      const nothingToCommit = (await inside(checkout, ["diff", "--cached", "--quiet"])).ok;
       const title = label.title.replaceAll(/\s+/g, " ").trim();
-      if (!nothingToCommit)
-        await gitOutput(path, ["commit", "--quiet", "--message", `${title}\n\n${trailer}`]);
+      if (!nothingToCommit) {
+        await outputInside(checkout, ["commit", "--quiet", "--message", `${title}\n\n${trailer}`]);
+      }
     }
-    return headOf(path);
+    return headOf(checkout);
   }
 
   async integrate(project: ProjectConfig, stream: StreamId, verified: CommitId): Promise<IntegrationOutcome> {
-    const path = await this.open(project, stream);
+    const checkout = await this.existing(project, stream);
     // A rebase that a dead process left half done would make every later step fail.
-    await git(path, ["rebase", "--abort"]);
+    await inside(checkout, ["rebase", "--abort"]);
     const trunkRef = `refs/heads/${project.trunk}`;
-    const head = await headOf(path);
+    const head = await headOf(checkout);
     const trunk = await gitOutput(project.repository, ["rev-parse", trunkRef]);
     if (await isAncestor(project.repository, head, trunk)) return { kind: "merged", commit: head };
     // The branch moved after it was verified, as when a process died right after a rebase.
@@ -131,13 +155,13 @@ export class GitWorkspaces implements Workspaces {
       const advanced = await git(project.repository, ["update-ref", trunkRef, head, trunk]);
       if (advanced.ok) return { kind: "merged", commit: head };
     }
-    return this.rebase(path, project.trunk);
+    return this.rebase(checkout, project.trunk);
   }
 
-  private async rebase(path: string, trunk: string): Promise<IntegrationOutcome> {
-    const rebased = await git(path, ["rebase", "--quiet", trunk]);
-    if (rebased.ok) return { kind: "rebased", head: await headOf(path) };
-    await git(path, ["rebase", "--abort"]);
+  private async rebase(checkout: Bound, trunk: string): Promise<IntegrationOutcome> {
+    const rebased = await inside(checkout, ["rebase", "--quiet", trunk]);
+    if (rebased.ok) return { kind: "rebased", head: await headOf(checkout) };
+    await inside(checkout, ["rebase", "--abort"]);
     return { kind: "conflict" };
   }
 }

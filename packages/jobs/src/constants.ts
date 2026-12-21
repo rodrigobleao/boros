@@ -1,0 +1,41 @@
+import { MS_PER_SECOND } from "@boros/kernel";
+
+/** The files of a job, all in its own folder. */
+export const SPAWNED_FILE = "spawned";
+export const JOB_FILE = "job.json";
+export const ALIVE_FILE = "alive";
+export const RESULT_FILE = "result.json";
+export const OUTPUT_FILE = "output.log";
+export const COMMAND_FILE = "command.json";
+
+/** Set for a job that leads its own group of processes, and so may end the whole group. */
+export const LEADER_VARIABLE = "BOROS_JOB_LEADER";
+
+/** How often a job says it is alive. */
+export const HEARTBEAT_MS = 2 * MS_PER_SECOND;
+
+/**
+ * A process left behind by a dead job started while the job was alive: no later than its last sign
+ * of life, plus one heartbeat and the precision of the start times the system reports.
+ */
+export const ORPHAN_MARGIN_MS = HEARTBEAT_MS + 2 * MS_PER_SECOND;
+
+/** How long a job has to name itself after it was spawned. A cold start of Node takes a fraction of this. */
+export const STARTUP_GRACE_MS = 10 * MS_PER_SECOND;
+
+/** How long to wait for the processes of a job to disappear after they were killed. */
+export const REAP_TIMEOUT_MS = 10 * MS_PER_SECOND;
+
+/**
+ * How often whoever waits for a job looks at it: often at first, because most jobs are short, and
+ * then less and less, because a long one is not worth a look every moment.
+ */
+export const FIRST_POLL_MS = 20;
+export const SLOWEST_POLL_MS = 1_000;
+export const POLL_GROWTH = 1.5;
+
+/** How often to look again at processes that were told to end. */
+export const REAP_POLL_MS = 50;
+
+/** How long the system may take to list its processes. */
+export const PROCESS_LIST_TIMEOUT_MS = 5 * MS_PER_SECOND;

@@ -1,11 +1,15 @@
 import { randomUUID } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 import {
   type Application,
   type CommandResult,
   handleCommand,
+  nextWake,
   type ProjectConfig,
+  runsOf,
   runUntilIdle,
   stateOf,
+  usageOf,
 } from "@boros/application";
 import {
   ActorSchema,
@@ -19,16 +23,26 @@ import {
 import { ScriptSchema } from "@boros/runtime-scripted";
 import { z } from "zod";
 import { OWNER, SHORT_COMMIT_CHARS } from "./constants.ts";
+import { usageShown } from "./format.ts";
 import { acquireInstanceLock } from "./instance-lock.ts";
 
 /**
+ * A step as it is written in a request: what an agent is asked to do, in words. A step may bring a
+ * script instead, which the scripted runtime follows without a model.
+ */
+const StepSchema = z.union([
+  z.object({ title: z.string(), instructions: z.string() }).strict(),
+  z.object({ title: z.string(), script: ScriptSchema }).strict(),
+]);
+
+/**
  * A request as it is written in a file: what is wanted, and the steps to carry it out.
- * While boros has no planner, each step brings the script that the scripted runtime follows.
+ * While boros has no planner, whoever asks also says the steps.
  */
 export const RequestSchema = z.object({
   stream: StreamIdSchema.optional(),
   intent: IntentSchema,
-  steps: z.array(z.object({ title: z.string(), script: ScriptSchema })).min(1),
+  steps: z.array(StepSchema).min(1),
 });
 export type Request = z.infer<typeof RequestSchema>;
 
@@ -40,7 +54,10 @@ export type Submission = {
 export function submit(app: Application, project: ProjectConfig, request: Request): Submission {
   const stream = request.stream ?? StreamIdSchema.parse(randomUUID());
   const plan = PlanSchema.parse(
-    request.steps.map(({ title, script }) => ({ title, instructions: JSON.stringify(script) })),
+    request.steps.map((step) => ({
+      title: step.title,
+      instructions: "script" in step ? JSON.stringify(step.script) : step.instructions,
+    })),
   );
   const meta = {
     id: CommandIdSchema.parse(app.ids.next()),
@@ -55,14 +72,27 @@ export function submit(app: Application, project: ProjectConfig, request: Reques
   return { stream, result };
 }
 
-/** Works until nothing is left to do, as the only process in the data folder. */
-export async function work(app: Application, dataDir: string): Promise<void> {
-  const lock = acquireInstanceLock(dataDir);
+/**
+ * Works until nothing is left to do, as the only process in the data folder. With `wait`, a stream
+ * whose runtime refused work is not left behind: boros sleeps until the runtime takes work again.
+ */
+export async function work(app: Application, dataDir: string, wait = false): Promise<void> {
+  const lock = await acquireInstanceLock(dataDir);
   try {
-    await runUntilIdle(app);
+    for (;;) {
+      await runUntilIdle(app);
+      const wake = wait ? nextWake(app) : undefined;
+      if (wake === undefined) return;
+      await sleep(Math.max(0, wake - app.clock.now()));
+    }
   } finally {
     lock.release();
   }
+}
+
+function waiting(state: Extract<StreamState, { status: "ready" }>): string {
+  if (!state.hold) return "";
+  return `, waiting for ${state.hold.runtime} until ${new Date(state.hold.until).toISOString()}`;
 }
 
 function describeState(state: StreamState): string {
@@ -72,6 +102,7 @@ function describeState(state: StreamState): string {
     case "parked":
       return `parked: ${state.reason}. ${state.detail}`;
     case "ready":
+      return `ready, step ${state.step + 1} of ${state.plan.length}, attempt ${state.attempt}${waiting(state)}`;
     case "running":
     case "verifying":
     case "sealing":
@@ -81,9 +112,14 @@ function describeState(state: StreamState): string {
   }
 }
 
-/** One line per stream, in the order they were created. */
+/** One line per stream, in the order they were created: where it is, and what its runs consumed. */
 export function overview(app: Application): string[] {
   return app.store.transaction((tx) =>
-    tx.streams().map((stream) => `${stream}  ${describeState(stateOf(tx.eventsOf(stream)))}`),
+    tx.streams().map((stream) => {
+      const history = tx.eventsOf(stream);
+      const runs = runsOf(history);
+      const consumed = runs === 0 ? "" : `  (${usageShown(runs, usageOf(history))})`;
+      return `${stream}  ${describeState(stateOf(history))}${consumed}`;
+    }),
   );
 }

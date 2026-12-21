@@ -1,0 +1,171 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { afterAll, describe, expect, it } from "vitest";
+import { OUTPUT_FILE } from "./constants.ts";
+import { inspectJob, reapJob, startJob, waitForJob } from "./control.ts";
+import { type ExecSpec, nodeJob, runCommand } from "./exec.ts";
+import { recordOf } from "./job-files.ts";
+import { kill, startOf } from "./process-table.ts";
+
+const root = mkdtempSync(join(tmpdir(), "boros-jobs-"));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+let folders = 0;
+const newFolder = () => join(root, `job-${++folders}`);
+
+/** A command that runs a script with Node and has the time limit a test wants. */
+const script = (source: string, timeoutMs = 20_000): ExecSpec => ({
+  program: process.execPath,
+  args: ["-e", source],
+  cwd: root,
+  env: { PATH: process.env["PATH"] ?? "" },
+  timeoutMs,
+});
+
+/** Starts a process that sleeps for a minute, writes its id in a file, and goes on with `then`. */
+const withSleeper = (pidFile: string, then: string) => `
+  const child = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
+  require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));
+  ${then}
+`;
+
+const WAIT_FOREVER = "setTimeout(() => {}, 60000);";
+
+async function pidIn(file: string): Promise<number> {
+  for (;;) {
+    try {
+      const pid = Number(readFileSync(file, "utf8"));
+      if (pid > 0) return pid;
+    } catch {
+      // Not written yet.
+    }
+    await sleep(50);
+  }
+}
+
+async function gone(pid: number): Promise<boolean> {
+  for (let tries = 0; tries < 60; tries++) {
+    if ((await startOf(pid)) === undefined) return true;
+    await sleep(50);
+  }
+  return false;
+}
+
+describe("a command run as a job", () => {
+  it("leaves how it ended and what it printed in its folder", async () => {
+    const dir = newFolder();
+    const result = await runCommand(dir, script('console.log("2 tests failed"); process.exit(3)'));
+
+    expect(result).toEqual({ exitCode: 3, timedOut: false });
+    expect(readFileSync(join(dir, OUTPUT_FILE), "utf8")).toContain("2 tests failed");
+    expect((await inspectJob(dir)).state).toBe("ended");
+  });
+
+  it("gets the environment it was given and nothing else", async () => {
+    const dir = newFolder();
+    process.env["BOROS_TEST_SECRET"] = "do not pass on";
+    const spec = script("console.log(JSON.stringify(Object.keys(process.env).sort()))");
+    await runCommand(dir, spec);
+
+    expect(readFileSync(join(dir, OUTPUT_FILE), "utf8")).not.toContain("BOROS_TEST_SECRET");
+  });
+
+  it("is ended at its time limit, with every process it started", async () => {
+    const dir = newFolder();
+    const pidFile = join(dir, "child.pid");
+    const started = runCommand(dir, script(withSleeper(pidFile, WAIT_FOREVER), 1_500));
+    const child = await pidIn(pidFile);
+
+    expect(await started).toEqual({ exitCode: null, timedOut: true });
+    expect(await gone(child)).toBe(true);
+  });
+
+  it("says why when the program does not exist", async () => {
+    const result = await runCommand(newFolder(), { ...script("0"), program: "no-such-program-here" });
+    expect(result).toMatchObject({ exitCode: null, timedOut: false, startError: expect.any(String) });
+  });
+
+  it("is not run again when the folder shows that it already ran", async () => {
+    const dir = newFolder();
+    const counter = join(root, "counter.txt");
+    writeFileSync(counter, "");
+    const spec = script(`require("node:fs").appendFileSync(${JSON.stringify(counter)}, "x")`);
+    await runCommand(dir, spec);
+    await runCommand(dir, spec);
+
+    expect(readFileSync(counter, "utf8")).toBe("x");
+  });
+
+  it("leaves no process behind when it ends by itself", async () => {
+    const dir = newFolder();
+    const pidFile = join(dir, "child.pid");
+    await runCommand(dir, script(withSleeper(pidFile, "setTimeout(() => process.exit(0), 300);")));
+
+    expect(await gone(await pidIn(pidFile))).toBe(true);
+  });
+});
+
+describe("a job whose starter is gone", () => {
+  it("goes on, and whoever looks at its folder later finds it and waits for its result", async () => {
+    const dir = newFolder();
+    const spec = script('setTimeout(() => { console.log("late"); process.exit(0); }, 1200)');
+    // Nobody waits for this call: it stands for a process that started the job and died.
+    void runCommand(dir, spec, 60_000);
+    await sleep(600);
+
+    expect((await inspectJob(dir)).state).toBe("running");
+    expect(await runCommand(dir, spec)).toEqual({ exitCode: 0, timedOut: false });
+    expect(readFileSync(join(dir, OUTPUT_FILE), "utf8").match(/late/g)).toHaveLength(1);
+  });
+});
+
+describe("a job that was killed", () => {
+  it("is found lost, and what it left running is ended before the next one starts", async () => {
+    const dir = newFolder();
+    const pidFile = join(dir, "child.pid");
+    void runCommand(dir, script(withSleeper(pidFile, WAIT_FOREVER)), 60_000);
+    const orphan = await pidIn(pidFile);
+    const leader = recordOf(dir)?.pid ?? 0;
+
+    expect(kill(leader)).toBe(true);
+    expect(await gone(leader)).toBe(true);
+    expect((await inspectJob(dir)).state).toBe("lost");
+    // The wrapper was killed before it could end what it started.
+    expect(await startOf(orphan)).toBeDefined();
+
+    expect(await runCommand(dir, script("process.exit(0)"))).toEqual({ exitCode: 0, timedOut: false });
+    expect(await gone(orphan)).toBe(true);
+  });
+
+  it("is ended as a whole group while its leader lives", async () => {
+    const dir = newFolder();
+    const pidFile = join(dir, "child.pid");
+    void runCommand(dir, script(withSleeper(pidFile, WAIT_FOREVER)), 60_000);
+    const child = await pidIn(pidFile);
+    const leader = recordOf(dir)?.pid ?? 0;
+
+    await reapJob(dir);
+
+    expect(await gone(leader)).toBe(true);
+    expect(await gone(child)).toBe(true);
+    expect((await waitForJob(dir)).state).toBe("lost");
+  });
+});
+
+describe("a folder where nothing ran", () => {
+  it("has no job, and nothing to end", async () => {
+    const dir = newFolder();
+    expect((await inspectJob(dir)).state).toBe("absent");
+    await expect(reapJob(dir)).resolves.toBeUndefined();
+  });
+
+  it("holds a lost job when the program started in it never names itself", async () => {
+    const dir = newFolder();
+    const silent = fileURLToPath(new URL("./testing/silent.mjs", import.meta.url));
+    await startJob(dir, nodeJob(silent, []));
+    expect((await waitForJob(dir)).state).toBe("lost");
+  });
+});

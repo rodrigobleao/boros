@@ -1,16 +1,33 @@
+import type { Instant } from "../shared/instant.ts";
 import type { StreamEvent } from "./events.ts";
 import type { CommitId, ParkReason, Plan } from "./plan.ts";
+import type { Feedback, Route, RuntimeName } from "./run.ts";
 
-/** Where a stream is in its plan: which step, and which attempt at it. */
+/** Where a stream is in its plan, and what its runs left behind so far. */
 export type Progress = {
+  readonly intent: string;
   readonly plan: Plan;
   readonly step: number;
   readonly attempt: number;
+  /** What the runs of the stream cost so far, in millionths of a dollar. */
+  readonly spentMicroUsd: number;
+  /** The session that the last run of this step left, when the runtime keeps sessions. */
+  readonly session: string | undefined;
+  /** Why the last run of this step that finished was not enough. */
+  readonly feedback: Feedback | undefined;
+  /** Whether the last run of this step was cut short, so the next one goes on from its work. */
+  readonly interrupted: boolean;
+};
+
+/** A runtime that cannot take work before an instant, as told by the run it refused. */
+export type Hold = {
+  readonly runtime: RuntimeName;
+  readonly until: Instant;
 };
 
 /**
  * The state of a stream. Each status says what the stream is waiting for:
- * - `ready`: the scheduler, to start the step
+ * - `ready`: the scheduler, to start the step. With a `hold`, not before its runtime takes work again.
  * - `running`: an agent, to finish the run
  * - `verifying`: the gates of the step
  * - `sealing`: the commit of the step
@@ -21,8 +38,8 @@ export type Progress = {
  */
 export type StreamState =
   | { readonly status: "absent" }
-  | ({ readonly status: "ready" } & Progress)
-  | ({ readonly status: "running" } & Progress)
+  | ({ readonly status: "ready"; readonly hold: Hold | undefined } & Progress)
+  | ({ readonly status: "running"; readonly route: Route } & Progress)
   | ({ readonly status: "verifying" } & Progress)
   | ({ readonly status: "sealing" } & Progress)
   | { readonly status: "integrating"; readonly plan: Plan; readonly head: CommitId }
@@ -58,4 +75,10 @@ export function isInFlight(state: StreamState): boolean {
 
 export function isOver(state: StreamState): boolean {
   return OVER.has(state.status);
+}
+
+/** The progress of a stream, without what belongs to one status only. */
+export function progressOf(state: Progress): Progress {
+  const { intent, plan, step, attempt, spentMicroUsd, session, feedback, interrupted } = state;
+  return { intent, plan, step, attempt, spentMicroUsd, session, feedback, interrupted };
 }

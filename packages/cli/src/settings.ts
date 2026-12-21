@@ -1,0 +1,88 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { type Isolation, IsolationSchema } from "@boros/application";
+import { type Policy, PolicySchema } from "@boros/kernel";
+import { parse } from "yaml";
+import { z } from "zod";
+import { DATABASE_FILE, POLICY_FILE } from "./constants.ts";
+
+/**
+ * Who carries out the work when the policy file does not say. The entry point is the one place that
+ * knows which runtimes exist, so the default lives here and not in the kernel.
+ */
+export const DEFAULT_ROUTES = {
+  implement: { runtime: "claude", model: "claude-sonnet-5-5", effort: "medium" },
+} as const;
+
+/** What the owner tunes in the policy file: the rules of the work, and what a run may touch. */
+export type Settings = {
+  readonly policy: Policy;
+  readonly isolation: Isolation;
+};
+
+/** Folders of a home that hold keys and tokens. No run may read them. */
+const SECRETS_AT_HOME = [
+  ".ssh",
+  ".gnupg",
+  ".aws",
+  ".azure",
+  ".kube",
+  ".docker",
+  ".config/gh",
+  ".config/gcloud",
+  ".netrc",
+  ".npmrc",
+  ".pypirc",
+  "Library/Keychains",
+];
+
+/** Folders of a home that hold the life of a person and nothing a run needs. */
+const PRIVATE_AT_HOME = ["Documents", "Desktop", "Downloads", "Pictures"];
+
+/** SQLite keeps the last writes of a database in files beside it. */
+const DATABASE_SIDE_FILES = ["", "-wal", "-shm"];
+
+const FileSchema = z.record(z.string(), z.unknown());
+
+/** Turns the content of a policy file into settings. A key that boros does not know is refused. */
+export function settingsFrom(content: unknown): Settings {
+  const { isolation, ...policy } = FileSchema.parse(content ?? {});
+  return {
+    policy: PolicySchema.parse({ routes: DEFAULT_ROUTES, ...policy }),
+    isolation: IsolationSchema.parse(isolation ?? {}),
+  };
+}
+
+/**
+ * Reads the settings: the file that was named, or the policy file of the data folder when there is
+ * one, or the defaults.
+ */
+export function loadSettings(dataDir: string, named?: string): Settings {
+  const file = named ?? join(dataDir, POLICY_FILE);
+  if (named === undefined && !existsSync(file)) return settingsFrom({});
+  return settingsFrom(parse(readFileSync(file, "utf8")));
+}
+
+/** What no run on this machine may read, whatever the policy says: secrets, private folders, the database. */
+export function machineIsolation(home: string, dataDir: string): Isolation {
+  return {
+    writablePaths: [],
+    allowedDomains: [],
+    deniedReadPaths: [
+      ...[...SECRETS_AT_HOME, ...PRIVATE_AT_HOME].map((name) => join(home, name)),
+      ...DATABASE_SIDE_FILES.map((suffix) => join(dataDir, `${DATABASE_FILE}${suffix}`)),
+    ],
+  };
+}
+
+/** The isolation of the policy, plus what the machine adds. The policy can add to a list, never take from it. */
+export function isolationOn(policy: Isolation, machine: Isolation): Isolation {
+  const both = (pick: (isolation: Isolation) => readonly string[]) => [
+    ...new Set([...pick(machine), ...pick(policy)]),
+  ];
+  return {
+    writablePaths: both((isolation) => isolation.writablePaths),
+    deniedReadPaths: both((isolation) => isolation.deniedReadPaths),
+    allowedDomains: both((isolation) => isolation.allowedDomains),
+  };
+}
