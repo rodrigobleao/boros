@@ -189,7 +189,7 @@ describe("requestUpdateNow", () => {
 });
 
 describe("shownAnswer", () => {
-  const answer = { text: "boros releases the batched update now", applyAt: at };
+  const answer = { text: "boros releases the batched update now", batch: "abc1234" };
 
   it("shows the answer while the batch it was asked for is on the board", () => {
     expect(shownAnswer(answer, batch({ requested: true, waiting: { reason: "starting" } }))).toBe(
@@ -198,8 +198,10 @@ describe("shownAnswer", () => {
   });
 
   it("drops the answer once that batch is gone, for a later batch or a drain", () => {
-    const later = new Date(2026, 11, 8, 16, 0).toISOString();
-    expect(shownAnswer(answer, { ...batch({ requested: false, waiting: null }), applyAt: later })).toBeNull();
+    const next = batch({ requested: false, waiting: null });
+    expect(
+      shownAnswer(answer, { ...next, release: { ...next.release, batch: "def5678" } } as FeastUpdate),
+    ).toBeNull();
     expect(shownAnswer(answer, { state: "draining", applyAt: at, merges: 0 })).toBeNull();
     expect(shownAnswer(answer, null)).toBeNull();
   });
