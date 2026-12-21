@@ -6,6 +6,17 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.81] - 2026-12-21
+
+### Fixed
+
+- A resumed head turn can restore quota for the wrong runtime after failover (boros#1706)
+- The sidebar and the board tell the same story about what is running (boros#1709)
+- A card paused for quota never holds the self-update or new cards (boros#1704)
+- Phone notifications are readable at a glance (boros#1705)
+- Spend less quota on upkeep and on late review rounds: daily upkeep cards, low-risk rescue, review round cap 5 (boros#1703)
+- Pin the final clean round's session: strongest available AI, open findings only (boros#1723)
+
 ## [0.4.80] - 2026-12-20
 
 ### Fixed
