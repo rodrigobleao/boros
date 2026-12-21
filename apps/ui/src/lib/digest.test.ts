@@ -69,6 +69,19 @@ describe("digest view", () => {
     expect(mergedLine(digest([]))).toBeNull();
   });
 
+  it("marks a merge that went in without waiting for the user as high risk", () => {
+    const d = digest([
+      item(1, { kind: "merged", ref: "APP-4", verbs: [] }),
+      item(2, {
+        kind: "merged",
+        ref: "APP-5",
+        verbs: [],
+        detail: "risk high: merged without waiting for the user",
+      }),
+    ]);
+    expect(mergedLine(d)).toBe("Merged (2): APP-4, APP-5 (high risk)");
+  });
+
   it("shows the newest day's open and veto rates", () => {
     expect(
       ratesLine([
