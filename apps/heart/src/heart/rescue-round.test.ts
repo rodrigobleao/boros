@@ -37,6 +37,8 @@ async function rescuing(script: {
   review: (n: number, rescued: boolean) => string;
   rescue?: (text: string, turn: number) => string;
   writes?: (opts: StartOptions) => Record<string, string>;
+  /** The card's risk: low by default; ADR 0107's rescue level holds for medium and high (ADR 0117). */
+  risk?: Card["risk"];
 }) {
   let clock = new Date("2026-12-08T10:00:00.000Z");
   let reviews = 0;
@@ -62,7 +64,13 @@ async function rescuing(script: {
   const project = env.heart.projects.get("app");
   await env.backend.createCard(
     project,
-    Card.parse({ ...newCard("APP-1"), project: "app", createdAt: "2026-12-08T00:00:00Z", status: "ready" }),
+    Card.parse({
+      ...newCard("APP-1"),
+      project: "app",
+      createdAt: "2026-12-08T00:00:00Z",
+      status: "ready",
+      risk: script.risk ?? "low",
+    }),
   );
   let heart = env.heart;
   const bite = async () => {
@@ -166,7 +174,8 @@ describe("the rescue round (HEART-112)", () => {
   });
 
   it("starts a retry at the rescue level the card reached, also after a restart (ADR 0107)", async () => {
-    const t = await rescuing({ review: (n) => changes(`problem ${n}`) });
+    // Medium risk: a low-risk card's fang fixes a retry's first round, which always counts as progress (ADR 0117).
+    const t = await rescuing({ review: (n) => changes(`problem ${n}`), risk: "medium" });
     await t.bite();
     expect(t.status()).toBe("blocked");
     await pastTriage(t.heart());
@@ -189,7 +198,11 @@ describe("the rescue round (HEART-112)", () => {
   });
 
   it("retries once a card blocked by an exhausted review before the rescue round existed, and rescues it", async () => {
-    const t = await rescuing({ review: (n, rescued) => (rescued ? approve : changes(`problem ${n}`)) });
+    const t = await rescuing({
+      review: (n, rescued) => (rescued ? approve : changes(`problem ${n}`)),
+      // Medium risk: a low-risk card's fang fixes a retry's first round, which always counts as progress (ADR 0117).
+      risk: "medium",
+    });
     // As an older heart left it: blocked for review_exhausted, sent to the digest, no rescue round spent.
     await t.block();
     t.heart().recovery.record(

@@ -57,6 +57,7 @@ describe("sweep settings", () => {
       cardMaxAgeDays: 3,
       cardMaxItems: 10,
       judgeAfterFailures: 2,
+      cardsPerDay: 1,
     });
   });
 

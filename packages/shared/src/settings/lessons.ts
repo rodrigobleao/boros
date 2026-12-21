@@ -40,6 +40,11 @@ export const lessonsSection = z
     consolidateAfter: z.number().int().min(1),
     /** An area file holding more lessons than this gets a consolidation card, however few were added. */
     maxLines: z.number().int().min(1),
+    /**
+     * Consolidation cards a project gets per day at most (ADR 0117, upkeep): one card covers every lesson file due, so
+     * the upkeep costs one card a day, not one per area. Defaulted, so an older settings file still loads.
+     */
+    cardsPerDay: z.number().int().min(1).default(1),
     /** The rules of a project that has none of its own below. */
     defaults: lessonRules,
     /** project slug -> that project's rules, replacing `defaults` entirely. */
@@ -48,6 +53,7 @@ export const lessonsSection = z
   .default({
     consolidateAfter: 10,
     maxLines: 80,
+    cardsPerDay: 1,
     defaults: { general: [], areas: {} },
     projects: {},
   });

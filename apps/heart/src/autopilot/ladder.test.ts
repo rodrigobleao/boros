@@ -8,6 +8,7 @@ import { type BlockCause, type RecoveryRecord, RecoveryStore } from "../pipeline
 import {
   type ClimbOutcome,
   climb,
+  FINAL_ROUND_STOP,
   LADDER_GRACE_MS,
   LADDER_WINDOW_MS,
   type LadderDeps,
@@ -503,5 +504,41 @@ describe("autopilot ladder: cards blocked before it existed", () => {
     ]);
     expect(w.deps.store.history("app", "APP-1")).toEqual([]);
     expect(await w.pass(["APP-1"])).toEqual([expect.objectContaining({ outcome: "rewritten" })]);
+  });
+});
+
+describe("autopilot ladder: a card that cannot be split (boros#1703, ADR 0117)", () => {
+  it("leaves a card that had its final clean round to the digest: no rewrite, no split, no cancel", async () => {
+    const w = world();
+    w.recovery.spendRescue("app", "APP-1");
+    w.block(
+      "APP-1",
+      "review_exhausted",
+      `The review still requests changes ${FINAL_ROUND_STOP} by the strongest AI (open blocking findings after each round: 2, 2), and the card cannot be split (it writes one file, src/a.ts): it goes to the digest with this reason.`,
+    );
+    w.advance(DAY + LADDER_GRACE_MS);
+    expect(await w.pass(["APP-1"])).toEqual([]);
+    expect(w.calls).toEqual([]);
+    expect(w.statuses.get("APP-1")).toBe("blocked");
+  });
+
+  it("gives a card whose split answers one piece its final round instead of cancelling it", async () => {
+    const w = world();
+    w.deps.split = async (_p, c, reason) => {
+      w.calls.push({ what: "split", card: c.id, text: reason });
+      w.statuses.set(c.id, "ready");
+      return { ok: false, reason: "the card is one piece", unsplittable: true };
+    };
+    const outcomes = await fullLadder(w, "APP-1", "no_changes", "No changes were produced.", 2);
+    expect(outcomes).toEqual([
+      expect.objectContaining({ step: "rewrite", outcome: "rewritten" }),
+      expect.objectContaining({
+        step: "split",
+        outcome: "rewritten",
+        reason: expect.stringContaining("It cannot be split: the card is one piece"),
+      }),
+    ]);
+    expect(w.remedies().map((c) => c.what)).toEqual(["rewrite", "split"]);
+    expect(w.statuses.get("APP-1")).toBe("ready");
   });
 });

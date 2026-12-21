@@ -158,8 +158,10 @@ one-action batch, like a fenced `boros-action` block, and answers in the head's 
   meanwhile, the branch is written again on it rather than rebased. It merges after chew review and green CI, through
   the merge queue, without waiting for approval (it only appends lessons; ADR 0113). If it does not merge, the card is cancelled and the lessons wait
   at least a day for another; a lesson refused 3 times (by the review, or by cancelling the card) is dropped. After a
-  merge, each lesson file that got `lessons.consolidateAfter` lines since its last consolidation, or holds more than
-  `lessons.maxLines`, gets a consolidation card of its own (`DOCS-N`, scoped to that file), unless one is open.
+  merge, the lesson files that got `lessons.consolidateAfter` lines since their last consolidation, or hold more than
+  `lessons.maxLines`, get one consolidation card together (`DOCS-N`, scoped to those files, ADR 0117), except a file
+  an open consolidation card covers; a project gets at most `lessons.cardsPerDay` (1) consolidation cards and lessons
+  pull requests a day, and no other card waits for them.
 - **Economy** (`feast/economy.ts`): pure policy over reported quota — eat stop and resume, self-consumption, fair
   share of agent slots. It never starts an agent; the heart loop does.
 - **Provisioning** (`provisioning/`): creating repositories (hatch), registering existing ones (coil), reference
@@ -860,11 +862,13 @@ An adapter turns a session into a stream of events (`session`, `text`, `tool`, `
 7. A **chew** session reviews. Only blocking findings that cite evidence or a rule, and that a separate verifier
    session confirms against the code, go back to be fixed (ADR 0048). Rounds continue while they make progress (ADR
    0106): the open blocking findings, counted by identity in the review ledger, fall from one round to the next. The
-   fang fixes the first `quality.maxReviewRounds` reviews; later fixes are rescue rounds on the rescue role's model,
-   and a retry starts at the level reached. Two rounds in a row without progress stop the card for
-   `review_exhausted` with a reason triage reads as too wide, so it splits the card; the card's `tokenBudget` (spent by
-   the fixing sessions) and `quality.reviewRoundCap` always end the loop. A confirmed essential finding still open
-   never merges: it goes back to the fixer. Nits are posted as
+   fang fixes the first `quality.maxReviewRounds` reviews of a medium or high risk card; later fixes are rescue rounds
+   on the rescue role's model, and a retry starts at the level reached. A low-risk card's fang fixes every round that
+   made progress; from that level on, the rescue role takes only a round that did not (ADR 0117). Two rounds in a
+   row without progress, or `quality.reviewRoundCap` (5) rounds, stop the card for `review_exhausted` with a reason
+   triage reads as too wide, so it splits the card; a card that cannot be split gets one final clean round by the
+   strongest AI, then goes to the digest. The card's `tokenBudget` (spent by the fixing sessions) always ends the
+   loop. A confirmed essential finding still open never merges: it goes back to the fixer. Nits are posted as
    one comment on the PR, pre-existing problems become follow-up cards; neither starts a round. The first review of a
    medium or high risk pull request (`quality.dualReviewRisks`) has two reviewers of different model families, each on
    the whole diff, when the routing matrix has two usable families: the second starts only when another family than
@@ -927,8 +931,10 @@ implement the other option, and becomes a preference for later research of the s
 A fang's small findings (documentation drift, cleanups) go to the project's **sweep ledger** instead of becoming FIX
 cards (HEART-108), and come back as **sweep cards** (HEART-125, `apps/heart/src/sweep/`). Every minute the tick
 groups the open items by area (a repository's folder, two levels deep). An area with `sweep.cardMinItems` (8) open
-items, or whose oldest item is `sweep.cardMaxAgeDays` (3) old, gets one `SWEEP-N` card of at most `sweep.cardMaxItems`
-(10) items, never while another sweep card of that area is open. Its write scope is the items' files. Its fang fixes
+items, or whose oldest item is `sweep.cardMaxAgeDays` (3) old, is due, never while another sweep card of that area is
+open. A project gets at most `sweep.cardsPerDay` (1) `SWEEP-N` cards a day (ADR 0117), each covering every area due
+of a repository with at most `sweep.cardMaxItems` (10) items, taken from each area in turn (one per area when more
+areas are due). Its write scope is the items' files. Its fang fixes
 each item in its own commit naming it (`sweep #<id>`) and reports each item's outcome: done, obsolete or promoted
 (each with a reason), or failed. The pull request carries a checklist that maps each item to its commit or outcome. A
 promoted item becomes a FIX card. A failed item goes back to the ledger. Fixed items are done once the card merges,

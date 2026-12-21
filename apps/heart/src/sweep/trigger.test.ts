@@ -13,6 +13,7 @@ const settings: Settings["sweep"] = {
   cardMaxAgeDays: 3,
   cardMaxItems: 10,
   judgeAfterFailures: 2,
+  cardsPerDay: 1,
 };
 
 const now = new Date("2026-12-11T12:00:00.000Z");
@@ -88,5 +89,41 @@ describe("sweep card triggers", () => {
     const fewer = { ...settings, cardMinItems: 2, cardMaxItems: 1 };
     const due = dueSweeps(items(2, "docs/a.md"), byArea, new Set(), fewer, now);
     expect(due[0]?.items.map((i) => i.id)).toEqual([1]);
+  });
+});
+
+describe("the daily sweep upkeep (boros#1703)", () => {
+  const several = () => [
+    ...items(8, "docs/a.md", hoursAgo(5), 1),
+    ...items(9, "apps/ui/x.ts", hoursAgo(2), 20),
+    ...items(8, "apps/heart/y.ts", hoursAgo(1), 40),
+  ];
+
+  it("creates one sweep card a day that covers every area due", () => {
+    const due = dueSweeps(several(), byArea, new Set(), settings, now);
+    expect(due).toHaveLength(1);
+    expect(due[0]?.areas).toEqual(["docs", "apps/ui", "apps/heart"]);
+    expect(due[0]?.items.map((i) => i.id)).toEqual([1, 20, 40, 2, 21, 41, 3, 22, 42, 4]);
+    expect(due[0]?.why).toContain("apps/ui: 9 open items");
+  });
+
+  it("creates no sweep card once the project got its card of the day", () => {
+    expect(dueSweeps(several(), byArea, new Set(), settings, now, { madeToday: 1 })).toEqual([]);
+  });
+
+  it("gives every area due a place on the card when more areas are due than cardMaxItems", () => {
+    const due = dueSweeps(several(), byArea, new Set(), { ...settings, cardMaxItems: 2 }, now);
+    expect(due[0]?.items.map((i) => i.id)).toEqual([1, 20, 40]);
+  });
+
+  it("makes one card per repository, oldest first, up to sweep.cardsPerDay", () => {
+    const groupOf = (area: string) => (area.startsWith("docs") ? "docs-repo" : "code-repo");
+    const one = dueSweeps(several(), byArea, new Set(), settings, now, { madeToday: 0, groupOf });
+    expect(one.map((d) => d.areas)).toEqual([["docs"]]);
+    const two = dueSweeps(several(), byArea, new Set(), { ...settings, cardsPerDay: 2 }, now, {
+      madeToday: 0,
+      groupOf,
+    });
+    expect(two.map((d) => d.areas)).toEqual([["docs"], ["apps/ui", "apps/heart"]]);
   });
 });

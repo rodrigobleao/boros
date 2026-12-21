@@ -195,19 +195,30 @@ Codex first (once enabled), then `claude-opus`. The verifier, which checks a rev
 review role at the same risk and starts only when the review raised a blocking finding; a review without one starts
 no verifier session.
 
-**Review rounds** (ADR 0107) continue while they make progress: a round makes progress when the open blocking
+**Review rounds** (ADR 0107, ADR 0117) continue while they make progress: a round makes progress when the open blocking
 findings of the pull request, counted by identity in the review ledger, fall below the previous round's.
-`quality.maxReviewRounds` (default 2, a whole number from 1) is how many reviews the card's fang fixes; every later
-fix runs on the rescue role's model, in a clean session briefed with every review's findings, and a retry of a card
-that reached that level starts at it. Two rounds in a row without progress stop the card for `review_exhausted` so
-blocked-card triage splits it (a card it cannot split is escalated, with the reason in the digest).
-`quality.reviewRoundCap` (default 8, a whole number from 1 to 50) is the absolute bound: at that many rounds the card
-stops for `review_exhausted` whatever the progress. The card's `tokenBudget`, spent by the fang and the rescue
-sessions that fixed its reviews, bounds the rounds too: reaching it stops the card for `budget_exhausted`. Cards the
-heart drafts itself (a lessons file's consolidation, a prey adoption, a spec's docs card) get `cards.defaultTokenBudget`
-like any other card; one stored earlier with the placeholder budget of 1 is read as `cards.defaultTokenBudget` too
-(`baseBudgetOf`). A confirmed
-correctness, security, acceptance or docs finding still open never merges.
+`quality.maxReviewRounds` (default 2, a whole number from 1) is how many reviews a medium or high risk card's fang
+fixes; every later fix runs on the rescue role's model, in a clean session briefed with every review's findings, and a
+retry of a card that reached that level starts at it. A low-risk card's fang fixes every round that made progress: from
+that level on, only a round that made none goes to the rescue role's model. Two rounds in a row without progress stop
+the card for `review_exhausted` so blocked-card triage splits it. `quality.reviewRoundCap` (default 5, a whole number
+from 1 to 50) is the absolute bound: at that many rounds the card is stopped and split the same way, whatever the
+progress. A card that cannot be split (it writes one file, it is already a piece of a split, or its replan gives one
+piece) gets one final clean round by the strongest AI (the rescue role) with only the open findings instead; if its
+review still asks for changes, the card goes to the digest with its reason. The card's `tokenBudget`, spent by the fang
+and the rescue sessions that fixed its reviews, bounds the rounds too: reaching it stops the card for
+`budget_exhausted`. Cards the heart drafts itself (a lessons file's consolidation, a prey adoption, a spec's docs card)
+get `cards.defaultTokenBudget` like any other card; one stored earlier with the placeholder budget of 1 is read as
+`cards.defaultTokenBudget` too (`baseBudgetOf`). A confirmed correctness, security, acceptance or docs finding still
+open never merges.
+
+**Daily upkeep** (ADR 0117): `lessons.cardsPerDay` and `sweep.cardsPerDay` (default 1 each, a whole number from 1)
+bound the upkeep cards a project gets in a rolling day. One lessons consolidation card covers every lesson file due
+(`lessons.consolidateAfter` lines added, or more than `lessons.maxLines` lessons), and `lessons.cardsPerDay` also
+bounds the lessons pull requests; one sweep card covers every sweep area due of a repository (taking items from each
+area in turn, at most `sweep.cardMaxItems`, or one per area when more are due). A file or area left out waits for the
+next day; no other card ever waits for a lessons file or its consolidation card. The digest's last line shows the
+week's spend: the cost of each merged card grouped by its review rounds, and the share of upkeep and of rescue sessions.
 
 `quality.dualReviewRisks` (default `[medium, high]`, a list of risks, ADR 0105, refined by ADR 0108, boros#1522,
 boros#1533) are the risks whose pull request's first review has two reviewers of different model families, when the

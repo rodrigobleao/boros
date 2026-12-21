@@ -183,6 +183,20 @@ describe("replanning a card above the cap (HEART-114)", () => {
     expect(await t.backend.listCards(project)).toEqual([{ ...big, issue: expect.anything() }]);
   });
 
+  it("treats an answer of one piece as a card that cannot be split, changing nothing (boros#1703)", async () => {
+    const big = card({ id: "APP-7", writeScope: files(0, 6) });
+    const t = setup([block([{ title: "All of it", acceptance: ["a"], writeScope: files(0, 6) }])]);
+    await t.backend.createCard(project, big);
+
+    const r = await replanCard(t.deps, project, big, 3, "too wide");
+
+    expect(r).toEqual({ ok: false, reason: expect.stringContaining("no smaller split"), unsplittable: true });
+    // Asked once: one piece is an answer, not a mistake to correct.
+    expect(t.fake.sent).toHaveLength(1);
+    expect(await t.backend.listCards(project)).toEqual([{ ...big, issue: expect.anything() }]);
+    expect(t.audits).toEqual([]);
+  });
+
   it("refuses a piece that writes outside the card's scope", () => {
     const big = card({ id: "APP-7", writeScope: ["src/a.ts", "lib/**"] });
     expect(

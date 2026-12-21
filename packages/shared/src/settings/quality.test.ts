@@ -23,8 +23,8 @@ describe("quality.dualReviewRisks (boros#1522)", () => {
 });
 
 describe("quality.reviewRoundCap (boros#1523)", () => {
-  it("defaults to 8 rounds, also for a settings file from before it", () => {
-    expect(qualitySection.parse(before).reviewRoundCap).toBe(8);
+  it("defaults to 5 rounds, also for a settings file from before it", () => {
+    expect(qualitySection.parse(before).reviewRoundCap).toBe(5);
   });
 
   it("accepts a whole number of rounds from 1 to 50 and rejects anything else", () => {

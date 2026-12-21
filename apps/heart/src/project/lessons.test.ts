@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { lessonsSection, type Settings } from "@boros/shared";
+import { Card, lessonsSection, type Settings } from "@boros/shared";
 import { describe, expect, it } from "vitest";
 import { git } from "../../test/heart-setup";
 import { tempDir } from "../../test/temp";
@@ -9,6 +9,7 @@ import { type CardsBackend, MemoryBackend } from "../core/backend";
 import { CardIds } from "../db/card-ids";
 import { Db } from "../db/database";
 import { nextRoundStep } from "../pipeline/runner/reviewing";
+import { blockers, frozenContracts } from "../scheduler/select";
 import { GENERAL_LESSONS_FILE } from "./lesson-areas";
 import {
   consolidationTitle,
@@ -111,6 +112,20 @@ describe("when the lessons pull request is due", () => {
     s.learn(1, 1);
     s.later(23);
     expect(s.lessons.due()).toEqual([]);
+  });
+
+  it("opens at most lessons.cardsPerDay lessons pull requests a day per project (boros#1703)", () => {
+    const s = store();
+    s.learn(10);
+    expect(s.lessons.due(1)).toEqual(DUE);
+    s.lessons.started("app");
+    s.lessons.published("app", "web", s.lessons.pending("app", "web"));
+    s.learn(10, 10);
+    s.later(23);
+    expect(s.lessons.due(1)).toEqual([]);
+    expect(s.lessons.due(2)).toEqual(DUE);
+    s.later(1);
+    expect(s.lessons.due(1)).toEqual(DUE);
   });
 
   it("waits a day after a failed one, however many lessons wait", () => {
@@ -412,6 +427,7 @@ describe("the lessons service", () => {
     await s.publish();
     const card = s.lessonCards().find((c) => c.title.startsWith("Consolidate"));
     const step = nextRoundStep({
+      risk: card?.risk ?? "low",
       round: 1,
       open: 1,
       previousOpen: null,
@@ -565,6 +581,75 @@ describe("the lessons service", () => {
     s.age();
     await s.publish();
     expect(s.lessonCards().filter((c) => c.title === consolidationTitle(DB_FILE))).toHaveLength(1);
+  });
+
+  it("creates one consolidation card a day that covers every lesson file due (boros#1703)", async () => {
+    const s = service();
+    writeFileSync(
+      join(s.repo, DB_FILE),
+      `# Lessons\n\n${Array.from({ length: LESSONS.maxLines + 1 }, (_, i) => `- db rule ${i} on table${i} (APP-1)`).join("\n")}\n`,
+    );
+    git(s.repo, "commit", "-qam", "a full area");
+    s.store.added("app", "web", GENERAL_LESSONS_FILE, LESSONS_CONSOLIDATE_AFTER - 1);
+    s.store.add("app", "web", "APP-2", ["Run pnpm install first"]);
+    s.age();
+    await s.publish();
+    const consolidations = () => s.lessonCards().filter((c) => c.title.startsWith("Consolidate"));
+    expect(consolidations()).toHaveLength(1);
+    expect(consolidations()[0]?.title).toBe(consolidationTitle(DB_FILE, GENERAL_LESSONS_FILE));
+    expect(consolidations()[0]?.writeScope).toEqual([DB_FILE, GENERAL_LESSONS_FILE]);
+    expect(consolidations()[0]?.acceptance).toContain(
+      `\`${DB_FILE}\` holds at most ${LESSONS.maxLines} lessons.`,
+    );
+    // The same day, a third file due waits for the next day's card.
+    s.store.added("app", "web", ".claude/rules/lessons/tests.md", LESSONS_CONSOLIDATE_AFTER);
+    s.store.add("app", "web", "APP-3", ["Close every db cursor you open"]);
+    s.age();
+    await s.publish();
+    expect(consolidations()).toHaveLength(1);
+  });
+
+  it("starts other Ready cards while a lessons file is above its cap and its consolidation card is open (boros#1703)", async () => {
+    const s = service();
+    await s.backend.createCard({ slug: "app" } as never, {
+      ...Card.parse({
+        id: "APP-9",
+        title: "Other work",
+        project: "app",
+        repo: "web",
+        type: "feat",
+        risk: "low",
+        status: "ready",
+        version: "v1",
+        skills: [],
+        dependsOn: [],
+        consumes: [],
+        produces: [],
+        references: [],
+        writeScope: ["src/app.ts"],
+        tokenBudget: DEFAULT_CARD_BUDGET,
+        acceptance: ["It works."],
+        createdAt: "2026-12-07T00:00:00Z",
+      }),
+    });
+    writeFileSync(
+      join(s.repo, DB_FILE),
+      `# Lessons\n\n${Array.from({ length: LESSONS.maxLines + 1 }, (_, i) => `- db rule ${i} on table${i} (APP-1)`).join("\n")}\n`,
+    );
+    git(s.repo, "commit", "-qam", "a full area");
+    s.store.add("app", "web", "APP-2", ["Never share a db handle across workers"]);
+    s.age();
+    await s.publish();
+    const cards = [...s.backend.cards.values()];
+    const consolidation = cards.find((c) => c.title === consolidationTitle(DB_FILE));
+    expect(consolidation?.status).toBe("ready");
+    expect(consolidation?.dependsOn).toEqual([]);
+    const other = cards.find((c) => c.id === "APP-9");
+    expect(other?.status).toBe("ready");
+    expect(other?.dependsOn).toEqual([]);
+    expect(
+      other ? blockers(other, new Map(cards.map((c) => [c.id, c])), frozenContracts(cards)) : ["missing"],
+    ).toEqual([]);
   });
 });
 

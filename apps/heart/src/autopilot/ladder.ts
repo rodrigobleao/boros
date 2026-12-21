@@ -4,6 +4,20 @@ import type { BlockCause, RecoveryRecord } from "../pipeline/recovery";
 import type { Approval, Proposal, Remedy, RemedyAsk } from "./remedy";
 
 /**
+ * The words of the stop after a final round that still asks for changes (pipeline/runner/rescue-round.ts
+ * finalRoundStop): the card cannot be split and waits in the digest for the user (ADR 0117).
+ */
+export const FINAL_ROUND_STOP = "after its final clean round";
+
+/**
+ * Whether a stop ended a card's final clean round (ADR 0117): no remedy (triage, the operator's diagnosis, the
+ * autopilot's ladder) retries, splits or cancels it.
+ */
+export function finalRoundEnded(stop: { cause: string; reason: string } | null | undefined): boolean {
+  return stop?.cause === "review_exhausted" && stop.reason.includes(FINAL_ROUND_STOP);
+}
+
+/**
  * The autopilot's escalation ladder (FIX-61, ADR 0069). A blocked card whose automatic retries are used up (ADR 0040)
  * does not wait for the user: it climbs, one rung per tick at most, from a rewritten brief to a split to a cancel
  * with a recorded reason. Each climb has three steps: a rescue session chooses the remedy among the rungs still open
@@ -221,7 +235,7 @@ export interface LadderDeps {
     project: Project,
     card: Card,
     reason: string,
-  ) => Promise<{ ok: true } | { ok: false; reason: string }>;
+  ) => Promise<{ ok: true } | { ok: false; reason: string; unsplittable?: true }>;
   /** Cancel the card, with its reason on the issue. */
   cancel: (project: Project, card: Card, reason: string) => Promise<void>;
   /** Step 1: a rescue session proposes a remedy among `ask.allowed`; null when it proposes none. */
@@ -256,6 +270,8 @@ function owned(d: LadderDeps, project: Project, card: Card): { record: RecoveryR
   if (card.status !== "blocked" || d.running(project.slug, card.id)) return null;
   const record = d.recovery(project.slug, card.id);
   if (record?.dueAt) return null;
+  // A card that cannot be split had its final clean round: it waits in the digest for the user (ADR 0117).
+  if (finalRoundEnded(record)) return null;
   if (
     record?.cause === "review_exhausted" &&
     (record.attempts.review_exhausted ?? 0) === 0 &&
@@ -413,6 +429,20 @@ async function apply(
       d.store.record(slug, card.id, situation, "split", reason);
       d.note(slug, `${card.id} was blocked for \`${situation}\` again: the autopilot split it.`);
       return { card: card.id, step, outcome: "split", reason };
+    }
+    if (r.unsplittable) {
+      // The card cannot be split: the heart gave it its final clean round on its branch, never a cancel (ADR 0117).
+      d.store.record(slug, card.id, situation, "split", `${reason}. It cannot be split: ${r.reason}`);
+      d.note(
+        slug,
+        `${card.id} was blocked for \`${situation}\` again and cannot be split: the autopilot gave it its final clean round.`,
+      );
+      return {
+        card: card.id,
+        step,
+        outcome: "rewritten",
+        reason: `${reason}. It cannot be split: ${r.reason}`,
+      };
     }
     // No split holds: the last rung, in the same climb, so the card never waits on a split that cannot be made.
     return cancelCard(d, project, card, situation, `${reason}. It could not be split: ${r.reason}`);

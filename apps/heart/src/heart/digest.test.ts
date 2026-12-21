@@ -91,3 +91,59 @@ describe("the digest's idle Ready cards (boros#1553, ADR 0109)", () => {
     expect(lines[0]).toContain("APP-1 waits for APP-2, a long-term backlog card");
   });
 });
+
+describe("the digest's spend line (boros#1703, ADR 0117)", () => {
+  it("shows the cost per merged card grouped by review rounds, and the share of upkeep and rescue", async () => {
+    const t = setup({ respond: () => report("done", { lessons: [] }) });
+    const project = t.heart.projects.get("app");
+    const at = t.heart.now().toISOString();
+    for (const [id, version] of [
+      ["APP-1", "v1"],
+      ["APP-2", "v1"],
+      ["APP-3", "v1"],
+      ["APP-4", "lessons"],
+      ["APP-5", "sweep"],
+    ] as const)
+      await t.backend.createCard(
+        project,
+        Card.parse({ ...newCard(id), project: "app", status: "done", version, createdAt: at }),
+      );
+    await t.heart.cards(project);
+    // APP-5 is a sweep card; APP-4 (version "lessons") a lessons card.
+    t.db.kvSet("sweep-area:app/APP-5", "app:docs");
+    for (const id of ["APP-1", "APP-2", "APP-3"]) t.heart.digest.recordMerged("app", { id, title: id });
+    t.db.kvSet("review-rounds:app/APP-1", "1");
+    t.db.kvSet("review-rounds:app/APP-2", "3");
+    t.db.kvSet("review-rounds:app/APP-3", "3");
+    t.db.run(
+      `INSERT INTO sessions (id, project, kind, state, title, card_id, runtime, tier, role, started_at)
+       VALUES ('rescue-1', 'app', 'fang', 'ended', 'APP-2 rescue round', 'APP-2', 'fake', 'reasoning', 'rescue', ?)`,
+      at,
+    );
+    const call = (card: string, session: string, tokens: number, usd: number | null) =>
+      t.db.run(
+        `INSERT INTO llm_calls (semconv_version, at, provider, runtime, request_model, input_tokens, output_tokens,
+           cache_read_input_tokens, cache_creation_input_tokens, cache_creation_1h_input_tokens, web_search_requests,
+           project, card_id, session_id, phase, attempt, source, cost_usd, price_table_version)
+         VALUES ('1', ?, 'fake', 'fake', 'm', ?, 0, 0, 0, 0, 0, 'app', ?, ?, 'fix', 1, 'test', ?, 'v1')`,
+        at,
+        tokens,
+        card,
+        session,
+        usd,
+      );
+    call("APP-1", "fang-1", 100_000, 1);
+    call("APP-2", "fang-2", 200_000, 2);
+    call("APP-2", "rescue-1", 100_000, 3);
+    call("APP-3", "fang-3", 300_000, 4);
+    call("APP-4", "lessons-1", 200_000, null);
+    call("APP-5", "sweep-1", 100_000, null);
+
+    const { quota } = await t.heart.digestSources("app");
+    const line = quota.find((l) => l.startsWith("Spend of the last 7 days"));
+    expect(line).toBe(
+      "Spend of the last 7 days: 1.0M tokens; merged cards by review rounds: 1 review round 1 card, 100k tokens ($1.00) each, 3 review rounds 2 cards, 300k tokens ($4.50) each; upkeep (lessons and sweep) 30%; rescue 10%",
+    );
+    expect((await t.heart.digestOf("app")).quota).toContain(line);
+  });
+});

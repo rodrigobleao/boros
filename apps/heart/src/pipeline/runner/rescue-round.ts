@@ -1,9 +1,13 @@
 import type { Card, Project } from "@boros/shared";
+import { FINAL_ROUND_STOP } from "../../autopilot/ladder";
+import type { Db } from "../../db/database";
 import { Git } from "../../git";
 import { cardBrief } from "../../project/brief";
+import { isGlob } from "../../scheduler/scope-refresh";
 import type { FangReport } from "../../sessions/protocol";
 import { type RescueRoundMetrics, recordRescueRound, sessionTokens } from "../../usage-metrics/metrics";
 import type { CheckedOutReferences } from "../ci-heal";
+import { readSplit } from "../replan";
 import { RESCUE_BRIEF_LIMIT, type ReviewRoundFindings, rescueBrief } from "../rescue-brief";
 import { briefSections, forgetRetrievals, historyRetrievals, unresolvedFindings } from "../rescue-history";
 import type { CardRunner } from "../runner";
@@ -11,6 +15,53 @@ import { scopeMatcher } from "../write-request";
 import { CONTINUE, errorText, type Outcome, QuotaParked, withFacts } from "./support";
 
 export type { ReviewRoundFindings };
+
+/**
+ * A card's final clean round (ADR 0117), kept in kv `final-round:<project>/<card>`: `due` when triage found that its
+ * replan gives one piece (the card cannot be split), `spent` once the round has started. Absent: never needed.
+ */
+export type FinalRound = "due" | "spent";
+
+const finalKey = (project: string, card: string): string => `final-round:${project}/${card}`;
+
+/** The card's final round state, or null when it never needed one. */
+export function finalRoundOf(db: Pick<Db, "kvGet">, project: string, card: string): FinalRound | null {
+  const v = db.kvGet(finalKey(project, card));
+  return v === "due" || v === "spent" ? v : null;
+}
+
+/** Record the card's final round state; null forgets it. */
+export function setFinalRound(
+  db: Pick<Db, "kvSet" | "run">,
+  project: string,
+  card: string,
+  state: FinalRound | null,
+): void {
+  if (state === null) db.run("DELETE FROM kv WHERE key = ?", finalKey(project, card));
+  else db.kvSet(finalKey(project, card), state);
+}
+
+/**
+ * Why a card cannot be split (ADR 0117), or null when it can: it writes one file, it is already a piece of a split,
+ * or its replan gave one piece (its final round was recorded). Such a card gets one final clean round instead.
+ */
+export function cannotSplit(
+  db: Pick<Db, "kvGet">,
+  project: string,
+  card: Pick<Card, "id" | "writeScope">,
+): string | null {
+  const [only, ...more] = card.writeScope;
+  if (only !== undefined && more.length === 0 && !isGlob(only)) return `it writes one file, ${only}`;
+  const split = readSplit(db, project, card.id);
+  if (split) return `it is already a piece of the split of ${split.from}`;
+  if (finalRoundOf(db, project, card.id) !== null) return "its replan found no smaller split";
+  return null;
+}
+
+/** Why the review loop stops a card whose final round still asks for changes (read by finalRoundEnded). */
+export function finalRoundStop(why: string, opens: readonly number[]): string {
+  return `The review still requests changes ${FINAL_ROUND_STOP} by the strongest AI (open blocking findings after each round: ${opens.join(", ")}), and the card cannot be split (${why}): it goes to the digest with this reason.`;
+}
 
 /** What a rescue round leaves: its fix committed (the review follows), or the card stopped. */
 export type RescueResult =
@@ -69,6 +120,8 @@ export async function rescueRound(
     pr?: number;
     /** The review round the fix is for (the review that follows it); 3 by default, the first rescue round. */
     round?: number;
+    /** The card's final clean round (ADR 0117): it cannot be split, and this is its last fix. */
+    final?: boolean;
   },
 ): Promise<RescueResult> {
   const { project, card, risk, worktree, base } = r;
@@ -120,7 +173,7 @@ export async function rescueRound(
       kind: "fang",
       role: "rescue",
       risk,
-      title: `${card.id} rescue round`,
+      title: `${card.id} ${r.final ? "final round" : "rescue round"}`,
       cardId: card.id,
       cwd: worktree,
       level: "executor",
@@ -156,7 +209,9 @@ export async function rescueRound(
   runner.d.tell(
     project.slug,
     r.fang,
-    `A stronger AI${ai ? ` (${ai})` : ""} fixes round ${r.round ?? 3}: a rescue round.`,
+    r.final
+      ? `A stronger AI${ai ? ` (${ai})` : ""} fixes round ${r.round ?? 3}: the final clean round, since the card cannot be split.`
+      : `A stronger AI${ai ? ` (${ai})` : ""} fixes round ${r.round ?? 3}: a rescue round.`,
   );
   // The rescue session is the card's fang while it works: cancelling, scope answers and replies reach it.
   const entry = runner.active.get(`${project.slug}/${card.id}`);
@@ -177,7 +232,9 @@ export async function rescueRound(
       card,
       id,
       worktree,
-      "Take this rescue round now: address every finding of the reviews. Finish with the boros-report block.",
+      r.final
+        ? "Take this final round now: address every open finding above; it is the card's last fix. Finish with the boros-report block."
+        : "Take this rescue round now: address every finding of the reviews. Finish with the boros-report block.",
     );
     if (!report || runner.cancelledWhy(project, card)) {
       restore();

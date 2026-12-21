@@ -51,6 +51,11 @@ const replans = new WeakMap<Heart, Map<string, Promise<ReplanResult>>>();
 const REPLAN_FAILED = "replan-failed:";
 const replanFailedKey = (project: string, card: string): string => `${REPLAN_FAILED}${project}/${card}`;
 /**
+ * The kv key of a card whose replan answered one piece for its current write scope (ADR 0117): it cannot be split, so
+ * it starts as it is, above scheduler.scopeCap, and is not replanned again for that scope.
+ */
+const unsplittableKey = (project: string, card: string): string => `replan-whole:${project}/${card}`;
+/**
  * Each heart's cards held because their split failed (FIX-1152), by project/card: the write scopes (as JSON) they may
  * not start with. Read from the kv keys once, so the scheduler checks a card without a statement.
  */
@@ -358,6 +363,8 @@ export class HeartCardChanges {
     // Implied entries (FIX-229) never count: a piece is never split again for the tests and fragments it implies.
     const countable = impliedScopeOf(this, project).countable;
     if (!cardOverCap(narrowed, cap, files, () => countable(narrowed))) return narrowed;
+    if (this.d.db.kvGet(unsplittableKey(project.slug, card.id)) === JSON.stringify(narrowed.writeScope))
+      return narrowed;
     const hold = (): null => {
       holdSplit(this, project.slug, card.id, [card.writeScope, narrowed.writeScope]);
       this.d.db.run("DELETE FROM leases WHERE project = ? AND card_id = ?", project.slug, card.id);
@@ -379,6 +386,15 @@ export class HeartCardChanges {
     this.noteForHead(project.slug, `${card.id} waits: ${why}. A replan session splits it.`);
     const r = await this.replan(project, narrowed, why);
     if (r.ok && r.pieces[0]) return r.pieces[0];
+    if (!r.ok && r.unsplittable) {
+      // One piece is not a failure (ADR 0117): the card cannot be split smaller, so it starts as it is.
+      this.d.db.kvSet(unsplittableKey(project.slug, card.id), JSON.stringify(narrowed.writeScope));
+      this.noteForHead(
+        project.slug,
+        `${card.id} starts above scheduler.scopeCap: its replan found no smaller split, so it runs as one card.`,
+      );
+      return narrowed;
+    }
     this.d.db.kvSet(replanFailedKey(project.slug, card.id), JSON.stringify(narrowed.writeScope));
     this.noteForHead(
       project.slug,
