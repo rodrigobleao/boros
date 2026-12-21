@@ -60,8 +60,10 @@ describe("cards a restart interrupted resume through a full merge queue (FIX-247
       t.heart.rememberResume(`app/${id}`);
     });
     await t.heart.tick();
-    // scheduler.maxAgents is 6: APP-1 and five resumed cards.
-    expect(interrupted.filter((id) => t.heart.running.has(`app/${id}`))).toHaveLength(5);
+    // scheduler.maxAgents is 6: APP-1 and five resumed cards. A resumed card may already have merged by now (its fake
+    // fang answers at once), so count the ones that started, running or done, not only those still running.
+    const started = (id: string) => t.heart.running.has(`app/${id}`) || t.status(id) === "done";
+    expect(interrupted.filter(started)).toHaveLength(5);
     expect(await t.tickUntil(() => interrupted.every((id) => t.status(id) === "done"))).toBe(true);
     expect(t.heart.resumeList()).toEqual([]);
   });
