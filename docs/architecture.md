@@ -711,6 +711,18 @@ unchanged action gates: one that needs the user's tap (an offered command, a rel
 acceptance of a report, publishes `review.updated`, on which the UI reads the chat's messages again. The report's text
 and the reasons are masked like transcripts when `transcripts.maskSecrets` is on.
 
+A **messages** report also carries outcomes (boros#795): after its `boros-analysis` block the session lists them in a
+`boros-messages` block, each naming a finding whose `user_message` evidence is its source.
+`apps/heart/src/analysis/messages-outcomes.ts` runs them when the report is accepted, in any chat mode, one at a time
+and through the audited actions, so the digest lists each one with its undo. A stated preference or rule becomes a
+memory item whose `source` is that message (`runMemoryAction`). When an item of the same name exists, it is updated
+instead. A principle about how boros runs becomes a near-term backlog card in boros that edits `docs/principles.md`. A
+feature request becomes a near-term backlog card, or an `update_card` that appends it to the open card it `joins` (a
+done, cancelled or unknown card gets a new card instead). Card outcomes run as one-action batches, as proposals do. Each
+outcome runs once per report: its result, `applied` or `failed` with why, is kept in kv `analysis.outcomes.<chat>` with
+the report's `at`. A repeat of the same report runs nothing again, a newer report stops the run, and a refused or
+failed outcome is not retried. The report's proposals keep the states above.
+
 A new analysis type is added by one file in `brain/analyses/` (its question, sources and checklist); the file name is the
 type. No code changes: the heart lists the types from that folder (`GET /api/analyses/types`), and the **Analyze**
 control offers exactly those. The decisions are recorded in [ADR 0106](adr/0106-backlog-review.md) and [ADR 0111](adr/0111-analysis-proposal-states.md).
