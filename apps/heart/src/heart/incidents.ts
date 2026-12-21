@@ -182,7 +182,7 @@ export class HeartIncidents {
       if (this.ownAlertStored(own, incident, new Date(start), new Date(at + OWN_ALERT_WINDOW_MS))) return;
     }
     const slug = incident.project === "" ? BOROS_SLUG : incident.project;
-    const { title, body } = incidentNotification(incident, data);
+    const { title, body } = incidentNotification(incident, data, new Date(event.at));
     // A resolution is pushed only when a push of this incident reached the user (ADR 0116): a quiet one resolves
     // quietly, in the inbox, whatever severity it ends with.
     const resolving = data.from !== null && data.from !== data.to && data.to === "resolved";
@@ -396,6 +396,8 @@ registerHeartModule(HeartIncidents, {
 export function incidentNotification(
   incident: Incident,
   change: IncidentChanged["data"],
+  /** The moment the text is told relative to: the change's own time, from the heart's clock. */
+  now: Date = new Date(),
 ): { title: string; body: string } {
   const name = titleOf(incident);
   const times = `${change.count} occurrence${change.count === 1 ? "" : "s"}`;
@@ -410,7 +412,7 @@ export function incidentNotification(
     return {
       title: `Incident resolved: ${name}`,
       body: notice(
-        `It has been quiet since ${formatWhen(incident.quietSince ?? incident.lastSeenAt, { now: new Date() })}.`,
+        `It has been quiet since ${formatWhen(incident.quietSince ?? incident.lastSeenAt, { now })}.`,
         `${times} in all.`,
       ).body,
     };

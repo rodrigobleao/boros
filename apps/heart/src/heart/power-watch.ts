@@ -119,9 +119,14 @@ const watches = perHeart((heart: Heart) => {
 /** The battery checkpoint under way (or last run) per heart, so a test can wait for it instead of a fixed delay. */
 const checkpoints = new WeakMap<Heart, Promise<void>>();
 
-/** Resolves when the latest battery checkpoint of the heart has ended; at once when none started. */
+/**
+ * Resolves when the latest battery checkpoint of the heart has ended. Rejects when none ever started, so a test of what
+ * a checkpoint leaves alone cannot pass only because the checkpoint was never invoked.
+ */
 export function batteryCheckpointDone(heart: Heart): Promise<void> {
-  return checkpoints.get(heart) ?? Promise.resolve();
+  return (
+    checkpoints.get(heart) ?? Promise.reject(new Error("no battery checkpoint has started on this heart"))
+  );
 }
 
 /** How long a checkpoint waits for a card's turn under way to end before it commits the work as it is. */

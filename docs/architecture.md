@@ -411,6 +411,13 @@ and `CardStories.rebuild` regenerates every story from the log.
 A status change the card cache sees that boros did not make itself (a move on GitHub, a reconcile) appends its own
 `card.status_changed` event (`recordStatusChange`), ending one status interval and starting the next at the same time.
 
+Finished-card sessions (boros#1709, `heart/finished-card-sessions.ts`) are ended by a consumer of the same events: when a
+card becomes Done or Cancelled, every open fang, chew, rescue, research and judge session of it ends, whichever path
+made the change (chats are archived with their card, not ended). It ignores events from before it first ran on the
+database (kv `finished-card-sessions.since`) and a late or replayed event for a card that has been reopened since. A
+sweep at boot and on every tick interval ends the sessions of a card that finished while no consumer ran; a failure
+of that sweep is told as a problem and the tick still runs.
+
 Criteria reconciliation (#1277, `heart/criteria-reconcile.ts`) is a consumer of the same events: when a card becomes
 Blocked and its acceptance criteria require tests in files outside its write scope, it adds only those exact paths to
 the scope and records the scope before and after in a comment on the card and in the digest. It never retries a card

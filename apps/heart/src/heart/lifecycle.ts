@@ -128,8 +128,13 @@ export class HeartLifecycle {
       .then(() => this.resumeInterviews())
       .catch((e) => this.problem(e));
     this.timer = setInterval(() => {
-      // Sessions of a card already done or cancelled end on every interval, before the tick (boros#1709).
-      this.endFinishedCardSessions();
+      // Sessions of a card already done or cancelled end on every interval, before the tick (boros#1709). A failure is
+      // a problem like the tick's own, and the tick still runs.
+      try {
+        this.endFinishedCardSessions();
+      } catch (e) {
+        this.problem(e);
+      }
       this.wake();
     }, tickMs);
     this.janitorTimer = setInterval(() => void this.sweepDisk(), this.d.janitorEveryMs ?? JANITOR_EVERY_MS);
