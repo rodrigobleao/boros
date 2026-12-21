@@ -32,6 +32,16 @@ describe("the brief of a run", () => {
     expect(opening).not.toContain("these checks run");
   });
 
+  it("says how the folder was made ready, when the project has commands for that", () => {
+    const setup = [
+      GateSpecSchema.parse({ name: "install", command: ["pnpm", "install", "--frozen-lockfile"] }),
+    ];
+    expect(briefOf({ ...step, setup }).opening).toContain(
+      "they run again before the checks:\n- install: `pnpm install --frozen-lockfile`\n\nLeave your changes",
+    );
+    expect(briefOf(step).opening).not.toContain("made ready");
+  });
+
   it("stays small: the frame around the step is a few hundred characters", () => {
     const frame = briefOf({ ...step, intent: "", title: "", instructions: "", guidance: "" }).opening;
     expect(frame.length).toBeLessThan(700);

@@ -42,7 +42,7 @@ export function optionsFor(request: RunRequest, parts: SessionParts): Options {
   return {
     abortController: parts.abort,
     cwd: workspace,
-    env: environmentFor(parts.environment),
+    env: { ...environmentFor(parts.environment), ...request.environment },
     ...(route.model === undefined ? {} : { model: route.model }),
     ...(route.effort === undefined ? {} : { effort: route.effort }),
     systemPrompt: {

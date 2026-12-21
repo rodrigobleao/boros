@@ -83,6 +83,8 @@ export const RunRequestSchema = z
     session: SessionRefSchema.optional(),
     limits: RunLimitsSchema,
     isolation: IsolationSchema,
+    /** Variables of the project that the agent gets on top of what its runtime passes on. */
+    environment: z.record(z.string(), z.string()).default({}),
   })
   .readonly();
 export type RunRequest = z.infer<typeof RunRequestSchema>;

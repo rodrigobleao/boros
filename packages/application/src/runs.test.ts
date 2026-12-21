@@ -1,8 +1,15 @@
 import { InstantSchema, MS_PER_MINUTE, PolicySchema, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { runsOf, usageOf } from "./history.ts";
+import { ProjectConfigSchema } from "./project.ts";
 import { nextWake, runUntilIdle } from "./run.ts";
-import { handClock, TEST_POLICY, type TestApplication, testApplication } from "./testing/fakes.ts";
+import {
+  handClock,
+  TEST_POLICY,
+  TEST_PROJECT,
+  type TestApplication,
+  testApplication,
+} from "./testing/fakes.ts";
 import { historyOf, oneStep, plan, statusOf, stream, twoSteps } from "./testing/requests.ts";
 
 describe("a run", () => {
@@ -131,5 +138,72 @@ describe("a runtime that cannot take work", () => {
 
     expect(app.world.log).toHaveLength(1);
     expect(nextWake(app)).toBe(clock.now() + MS_PER_MINUTE);
+  });
+});
+
+describe("a project whose workspace has to be made ready", () => {
+  const project = ProjectConfigSchema.parse({
+    ...TEST_PROJECT,
+    setup: [{ name: "install", command: ["install-what-it-needs"] }],
+    environment: { STORE_DIR: "/caches/shop" },
+  });
+  const commandsOf = (app: TestApplication) =>
+    app.world.rounds.map((round) => round.gates.map((gate) => gate.name).join("+"));
+
+  it("is set up before each run, and again as the first thing of every round of gates", async () => {
+    const app = testApplication({ project });
+    plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    expect(commandsOf(app)).toEqual(["install", "install+tests"]);
+    expect(app.world.rounds[0]?.ref.id).toBe(`${app.world.requests[0]?.run.id}-setup`);
+    expect(app.world.log).toEqual([
+      "gates stream-1",
+      "run stream-1 step 0 attempt 1",
+      "gates stream-1",
+      "commit stream-1 step 0",
+      "merge stream-1",
+    ]);
+  });
+
+  it("gives its variables to the commands and to the agent, and tells the agent how the folder was made ready", async () => {
+    const app = testApplication({ project });
+    plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    const [request] = app.world.requests;
+    expect(app.world.rounds.every((round) => round.environment["STORE_DIR"] === "/caches/shop")).toBe(true);
+    expect(request?.environment).toEqual({ STORE_DIR: "/caches/shop" });
+    expect(request?.brief.opening).toContain(
+      "This folder was made ready with the commands below, and they run again before the checks:\n- install: `install-what-it-needs`",
+    );
+  });
+
+  it("starts no run in a workspace that could not be made ready, and parks the stream saying why", async () => {
+    const app = testApplication({ project });
+    app.world.onGates = () => ({ kind: "failed", gate: "install", detail: "the registry is unreachable" });
+    plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    expect(app.world.requests).toEqual([]);
+    expect(statusOf(app, stream)).toEqual({
+      status: "parked",
+      reason: "effect_failed",
+      detail: "The workspace could not be made ready: install failed. the registry is unreachable",
+    });
+  });
+
+  it("tells the agent what happened when the setup fails after its run, as it does for any check", async () => {
+    const app = testApplication({ project });
+    let rounds = 0;
+    app.world.onGates = () =>
+      ++rounds === 2
+        ? { kind: "failed", gate: "install", detail: "the lockfile is out of date" }
+        : { kind: "passed" };
+    plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    expect(app.world.requests[1]?.brief.followUp).toContain("The check install refused your work.");
+    expect(statusOf(app, stream).status).toBe("merged");
   });
 });

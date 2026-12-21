@@ -1,5 +1,6 @@
 import {
   type Effect,
+  EffectIdSchema,
   type Instant,
   InstantSchema,
   MAX_SUMMARY_CHARS,
@@ -8,7 +9,7 @@ import {
   type StreamCommand,
 } from "@boros/kernel";
 import { briefOf } from "./brief.ts";
-import type { Application, PendingEffect } from "./ports.ts";
+import type { Application, PendingEffect, WorkspaceRef } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 import type { RunEnding, RunReport, RunRequest } from "./run-contract.ts";
 
@@ -45,6 +46,28 @@ function outcomeOf(app: Pick<Application, "clock" | "policy">, ending: RunEnding
   }
 }
 
+/** What the round of setup of a run is called: the name of the run, marked. */
+const SETUP_SUFFIX = "-setup";
+
+/**
+ * Makes the workspace ready for the run with the commands of the project. A run in a workspace that
+ * could not be made ready would fail for a reason that is not its own, so this fails the effect.
+ */
+async function setUp(
+  app: Application,
+  project: ProjectConfig,
+  pending: PendingEffect,
+  workspace: WorkspaceRef,
+): Promise<void> {
+  if (project.setup.length === 0) return;
+  const ref = { stream: pending.stream, id: EffectIdSchema.parse(`${pending.id}${SETUP_SUFFIX}`) };
+  const { setup: gates, environment } = project;
+  const outcome = await app.gates.run({ ref, workspace, gates, environment });
+  if (outcome.kind === "failed") {
+    throw new Error(`The workspace could not be made ready: ${outcome.gate} failed. ${outcome.detail}`);
+  }
+}
+
 /**
  * The request of a run. A run that goes on from an earlier one keeps what is in the workspace;
  * the first run of a step starts from a clean one.
@@ -60,6 +83,7 @@ async function requestOf(
   const workspace = continues
     ? await app.workspaces.reopen(project, stream)
     : await app.workspaces.prepare(project, stream);
+  await setUp(app, project, pending, workspace);
   const brief = briefOf({
     intent,
     step,
@@ -67,6 +91,7 @@ async function requestOf(
     title,
     instructions,
     gates: project.gates,
+    setup: project.setup,
     guidance: app.skills.implement,
     continues,
   });
@@ -84,6 +109,7 @@ async function requestOf(
       timeoutMs: app.policy.budget.runMinutes * MS_PER_MINUTE,
     },
     isolation: app.isolation,
+    environment: project.environment,
   };
 }
 

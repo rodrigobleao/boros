@@ -19,6 +19,7 @@ const round = (specs: GateSpec[], id = `round-${++rounds}`): GateRequest => ({
   ref: { stream: workspace.stream, id: EffectIdSchema.parse(id) },
   workspace,
   gates: specs,
+  environment: { STORE_DIR: "/caches/store" },
 });
 
 const gate = (name: string, script: string, timeoutMs = 20_000): GateSpec =>
@@ -83,6 +84,13 @@ describe("gates that are commands", () => {
     const script = "process.exit(process.env.BOROS_TEST_SECRET ? 1 : 0)";
     expect(await gates.run(round([gate("env", script)]))).toEqual({ kind: "passed" });
     delete process.env["BOROS_TEST_SECRET"];
+  });
+});
+
+describe("the variables of a project", () => {
+  it("reach every command, on top of the few that boros passes on", async () => {
+    const script = 'process.exit(process.env.STORE_DIR === "/caches/store" && process.env.PATH ? 0 : 1)';
+    expect(await gates.run(round([gate("env", script)]))).toEqual({ kind: "passed" });
   });
 });
 

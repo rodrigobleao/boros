@@ -22,6 +22,11 @@ const MAX_GATES = 12;
 
 const DEFAULT_TRUNK = "main";
 
+/** A variable is a name as a shell accepts it, and a value short enough to be a path or a flag. */
+const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const MAX_VARIABLE_CHARS = 2_000;
+const MAX_VARIABLES = 50;
+
 export const GateSpecSchema = z
   .object({
     name: GateNameSchema,
@@ -47,6 +52,20 @@ export const ProjectConfigSchema = z
     repository: z.string().min(1),
     trunk: z.string().min(1).default(DEFAULT_TRUNK),
     gates: z.array(GateSpecSchema).max(MAX_GATES).default([]),
+    /**
+     * Commands that make a workspace ready to work in, such as installing what the project depends
+     * on. They run before a run starts and again before every round of gates, so each one must be
+     * quick when there is nothing left to do.
+     */
+    setup: z.array(GateSpecSchema).max(MAX_GATES).default([]),
+    /**
+     * Variables that the commands of the project and the agent get, such as the folder where a
+     * package manager keeps its cache. Never a secret: an agent reads them.
+     */
+    environment: z
+      .record(z.string().regex(VARIABLE_NAME), z.string().max(MAX_VARIABLE_CHARS))
+      .refine((variables) => Object.keys(variables).length <= MAX_VARIABLES)
+      .default({}),
   })
   .readonly();
 export type ProjectConfig = z.infer<typeof ProjectConfigSchema>;

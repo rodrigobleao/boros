@@ -132,6 +132,8 @@ export type GateRequest = {
   readonly ref: EffectRef;
   readonly workspace: WorkspaceRef;
   readonly gates: readonly GateSpec[];
+  /** Variables of the project that every command gets. */
+  readonly environment: Readonly<Record<string, string>>;
 };
 
 /** Runs the gates of a project on a workspace, and keeps what each one printed as evidence. */

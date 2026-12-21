@@ -52,6 +52,7 @@ function request(opening: string, parts: Partial<RunRequest> = {}): RunRequest {
     brief: { opening },
     limits: { costUsd: COST_LIMIT_USD, timeoutMs: TIME_LIMIT_MS },
     isolation: IsolationSchema.parse({ deniedReadPaths: [denied] }),
+    environment: {},
     ...parts,
   };
 }

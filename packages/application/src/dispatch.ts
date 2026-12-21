@@ -48,7 +48,9 @@ async function perform(app: Application, pending: PendingEffect): Promise<Stream
     case "RunGates": {
       const workspace = await app.workspaces.locate(project, stream);
       const ref = { stream, id: pending.id };
-      const outcome = await app.gates.run({ ref, workspace, gates: project.gates });
+      // The setup comes first: what the run changed may need installing before it can be checked.
+      const gates = [...project.setup, ...project.gates];
+      const outcome = await app.gates.run({ ref, workspace, gates, environment: project.environment });
       return { type: "ReportGates", purpose: effect.purpose, outcome: withTail(outcome) };
     }
     case "SealStep": {

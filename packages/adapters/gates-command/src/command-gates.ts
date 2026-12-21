@@ -93,7 +93,7 @@ export class CommandGates implements GateRunner {
         program,
         args,
         cwd: request.workspace.path,
-        env: environment(),
+        env: { ...environment(), ...request.environment },
         timeoutMs: gate.timeoutMs,
       };
       const held = this.options.wrap?.(spec, dir) ?? spec;

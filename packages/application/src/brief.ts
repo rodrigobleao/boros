@@ -9,6 +9,8 @@ export type BriefInput = {
   readonly title: string;
   readonly instructions: string;
   readonly gates: readonly GateSpec[];
+  /** The commands that make the workspace ready, which run before the run and before the checks. */
+  readonly setup?: readonly GateSpec[] | undefined;
   /** How to work on a step here: the text of the `implement` skill. */
   readonly guidance: string;
   readonly continues?: Continuation | undefined;
@@ -19,6 +21,8 @@ const FRAME = "You are carrying out one step of a larger piece of work in this r
 const NO_CHECKS = "No automatic check runs on this step, so verify your work yourself before you finish.";
 
 const CHECKS = "When you finish, these checks run on your work, in this order, and every one has to pass:";
+
+const SETUP = "This folder was made ready with the commands below, and they run again before the checks:";
 
 const REPORT =
   "End with your report: whether the step is done or you are blocked, and one or two sentences about what you did or what stops you.";
@@ -33,10 +37,16 @@ function shown(part: string): string {
   return /^[A-Za-z0-9_./:=@-]+$/.test(part) ? part : JSON.stringify(part);
 }
 
+function listed(commands: readonly GateSpec[]): string[] {
+  return commands.map((gate) => `- ${gate.name}: \`${gate.command.map(shown).join(" ")}\``);
+}
+
 function checksOf(gates: readonly GateSpec[]): string {
-  if (gates.length === 0) return NO_CHECKS;
-  const lines = gates.map((gate) => `- ${gate.name}: \`${gate.command.map(shown).join(" ")}\``);
-  return [CHECKS, ...lines].join("\n");
+  return gates.length === 0 ? NO_CHECKS : [CHECKS, ...listed(gates)].join("\n");
+}
+
+function setupOf(setup: readonly GateSpec[]): string {
+  return setup.length === 0 ? "" : [SETUP, ...listed(setup)].join("\n");
 }
 
 /** What the last run got back, told to an agent that does not remember it. */
@@ -82,12 +92,13 @@ function followUpOf(continues: Continuation): string | undefined {
  * and leaves the how to the agent. Everything else the agent needs, it reads in the repository.
  */
 export function briefOf(input: BriefInput): Brief {
-  const { intent, step, steps, title, instructions, gates, guidance, continues } = input;
+  const { intent, step, steps, title, instructions, gates, setup, guidance, continues } = input;
   const opening = [
     FRAME,
     `The goal of the whole work:\n${intent}`,
     `Step ${step + 1} of ${steps}: ${title}\n${instructions}`,
     checksOf(gates),
+    setupOf(setup ?? []),
     guidance.trim(),
     ...(continues ? [earlierRun(continues)] : []),
     REPORT,

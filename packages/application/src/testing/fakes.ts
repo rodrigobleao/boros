@@ -81,6 +81,8 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner {
   readonly log: string[] = [];
   /** Every run that was started, as it was asked for. */
   readonly requests: RunRequest[] = [];
+  /** Every round of gates, as it was asked for. */
+  readonly rounds: GateRequest[] = [];
   /** How each workspace was opened for a run: `prepare` discards loose work, `reopen` keeps it. */
   readonly opened: string[] = [];
   trunk: CommitId = FakeWorld.commit(0);
@@ -142,6 +144,7 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner {
 
   async run(request: GateRequest): Promise<GateOutcome> {
     this.log.push(`gates ${request.workspace.stream}`);
+    this.rounds.push(request);
     return this.onGates(request);
   }
 
@@ -179,6 +182,7 @@ export function testApplication(parts: {
   policy?: Policy;
   ids?: IdSource;
   clock?: Clock;
+  project?: ProjectConfig;
   ports?: AgentRuntime & Workspaces & GateRunner;
 }): TestApplication {
   const world = parts.world ?? new FakeWorld();
@@ -188,7 +192,7 @@ export function testApplication(parts: {
     clock: parts.clock ?? tickingClock(),
     ids: parts.ids ?? sequentialIds(),
     policy: parts.policy ?? TEST_POLICY,
-    projects: directoryOf(TEST_PROJECT),
+    projects: directoryOf(parts.project ?? TEST_PROJECT),
     runtime: ports,
     workspaces: ports,
     gates: ports,

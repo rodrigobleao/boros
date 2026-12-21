@@ -17,6 +17,7 @@ export function runRequest(parts: Partial<RunRequest> & { path: string; id?: str
     brief: { opening: "Do the step." },
     limits: { costUsd: 1, timeoutMs: 60_000 },
     isolation: IsolationSchema.parse({}),
+    environment: {},
     ...rest,
   };
 }
