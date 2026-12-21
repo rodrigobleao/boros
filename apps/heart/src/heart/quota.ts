@@ -1,5 +1,6 @@
 import type { RuntimeId, SessionInfo } from "@boros/shared";
 import { z } from "zod";
+import { refusedWindows } from "../events/feast";
 import type { Refuse } from "../events/system";
 import { eatLockedReason } from "../feast/economy";
 import { type QuotaWindow, readerFailures, windowText } from "../feast/usage";
@@ -68,7 +69,9 @@ export class HeartQuota {
     const run = this.researches.get(sessionId);
     const unanswered = { text: "", isError: true, costUsd: 0, tokens: 0 };
     if (run?.abandoned) return unanswered;
-    let paused: { window: QuotaWindow; since: Date } | null = null;
+    // The refusal the turn waits on: the last one, with the runtime that gave it.
+    let paused: { runtime: RuntimeId | null; window: QuotaWindow; since: Date } | null = null;
+    let since: Date | null = null;
     for (;;) {
       const turn = await this.sessions.send(sessionId, text, from);
       if (!run) return turn;
@@ -76,13 +79,16 @@ export class HeartQuota {
       if (!turn.quota) {
         if (paused && !turn.isError) {
           this.tellResearch(run, "Resumed: the runtime accepts work again.");
-          if (runtime) this.quotaRestored(runtime, paused.window, paused.since);
+          // The window is the refusal's only while the runtime that refused is the one that answered.
+          if (runtime)
+            this.quotaRestored(runtime, runtime === paused.runtime ? paused.window : null, paused.since);
         }
         return turn;
       }
       if (!run.cancelled) {
         const first = paused === null;
-        paused ??= { window: turn.quota.window, since: this.now() };
+        since ??= this.now();
+        paused = { runtime, window: turn.quota.window, since };
         await this.waitForResearchQuota(run, runtime, turn.quota, first);
       }
       if (run.cancelled) {
@@ -182,19 +188,27 @@ export class HeartQuota {
   }
 
   /**
-   * A card paused for quota had a turn accepted again: the provider has room on that window, whatever the last
-   * reading said. Everything else waiting on it resumes, and a reading older than the pause stops counting.
+   * Work paused for quota had a turn accepted again by `runtime`: the provider has room, whatever the last reading
+   * said. `window` is the one the work waited on, or null when it waited on another runtime's refusal (a fallback
+   * answered it). The turn proves room on every window of the runtime, so each one the event log still holds as
+   * refused ends with it (boros#1600): the caller's window may come from an older refusal, or from none of this
+   * runtime's. Everything else waiting on those windows resumes, and a reading older than the pause stops counting.
    */
-  quotaRestored(this: Heart, runtime: RuntimeId, window: QuotaWindow, since: Date): void {
-    this.usage.restored(runtime, window, since);
-    if (this.runner.wakeQuota({ runtime, window }).length > 0) this.tickSoon();
-    this.wakeResearch({ runtime, window });
-    this.wakeJudges({ runtime, window });
-    this.wakeInterviews({ runtime, window });
-    this.wakeHeads({ runtime, window });
+  quotaRestored(this: Heart, runtime: RuntimeId, window: QuotaWindow | null, since: Date): void {
+    const windows = new Set<QuotaWindow>(refusedWindows(this.d.db, runtime));
+    if (window) windows.add(window);
     const why = `${runtime} accepts work again`;
     const projects = this.projects.list().map((p) => p.slug);
-    if (this.economy.resumeAll(projects, runtime, window, why).length > 0) this.tickSoon();
+    for (const w of windows) {
+      const match = { runtime, window: w };
+      this.usage.restored(runtime, w, since);
+      if (this.runner.wakeQuota(match).length > 0) this.tickSoon();
+      this.wakeResearch(match);
+      this.wakeJudges(match);
+      this.wakeInterviews(match);
+      this.wakeHeads(match);
+      if (this.economy.resumeAll(projects, runtime, w, why).length > 0) this.tickSoon();
+    }
   }
 
   /**
@@ -349,7 +363,9 @@ export class HeartQuota {
       message: kept,
     };
     this.d.db.kvSet(`${HEAD_PAUSE}${info.id}`, JSON.stringify(pause));
-    if (!waiting && !previous) {
+    // In the Boros Head chat the pause is its narration only, from the quota.refused event (boros#314, boros#1600).
+    // A free or a card chat (ADR 0027) is still told when its own message is sent again.
+    if (!waiting && !previous && info.id !== this.borosHeadId(info.project)) {
       // The reset itself, as the provider named it: the margin boros waits after it is its own.
       const at = new Date(
         Number.isFinite(resets) ? Math.max(resets, now) : now + untilReset,

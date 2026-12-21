@@ -700,7 +700,7 @@ describe("a judge refused for quota in a head chat outside lick all", () => {
     });
     const head = t.heart.head("app");
     t.heart.setChatMode(head.id, "autonomous");
-    const refused = () => chatSays(t.heart, head.id, "Paused: the runtime's session quota");
+    const refused = () => t.heart.judgeWaits.size > 0;
     const judges = () => t.fake.sessions.filter(isJudge).length;
     return { ...t, head, headHeard, refused, judges };
   }
@@ -712,8 +712,119 @@ describe("a judge refused for quota in a head chat outside lick all", () => {
     expect(t.judges()).toBe(3);
     expect(t.headHeard.at(-1)).toMatch(/Which database\?: Postgres$/);
     expect(t.heart.decisions.list("app", "interview").map((d) => d.origin)).toEqual(["judge"]);
-    const pauses = t.heart.sessions.messages(t.head.id).filter((m) => m.text.startsWith("Paused:"));
+  });
+
+  it("narrates the judge's quota wait and posts no notice of it in the Boros Head chat", async () => {
+    const t = refusedSetup(1);
+    /** What boros itself says in the Boros Head chat. */
+    const notices = () =>
+      t.heart.sessions
+        .messages(t.head.id)
+        .filter((m) => m.role === "system")
+        .map((m) => m.text);
+    // The user's own switch to autonomous mode, and the judge taking the head's question.
+    const asked = [
+      expect.stringMatching(/^Autonomous mode: the judge answers this chat's next questions for you/),
+      "The judge answers 1 question(s) for you.",
+    ];
+    const narrated = async () => {
+      await t.heart.eventConsumers.idle();
+      return t.heart.narrator
+        .list(null)
+        .filter((n) => n.kind.startsWith("quota."))
+        .map((n) => `${n.what} ${n.did}`);
+    };
+    // The provider names no reset time: boros asks the judge again at its next try.
+    t.settings.update({ feast: { quotaRetryMinutes: 0.01 } });
+    const turn = t.heart.chat(t.head.id, "plan");
+    await until(t.refused);
+    // While the judge waits: the wait is the narration of the refusal (boros#314), the chat holds no notice.
+    const refusal = "The fake session quota refused work. boros pauses that work and tries again later.";
+    expect(await narrated()).toEqual([refusal]);
+    expect(notices()).toEqual(asked);
+
+    await turn;
+    expect(t.judges()).toBe(2);
+    // The next try was accepted: the resumption is narrated too (newest first).
+    expect(await narrated()).toEqual([
+      "The fake session quota reset. boros resumes the work that waited for it.",
+      refusal,
+    ]);
+    // The judge's answer follows: still no notice of the wait or of its end.
+    expect(notices()).toEqual([
+      ...asked,
+      expect.stringMatching(/^The judge answered for you, provisionally/),
+      "Which database?: Postgres",
+    ]);
+  });
+
+  it("records no reset for the runtime that refused the judge when another runtime gives the verdict", async () => {
+    const isJudge = (opts: { instructions: string }) => opts.instructions.includes("You are the boros judge");
+    let heard = 0;
+    // The fake runtime refuses every judge; Codex, which the routing names only later, answers.
+    const t = setup({
+      quota: (opts) => (isJudge(opts) ? { resetsAt: null } : undefined),
+      respond: () => (heard++ === 0 ? asked : "Thanks, planning now."),
+    });
+    const codex = new FakeAdapter({ respond: () => verdict });
+    stopHeart();
+    const heart = new Heart({ ...t.heart.d, adapters: { fake: t.fake, codex }, isolated: () => true });
+    replaceHeart(heart);
+    // Codex's AI: a copy of a catalogue entry under its own id, runtime and family.
+    const astra = t.settings
+      .get()
+      .ais.slice(0, 1)
+      .map((a) => ({
+        ...a,
+        id: "codex-astra-high",
+        runtime: "codex" as const,
+        model: "astra",
+        family: "openai",
+      }));
+    t.settings.update({
+      feast: { quotaRetryMinutes: 0.01 },
+      runtimes: { codex: { enabled: true } },
+      ais: [...t.settings.get().ais, ...astra],
+    });
+    const head = heart.head("app");
+    heart.setChatMode(head.id, "autonomous");
+    const logged = () =>
+      t.db
+        .all<{ kind: string; data: string }>(
+          "SELECT kind, data FROM events WHERE kind LIKE 'quota.%' ORDER BY seq",
+        )
+        .map((e) => `${e.kind} ${(JSON.parse(e.data) as { runtime: string }).runtime}`);
+    const turn = heart.chat(head.id, "plan");
+    await until(() => heart.judgeWaits.size > 0);
+    expect(logged()).toEqual(["quota.refused fake"]);
+
+    // While the judge waits, the routing gives its role to Codex: the next try is answered there.
+    const judge = {
+      default: ["codex-astra-high"],
+      low: null,
+      medium: null,
+      high: null,
+      alternateFamily: false,
+    };
+    t.settings.update({ routing: { matrix: { ...t.settings.get().routing.matrix, judge } } });
+    await turn;
+    expect(codex.sessions).toHaveLength(1);
+    expect(heart.decisions.list("app", "interview").map((d) => d.origin)).toEqual(["judge"]);
+    // The fake runtime never took a turn again: its refusal stays open in the log.
+    expect(logged()).toEqual(["quota.refused fake"]);
+  });
+
+  it("still tells a free chat once that the judge waits for quota", async () => {
+    const t = refusedSetup(2);
+    t.settings.update({ feast: { quotaRetryMinutes: 0.001 } });
+    const free = t.heart.createChat("app");
+    t.heart.setChatMode(free.id, "autonomous");
+    await t.heart.chat(free.id, "plan");
+    expect(t.judges()).toBe(3);
+    const pauses = t.heart.sessions.messages(free.id).filter((m) => m.text.startsWith("Paused:"));
     expect(pauses).toHaveLength(1);
+    expect(pauses[0]?.text).toContain("The judge answers these questions by itself at");
+    expect(t.heart.sessions.messages(t.head.id).filter((m) => m.text.startsWith("Paused:"))).toEqual([]);
   });
 
   it("asks a waiting judge again at once on boros resume", async () => {

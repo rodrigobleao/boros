@@ -268,6 +268,34 @@ describe("blocked-card triage", () => {
   });
 });
 
+describe("blocked-card triage and the Boros Head chat (boros#1600)", () => {
+  it("narrates a card blocked and then retried by triage and posts neither in the Boros Head chat", async () => {
+    const t = heartWith();
+    // The heart's own noteForHead, not the recording stand-in: what it posts lands in the head's chat.
+    Reflect.deleteProperty(t.heart, "noteForHead");
+    const head = t.heart.head("app");
+    const published: string[] = [];
+    t.heart.hub.subscribe("*", (m) => {
+      if (m.type === "chat.message" && m.message.sessionId === head.id) published.push(m.message.text);
+    });
+    await exhaustedReview(t);
+    await triaged(t);
+    await t.later(triageBackoffMs(0));
+    expect(status(t)).toBe("ready");
+    await t.heart.eventConsumers.idle();
+
+    const narrated = t.heart.narrator
+      .list("app")
+      .filter((n) => n.kind === "card.status_changed" && n.card === "APP-1")
+      .map((n) => n.what);
+    expect(narrated).toContain("card APP-1 moved from ready to blocked.");
+    expect(narrated).toContain("card APP-1 moved from blocked to ready.");
+    expect([...t.heart.sessions.messages(head.id).map((m) => m.text), ...published]).toEqual([]);
+    // The head still hears of the retry with its next turn.
+    expect(t.heart.headNotes.get(head.id)?.some((n) => n.includes("boros triage retries it"))).toBe(true);
+  });
+});
+
 describe("blocked-card triage beside the criteria reconciler", () => {
   const criterion = `Given a missing routing row, when it is saved, then the save is refused (test in ${TEST_FILE})`;
 
@@ -297,14 +325,19 @@ describe("blocked-card triage beside the criteria reconciler", () => {
     // The review is exhausted after its rescue round: no automatic retry, so the reconciler escalates instead of
     // correcting the scope, and the occurrence is triage's.
     t.heart.recovery.spendRescue("app", "APP-1");
+    // How many actions triage had finished when the reconciler's escalation reached the head.
+    const doneAtEscalation: number[] = [];
+    const note = t.heart.noteForHead;
+    t.heart.noteForHead = (project, text, session) => {
+      if (text.includes(TEST_FILE))
+        doneAtEscalation.push(triageRows(t.heart, "app", "APP-1").filter((r) => r.step === "done").length);
+      note.call(t.heart, project, text, session);
+    };
     await block(t, "APP-1", "review_exhausted", "Review still requests changes after the rescue round");
     await triaged(t);
 
     // The reconciler's escalation to the head comes first, then triage's action.
-    const reconciler = t.notes.findIndex((n) => n.includes(TEST_FILE));
-    const triage = t.notes.findIndex((n) => n.includes("boros triage"));
-    expect(reconciler).toBeGreaterThanOrEqual(0);
-    expect(triage).toBeGreaterThan(reconciler);
+    expect(doneAtEscalation).toEqual([0]);
     expect(triageRows(t.heart, "app", "APP-1")).toHaveLength(1);
     expect(triageRows(t.heart, "app", "APP-1")[0]?.action).toBe("retry");
     expect(triageNotes(t)).toHaveLength(1);
@@ -470,6 +503,20 @@ describe("blocked-card triage of a card too wide for one run", () => {
     expect(t.closed()).toBe(0);
     expect(t.db.kvGet("pr:app/APP-1")).toBe(pr(7, "APP-1"));
     expect(triageNotes(t)[0]?.title).toContain(`triage split it into APP-1, ${second?.id}`);
+  });
+
+  it("posts a split in the Boros Head chat, since no event narrates it (boros#1600)", async () => {
+    const t = wideHeart();
+    // The heart's own noteForHead, not the recording stand-in: what it posts lands in the head's chat.
+    Reflect.deleteProperty(t.heart, "noteForHead");
+    const head = t.heart.head("app");
+    await addCard(t, "APP-1", { writeScope: files(0, 4) });
+    await block(t, "APP-1", "attempt_cap", "The run reached the attempt cap twice, even after a wrap-up");
+    await triaged(t);
+
+    expect(triageRows(t.heart, "app", "APP-1")[0]).toMatchObject({ action: "split", outcome: "split" });
+    const posted = t.heart.sessions.messages(head.id).map((m) => m.text);
+    expect(posted.filter((m) => m.includes("boros triage split it into APP-1, "))).toHaveLength(1);
   });
 
   it("leaves the first piece in the long-term backlog when the user parks it while its retry is prepared (ADR 0109)", async () => {

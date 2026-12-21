@@ -6,6 +6,7 @@ import type { Heart } from "../heart";
 import { decideParallelism, type LoadSignals } from "../scheduler/parallel";
 import { unproducedContracts } from "../scheduler/preflight";
 import { planBatch, readyQueue } from "../scheduler/select";
+import { quietNote } from "./card-changes";
 import { HEART_CARD } from "./support";
 
 /**
@@ -60,6 +61,7 @@ export class HeartAutopilot {
   /** Supervision step (a) on a stalled card: its head hears of it and the loop wakes. */
   stallNudge(this: Heart, project: Project, card: Card, reason: string): void {
     this.d.log?.warn(`stall watch: ${project.slug}/${card.id}: ${reason}`);
+    // No event narrates a nudge or a resume that leaves the card's status as it is: these stay chat messages (boros#1600).
     this.noteForHead(project.slug, `${reason}. boros nudges it: the next step kills and resumes its run.`);
     this.queue.poke();
     this.wake();
@@ -99,7 +101,7 @@ export class HeartAutopilot {
           `### boros stopped this card\n\n${reason}, even after a nudge and a kill-and-resume. The autopilot's escalation ladder takes it from here (FIX-189).`,
         )
         .catch((e: unknown) => this.problem(e, `posting ${card.id}'s stall comment`));
-      this.noteForHead(project.slug, `${reason}: boros blocked it for the autopilot's ladder.`);
+      quietNote(this, project.slug, `${reason}: boros blocked it for the autopilot's ladder.`);
     };
     const run = this.running.get(key);
     if (run) {
@@ -186,6 +188,8 @@ export class HeartAutopilot {
     if (outcome.outcome === "started") {
       const text = `${project.slug} had Ready cards, quota available and nothing running for ${minutes} minutes: the anomaly check started ${outcome.card}.`;
       this.d.log?.warn(text);
+      // An anomaly, not a routine start: the card is only launched here and may still wait before its run begins
+      // (its scope is refreshed first), so no narration is sure to follow. It stays a chat message (boros#1600).
       this.noteForHead(project.slug, text);
       return;
     }

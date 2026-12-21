@@ -112,10 +112,12 @@ describe("the user edits backlog and Ready cards", () => {
     );
   });
 
-  it("publishes card.updated and tells the head which fields changed", async () => {
+  it("publishes card.updated and tells the head which fields changed with its next turn, not in its chat", async () => {
     const t = await editable();
     await t.edit("APP-1", { tokenBudget: 5000 });
     expect(t.events).toEqual([{ type: "card.updated", project: "app", cardId: "APP-1", status: "ready" }]);
+    // The user's own edit is not echoed in the Boros Head chat (boros#1600).
+    expect(chatSays(t.heart, t.head.id, "The user edited")).toBe(false);
     await t.heart.chat(t.head.id, "what now?");
     expect(t.headHeard.at(-1)).toContain("The user edited APP-1: tokenBudget.");
   });

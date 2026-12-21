@@ -10,8 +10,12 @@ import { ReviewLedger, type TrackedFinding } from "../pipeline/review";
 import { SavedPullRequest } from "../pipeline/runner/support";
 import { resolveCell } from "../routing/resolve";
 import { irreversibleStep, TRIAGE_CONSUMER, triageRows } from "./blocked-triage";
+import { quietNote } from "./card-changes";
 import { registerHeartModule } from "./registry";
 import { isHeartCard } from "./support";
+
+/** The note of a diagnosis that sent its card back to Ready (`operator/blocked-retry.ts`), the one the log narrates. */
+const RETRIED_NOTE = /: the operator diagnosed it and retried it on its branch /;
 
 /** One review finding as the diagnosis reads it: everything the review recorded, nothing summed up. */
 function findingText(f: TrackedFinding): string {
@@ -266,7 +270,11 @@ registerHeartModule(HeartOperatorLoop, {
         );
         return null;
       },
-      note: (project, text) => heart.noteForHead(project, text),
+      // The retry is narrated as the card's move out of Blocked: the head hears it with its next turn, the chat gets
+      // no message (boros#1600). Anything else (a failed diagnosis leaves the card blocked, and no event says so)
+      // stays a chat message.
+      note: (project, text) =>
+        RETRIED_NOTE.test(text) ? quietNote(heart, project, text) : heart.noteForHead(project, text),
       warn,
     });
   },

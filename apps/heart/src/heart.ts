@@ -24,6 +24,7 @@ import { QuotaWakeups } from "./feast/wakeups";
 import { Git } from "./git";
 import { MigrationStore } from "./github/migration-store";
 import { BREAKER_TRIAL_CONSUMER, settleTrialOn, trialFate } from "./heart/breaker-trial";
+import { quietNote } from "./heart/card-changes";
 import { mixins } from "./heart/mixins";
 import { type HeartMethods, heartModules, initHeartModules } from "./heart/registry";
 import { IdeaStore } from "./ideas/store";
@@ -719,6 +720,7 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
           this.notify("card.needs_decision", `${card.id} needs you`, question, `/p/${project.slug}/board`);
         },
         note: (project, text) => this.noteForHead(project, text),
+        routine: (project, text) => quietNote(this, project, text),
       },
       stall: {
         progress: (project, card) => this.cardProgress(project, card),

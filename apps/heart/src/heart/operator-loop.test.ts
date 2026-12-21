@@ -96,6 +96,42 @@ describe("the operator's blocked-card diagnosis in the heart's tick (boros#1455)
     expect(t.diagnoses()).toHaveLength(1);
   });
 
+  it("narrates the operator's retry of a blocked card and posts nothing in the Boros Head chat", async () => {
+    const t = await blockedHeart(GOOD);
+    const head = t.heart.head("app");
+    const published: string[] = [];
+    t.heart.hub.subscribe("*", (m) => {
+      if (m.type === "chat.message" && m.message.sessionId === head.id) published.push(m.message.text);
+    });
+    await t.later(0);
+    expect(t.status()).toBe("ready");
+    await t.heart.eventConsumers.idle();
+
+    const narrated = t.heart.narrator
+      .list("app")
+      .filter((n) => n.kind === "card.status_changed" && n.card === "APP-1")
+      .map((n) => n.what);
+    expect(narrated).toContain("card APP-1 moved from blocked to ready.");
+    expect([...t.heart.sessions.messages(head.id).map((m) => m.text), ...published]).toEqual([]);
+    // The head still hears of it with its next turn.
+    expect(
+      t.heart.headNotes.get(head.id)?.some((n) => n.includes("the operator diagnosed it and retried it")),
+    ).toBe(true);
+  });
+
+  it("posts a failed diagnosis in the Boros Head chat, since the card stays blocked and no event narrates it", async () => {
+    const t = await blockedHeart("I could not tell what went wrong.");
+    const head = t.heart.head("app");
+    await t.later(0);
+    expect(t.status()).toBe("blocked");
+    await t.heart.eventConsumers.idle();
+    expect(t.heart.narrator.list("app").filter((n) => n.card === "APP-1")).toEqual([]);
+    const posted = t.heart.sessions.messages(head.id).map((m) => m.text);
+    expect(posted.filter((m) => m.includes("the operator's diagnosis failed"))).toEqual([
+      expect.stringMatching(/^APP-1 stays blocked for `review_exhausted`: the operator's diagnosis failed/),
+    ]);
+  });
+
   it("leaves a card whose diagnosis failed blocked, and the ladder rewrites it after its grace", async () => {
     const t = await blockedHeart("I could not tell what went wrong.");
     await t.later(0);
@@ -111,6 +147,37 @@ describe("the operator's blocked-card diagnosis in the heart's tick (boros#1455)
     expect(t.heart.autopilot.store.last("app", "APP-1", "review_exhausted")?.step).toBe("rewrite");
     // Once per card and situation: the failed diagnosis is not tried again.
     expect(t.diagnoses()).toHaveLength(1);
+  });
+
+  it("narrates the ladder's rewrite retry of a blocked card and posts nothing in the Boros Head chat", async () => {
+    // The ladder alone takes the card. Its two-hour grace is longer than the wait after which boros wakes the head
+    // for a card that waits on a person (HEART-155), another notice than the retry's: that wait is set past it.
+    const t = await blockedHeart(GOOD, false);
+    t.settings.update({ detectors: { waitingOnHuman: { minutes: 24 * 60 } } });
+    const head = t.heart.head("app");
+    const published: string[] = [];
+    t.heart.hub.subscribe("*", (m) => {
+      if (m.type === "chat.message" && m.message.sessionId === head.id) published.push(m.message.text);
+    });
+    await t.later(0);
+    expect(t.status()).toBe("blocked");
+    await t.later(LADDER_GRACE_MS);
+    expect(t.status()).toBe("ready");
+    expect(t.heart.autopilot.store.last("app", "APP-1", "review_exhausted")?.step).toBe("rewrite");
+    await t.heart.eventConsumers.idle();
+
+    const narrated = t.heart.narrator
+      .list("app")
+      .filter((n) => n.kind === "card.status_changed" && n.card === "APP-1")
+      .map((n) => n.what);
+    expect(narrated).toContain("card APP-1 moved from blocked to ready.");
+    expect([...t.heart.sessions.messages(head.id).map((m) => m.text), ...published]).toEqual([]);
+    // The head still hears of it with its next turn.
+    expect(
+      t.heart.headNotes
+        .get(head.id)
+        ?.some((n) => n.includes("the autopilot rewrote its brief and retried it")),
+    ).toBe(true);
   });
 
   it("diagnoses nothing while the operator is off (the default): the ladder alone takes the card", async () => {

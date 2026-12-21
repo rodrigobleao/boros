@@ -895,7 +895,9 @@ export class HeartCardChanges {
       await this.backend
         .comment(project, updated, `edited by the user: ${changed}`)
         .catch((e) => this.problem(e, `commenting on ${cardId}'s edit`));
-      this.noteForHead(project.slug, `The user edited ${cardId}: ${changed}.`);
+      // The user's own action, shown by the board at once: the head hears it with its next turn, the chat stays
+      // free of the echo (boros#1600).
+      quietNote(this, project.slug, `The user edited ${cardId}: ${changed}.`);
       this.hub.publish(
         { type: "card.updated", project: project.slug, cardId, status: updated.status },
         project.slug,
@@ -1087,4 +1089,16 @@ export function newDependencyCycles(
     cycles.push(way);
   }
   return cycles;
+}
+
+/**
+ * Tell the head a routine event without a chat message (boros#1600): the head still hears it with its next turn.
+ * Only for what the user sees elsewhere: an event the log narrates (boros#314, ADR 0072: a card's status change or
+ * merge, a quota refusal) or the user's own action. A notice no event kind carries yet (a scope or replan wait, a
+ * split, a sweep card, a yielded slot, a stalled card's nudge or resume, the idle anomaly's start of a card, a
+ * failed diagnosis, the result of an update: boros#1642) stays with `noteForHead` until one does.
+ */
+export function quietNote(heart: Heart, projectSlug: string | null, note: string, sessionId?: string): void {
+  const key = sessionId ?? heart.borosHeadId(projectSlug) ?? `none:${projectSlug ?? ""}`;
+  heart.headNotes.set(key, [...(heart.headNotes.get(key) ?? []), note]);
 }
