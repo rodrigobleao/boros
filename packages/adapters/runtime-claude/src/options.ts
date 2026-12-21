@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { RUN_VERDICT_JSON_SCHEMA, type RunRequest } from "@boros/application";
+import { approverFor } from "./approver.ts";
 import { APPROVED, PASSED_ON, TOOLS, WORKSPACE_LINK } from "./constants.ts";
 
 export type SessionParts = {
@@ -35,6 +36,8 @@ function neverRead(path: string): string[] {
  * them does it alone: the sandbox holds every shell command to the workspace and to no network, the
  * file tools are refused outside the working folder, and nothing the workspace holds configures the
  * session. A settings file there could name a program that runs outside the sandbox.
+ *
+ * Inside those limits nothing is left for a person to answer: boros answers in their place.
  */
 export function optionsFor(request: RunRequest, parts: SessionParts): Options {
   const workspace = request.workspace.path;
@@ -55,7 +58,9 @@ export function optionsFor(request: RunRequest, parts: SessionParts): Options {
     tools: [...TOOLS],
     allowedTools: [...APPROVED],
     disallowedTools: isolation.deniedReadPaths.flatMap(neverRead),
-    permissionMode: "dontAsk",
+    // What would be asked of a person is asked of boros. Nothing is left to the session to decide.
+    permissionMode: "default",
+    canUseTool: approverFor(workspace),
     settings: {
       permissions: {
         blockReadsOutsideWorkingDirectories: true,

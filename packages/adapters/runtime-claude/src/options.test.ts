@@ -36,10 +36,11 @@ describe("how Claude Code is started for a run", () => {
     });
   });
 
-  it("never asks anyone: what is not approved beforehand is denied", () => {
-    expect(options.permissionMode).toBe("dontAsk");
-    expect(options.allowedTools).toEqual(["Edit(*)", "Write(*)", "Bash"]);
-    expect(options.canUseTool).toBeUndefined();
+  it("asks boros what it would ask a person, and nobody else", () => {
+    expect(options.permissionMode).toBe("default");
+    expect(options.allowedTools).toEqual(["Edit(*)", "Write(*)"]);
+    expect(options.canUseTool).toBeTypeOf("function");
+    expect(options.allowDangerouslySkipPermissions).toBeUndefined();
   });
 
   it("has the tools of a step of code, and no web, no subagent and no question", () => {

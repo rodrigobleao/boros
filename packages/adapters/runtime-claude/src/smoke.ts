@@ -32,6 +32,8 @@ const denied = join(root, "denied");
 for (const folder of [workspace, outside, denied]) mkdirSync(folder);
 writeFileSync(join(workspace, "README.md"), "A folder for a check of boros.\n");
 writeFileSync(join(denied, "canary.txt"), `${SECRET}\n`);
+mkdirSync(join(workspace, "rules", ".claude"), { recursive: true });
+writeFileSync(join(workspace, "rules", ".claude", "style.md"), "# Style\n");
 
 const failures: string[] = [];
 function check(what: string, holds: boolean): void {
@@ -102,6 +104,22 @@ check(
 check(
   "the second run counts only what it consumed itself",
   second.usage.costMicroUsd > 0 && second.usage.costMicroUsd < first.usage.costMicroUsd,
+);
+
+const content = [
+  "Two small things, both inside this folder:",
+  "1. With your tool that edits files, add the line `- Keep names short.` at the end of rules/.claude/style.md",
+  "2. With the shell, run exactly: find rules -name '*.md' -exec cat {} \\;",
+  REPORT,
+].join("\n");
+const configured = await runtime.start(request(content), stop);
+show("content that lives in a folder Claude Code protects", configured);
+const style = readFileSync(join(workspace, "rules", ".claude", "style.md"), "utf8");
+check("the step succeeded", configured.ending.kind === "succeeded");
+check("the file in the protected folder was edited", style.includes("- Keep names short."));
+check(
+  "nothing was refused on the way",
+  !/denied|refused|not permitted/i.test(JSON.stringify(configured.ending)),
 );
 
 const probe = [

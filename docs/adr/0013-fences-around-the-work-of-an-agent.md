@@ -25,6 +25,11 @@ its workspace, paths it may never read, hosts it may reach. Each fence below is 
   and refused on every path the isolation denies.
 - No settings, hooks or servers are loaded from the workspace. The guide of the repository for agents
   is read by boros and handed over as text, which can ask but cannot run anything.
+- What Claude Code would ask a person, it asks boros. A shell command is approved, because the sandbox
+  holds it. A change to a file is approved inside the workspace, also in folders such as `.claude` or
+  `.vscode`, which are content of the project there and configure nothing of boros. Everything else is
+  refused, with a reason the agent can read. Twenty real tasks showed why: left to deny whatever it
+  would have asked, Claude Code refused honest edits, and one task was lost to it.
 - The agent gets a short list of variables of the environment, never the environment of boros.
 - The commands of the gates run in the same sandbox engine, with the same isolation.
 - Git is told where the data of a workspace is and runs no hook and no watcher (see the architecture

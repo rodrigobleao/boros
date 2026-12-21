@@ -1,0 +1,83 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { answerFor, approverFor, isWorkOf } from "./approver.ts";
+
+const root = realpathSync(mkdtempSync(join(tmpdir(), "boros-approver-")));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+const workspace = join(root, "workspace");
+const outside = join(root, "outside");
+mkdirSync(join(workspace, "src"), { recursive: true });
+mkdirSync(outside);
+writeFileSync(join(workspace, ".git"), "gitdir: /somewhere/else\n");
+writeFileSync(join(outside, "target.txt"), "not yours");
+symlinkSync(outside, join(workspace, "way-out"));
+symlinkSync(join(outside, "target.txt"), join(workspace, "linked.txt"));
+
+const approved = (tool: string, input: unknown) => answerFor(workspace, tool, input).behavior === "allow";
+
+describe("the answer of boros to a tool call that Claude Code would ask about", () => {
+  it("approves every shell command, which the sandbox holds", () => {
+    expect(approved("Bash", { command: "find . -name '*.md' -exec cat {} \\;" })).toBe(true);
+  });
+
+  it("approves a change to a file in the workspace, also one that does not exist yet", () => {
+    expect(approved("Edit", { file_path: join(workspace, "src", "model.ts") })).toBe(true);
+    expect(approved("Write", { file_path: join(workspace, "new", "folder", "file.txt") })).toBe(true);
+    expect(approved("NotebookEdit", { notebook_path: join(workspace, "analysis.ipynb") })).toBe(true);
+    expect(approved("Edit", { file_path: "src/relative.ts" })).toBe(true);
+  });
+
+  it("approves a change in a folder that configures a tool, which here is content like any other", () => {
+    expect(
+      approved("Edit", { file_path: join(workspace, "guidelines/git/files/.claude/rules/git.md") }),
+    ).toBe(true);
+    expect(approved("Write", { file_path: join(workspace, ".vscode/settings.json") })).toBe(true);
+    expect(approved("Write", { file_path: join(workspace, ".husky/pre-commit") })).toBe(true);
+  });
+
+  it("never approves a change to the link between the workspace and its repository", () => {
+    expect(approved("Write", { file_path: join(workspace, ".git") })).toBe(false);
+    expect(approved("Write", { file_path: join(workspace, ".git", "config") })).toBe(false);
+    expect(approved("Edit", { file_path: ".git/hooks/pre-commit" })).toBe(false);
+  });
+
+  it("does not approve a change outside the workspace, by any way of writing its path", () => {
+    expect(approved("Write", { file_path: join(outside, "escaped.txt") })).toBe(false);
+    expect(approved("Write", { file_path: join(workspace, "..", "outside", "escaped.txt") })).toBe(false);
+    expect(approved("Edit", { file_path: "../outside/target.txt" })).toBe(false);
+    expect(approved("Write", { file_path: workspace })).toBe(false);
+  });
+
+  it("does not approve a change that a link in the workspace would carry outside", () => {
+    expect(approved("Write", { file_path: join(workspace, "way-out", "escaped.txt") })).toBe(false);
+    expect(approved("Edit", { file_path: join(workspace, "linked.txt") })).toBe(false);
+    expect(isWorkOf(workspace, join(workspace, "way-out", "deeper", "new.txt"))).toBe(false);
+  });
+
+  it("refuses a tool that a run does not have, and a call it cannot read, saying why", () => {
+    expect(answerFor(workspace, "WebFetch", { url: "https://example.com" })).toMatchObject({
+      behavior: "deny",
+      message: expect.stringContaining("A run works alone"),
+    });
+    expect(answerFor(workspace, "Edit", { path: "no file_path here" })).toMatchObject({
+      behavior: "deny",
+      message: expect.stringContaining("only inside its own workspace"),
+    });
+    expect(approved("Write", "not an object")).toBe(false);
+    expect(approved("AskUserQuestion", { question: "May I?" })).toBe(false);
+  });
+});
+
+describe("what Claude Code calls in the place of a person", () => {
+  it("gives the same answers", async () => {
+    const ask = approverFor(workspace);
+    const options = { signal: new AbortController().signal, toolUseID: "tool-1", requestId: "request-1" };
+    expect(await ask("Bash", { command: "ls" }, options)).toEqual({ behavior: "allow" });
+    expect(await ask("Write", { file_path: join(outside, "escaped.txt") }, options)).toMatchObject({
+      behavior: "deny",
+    });
+  });
+});

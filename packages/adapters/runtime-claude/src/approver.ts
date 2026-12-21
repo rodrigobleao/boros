@@ -1,0 +1,72 @@
+import { existsSync, realpathSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import type { CanUseTool, PermissionResult } from "@anthropic-ai/claude-agent-sdk";
+import { z } from "zod";
+import { WORKSPACE_LINK } from "./constants.ts";
+
+/**
+ * Who answers when Claude Code would ask a person. A run has no person. Left alone, Claude Code
+ * denies whatever it would have asked about, which costs a turn and sends the agent looking for a
+ * way around. So boros answers in the place of the person, and says why when the answer is no.
+ *
+ * - A shell command is approved. It runs in the sandbox, and there is no way to run one outside it.
+ * - A change to a file is approved when the file is inside the workspace, whatever its name. Claude
+ *   Code asks about folders such as `.claude` or `.vscode` because they configure tools on the
+ *   machine of a developer. Here they are content of the project like any other: nothing in a
+ *   workspace configures a session of boros, and what reaches the trunk passes the gates first.
+ * - Everything else is refused.
+ *
+ * The link between the workspace and its repository is never approved.
+ */
+
+const SHELL = "Bash";
+const FILE_WRITERS: ReadonlySet<string> = new Set(["Edit", "Write", "NotebookEdit"]);
+
+const TargetSchema = z.object({
+  file_path: z.string().optional(),
+  notebook_path: z.string().optional(),
+});
+
+const APPROVED: PermissionResult = { behavior: "allow" };
+
+const OUTSIDE: PermissionResult = {
+  behavior: "deny",
+  message: "This run may change files only inside its own workspace, and never the .git of the workspace.",
+};
+
+const NOT_FOR_A_RUN: PermissionResult = {
+  behavior: "deny",
+  message: "A run works alone: there is nobody to approve this. Do the step with the tools you have.",
+};
+
+/**
+ * The real place of a path, links followed, also when its last parts do not exist yet. A file about
+ * to be created has no real path of its own: its place is that of the nearest folder that exists.
+ */
+function realPlace(path: string): string {
+  if (existsSync(path)) return realpathSync(path);
+  const parent = dirname(path);
+  return parent === path ? path : join(realPlace(parent), basename(path));
+}
+
+/** Whether a path is inside the workspace and is not the link to its repository, nor under it. */
+export function isWorkOf(workspace: string, path: string): boolean {
+  const root = realPlace(workspace);
+  const inside = relative(root, realPlace(resolve(workspace, path)));
+  if (inside === "" || inside.startsWith("..") || isAbsolute(inside)) return false;
+  return inside.split(sep)[0] !== WORKSPACE_LINK;
+}
+
+/** The answer of boros to one call of a tool that Claude Code would ask a person about. */
+export function answerFor(workspace: string, tool: string, input: unknown): PermissionResult {
+  if (tool === SHELL) return APPROVED;
+  if (!FILE_WRITERS.has(tool)) return NOT_FOR_A_RUN;
+  const target = TargetSchema.safeParse(input);
+  const path = target.success ? (target.data.file_path ?? target.data.notebook_path) : undefined;
+  return path !== undefined && isWorkOf(workspace, path) ? APPROVED : OUTSIDE;
+}
+
+/** What Claude Code calls in the place of a person, for a run in this workspace. */
+export function approverFor(workspace: string): CanUseTool {
+  return async (tool, input) => answerFor(workspace, tool, input);
+}

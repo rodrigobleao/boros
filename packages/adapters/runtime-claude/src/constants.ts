@@ -7,11 +7,11 @@ import { MS_PER_SECOND } from "@boros/kernel";
 export const TOOLS = ["Read", "Glob", "Grep", "Edit", "Write", "Bash"];
 
 /**
- * What is approved without asking. Changing and creating files are approved in the working folder
- * only, and every shell command runs inside the sandbox. Reading in the working folder needs no
- * approval. Each file tool needs its own rule: the rule of one does not cover the other.
+ * What is approved by rule: changing and creating files in the working folder, each file tool by its
+ * own rule. Reading in the working folder needs no approval, and a shell command held in the sandbox
+ * runs without one. Whatever is left would be asked of a person, and `approver.ts` answers it.
  */
-export const APPROVED = ["Edit(*)", "Write(*)", "Bash"];
+export const APPROVED = ["Edit(*)", "Write(*)"];
 
 /** The file that ties a workspace to its repository. A run reads through it and never writes it. */
 export const WORKSPACE_LINK = ".git";
