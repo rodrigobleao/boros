@@ -74,8 +74,9 @@ const PAGE_SIZE = 30;
 
 /**
  * The kv prefix of a notification routed to push that no device received (`<prefix><id>`): written with the
- * notification and removed once a device takes the push, so a failed send, a heart stopped in the middle and a heart
- * with no subscription all leave it. `pushed` alone is only what the routing asked for. A notification stored before
+ * notification and removed once a device takes the push, so a failed send and a heart stopped in the middle leave it.
+ * A heart with no subscription stores the notification as not pushed and writes none. `pushed` alone is only what the
+ * routing asked for. A notification stored before
  * this record existed has none, and its `pushed` is believed as it always was.
  */
 const UNDELIVERED = "push.undelivered:";
@@ -194,7 +195,11 @@ export class Notifier {
     if (keyed !== null && this.get(keyed)) return false;
     const n = this.settings.get().notifications;
     const at = this.now();
-    const { period, level, push } = route(event, at, n, options.level);
+    const routed = route(event, at, n, options.level);
+    const { period, level } = routed;
+    // With no device subscribed there is nothing to send and nothing to wait for: the notification is stored as not
+    // pushed, so it leaves no `UNDELIVERED` record that no delivery would ever remove.
+    const push = routed.push && this.hasDevices();
     const id = keyed ?? randomUUID();
     // Before the notification itself, so a pushed one is never stored without it; it goes when a device receives it.
     if (push) this.db.kvSet(`${UNDELIVERED}${id}`, at.toISOString());
@@ -223,6 +228,10 @@ export class Notifier {
     const delivered = await this.push({ title: shown.title, body: short, url: `/inbox/${id}` });
     if (delivered > 0) this.db.run("DELETE FROM kv WHERE key = ?", `${UNDELIVERED}${id}`);
     return delivered > 0;
+  }
+
+  private hasDevices(): boolean {
+    return (this.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM push_subscriptions")?.n ?? 0) > 0;
   }
 
   /** A card's short title from the board cache, or null when the heart does not know the card. */

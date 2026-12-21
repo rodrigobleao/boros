@@ -365,4 +365,16 @@ describe("what the phone shows for every event", () => {
     expect(marks).toHaveLength(1);
     expect(n.sent("heart.problem", ["failed"], at, at, { pushed: true })).toBe(false);
   });
+
+  it("leaves no undelivered record when no device is subscribed", async () => {
+    const { n, db } = setup();
+    db.run("DELETE FROM push_subscriptions");
+    await expect(
+      n.emit("heart.problem", "lonely", "b", undefined, { level: "time_sensitive" }),
+    ).resolves.toBe(false);
+    expect(db.all("SELECT key FROM kv WHERE key LIKE 'push.undelivered:%'")).toEqual([]);
+    expect(n.list().find((x) => x.title === "lonely")?.pushed).toBe(0);
+    const at = new Date(2026, 11, 7, 10, 0);
+    expect(n.sent("heart.problem", ["lonely"], at, at, { pushed: true })).toBe(false);
+  });
 });

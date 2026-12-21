@@ -594,7 +594,8 @@ One open problem is one incident (HEART-98, `apps/heart/src/incidents/`). After 
   worse). Only a critical incident pushes (`incidentLevel`, `time_sensitive`); any other is stored as `passive`, never
   pushed. The one exception is the resolution (ADR 0116): it is pushed when a push about that incident reached a
   device since it opened (`pushedToUser`: a stored notification of the incident routed to push, without the kv
-  record `push.undelivered:<id>` that `Notifier.emit` keeps for a push no device received), whatever severity it ended
+  record `push.undelivered:<id>` that `Notifier.emit` keeps for a push no device received; with no device subscribed
+  `emit` stores the notification as not pushed and writes none), whatever severity it ended
   with, and is `passive` otherwise. The notification's id comes from the event's `seq` (`Notifier.emit`'s `key`), so
   an event delivered again is never stored or pushed twice. The consumer reads every retained event but tells only the changes made since it
   first ran on the database (kv `incident-notifications.since`). A producer that alerts on its own keeps that alert as
