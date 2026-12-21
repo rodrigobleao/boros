@@ -9,7 +9,10 @@ added here (see ADR 0028). Each one cites when it was set and the cards that car
 
 1. **The operation never stops for the user.** Work waits only for an irreversible final step (a data migration
    applied, a public API published, money spent, data deleted, something published outside); that step is prepared
-   and only it waits, while every other card keeps running. (2026-12-05; ADR 0025, ADR 0026, HEART-34, HEART-26)
+   and only it waits, while every other card keeps running. Risk is not a reason to wait: a card or an action that
+   is not irreversible never waits for the user, whatever its risk level, and the digest lists it (an action with its
+   undo, a merged card with the risk it merged at) for the user to audit. (2026-12-05; ADR 0025, ADR 0026, HEART-34,
+   HEART-26; 2026-12-21, ADR 0113, boros#156, boros#1594)
 2. **The user is needed only for what is indispensable:** direction, priorities and irreducible decisions, audited
    afterwards in a batch, never approved before. Everything reversible is decided and done, then audited.
    (2026-12-05; ADR 0026, HEART-28)
