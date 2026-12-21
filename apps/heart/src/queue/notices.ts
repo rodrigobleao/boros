@@ -74,9 +74,12 @@ export class ApprovalNotices {
   }
 }
 
-/** A waiting card's title is `<short title> (<the irreversible step>)` when the runner names the step. */
+/**
+ * A waiting card's title is `<short title> (<the irreversible step>)` when the runner names the step. The step may hold
+ * one level of parentheses of its own (`it changes the Constitution (brain/constitution.md)`, scheduler/risk.ts).
+ */
 function splitStep(title: string): { subject: string; step: string | null } {
-  const m = title.match(/^(.*) \(([^()]+)\)$/);
+  const m = title.match(/^(.*?) \(((?:[^()]|\([^()]*\))+)\)$/);
   return m ? { subject: m[1] ?? title, step: m[2] ?? null } : { subject: title, step: null };
 }
 
