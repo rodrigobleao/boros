@@ -1,0 +1,49 @@
+import { execFile } from "node:child_process";
+import { MS_PER_MINUTE } from "@boros/kernel";
+
+/** No git operation of boros on a local repository should take longer than this. */
+const GIT_TIMEOUT_MS = 2 * MS_PER_MINUTE;
+const MAX_OUTPUT_BYTES = 10_000_000;
+
+/** The author of the commits that boros makes. */
+const AUTHOR_NAME = "boros";
+const AUTHOR_EMAIL = "boros@localhost";
+
+/**
+ * Git runs with no configuration of the machine or of the user: no hooks, no signing, no aliases.
+ * The same command gives the same result on every machine.
+ */
+function environment(): Record<string, string> {
+  return {
+    PATH: process.env["PATH"] ?? "",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_TERMINAL_PROMPT: "0",
+    GIT_AUTHOR_NAME: AUTHOR_NAME,
+    GIT_AUTHOR_EMAIL: AUTHOR_EMAIL,
+    GIT_COMMITTER_NAME: AUTHOR_NAME,
+    GIT_COMMITTER_EMAIL: AUTHOR_EMAIL,
+  };
+}
+
+export type GitResult = {
+  readonly ok: boolean;
+  readonly output: string;
+};
+
+/** Runs git and answers whether it succeeded. For questions whose answer is the exit status. */
+export function git(cwd: string, args: readonly string[]): Promise<GitResult> {
+  const options = { cwd, env: environment(), timeout: GIT_TIMEOUT_MS, maxBuffer: MAX_OUTPUT_BYTES };
+  return new Promise((resolve) => {
+    execFile("git", [...args], options, (error, stdout, stderr) => {
+      resolve({ ok: !error, output: error ? `${stdout}${stderr}`.trim() : stdout.trim() });
+    });
+  });
+}
+
+/** Runs git and answers what it printed. Throws when git fails, with what it said. */
+export async function gitOutput(cwd: string, args: readonly string[]): Promise<string> {
+  const result = await git(cwd, args);
+  if (!result.ok) throw new Error(`git ${args.join(" ")} failed in ${cwd}: ${result.output}`);
+  return result.output;
+}

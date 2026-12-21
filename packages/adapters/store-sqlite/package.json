@@ -1,0 +1,18 @@
+{
+  "name": "@boros/store-sqlite",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The store of the work on disk, in one SQLite file.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@boros/application": "workspace:*",
+    "@boros/kernel": "workspace:*",
+    "zod": "4.6.7"
+  }
+}

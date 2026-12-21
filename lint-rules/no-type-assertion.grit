@@ -1,4 +1,4 @@
-`$value as $type` as $assertion where {
-  not $type <: r"^const$",
+TsAsExpression() as $assertion where {
+  not $assertion <: r"(?s).* as const$",
   register_diagnostic(span=$assertion, message="boros/no-type-assertion: an assertion hides a check that never ran. Parse the value with a schema or narrow it with a type guard, and let the type follow from that.", severity="error")
 }

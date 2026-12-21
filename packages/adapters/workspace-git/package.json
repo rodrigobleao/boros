@@ -1,0 +1,19 @@
+{
+  "name": "@boros/workspace-git",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Workspaces of streams as git worktrees, and the way into the trunk.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@boros/application": "workspace:*",
+    "@boros/kernel": "workspace:*",
+    "zod": "4.6.7"
+  }
+}
