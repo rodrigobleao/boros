@@ -7,6 +7,7 @@ import type { FakeScript } from "../../runtimes/fake";
 import type { StartOptions } from "../../runtimes/types";
 import { rescueRoundMetrics } from "../../usage-metrics/metrics";
 import { ReviewLedger } from "../review";
+import { finalRoundOf } from "./rescue-round";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -242,5 +243,103 @@ describe("the rescue round's clean session (#1281)", () => {
       .join("\n");
     expect(reasons).toContain("the head commit of");
     expect(reasons).toContain("fatal: bad object HEAD");
+  });
+});
+
+describe("the final clean round's session (ADR 0117, boros#1723)", () => {
+  const FINAL_TURN = "Take this final round now";
+
+  /** Review n finds the earlier findings fixed (F1..F(n-1) resolved) and asks for one new change, problem n. */
+  const fixedThen = (n: number) =>
+    `\`\`\`boros-verdict\n${JSON.stringify({
+      verdict: "changes",
+      previous: Array.from({ length: n - 1 }, (_, i) => ({ finding: i + 1, state: "resolved" })),
+      findings: [
+        {
+          severity: "blocking",
+          file: "src/a.ts",
+          summary: `problem ${n}`,
+          evidence: `src/a.ts:1 shows problem ${n}`,
+        },
+      ],
+    })}\n\`\`\``;
+
+  /**
+   * One ready low-risk card that writes one file, so it cannot be split: each review asks for one new change until
+   * `approveAt`, then approves. The rescue role lists the strongest AI first.
+   */
+  async function finalRound(o: { approveAt: number; reviewRoundCap?: number }) {
+    let reviews = 0;
+    const env = setup({
+      respond: (opts, text) => {
+        if (opts.level === "investigator") {
+          if (text.startsWith("Verify the findings")) return "ok";
+          reviews++;
+          return reviews >= o.approveAt ? approve : fixedThen(reviews);
+        }
+        return report("done");
+      },
+      writes: (opts) => ({ "src/a.ts": `${opts.model}\n` }),
+    });
+    env.settings.update({
+      roles: {
+        rescue: [
+          { runtime: "fake", tier: "reasoning", model: "strongest-model" },
+          { runtime: "fake", tier: "reasoning", model: "weaker-model" },
+        ],
+      },
+      ...(o.reviewRoundCap ? { quality: { reviewRoundCap: o.reviewRoundCap } } : {}),
+    });
+    await env.backend.createCard(
+      env.heart.projects.get("app"),
+      Card.parse({
+        ...newCard("APP-1", { writeScope: ["src/a.ts"] }),
+        project: "app",
+        createdAt: "2026-12-08T00:00:00Z",
+        status: "ready",
+      }),
+    );
+    await env.heart.command("app", "bite", "APP-1");
+    await env.heart.idle();
+    const turnsOf = (i: number) => env.fake.messages.filter((m) => m.session === i).map((m) => m.text);
+    const index = env.fake.sessions.findIndex((_, i) => turnsOf(i).some((t) => t.startsWith(FINAL_TURN)));
+    const finals = env.db.all<{ id: string }>(
+      "SELECT id FROM sessions WHERE card_id = 'APP-1' AND kind = 'fang' AND role = 'rescue' AND title = 'APP-1 final round'",
+    );
+    return {
+      ...env,
+      final: env.fake.sessions[index],
+      finals,
+      reviews: () => reviews,
+      status: () => env.backend.cards.get("app/APP-1")?.status,
+    };
+  }
+
+  it("runs the final round after two rounds without progress on the strongest AI, briefed with only the open findings", async () => {
+    // Review 1: the fang fixes. Review 2 leaves as many open: a rescue round. Review 3 again: the card would split,
+    // but it writes one file, so the final clean round fixes it; review 4 approves.
+    const t = await finalRound({ approveAt: 4 });
+    expect(t.status()).toBe("done");
+    expect(t.reviews()).toBe(4);
+    expect(finalRoundOf(t.db, "app", "APP-1")).toBe("spent");
+    expect(t.finals).toHaveLength(1);
+    expect(t.final?.model).toBe("strongest-model");
+    const brief = t.final?.instructions ?? "";
+    expect(brief).toContain("problem 3");
+    expect(brief).not.toContain("problem 1");
+    expect(brief).not.toContain("problem 2");
+  });
+
+  it("runs the final round at the review round cap on the strongest AI, briefed with only the open findings", async () => {
+    // Review 1: the fang fixes. Review 2 reaches quality.reviewRoundCap: the final clean round; review 3 approves.
+    const t = await finalRound({ approveAt: 3, reviewRoundCap: 2 });
+    expect(t.status()).toBe("done");
+    expect(t.reviews()).toBe(3);
+    expect(finalRoundOf(t.db, "app", "APP-1")).toBe("spent");
+    expect(t.finals).toHaveLength(1);
+    expect(t.final?.model).toBe("strongest-model");
+    const brief = t.final?.instructions ?? "";
+    expect(brief).toContain("problem 2");
+    expect(brief).not.toContain("problem 1");
   });
 });
