@@ -81,13 +81,14 @@ holds nothing, and the digest says so. Interrupted cards and cards the user
 names with `bite <project> <card>` can still start, including named bites waiting for dependencies. A card a named
 bite started keeps a budget pass through its own automatic retries, so its retry starts again without a new bite; the
 pass is kept in the heart's database (it survives a restart) and ends once a stop has no automatic retry (it waits
-for a human) or the card is done or cancelled (boros#1351). The exception
-applies only to the error budget. File reservations, dependency checks and safety holds still apply. `inspect_scheduler` (and `Heart.cardHold`) says why a feature waits,
-naming the windows that hold it and since when (`error budget burned (SLO ready: burned over 7 days, burning over the
-last 24 h since …): features yield to fixes`) when a non-feature card takes the slot, or `one feature at a time while
-the error budget burns` when the limit holds it, and the digest's SLO lines say the same. The digest keeps one note per
-burn, and `inspect_scheduler` one line, with how many features yielded to fixes and how many ran under the limit. The heart recomputes the SLOs in the background at most every five minutes; other
-projects are never affected, and the kill switch and circuit breakers stay separate.
+for a human) or the card is done or cancelled (boros#1351). The exception applies only to the error budget. File
+reservations, dependency checks and safety holds still apply. `inspect_scheduler` (and `Heart.cardHold`) says why a
+feature waits, naming the windows that hold it and since when (`error budget burned (SLO ready: burned over 7 days,
+burning over the last 24 h since …): features yield to fixes`) when a non-feature card takes the slot, or `one feature
+at a time while the error budget burns` when the limit holds it, and the digest's SLO lines say the same. The digest
+keeps one note per burn, and `inspect_scheduler` one line, with how many features yielded to fixes and how many ran
+under the limit. The heart recomputes the SLOs in the background at most every five minutes; other projects are never
+affected, and the kill switch and circuit breakers stay separate.
 
 `scheduler.maxAgents` caps the cards that eat starts; `boros bite <project> <card>` starts a card beside that cap
 (never past a reserved or overlapping write scope, which it reports instead). Each fang runs its own checks, so on an
