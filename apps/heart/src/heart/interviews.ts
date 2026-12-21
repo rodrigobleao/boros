@@ -162,7 +162,9 @@ export class HeartInterviews {
           if (opts.resuming && this.pauseHead(info, refusal, message, paused, sent)) return;
         } else {
           if (opts.resuming) this.answeredHead(info.id, opts.resuming);
-          this.quotaRestored(info.runtime, paused.window, new Date(paused.since));
+          // A failover during the send can have moved the live session to another runtime: restore that one.
+          const runtime = this.sessions.get(info.id)?.runtime ?? info.runtime;
+          this.quotaRestored(runtime, paused.window, new Date(paused.since));
         }
       }
       accepted = !turn.isError;
