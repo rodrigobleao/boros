@@ -25,7 +25,10 @@ export const migration: Migration = {
       delivered_at TEXT,
       summary TEXT,
       sending_at TEXT,
-      sending_chat TEXT
+      sending_chat TEXT,
+      paused_at TEXT,
+      failing_since TEXT,
+      failed_at TEXT
     );
     CREATE INDEX watches_state ON watches(state, project);
   `,

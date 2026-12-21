@@ -25,6 +25,12 @@ export const WATCH_TIMER_MS = 30_000;
 /** A turn or line nobody could be given for this long is given up, and said in the log: nothing retries for ever. */
 export const DELIVERY_GIVE_UP_MS = 24 * 3_600_000;
 
+/**
+ * Two failed tries further apart than this are not one stretch of failing: the heart was not trying in between (it
+ * was down, or the chat held the turn), so the day of DELIVERY_GIVE_UP_MS starts again at the later one.
+ */
+export const DELIVERY_RETRY_GAP_MS = 3_600_000;
+
 const Strings = z.array(z.string());
 const Times = z.record(z.string(), z.string().nullable());
 const StatusData = z.object({ to: z.string() });
@@ -61,6 +67,11 @@ interface Row {
   /** When the watch's turn was last handed to a chat, and which: what tells a turn the chat already holds. */
   sending_at: string | null;
   sending_chat: string | null;
+  /** When the runtime refused that turn for quota: from then on it is the chat's quota pause that sends it. */
+  paused_at: string | null;
+  /** The first and the last failed try of the current stretch of failing deliveries. */
+  failing_since: string | null;
+  failed_at: string | null;
 }
 
 /** A row read through its schemas, with every card id in its canonical form. */
@@ -96,12 +107,26 @@ export interface WatchDeps {
   caughtUp: () => boolean;
   /**
    * Wakes the chat `chat` with one turn (the only model call a watch ever causes, and only when it fires). The chat
-   * records the turn's message before anything else can fail; a turn its runtime refuses for quota joins what the
-   * chat already waits to send again, and never rejects.
+   * records the turn's message before its runtime answers. A turn the runtime refuses for quota joins what the chat
+   * already waits to send again: `refused` is called before the chat keeps it, and the call resolves `"waiting"`.
+   * A chat that cannot take a turn now for a quota pause of its own resolves `"busy"` with nothing written: neither
+   * is a failure, and the timer comes back. Anything else that resolves is a turn the chat was given; a rejection
+   * is one it may never have got.
    */
-  wake: (project: string, chat: string, text: string) => Promise<void>;
+  wake: (
+    project: string,
+    chat: string,
+    text: string,
+    refused: () => void,
+  ) => Promise<"waiting" | "busy" | undefined>;
   /** Whether the chat `chat` holds the heart's message `text`, recorded at `since` or later. */
   said: (chat: string, text: string, since: string) => boolean;
+  /**
+   * Where a turn the runtime refused for quota stands, for the message `text` handed to `chat` at `since`:
+   * `waiting` while the chat still keeps it to send again, `sent` once the chat sent it again and was answered,
+   * `lost` when the chat dropped it unsent (it was archived, or is gone).
+   */
+  paused: (chat: string, text: string, since: string) => "waiting" | "sent" | "lost";
   /** Resolves once the heart has its sessions back after a restart: no chat is spoken to before. */
   ready?: () => Promise<unknown>;
   /** Every id the card's events may carry: its own and the ones it had before (ADR 0035). */
@@ -175,7 +200,17 @@ export class Watches {
     minutes?: number;
     goal?: boolean;
   }):
-    | { ok: true; id: string; title: string; existing: boolean; ended: boolean }
+    | {
+        ok: true;
+        id: string;
+        title: string;
+        /** The registration answered a watch that was already there. */
+        existing: boolean;
+        /** That watch had already fired, and its condition still holds. */
+        ended: boolean;
+        /** The watch is new and was stored fired: its condition already held, so nothing waits and nothing is pinned. */
+        fired: boolean;
+      }
     | { ok: false; error: string } {
     const head = Spec.safeParse({ title: spec.title, minutes: spec.minutes });
     if (!head.success)
@@ -207,7 +242,7 @@ export class Watches {
         return p !== null && conditionKey(p.condition) === key;
       });
     const answer = (row: Row, ended: boolean) =>
-      ({ ok: true, id: row.id, title: row.title, existing: true, ended }) as const;
+      ({ ok: true, id: row.id, title: row.title, existing: true, ended, fired: false }) as const;
     const active = same.find((r) => r.state === "active");
     if (active) return answer(active, false);
     const now = this.d.now();
@@ -254,7 +289,7 @@ export class Watches {
     );
     void this.changed(spec.project);
     void this.deliverPending();
-    return { ok: true, id, title: head.data.title, existing: false, ended: false };
+    return { ok: true, id, title: head.data.title, existing: false, ended: false, fired: already };
   }
 
   /**
@@ -448,11 +483,25 @@ export class Watches {
     return this.settled();
   }
 
-  /** One delivery, with what a failure does. */
+  /**
+   * One delivery, with what a failure does. A failed try is tried again by the timer; only a delivery that kept
+   * failing for a day of tries is given up. That day is counted from the first failed try of the stretch, never from
+   * when the watch resolved: a watch that resolved long ago (the heart was down, its turn waited for quota) is owed
+   * its whole day of tries like any other.
+   */
   private deliverOne(row: Row): Promise<void> {
     const failed = (e: unknown): void => {
-      const since = Date.parse(row.resolved_at ?? row.created_at);
-      if (this.d.now().getTime() - since < DELIVERY_GIVE_UP_MS) {
+      const now = this.d.now();
+      const last = row.failed_at ? Date.parse(row.failed_at) : Number.NaN;
+      const running = row.failing_since !== null && now.getTime() - last <= DELIVERY_RETRY_GAP_MS;
+      const since = running && row.failing_since ? row.failing_since : now.toISOString();
+      if (now.getTime() - Date.parse(since) < DELIVERY_GIVE_UP_MS) {
+        this.d.db.run(
+          "UPDATE watches SET failing_since = ?, failed_at = ? WHERE id = ?",
+          since,
+          now.toISOString(),
+          row.id,
+        );
         this.d.warn?.(`watches: delivering ${row.id} failed, retrying: ${String(e)}`);
         return;
       }
@@ -462,7 +511,9 @@ export class Watches {
     };
     return Promise.resolve()
       .then(() => this.deliver(row))
-      .then(() => this.delivered(row.id), failed);
+      .then((done) => {
+        if (done) this.delivered(row.id);
+      }, failed);
   }
 
   private delivered(id: string): void {
@@ -479,7 +530,8 @@ export class Watches {
       await Promise.allSettled([...this.inflight.values(), ...this.publishing.values()]);
   }
 
-  private async deliver(row: Row): Promise<void> {
+  /** Whether the chat now holds what the row has to say: false while its turn waits in the chat's quota pause. */
+  private async deliver(row: Row): Promise<boolean> {
     const line =
       row.state === "expired"
         ? `${row.kind === "goal" ? "Goal" : "Watch"} "${row.title}" expired before its condition held.`
@@ -504,23 +556,43 @@ export class Watches {
       // (a delivery that waited for the sessions or for a retry), and a chat still reading its messages asks for
       // them again on each list, so the one sent after the line is the one that brings it.
       void this.changed(row.project);
-      return;
+      return true;
     }
     const p = this.parse(row);
-    if (!p) return;
+    if (!p) return true;
     const text = this.wakeText(row, p.condition);
-    // The chat already holds this turn's message: a heart that stopped before marking it (or a turn that failed
-    // after the chat took it) sends nothing again. The chat owns the turn from the moment it records the message.
-    if (row.sending_at && row.sending_chat && this.d.said(row.sending_chat, text, row.sending_at)) return;
+    if (row.sending_at && row.sending_chat) {
+      if (row.paused_at) {
+        // The runtime refused the turn for quota and the chat kept it to send again: the chat's pause decides.
+        const where = this.d.paused(row.sending_chat, text, row.sending_at);
+        if (where === "waiting") return false;
+        if (where === "sent") return true;
+        // Dropped unsent (the chat was archived or is gone): no head ever got it, so it is sent anew below.
+      } else if (this.d.said(row.sending_chat, text, row.sending_at)) {
+        // The chat already holds this turn's message: a heart that stopped before marking it (or a turn that failed
+        // after the chat took it) sends nothing again. The chat owns the turn from the moment it records the message.
+        return true;
+      }
+    }
     const chat = this.d.chat(row.project, row.session);
+    const at = this.d.now().toISOString();
     // Stored before the turn: what the next try compares the chat's messages with.
     this.d.db.run(
-      "UPDATE watches SET sending_at = ?, sending_chat = ? WHERE id = ?",
-      this.d.now().toISOString(),
+      "UPDATE watches SET sending_at = ?, sending_chat = ?, paused_at = NULL WHERE id = ?",
+      at,
       chat,
       row.id,
     );
-    return this.d.wake(row.project, chat, text);
+    const turn = await this.d.wake(row.project, chat, text, () =>
+      // Before the chat keeps the refused turn: a heart that stops in between sends it anew, never loses it.
+      this.d.db.run("UPDATE watches SET paused_at = ? WHERE id = ?", this.d.now().toISOString(), row.id),
+    );
+    // Waiting in the chat's quota pause, or the chat was busy with it: not delivered yet, and not a failure.
+    if (turn !== undefined) return false;
+    // A turn the chat refused before recording its message (its runtime would not resume the session) reached no
+    // one, however it ended: only a message the chat holds is a delivered turn.
+    if (!this.d.said(chat, text, at)) throw new Error(`the chat ${chat} did not take the turn`);
+    return true;
   }
 
   private active(): Row[] {

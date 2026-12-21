@@ -10,7 +10,14 @@ import type { InspectorContext } from "../inspector/types";
 import { relayedInspector } from "../runtimes/supervisor-process";
 import { goalItems } from "./goal-view";
 import { WATCH_TOOL_NAMES, watchTools } from "./tools";
-import { DELIVERY_GIVE_UP_MS, RECENT_END_MS, WATCH_TIMER_MS, WATCHES_CONSUMER, Watches } from "./watches";
+import {
+  DELIVERY_GIVE_UP_MS,
+  DELIVERY_RETRY_GAP_MS,
+  RECENT_END_MS,
+  WATCH_TIMER_MS,
+  WATCHES_CONSUMER,
+  Watches,
+} from "./watches";
 
 const running: Array<{ db: Db; consumers: EventConsumers; watches: Watches }> = [];
 afterEach(() => {
@@ -54,8 +61,15 @@ const status = (id: string, from: Card["status"], to: Card["status"]): NewEvent 
 interface Options {
   /** The consumer reads only once `read()` is called. */
   lazy?: boolean;
-  /** Runs before the chat takes the turn's message: a rejection is a turn the chat never got. */
-  wake?: (text: string) => Promise<void>;
+  /**
+   * Runs before the chat takes the turn's message: a rejection is a turn the chat never got, `"busy"` a chat that
+   * takes no turn now, `"unrecorded"` a turn that ends with nothing recorded.
+   */
+  wake?: (text: string) => Promise<unknown>;
+  /** Whether the runtime refuses the turn for quota: the chat records it and keeps it to send again. */
+  quota?: () => boolean;
+  /** Where the chat's quota pause stands with a turn it kept. */
+  paused?: () => "waiting" | "sent" | "lost";
   /** Runs once the chat holds the turn's message: a rejection is a turn that failed after the chat took it. */
   turn?: (text: string) => Promise<void>;
   say?: (text: string, db: Db) => void;
@@ -104,13 +118,22 @@ function boot(
     caughtUp: () =>
       consumers.cursor(WATCHES_CONSUMER) >=
       (db.get<{ s: number }>("SELECT COALESCE(MAX(seq),0) AS s FROM events")?.s ?? 0),
-    wake: async (_p, chat, text) => {
-      await o.wake?.(text);
+    wake: async (_p, chat, text, refused) => {
+      const early = await o.wake?.(text);
+      if (early === "busy") return "busy";
+      // A session its runtime would not resume answers before the chat records anything.
+      if (early === "unrecorded") return undefined;
       // As a chat does: the message is in its history before the turn runs.
       db.run("INSERT INTO test_chat(chat, text, at) VALUES (?, ?, ?)", chat, text, clock.now.toISOString());
+      if (o.quota?.()) {
+        refused();
+        return "waiting";
+      }
       woken.push(text);
       await o.turn?.(text);
+      return undefined;
     },
+    paused: () => o.paused?.() ?? "waiting",
     said: (chat, text, since) =>
       db.get("SELECT 1 AS n FROM test_chat WHERE chat = ? AND text = ? AND at >= ?", chat, text, since) !==
       undefined,
@@ -554,7 +577,13 @@ describe("the end of a watch", () => {
     make(t, cardsDone("a#1"), { title: "call Ana on 555-0100" });
     t.log.append(merged("a#1"));
     await t.settle();
-    t.clock.now = new Date(t.clock.now.getTime() + DELIVERY_GIVE_UP_MS - 60_000);
+    // The heart keeps trying, and every try fails, until a day of tries has passed.
+    const end = t.clock.now.getTime() + DELIVERY_GIVE_UP_MS - 60_000;
+    while (t.clock.now.getTime() + DELIVERY_RETRY_GAP_MS / 2 <= end) {
+      t.clock.now = new Date(t.clock.now.getTime() + DELIVERY_RETRY_GAP_MS / 2);
+      await t.watches.tick();
+    }
+    t.clock.now = new Date(end);
     await t.watches.tick();
     expect(t.db.get("SELECT 1 FROM watches WHERE delivered_at IS NULL")).toBeDefined();
     t.clock.now = new Date(t.clock.now.getTime() + 120_000);
@@ -563,6 +592,44 @@ describe("the end of a watch", () => {
     expect(t.warned.at(-1)).toContain("gave up");
     // The title is the head's free text: the log names the watch by its id only.
     for (const line of t.warned) expect(line).not.toContain("Ana");
+  });
+
+  it("does not give up a watch or a goal that resolved long ago when its first try after the downtime fails", async () => {
+    const f = file();
+    let fail = true;
+    const o: Options = {
+      wake: async () => {
+        if (fail) throw new Error("the chat is not back yet");
+      },
+      say: () => {
+        if (fail) throw new Error("the chat is not back yet");
+      },
+    };
+    const clock = { now: new Date("2026-01-01T00:00:00Z") };
+    const a = boot(f, [card("a#1")], clock, o);
+    make(a, cardsDone("a#1"), { title: "w" });
+    make(a, cardsDone("a#1"), { title: "g", goal: true });
+    make(a, { type: "quota_reset", runtime: "fake" }, { title: "e", minutes: 1 });
+    a.log.append(merged("a#1"));
+    await a.settle();
+    const undelivered = (t: { db: Db }) => t.db.all("SELECT id FROM watches WHERE delivered_at IS NULL");
+    expect(undelivered(a)).toHaveLength(3);
+    a.watches.stop();
+    a.consumers.stop();
+    a.db.close();
+    running.length = 0;
+    // Two days down: the watch and the goal resolved long ago, the expiry is long past its deadline.
+    clock.now = new Date(clock.now.getTime() + 2 * DELIVERY_GIVE_UP_MS);
+    const b = boot(f, [card("a#1")], clock, o);
+    await b.watches.tick();
+    expect(b.warned.some((line) => line.includes("gave up"))).toBe(false);
+    expect(undelivered(b)).toHaveLength(3);
+    fail = false;
+    clock.now = new Date(clock.now.getTime() + WATCH_TIMER_MS);
+    await b.watches.tick();
+    expect(undelivered(b)).toEqual([]);
+    expect(b.woken).toEqual(['Watch "w" fired: cards a#1 are done.']);
+    expect(b.said).toHaveLength(2);
   });
 
   it("runs its timer until it is stopped", async () => {
@@ -706,6 +773,35 @@ describe("the head's watch tools", () => {
     t.log.append(merged("a#1"));
     await t.settle();
     expect(t.woken).toEqual([]);
+  });
+
+  it("tell the head a registration that is already true fired at once, never that it is watched or pinned", async () => {
+    const t = boot(file(), [card("a#1", "done"), card("a#2", "blocked"), card("a#3")]);
+    const tools = Object.fromEntries(watchTools(t.watches, "app", "s1").map((x) => [x.name, x]));
+    const said = [
+      await tools.boros_watch?.handler({ title: "one", condition: cardsDone("a#1") }),
+      await tools.boros_watch?.handler({
+        title: "two",
+        condition: { type: "card_status", card: "a#2", status: "blocked" },
+      }),
+      await tools.boros_goal?.handler({ title: "g", cards: ["a#1"] }),
+    ];
+    expect(said[0]).toContain('Watch "one" fired at once');
+    expect(said[1]).toContain('Watch "two" fired at once');
+    expect(said[2]).toContain('Goal "g" is already done');
+    for (const line of said) {
+      expect(line).toMatch(/\(id [\w-]+\)/);
+      expect(line).not.toMatch(/Watching|pinned \(|is already pinned/);
+    }
+    // Nothing of them is active or pinned, and a registration still waiting says so as before.
+    expect(await tools.boros_watch_list?.handler({})).toBe("No active watches.");
+    expect(await tools.boros_watch?.handler({ title: "w", condition: cardsDone("a#3") })).toContain(
+      'Watching "w"',
+    );
+    expect(await tools.boros_goal?.handler({ title: "h", cards: ["a#3"] })).toContain('Goal "h" pinned');
+    await t.settle();
+    expect(t.woken).toHaveLength(2);
+    expect(t.said).toEqual(['Goal "g" done in 0 s.']);
   });
 
   it("are in the catalogue the session supervisor relays to a head, each answered by the heart", async () => {
@@ -931,6 +1027,105 @@ describe("a watch's one turn", () => {
     t.clock.now = new Date("2026-01-01T01:01:00Z");
     await t.watches.tick();
     expect(t.woken).toHaveLength(2);
+  });
+
+  it("is sent again when the turn ended with nothing recorded in the chat, in the same heart and after a restart", async () => {
+    const f = file();
+    const a = boot(f, [card("a#1")], undefined, { wake: async () => "unrecorded" });
+    make(a, cardsDone("a#1"));
+    a.log.append(merged("a#1"));
+    await a.settle();
+    await a.watches.tick();
+    // The turn resolved, but the chat holds no message of it: nobody was told, and the watch is still owed.
+    expect(a.db.all("SELECT text FROM test_chat")).toEqual([]);
+    expect(undelivered(a)).toHaveLength(1);
+    expect(a.warned.at(-1)).toContain("did not take the turn");
+    a.watches.stop();
+    a.consumers.stop();
+    a.db.close();
+    running.length = 0;
+    const b = boot(f, [card("a#1")]);
+    await b.watches.tick();
+    await b.watches.tick();
+    expect(b.woken).toHaveLength(1);
+    expect(undelivered(b)).toEqual([]);
+  });
+
+  it("stays undelivered while the chat's quota pause holds its turn, and is delivered once the pause sent it", async () => {
+    let where: "waiting" | "sent" | "lost" = "waiting";
+    const t = boot(file(), [card("a#1")], undefined, { quota: () => true, paused: () => where });
+    make(t, cardsDone("a#1"));
+    t.log.append(merged("a#1"));
+    await t.settle();
+    // However long the quota takes, the turn is the pause's: no second message, no failure, nothing given up.
+    for (let i = 0; i < 3; i++) {
+      t.clock.now = new Date(t.clock.now.getTime() + DELIVERY_GIVE_UP_MS);
+      await t.watches.tick();
+    }
+    expect(undelivered(t)).toHaveLength(1);
+    expect(t.db.all("SELECT text FROM test_chat")).toHaveLength(1);
+    expect(t.warned).toEqual([]);
+    where = "sent";
+    await t.watches.tick();
+    expect(undelivered(t)).toEqual([]);
+    expect(t.db.all("SELECT text FROM test_chat")).toHaveLength(1);
+  });
+
+  it("is sent anew when the quota pause that held its turn dropped it unsent", async () => {
+    let refuse = true;
+    let where: "waiting" | "sent" | "lost" = "waiting";
+    const t = boot(file(), [card("a#1")], undefined, { quota: () => refuse, paused: () => where });
+    make(t, cardsDone("a#1"));
+    t.log.append(merged("a#1"));
+    await t.settle();
+    await t.watches.tick();
+    expect(t.woken).toEqual([]);
+    // The chat was archived before its pause sent anything: the pause is dropped, and no head was ever told.
+    where = "lost";
+    refuse = false;
+    t.clock.now = new Date(t.clock.now.getTime() + 60_000);
+    await t.watches.tick();
+    expect(t.woken).toHaveLength(1);
+    expect(undelivered(t)).toEqual([]);
+    await t.watches.tick();
+    expect(t.woken).toHaveLength(1);
+  });
+
+  it("sends anew a turn the heart stopped on between marking it refused and the chat keeping it", async () => {
+    const f = file();
+    const a = boot(f, [card("a#1")], undefined, { quota: () => true });
+    make(a, cardsDone("a#1"));
+    a.log.append(merged("a#1"));
+    await a.settle();
+    a.watches.stop();
+    a.consumers.stop();
+    a.db.close();
+    running.length = 0;
+    // The mark is on the row, and the chat's pause never got the turn.
+    const b = boot(f, [card("a#1")], undefined, { paused: () => "lost" });
+    await b.watches.tick();
+    await b.watches.tick();
+    expect(b.woken).toHaveLength(1);
+    expect(undelivered(b)).toEqual([]);
+  });
+
+  it("does not count a chat busy with its own quota pause as a failed delivery", async () => {
+    let busy = true;
+    const t = boot(file(), [card("a#1")], undefined, { wake: async () => (busy ? "busy" : undefined) });
+    make(t, cardsDone("a#1"));
+    t.log.append(merged("a#1"));
+    await t.settle();
+    for (let i = 0; i < 50; i++) {
+      t.clock.now = new Date(t.clock.now.getTime() + DELIVERY_RETRY_GAP_MS / 2);
+      await t.watches.tick();
+    }
+    expect(undelivered(t)).toHaveLength(1);
+    expect(t.warned).toEqual([]);
+    expect(t.db.all("SELECT text FROM test_chat")).toEqual([]);
+    busy = false;
+    await t.watches.tick();
+    expect(t.woken).toHaveLength(1);
+    expect(undelivered(t)).toEqual([]);
   });
 
   it("stores a registration that is already true as fired in one write, never active first", async () => {

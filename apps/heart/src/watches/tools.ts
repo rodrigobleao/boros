@@ -91,6 +91,8 @@ export function watchTools(watches: Port | null, project: string | null, session
         if (!made.ok) return made.error;
         if (made.ended)
           return `Watch "${made.title}" already fired (id ${made.id}) and its condition still holds: nothing new to wait for.`;
+        if (made.fired)
+          return `Watch "${made.title}" fired at once (id ${made.id}): its condition already holds, so nothing is left to wait for and this chat gets its one turn now.`;
         return `${made.existing ? "Already watching" : "Watching"} "${made.title}" (id ${made.id}).`;
       }),
     },
@@ -112,6 +114,8 @@ export function watchTools(watches: Port | null, project: string | null, session
         if (!made.ok) return made.error;
         if (made.ended)
           return `Goal "${made.title}" is already done (id ${made.id}): every card of it is done, and its line is in the chat.`;
+        if (made.fired)
+          return `Goal "${made.title}" is already done (id ${made.id}): every card of it is done, so nothing is pinned and its one line goes to the chat.`;
         return `Goal "${made.title}" ${made.existing ? "is already pinned" : "pinned"} (id ${made.id}).`;
       }),
     },

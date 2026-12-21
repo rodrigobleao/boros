@@ -626,15 +626,23 @@ export class HeartHeads {
    * One turn for the chat a watch wakes: the only model call a watch ever causes. It is Heart.headTurn for a message
    * the heart must never lose: a turn the runtime refuses for quota joins what the chat already waits to send again
    * (headTurn keeps only the earlier message for a turn of the heart's), so the chat's own quota pause sends the
-   * watch's fact, once, with the rest. A chat whose pause is being sent again right now takes it at the next try.
+   * watch's fact, once, with the rest: `refused` is called before the pause takes it, and the answer is `waiting`
+   * (`watchPaused` then tells how that ended). A chat whose pause is being sent again right now, or whose interview
+   * waits for quota, is `busy` and takes it at a later try. Whether the chat recorded the message at all is the caller's to check (`watchSaid`): a session its runtime
+   * refused to resume answers before recording anything.
    */
-  async watchTurn(this: Heart, project: string, chatId: string, text: string): Promise<void> {
+  async watchTurn(
+    this: Heart,
+    project: string,
+    chatId: string,
+    text: string,
+    refused: () => void,
+  ): Promise<"waiting" | "busy" | undefined> {
     const info = this.sessions.get(chatId);
     if (!info) throw new Error(`the chat ${chatId} of ${project} is gone`);
-    // Throwing here leaves the watch undelivered with nothing in the chat: its timer tries again.
-    if (this.unpausing.has(info.id)) throw new Error("the chat is sending its waiting message again");
-    if (this.interviews.pausedByQuota().some((p) => p.sessionId === info.id))
-      throw new Error("the chat's interview waits for quota");
+    // The chat is busy with its own quota pause: nothing is written, and the watch's timer tries again.
+    if (this.unpausing.has(info.id)) return "busy";
+    if (this.interviews.pausedByQuota().some((p) => p.sessionId === info.id)) return "busy";
     this.headTurns.set(info.id, (this.headTurns.get(info.id) ?? 0) + 1);
     const waiting = this.headPause(info.id) !== null;
     const refreshing = this.syncHeadCheckout(info);
@@ -642,13 +650,14 @@ export class HeartHeads {
     const turn = await this.sessions.send(info.id, text, "heart", this.headFacts(info));
     if (turn.escalated) {
       this.interviewEscalated(info.project, info.id, turn.escalated.reason);
-      return;
+      return undefined;
     }
     if (turn.quota) {
       const refusal = { runtime: info.runtime, ...turn.quota };
-      if (this.pauseInterview(info.project, info.id, refusal, text)) return;
+      refused();
+      if (this.pauseInterview(info.project, info.id, refusal, text)) return "waiting";
       // As a message of the user's would: it is added to what waits, never dropped for it.
-      if (this.pauseHead(info, refusal, text, null, { from: "user", resuming: false })) return;
+      if (this.pauseHead(info, refusal, text, null, { from: "user", resuming: false })) return "waiting";
     }
     try {
       await this.handleHeadOutput(info.project, turn.text, info.id);
@@ -656,19 +665,56 @@ export class HeartHeads {
       // The runtime took this turn, so it has room again: what the chat waited to send goes now.
       if (waiting && !turn.isError) this.wakeHead(info.id);
     }
+    return undefined;
+  }
+
+  /**
+   * The text of a watch's message as a chat may hold it: as it is, and with its secrets masked. Both are looked for,
+   * whatever `transcripts.maskSecrets` says today: the setting may have changed since the chat recorded it.
+   */
+  watchForms(this: Heart, text: string): [string, string] {
+    return [text, maskSecrets(text)];
   }
 
   /** Whether the chat holds the heart's message `text`, recorded at `since` or later (a watch's turn, boros#797). */
   watchSaid(this: Heart, chatId: string, text: string, since: string): boolean {
-    const stored = this.d.settings.get().transcripts.maskSecrets ? maskSecrets(text) : text;
     return (
       this.d.db.get<{ id: string }>(
-        "SELECT id FROM messages WHERE session_id = ? AND role = 'system' AND text = ? AND at >= ? LIMIT 1",
+        "SELECT id FROM messages WHERE session_id = ? AND role = 'system' AND text IN (?, ?) AND at >= ? LIMIT 1",
         chatId,
-        stored,
+        ...this.watchForms(text),
         since,
       ) !== undefined
     );
+  }
+
+  /**
+   * Where a watch's turn stands once the runtime refused it for quota and the chat kept it (boros#797). While the
+   * chat's pause (or its interview's) still holds the text, it waits: the pause sends it again by itself, and drops
+   * it at its next try when the chat was archived or is gone meanwhile. Once the pause no longer holds it, the chat
+   * either sent it again and was answered (its history then holds the heart's message that repeats it) or dropped
+   * it unsent.
+   */
+  watchPaused(this: Heart, chatId: string, text: string, since: string): "waiting" | "sent" | "lost" {
+    const kept = [
+      this.headPause(chatId)?.message,
+      this.interviews.pausedByQuota().find((p) => p.sessionId === chatId)?.message,
+    ];
+    if (kept.some((message) => message?.includes(text))) return "waiting";
+    const [plain, masked] = this.watchForms(text);
+    const again = this.d.db.get<{ id: string }>(
+      `SELECT id FROM messages
+        WHERE session_id = ? AND role = 'system' AND at >= ? AND text NOT IN (?, ?)
+          AND (instr(text, ?) > 0 OR instr(text, ?) > 0)
+        LIMIT 1`,
+      chatId,
+      since,
+      plain,
+      masked,
+      plain,
+      masked,
+    );
+    return again ? "sent" : "lost";
   }
 
   /** What the heart's watches read and do (boros#797): the board from the cache, the chats, the event cursor. */
@@ -699,8 +745,9 @@ export class HeartHeads {
         this.d.db
           .all<{ alias: string }>("SELECT alias FROM card_aliases WHERE project = ? AND id = ?", slug, id)
           .map((r) => r.alias),
-      wake: (project, chat, text) => this.watchTurn(project, chat, text),
+      wake: (project, chat, text, refused) => this.watchTurn(project, chat, text, refused),
       said: (chat, text, since) => this.watchSaid(chat, text, since),
+      paused: (chat, text, since) => this.watchPaused(chat, text, since),
       // Set by start(): a heart that was never started has no sessions to wait for.
       ready: () => this.recovering ?? Promise.resolve(),
       chat: (project, session) => this.watchChat(project, session).id,

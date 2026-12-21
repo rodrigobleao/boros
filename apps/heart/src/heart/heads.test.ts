@@ -347,7 +347,8 @@ describe("a watch a head registers (boros#797)", () => {
     const input = { title: "one", condition: { type: "cards_done", cards: ["APP-1"] } };
     const turn = vi.spyOn(w.t.heart.sessions, "turnKey").mockReturnValue({ key: 7, carried: false });
     const first = await w.tool("boros_watch").handler(input);
-    expect(first).toContain('Watching "one"');
+    // The card is already done: the watch fired as it was registered, and the head is told so.
+    expect(first).toContain('Watch "one" fired at once');
     // The same turn, now on the AI the quota fail-over moved it to.
     turn.mockReturnValue({ key: 7, carried: true });
     const again = await w.tool("boros_watch").handler(input);
@@ -588,11 +589,14 @@ describe("a watch a head registers (boros#797)", () => {
     await w.merge("APP-1");
     await w.settle();
     expect(fired()).toEqual([]);
-    // The refused turn is the chat's to send again: it waits with the user's message, and the watch is done with it.
+    // The refused turn is the chat's to send again: it waits with the user's message. The watch stays owed until
+    // the pause sent it, and the timer sends nothing meanwhile.
     expect(w.t.heart.headPause(w.head.id)?.message).toContain('Watch "one" fired');
     expect(w.t.heart.headPause(w.head.id)?.message).toContain("please plan");
     await w.t.heart.watches.tick();
-    expect(w.t.heart.d.db.all("SELECT id FROM watches WHERE delivered_at IS NULL")).toEqual([]);
+    await w.t.heart.watches.tick();
+    expect(w.t.heart.d.db.all("SELECT id FROM watches WHERE delivered_at IS NULL")).toHaveLength(1);
+    expect(w.lines(w.head.id).filter((l) => l.includes('Watch "one" fired'))).toHaveLength(1);
     now += (w.t.settings.get().feast.quotaRetryMinutes + 1) * 60_000;
     for (let i = 0; i < 2; i++) {
       await w.t.heart.tick();
@@ -602,6 +606,119 @@ describe("a watch a head registers (boros#797)", () => {
     expect(fired()).toHaveLength(1);
     expect(fired()[0]).toContain("please plan");
     expect(w.t.heart.headPause(w.head.id)).toBeNull();
+    // The pause sent it and the head answered: now the watch is delivered, and nothing more is sent.
+    expect(w.t.heart.d.db.all("SELECT id FROM watches WHERE delivered_at IS NULL")).toEqual([]);
+    await w.t.heart.watches.tick();
+    expect(fired()).toHaveLength(1);
+  });
+
+  it("is sent again when the runtime refused to resume the chat's session before recording the turn, also across a restart", async () => {
+    const w = await watching([
+      ["APP-1", { status: "review" }],
+      ["APP-2", { status: "review" }],
+    ]);
+    for (const card of ["APP-1", "APP-2"])
+      await w.tool("boros_watch").handler({ title: card, condition: { type: "cards_done", cards: [card] } });
+    const fired = (title: string) => w.heard.filter((text) => text.includes(`Watch "${title}" fired`));
+    const said = (title: string) => w.lines(w.head.id).filter((l) => l.includes(`Watch "${title}" fired`));
+    const owed = (heart: Heart) =>
+      heart.d.db.all("SELECT id FROM watches WHERE state = 'fired' AND delivered_at IS NULL");
+    /** The runtime could not resume the chat's session: its next send is refused before anything is recorded. */
+    const refuseNext = (heart: Heart) =>
+      (heart.sessions as unknown as { refused: Set<string> }).refused.add(w.head.id);
+    await vi.waitFor(() => expect(w.t.heart.sessions.get(w.head.id)?.state).not.toBe("running"));
+    refuseNext(w.t.heart);
+    await w.merge("APP-1");
+    await w.settle();
+    // The turn came back refused: the chat holds nothing of it, so the watch is not delivered.
+    expect(fired("APP-1")).toEqual([]);
+    expect(said("APP-1")).toEqual([]);
+    expect(owed(w.t.heart)).toHaveLength(1);
+    await w.t.heart.watches.tick();
+    expect(fired("APP-1")).toHaveLength(1);
+    expect(said("APP-1")).toHaveLength(1);
+    expect(owed(w.t.heart)).toEqual([]);
+    // The same refusal, and the heart restarts before the next try: the new heart still owes the turn.
+    refuseNext(w.t.heart);
+    await w.merge("APP-2");
+    await w.settle();
+    expect(said("APP-2")).toEqual([]);
+    expect(owed(w.t.heart)).toHaveLength(1);
+    const h = await w.restart();
+    await w.settle(h);
+    await h.watches.tick();
+    await h.watches.tick();
+    expect(fired("APP-2")).toHaveLength(1);
+    expect(said("APP-2")).toHaveLength(1);
+    expect(owed(h)).toEqual([]);
+  });
+
+  it("wakes the project's Boros Head when the chat was archived while its quota pause held the watch's turn", async () => {
+    let now = Date.parse("2026-12-20T10:00:00Z");
+    let refuse = 0;
+    const w = await watching(
+      [["APP-1", { status: "review" }]],
+      { quota: (opts) => (opts.level === "planner" && refuse-- > 0 ? { resetsAt: null } : undefined) },
+      { now: () => new Date(now) },
+    );
+    await w
+      .tool("boros_watch")
+      .handler({ title: "one", condition: { type: "cards_done", cards: ["APP-1"] } });
+    const fired = () => w.heard.filter((text) => text.includes('Watch "one" fired'));
+    const owed = () => w.t.heart.d.db.all("SELECT id FROM watches WHERE delivered_at IS NULL");
+    refuse = 1;
+    await w.merge("APP-1");
+    await w.settle();
+    expect(w.t.heart.headPause(w.head.id)?.message).toContain('Watch "one" fired');
+    expect(owed()).toHaveLength(1);
+    // The chat is archived before its pause tries again: the pause drops what it held, unsent.
+    w.t.heart.archiveChat(w.head.id);
+    await w.t.heart.watches.tick();
+    expect(fired()).toEqual([]);
+    expect(owed()).toHaveLength(1);
+    now += (w.t.settings.get().feast.quotaRetryMinutes + 1) * 60_000;
+    w.t.heart.continuePausedHeads();
+    expect(w.t.heart.headPause(w.head.id)).toBeNull();
+    await w.t.heart.watches.tick();
+    await vi.waitFor(() => expect(fired()).toHaveLength(1));
+    await w.settle();
+    const boros = w.t.heart.borosHeadId("app");
+    expect(boros).toBeDefined();
+    expect(boros).not.toBe(w.head.id);
+    expect(w.lines(boros ?? "").filter((l) => l.includes('Watch "one" fired'))).toHaveLength(1);
+    expect(owed()).toEqual([]);
+    await w.t.heart.watches.tick();
+    expect(fired()).toHaveLength(1);
+  });
+
+  it("finds the turn the chat took when the secret masking setting changed before the heart marked it", async () => {
+    const w = await watching([
+      ["APP-1", { status: "review" }],
+      ["APP-2", { status: "review" }],
+    ]);
+    const steps: Array<[string, boolean]> = [
+      ["APP-1", true],
+      ["APP-2", false],
+    ];
+    for (const [card, masked] of steps) {
+      // A title that reads like a secret: the chat stores it masked or as written, by the setting at that time.
+      const title = `${card} password=hunter2hunter2`;
+      w.t.settings.update({ transcripts: { maskSecrets: masked } });
+      await w.tool("boros_watch").handler({ title, condition: { type: "cards_done", cards: [card] } });
+      const fired = () => w.heard.filter((text) => text.includes(`Watch "${card} password=`));
+      await w.merge(card);
+      await w.settle();
+      await vi.waitFor(() => expect(fired()).toHaveLength(1));
+      await w.settle();
+      expect(w.lines(w.head.id).some((l) => l.includes(`${card} password=[REDACTED]`))).toBe(masked);
+      // The heart died before the mark, and the setting is the other way when it looks for the turn.
+      w.t.heart.d.db.run("UPDATE watches SET delivered_at = NULL WHERE title = ?", title);
+      w.t.settings.update({ transcripts: { maskSecrets: !masked } });
+      await w.t.heart.watches.tick();
+      await w.t.heart.watches.tick();
+      expect(fired()).toHaveLength(1);
+      expect(w.t.heart.d.db.all("SELECT id FROM watches WHERE delivered_at IS NULL")).toEqual([]);
+    }
   });
 
   it("is its chat's first refused message when the quota refuses the watch's turn, and is sent again once", async () => {
@@ -673,6 +790,39 @@ describe("a watch a head registers (boros#797)", () => {
     const shown = w.checklist();
     expect(shown.map((i) => i[0])).toEqual(["APP-2", "APP-1"]);
     expect(shown[1]?.[2]).toBe("waits for APP-2 (ready)");
+  });
+
+  it("shows a card a bite deferred first with its place, not the bask hold, once its dependency is done while the eat is paused", async () => {
+    const w = await watching([
+      ["APP-1", { status: "ready", dependsOn: ["APP-2"] }],
+      ["APP-2", { status: "review" }],
+      ["APP-3", { status: "ready", priority: "high" }],
+    ]);
+    await w.t.heart.command("app", "bask");
+    await w.t.heart.command("app", "bite", "APP-1");
+    expect(w.t.heart.biteQueue.has("app", "APP-1")).toBe(true);
+    await w.tool("boros_goal").handler({ title: "ship", cards: ["APP-3", "APP-1", "APP-2", "APP-3"] });
+    const bask = "the eat is paused (bask): bite a card or eat again to start them";
+    expect(w.checklist()).toEqual([
+      ["APP-2", "review", null],
+      ["APP-3", "ready", bask],
+      ["APP-1", "ready", "waits for APP-2 (review)"],
+    ]);
+    // The dependency ends during the bask: the scheduler starts the deferred bite whether or not the project eats.
+    await w.merge("APP-2");
+    await w.settle();
+    expect(w.t.heart.biteQueue.has("app", "APP-1")).toBe(true);
+    const shown = w.checklist();
+    expect(shown.map((i) => i[0])).toEqual(["APP-2", "APP-1", "APP-3"]);
+    expect(shown[1]?.[2]).toMatch(/^place 1 in the start queue \(/);
+    expect(shown[2]).toEqual(["APP-3", "ready", bask]);
+    // The board's own hold for the column is that first card's too: nothing holds it.
+    const board = w.t.heart.boardViewOf(w.project, w.t.heart.cachedCards("app"));
+    expect(board.find((c) => c.id === "APP-1")?.startHold).toBeUndefined();
+    // A hold of its own still shows: the pause was the only one that does not apply to it.
+    w.t.heart.editing.add("app/APP-1");
+    expect(w.checklist()[1]).toEqual(["APP-1", "ready", "it is being edited"]);
+    w.t.heart.editing.delete("app/APP-1");
   });
 
   it("ends the watches' timer when the heart stops", () => {

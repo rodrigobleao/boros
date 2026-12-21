@@ -171,7 +171,8 @@ export class HeartCards {
     const held = card ? this.cardHold(slug, card) : null;
     if (held) return held;
     const eat = this.economy.eatState(slug);
-    if (eat.state === "paused")
+    // A card a bite deferred starts whether or not its project eats (startQueued, FIX-69): a paused eat never holds it.
+    if (eat.state === "paused" && !this.biteQueue.has(slug, firstId))
       return eat.reason === "usage"
         ? "the eat is paused for usage: it resumes when the usage window has room again"
         : "the eat is paused (bask): bite a card or eat again to start them";

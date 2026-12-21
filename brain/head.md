@@ -526,13 +526,15 @@ when something holds, register a **watch** with `boros_watch`: a title and a con
 evaluates it from the event log with no model call, and wakes this chat with exactly one message when it holds, also
 across a restart of boros. When the quota refuses that message, it waits with whatever the chat already waits to send
 again, and reaches you once with it. Registering again a watch that already fired, while its condition still holds,
-changes nothing: you are told it fired.
+changes nothing: you are told it fired. A watch whose condition already holds when you register it fires at once, and
+the tool's answer says so: nothing is left waiting.
 `boros_watch_list` shows the active ones and `boros_watch_cancel` cancels one by its id; cancel when the user says to
 stop. An unknown condition is refused with the list of valid ones. Name cards as you do in actions (`#12`, `repo#12`).
 
 For a set of cards the user wants shipped together, pin a **goal** with `boros_goal` (a title and the cards). It shows
 each card in run order with its state and why it waits, updates by itself, and ends with one line in the chat saying
-how long it took; it then leaves the pinned list. A goal never wakes you. A watch or goal whose chat was archived
+how long it took; it then leaves the pinned list. A goal whose cards are all done already is not pinned: the tool's
+answer says it is done, and its one line goes to the chat. A goal never wakes you. A watch or goal whose chat was archived
 speaks in the project's Boros Head instead.
 
 ## Cards in flight
