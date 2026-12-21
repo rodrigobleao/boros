@@ -8,6 +8,11 @@ import { baseOf, QuotaParked, type QuotaPauseMatch } from "./support";
 /** The cards (project/card) of each runner waiting in this process for a quota reset (see `quotaPausedCards`). */
 const quotaWaits = new WeakMap<CardRunner, Set<string>>();
 
+type Refusal = { runtime: RuntimeId | null; window: QuotaWindow };
+
+/** The last quota refusal each session waited on (runtime and window), kept until a turn is accepted again. */
+const lastRefusals = new WeakMap<CardRunner, Map<string, Refusal>>();
+
 /**
  * The cards (project/card) waiting in this process for their runtime's quota to reset: no agent turn of theirs runs,
  * and their wake-up is stored (HEART-23), so a restart checkpoints them and they resume when it is due (boros#1704).
@@ -135,8 +140,15 @@ export class RunnerParking {
     paused: { window: QuotaWindow; since: Date },
   ): void {
     this.d.tell(project.slug, sessionId, `Resumed: the runtime accepts work again.`);
+    // The last refusal waited on, not the first pause's window: a fallback or a later refusal may have moved both.
+    // A refusal of another runtime than the one that answered says nothing about the answering runtime's windows.
+    const refusal = lastRefusals.get(this)?.get(sessionId) ?? null;
+    lastRefusals.get(this)?.delete(sessionId);
     const runtime = this.d.sessions.get(sessionId)?.runtime;
-    if (runtime) this.d.quotaRestored?.(runtime, paused.window, paused.since);
+    if (runtime) {
+      const window = refusal && refusal.runtime === runtime ? refusal.window : null;
+      this.d.quotaRestored?.(runtime, window, paused.since);
+    }
   }
 
   /**
@@ -215,6 +227,11 @@ export class RunnerParking {
         `Paused: the runtime's ${window} quota is used up. The card continues by itself at ${at}; ${every}.`,
       );
     }
+    // The refusal the card waits on now, whatever window or runtime an earlier pause of it was on (boros#1699). Kept
+    // only while it waits: a loop, a park, a cancel or a failed wait leave no record behind.
+    const refusals = lastRefusals.get(this) ?? new Map<string, Refusal>();
+    lastRefusals.set(this, refusals);
+    refusals.set(sessionId, { runtime, window });
     const key = `${project.slug}/${card.id}`;
     const wakeAt = next.wakeAt.getTime();
     const waiting = quotaWaits.get(this) ?? new Set<string>();
@@ -232,6 +249,9 @@ export class RunnerParking {
       // Woken while an update closed the turn gate: it still runs nothing, so it stays a card a restart checkpoints
       // until the gate opens. A reviewer's resend does not pass the gate by itself (boros#1704).
       await this.atTurnGate();
+    } catch (error) {
+      refusals.delete(sessionId);
+      throw error;
     } finally {
       waiting.delete(key);
       if (rescue) {
@@ -239,7 +259,11 @@ export class RunnerParking {
         else this.resumable.forget("fang", project.slug, card.id);
       }
     }
-    return this.cancelledWhy(project, card) ? "cancelled" : "resumed";
+    if (this.cancelledWhy(project, card)) {
+      refusals.delete(sessionId);
+      return "cancelled";
+    }
+    return "resumed";
   }
 
   /** Wait in this process until the card's stored wake-up (or, without one, its wake time) is due, or it is woken. */

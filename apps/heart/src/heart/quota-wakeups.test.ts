@@ -257,3 +257,52 @@ describe("persisted quota wake-ups (HEART-23)", () => {
     await t.heart.idle();
   });
 });
+
+describe("the window a resumed card reports as restored (boros#1699)", () => {
+  /** APP-1's fang is refused for the windows in `refusals`, one per turn in order, then accepted. */
+  function refusedOn(refusals: ("session" | "weekly")[]) {
+    let clock = T0;
+    let turns = 0;
+    const t = setup(
+      {
+        respond: (opts) => (opts.level === "investigator" ? approve : report("done", { lessons: [] })),
+        quota: (opts) => {
+          if (opts.level !== "executor" || turns >= refusals.length) return undefined;
+          const window = refusals[turns++];
+          return { resetsAt: new Date(clock + 10 * MINUTE).toISOString(), window };
+        },
+        writes: { "src/a.ts": "a\n" },
+      },
+      undefined,
+      { now: () => new Date(clock) },
+    );
+    t.backend.cards.set(
+      "app/APP-1",
+      Card.parse({ ...newCard("APP-1"), project: "app", status: "ready", createdAt: "2026-12-01T00:00:00Z" }),
+    );
+    return {
+      ...t,
+      turns: () => turns,
+      advance: (ms: number) => {
+        clock += ms;
+      },
+    };
+  }
+
+  it("reports the window of the last refusal, not the first pause's", async () => {
+    const t = refusedOn(["session", "weekly"]);
+    const restored = vi.spyOn(t.heart, "quotaRestored");
+    await t.heart.command("app", "bite", "APP-1");
+    await until(() => t.turns() === 1 && t.heart.wakeups.get("app", "APP-1")?.consumedAt === null);
+    t.advance(10 * MINUTE);
+    await t.heart.tick();
+    await until(() => t.turns() === 2 && t.heart.wakeups.get("app", "APP-1")?.consumedAt === null);
+    // The second refusal came at once, so its wake-up waits a minute of backoff past the reset.
+    t.advance(12 * MINUTE);
+    await t.heart.tick();
+    await t.heart.idle();
+    expect(t.backend.cards.get("app/APP-1")?.status).toBe("done");
+    expect(restored).toHaveBeenCalledTimes(1);
+    expect(restored.mock.calls[0]?.[1]).toBe("weekly");
+  });
+});
