@@ -1,0 +1,61 @@
+import { z } from "zod";
+
+/** A stream is one feature. A plan longer than this is several streams. */
+const MAX_STEPS = 20;
+
+const MAX_TITLE_CHARS = 120;
+
+/** Room for a detailed step, and small enough to keep the first read of an agent cheap. */
+const MAX_INSTRUCTIONS_CHARS = 20_000;
+
+/** An intent is one paragraph: the result wanted, why, and the constraints. */
+const MAX_INTENT_CHARS = 2_000;
+
+/** What a run or a gate says about itself. The detail stays in a file, not in the event log. */
+export const MAX_SUMMARY_CHARS = 500;
+
+/** Steps are counted from here. */
+export const FIRST_STEP = 0;
+
+/** Attempts at a step are counted from here. */
+export const FIRST_ATTEMPT = 1;
+
+export const TitleSchema = z.string().min(1).max(MAX_TITLE_CHARS);
+
+/** What the agent is asked to do in a step. The kernel carries it and never reads it. */
+export const InstructionsSchema = z.string().min(1).max(MAX_INSTRUCTIONS_CHARS);
+
+export const StepSchema = z.object({ title: TitleSchema, instructions: InstructionsSchema }).readonly();
+export type Step = z.infer<typeof StepSchema>;
+
+export const PlanSchema = z.array(StepSchema).min(1).max(MAX_STEPS).readonly();
+export type Plan = z.infer<typeof PlanSchema>;
+
+export const IntentSchema = z.string().min(1).max(MAX_INTENT_CHARS);
+
+export const StepIndexSchema = z.number().int().min(FIRST_STEP);
+export const AttemptSchema = z.number().int().min(FIRST_ATTEMPT);
+export const SummarySchema = z.string().max(MAX_SUMMARY_CHARS);
+
+/** The full name of a commit: a SHA-1 or a SHA-256 in lower-case hexadecimal. */
+export const CommitIdSchema = z
+  .string()
+  .regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)
+  .brand("CommitId");
+export type CommitId = z.infer<typeof CommitIdSchema>;
+
+/** Gates run after each step, and again when a stream was rebased before it enters the trunk. */
+export const GatePurposeSchema = z.enum(["step", "integration"]);
+export type GatePurpose = z.infer<typeof GatePurposeSchema>;
+
+/**
+ * Why a stream stopped without being merged. A parked stream is never delivered half done:
+ * what it proved stays on its branch, and the reason says what would have to change.
+ */
+export const ParkReasonSchema = z.enum([
+  "attempts_exhausted",
+  "conflict",
+  "broken_after_rebase",
+  "effect_failed",
+]);
+export type ParkReason = z.infer<typeof ParkReasonSchema>;

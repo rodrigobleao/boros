@@ -2,6 +2,7 @@ import * as fc from "fast-check";
 import type { Actor } from "../envelope/actor.ts";
 import type { CommandMeta } from "../envelope/command.ts";
 import { type EventPlacement, FIRST_SEQUENCE, SequenceSchema } from "../envelope/event.ts";
+import { PolicySchema } from "../policy/policy.ts";
 import {
   ActorIdSchema,
   CommandIdSchema,
@@ -11,6 +12,7 @@ import {
   StreamIdSchema,
 } from "../shared/ids.ts";
 import { InstantSchema } from "../shared/instant.ts";
+import { CommitIdSchema, PlanSchema } from "../work/plan.ts";
 
 /** Generators of valid kernel values for property tests. Each one goes through the real schema. */
 
@@ -46,3 +48,19 @@ export const eventPlacement: fc.Arbitrary<EventPlacement> = fc.record({
   sequence,
   occurredAt: instant,
 });
+
+export const commitId = fc.stringMatching(/^[0-9a-f]{40}$/).map((raw) => CommitIdSchema.parse(raw));
+
+export const step = fc.record({
+  title: fc.string({ minLength: 1, maxLength: 40 }),
+  instructions: fc.string({ minLength: 1, maxLength: 80 }),
+});
+
+export const plan = fc.array(step, { minLength: 1, maxLength: 4 }).map((steps) => PlanSchema.parse(steps));
+
+export const policy = fc
+  .record({
+    maxAttemptsPerStep: fc.integer({ min: 1, max: 5 }),
+    maxConcurrentStreams: fc.integer({ min: 1, max: 16 }),
+  })
+  .map((raw) => PolicySchema.parse(raw));
