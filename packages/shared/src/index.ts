@@ -9,6 +9,7 @@ export * from "./events";
 export * from "./health";
 export * from "./ideas";
 export * from "./memory";
+export * from "./operator";
 export * from "./performance";
 export * from "./protocol";
 export * from "./queue";
