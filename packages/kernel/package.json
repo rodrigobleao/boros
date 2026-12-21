@@ -5,7 +5,8 @@
   "description": "The pure core of boros: states, rules and envelopes. No I/O, no clock, no randomness.",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./testing": "./src/testing/index.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

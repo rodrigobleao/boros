@@ -30,3 +30,6 @@ export type CommandId = z.infer<typeof CommandIdSchema>;
 
 export const EventIdSchema = idSchema("EventId");
 export type EventId = z.infer<typeof EventIdSchema>;
+
+export const EffectIdSchema = idSchema("EffectId");
+export type EffectId = z.infer<typeof EffectIdSchema>;

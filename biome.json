@@ -114,6 +114,52 @@
       }
     },
     {
+      "includes": [
+        "packages/application/**",
+        "lint-rules/fixtures/application/**",
+        "!**/*.test.ts",
+        "!**/testing/**"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "Date": "boros/application-purity: the application never reads the clock. Ask the Clock port.",
+                  "performance": "boros/application-purity: the application never reads the clock. Ask the Clock port.",
+                  "crypto": "boros/application-purity: the application never draws ids or randomness. Ask a port for it.",
+                  "process": "boros/application-purity: the application never reads the environment. Ask a port for it.",
+                  "console": "boros/application-purity: the application does not log. Return a value.",
+                  "fetch": "boros/application-purity: the application does no I/O. Call a port and let an adapter do it.",
+                  "setTimeout": "boros/application-purity: the application does not schedule. Leave timing to the entry point.",
+                  "setInterval": "boros/application-purity: the application does not schedule. Leave timing to the entry point.",
+                  "setImmediate": "boros/application-purity: the application does not schedule. Leave timing to the entry point.",
+                  "globalThis": "boros/application-purity: the application reaches nothing through globalThis."
+                }
+              }
+            },
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["*", "*/**", "!zod", "!@boros/kernel", "!./**", "!../**"],
+                    "message": "boros/application-boundary: the application imports only the kernel, zod and its own files. Reach the outside world through a port."
+                  },
+                  {
+                    "group": ["../../../**"],
+                    "message": "boros/package-boundary: do not climb out of a package with relative imports. Import the other package by its name."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": ["vitest.config.ts"],
       "linter": {
         "rules": {

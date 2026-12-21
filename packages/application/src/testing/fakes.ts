@@ -1,0 +1,143 @@
+import {
+  type CommitId,
+  CommitIdSchema,
+  DEFAULT_POLICY,
+  type GateOutcome,
+  InstantSchema,
+  type IntegrationOutcome,
+  type Policy,
+  type RunOutcome,
+  type StreamId,
+} from "@boros/kernel";
+import type {
+  AgentRuntime,
+  Application,
+  Clock,
+  GateRequest,
+  GateRunner,
+  IdSource,
+  ProjectDirectory,
+  RunRequest,
+  SealLabel,
+  WorkStore,
+  WorkspaceRef,
+  Workspaces,
+} from "../ports.ts";
+import { type ProjectConfig, ProjectConfigSchema } from "../project.ts";
+import { MemoryStore } from "./memory-store.ts";
+
+/** A clock that advances one millisecond each time it is read, so every reading is different and repeatable. */
+export function tickingClock(startMs = 1_000): Clock {
+  let nowMs = startMs;
+  return { now: () => InstantSchema.parse(nowMs++) };
+}
+
+export function sequentialIds(prefix = "id"): IdSource {
+  let last = 0;
+  return { next: () => `${prefix}-${++last}` };
+}
+
+export const TEST_PROJECT: ProjectConfig = ProjectConfigSchema.parse({
+  id: "shop",
+  organization: "acme",
+  repository: "/repositories/shop.git",
+  gates: [{ name: "tests", command: ["run-the-tests"] }],
+});
+
+export function directoryOf(...projects: ProjectConfig[]): ProjectDirectory {
+  return { find: (id) => projects.find((project) => project.id === id) };
+}
+
+/** `dirty` means the last run left changes that no commit holds yet. Sealing twice commits once. */
+type Workspace = { head: CommitId; dirty: boolean };
+
+/**
+ * A world in memory behind the three ports that carry out effects. Like the real adapters, every
+ * operation may be repeated and gives the same answer. Tests can script what a run, a gate or the
+ * trunk answers, and read what was asked in `log`.
+ */
+export class FakeWorld implements AgentRuntime, Workspaces, GateRunner {
+  readonly log: string[] = [];
+  trunk: CommitId = FakeWorld.commit(0);
+  onRun: (request: RunRequest) => RunOutcome = () => ({ kind: "succeeded", summary: "done" });
+  onGates: (request: GateRequest) => GateOutcome = () => ({ kind: "passed" });
+  onIntegrate: (stream: StreamId) => IntegrationOutcome | undefined = () => undefined;
+  private commits = 0;
+  private readonly workspaces = new Map<StreamId, Workspace>();
+
+  static commit(n: number): CommitId {
+    return CommitIdSchema.parse(n.toString(16).padStart(40, "0"));
+  }
+
+  private workspace(stream: StreamId): Workspace {
+    const existing = this.workspaces.get(stream);
+    if (existing) return existing;
+    const created = { head: this.trunk, dirty: false };
+    this.workspaces.set(stream, created);
+    return created;
+  }
+
+  async prepare(_project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef> {
+    this.workspace(stream).dirty = false;
+    return { stream, path: `memory://${stream}` };
+  }
+
+  async locate(_project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef> {
+    return { stream, path: `memory://${stream}` };
+  }
+
+  async execute(request: RunRequest): Promise<RunOutcome> {
+    this.log.push(`run ${request.workspace.stream} step ${request.step} attempt ${request.attempt}`);
+    this.workspace(request.workspace.stream).dirty = true;
+    return this.onRun(request);
+  }
+
+  async run(request: GateRequest): Promise<GateOutcome> {
+    this.log.push(`gates ${request.workspace.stream}`);
+    return this.onGates(request);
+  }
+
+  async seal(_project: ProjectConfig, stream: StreamId, label: SealLabel): Promise<CommitId> {
+    const workspace = this.workspace(stream);
+    if (workspace.dirty) {
+      workspace.head = FakeWorld.commit(++this.commits);
+      workspace.dirty = false;
+      this.log.push(`commit ${stream} step ${label.step}`);
+    }
+    return workspace.head;
+  }
+
+  async integrate(_project: ProjectConfig, stream: StreamId): Promise<IntegrationOutcome> {
+    const scripted = this.onIntegrate(stream);
+    if (scripted) return scripted;
+    const { head } = this.workspace(stream);
+    if (this.trunk !== head) this.log.push(`merge ${stream}`);
+    this.trunk = head;
+    return { kind: "merged", commit: head };
+  }
+}
+
+export type TestApplication = Application & { readonly store: WorkStore; readonly world: FakeWorld };
+
+/** An application over a store and a fake world, with a repeatable clock and repeatable ids. */
+export function testApplication(parts: {
+  store?: WorkStore;
+  world?: FakeWorld;
+  policy?: Policy;
+  ids?: IdSource;
+  ports?: AgentRuntime & Workspaces & GateRunner;
+}): TestApplication {
+  const world = parts.world ?? new FakeWorld();
+  const ports = parts.ports ?? world;
+  return {
+    store: parts.store ?? new MemoryStore(),
+    clock: tickingClock(),
+    ids: parts.ids ?? sequentialIds(),
+    policy: parts.policy ?? DEFAULT_POLICY,
+    projects: directoryOf(TEST_PROJECT),
+    runtime: ports,
+    workspaces: ports,
+    gates: ports,
+    world,
+  };
+}

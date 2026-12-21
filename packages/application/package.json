@@ -1,0 +1,18 @@
+{
+  "name": "@boros/application",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Use cases of boros and the ports through which it reaches the outside world.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@boros/kernel": "workspace:*",
+    "zod": "4.6.7"
+  }
+}
