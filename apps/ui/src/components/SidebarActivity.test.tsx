@@ -74,6 +74,8 @@ describe("the sidebar's running work", () => {
       [
         session("g", "rescue", { cardId: null, title: "Nightly grooming" }),
         session("a", "research", { cardId: null, title: "Analysis: backlog" }),
+        session("p", "research", { cardId: null, title: "Planning the next milestone" }),
+        session("m", "research", { cardId: null, title: "Postmortem of boros#12" }),
       ],
       [],
     );
@@ -81,6 +83,8 @@ describe("the sidebar's running work", () => {
     expect(fangs).toContain("No agent is working");
     expect(tasks).toContain(">Grooming<");
     expect(tasks).toContain(">Analysis<");
+    expect(tasks).toContain(">Planning<");
+    expect(tasks).toContain(">Postmortem<");
     expect(html).not.toContain(">rescue<");
     expect(tasks).toContain("since ");
   });

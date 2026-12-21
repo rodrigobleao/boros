@@ -124,10 +124,15 @@ export async function markDigestOpened(project: string, deps: OpenDeps): Promise
   deps.update(() => fresh);
 }
 
-/** Merged cards collapsed into one line, or null when none merged. */
+/** The detail the heart gives a merged item that went in without waiting for the user, at high risk. */
+const HIGH_RISK_MERGE = "risk high: merged without waiting for the user";
+
+/** Merged cards collapsed into one line, a high-risk merge marked like the heart's digest text, or null. */
 export function mergedLine(digest: Digest): string | null {
   const merged = digest.items.filter((i) => i.kind === "merged");
-  return merged.length === 0 ? null : `Merged (${merged.length}): ${merged.map((i) => i.ref).join(", ")}`;
+  if (merged.length === 0) return null;
+  const refs = merged.map((i) => (i.detail === HIGH_RISK_MERGE ? `${i.ref} (high risk)` : i.ref));
+  return `Merged (${merged.length}): ${refs.join(", ")}`;
 }
 
 /** Today's (the newest day's) open and veto rates as text, or null without data. */

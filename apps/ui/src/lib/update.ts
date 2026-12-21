@@ -110,10 +110,10 @@ export async function requestUpdateNow(
   }
 }
 
-/** The heart's answer to this device's Update now, kept with the batch it was asked for (its `applyAt`). */
+/** The heart's answer to this device's Update now, kept with the batch it was asked for (its id, `release.batch`). */
 export interface UpdateNowAnswer {
   text: string;
-  applyAt: string;
+  batch: string;
 }
 
 /**
@@ -125,5 +125,5 @@ export function shownAnswer(
   update: FeastUpdate | null | undefined,
 ): string | null {
   if (!answer || update?.state !== "batched" || !update.release) return null;
-  return answer.applyAt === update.applyAt ? answer.text : null;
+  return answer.batch === update.release.batch ? answer.text : null;
 }
