@@ -1,0 +1,151 @@
+# Charter of boros 1.0
+
+## What boros is
+
+boros is a thin, deterministic control plane over coding agents from several vendors. It takes what the
+owner wants, plans the work when it is about to start, runs it in isolation, proves that it works and
+delivers it to the trunk, inside a budget and with an audit trail.
+
+What boros owns, because nothing else provides it:
+
+1. The work model: intent, spec, stream, step, run.
+2. Autonomy governed by policy: risk, budget, gates.
+3. Verification by evidence.
+4. Routing between vendors and economy of quota.
+5. An operation that is simple to understand.
+6. Improvement of itself, with a budget cap and with proof.
+
+## What boros is not
+
+It is not a framework for building agents, an IDE, a CI system or a task manager. A better product exists
+for each of these, and version 0.4 rebuilt parts of all of them.
+
+## Why a rewrite
+
+Version 0.4 was a prototype, built in eighteen days to learn what the product is. Measured over two weeks
+of its own telemetry:
+
+| Measure                                    | 0.4                          |
+| ------------------------------------------ | ---------------------------- |
+| Tokens processed per merged change, median | 2.8 million, to write 22,000 |
+| Agent sessions per merged change           | 6.5                          |
+| Changes approved at the first review       | 41%                          |
+| Hours idle because the quota was exhausted | 47%                          |
+| Work that was maintenance of boros itself  | 67%                          |
+| Core code, settings, decision records      | 102,000 lines, 254, 119      |
+
+The causes are in the central model: one object that does everything, state with no owner, and work cut
+into isolated cards. Changing that is not a refactor, so the kernel is rewritten. The knowledge is
+carried over. See "What comes from 0.4".
+
+## Scope of 1.0
+
+Everything below is delivered through the API and the CLI. Screens are a separate track that starts after
+the API is stable.
+
+- **Core.** Streams of work, an event log, a scheduler, budgets, gates by risk tier, merge by risk tier.
+- **Agents.** Claude and Codex under one contract, other vendors through the Agent Client Protocol, a
+  scripted runtime for tests and replays.
+- **Autonomy.** Decisions without consultation, a resolution ladder for stuck work, an active search for
+  bugs, and improvement of itself under a budget cap.
+- **Governance.** Organizations, projects, people and roles; sign-in by passkey and OIDC; an exportable
+  audit trail; policy in layers; budgets per organization, project and person.
+- **Scale and operation.** SQLite and Postgres behind one port, remote runners, one container per run, a
+  secrets vault, Docker Compose and Helm, backup with rehearsed restore, updates that roll back.
+- **Integrations.** A GitHub App and a second forge, a task tracker as a source of intents, notices by
+  message, models through an enterprise cloud.
+- **Security.** A threat model, signed releases, a list of dependencies, a map of controls.
+
+## Non-goals
+
+- Screens and user experience. They come in their own track.
+- Certification. SOC 2 and ISO 27001 are audits of an organization, done by third parties over months.
+  Version 1.0 delivers a product that is ready to be audited.
+- Scale that was never measured. Several nodes are implemented and tested with two.
+- Many shallow integrations. One reference adapter per port, and a second to prove the port.
+- A vocabulary of its own. Common words, and a glossary of at most fifteen terms.
+
+## Principles
+
+1. **Functional core, imperative shell.** Rules are pure functions. Input and output stay at the edges.
+2. **One explicit state machine per unit of work.** A function takes the state and a command and returns
+   the events that happened. Another applies each event to the state.
+3. **The event log is the single source of truth.** Boards, reports and metrics are derived from it.
+4. **Effects are data.** The kernel calls neither git nor a model. It emits a request, stored in the same
+   transaction as the events, and a dispatcher carries it out.
+5. **Ports and adapters.** The kernel defines interfaces. Every adapter of a port passes the same contract
+   suite.
+6. **Every command is recorded before it is processed.** A restart never loses a request.
+7. **Every reason to wait is a type, with a declared way out.**
+8. **The control process may restart at any moment.** Agent sessions live in separate processes.
+9. **A modular monolith.** One control process, one node, with boundaries between modules kept by lint.
+10. **What is not measured does not get in.** Every skill, gate and mechanism has a number that justifies
+    it, and what stops paying is removed.
+
+## Targets
+
+Each target has a measured baseline in 0.4 and is checked with the same scripts.
+
+| Indicator                                | 0.4, measured | 1.0 target     |
+| ---------------------------------------- | ------------- | -------------- |
+| Tokens per merged unit, median           | 2.8 million   | at most 0.3    |
+| Agent sessions per merged unit           | 6.5           | at most 2      |
+| Approved at the first pass               | 41%           | 80% or more    |
+| Start to merge for a small task, median  | 23 minutes    | 5 minutes      |
+| Context read before a session starts     | 42,000 tokens | at most 10,000 |
+| Work that is maintenance of boros itself | 67%           | less than 15%  |
+| Code without tests                       | 102,000 lines | at most 45,000 |
+| Settings, decision records, own terms    | 254, 119, 50  | 40, 25, 15     |
+
+There is a stopping point. If a small task does not cost at least five times fewer tokens than in 0.4 by
+the end of phase 2, the design is reviewed before anything else is built.
+
+## How boros decides
+
+boros does not ask. It decides, records the reason and keeps the decision cheap to undo. It consults, in
+this order: policy, earlier decisions of the owner on a similar case, the principles of the project, and
+the option that is cheapest to undo.
+
+- An irreversible step runs only when policy authorizes its class, and then with a copy, a rehearsal and
+  an automatic rollback. Otherwise it is prepared, recorded as pending and not executed.
+- Work that gets stuck climbs a resolution ladder: fix in the session, diagnose, rescue by the strongest
+  model, independent attempts in parallel, replan, deliver what is proven and park the rest, revisit when
+  something changes. No rung ends in a person.
+- boros may tighten its own limits by itself. It never loosens them. A change that touches a behavior
+  cannot, in the same stream, touch what evaluates that behavior.
+
+## What comes from 0.4
+
+The kernel starts from zero. The knowledge does not.
+
+- `docs/parity/capabilities.yaml` lists what 0.4 does and what happens to each capability. Nothing is
+  dropped in silence.
+- Every test, fix and incident of 0.4 gets a line in a catalogue with one of four destinies: impossible
+  by construction, covered by a property, a scenario of its own, or not applicable. The catalogue is
+  filled area by area, with the phase that implements the area.
+- The code that talks to vendors, quota, git and CI is ported behind the ports, with its tests.
+
+## Plan
+
+| Phase                        | Delivers                                                               |
+| ---------------------------- | ---------------------------------------------------------------------- |
+| 0. Foundation                | This repository: harness, first kernel types, founding documents       |
+| 1. Kernel skeleton           | Stream, event log, outbox, scheduler, scripted runtime, local gates    |
+| 2. Real agents and fast lane | Claude and Codex adapters under contract, budgets, routing, telemetry  |
+| 3. Streams and verification  | Several steps, risk tiers, review with evidence, the resolution ladder |
+| 4. API and governance        | OpenAPI, CLI, organizations, roles, OIDC, audit trail                  |
+| 5. Scale and operation       | Postgres, remote runners, containers, secrets, deployment              |
+| 6. Integrations              | GitHub App, a second forge, a tracker, notices, enterprise models      |
+| 7. Security and cutover      | Threat model, signed releases, this branch becomes the trunk           |
+| 8. Self-improvement          | boros works on itself, under its cap and with a metric per change      |
+
+Each phase ends with a demonstration and a measurement. boros works on itself only in phase 8. Until
+then, the real test is building another project, which is what it is for.
+
+## How this repository is built
+
+- `pnpm verify` is the definition of ready. It takes less than three minutes.
+- Nothing is always loaded for agents beyond `AGENTS.md`. Third-party skills are used on demand, in the
+  phase where they pay, and never with hooks.
+- Changes to the kernel are reviewed by a model of another family.
+- After each phase and each new model, the harness is audited for structure that stopped paying.

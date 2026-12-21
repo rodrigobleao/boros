@@ -1,0 +1,90 @@
+# Working in this repository
+
+boros is a thin, deterministic control plane over coding agents. This branch is the rewrite that becomes
+version 1.0. This file is a map. The rules themselves are enforced by `pnpm verify`, and each failure says
+how to fix it.
+
+## Commands
+
+| Command          | What it does                                                                   |
+| ---------------- | ------------------------------------------------------------------------------ |
+| `pnpm verify`    | Everything below, in order. A change is ready when it passes.                  |
+| `pnpm lint`      | Format and lint check with Biome, including the project's own rules.           |
+| `pnpm format`    | Applies the formatter and the safe fixes.                                      |
+| `pnpm typecheck` | Type check of every package.                                                   |
+| `pnpm rules`     | Repository rules: size of the glossary, of this file, the capability contract. |
+| `pnpm test`      | Unit and property tests.                                                       |
+
+## Where things are
+
+| Path              | What lives there                                                            |
+| ----------------- | --------------------------------------------------------------------------- |
+| `packages/kernel` | Pure rules: states, decisions, envelopes. No I/O, no clock, no randomness.  |
+| `tools/verify`    | Checks that a linter cannot express.                                        |
+| `lint-rules`      | Custom lint rules and their fixtures.                                       |
+| `docs`            | Charter, architecture map, glossary, decision records, capability contract. |
+
+Packages arrive in the order of the plan in `docs/charter.md`. Do not create one before its phase.
+
+## Where each kind of rule lives
+
+| The rule is about                            | It lives in                                                                |
+| -------------------------------------------- | -------------------------------------------------------------------------- |
+| A state, a transition, an invariant          | The kernel, as a pure function with a property test                        |
+| Something a program can check                | A lint rule or a check in `tools/verify`, with a message that says the fix |
+| A value someone may tune without programming | Policy, a validated file (arrives in phase 1)                              |
+| How to plan, implement, review or diagnose   | A skill (arrives in phase 2)                                               |
+| Why a hard-to-reverse choice was made        | A decision record in `docs/adr`                                            |
+
+If you are about to write the same instruction a second time, turn it into a check.
+
+## Values have names
+
+No number sits loose in the logic. A value goes in one of three places:
+
+1. Policy, when the owner may want to tune it.
+2. An `UPPER_SNAKE_CASE` constant at the top of the file, or in the module's `constants.ts`, with the unit
+   in the name (`_MS`, `_CHARS`, `_TOKENS`) and one line saying why this value.
+3. A shared constant, for units and names used by several modules.
+
+Test files and `testing/` folders may use plain example numbers.
+
+## The kernel is pure
+
+Code under `packages/kernel` imports only `zod` and its own files. It never reads the clock, the
+environment or randomness, and it does not log. It takes those values as parameters and returns values and
+events. The linter refuses the rest.
+
+## Types
+
+- Model variants as discriminated unions with a `kind` or `status` field.
+- Brand ids and units, and build the brand by parsing with a schema.
+- No type assertion except `as const`. Parse or narrow instead.
+- External data is `unknown` until a schema parses it.
+
+## Tests
+
+- Kernel rules get property tests over generated inputs. Generators are in `packages/kernel/src/testing`.
+- Test behavior at the edge of a module, not its internals.
+- A lint rule is tested by a fixture: mark the offending line with `// expect: <rule>`.
+
+## Files
+
+- A source file has at most 300 lines. Split by responsibility, not by line count.
+- No default exports. One declaration per `const`.
+- Match the comment density and naming of the code around you. A comment says why, not what.
+
+## Git
+
+- Work on `newBoros`. Never push to `main`, and never change the default branch: version 0.4 still
+  updates itself from them.
+- Never create a tag of the form `vX.Y.Z`. Version 0.4 would install it. Use `v1.0.0-alpha.N`.
+- Commits follow Conventional Commits: `feat(kernel): ...`, `fix(verify): ...`, `docs: ...`.
+
+## Decisions
+
+A decision that is hard to reverse gets a record in `docs/adr`, named `NNNN-short-title.md`. Keep it under
+a page: context, decision, consequences. There are at most 25. Behavior does not go in a record.
+
+The vocabulary is in `docs/glossary.md` and has at most fifteen terms. Use those words, and common words
+for everything else.

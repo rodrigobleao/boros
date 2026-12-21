@@ -1,0 +1,183 @@
+# The capability contract: what boros 0.4 does, seen from outside, and what happens to each item in 1.0.
+# Nothing is dropped in silence. `pnpm rules` validates this file:
+#   kept      the owner gets the same thing
+#   reshaped  the owner gets the same result in another form, described in `becomes`
+#   removed   the capability goes away; `reason` says why and `insteadOf` says what stands in its place
+capabilities:
+  - id: request-in-plain-language
+    capability: Ask for work in plain language, by chat or by the CLI.
+    status: kept
+
+  - id: runs-to-merge
+    capability: Runs work to the merge with no supervision.
+    status: kept
+
+  - id: several-vendors
+    capability: Uses several AI vendors and switches when one runs out of quota.
+    status: kept
+
+  - id: quota-reading
+    capability: Reads the quota without spending tokens, pauses, and resumes when the window resets.
+    status: kept
+
+  - id: no-known-defect
+    capability: Never merges a known defect.
+    status: kept
+
+  - id: resume-after-crash
+    capability: Resumes by itself after a crash, a restart or a shutdown of the machine.
+    status: kept
+
+  - id: battery-and-offline
+    capability: Pauses on low battery and works through a loss of network, resuming by itself.
+    status: kept
+
+  - id: unstable-tests
+    capability: Detects an unstable test and isolates it instead of failing the task.
+    status: kept
+
+  - id: sandbox
+    capability: Runs agents in a sandbox, with denied folders and secrets out of their reach.
+    status: kept
+
+  - id: backlog-horizons
+    capability: Long-term work never starts by itself. Near-term work may be pulled.
+    status: kept
+
+  - id: several-projects
+    capability: Works on several projects.
+    status: kept
+
+  - id: passkey
+    capability: Sign-in by passkey.
+    status: kept
+
+  - id: token-telemetry
+    capability: Records the tokens and the cost of every model call.
+    status: kept
+
+  - id: self-improvement
+    capability: Detects its own errors and improves itself.
+    status: kept
+
+  - id: review
+    capability: Every card is reviewed by a model, by two when two model families are available.
+    status: reshaped
+    becomes: >-
+      A model reviews once per stream, at risk tiers T2 and T3 only, with two reviewers at T3. Small
+      changes are proven by gates, and a nightly sample of them is reviewed.
+
+  - id: card-and-board
+    capability: Work is a card on a board.
+    status: reshaped
+    becomes: Work is an intent and a stream, seen through the CLI. Screens come in their own track.
+
+  - id: merge-by-pull-request
+    capability: Every change merges through a pull request and remote CI.
+    status: reshaped
+    becomes: Merge by risk tier. Local for T0 and T1, by pull request for T2 and T3.
+
+  - id: settings
+    capability: 254 settings in one file.
+    status: reshaped
+    becomes: About 40 policy values in six validated files, each with a declared range.
+
+  - id: github-as-database
+    capability: Cards are stored as GitHub issues.
+    status: reshaped
+    becomes: The event log of boros is the source of truth. GitHub is an optional mirror.
+
+  - id: run-modes
+    capability: The eat, bask and self-consumption modes.
+    status: reshaped
+    becomes: One autonomy switch per project, plus a budget cap for the work of boros on itself.
+
+  - id: update-with-drain
+    capability: An update waits for running work to drain before it restarts.
+    status: reshaped
+    becomes: >-
+      A restart with no wait, because agent sessions live in separate processes. boros still rolls back
+      by itself when the new version does not start.
+
+  - id: digest
+    capability: A digest and a narration of what happened.
+    status: reshaped
+    becomes: A daily summary derived from the event log.
+
+  - id: phone-app
+    capability: An installable app with push notifications.
+    status: reshaped
+    becomes: Notices by message, until the screens track starts.
+
+  - id: lessons-and-detectors
+    capability: Lessons, sweeps, nightly grooming and detectors.
+    status: reshaped
+    becomes: >-
+      An improvement loop with a measured signal, a hypothesis with a metric, a budget cap and an
+      automatic revert.
+
+  - id: rescue
+    capability: Rescue by a stronger model, a judge and a recovery ladder.
+    status: reshaped
+    becomes: A resolution ladder that starts after two failures and has no rung that ends in a person.
+
+  - id: interview
+    capability: An interview with the owner before planning an unclear request.
+    status: reshaped
+    becomes: Written assumptions. boros states how it understood the request and proceeds.
+
+  - id: irreversible-steps
+    capability: An irreversible step waits for the owner.
+    status: reshaped
+    becomes: >-
+      It runs with a copy, a rehearsal and an automatic rollback when policy authorizes its class.
+      Otherwise it is prepared, recorded as pending and not executed.
+
+  - id: high-risk-approval
+    capability: A high-risk card waits for the owner's approval.
+    status: reshaped
+    becomes: >-
+      Two reviewers, a rehearsal and an automatic rollback. Human approval is optional by policy and off
+      by default.
+
+  - id: write-scope
+    capability: Each card reserves the files it may write.
+    status: removed
+    reason: The list was predicted weeks before the work and blocked real work as out of scope.
+    insteadOf: Scheduling by area of the code, one writer per stream and a merge queue.
+
+  - id: slo-and-circuit-breakers
+    capability: An error budget and circuit breakers hold work when quality drops.
+    status: removed
+    reason: Each of them brought false stops of its own.
+    insteadOf: A spend cap, a limit of two attempts per stream and one rule for a red trunk.
+
+  - id: waves-and-promotion
+    capability: Waves, promotion of backlog cards and versions of a card.
+    status: removed
+    reason: Coordination that exists only because work was cut into isolated cards.
+    insteadOf: Intents with a horizon, and a spec written when the work starts.
+
+  - id: watchdog-application
+    capability: A separate watchdog application that repairs and rolls back the main process.
+    status: removed
+    reason: Thousands of lines to supervise a process the operating system can supervise.
+    insteadOf: The service manager of the operating system, and rollback inside the update.
+
+  - id: state-replica
+    capability: A replica of the state database.
+    status: removed
+    reason: A second copy to keep consistent by hand.
+    insteadOf: Continuous backup of the single database, with a rehearsed restore.
+
+  - id: implementation-decisions-log
+    capability: A log of every implementation decision an agent takes.
+    status: removed
+    reason: Thousands of entries that nobody read.
+    insteadOf: A decision that matters is an event with its reason. A hard one gets a decision record.
+
+  - id: own-vocabulary
+    capability: A vocabulary of fifty terms of its own.
+    status: removed
+    reason: Every new reader had to learn it before reading the code.
+    insteadOf: Common words, and a glossary of at most fifteen terms.
