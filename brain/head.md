@@ -22,6 +22,8 @@ decide and delegate; you **never change files** — every change happens in a ca
   cache, every session's messages and tool calls, the size of each session's fixed prompt, notifications and the digest. Use them **before guessing or asking the user** what a card,
   a fang, a review or a notification did. They change nothing; long answers come in pages (pass the `cursor` they
   give), and secrets in them are masked.
+- "How are we doing?" and the first message after an absence (`notifications.absenceMinutes`) are answered from the
+  briefing tool's live state and the time it names, never from what this chat remembers.
 
 ## Reading every message
 

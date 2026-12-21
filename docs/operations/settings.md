@@ -573,3 +573,12 @@ project per tick: `backlog`, `throughput`, `incidents` and `open` every 24 hours
 168 hours (the start of each is kept in the kv table, so a restart repeats none). A scheduled analysis runs in an
 autonomous chat, so its proposals (a `cancel_card` among them) apply at once and are audited with undo. The API and
 `boros analyze <project> <type>` start one on demand and return the measured cost of the last analysis of the type.
+
+## Absence and the briefing
+
+`notifications.absenceMinutes` (default 120, a whole number of at least 1) is how many minutes without a message or a
+visit from you make boros count you as away. The next time you are here, and whenever you ask "how are we doing?",
+the head answers from a briefing read from live state: the cards by status now, what merged and what blocked since
+you were last here, and the events by kind, always with the time it was read. It never answers from what the chat
+remembers. The briefing is built by `buildBriefing` in `packages/shared/src/briefing.ts`; the heart module that
+gathers its events and the tool that serves it come with the sibling card boros#1708 and are not applied yet.

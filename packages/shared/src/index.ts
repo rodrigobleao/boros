@@ -1,5 +1,6 @@
 export * from "./activity";
 export * from "./analysis";
+export * from "./briefing";
 export * from "./card-history";
 export * from "./card-ref";
 export * from "./card-story";

@@ -401,6 +401,9 @@ notifications:
   # Days an open routine digest item (merged card, action, note) stays in the inbox before it expires by itself;
   # failures, parked cards and decisions never expire.
   routineExpiryDays: 7
+  # Minutes without a message or a visit from the user after which they count as away: the next time they are here
+  # the head opens with a briefing of what happened meanwhile (the briefing tool, read from live state with its time).
+  absenceMinutes: 120
 
 transcripts:
   retentionDays: 30

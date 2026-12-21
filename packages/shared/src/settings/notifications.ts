@@ -19,4 +19,6 @@ export const notificationsSection = z.object({
   digestAt: time.nullable(),
   /** Days an open routine digest item (merged, action, note) stays before boros acknowledges it as expired. */
   routineExpiryDays: z.number().int().min(1).default(7),
+  /** Minutes without a message or a visit from the user after which they count as away and the next one gets a briefing. */
+  absenceMinutes: z.number().int().min(1).default(120),
 });
