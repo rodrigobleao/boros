@@ -41,4 +41,4 @@ new tag at its safe drain (it still waits for cards in review).
 
 A fix the user is waiting for reaches the heart in one release cycle instead of up to an hour. The batching of
 ADR 0078 still holds by default. Every early release still costs a restart, and only the user can ask for one. The
-board's `FeastUpdate` gains an optional `release` field (`requested`, `waiting`), so older clients keep working.
+board's `FeastUpdate` gains an optional `release` field (`batch`, `requested`, `waiting`), so older clients keep working.
