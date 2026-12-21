@@ -90,7 +90,14 @@ export class HeartCards {
    * a fang or chew session ever worked on the card (HEART-146).
    */
   async boardView(this: Heart, project: Project): Promise<BoardCard[]> {
-    const cards = await this.boardCards(project);
+    return this.boardViewOf(project, await this.boardCards(project));
+  }
+
+  /**
+   * `boardView` of cards already read: it asks GitHub nothing and records no listing, so what reacts to a listing
+   * (a pinned goal, boros#797) reads the cache through it.
+   */
+  boardViewOf(this: Heart, project: Project, cards: Card[]): BoardCard[] {
     const ready = new Set(cards.filter((c) => c.status === "ready").map((c) => c.id));
     // The cards bites deferred come first, in their order, then the scheduler's queue: with no deferred bite the
     // positions are the ones `boros status` lists (UI-47).

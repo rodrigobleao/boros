@@ -44,6 +44,7 @@ import { migration as m43 } from "./migrations/0043-board-listed-index";
 import { migration as m44 } from "./migrations/0044-ideas";
 import { migration as m45 } from "./migrations/0045-boros-head-narrates";
 import { migration as m46 } from "./migrations/0046-head-message-state";
+import { migration as m47 } from "./migrations/0047-watches";
 import type { Migration } from "./migrations/migration";
 
 export type { Migration } from "./migrations/migration";
@@ -101,4 +102,5 @@ export const MIGRATIONS: Migration[] = [
   m44,
   m45,
   m46,
+  m47,
 ].sort((a, b) => a.version - b.version);

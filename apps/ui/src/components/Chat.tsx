@@ -6,10 +6,19 @@ import {
   type SessionInfo,
   type Tier,
 } from "@boros/shared";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
-import { type FormEvent, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type FormEvent,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { api } from "../lib/api";
 import { autogrow } from "../lib/autogrow";
 import { introCardId } from "../lib/card-intro";
@@ -32,9 +41,10 @@ import {
   toggle,
   type,
 } from "../lib/composer-command";
-import { type PendingAction, unread, useCards, useHeart, useMessages } from "../lib/hooks";
+import { LiveContext, type PendingAction, unread, useCards, useHeart, useMessages } from "../lib/hooks";
 import { HEAD_UNAVAILABLE, ideaOutbox, saveIdeaAction, withFailedSends } from "../lib/idea-outbox";
 import { startRescue } from "../lib/rescue";
+import { goalLine, pinnedFor, takeWatches, watchesQuery, watchHeading } from "../lib/watches";
 import { StartAnalysis, useReviewUpdates } from "./AnalysisReport";
 import { CardIntro } from "./CardIntro";
 import { CardLinks } from "./CardLink";
@@ -155,6 +165,41 @@ function PendingActions({ session }: { session: SessionInfo }) {
     >
       {pending.map((a) => (
         <PendingItem key={a.id} action={a} />
+      ))}
+    </section>
+  );
+}
+
+/**
+ * Goals and watches pinned above the messages while they wait (card 797): a goal's cards in run order, each with
+ * its state and why it waits. The list is asked from the heart when the chat opens and again when the connection
+ * comes back, and follows the heart's events in between; the heart also sends a list that just emptied for a while
+ * after, which corrects a chat that began listening a moment too late. A chat still reading its messages for the
+ * first time reads them again when a list or a line of its own arrives, so the line an entry ended with is there
+ * when its pin leaves.
+ */
+export function PinnedWatches({ project, sessionId }: { project: string; sessionId: string | undefined }) {
+  const live = useContext(LiveContext);
+  const qc = useQueryClient();
+  useEffect(
+    () => live?.on((msg) => void takeWatches(qc, msg, project, sessionId)),
+    [live, qc, project, sessionId],
+  );
+  const pinned = pinnedFor(useQuery(watchesQuery(project)).data ?? [], sessionId);
+  if (pinned.length === 0) return null;
+  return (
+    <section className="mx-4 mb-2 flex flex-col gap-2" aria-label="Goals and watches">
+      {pinned.map((w) => (
+        <div key={w.id} className="rounded border border-border bg-surface px-3 py-2 text-sm">
+          <p className="font-medium">{watchHeading(w)}</p>
+          {w.kind === "goal" && (
+            <ul className="mt-1 flex flex-col gap-0.5 text-muted">
+              {w.items.map((item) => (
+                <li key={item.card}>{goalLine(item)}</li>
+              ))}
+            </ul>
+          )}
+        </div>
       ))}
     </section>
   );
@@ -585,6 +630,7 @@ function ChatView({ session, project, commands, starter, onStarted }: ChatProps)
         <CopyStatus />
       </div>
 
+      {session && project && <PinnedWatches project={project} sessionId={session.id} />}
       {session && project && <PendingActions session={session} />}
       {notice && (
         <button

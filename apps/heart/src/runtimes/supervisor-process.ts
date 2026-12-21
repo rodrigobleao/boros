@@ -15,6 +15,7 @@ import { inspectorTools, rescueHistoryTools } from "../inspector/registry";
 import type { InspectorContext, InspectorTool } from "../inspector/types";
 import { borosPaths } from "../paths";
 import { SettingsStore, settingsPaths } from "../settings/store";
+import { watchCatalogue } from "../watches/tools";
 import { AcpAdapter } from "./acp";
 import { ClaudeAdapter } from "./claude";
 import { CodexAdapter } from "./codex";
@@ -65,7 +66,12 @@ function rescueHistoryCatalog(): InspectorTool[] {
  * describe.
  */
 export function relayedInspector(names: string[], heart: HeartTools): InspectorTool[] {
-  return [...inspectorTools(NO_CONTEXT), ...actionTools(NO_RUN), ...rescueHistoryCatalog()]
+  return [
+    ...inspectorTools(NO_CONTEXT),
+    ...actionTools(NO_RUN),
+    ...rescueHistoryCatalog(),
+    ...watchCatalogue(),
+  ]
     .filter((t) => names.includes(t.name))
     .map((t) => ({ ...t, handler: (input: unknown) => heart.call(t.name, input) }));
 }

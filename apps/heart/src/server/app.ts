@@ -75,6 +75,7 @@ import { projectStatus } from "./projectStatus";
 import { releaseRoutes } from "./release";
 import { maskReview, withReview } from "./review-routes";
 import { routingRevision, routingRoutes } from "./routing";
+import { watchesRoutes } from "./watches-routes";
 
 const COOKIE = "boros_session";
 
@@ -1481,6 +1482,11 @@ export function createApp(d: AppDeps) {
   };
   app.post("/api/cli/release/now", releaseNow);
   app.post("/api/release/now", releaseNow);
+  // GET /api/projects/:slug/watches (boros#797): what a chat pins, asked when it opens and after a reconnect.
+  watchesRoutes(app, {
+    hasProject: (slug) => h.projects.list().some((p) => p.slug === slug),
+    list: (slug) => h.watches.list(slug),
+  });
   activityRoutes(app, {
     db: () => h.d.db,
     hasProject: (slug) => h.projects.list().some((p) => p.slug === slug),

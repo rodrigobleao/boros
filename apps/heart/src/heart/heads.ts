@@ -31,6 +31,8 @@ import type { HeadAction } from "../sessions/protocol";
 import { typedCommand } from "../sessions/protocol";
 import { transcriptFile } from "../status/board";
 import { maskSecrets } from "../transcripts/mask";
+import { watchTools } from "../watches/tools";
+import { WATCHES_CONSUMER, type WatchDeps } from "../watches/watches";
 import { actionTools } from "./action-tools";
 import { headCheckouts } from "./head-checkout";
 import { BOROS_HEAD_TITLE, HEART_CARD } from "./support";
@@ -55,7 +57,7 @@ export class HeartHeads {
     // An analysis chat only reads (HEART-83): its proposals are applied by the user, never by the session.
     if (this.analyses.chat(session.id)) return reads;
     const run = (action: HeadAction) =>
-      onceInTurn(this, session.id, action, () => this.toolAction(project, session.id, action));
+      onceInTurn(this, session.id, action, action.action, () => this.toolAction(project, session.id, action));
     // An operator's run (HEART-130) gets only its own tool set, each with its incident as reason. It is stored as
     // a rescue session, which acts() does not cover.
     const operator = this.operator.toolsFor(session.id, run);
@@ -64,7 +66,13 @@ export class HeartHeads {
     if (this.grooming.isRun(session.id) && groomingProject(this.d.db, session.id) !== null)
       return [...reads, ...actionTools(run)];
     if (!acts(session.kind)) return reads;
-    return [...reads, ...actionTools(run)];
+    // Like an action, a watch call the turn already made is not made again by the AI that carries the turn on.
+    const watches = watchTools(this.watches, project, session.id).map((tool) => ({
+      ...tool,
+      handler: (input: unknown) =>
+        onceInTurn(this, session.id, { tool: tool.name, input }, "call", () => tool.handler(input)),
+    }));
+    return [...reads, ...actionTools(run), ...watches];
   }
 
   /**
@@ -603,6 +611,108 @@ export class HeartHeads {
     await this.headTurn(info, text, "user");
   }
 
+  /**
+   * The chat a watch or goal speaks in (boros#797): its own while it is open, started again when a restart ended its
+   * head; once that chat is archived or gone, the project's Boros Head, created when the project has none left, so
+   * what a watch has to say always has somewhere to go.
+   */
+  watchChat(this: Heart, project: string, sessionId: string): SessionInfo {
+    const own = this.sessions.get(sessionId);
+    if (!own || own.chat?.archivedAt) return this.head(project);
+    return own.kind === "head" && !this.sessions.isLive(own.id) ? this.reviveChat(own.id) : own;
+  }
+
+  /**
+   * One turn for the chat a watch wakes: the only model call a watch ever causes. It is Heart.headTurn for a message
+   * the heart must never lose: a turn the runtime refuses for quota joins what the chat already waits to send again
+   * (headTurn keeps only the earlier message for a turn of the heart's), so the chat's own quota pause sends the
+   * watch's fact, once, with the rest. A chat whose pause is being sent again right now takes it at the next try.
+   */
+  async watchTurn(this: Heart, project: string, chatId: string, text: string): Promise<void> {
+    const info = this.sessions.get(chatId);
+    if (!info) throw new Error(`the chat ${chatId} of ${project} is gone`);
+    // Throwing here leaves the watch undelivered with nothing in the chat: its timer tries again.
+    if (this.unpausing.has(info.id)) throw new Error("the chat is sending its waiting message again");
+    if (this.interviews.pausedByQuota().some((p) => p.sessionId === info.id))
+      throw new Error("the chat's interview waits for quota");
+    this.headTurns.set(info.id, (this.headTurns.get(info.id) ?? 0) + 1);
+    const waiting = this.headPause(info.id) !== null;
+    const refreshing = this.syncHeadCheckout(info);
+    if (refreshing) await refreshing;
+    const turn = await this.sessions.send(info.id, text, "heart", this.headFacts(info));
+    if (turn.escalated) {
+      this.interviewEscalated(info.project, info.id, turn.escalated.reason);
+      return;
+    }
+    if (turn.quota) {
+      const refusal = { runtime: info.runtime, ...turn.quota };
+      if (this.pauseInterview(info.project, info.id, refusal, text)) return;
+      // As a message of the user's would: it is added to what waits, never dropped for it.
+      if (this.pauseHead(info, refusal, text, null, { from: "user", resuming: false })) return;
+    }
+    try {
+      await this.handleHeadOutput(info.project, turn.text, info.id);
+    } finally {
+      // The runtime took this turn, so it has room again: what the chat waited to send goes now.
+      if (waiting && !turn.isError) this.wakeHead(info.id);
+    }
+  }
+
+  /** Whether the chat holds the heart's message `text`, recorded at `since` or later (a watch's turn, boros#797). */
+  watchSaid(this: Heart, chatId: string, text: string, since: string): boolean {
+    const stored = this.d.settings.get().transcripts.maskSecrets ? maskSecrets(text) : text;
+    return (
+      this.d.db.get<{ id: string }>(
+        "SELECT id FROM messages WHERE session_id = ? AND role = 'system' AND text = ? AND at >= ? LIMIT 1",
+        chatId,
+        stored,
+        since,
+      ) !== undefined
+    );
+  }
+
+  /** What the heart's watches read and do (boros#797): the board from the cache, the chats, the event cursor. */
+  watchDeps(this: Heart): WatchDeps {
+    const lastSeq = (): number =>
+      this.d.db.get<{ s: number }>("SELECT COALESCE(MAX(seq), 0) AS s FROM events")?.s ?? 0;
+    return {
+      db: this.d.db,
+      now: this.now,
+      // Never boardView: it reconciles with GitHub, and each listing is an event the goals refresh on.
+      cards: (slug) => this.boardViewOf(this.projects.get(slug), this.cachedCards(slug)),
+      // Each card's own hold (the board shows only the first queued card's), and the scheduler's own merge-queue set.
+      scheduler: (slug, cards) => ({
+        hold: (card) => this.readyHold(slug, cards, card.id),
+        queued: this.schedulingInput(cards).queued ?? new Set<string>(),
+      }),
+      cached: (slug) => this.cachedCards(slug),
+      resolve: (slug, ref) => {
+        const cards = this.cachedCards(slug);
+        const exact = cards.find((c) => c.id === ref);
+        if (exact) return { ok: true, id: exact.id };
+        const found = this.cardByRef(slug, cards, ref);
+        return found.ok ? { ok: true, id: found.card.id } : { ok: false, error: found.reason };
+      },
+      canonical: (slug, id) => this.cardAliases.idOf(slug, id) ?? id,
+      caughtUp: () => this.eventConsumers.cursor(WATCHES_CONSUMER) >= lastSeq(),
+      names: (slug, id) =>
+        this.d.db
+          .all<{ alias: string }>("SELECT alias FROM card_aliases WHERE project = ? AND id = ?", slug, id)
+          .map((r) => r.alias),
+      wake: (project, chat, text) => this.watchTurn(project, chat, text),
+      said: (chat, text, since) => this.watchSaid(chat, text, since),
+      // Set by start(): a heart that was never started has no sessions to wait for.
+      ready: () => this.recovering ?? Promise.resolve(),
+      chat: (project, session) => this.watchChat(project, session).id,
+      say: (project, chat, text) => {
+        const message = this.storeMessage(chat, text);
+        return () => this.hub.publish({ type: "chat.message", message }, project);
+      },
+      publish: (project, watches) => this.hub.publish({ type: "watches.updated", project, watches }, project),
+      warn: (m) => this.d.log?.warn(m),
+    };
+  }
+
   /** Who answers a project head's questions: the user (manual) or the judge (autonomous). */
   setChatMode(this: Heart, sessionId: string, mode: ChatMode): SessionInfo {
     const info = this.sessions.setChatMode(sessionId, mode);
@@ -737,6 +847,17 @@ export class HeartHeads {
     text: string,
     role: "system" | "user" = "system",
   ): void {
+    const message = this.storeMessage(sessionId, text, role);
+    this.hub.publish({ type: "chat.message", message }, projectSlug);
+  }
+
+  /** Writes a message of the heart's into a session's chat history, telling no client: the caller does. */
+  storeMessage(
+    this: Heart,
+    sessionId: string,
+    text: string,
+    role: "system" | "user" = "system",
+  ): { id: string; sessionId: string; role: "system" | "user"; text: string; at: string } {
     const message = {
       id: randomUUID(),
       sessionId,
@@ -752,7 +873,7 @@ export class HeartHeads {
       message.text,
       message.at,
     );
-    this.hub.publish({ type: "chat.message", message }, projectSlug);
+    return message;
   }
 
   /** Model switch from the chat selector (decision 34). */
@@ -779,7 +900,8 @@ const turnActions = new WeakMap<Heart, Map<string, { key: number; done: Map<stri
 async function onceInTurn(
   heart: Heart,
   sessionId: string,
-  action: HeadAction,
+  action: HeadAction | { tool: string; input: unknown },
+  what: string,
   run: () => Promise<string>,
 ): Promise<string> {
   const turn = heart.sessions.turnKey(sessionId);
@@ -791,7 +913,7 @@ async function onceInTurn(
   const id = JSON.stringify(action);
   const earlier = kept.done.get(id);
   if (turn.carried && earlier !== undefined)
-    return `Not run again: the AI that started this turn already ran this ${action.action} before it ran out of quota. Its result: ${earlier}`;
+    return `Not run again: the AI that started this turn already ran this ${what} before it ran out of quota. Its result: ${earlier}`;
   const result = await run();
   kept.done.set(id, result);
   return result;

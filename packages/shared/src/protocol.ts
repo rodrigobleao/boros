@@ -25,6 +25,9 @@ import {
   type SelfConsumptionMode,
   Tier,
 } from "./settings";
+import type { Watch } from "./watches";
+
+export * from "./watches";
 
 export const COMMANDS = [
   "bite",
@@ -856,6 +859,8 @@ export type ServerMessage =
       body: string;
       url?: string;
     }
+  /** A project's watches and goals changed (boros#797): `watches` is every watch not yet cleared, replacing the list. */
+  | { type: "watches.updated"; project: string; watches: Watch[] }
   | { type: "error"; message: string };
 
 /** Whether boros reaches the internet (FIX-77): offline, running cards are held and nothing new starts. */

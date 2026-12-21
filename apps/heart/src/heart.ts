@@ -102,6 +102,7 @@ import { failedBoots } from "./update/rollback";
 import { replacesSupervisor } from "./update/supervisor-change";
 import { Updater } from "./update/updater";
 import { recordReady, UsageMetricsReader } from "./usage-metrics";
+import { WATCHES_CONSUMER, Watches } from "./watches/watches";
 
 export type { HeartMethods } from "./heart/registry";
 export type { HeartCommand, HeartDeps, HeartLog, PendingAction } from "./heart/support";
@@ -125,6 +126,8 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
   /** The append-only event log and its named consumers (ADR 0072). */
   readonly events: EventLog;
   readonly eventConsumers: EventConsumers;
+  /** Watches and goals of the heads, evaluated by one consumer of the log (boros#797). */
+  readonly watches: Watches;
   /** Narrates each event of the log (boros#314). */
   readonly narrator: Narrator;
   /** Records the heart's lifecycle, eats, quota, holds, commands, user messages and notifications. */
@@ -464,6 +467,15 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
       now: this.now,
     });
     this.eventConsumers.register(NARRATOR_CONSUMER, (event) => this.narrator.narrate(event));
+    this.watches = new Watches(this.watchDeps());
+    this.eventConsumers.register(WATCHES_CONSUMER, (event) => this.watches.handle(event));
+    // Time is not an event: the watches' timer lives and ends with the consumers.
+    this.watches.start();
+    const stopConsumers = this.eventConsumers.stop.bind(this.eventConsumers);
+    this.eventConsumers.stop = () => {
+      this.watches.stop();
+      stopConsumers();
+    };
     this.hub.subscribe("*", (msg) => {
       if (msg.type === "notification" && msg.event === "main.red") {
         const project = msg.url?.match(/^\/p\/([^/?#]+)/)?.[1];
