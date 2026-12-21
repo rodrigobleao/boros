@@ -1,9 +1,12 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { Card } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
-import { newCard, setup, stopHeart } from "../../test/heart-setup";
+import { brain, newCard, setup, stopHeart, until } from "../../test/heart-setup";
 import { memoryStore } from "../memory/actions";
 import type { StartOptions } from "../runtimes/types";
 import { applyMessagesOutcomes, outcomeResults } from "./messages-outcomes";
+import { recoverInterrupted } from "./session";
 
 afterEach(stopHeart);
 
@@ -228,5 +231,41 @@ describe("messages analysis outcomes (boros#795)", () => {
       { outcome: 0, state: "failed", result: "finding 0 quotes no user message" },
     ]);
     expect([...t.backend.cards.values()]).toHaveLength(0);
+  });
+
+  it("finishes a card outcome a restart interrupted, once, and records it", async () => {
+    const text = reply(
+      [finding("The user asked for a dark theme", [said("dark theme please")])],
+      [{ kind: "request", finding: 0, title: "Dark theme", description: "Offer a dark theme." }],
+    );
+    const t = setup({ respond: (opts) => (isAnalysis(opts) ? text : "ok") });
+    const run = t.heart.runBatch;
+    // The process stops while the batch runs: nothing after it happens in this heart.
+    Object.assign(t.heart, { runBatch: (_id: string) => new Promise<never>(() => {}) });
+    const chat = t.heart.startAnalysis("app", "messages").id;
+    await until(() => outcomeResults(t.heart, chat)?.results[0]?.state === "running");
+    const batch = outcomeResults(t.heart, chat)?.results[0]?.batch ?? "";
+    // The restarted heart resumes the heads' batches the previous process left.
+    Object.assign(t.heart, { runBatch: run });
+    t.heart.liveBatches.delete(batch);
+    t.heart.resumeHeadBatches();
+    await until(() => [...t.backend.cards.values()].some((c) => c.title === "Dark theme"));
+    await until(() => !t.heart.liveBatches.has(batch));
+    recoverInterrupted(t.heart, chat);
+    const [result] = outcomeResults(t.heart, chat)?.results ?? [];
+    expect(result?.state).toBe("applied");
+    expect(result?.result).toMatch(/^created /);
+    expect(await applyMessagesOutcomes(t.heart, chat, text)).toEqual([]);
+    expect([...t.backend.cards.values()].filter((c) => c.title === "Dark theme")).toHaveLength(1);
+  });
+
+  it("tells the analysis session and the head that the heart applies a messages report's outcomes", () => {
+    const read = (rel: string) => readFileSync(join(brain, rel), "utf8");
+    expect(read("analyses/messages.md")).toContain("```boros-messages");
+    expect(read("protocols/analysis.md")).toContain("`boros-messages` block");
+    expect(read("protocols/analysis.md")).toContain(
+      "the heart applies those itself as soon as your report is",
+    );
+    expect(read("head.md")).toContain("A `messages` report also carries outcomes");
   });
 });

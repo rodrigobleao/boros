@@ -713,15 +713,23 @@ and the reasons are masked like transcripts when `transcripts.maskSecrets` is on
 
 A **messages** report also carries outcomes (boros#795): after its `boros-analysis` block the session lists them in a
 `boros-messages` block, each naming a finding whose `user_message` evidence is its source.
-`apps/heart/src/analysis/messages-outcomes.ts` runs them when the report is accepted, in any chat mode, one at a time
-and through the audited actions, so the digest lists each one with its undo. A stated preference or rule becomes a
-memory item whose `source` is that message (`runMemoryAction`). When an item of the same name exists, it is updated
-instead. A principle about how boros runs becomes a near-term backlog card in boros that edits `docs/principles.md`. A
-feature request becomes a near-term backlog card, or an `update_card` that appends it to the open card it `joins` (a
-done, cancelled or unknown card gets a new card instead). Card outcomes run as one-action batches, as proposals do. Each
-outcome runs once per report: its result, `applied` or `failed` with why, is kept in kv `analysis.outcomes.<chat>` with
-the report's `at`. A repeat of the same report runs nothing again, a newer report stops the run, and a refused or
-failed outcome is not retried. The report's proposals keep the states above.
+`apps/heart/src/analysis/messages-outcomes.ts` runs them when the report is accepted, in any chat mode, through the
+audited actions, so the digest lists each one with its undo. A stated preference or rule becomes a memory item whose
+`source` is that message (`runMemoryAction`). When an item of the same name exists, it is updated instead. A principle
+about how boros runs becomes a near-term backlog card in boros that edits `docs/principles.md`. A feature request
+becomes a near-term backlog card, or an `update_card` that appends it to the open card it `joins`, read from the card
+cache the heart refreshes before it accepts the report (a done, cancelled or unknown card gets a new card instead).
+From the acceptance to the persisted batches nothing awaits: memory outcomes are written and recorded, and the card
+outcomes are recorded `running` with the head-action batch they run in (one per project), in kv
+`analysis.outcomes.<chat>` with the report's `at`. A restart resumes those batches with the other heads' actions
+(`resumeHeadBatches`), and each `running` outcome follows its `head_actions` row (`settleOutcomes`, after the run and
+whenever the review is served). The report's proposals keep the states above.
+
+| Outcome state | Moves to | Duplicate (same report again) | Late (a newer report) | Failed | Interrupted (restart) |
+|---|---|---|---|---|---|
+| none | `applied` or `failed` (memory, refused), `running` (card) | runs nothing for a recorded outcome | the newer report's outcomes replace the record | recorded `failed` with why, never retried | nothing ran: no record, no effect |
+| `running` | `applied` (action done), `failed` (failed, not run, record gone) | runs nothing | its batch still finishes; the result is no longer recorded | `failed` with the action's reason | the batch is resumed at boot; the outcome follows its row |
+| `applied`, `failed` | final | runs nothing | kept until replaced | final | final |
 
 A new analysis type is added by one file in `brain/analyses/` (its question, sources and checklist); the file name is the
 type. No code changes: the heart lists the types from that folder (`GET /api/analyses/types`), and the **Analyze**

@@ -13,7 +13,7 @@ import { replacing } from "../heart/actions";
 import { HeadAction } from "../sessions/protocol";
 import { sessionTokens } from "../usage-metrics/metrics";
 import { analysisBrief, analysisTypes, REPORT_RETRIES, readReport, reportRefusal } from "./analysis";
-import { applyMessagesOutcomes, MESSAGES_TYPE } from "./messages-outcomes";
+import { applyMessagesOutcomes, MESSAGES_TYPE, settleOutcomes } from "./messages-outcomes";
 
 /**
  * Analysis sessions (HEART-83): each runs as a chat of its own, on the planning role, read-only, and ends with a
@@ -73,6 +73,14 @@ export async function handleAnalysisOutput(
   if (!mark || !info) return false;
   const reading = readReport(text, mark.type);
   if (reading.kind === "report") {
+    // A messages report's requests join open cards read from the cache: read the board first, so that nothing awaits
+    // between the acceptance and the outcomes' persisted batches (boros#795).
+    if (mark.type === MESSAGES_TYPE)
+      await h.cards(h.projects.get(mark.project)).catch((e: unknown) => {
+        h.d.log?.warn(
+          `the messages outcomes of ${mark.project} read a stale board: ${e instanceof Error ? e.message : e}`,
+        );
+      });
     const at = h.now().toISOString();
     const review = h.analyses.accept(sessionId, reading.report, at);
     h.analyses.recordCost({
@@ -165,6 +173,8 @@ function actionRow(h: Heart, status: ProposalStatus): ActionState | undefined {
  * retries it. Read before a review is served, applied or skipped.
  */
 export function recoverInterrupted(h: Heart, sessionId: string): void {
+  // A messages report's card outcomes follow their head actions the same way (boros#795).
+  settleOutcomes(h, sessionId);
   const review = h.analyses.review(sessionId);
   if (!review) return;
   for (const [key, status] of Object.entries(review.proposals ?? {})) {

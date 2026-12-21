@@ -197,19 +197,23 @@ export function outcomeStep(read: ReadOutcome, ctx: OutcomeContext): OutcomeStep
   }
 }
 
-/** What became of one outcome of a report: `applied` with the action's result, or `failed` with why. */
-export interface OutcomeResult {
-  outcome: number;
-  state: "applied" | "failed";
-  result: string;
-}
-
-const Results = z.object({
-  at: z.string(),
-  results: z.array(
-    z.object({ outcome: z.number(), state: z.enum(["applied", "failed"]), result: z.string() }),
-  ),
+/**
+ * What became of one outcome of a report (the state rules are in docs/architecture.md): a memory outcome is `applied`
+ * or `failed` at once; a card outcome is `running` while its action runs in `batch` at `position`, then follows that
+ * head action: `applied` when it is done, `failed` with why when it failed or did not run.
+ */
+const OutcomeResult = z.object({
+  outcome: z.number(),
+  state: z.enum(["running", "applied", "failed"]),
+  result: z.string(),
+  batch: z.string().optional(),
+  position: z.number().optional(),
+  /** The placeholder of the card a create_cards outcome makes, to name the card it became. */
+  placeholder: z.string().optional(),
 });
+export type OutcomeResult = z.infer<typeof OutcomeResult>;
+
+const Results = z.object({ at: z.string(), results: z.array(OutcomeResult) });
 type Results = z.infer<typeof Results>;
 
 const resultsKey = (sessionId: string): string => `analysis.outcomes.${sessionId}`;
@@ -221,26 +225,21 @@ export function outcomeResults(h: Heart, sessionId: string): Results | null {
   try {
     const r = Results.safeParse(JSON.parse(raw));
     return r.success ? r.data : null;
-  } catch {
-    return null;
-  }
-}
-
-function record(h: Heart, sessionId: string, at: string, result: OutcomeResult): void {
-  const held = outcomeResults(h, sessionId);
-  const results = held && held.at === at ? held.results : [];
-  h.d.db.kvSet(resultsKey(sessionId), JSON.stringify({ at, results: [...results, result] }));
-}
-
-/** The open card a request joins, or null (and why) when it is unknown or closed: a new card is made then. */
-async function joinable(h: Heart, project: string, ref: string | undefined): Promise<string | null> {
-  if (!ref) return null;
-  try {
-    return (await h.unfinishedCard(h.projects.get(project), ref)).id;
   } catch (e) {
-    h.d.log?.warn(`${project}: a messages request names ${ref}, which it cannot join: ${reasonOf(e)}`);
+    h.d.log?.warn(`the messages outcomes of ${sessionId} are unreadable: ${reasonOf(e)}`);
     return null;
   }
+}
+
+/** The open card a request joins, or null when it is unknown or closed: a new card is made then. Read from the cache. */
+function joinable(h: Heart, project: string, ref: string | undefined): string | null {
+  if (!ref) return null;
+  const found = h.cardByRef(project, h.cachedCards(project), ref);
+  if (found.ok && found.card.status !== "done" && found.card.status !== "cancelled") return found.card.id;
+  h.d.log?.warn(
+    `${project}: a messages request names ${ref}, which it cannot join (${found.ok ? `it is ${found.card.status}` : found.reason}): a new card is made`,
+  );
+  return null;
 }
 
 const reasonOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -248,39 +247,56 @@ const reasonOf = (e: unknown): string => (e instanceof Error ? e.message : Strin
 /** A batch's placeholders and the card ids the heart gave them. */
 const Assigned = z.array(z.tuple([z.string(), z.string()]));
 
-/** Run a card step as its own persisted, audited one-action batch, as an analysis proposal runs. */
-async function runCardStep(
-  h: Heart,
-  sessionId: string,
-  project: string,
-  action: HeadAction,
-): Promise<string> {
-  const batch = h.openBatch(project, sessionId, [{ action }], false, false);
-  try {
-    const { failures, results } = await h.runBatch(batch);
-    if (failures.length > 0) throw new Error(failures.join("; "));
+/**
+ * Bring a chat's `running` card outcomes in step with the head actions they ran as: `applied` when the action is done,
+ * `failed` with why when it failed or did not run, still `running` while a batch is being run or resumed. After a
+ * restart the heart resumes the batch by itself (`resumeHeadBatches`); this reads what became of it, also when the
+ * review is next served (`recoverInterrupted`).
+ */
+export function settleOutcomes(h: Heart, sessionId: string): Results | null {
+  const held = outcomeResults(h, sessionId);
+  if (!held?.results.some((r) => r.state === "running")) return held;
+  let changed = false;
+  const results = held.results.map((r): OutcomeResult => {
+    if (r.state !== "running" || r.batch === undefined || r.position === undefined) return r;
     const row = h.d.db.get<{ state: string; result: string | null }>(
-      "SELECT state, result FROM head_actions WHERE batch = ? ORDER BY position LIMIT 1",
-      batch,
+      "SELECT state, result FROM head_actions WHERE batch = ? AND position = ?",
+      r.batch,
+      r.position,
     );
-    if (row?.state !== "done")
-      throw new Error(`it did not run (${row?.state ?? "unknown"}${row?.result ? `: ${row.result}` : ""})`);
-    if (action.action === "update_card") return `joined ${action.card}`;
-    const made = h.d.db.get<{ assigned: string }>("SELECT assigned FROM head_batches WHERE id = ?", batch);
+    if (!row) {
+      changed = true;
+      return { ...r, state: "failed", result: "its action's record is gone" };
+    }
+    if (row.state === "failed" || row.state === "not_run") {
+      changed = true;
+      return {
+        ...r,
+        state: "failed",
+        result: row.result ?? `it ${row.state === "failed" ? "failed" : "did not run"}`,
+      };
+    }
+    if (row.state !== "done") return r;
+    changed = true;
+    const made = h.d.db.get<{ assigned: string }>("SELECT assigned FROM head_batches WHERE id = ?", r.batch);
     const ids = Assigned.safeParse(JSON.parse(made?.assigned ?? "[]"));
-    const created = ids.success ? ids.data.map(([, id]) => id) : [];
-    return [...results, created.length > 0 ? `created ${created.join(", ")}` : `${action.action} done`].join(
-      " ",
-    );
-  } finally {
-    h.settleBatch(batch);
-  }
+    const created = ids.success
+      ? ids.data.find(([placeholder]) => placeholder === r.placeholder)?.[1]
+      : undefined;
+    return { ...r, state: "applied", result: created ? `created ${created}` : (row.result ?? "done") };
+  });
+  if (!changed) return held;
+  const next = { at: held.at, results };
+  h.d.db.kvSet(resultsKey(sessionId), JSON.stringify(next));
+  return next;
 }
 
 /**
- * Apply the outcomes of the messages report a chat just had accepted (`at`), one at a time and once each: an outcome
- * already recorded for that report is not run again, and a newer report stops the run. A refused or failed outcome is
- * recorded with why and not retried. Resolves with what became of each outcome that ran now.
+ * Apply the outcomes of the messages report a chat just had accepted, once each. Everything up to the batches runs
+ * without an await, so a restart never cuts it: memory outcomes are written and recorded, and the card outcomes are
+ * recorded `running` with the persisted batch they run in (one per project), which a restarted heart resumes. An
+ * outcome already recorded for this report (a duplicate) runs nothing; a refused or failed one is recorded with why and
+ * not retried. Resolves with what became of each outcome that ran now.
  */
 export async function applyMessagesOutcomes(
   h: Heart,
@@ -296,17 +312,18 @@ export async function applyMessagesOutcomes(
     h.sessionMessage(mark.project, sessionId, `The messages outcomes were not applied: ${read.error}.`);
     return [];
   }
+  const held = outcomeResults(h, sessionId);
+  const recorded = held?.at === at ? held.results : [];
   const project = h.projects.get(mark.project);
   const repo = project.repos[0]?.name ?? "";
   const boros = h.projects.list().find((p) => p.slug === BOROS_SLUG);
   const store = memoryStore(h);
-  const ran: OutcomeResult[] = [];
+  const now: OutcomeResult[] = [];
+  const cards = new Map<string, { outcome: number; action: HeadAction; placeholder: string }[]>();
   for (const [i, outcome] of read.outcomes.entries()) {
-    // A newer report replaced this one: its outcomes are never acted on (late).
-    if (h.analyses.review(sessionId)?.at !== at) break;
-    const done = outcomeResults(h, sessionId);
     // Already run for this report (a duplicate): nothing runs twice.
-    if (done?.at === at && done.results.some((r) => r.outcome === i)) continue;
+    if (recorded.some((r) => r.outcome === i)) continue;
+    const placeholder = `MSG-?${i + 1}`;
     const step = outcomeStep(outcome, {
       project: project.slug,
       repo,
@@ -315,34 +332,68 @@ export async function applyMessagesOutcomes(
         store
           .list(scope === "global" ? "global" : { project: project.slug })
           .items.some((item) => item.name === name),
-      joinable:
-        outcome.outcome.kind === "request" ? await joinable(h, project.slug, outcome.outcome.joins) : null,
-      placeholder: `MSG-?${i + 1}`,
+      joinable: outcome.outcome.kind === "request" ? joinable(h, project.slug, outcome.outcome.joins) : null,
+      placeholder,
     });
-    let result: OutcomeResult;
-    try {
-      if (step.kind === "refused") throw new Error(step.why);
-      const text =
-        step.kind === "memory"
-          ? runMemoryAction(h, project.slug, step.action, sessionId, step.source)
-          : await runCardStep(h, sessionId, step.project, step.action);
-      result = { outcome: i, state: "applied", result: text };
-    } catch (e) {
-      result = { outcome: i, state: "failed", result: reasonOf(e) };
-    }
-    record(h, sessionId, at, result);
-    ran.push(result);
+    if (step.kind === "refused") now.push({ outcome: i, state: "failed", result: step.why });
+    else if (step.kind === "memory")
+      try {
+        now.push({
+          outcome: i,
+          state: "applied",
+          result: runMemoryAction(h, project.slug, step.action, sessionId, step.source),
+        });
+      } catch (e) {
+        now.push({ outcome: i, state: "failed", result: reasonOf(e) });
+      }
+    else
+      cards.set(step.project, [
+        ...(cards.get(step.project) ?? []),
+        { outcome: i, action: step.action, placeholder },
+      ]);
   }
-  if (ran.length > 0) {
-    const applied = ran.filter((r) => r.state === "applied").length;
-    const failed = ran
-      .filter((r) => r.state === "failed")
-      .map((r) => `outcome ${r.outcome + 1}: ${r.result}`);
-    h.sessionMessage(
-      mark.project,
+  const batches: string[] = [];
+  for (const [slug, steps] of cards) {
+    const batch = h.openBatch(
+      slug,
       sessionId,
-      `Applied ${applied} of ${ran.length} messages outcome(s).${failed.length > 0 ? ` Failed: ${failed.join("; ")}` : ""}`,
+      steps.map((s) => ({ action: s.action })),
+      false,
+      false,
     );
+    batches.push(batch);
+    for (const [position, s] of steps.entries())
+      now.push({
+        outcome: s.outcome,
+        state: "running",
+        result: `${s.action.action} is running`,
+        batch,
+        position,
+        ...(s.action.action === "create_cards" ? { placeholder: s.placeholder } : {}),
+      });
   }
+  if (now.length === 0) return [];
+  h.d.db.kvSet(
+    resultsKey(sessionId),
+    JSON.stringify({ at, results: [...recorded, ...now].sort((a, b) => a.outcome - b.outcome) }),
+  );
+  // From here a restart loses nothing: the batches are persisted and resumed at boot, and settleOutcomes reads them.
+  for (const batch of batches)
+    try {
+      await h.runBatch(batch);
+    } catch (e) {
+      h.d.log?.warn(`the messages outcomes of ${sessionId} stopped: ${reasonOf(e)}`);
+    } finally {
+      h.settleBatch(batch);
+    }
+  const settled = settleOutcomes(h, sessionId)?.results ?? [];
+  const ran = settled.filter((r) => now.some((n) => n.outcome === r.outcome));
+  const applied = ran.filter((r) => r.state === "applied").length;
+  const failed = ran.filter((r) => r.state === "failed").map((r) => `outcome ${r.outcome + 1}: ${r.result}`);
+  h.sessionMessage(
+    mark.project,
+    sessionId,
+    `Applied ${applied} of ${ran.length} messages outcome(s).${failed.length > 0 ? ` Failed: ${failed.join("; ")}` : ""}`,
+  );
   return ran;
 }
