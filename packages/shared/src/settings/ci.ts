@@ -9,7 +9,7 @@ export const ciSection = z
   .object({
     /**
      * Reruns of a CI run that failed only for infrastructure reasons before boros stops re-running it and reports it;
-     * 0 never reruns. Not applied yet: main's reruns (boros#1449) and the merge phase's (boros#1450) read it.
+     * 0 never reruns. Main's reruns (boros#1449) and the merge phase's (boros#1450) both read it.
      */
     infraReruns: z.number().int().min(0).default(3),
   })
