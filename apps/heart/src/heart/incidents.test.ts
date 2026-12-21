@@ -157,6 +157,20 @@ describe("incidents in the heart (HEART-98)", () => {
     expect(titles).toEqual(["Incident resolved: app: circuit breaker opened"]);
   });
 
+  it("stores a resolution whose text holds no relative time, which would go stale in the inbox (sweep #164)", async () => {
+    let env: ReturnType<typeof setup> | null = null;
+    await run({
+      severities: ["critical"],
+      before: async (t) => {
+        env = t;
+      },
+    });
+    const resolved = (env as ReturnType<typeof setup> | null)?.heart.notifier
+      .list()
+      .find((n) => n.title === "Incident resolved: app: circuit breaker opened");
+    expect(resolved?.body).toBe("1 occurrence in all.");
+  });
+
   describe("an incident whose producer alerts on its own", () => {
     const own = { event: "breaker.opened" as const, titles: () => ["app: circuit breaker opened"] };
     beforeEach(() => {

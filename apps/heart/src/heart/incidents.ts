@@ -17,7 +17,7 @@ import {
 } from "../incidents";
 import { titleOf } from "../incidents/follow-up";
 import { postmortemReasons, postmortemRequest } from "../incidents/postmortem";
-import { formatWhen, notice } from "../notifications/format";
+import { notice } from "../notifications/format";
 import { incidentLevel } from "../notifications/route";
 import { CULPRIT_DETECTOR } from "../update/culprit";
 import { sameAlertCause } from "./problems";
@@ -182,7 +182,7 @@ export class HeartIncidents {
       if (this.ownAlertStored(own, incident, new Date(start), new Date(at + OWN_ALERT_WINDOW_MS))) return;
     }
     const slug = incident.project === "" ? BOROS_SLUG : incident.project;
-    const { title, body } = incidentNotification(incident, data, new Date(event.at));
+    const { title, body } = incidentNotification(incident, data);
     // A resolution is pushed only when a push of this incident reached the user (ADR 0116): a quiet one resolves
     // quietly, in the inbox, whatever severity it ends with.
     const resolving = data.from !== null && data.from !== data.to && data.to === "resolved";
@@ -396,8 +396,6 @@ registerHeartModule(HeartIncidents, {
 export function incidentNotification(
   incident: Incident,
   change: IncidentChanged["data"],
-  /** The moment the text is told relative to: the change's own time, from the heart's clock. */
-  now: Date = new Date(),
 ): { title: string; body: string } {
   const name = titleOf(incident);
   const times = `${change.count} occurrence${change.count === 1 ? "" : "s"}`;
@@ -411,10 +409,8 @@ export function incidentNotification(
   if (change.to === "resolved")
     return {
       title: `Incident resolved: ${name}`,
-      body: notice(
-        `It has been quiet since ${formatWhen(incident.quietSince ?? incident.lastSeenAt, { now })}.`,
-        `${times} in all.`,
-      ).body,
+      // No "quiet since 12 min ago": the stored text is read in the inbox long after, where a relative time is stale.
+      body: notice(name, `${times} in all.`).body,
     };
   return {
     title: `Incident ${change.to}: ${name}`,
