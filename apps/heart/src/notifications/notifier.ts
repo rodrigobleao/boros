@@ -75,10 +75,14 @@ const PAGE_SIZE = 30;
 /**
  * The kv prefix of a notification routed to push that no device received (`<prefix><id>`): written with the
  * notification and removed once a device takes the push, so a failed send, a heart stopped in the middle and a heart
- * with no subscription all leave it. `pushed` alone is only what the routing asked for. A notification stored before
+ * with no subscription all leave it, until `UNDELIVERED_KEEP_MS` has passed: then it is removed and the notification
+ * is marked as not pushed. `pushed` alone is only what the routing asked for. A notification stored before
  * this record existed has none, and its `pushed` is believed as it always was.
  */
 const UNDELIVERED = "push.undelivered:";
+
+/** How long a push no device received keeps its record, far longer than an incident stays open. */
+const UNDELIVERED_KEEP_MS = 30 * 24 * 3600 * 1000;
 
 /** The project a notification's link points into. */
 function projectOf(url: string | null): string | null {
@@ -197,6 +201,7 @@ export class Notifier {
     const { period, level, push } = route(event, at, n, options.level);
     const id = keyed ?? randomUUID();
     // Before the notification itself, so a pushed one is never stored without it; it goes when a device receives it.
+    this.forgetStaleUndelivered(at);
     if (push) this.db.kvSet(`${UNDELIVERED}${id}`, at.toISOString());
     this.db.run(
       "INSERT INTO notifications (id, event, level, period, title, body, url, pushed, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -223,6 +228,27 @@ export class Notifier {
     const delivered = await this.push({ title: shown.title, body: short, url: `/inbox/${id}` });
     if (delivered > 0) this.db.run("DELETE FROM kv WHERE key = ?", `${UNDELIVERED}${id}`);
     return delivered > 0;
+  }
+
+  /**
+   * Give up on the `UNDELIVERED` records older than `UNDELIVERED_KEEP_MS`: a push no device received by then (no
+   * device was subscribed, say) never will, and the record would stay for ever. The notification reads as not
+   * pushed from then on, which is what the record said, so `sent` still tells it apart from a delivered one.
+   */
+  private forgetStaleUndelivered(now: Date): void {
+    const cutoff = new Date(now.getTime() - UNDELIVERED_KEEP_MS).toISOString();
+    const stale = this.db.all<{ key: string }>(
+      "SELECT key FROM kv WHERE key LIKE ? AND value < ?",
+      `${UNDELIVERED}%`,
+      cutoff,
+    );
+    if (stale.length === 0) return;
+    this.db.tx(() => {
+      for (const { key } of stale) {
+        this.db.run("UPDATE notifications SET pushed = 0 WHERE id = ?", key.slice(UNDELIVERED.length));
+        this.db.run("DELETE FROM kv WHERE key = ?", key);
+      }
+    });
   }
 
   /** A card's short title from the board cache, or null when the heart does not know the card. */
