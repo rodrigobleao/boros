@@ -836,13 +836,14 @@ export class RunnerReviewing {
           ),
         );
       // A card that cannot be split gets one final clean round instead of a split (ADR 0117): when its review still
-      // asks for changes, it goes to the digest. The budget still ends the loop first.
+      // asks for changes, it goes to the digest. The budget still ends the loop first: a budget step skips every
+      // final-round branch and stops the card for budget_exhausted below.
       const final = finalRoundOf(this.d.db, project.slug, card.id);
       const unsplittable =
         step.kind === "split" || step.kind === "cap" || final === "due"
           ? cannotSplit(this.d.db, project.slug, this.current(project, card))
           : null;
-      if (finalRan)
+      if (finalRan && step.kind !== "budget")
         return stopWith(
           finalRoundStop(
             unsplittable ?? cannotSplit(this.d.db, project.slug, this.current(project, card)) ?? "unknown",

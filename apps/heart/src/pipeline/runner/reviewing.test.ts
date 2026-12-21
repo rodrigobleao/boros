@@ -765,6 +765,28 @@ describe("review rounds spend less on late rounds (boros#1703, ADR 0117)", () =>
     expect(cannotSplit(t.db, "app", { id: "APP-2", writeScope: ["src/mod/**"] })).toBeNull();
   });
 
+  it("stops a card for its token budget, not for its final round, when the review after the final round reaches the budget", async () => {
+    const t = await looping(() => same, {
+      writeScope: ONE_FILE,
+      before: (env) => {
+        // The budget is reached by the review after the final round (the fourth review), never earlier.
+        const reviewers = () =>
+          env.fake.sessions.filter(
+            (o) => o.level === "investigator" && !isVerifier(o) && !isReplanner(o) && !isRescue(o),
+          ).length;
+        const runner = env.heart.runner;
+        const budgetOf = runner.budgetOf.bind(runner);
+        runner.budgetOf = (...args: Parameters<typeof budgetOf>) =>
+          reviewers() >= 4 ? 1 : budgetOf(...args);
+      },
+    });
+    expect(t.status()).toBe("blocked");
+    expect(t.reviews()).toBe(4);
+    expect(finalRoundOf(t.db, "app", "APP-1")).toBe("spent");
+    expect(t.stops().at(-1)).toContain("**Cause:** `budget_exhausted`");
+    expect(t.stops().at(-1)).not.toContain(FINAL_ROUND_STOP);
+  });
+
   it("merges a split piece whose final clean round satisfies the review, without a replan", async () => {
     const t = await looping((n) => (n <= 3 ? same : approve), {
       before: (env) =>
