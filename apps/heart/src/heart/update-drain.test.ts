@@ -730,7 +730,7 @@ describe("Update now on a batched patch release (boros#1390)", SLOW, () => {
     // restart for the review under way (the safe drain).
     time.now = new Date(2026, 11, 9, 8, 11);
     await t.heart.tick();
-    expect(t.heart.updater.waitingPastDeadline()).toEqual(["boros/BOR-1"]);
+    expect(t.heart.updater.overdue()).toMatchObject({ yielding: true });
     expect(await t.heart.command("boros", "rattle")).toContain("it waits for boros/BOR-1");
     expect(restartedOn).toEqual([]);
     expect(c.head()).toBe(booted);

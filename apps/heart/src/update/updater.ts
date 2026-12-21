@@ -430,11 +430,6 @@ export class Updater {
     return { since: this.drainSince, deadline, yielding: this.yielding() };
   }
 
-  /** What a pending update waits for past its deadline while new work starts, or null while it does not. */
-  waitingPastDeadline(): string[] | null {
-    return this.yielding() && this.gaveWayTo ? [...this.gaveWayTo] : null;
-  }
-
   /**
    * Whether the hold is given up because work a restart cannot checkpoint outlived the drain deadline. It stays given
    * up while any of that work runs; then the heart holds again, for a new window of at least a minute.
