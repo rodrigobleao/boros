@@ -9,6 +9,7 @@ import {
   noTokenMessage,
   readHeartRuns,
   runControl,
+  SAY_STORED,
   sendControl,
 } from "./control";
 import { homeProblem } from "./doctor";
@@ -411,15 +412,59 @@ describe("say, reply and retry while the heart restarts", () => {
     expect(r.sent.count).toBe(1);
   });
 
-  it("fails say instead of printing an empty answer", async () => {
+  it("fails say instead of printing an empty answer, saying where the stored answer will appear", async () => {
     const fetch = vi.fn(async () => Response.json({ reply: "" }));
     const out = await runControl("say", {
       waiting: () => null,
       send: () => sendControl({ token: "t", port: 1, fetch }, { path: "/api/cli/say", body: {} }),
     });
     expect(out.ok).toBe(false);
-    expect(out.text).toContain("the head gave no answer");
+    expect(out.text).toBe(SAY_STORED);
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("says the message is stored and where its answer will appear when the heart restarts mid-answer", async () => {
+    // The connection the heart held for the answer is cut when it restarts: fetch rejects with "fetch failed".
+    for (const cut of [
+      () =>
+        new TypeError("fetch failed", { cause: Object.assign(new Error("reset"), { code: "ECONNRESET" }) }),
+      () =>
+        new TypeError("fetch failed", {
+          cause: Object.assign(new Error("closed"), { code: "UND_ERR_SOCKET" }),
+        }),
+    ]) {
+      const r = restarting(1, cut);
+      const out = await runControl("say", r.deps);
+      expect(out).toEqual({ ok: true, text: SAY_STORED });
+      expect(out.text).not.toContain("fetch failed");
+      expect(out.text).toContain("your message is stored");
+      expect(out.text).toContain("Boros Head chat");
+      // Never sent again: the heart already has it.
+      expect(r.sent.count).toBe(1);
+    }
+  });
+
+  it("reports a say that failed before its request reached the heart, never as stored", async () => {
+    const before = [
+      // No CLI token (cli/index.ts deps()).
+      new Error("no CLI token at /home/.boros/cli-token: start the heart once (it creates it)"),
+      // Settings that cannot be read.
+      new Error("settings.yaml: web.port: Expected number, received string"),
+      // A fetch that failed without a connection cut after sending.
+      new TypeError("fetch failed"),
+      new TypeError("fetch failed", { cause: Object.assign(new Error("dns"), { code: "ENOTFOUND" }) }),
+    ];
+    for (const error of before) {
+      const r = restarting(1, () => error);
+      const out = await runControl("say", r.deps);
+      expect(out).toEqual({ ok: false, text: error.message });
+      expect(r.sent.count).toBe(1);
+    }
+  });
+
+  it("prints the head's answer when the heart comes back before answering", async () => {
+    const r = restarting(3);
+    expect(await runControl("say", r.deps)).toEqual({ ok: true, text: "the head's answer" });
   });
 });
 

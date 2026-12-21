@@ -498,6 +498,24 @@ export class HeartHeadBatches {
     this.settleBatch(id);
   }
 
+  /**
+   * Whether an action left to run in a batch names a card (one it creates included) or runs a command: such a batch waits for the boot's
+   * card recovery before it resumes; any other runs at once (boros#1717).
+   */
+  batchNamesCards(this: Heart, id: string): boolean {
+    const rows = this.d.db.all<Pick<ActionRow, "block">>(
+      "SELECT block FROM head_actions WHERE batch = ? AND state IN ('pending', 'running') AND block != ''",
+      id,
+    );
+    return rows.some((row) => {
+      const stored = StoredBlock.safeParse(JSON.parse(row.block));
+      if (!stored.success) return true;
+      const { action } = stored.data;
+      const cards = actionCards(action);
+      return action.action === "run_command" || cards.changes.length > 0 || cards.names.length > 0;
+    });
+  }
+
   reviveForResult(this: Heart, sessionId: string): void {
     const info = this.sessions.get(sessionId);
     if (info?.kind === "head" && info.role !== "operator" && !info.chat?.archivedAt)

@@ -210,6 +210,13 @@ export async function postControl(
   return data;
 }
 
+/**
+ * What `boros say` prints when the heart restarted while its Head answered (boros#1717): the heart stored the message
+ * before the turn, and takes it up again after the restart in the same chat (ADR 0118).
+ */
+export const SAY_STORED =
+  "boros restarted while its Head answered: your message is stored, and boros answers it after the restart in the chat you wrote to (the project's Boros Head chat, or the global chat for `boros say global`). Read the answer there; do not send the message again.";
+
 /** Send a control request to the heart on this Mac; resolves to its reply, rejects with its error. */
 export async function sendControl(deps: ControlDeps, request: ControlRequest): Promise<string> {
   const data = await postControl(deps, request.path, request.body);
@@ -218,10 +225,7 @@ export async function sendControl(deps: ControlDeps, request: ControlRequest): P
     return typeof value === "string" ? value : "";
   };
   // A head turn cut short (the heart restarting under it) leaves no answer: never print an empty one (FIX-228).
-  if (request.path === "/api/cli/say" && !field("reply").trim())
-    throw new HeartAnswerError(
-      "the head gave no answer (the heart may have restarted during its turn): your message was delivered; read the answer in the boros chat, or say it again",
-    );
+  if (request.path === "/api/cli/say" && !field("reply").trim()) throw new HeartAnswerError(SAY_STORED);
   const bite = BiteAnswer.safeParse(
     typeof data === "object" && data !== null ? Reflect.get(data, "bite") : undefined,
   );
@@ -310,6 +314,17 @@ export function heartRestarting(e: unknown): boolean {
   return e instanceof HeartRestartingError || errorCodes(e).includes("ECONNREFUSED");
 }
 
+/**
+ * The socket errors of a connection the heart dropped after the request reached it (undici wraps them in
+ * TypeError("fetch failed")): the heart was restarting while it answered.
+ */
+const CUT_AFTER_SENDING = new Set(["ECONNRESET", "EPIPE", "UND_ERR_SOCKET", "UND_ERR_CLOSED"]);
+
+/** Whether the request reached the heart and its connection was then cut: never an error raised before sending. */
+export function cutAfterSending(e: unknown): boolean {
+  return !(e instanceof HeartAnswerError) && errorCodes(e).some((code) => CUT_AFTER_SENDING.has(code));
+}
+
 function messageOf(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
@@ -338,6 +353,10 @@ export async function runControl(command: string, deps: RunControlDeps): Promise
         const text = waitingMessage(waiting, deps.now?.() ?? new Date());
         return command === "status" ? { ok: true, text } : { ok: false, text };
       }
+      // A say the heart received and then lost its connection to (it restarted mid-answer): the message is stored and
+      // answered after the restart, so say where instead of a bare "fetch failed" (boros#1717). Only a connection cut
+      // after the request was sent proves that: an error before it (no CLI token, unreadable settings) is reported.
+      if (command === "say" && cutAfterSending(e)) return { ok: true, text: SAY_STORED };
       if (!WAITING_COMMANDS.has(command) || !heartRestarting(e)) return { ok: false, text: messageOf(e) };
       const waited = now() - started;
       if (waited >= limit) {

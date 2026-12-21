@@ -304,6 +304,11 @@ export class HeartLifecycle {
         fangs.set(`${r.info.project}/${r.info.cardId}`, r);
       else this.carryOn(r);
     }
+    // What the user asked a Head and the restart cut is taken up now, before the cards are recovered (boros#1717):
+    // a Head turn the kept supervisor still runs is finished by carryOn instead.
+    this.reclaimHeadMessages(
+      new Set(reattached.filter((r) => r.turn !== null && isChat(r.info)).map((r) => r.info.id)),
+    );
     // Kept leases hold what their cards have now, even if GitHub cannot be listed below (FIX-136).
     this.repairLeases();
     const leases = this.d.db.all<{ project: string; card_id: string }>("SELECT project, card_id FROM leases");
@@ -400,12 +405,19 @@ export class HeartLifecycle {
   carryOn(this: Heart, r: Reattached): void {
     const { info, turn } = r;
     // An operator's session is stored as a head but is no chat: it finishes its turn and ends (boros#793).
-    if ((info.kind === "head" && info.role !== "operator") || info.kind === "global") {
+    if (isChat(info)) {
       if (info.kind === "global") this.heads.set("", info.id);
+      // Under way: the update waits for it, and its message is not taken up a second time (boros#1717).
+      if (turn) this.reattachedTurnStarted(info.id);
       if (turn)
         this.inBackground(
           turn.then(async (t) => {
-            if (!t.isError) await this.handleHeadOutput(info.project, t.text, info.id);
+            try {
+              if (!t.isError) await this.handleHeadOutput(info.project, t.text, info.id);
+            } finally {
+              // The message the turn answered is settled, or taken up again (boros#1717).
+              this.settleReattachedTurn(info.id, t.isError);
+            }
           }),
           `the head turn of chat ${info.id} after the restart`,
         );
@@ -820,4 +832,9 @@ export class HeartLifecycle {
         ),
       }));
   }
+}
+
+/** A Head's chat (a project's head or the global one); an operator's session is stored as a head but is no chat. */
+function isChat(info: { kind: string; role: string }): boolean {
+  return (info.kind === "head" && info.role !== "operator") || info.kind === "global";
 }

@@ -127,8 +127,42 @@ export class HeartInterviews {
     info: SessionInfo,
     text: string,
     from: "user" | "heart",
-    opts: { round?: number; resuming?: QuotaPause; reporting?: boolean } = {},
+    opts: { round?: number; resuming?: QuotaPause; reporting?: boolean; message?: string } = {},
   ): Promise<void> {
+    // An update that ends Head sessions holds new Head turns (boros#1717): the message is stored for after the
+    // restart. A quota pause's retry stays paused and is sent again later; a message taken up again is never held.
+    if (this.headTurnsHeld() && opts.message === undefined) {
+      if (!opts.resuming) this.storeHeadMessage(info, text, from);
+      return;
+    }
+    // The user's message is recorded before its turn, so a restart that cuts the turn never loses it (ADR 0118).
+    const message =
+      opts.message ?? (from === "user" ? this.recordHeadMessage(info, text, "user", "running") : undefined);
+    this.headTurnStarted(message);
+    // How the message ended: answered, failed with why, or left for the restart to take up again (null).
+    let outcome: { state: "answered" | "failed"; reason?: string } | null = null;
+    try {
+      outcome = await this.sendHeadTurn(info, text, from, opts);
+    } catch (e) {
+      // Cut by the update or restart under way: the restart takes it up again.
+      if (!this.headTurnsHeld() && !this.updater.isRestarting())
+        outcome = { state: "failed", reason: e instanceof Error ? e.message : String(e) };
+      throw e;
+    } finally {
+      this.headTurnEnded(message);
+      if (message !== undefined && outcome !== null)
+        this.moveHeadMessage(message, outcome.state, outcome.reason);
+    }
+  }
+
+  /** The turn of headTurn, once it may start: how its message ended, or null when a restart is to take it up. */
+  async sendHeadTurn(
+    this: Heart,
+    info: SessionInfo,
+    text: string,
+    from: "user" | "heart",
+    opts: { round?: number; resuming?: QuotaPause; reporting?: boolean },
+  ): Promise<{ state: "answered" | "failed"; reason?: string } | null> {
     this.headTurns.set(info.id, (this.headTurns.get(info.id) ?? 0) + 1);
     const interview = this.interviews.unpause(info.id);
     // A head chat's waiting message ends its pause only when it is answered (FIX-242): any other turn, the heart's
@@ -147,19 +181,21 @@ export class HeartInterviews {
       if (turn.escalated) {
         // The supervision gave the interview's attempt up (HEART-123): its text is boros's, not the head's.
         this.interviewEscalated(info.project, info.id, turn.escalated.reason);
-        return;
+        return { state: "answered", reason: "escalated" };
       }
+      // A quota pause takes the message over: its own stored retry sends it again (boros#797).
+      const handedOver = { state: "failed", reason: "paused for quota: the pause sends it again" } as const;
       if (turn.quota) {
         const refusal = { runtime: info.runtime, ...turn.quota };
-        if (this.pauseInterview(info.project, info.id, refusal, message, paused)) return;
-        if (this.pauseHead(info, refusal, message, paused, sent)) return;
+        if (this.pauseInterview(info.project, info.id, refusal, message, paused)) return handedOver;
+        if (this.pauseHead(info, refusal, message, paused, sent)) return handedOver;
       }
       if (paused) {
         // A try that failed for another reason answered nothing either: it stays paused until the next one.
         if (turn.isError) {
           const refusal = { runtime: info.runtime, window: paused.window, resetsAt: null };
-          if (this.pauseInterview(info.project, info.id, refusal, message, paused)) return;
-          if (opts.resuming && this.pauseHead(info, refusal, message, paused, sent)) return;
+          if (this.pauseInterview(info.project, info.id, refusal, message, paused)) return handedOver;
+          if (opts.resuming && this.pauseHead(info, refusal, message, paused, sent)) return handedOver;
         } else {
           if (opts.resuming) this.answeredHead(info.id, opts.resuming);
           // A failover during the send can have moved the live session to another runtime: restore that one.
@@ -168,7 +204,11 @@ export class HeartInterviews {
         }
       }
       accepted = !turn.isError;
+      // A turn that failed while an update ends the Head sessions (or the heart restarts) was cut by it: the
+      // restart takes its message up again (boros#1717).
+      if (turn.isError && (this.headTurnsHeld() || this.updater.isRestarting())) return null;
       await this.handleHeadOutput(info.project, turn.text, info.id, opts.round, opts.reporting);
+      return turn.isError ? { state: "failed", reason: "the turn failed" } : { state: "answered" };
     } finally {
       if (holding) {
         this.unpausing.delete(info.id);

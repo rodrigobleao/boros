@@ -52,3 +52,16 @@ describe("scheduler.batteryMinPercent (boros#1555)", () => {
       expect(schedulerSection.safeParse({ ...older, batteryMinPercent: bad }).success).toBe(false);
   });
 });
+
+describe("scheduler.updateHeadTurnMinutes (boros#1717)", () => {
+  it("defaults to 5 minutes, also for a settings file from before it", () => {
+    expect(schedulerSection.parse(older).updateHeadTurnMinutes).toBe(5);
+  });
+
+  it("accepts 0 to 30 minutes and rejects anything else", () => {
+    expect(schedulerSection.parse({ ...older, updateHeadTurnMinutes: 0 }).updateHeadTurnMinutes).toBe(0);
+    expect(schedulerSection.parse({ ...older, updateHeadTurnMinutes: 30 }).updateHeadTurnMinutes).toBe(30);
+    for (const bad of [-1, 31, "5"])
+      expect(schedulerSection.safeParse({ ...older, updateHeadTurnMinutes: bad }).success).toBe(false);
+  });
+});

@@ -187,6 +187,18 @@ export interface UpdaterDeps {
   /** How long changes are collected before the drain starts (ms). Defaults to 0: the drain starts at once. */
   batchMs?: () => number;
   /**
+   * Whether a Head turn is under way in this process (boros#1717): an update that ends Head sessions waits for it, at
+   * most `headWaitMs`, once the cards' drain is over.
+   */
+  headTurning?: () => boolean;
+  /**
+   * Hold new Head turns (`true`) while an update that ends Head sessions waits for the ones under way, or let them start
+   * again (`false`) when the update does not restart after all. A message sent meanwhile is stored for after the restart.
+   */
+  holdHeads?: (held: boolean) => void;
+  /** How long an update that ends Head sessions waits for a Head turn under way (ms). Defaults to 5 minutes. */
+  headWaitMs?: () => number;
+  /**
    * Keeps the work of every running card so it resumes after the restart; called right before it. Turns still under
    * way past the drain deadline are aborted first.
    */
@@ -265,6 +277,8 @@ export class Updater {
   /** The commit something else moved the checkout to, found while work was running. */
   private moved: string | null = null;
   private drainSince: number | null = null;
+  /** Since when Head turns are held for an update that ends Head sessions (ms); null while they start freely. */
+  private headsSince: number | null = null;
   private updating = false;
   /** The steps of overlapping ticks run one at a time, in order. */
   private queue: Promise<unknown> = Promise.resolve();
@@ -544,6 +558,22 @@ export class Updater {
     return this.d.drainMs?.() ?? 10 * 60_000;
   }
 
+  private headWaitMs(): number {
+    return this.d.headWaitMs?.() ?? 5 * 60_000;
+  }
+
+  /** Let Head turns start again, if they were held. */
+  private releaseHeads(): void {
+    if (this.headsSince === null) return;
+    this.headsSince = null;
+    this.d.holdHeads?.(false);
+  }
+
+  /** Whether new Head turns are held for an update that ends Head sessions (boros#1717). */
+  holdingHeads(): boolean {
+    return this.headsSince !== null;
+  }
+
   private batchMs(): number {
     return this.d.batchMs?.() ?? 0;
   }
@@ -681,6 +711,8 @@ export class Updater {
     const deadline = this.drainSince + this.drainMs();
     const busy = this.d.busy();
     if (busy && this.unsafe()) {
+      // Head turns are held only right before the restart: never for the whole wait on unsafe work.
+      this.releaseHeads();
       // Past its limit the gate stays closed: reviews wait at it, and so are checkpointed instead of held for ever.
       this.d.parkTurns?.(this.pastLimit() ? PARK_MARGIN_MS : null);
       // Records what it waits for past the deadline, even if nothing else asks whether the heart holds.
@@ -689,6 +721,16 @@ export class Updater {
     }
     if (replaces && busy) this.d.parkTurns?.(Math.max(0, deadline - this.now()) + PARK_MARGIN_MS);
     if (busy && replaces && this.now() < deadline && this.turning()) return "waiting";
+    // The restart ends every Head session (boros#1717): no new Head turn starts, and one under way gets
+    // updateHeadTurnMinutes to end; a turn still running then is taken up again after the restart.
+    if (replaces) {
+      if (this.headsSince === null) {
+        this.headsSince = this.now();
+        this.d.holdHeads?.(true);
+      }
+      if (this.now() < this.headsSince + this.headWaitMs() && (this.d.headTurning?.() ?? false))
+        return "waiting";
+    }
     // Applying holds again; work that turns unsafe meanwhile gets a window of its own (see `settle`).
     if (this.waited) this.heldAgain = this.now();
     this.gaveWayTo = null;
@@ -710,8 +752,11 @@ export class Updater {
       return to ? await this.restartOnto(git, to, to) : "current";
     } finally {
       this.updating = false;
-      // No restart after all (a failed or empty update): the agents start turns again.
-      if (!this.restarting) this.d.parkTurns?.(null);
+      // No restart after all (a failed or empty update): the agents start turns again, and so do the Heads.
+      if (!this.restarting) {
+        this.d.parkTurns?.(null);
+        this.releaseHeads();
+      }
       // An update that turned out to replace the supervisor waits again, as a drain (see restartOnto).
       if (!this.pending && this.moved === null && this.release === null) {
         this.plan = null;

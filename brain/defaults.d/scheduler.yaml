@@ -17,6 +17,10 @@ updateBatchMinutes: 45
 # A due self-update waits this long for a card in review or a merge while new cards keep starting; past it no new
 # card or review round starts until the update applies, and reviews under way are checkpointed between rounds.
 updateMaxWaitMinutes: 60
+# An update that ends Head sessions (it replaces the session supervisor) waits this long for a Head turn under
+# way; meanwhile no new Head turn starts and a message the user sends is stored and answered after the restart
+# (boros#1717). At most 30; 0 never waits (the cut turn is taken up again after the restart).
+updateHeadTurnMinutes: 5
 # Optimistic concurrency: up to this many cards may write the same file at once; conflicts are resolved when the
 # later card merges (1: any overlap between two writing cards waits). Lockfiles and changelogs never block;
 # migrations always do. Cards in CI, in the merge or waiting for their review write nothing: they count toward
