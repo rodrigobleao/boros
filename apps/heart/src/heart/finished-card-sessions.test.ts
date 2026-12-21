@@ -1,6 +1,6 @@
 import type { SessionKind } from "@boros/shared";
 import { Card } from "@boros/shared";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { approve, newCard, replaceHeart, report, setup, stopHeart, until } from "../../test/heart-setup";
 import { Heart } from "../heart";
 import { FINISHED_CARD_SINCE } from "./finished-card-sessions";
@@ -231,5 +231,29 @@ describe("the paths that finish a card end its sessions", () => {
     await t.heart.eventConsumers.idle();
     expect(t.backend.cards.get("app/ADOPT-1")?.status).toBe("done");
     expect(open(t, "ADOPT-1")).toEqual([]);
+  });
+});
+
+describe("the sweep on the heart's interval (sweep #158)", () => {
+  it("reports a sweep that throws as a problem and still wakes the tick", async () => {
+    const w = await world();
+    const order: string[] = [];
+    const failure = new Error("the sessions table is locked");
+    const problem = vi.spyOn(w.t.heart, "problem").mockImplementation(() => {
+      order.push("problem");
+    });
+    vi.spyOn(w.t.heart, "wake").mockImplementation(() => {
+      order.push("wake");
+    });
+    w.t.heart.start(20);
+    await w.t.heart.recovering;
+    // Every sweep throws from now on (the boot chain's own may still come): the interval's goes on to the tick.
+    vi.spyOn(w.t.heart, "endFinishedCardSessions").mockImplementation(() => {
+      order.push("sweep");
+      throw failure;
+    });
+    await until(() => order.includes("wake"));
+    expect(problem).toHaveBeenCalledWith(failure);
+    expect(order.join(",")).toContain("sweep,problem,wake");
   });
 });
