@@ -3,6 +3,7 @@ import {
   type EventName,
   type Incident,
   type LoggedEvent,
+  SIGNAL_SEVERITIES,
   type SignalSeverity,
 } from "@boros/shared";
 import { z } from "zod";
@@ -16,6 +17,7 @@ import {
 } from "../incidents";
 import { titleOf } from "../incidents/follow-up";
 import { postmortemReasons, postmortemRequest } from "../incidents/postmortem";
+import { formatWhen, notice } from "../notifications/format";
 import { incidentLevel } from "../notifications/route";
 import { CULPRIT_DETECTOR } from "../update/culprit";
 import { sameAlertCause } from "./problems";
@@ -152,7 +154,8 @@ export class HeartIncidents {
   /**
    * One incident change, one notification: the opening, each state change and the incident getting worse; a repeat
    * that only raises the count is no change, so it sends nothing. Only a critical incident pushes; any other is
-   * recorded in the inbox as passive, never pushed. Idempotent: the notification's id derives from the
+   * recorded in the inbox as passive, never pushed; the resolution of one a push reached is pushed too, whatever
+   * severity it ended with (`pushedToUser`, ADR 0116). Idempotent: the notification's id derives from the
    * event's `seq`, so an event delivered again (ADR 0072) is never stored or pushed twice. Changes older than the
    * consumer's start on this database send nothing, and neither does a change its producer told by itself: an
    * incident of `TOLD_ELSEWHERE`, or a problem raised (opened, worse, open again) whose own alert is stored
@@ -180,10 +183,51 @@ export class HeartIncidents {
     }
     const slug = incident.project === "" ? BOROS_SLUG : incident.project;
     const { title, body } = incidentNotification(incident, data);
+    // A resolution is pushed only when a push of this incident reached the user (ADR 0116): a quiet one resolves
+    // quietly, in the inbox, whatever severity it ends with.
+    const resolving = data.from !== null && data.from !== data.to && data.to === "resolved";
+    const level = resolving
+      ? (await this.pushedToUser(incident, new Date(event.at)))
+        ? "time_sensitive"
+        : "passive"
+      : incidentLevel(data.severity);
     await this.notifier.emit("heart.problem", title, body, `/p/${slug}/board`, {
-      level: incidentLevel(data.severity),
+      level,
       key: `incident-change:${event.seq}`,
     });
+  }
+
+  /**
+   * Whether a push about this incident reached a device since it opened: its opening, worsening or mitigation sent by
+   * the consumer, or its producer's own alert. Read from the stored notifications (`Notifier.sent` with `pushed`: routed
+   * to push, with no record of a failed delivery), so an incident pushed by a release before the resolutions followed
+   * this rule, one whose severity fell since, and an alert held back as passive or never delivered are each told
+   * apart from the history itself.
+   */
+  async pushedToUser(this: Heart, incident: Incident, at: Date): Promise<boolean> {
+    const name = titleOf(incident);
+    const titles = [
+      `Incident mitigated: ${name}`,
+      ...SIGNAL_SEVERITIES.flatMap((s) => [`Incident (${s}): ${name}`, `Incident worse (${s}): ${name}`]),
+    ];
+    const own = OWN_ALERTS[incident.detector];
+    const from = new Date(Date.parse(incident.openedAt) - (own?.heldFor ?? OWN_ALERT_WINDOW_MS));
+    const ended = this.endedBefore(incident);
+    const since = ended === null ? from : new Date(Math.max(from.getTime(), Date.parse(ended)));
+    const to = new Date(at.getTime() + OWN_ALERT_WINDOW_MS);
+    if (
+      this.notifier.sent("heart.problem", titles, new Date(Date.parse(incident.openedAt)), to, {
+        pushed: true,
+      })
+    )
+      return true;
+    if (!own) return false;
+    const alerts = own.titles(incident);
+    if (!own.tells) return this.notifier.sent(own.event, alerts, since, to, { pushed: true });
+    const { tells } = own;
+    return this.notifier
+      .sentBodies(own.event, alerts, since, to, { pushed: true })
+      .some((b) => tells(incident, b));
   }
 
   /**
@@ -356,16 +400,22 @@ export function incidentNotification(
   const name = titleOf(incident);
   const times = `${change.count} occurrence${change.count === 1 ? "" : "s"}`;
   if (change.from === null)
-    return { title: `Incident (${change.severity}): ${name}`, body: incident.summary.slice(0, 300) };
+    return { title: `Incident (${change.severity}): ${name}`, body: notice(name, incident.summary).body };
   if (change.from === change.to)
     return {
       title: `Incident worse (${change.severity}): ${name}`,
-      body: `${incident.summary.slice(0, 300)} (${times})`,
+      body: notice(name, incident.summary, `${times} so far.`).body,
     };
   if (change.to === "resolved")
     return {
       title: `Incident resolved: ${name}`,
-      body: `Quiet since ${incident.quietSince ?? incident.lastSeenAt}; ${times} since ${incident.openedAt}.`,
+      body: notice(
+        `It has been quiet since ${formatWhen(incident.quietSince ?? incident.lastSeenAt, { now: new Date() })}.`,
+        `${times} in all.`,
+      ).body,
     };
-  return { title: `Incident ${change.to}: ${name}`, body: `${incident.summary.slice(0, 300)} (${times})` };
+  return {
+    title: `Incident ${change.to}: ${name}`,
+    body: notice(name, incident.summary, `${times} so far.`).body,
+  };
 }

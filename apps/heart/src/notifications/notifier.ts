@@ -16,6 +16,7 @@ import * as webpush from "web-push";
 import type { Hub } from "../core/hub";
 import type { Db } from "../db/database";
 import type { SettingsStore } from "../settings/store";
+import { phoneView } from "./format";
 import { route } from "./route";
 
 /**
@@ -70,6 +71,14 @@ export function pushHealth(db: Db): PushHealth {
 }
 
 const PAGE_SIZE = 30;
+
+/**
+ * The kv prefix of a notification routed to push that no device received (`<prefix><id>`): written with the
+ * notification and removed once a device takes the push, so a failed send, a heart stopped in the middle and a heart
+ * with no subscription all leave it. `pushed` alone is only what the routing asked for. A notification stored before
+ * this record existed has none, and its `pushed` is believed as it always was.
+ */
+const UNDELIVERED = "push.undelivered:";
 
 /** The project a notification's link points into. */
 function projectOf(url: string | null): string | null {
@@ -133,20 +142,34 @@ export class Notifier {
   }
 
   /** Whether a notification of this event with one of these titles was stored between two moments, both included. */
-  sent(event: EventName, titles: readonly string[], from: Date, to: Date): boolean {
-    return this.sentBodies(event, titles, from, to).length > 0;
+  sent(
+    event: EventName,
+    titles: readonly string[],
+    from: Date,
+    to: Date,
+    options: { pushed?: boolean } = {},
+  ): boolean {
+    return this.sentBodies(event, titles, from, to, options).length > 0;
   }
 
   /** The bodies of the notifications of this event with one of these titles stored between two moments, both included. */
-  sentBodies(event: EventName, titles: readonly string[], from: Date, to: Date): string[] {
+  sentBodies(
+    event: EventName,
+    titles: readonly string[],
+    from: Date,
+    to: Date,
+    options: { pushed?: boolean } = {},
+  ): string[] {
     if (titles.length === 0) return [];
+    // `pushed` asks for a push a device received: one routed to push with no record of a failed delivery (`emit`).
     const rows = this.db.all<{ body: string }>(
       `SELECT body FROM notifications WHERE event = ? AND title IN (${titles.map(() => "?").join(",")})
-         AND at >= ? AND at <= ?`,
+         AND at >= ? AND at <= ?${options.pushed ? " AND pushed = 1 AND NOT EXISTS (SELECT 1 FROM kv WHERE key = ? || id)" : ""}`,
       event,
       ...titles,
       from.toISOString(),
       to.toISOString(),
+      ...(options.pushed ? [UNDELIVERED] : []),
     );
     return rows.map((row) => row.body);
   }
@@ -155,7 +178,10 @@ export class Notifier {
    * Store a notification and push it when its level and the period say so. `options.level` overrides the event's
    * configured level for this notification alone (an incident's comes from its severity, ADR 0096). `options.key`
    * makes it idempotent: the id is derived from the key, and a notification whose id is already stored is neither
-   * stored nor pushed again (an event consumer's handler delivered twice, ADR 0072).
+   * stored nor pushed again (an event consumer's handler delivered twice, ADR 0072). The push shows the phone view of
+   * the text (`phoneView`); the stored notification keeps the whole text for the detail screen. Resolves to whether
+   * a device received the push; a push no device received keeps its `UNDELIVERED` record, since `pushed` is only what
+   * the routing asked for.
    */
   async emit(
     event: EventName,
@@ -163,13 +189,15 @@ export class Notifier {
     body: string,
     url?: string,
     options: { level?: NotificationLevel; key?: string } = {},
-  ): Promise<void> {
+  ): Promise<boolean> {
     const keyed = options.key === undefined ? null : notificationId(options.key);
-    if (keyed !== null && this.get(keyed)) return;
+    if (keyed !== null && this.get(keyed)) return false;
     const n = this.settings.get().notifications;
     const at = this.now();
     const { period, level, push } = route(event, at, n, options.level);
     const id = keyed ?? randomUUID();
+    // Before the notification itself, so a pushed one is never stored without it; it goes when a device receives it.
+    if (push) this.db.kvSet(`${UNDELIVERED}${id}`, at.toISOString());
     this.db.run(
       "INSERT INTO notifications (id, event, level, period, title, body, url, pushed, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
       id,
@@ -183,9 +211,34 @@ export class Notifier {
       at.toISOString(),
     );
     this.hub.publish({ type: "notification", event, level, title, body, url });
-    const short = body.length > PUSH_BODY_MAX ? `${body.slice(0, PUSH_BODY_MAX - 1)}…` : body;
+    if (!push) return false;
+    const project = projectOf(url ?? null);
+    const shown = phoneView(title, body, {
+      now: at,
+      cardTitle: (card) => this.cardTitle(project, card),
+    });
+    const short =
+      shown.body.length > PUSH_BODY_MAX ? `${shown.body.slice(0, PUSH_BODY_MAX - 1)}…` : shown.body;
     // A tap opens this notification in the Inbox, where its actions are.
-    if (push) await this.push({ title, body: short, url: `/inbox/${id}` });
+    const delivered = await this.push({ title: shown.title, body: short, url: `/inbox/${id}` });
+    if (delivered > 0) this.db.run("DELETE FROM kv WHERE key = ?", `${UNDELIVERED}${id}`);
+    return delivered > 0;
+  }
+
+  /** A card's short title from the board cache, or null when the heart does not know the card. */
+  private cardTitle(project: string | null, card: string): string | null {
+    const row =
+      project === null
+        ? this.db.get<{ t: string | null }>(
+            "SELECT json_extract(json, '$.title') AS t FROM cards WHERE id = ? LIMIT 1",
+            card,
+          )
+        : this.db.get<{ t: string | null }>(
+            "SELECT json_extract(json, '$.title') AS t FROM cards WHERE project = ? AND id = ?",
+            project,
+            card,
+          );
+    return row?.t ?? null;
   }
 
   list(limit = 100): NotificationRecord[] {
@@ -289,14 +342,17 @@ export class Notifier {
     return pushHealth(this.db);
   }
 
-  private async push(payload: { title: string; body: string; url: string }): Promise<void> {
+  /** How many devices received the push. */
+  private async push(payload: { title: string; body: string; url: string }): Promise<number> {
     const subs = this.db.all<{ endpoint: string; json: string }>("SELECT * FROM push_subscriptions");
+    let delivered = 0;
     await Promise.all(
       subs.map(async (s) => {
         const key = `push.error:${s.endpoint}`;
         try {
           await webpush.sendNotification(JSON.parse(s.json), JSON.stringify(payload));
           this.db.run("DELETE FROM kv WHERE key = ?", key);
+          delivered += 1;
         } catch (err) {
           const e = err as { statusCode?: number; body?: string; message?: string };
           if (e.statusCode === 404 || e.statusCode === 410) {
@@ -317,6 +373,7 @@ export class Notifier {
         }
       }),
     );
+    return delivered;
   }
 
   /**

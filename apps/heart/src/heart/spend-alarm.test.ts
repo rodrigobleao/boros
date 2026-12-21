@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { Role, SessionKind } from "@boros/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { setup, stopHeart, until } from "../../test/heart-setup";
+import { phoneView } from "../notifications/format";
 import { SPEND_ALARM_TITLE, SPEND_ESCALATED_TITLE } from "./spend-alarm";
 
 afterEach(() => stopHeart());
@@ -112,7 +113,11 @@ describe("spend-rate alarm (HEART-168)", () => {
     expect(alarms).toHaveLength(1);
     expect(alarms[0]?.event).toBe("heart.problem");
     expect(alarms[0]?.level).toBe("time_sensitive");
-    expect(alarms[0]?.body).toContain("judge $30 (25 sessions, cards APP-");
+    expect(alarms[0]?.body).toContain("Spend is high: background work waits until");
+    // The phone shows it as written: both lines, with the amount held per hour.
+    const body = alarms[0]?.body ?? "";
+    expect(body).toMatch(/holding about \$\d+(\.\d+)?\/h\.\nThe \d+ cards? under way go on\.$/);
+    expect(phoneView(alarms[0]?.title ?? "", body, { now: new Date() }).body).toBe(body);
     expect(h.sessions.limiter.paused()).not.toBeNull();
     // The head heard the facts: the roles, the cards and the sessions.
     await until(() => a.t.fake.messages.some((m) => m.text.includes("## Spend alarm")));
@@ -249,10 +254,10 @@ describe("spend-rate alarm lets cards under way finish (FIX-255)", () => {
     a.spend("chew", "chew", "APP-1", 5);
     await h.tick();
     const [alarm] = a.alarms();
-    expect(alarm?.body).toContain("scope questions, research, other background work");
-    expect(alarm?.body).toContain("The 2 cards under way go on with reviews and fixes");
+    expect(alarm?.body).toContain("background work waits until");
+    expect(alarm?.body).toContain("The 2 cards under way go on.");
     // The background spend of the last hour: research $12 and the judge for a card not under way $35, not the review.
-    expect(alarm?.body).toContain("Effect: holds ~$47/h");
+    expect(alarm?.body).toContain("holding about $47/h");
   });
 
   it("holds new card starts too when spend keeps rising during the pause, never a card's later fang", async () => {
@@ -268,7 +273,7 @@ describe("spend-rate alarm lets cards under way finish (FIX-255)", () => {
     await h.tick();
     const escalated = h.notifier.list().filter((n) => n.title === SPEND_ESCALATED_TITLE);
     expect(escalated).toHaveLength(1);
-    expect(escalated[0]?.body).toContain("Ready cards do not start");
+    expect(escalated[0]?.body).toContain("Ready cards wait until");
     const fresh = a.startSession("fang", "fang", "APP-8", "APP-8");
     const again = a.startSession("fang", "fang", "APP-7", "APP-7");
     expect(h.sessions.limiter.waiting(fresh.id)).toBe(true);
