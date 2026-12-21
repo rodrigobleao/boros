@@ -6,6 +6,12 @@ All notable changes to boros are documented in this file. The format follows
 
 ## [Unreleased]
 
+## [0.4.85] - 2026-12-21
+
+### Added
+
+- List every card and action that did not wait in the digest, and document the irreversible-only rule (boros#1594)
+
 ## [0.4.84] - 2026-12-21
 
 ### Added
