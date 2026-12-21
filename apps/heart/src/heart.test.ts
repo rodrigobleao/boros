@@ -1112,7 +1112,7 @@ describe("write requests for protected paths", () => {
     await t.waiting();
     expect(t.heart.notifier.list()).toContainEqual(
       expect.objectContaining({
-        title: expect.stringMatching(/ needs your approval$/),
+        title: "Card APP-1 needs your approval",
         body: "It wants to write 1 protected file.\nApprove or reject it in the approvals panel.",
         url: "/p/app/fang/APP-1",
       }),
