@@ -135,7 +135,7 @@ export class HeartInterviews {
       if (!opts.resuming) this.storeHeadMessage(info, text, from);
       return;
     }
-    // The user's message is recorded before its turn, so a restart that cuts the turn never loses it (ADR 0117).
+    // The user's message is recorded before its turn, so a restart that cuts the turn never loses it (ADR 0118).
     const message =
       opts.message ?? (from === "user" ? this.recordHeadMessage(info, text, "user", "running") : undefined);
     this.headTurnStarted(message);

@@ -27,7 +27,7 @@ including lessons, skip the approval wait regardless of risk ([ADR 0113](../adr/
 sessions (one that replaces the session supervisor) waits for a Head turn under way, once the cards' drain is over.
 Meanwhile no new Head turn starts: a message you send is stored, the chat says its answer comes after the restart, and
 boros answers it then in the same chat. A turn still running at the deadline, or one a crash cut, is taken up again
-after the restart without repeating its actions ([ADR 0117](../adr/0117-head-message-state.md)). A `restart_heart`
+after the restart without repeating its actions ([ADR 0118](../adr/0118-head-message-state.md)). A `restart_heart`
 keeps the supervisor's sessions, so it does not wait.
 
 The `ci` section (boros#1421) holds `ci.infraReruns` (default 3, a whole number from 0): how many times a CI run that

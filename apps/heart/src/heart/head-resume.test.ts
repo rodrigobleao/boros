@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { replaceHeart, setup, stopHeart, until } from "../../test/heart-setup";
 import { Heart } from "../heart";
 import type { FakeScript } from "../runtimes/fake";
+import type { TurnResult } from "../sessions/manager";
 import type { HeadAction } from "../sessions/protocol";
 import {
   ANSWERING_STORED_NOTE,
@@ -74,7 +75,7 @@ function chat() {
   return { ...t, script, head, heard, notes, row, rows, cut, restart, answers, logins };
 }
 
-describe("the state of a user message (ADR 0117)", () => {
+describe("the state of a user message (ADR 0118)", () => {
   it("moves a message only along the ADR's transitions", () => {
     const t = chat();
     for (const from of STATES)
@@ -207,13 +208,73 @@ describe("a user message whose turn did not finish, at boot (boros#1717)", () =>
     expect(t.heard.filter((h) => h.includes("plan the login page"))).toHaveLength(1);
   });
 
-  it("stays running while the kept supervisor still runs its turn, and is answered when that turn ends", () => {
-    const t = chat();
-    const id = t.cut("plan the login page");
+  /**
+   * A boot whose kept supervisor still runs the chat's Head turn: carryOn awaits it, as recoverCards does with what
+   * sessions.reattach() returned. Resolve the turn with `end`.
+   */
+  function reattached(t: ReturnType<typeof chat>, text: string) {
+    const id = t.cut(text);
+    let end: (result: TurnResult) => void = () => {};
+    const turn = new Promise<TurnResult>((resolve) => {
+      end = resolve;
+    });
+    const info = t.heart.sessions.get(t.head.id);
+    if (!info) throw new Error("no head");
+    t.heart.carryOn({ info, turn });
     t.heart.reclaimHeadMessages(new Set([t.head.id]));
-    expect(t.row(id)?.state).toBe("running");
-    t.heart.settleReattachedTurn(t.head.id, false);
-    expect(t.row(id)?.state).toBe("answered");
+    return {
+      id,
+      end: async (isError = false) => {
+        end({ text: "answer", isError, costUsd: 0, tokens: 0 });
+        await t.heart.idle();
+      },
+    };
+  }
+
+  it("stays running while the kept supervisor still runs its turn, and is answered when that turn ends", async () => {
+    const t = chat();
+    const r = reattached(t, "plan the login page");
+    expect(t.row(r.id)?.state).toBe("running");
+    // The update that ends Head sessions waits for it.
+    expect(t.heart.headTurnsUnderWay()).toBe(1);
+    await r.end();
+    expect(t.row(r.id)?.state).toBe("answered");
+    expect(t.heart.headTurnsUnderWay()).toBe(0);
+  });
+
+  it("is not taken up a second time when a hold ends while the kept supervisor still runs its turn", async () => {
+    const t = chat();
+    const r = reattached(t, "plan the login page");
+    t.heart.holdHeadTurns(true);
+    t.heart.holdHeadTurns(false);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(t.row(r.id)?.state).toBe("running");
+    expect(t.heard.some((h) => h.includes("plan the login page"))).toBe(false);
+    await r.end();
+    await t.heart.idle();
+    expect(t.row(r.id)?.state).toBe("answered");
+    expect(t.heard.some((h) => h.includes("plan the login page"))).toBe(false);
+  });
+
+  it("settles only the message the kept turn answered, never a later one of the same chat", async () => {
+    const t = chat();
+    const r = reattached(t, "plan the login page");
+    // A later message whose turn this process runs (still running when the kept turn ends).
+    const later = t.heart.recordHeadMessage(t.head, "and the logout page", "user", "running");
+    t.heart.headTurnStarted(later);
+    await r.end();
+    expect(t.row(r.id)?.state).toBe("answered");
+    expect(t.row(later)?.state).toBe("running");
+    t.heart.headTurnEnded(later);
+  });
+
+  it("is taken up again once when the kept turn fails", async () => {
+    const t = chat();
+    const r = reattached(t, "plan the login page");
+    await r.end(true);
+    await t.heart.idle();
+    expect(t.heard.filter((h) => h.includes("plan the login page"))).toHaveLength(1);
+    expect(t.row(r.id)?.state).toBe("answered");
   });
 
   it("ends failed, and says so, when it was cut again after its last take-up", async () => {

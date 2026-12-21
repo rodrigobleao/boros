@@ -1,4 +1,4 @@
-# 0117. A user message to a Head has a stored state, and a restart takes it up again
+# 0118. A user message to a Head has a stored state, and a restart takes it up again
 
 - Status: accepted
 - Date: 2026-12-21
@@ -48,8 +48,10 @@ and what was stored is answered at once.
 **Boot takes cut messages up again.** Right after the supervisor's sessions are attached again, and before any card is
 recovered, every `running` or `resumed` message whose Head turn is not still running in the kept supervisor becomes
 `interrupted`. The chat says at once that boros restarted and is resuming the request. A turn the kept supervisor
-still runs is finished by `carryOn`, which settles its message. Each `interrupted` or `stored` message is then
-claimed (`resumed`, once) and taken up in its own chat, revived from its history:
+still runs is finished by `carryOn`: it counts as a Head turn under way (an update that ends Head sessions waits
+for it), only the messages it answered are settled when it ends, and ending a hold never takes them up again. Each
+`interrupted` or `stored` message is then claimed (`resumed`, once) and taken up in its own chat, revived from its
+history:
 
 1. The batches its chat left unfinished are claimed first, so the boot's own batch resumption leaves them alone. They
    are finished through `resumeBatch`, which never repeats an action that took effect (`effectOf`). A batch waits for

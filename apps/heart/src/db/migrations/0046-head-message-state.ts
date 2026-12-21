@@ -1,7 +1,7 @@
 import type { Migration } from "./migration";
 
 /**
- * Each user message sent to a Head and the state of its answer (boros#1717, ADR 0117): a restart, a crash or a
+ * Each user message sent to a Head and the state of its answer (boros#1717, ADR 0118): a restart, a crash or a
  * replaced supervisor never loses one. Additive (ADR 0061).
  */
 export const migration: Migration = {

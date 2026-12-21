@@ -432,7 +432,6 @@ describe("say, reply and retry while the heart restarts", () => {
         new TypeError("fetch failed", {
           cause: Object.assign(new Error("closed"), { code: "UND_ERR_SOCKET" }),
         }),
-      () => new TypeError("fetch failed"),
     ]) {
       const r = restarting(1, cut);
       const out = await runControl("say", r.deps);
@@ -441,6 +440,24 @@ describe("say, reply and retry while the heart restarts", () => {
       expect(out.text).toContain("your message is stored");
       expect(out.text).toContain("Boros Head chat");
       // Never sent again: the heart already has it.
+      expect(r.sent.count).toBe(1);
+    }
+  });
+
+  it("reports a say that failed before its request reached the heart, never as stored", async () => {
+    const before = [
+      // No CLI token (cli/index.ts deps()).
+      new Error("no CLI token at /home/.boros/cli-token: start the heart once (it creates it)"),
+      // Settings that cannot be read.
+      new Error("settings.yaml: web.port: Expected number, received string"),
+      // A fetch that failed without a connection cut after sending.
+      new TypeError("fetch failed"),
+      new TypeError("fetch failed", { cause: Object.assign(new Error("dns"), { code: "ENOTFOUND" }) }),
+    ];
+    for (const error of before) {
+      const r = restarting(1, () => error);
+      const out = await runControl("say", r.deps);
+      expect(out).toEqual({ ok: false, text: error.message });
       expect(r.sent.count).toBe(1);
     }
   });

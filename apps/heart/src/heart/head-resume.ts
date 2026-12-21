@@ -4,7 +4,7 @@ import type { Heart } from "../heart";
 import { perHeart, registerHeartModule } from "./registry";
 
 /**
- * What the user asks a Head is never lost to a restart (boros#1717, ADR 0117). Each user message is a row of
+ * What the user asks a Head is never lost to a restart (boros#1717, ADR 0118). Each user message is a row of
  * `head_messages` with the state of its answer:
  *
  * - `stored`: it arrived while an update that ends Head sessions held new Head turns; it is answered after the restart
@@ -54,8 +54,16 @@ export const ANSWERING_STORED_NOTE = "boros is answering the message you sent wh
 export const RELEASED_NOTE = "The update did not restart boros after all: it is answering your message now.";
 const CUT_AGAIN = `boros restarted again while it resumed your message (${MAX_RESUMES} times): it was not answered. Send it again.`;
 
-/** This process's view: whether Head turns are held, how many run, and the messages whose turn runs here. */
-const turns = perHeart(() => ({ held: false, running: 0, live: new Set<string>() }));
+/**
+ * This process's view: whether Head turns are held, how many run, the messages whose turn runs here, and the turns a
+ * kept supervisor ran across the restart (by chat, with the messages they answer), which carryOn finishes.
+ */
+const turns = perHeart(() => ({
+  held: false,
+  running: 0,
+  live: new Set<string>(),
+  carried: new Map<string, Set<string>>(),
+}));
 
 export class HeartHeadResume {
   /** Head turns under way in this process: an update that ends Head sessions waits for them. */
@@ -84,6 +92,17 @@ export class HeartHeadResume {
     const state = turns(this);
     state.running++;
     if (message) state.live.add(message);
+  }
+
+  /**
+   * A Head turn a kept supervisor ran across the restart, which carryOn now awaits: it counts as under way (the
+   * update waits for it) and the messages it answers are never taken up a second time.
+   */
+  reattachedTurnStarted(this: Heart, sessionId: string): void {
+    const state = turns(this);
+    if (state.carried.has(sessionId)) return;
+    state.carried.set(sessionId, new Set());
+    state.running++;
   }
 
   headTurnEnded(this: Heart, message: string | undefined): void {
@@ -169,12 +188,20 @@ export class HeartHeadResume {
    * stay running, and carryOn settles them when the turn ends.
    */
   reclaimHeadMessages(this: Heart, turning: Set<string>, why: "boot" | "released" = "boot"): void {
-    const live = turns(this).live;
+    const { live, carried } = turns(this);
     const cut = this.d.db.all<HeadMessageRow>(
       "SELECT * FROM head_messages WHERE state IN ('running', 'resumed') ORDER BY created_at",
     );
     for (const row of cut) {
-      if (live.has(row.id) || turning.has(row.session_id)) continue;
+      if (live.has(row.id)) continue;
+      if (turning.has(row.session_id) || carried.has(row.session_id)) {
+        // Its turn still runs in the kept supervisor: carryOn settles it, and no later reclaim takes it up.
+        const answers = carried.get(row.session_id) ?? new Set<string>();
+        carried.set(row.session_id, answers);
+        answers.add(row.id);
+        live.add(row.id);
+        continue;
+      }
       if (row.state === "resumed" && row.attempts >= MAX_RESUMES) {
         if (this.moveHeadMessage(row.id, "failed", "cut again while it resumed") && row.origin === "user")
           this.chatNote(row, CUT_AGAIN);
@@ -201,17 +228,22 @@ export class HeartHeadResume {
     }
   }
 
-  /** The turn a kept supervisor ran across the restart ended: its message is answered, or taken up again. */
+  /**
+   * The turn a kept supervisor ran across the restart ended: the messages it answered (and only those, never one a
+   * later turn of the chat runs) are answered, or taken up again.
+   */
   settleReattachedTurn(this: Heart, sessionId: string, failed: boolean): void {
-    const rows = this.d.db.all<{ id: string }>(
-      "SELECT id FROM head_messages WHERE session_id = ? AND state IN ('running', 'resumed')",
-      sessionId,
-    );
-    for (const row of rows) {
-      if (!failed) this.moveHeadMessage(row.id, "answered");
-      else if (this.moveHeadMessage(row.id, "interrupted", "its turn failed across the restart"))
+    const state = turns(this);
+    const answers = state.carried.get(sessionId);
+    if (!answers) return;
+    state.carried.delete(sessionId);
+    state.running = Math.max(0, state.running - 1);
+    for (const id of answers) {
+      state.live.delete(id);
+      if (!failed) this.moveHeadMessage(id, "answered");
+      else if (this.moveHeadMessage(id, "interrupted", "its turn failed across the restart"))
         this.inBackground(
-          this.resumeHeadMessage(row.id, this.sessionBatchesLeft(sessionId)),
+          this.resumeHeadMessage(id, this.sessionBatchesLeft(sessionId)),
           `taking up a message of chat ${sessionId}`,
         );
     }

@@ -407,6 +407,8 @@ export class HeartLifecycle {
     // An operator's session is stored as a head but is no chat: it finishes its turn and ends (boros#793).
     if (isChat(info)) {
       if (info.kind === "global") this.heads.set("", info.id);
+      // Under way: the update waits for it, and its message is not taken up a second time (boros#1717).
+      if (turn) this.reattachedTurnStarted(info.id);
       if (turn)
         this.inBackground(
           turn.then(async (t) => {
