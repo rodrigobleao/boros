@@ -188,10 +188,6 @@ export class RunnerParking {
     const window: QuotaWindow = quota.window === "weekly" ? "weekly" : "session";
     const runtime = this.d.sessions.get(sessionId)?.runtime ?? null;
     const now = this.clock();
-    // The refusal the card waits on now, whatever window or runtime an earlier pause of it was on (boros#1699).
-    const refusals = lastRefusals.get(this) ?? new Map();
-    lastRefusals.set(this, refusals);
-    refusals.set(sessionId, { runtime, window });
     const next = nextWakeup({
       now,
       previous: this.d.wakeups?.get(project.slug, card.id) ?? null,
@@ -231,6 +227,11 @@ export class RunnerParking {
         `Paused: the runtime's ${window} quota is used up. The card continues by itself at ${at}; ${every}.`,
       );
     }
+    // The refusal the card waits on now, whatever window or runtime an earlier pause of it was on (boros#1699). Kept
+    // only while it waits: a loop, a park, a cancel or a failed wait leave no record behind.
+    const refusals = lastRefusals.get(this) ?? new Map<string, Refusal>();
+    lastRefusals.set(this, refusals);
+    refusals.set(sessionId, { runtime, window });
     const key = `${project.slug}/${card.id}`;
     const wakeAt = next.wakeAt.getTime();
     const waiting = quotaWaits.get(this) ?? new Set<string>();
@@ -248,6 +249,9 @@ export class RunnerParking {
       // Woken while an update closed the turn gate: it still runs nothing, so it stays a card a restart checkpoints
       // until the gate opens. A reviewer's resend does not pass the gate by itself (boros#1704).
       await this.atTurnGate();
+    } catch (error) {
+      refusals.delete(sessionId);
+      throw error;
     } finally {
       waiting.delete(key);
       if (rescue) {
@@ -255,7 +259,11 @@ export class RunnerParking {
         else this.resumable.forget("fang", project.slug, card.id);
       }
     }
-    return this.cancelledWhy(project, card) ? "cancelled" : "resumed";
+    if (this.cancelledWhy(project, card)) {
+      refusals.delete(sessionId);
+      return "cancelled";
+    }
+    return "resumed";
   }
 
   /** Wait in this process until the card's stored wake-up (or, without one, its wake time) is due, or it is woken. */

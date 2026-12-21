@@ -247,7 +247,7 @@ export interface RunnerDeps {
    * A card paused for quota had a turn accepted again: the window has room, so everything else waiting on it may
    * resume. `since` is when the card's pause began.
    */
-  quotaRestored?: (runtime: RuntimeId, window: QuotaWindow, since: Date) => void;
+  quotaRestored?: (runtime: RuntimeId, window: QuotaWindow | null, since: Date) => void;
   /** A card passed its token budget and was given more without asking: the user audits it afterwards. */
   budgetExtended?: (project: Project, card: Card, detail: string) => void;
   /**
