@@ -52,16 +52,25 @@ export function refusedWindows(log: Pick<Db, "all" | "kvGet">, runtime: RuntimeI
   return WINDOWS.filter((window) => {
     // The open pause is current state (ADR 0072): the record kept when it opened outlives the pruning of its event.
     if (log.kvGet(openKey(runtime, window))) return true;
-    const [last] = log.all<{ kind: string }>(
-      `SELECT kind FROM events
-       WHERE card IS NULL AND kind IN ('quota.refused', 'quota.reset')
-         AND json_extract(data, '$.runtime') = ? AND json_extract(data, '$.window') = ?
-       ORDER BY seq DESC LIMIT 1`,
-      runtime,
-      window,
-    );
-    return last?.kind === "quota.refused";
+    return lastQuotaEvent(log, runtime, window)?.kind === "quota.refused";
   });
+}
+
+/** The last `quota.refused` or `quota.reset` event of a runtime's window in the log, or null. */
+function lastQuotaEvent(
+  log: Pick<Db, "all">,
+  runtime: RuntimeId,
+  window: QuotaWindow,
+): { seq: number; kind: string } | null {
+  const [last] = log.all<{ seq: number; kind: string }>(
+    `SELECT seq, kind FROM events
+     WHERE card IS NULL AND kind IN ('quota.refused', 'quota.reset')
+       AND json_extract(data, '$.runtime') = ? AND json_extract(data, '$.window') = ?
+     ORDER BY seq DESC LIMIT 1`,
+    runtime,
+    window,
+  );
+  return last ?? null;
 }
 
 export class RecordingUsageTracker extends UsageTracker {
@@ -122,8 +131,14 @@ export class RecordingUsageTracker extends UsageTracker {
     const reset = Number.isFinite(at) ? new Date(at).toISOString() : null;
     const key = `${runtime}/${window}`;
     if (this.refused.has(key) && this.refused.get(key) === reset) return;
+    const before = lastQuotaEvent(this.log, runtime, window)?.seq ?? 0;
+    this.events.record({ kind: "quota.refused", ...SYSTEM, data: { runtime, window, resetsAt: reset } });
+    // `record` never throws: the mark and the dedupe entry are kept only when this append reached the log (a refusal
+    // event newer than the window's last one before it), never because an earlier refusal is there. Otherwise a later
+    // accepted turn would narrate the end of a pause never told, and the next refusal is tried again.
+    const after = lastQuotaEvent(this.log, runtime, window);
+    if (after === null || after.seq <= before || after.kind !== "quota.refused") return;
     this.refused.set(key, reset);
     this.log.kvSet(openKey(runtime, window), reset ?? "open");
-    this.events.record({ kind: "quota.refused", ...SYSTEM, data: { runtime, window, resetsAt: reset } });
   }
 }
