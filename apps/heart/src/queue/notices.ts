@@ -1,5 +1,5 @@
 import type { EventName } from "@boros/shared";
-import { headline, notice } from "../notifications/format";
+import { headline, LINE_MAX, notice } from "../notifications/format";
 
 /** Approval requests arriving within this time of the first are told together. */
 export const APPROVAL_BATCH_MS = 60_000;
@@ -61,7 +61,7 @@ export class ApprovalNotices {
     const many = notice(
       `${batch.length} cards need your approval`,
       steps.length > 0
-        ? `Waiting because ${steps.map((s) => s.replace(/^waits for you because /, "")).join("; ")}.`
+        ? `Waiting because ${fitSteps(steps.map((s) => s.replace(/^waits for you because /, "")))}.`
         : batch.map((n) => splitStep(n.title).subject).join(", "),
       "Open Approvals to review each one.",
     );
@@ -78,4 +78,18 @@ export class ApprovalNotices {
 function splitStep(title: string): { subject: string; step: string | null } {
   const m = title.match(/^(.*) \(([^()]+)\)$/);
   return m ? { subject: m[1] ?? title, step: m[2] ?? null } : { subject: title, step: null };
+}
+
+/**
+ * The steps joined on one line of the notification: when they do not all fit in a line, the last ones become a count,
+ * so the line is never clipped through a step.
+ */
+function fitSteps(steps: string[]): string {
+  const lead = "Waiting because ".length;
+  for (let shown = steps.length; shown > 0; shown--) {
+    const rest = steps.length - shown;
+    const text = steps.slice(0, shown).join("; ") + (rest > 0 ? ` and ${rest} more` : "");
+    if (lead + text.length + 1 <= LINE_MAX) return text;
+  }
+  return `${steps.length} irreversible steps`;
 }
