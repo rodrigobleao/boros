@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { clockTime, requestUpdateNow, shownAnswer, updateLine, updateNowButton, waitText } from "./update";
 
 const at = new Date(2026, 11, 8, 14, 5).toISOString();
+/** The device's clock in these tests: the same day, before `at`. */
+const today = new Date(2026, 11, 8, 13, 30);
 
 describe("updateLine", () => {
   it("says nothing when no update is due", () => {
@@ -11,16 +13,60 @@ describe("updateLine", () => {
   });
 
   it("shows when batched merges apply and how many there are", () => {
-    expect(updateLine({ state: "batched", applyAt: at, merges: 3 })).toBe(
+    expect(updateLine({ state: "batched", applyAt: at, merges: 3 }, today)).toBe(
       "update batched: applies at 14:05 (3 merges)",
     );
-    expect(updateLine({ state: "batched", applyAt: at, merges: 1 })).toBe(
+    expect(updateLine({ state: "batched", applyAt: at, merges: 1 }, today)).toBe(
       "update batched: applies at 14:05 (1 merge)",
     );
   });
 
-  it("shows a drain with its deadline", () => {
-    expect(updateLine({ state: "draining", applyAt: at, merges: 0 })).toContain("before 14:05");
+  it("shows a drain with its deadline while it is still to come", () => {
+    expect(updateLine({ state: "draining", applyAt: at, merges: 0 }, today)).toBe(
+      "boros is updating itself: new cards wait; cards still running at 14:05 are checkpointed",
+    );
+  });
+
+  it("never says small cards may still start during a drain", () => {
+    const line = updateLine({ state: "draining", applyAt: at, merges: 0 }, today) ?? "";
+    expect(line).not.toMatch(/small|except|end before/);
+  });
+
+  it("names what a drain past its deadline waits for and since when, never the past time as a future one", () => {
+    const since = new Date(2026, 11, 8, 13, 35).toISOString();
+    const later = new Date(2026, 11, 8, 15, 0);
+    const line = updateLine(
+      { state: "draining", applyAt: at, merges: 0, waitsFor: { work: ["boros/BOR-1", "a merge"], since } },
+      later,
+    );
+    expect(line).toBe(
+      "boros is updating itself: new cards wait; since 13:35 it waits for boros/BOR-1, a merge",
+    );
+    expect(line).not.toContain("14:05");
+  });
+
+  it("never shows a past drain deadline as a time to come, even without what it waits for", () => {
+    const line =
+      updateLine({ state: "draining", applyAt: at, merges: 0 }, new Date(2026, 11, 8, 15, 0)) ?? "";
+    expect(line).toContain("past its 14:05 deadline");
+    expect(line).not.toContain("checkpointed at");
+    expect(line).not.toContain("running at 14:05");
+  });
+
+  it("shows the day with the time of a drain on another day than today", () => {
+    const tomorrow = new Date(2026, 11, 9, 0, 10).toISOString();
+    expect(
+      updateLine({ state: "draining", applyAt: tomorrow, merges: 0 }, new Date(2026, 11, 8, 23, 50)),
+    ).toBe(
+      "boros is updating itself: new cards wait; cards still running at Wed 9 Dec 00:10 are checkpointed",
+    );
+    const since = new Date(2026, 11, 7, 23, 40).toISOString();
+    expect(
+      updateLine(
+        { state: "draining", applyAt: at, merges: 0, waitsFor: { work: ["a merge"], since } },
+        new Date(2026, 11, 8, 15, 0),
+      ),
+    ).toBe("boros is updating itself: new cards wait; since Mon 7 Dec 23:40 it waits for a merge");
   });
 
   it("formats times on the device's clock with two digits", () => {
@@ -54,7 +100,7 @@ describe("updateLine past the batch window", () => {
   });
 
   it("keeps the time while the window is open", () => {
-    expect(updateLine(batch({ requested: false, waiting: null }))).toBe(
+    expect(updateLine(batch({ requested: false, waiting: null }), today)).toBe(
       "update batched: applies at 14:05 (2 merges)",
     );
   });

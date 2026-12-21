@@ -5,6 +5,17 @@ import { Git } from "../../git";
 import type { CardRunner } from "../runner";
 import { baseOf, QuotaParked, type QuotaPauseMatch } from "./support";
 
+/** The cards (project/card) of each runner waiting in this process for a quota reset (see `quotaPausedCards`). */
+const quotaWaits = new WeakMap<CardRunner, Set<string>>();
+
+/**
+ * The cards (project/card) waiting in this process for their runtime's quota to reset: no agent turn of theirs runs,
+ * and their wake-up is stored (HEART-23), so a restart checkpoints them and they resume when it is due (boros#1704).
+ */
+export function quotaPausedCards(runner: CardRunner): ReadonlySet<string> {
+  return quotaWaits.get(runner) ?? new Set();
+}
+
 /** Pausing cards for quota and parking them for other cards, and waking them again. */
 export class RunnerParking {
   /**
@@ -206,6 +217,9 @@ export class RunnerParking {
     }
     const key = `${project.slug}/${card.id}`;
     const wakeAt = next.wakeAt.getTime();
+    const waiting = quotaWaits.get(this) ?? new Set<string>();
+    quotaWaits.set(this, waiting);
+    waiting.add(key);
     await new Promise<void>((resolve) => {
       let timer: ReturnType<typeof setTimeout> | null = null;
       const done = () => {
@@ -225,7 +239,7 @@ export class RunnerParking {
       };
       this.pauses.set(key, { project: project.slug, runtime, window, wake: done });
       arm();
-    });
+    }).finally(() => waiting.delete(key));
     this.pauses.delete(key);
     return this.cancelledWhy(project, card) ? "cancelled" : "resumed";
   }

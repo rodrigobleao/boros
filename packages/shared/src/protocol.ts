@@ -881,7 +881,7 @@ export interface FeastProject {
 
 /**
  * A self-update of boros waiting to apply (FIX-75). `batched`: merges are collected and cards keep starting until
- * `applyAt`; `draining`: no new card starts but backfill, and cards still running at `applyAt` are checkpointed.
+ * `applyAt`; `draining`: no new card starts, and cards still running at `applyAt` are checkpointed.
  */
 export interface FeastUpdate {
   state: "batched" | "draining";
@@ -898,6 +898,14 @@ export interface FeastUpdate {
     batch: string;
     requested: boolean;
     waiting: FeastUpdateWait | null;
+  };
+  /**
+   * Present only on a drain past its deadline (boros#1704): what the update still waits for (cards in review, a merge,
+   * turns under way) and since when the drain started (ISO), so the board never shows the deadline as a time to come.
+   */
+  waitsFor?: {
+    work: string[];
+    since: string;
   };
 }
 

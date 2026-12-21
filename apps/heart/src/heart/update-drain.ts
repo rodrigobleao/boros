@@ -1,6 +1,7 @@
 import type { Card, FeastUpdate, Project } from "@boros/shared";
 import { clock } from "../connectivity/connectivity";
 import type { Heart } from "../heart";
+import { quotaPausedCards } from "../pipeline/runner/parking";
 import { reviewsAtGate } from "../pipeline/runner/reviewing";
 import type { BatchWait } from "../release/release";
 import type { RunSample } from "../scheduler/estimate";
@@ -13,19 +14,24 @@ import { anyOverlap, parseScope, type Scope } from "../scheduler/scope";
 export class HeartUpdateDrain {
   /**
    * Running cards in review: a restart cannot checkpoint them, so it waits for them. Not those waiting at the turn
-   * gate between rounds: nothing of theirs runs, so they are checkpointed and resume after the restart (FIX-256,
-   * ADR 0084).
+   * gate between rounds (FIX-256, ADR 0084), nor those paused for a quota reset, a rescue round's included
+   * (boros#1704): nothing of theirs runs, so they are checkpointed and resume after the restart, the paused ones once
+   * their stored wake-up is due.
    */
   inReview(this: Heart): string[] {
-    const waiting = reviewsAtGate(this.runner);
+    const atGate = reviewsAtGate(this.runner);
+    const quota = quotaPausedCards(this.runner);
     return this.busyCards().filter((key) => {
-      if (waiting.has(key)) return false;
+      if (atGate.has(key) || quota.has(key)) return false;
       const slash = key.indexOf("/");
       return this.cachedCard(key.slice(0, slash), key.slice(slash + 1))?.status === "review";
     });
   }
 
-  /** Names the running work a restart cannot checkpoint: cards in review, a merge, a rescue, an adoption. */
+  /**
+   * Names the running work a restart cannot checkpoint: cards in review, a merge, a rescue, an adoption. A card paused
+   * for quota is never one of them (boros#1704).
+   */
   restartBlockers(this: Heart): string[] {
     return [
       ...this.inReview(),
@@ -73,7 +79,19 @@ export class HeartUpdateDrain {
   /** The self-update waiting to apply, for the board, or null when none is due. */
   feastUpdate(this: Heart): FeastUpdate | null {
     const drain = this.updater.drain();
-    if (drain) return { state: "draining", applyAt: new Date(drain.deadline).toISOString(), merges: 0 };
+    if (drain) {
+      const update: FeastUpdate = {
+        state: "draining",
+        applyAt: new Date(drain.deadline).toISOString(),
+        merges: 0,
+      };
+      // Past its deadline the time is gone: the board names what the update waits for, and since when (boros#1704).
+      if (this.now().getTime() < drain.deadline) return update;
+      return {
+        ...update,
+        waitsFor: { work: this.drainWaitsFor(), since: new Date(drain.since).toISOString() },
+      };
+    }
     const batch = this.updater.batch();
     if (this.updater.holding()) return null;
     if (batch)
@@ -96,6 +114,14 @@ export class HeartUpdateDrain {
           : null,
       },
     };
+  }
+
+  /** What a drain past its deadline waits for: the work a restart cannot checkpoint, else the turns under way. */
+  drainWaitsFor(this: Heart): string[] {
+    const blockers = this.restartBlockers();
+    if (blockers.length > 0) return blockers;
+    const turns = this.runner.turnsRunning();
+    return turns.length > 0 ? turns.map((key) => `${key}'s turn under way`) : ["the restart"];
   }
 
   /**
@@ -145,7 +171,11 @@ export class HeartUpdateDrain {
     const drain = this.updater.drain();
     if (running === 0 || !drain)
       return "Update: boros is updating itself; new cards and interviews start after it.";
-    const left = Math.max(0, Math.ceil((drain.deadline - this.now().getTime()) / 60_000));
+    const now = this.now().getTime();
+    // Past its deadline "in 0 min" says nothing: the line names what it waits for and since when (boros#1704).
+    if (now >= drain.deadline)
+      return `Update pending: no new card or interview starts; since ${clock(new Date(drain.since))} it waits for ${this.drainWaitsFor().join(", ")}.`;
+    const left = Math.max(0, Math.ceil((drain.deadline - now) / 60_000));
     return `Update pending: no new card or interview starts; draining ${running} running card(s). In ${left} min any still running are checkpointed and continue after the restart.`;
   }
 }
