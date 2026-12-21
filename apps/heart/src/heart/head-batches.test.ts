@@ -290,25 +290,36 @@ describe("a lick all interview whose action keeps failing (FIX-242)", () => {
 describe("update_heart cut by its own restart (boros#1657)", () => {
   const update = { action: "update_heart", reason: "newest release" };
   type T = Awaited<ReturnType<typeof board>>;
-  /** updateNow answers `outcomes` in order; a null outcome is the process exiting inside it. */
+  /** updateNow answers `outcomes` in order, on every heart the test builds; a null outcome is the process exiting inside it. */
   function updating(t: T, outcomes: ("current" | null)[]) {
     let calls = 0;
-    t.heart.updater.updateNow = async () => {
+    const stub = async () => {
       const next = outcomes[calls++];
       if (next === null || next === undefined) return new Promise<never>(() => {});
       return { outcome: next, release: "v0.1.0", why: null } as never;
     };
-    return () => calls;
+    t.heart.updater.updateNow = stub;
+    return { calls: () => calls, stub };
+  }
+  /** The heart a restart boots: it answers updateNow like the one it replaces. */
+  async function reboot(t: T, stub: () => Promise<never>): Promise<Heart> {
+    t.heart.stop();
+    const next = new Heart(t.heart.d);
+    replaceHeart(next);
+    next.updater.updateNow = stub;
+    await next.recover();
+    return next;
   }
   it("does not replay the action its own restart cut, and posts nothing in the chat", async () => {
     const t = await board([update]);
-    const calls = updating(t, [null]);
+    const u = updating(t, [null]);
     void t.heart.chat(t.head.id, "go");
-    await until(() => calls() === 1);
+    await until(() => u.calls() === 1);
     expect(t.states()).toEqual(["running"]);
-    const next = await restart(t);
-    expect(calls()).toBe(1);
-    expect(t.states()).toEqual(["done"]);
+    const next = await reboot(t, u.stub);
+    await until(() => t.states().join() === "done");
+    await next.idle();
+    expect(u.calls()).toBe(1);
     const told = next.sessions
       .messages(t.head.id)
       .filter((m) => m.role === "system")
@@ -326,32 +337,46 @@ describe("update_heart cut by its own restart (boros#1657)", () => {
 
   it("runs the second of two identical updates as a fresh action when it was cut before its own audit", async () => {
     const t = await board([]);
-    const calls = updating(t, ["current", null]);
+    const u = updating(t, ["current", null]);
     loseAudit(t, 2);
     // A head's message runs a block written twice once, so the batch is opened as a restart finds it.
-    const id = t.heart.openBatch("app", t.head.id, [{ action: update }, { action: update }] as never, false, true);
+    const id = t.heart.openBatch(
+      "app",
+      t.head.id,
+      [{ action: update }, { action: update }] as never,
+      false,
+      true,
+    );
     void t.heart.runBatch(id);
-    await until(() => calls() === 2);
+    await until(() => u.calls() === 2);
     expect(t.states()).toEqual(["done", "running"]);
     // The first action's entry is not this action's: it runs again, once.
-    await restart(t);
-    expect(calls()).toBe(3);
+    await reboot(t, u.stub);
+    await until(() => u.calls() === 3);
+    expect(u.calls()).toBe(3);
   });
 
   it("ignores an identical entry another chat of the project made before the action began", async () => {
     const t = await board([update]);
-    const calls = updating(t, [null]);
-    loseAudit(t, 1);
+    const u = updating(t, [null]);
+    // The entry of the other chat is the first record; the action's own audit is the second and is lost.
+    loseAudit(t, 2);
     const summary = describeHeartAction(update as never);
     const stamp = t.heart.stampAudit.bind(t.heart);
     t.heart.stampAudit = (...args) => {
-      t.heart.undoLog.record({ project: "app", card: "heart", action: "update_heart", summary, before: null });
+      t.heart.undoLog.record({
+        project: "app",
+        card: "heart",
+        action: "update_heart",
+        summary,
+        before: null,
+      });
       stamp(...args);
     };
     void t.heart.chat(t.head.id, "go");
-    await until(() => calls() === 1);
-    await restart(t);
-    expect(t.db.all("SELECT position, state, result FROM head_actions")).toEqual([]);
-    expect(calls()).toBe(2);
+    await until(() => u.calls() === 1);
+    await reboot(t, u.stub);
+    await until(() => u.calls() === 2);
+    expect(u.calls()).toBe(2);
   });
 });

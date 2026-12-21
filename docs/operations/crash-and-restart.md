@@ -35,14 +35,17 @@ rescue or an adoption would be cut, and within `operator.restartMinIntervalMinut
 the next allowed time. Each restart is in the digest with its reason.
 
 `restart_heart` and `update_heart` end the process they run in, so their `head_actions` row stays `running`. At the next
-boot the batch's resume asks `effectOf` (`heart/head-batches.ts`) first: an undo-log entry of the chat with the
-action's summary, made since the batch opened, shows it ran, and the action ends `done` without running again. The
-announcement of the restart (`announceRestart`) is the only message about how it went.
+boot the batch's resume asks `effectOf` (`heart/head-batches.ts`) first. When the action starts, its row saves in
+`head_actions.result` the ids of the undo-log entries the chat's project already had since the batch opened
+(`stampAudit`). An entry of the action's summary that is not among them was made by this action, so it ran: the
+action ends `done` without running again, and posts nothing in the chat. A card action (`cancel_card`, `close_card`,
+`retry_card`, `update_card`, `promote_card`, `reply_fang`) is recognised the same way. The announcement of the restart
+(`announceRestart`) is the only message about how a heart action went.
 
 | Row state at boot | Audit entry of the batch | Outcome |
 | --- | --- | --- |
 | `running` | present | `done`, not run again: no second restart, no second `updateNow` ("already current") |
-| `running` | absent (the heart stopped before the action began) | runs once, as a fresh action |
+| `running` | absent, or only entries its row saw at its start (the heart stopped before the action audited) | runs once, as a fresh action |
 | `done`, `failed`, `not_run` | any | left as it ended; its result is told to the head again |
 | `waiting` or confirmed by a tap | any | never repeated: ended `not_run` or `failed` with a note |
 
