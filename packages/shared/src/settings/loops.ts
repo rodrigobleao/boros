@@ -8,7 +8,6 @@ export const loopsSection = z
   .object({
     /**
      * Cards nightly grooming may create for one project in one day; further creations are refused with that reason.
-     * Not applied yet: the grooming guard (boros#1187) reads it.
      */
     dailyCardCap: z.number().int().min(0).default(5),
   })
