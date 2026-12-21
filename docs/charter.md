@@ -1,4 +1,4 @@
-# Charter of boros 1.0
+# Charter of boros 0.5
 
 ## What boros is
 
@@ -14,6 +14,12 @@ What boros owns, because nothing else provides it:
 4. Routing between vendors and economy of quota.
 5. An operation that is simple to understand.
 6. Improvement of itself, with a budget cap and with proof.
+
+## Versions
+
+Version 0.4 is the prototype on the `main` branch. Version 0.5 is this rewrite. Version 1.0 is the release
+the owner declares stable, by hand. boros never gives itself that number, and neither does anyone working
+in this repository.
 
 ## What boros is not
 
@@ -38,7 +44,7 @@ The causes are in the central model: one object that does everything, state with
 into isolated cards. Changing that is not a refactor, so the kernel is rewritten. The knowledge is
 carried over. See "What comes from 0.4".
 
-## Scope of 1.0
+## Scope of 0.5
 
 Everything below is delivered through the API and the CLI. Screens are a separate track that starts after
 the API is stable.
@@ -60,7 +66,7 @@ the API is stable.
 
 - Screens and user experience. They come in their own track.
 - Certification. SOC 2 and ISO 27001 are audits of an organization, done by third parties over months.
-  Version 1.0 delivers a product that is ready to be audited.
+  Version 0.5 delivers a product that is ready to be audited.
 - Scale that was never measured. Several nodes are implemented and tested with two.
 - Many shallow integrations. One reference adapter per port, and a second to prove the port.
 - A vocabulary of its own. Common words, and a glossary of at most fifteen terms.
@@ -86,7 +92,7 @@ the API is stable.
 
 Each target has a measured baseline in 0.4 and is checked with the same scripts.
 
-| Indicator                                | 0.4, measured | 1.0 target     |
+| Indicator                                | 0.4, measured | 0.5 target     |
 | ---------------------------------------- | ------------- | -------------- |
 | Tokens per merged unit, median           | 2.8 million   | at most 0.3    |
 | Agent sessions per merged unit           | 6.5           | at most 2      |

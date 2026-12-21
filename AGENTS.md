@@ -1,7 +1,7 @@
 # Working in this repository
 
-boros is a thin, deterministic control plane over coding agents. This branch is the rewrite that becomes
-version 1.0. This file is a map. The rules themselves are enforced by `pnpm verify`, and each failure says
+boros is a thin, deterministic control plane over coding agents. This branch is version 0.5, a rewrite
+of the prototype. This file is a map. The rules themselves are enforced by `pnpm verify`, and each failure says
 how to fix it.
 
 ## Commands
@@ -78,7 +78,8 @@ events. The linter refuses the rest.
 
 - Work on `newBoros`. Never push to `main`, and never change the default branch: version 0.4 still
   updates itself from them.
-- Never create a tag of the form `vX.Y.Z`. Version 0.4 would install it. Use `v1.0.0-alpha.N`.
+- Never create a tag of the form `vX.Y.Z`. Version 0.4 would install it. Use `v0.5.0-alpha.N`.
+- Version 1.0 is declared only by the owner, by hand. Never name a release, a tag or a document 1.0.
 - Commits follow Conventional Commits: `feat(kernel): ...`, `fix(verify): ...`, `docs: ...`.
 
 ## Decisions

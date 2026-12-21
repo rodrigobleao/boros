@@ -1,4 +1,4 @@
-# The capability contract: what boros 0.4 does, seen from outside, and what happens to each item in 1.0.
+# The capability contract: what boros 0.4 does, seen from outside, and what happens to each item in 0.5.
 # Nothing is dropped in silence. `pnpm rules` validates this file:
 #   kept      the owner gets the same thing
 #   reshaped  the owner gets the same result in another form, described in `becomes`

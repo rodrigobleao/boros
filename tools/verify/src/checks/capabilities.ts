@@ -6,7 +6,7 @@ import type { Finding } from "../finding.ts";
 const identity = { id: z.string().min(1), capability: z.string().min(1) };
 
 /**
- * One line of the capability contract: something boros 0.4 does, and what happens to it in 1.0.
+ * One line of the capability contract: something boros 0.4 does, and what happens to it in 0.5.
  * A capability that changes shape must say what it becomes. One that goes away must say why and
  * what stands in its place, so nothing is dropped in silence.
  */

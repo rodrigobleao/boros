@@ -8,11 +8,14 @@ not stop to ask.
 
 ## Status
 
-This branch, `newBoros`, is the rewrite that becomes version 1.0. It is at phase 0: the harness, the first
-kernel types and the founding documents. It does not run agents yet.
+This branch, `newBoros`, is version 0.5: a rewrite of the prototype. It is at phase 0, with the harness, the
+first kernel types and the founding documents. It does not run agents yet.
 
-The `main` branch holds version 0.4, the prototype this rewrite replaces. It stays there, frozen, until 1.0
+The `main` branch holds version 0.4, the prototype this rewrite replaces. It stays there, frozen, until 0.5
 takes over.
+
+Version 1.0 is the release the owner declares stable, by hand. Nothing in this repository names a release
+1.0 before that.
 
 ## What is here
 
@@ -21,11 +24,11 @@ takes over.
 | `packages/kernel`               | The pure core: ids, envelopes of commands and events. No I/O, no clock, no randomness. |
 | `tools/verify`                  | Repository rules that a linter cannot express, checked by program.                     |
 | `lint-rules`                    | The project's own lint rules, each with fixtures that show what breaks it.             |
-| `docs/charter.md`               | Scope, non-goals, principles and targets of 1.0.                                       |
+| `docs/charter.md`               | Scope, non-goals, principles and targets of 0.5.                                       |
 | `docs/architecture.md`          | The map: layers, the dependency rule, where each kind of rule lives.                   |
 | `docs/glossary.md`              | The fifteen words of boros.                                                            |
 | `docs/adr`                      | Why each hard-to-reverse decision was taken.                                           |
-| `docs/parity/capabilities.yaml` | What 0.4 does, and what happens to each capability in 1.0.                             |
+| `docs/parity/capabilities.yaml` | What 0.4 does, and what happens to each capability in 0.5.                             |
 
 ## Verify
 

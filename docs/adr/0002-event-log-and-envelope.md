@@ -8,7 +8,7 @@ Version 0.4 kept the truth about the work in several places: GitHub issues with 
 tables and in-memory timers. The sidebar and the board showed different stories. A request to the planner
 was lost when the process restarted, because it was executed before it was recorded.
 
-Version 1.0 must also serve several people and organizations. Adding that to records that never carried
+Version 0.5 must also serve several people and organizations. Adding that to records that never carried
 an owner would mean migrating everything.
 
 ## Decision
