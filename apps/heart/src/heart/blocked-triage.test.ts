@@ -337,7 +337,7 @@ describe("blocked-card triage on a real run", () => {
       writes: () => ({ "src/a.ts": `turn ${++turns}\n` }),
     });
     // No rescue AI can start: the second round's fix stops the card for review_exhausted with no split asked (the cap
-    // and rounds without progress ask for one since ADR 0116).
+    // and rounds without progress ask for one since ADR 0117).
     t.settings.update({ quality: { approvalRisks: [] } });
     const start = t.heart.sessions.start.bind(t.heart.sessions);
     Object.assign(t.heart.sessions, {

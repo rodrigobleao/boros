@@ -336,7 +336,7 @@ export class HeartDigest {
     const quota = this.usage
       .all()
       .map((u) => `${u.runtime} session ${windowText(u.session)}, weekly ${windowText(u.weekly)}`);
-    // What the week's merged cards cost by review rounds, and the share of upkeep and rescue (boros#1703, ADR 0116).
+    // What the week's merged cards cost by review rounds, and the share of upkeep and rescue (boros#1703, ADR 0117).
     const until = this.now();
     const since = new Date(until.getTime() - SPEND_WINDOW_MS).toISOString();
     const spend = spendLine(this.d.db, projectSlug, {
@@ -490,7 +490,7 @@ function tokensText(n: number): string {
 const share = (part: number, whole: number): string => `${whole > 0 ? Math.round((100 * part) / whole) : 0}%`;
 
 /**
- * The digest's spend line (boros#1703, ADR 0116): what each card merged in the window cost (its tokens over every run,
+ * The digest's spend line (boros#1703, ADR 0117): what each card merged in the window cost (its tokens over every run,
  * and dollars when the runtime prices them), grouped by the review rounds it took, and the share of the window's
  * tokens spent on upkeep (lessons and sweep cards, `upkeep`) and on rescue sessions. Null when the window spent
  * nothing and merged nothing.

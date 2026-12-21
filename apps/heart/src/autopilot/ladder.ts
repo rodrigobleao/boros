@@ -5,12 +5,12 @@ import type { Approval, Proposal, Remedy, RemedyAsk } from "./remedy";
 
 /**
  * The words of the stop after a final round that still asks for changes (pipeline/runner/rescue-round.ts
- * finalRoundStop): the card cannot be split and waits in the digest for the user (ADR 0116).
+ * finalRoundStop): the card cannot be split and waits in the digest for the user (ADR 0117).
  */
 export const FINAL_ROUND_STOP = "after its final clean round";
 
 /**
- * Whether a stop ended a card's final clean round (ADR 0116): no remedy (triage, the operator's diagnosis, the
+ * Whether a stop ended a card's final clean round (ADR 0117): no remedy (triage, the operator's diagnosis, the
  * autopilot's ladder) retries, splits or cancels it.
  */
 export function finalRoundEnded(stop: { cause: string; reason: string } | null | undefined): boolean {
@@ -270,7 +270,7 @@ function owned(d: LadderDeps, project: Project, card: Card): { record: RecoveryR
   if (card.status !== "blocked" || d.running(project.slug, card.id)) return null;
   const record = d.recovery(project.slug, card.id);
   if (record?.dueAt) return null;
-  // A card that cannot be split had its final clean round: it waits in the digest for the user (ADR 0116).
+  // A card that cannot be split had its final clean round: it waits in the digest for the user (ADR 0117).
   if (finalRoundEnded(record)) return null;
   if (
     record?.cause === "review_exhausted" &&
@@ -431,7 +431,7 @@ async function apply(
       return { card: card.id, step, outcome: "split", reason };
     }
     if (r.unsplittable) {
-      // The card cannot be split: the heart gave it its final clean round on its branch, never a cancel (ADR 0116).
+      // The card cannot be split: the heart gave it its final clean round on its branch, never a cancel (ADR 0117).
       d.store.record(slug, card.id, situation, "split", `${reason}. It cannot be split: ${r.reason}`);
       d.note(
         slug,

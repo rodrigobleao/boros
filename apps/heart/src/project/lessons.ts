@@ -212,7 +212,7 @@ export class LessonStore {
   /**
    * The repositories whose lessons pull request is due: enough lessons wait, or the oldest has waited a day. After a
    * failed one, nothing is due for a day, however many wait; and a project that got `perDay` lessons pull requests in
-   * the last day gets no other until the day is over (ADR 0116).
+   * the last day gets no other until the day is over (ADR 0117).
    */
   due(perDay = Number.POSITIVE_INFINITY): Array<{ project: string; repo: string }> {
     const dayAgo = new Date(this.now().getTime() - LESSONS_INTERVAL_MS).toISOString();
@@ -229,7 +229,7 @@ export class LessonStore {
       .map(({ project, repo }) => ({ project, repo }));
   }
 
-  /** A lessons pull request of the project was opened: it counts against the day's upkeep (ADR 0116). */
+  /** A lessons pull request of the project was opened: it counts against the day's upkeep (ADR 0117). */
   started(project: string): void {
     const recent = this.recentStarts(project);
     this.db.kvSet(startedKey(project), [...recent, this.now().toISOString()].join("\n"));
@@ -342,7 +342,7 @@ interface Consolidation {
 
 const CONSOLIDATION_TITLE = "Consolidate the lessons learned in ";
 
-/** The title of a consolidation card: the lesson files it covers (ADR 0116: one card covers every file due). */
+/** The title of a consolidation card: the lesson files it covers (ADR 0117: one card covers every file due). */
 export const consolidationTitle = (...files: string[]): string => `${CONSOLIDATION_TITLE}${files.join(", ")}`;
 
 /** Whether a card is a consolidation card of lesson files. */
@@ -473,7 +473,7 @@ export class LessonsService {
     for (const due of this.d.store.due(perDay)) {
       const key = `${due.project}/${due.repo}`;
       if (this.publishing.has(key)) continue;
-      // At most `cardsPerDay` lessons pull requests a day per project (ADR 0116).
+      // At most `cardsPerDay` lessons pull requests a day per project (ADR 0117).
       const started = startedNow.get(due.project) ?? 0;
       if (this.d.store.startedToday(due.project) + started >= perDay) continue;
       const project = this.d.projects().find((p) => p.slug === due.project);
@@ -599,7 +599,7 @@ export class LessonsService {
   }
 
   /**
-   * One consolidation card covers every lesson file due (ADR 0116): a file is due once `consolidateAfter` lines were
+   * One consolidation card covers every lesson file due (ADR 0117): a file is due once `consolidateAfter` lines were
    * added to it since its last card, or once it holds more than `maxLines` lessons. A project gets at most
    * `cardsPerDay` consolidation cards a day; a file an open consolidation card covers waits for it, and every file
    * waits while another lessons pull request of the repository is open (the counts are kept). The card is an ordinary

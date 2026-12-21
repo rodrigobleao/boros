@@ -195,7 +195,7 @@ Codex first (once enabled), then `claude-opus`. The verifier, which checks a rev
 review role at the same risk and starts only when the review raised a blocking finding; a review without one starts
 no verifier session.
 
-**Review rounds** (ADR 0107, ADR 0116) continue while they make progress: a round makes progress when the open blocking
+**Review rounds** (ADR 0107, ADR 0117) continue while they make progress: a round makes progress when the open blocking
 findings of the pull request, counted by identity in the review ledger, fall below the previous round's.
 `quality.maxReviewRounds` (default 2, a whole number from 1) is how many reviews a medium or high risk card's fang
 fixes; every later fix runs on the rescue role's model, in a clean session briefed with every review's findings, and a
@@ -212,7 +212,7 @@ get `cards.defaultTokenBudget` like any other card; one stored earlier with the 
 `cards.defaultTokenBudget` too (`baseBudgetOf`). A confirmed correctness, security, acceptance or docs finding still
 open never merges.
 
-**Daily upkeep** (ADR 0116): `lessons.cardsPerDay` and `sweep.cardsPerDay` (default 1 each, a whole number from 1)
+**Daily upkeep** (ADR 0117): `lessons.cardsPerDay` and `sweep.cardsPerDay` (default 1 each, a whole number from 1)
 bound the upkeep cards a project gets in a rolling day. One lessons consolidation card covers every lesson file due
 (`lessons.consolidateAfter` lines added, or more than `lessons.maxLines` lessons), and `lessons.cardsPerDay` also
 bounds the lessons pull requests; one sweep card covers every sweep area due of a repository (taking items from each

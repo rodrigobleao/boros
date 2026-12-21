@@ -92,7 +92,7 @@ describe("the digest's idle Ready cards (boros#1553, ADR 0109)", () => {
   });
 });
 
-describe("the digest's spend line (boros#1703, ADR 0116)", () => {
+describe("the digest's spend line (boros#1703, ADR 0117)", () => {
   it("shows the cost per merged card grouped by review rounds, and the share of upkeep and rescue", async () => {
     const t = setup({ respond: () => report("done", { lessons: [] }) });
     const project = t.heart.projects.get("app");

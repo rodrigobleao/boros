@@ -49,7 +49,7 @@ New `correctness`, `security`, `acceptance` and `docs` findings, or ones without
 Review rounds continue while they make progress (ADR 0107): the open blocking findings, counted by their number in the
 review ledger, fall from one round to the next. The fang fixes the first `quality.maxReviewRounds` reviews of a medium
 or high risk card; every later fix is a **rescue round** by a stronger AI (ADR 0053). A low-risk card's fang fixes
-every round that made progress; from that level on, a rescue round fixes only a round that made none (ADR 0116). A
+every round that made progress; from that level on, a rescue round fixes only a round that made none (ADR 0117). A
 rescue round runs on the `rescue` role of the AI page (by default Fable, then Opus), briefed with every review's
 findings. There is no limit of one per card, and the card's rescue level is kept (kv `rescue-round:<project>/<card>`),
 so a retry or a restart starts at it again. Each rescue round starts in a clean session that resumes none of the card's
@@ -64,7 +64,7 @@ recorded (kv `usage.rescue:<project>/<card>`); a value that could not be measure
 If the branch's head commit cannot be read, the round does not start and records no rescue level. A normal review
 follows. Two rounds in a row without progress, or `quality.reviewRoundCap` rounds (default 5) whatever the progress,
 block the card for `review_exhausted` with a reason that asks for smaller cards: blocked-card triage (ADR 0093) splits
-it with the replan routine, each piece a card with its own review rounds (ADR 0116). A card that cannot be split (it
+it with the replan routine, each piece a card with its own review rounds (ADR 0117). A card that cannot be split (it
 writes one file or is already a piece of a split) gets one **final round** instead, in the same run: a clean rescue
 session with only the open findings (kv `final-round:<project>/<card>` records it before it starts, so a restart never
 gives a second one). A replan that gives one piece is no error: triage, or the autopilot's ladder, records the final

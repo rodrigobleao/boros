@@ -507,7 +507,7 @@ describe("autopilot ladder: cards blocked before it existed", () => {
   });
 });
 
-describe("autopilot ladder: a card that cannot be split (boros#1703, ADR 0116)", () => {
+describe("autopilot ladder: a card that cannot be split (boros#1703, ADR 0117)", () => {
   it("leaves a card that had its final clean round to the digest: no rewrite, no split, no cancel", async () => {
     const w = world();
     w.recovery.spendRescue("app", "APP-1");

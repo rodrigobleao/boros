@@ -247,13 +247,13 @@ export function classify(input: {
       ? { action: "hold", reason: `${why}; the human was already told, so its automatic retry is dropped` }
       : { action: "escalate", reason: why, brief: IRREVERSIBLE_OPTIONS };
   }
-  // A card that cannot be split had its one final clean round (ADR 0116): its digest entry holds the reason, and
+  // A card that cannot be split had its one final clean round (ADR 0117): its digest entry holds the reason, and
   // neither a retry nor a split runs on it.
   if (finalRoundEnded(stop))
     return {
       action: "defer",
       reason:
-        "it cannot be split and had its final clean round (ADR 0116): its digest entry holds the reason",
+        "it cannot be split and had its final clean round (ADR 0117): its digest entry holds the reason",
     };
   if (scopeTooWide(stop)) {
     if (history.split || input.alreadySplit)
@@ -677,7 +677,7 @@ async function split(heart: Heart, project: Project, card: Card, row: TriageRow)
     pieces = [card.id, ...saved.siblings.map((p) => p.id).filter((p) => p !== card.id)];
   } else {
     const r = await heart.replan(project, card, row.reason);
-    // One piece is no error (ADR 0116): the card cannot be split, so it goes back for its one final clean round.
+    // One piece is no error (ADR 0117): the card cannot be split, so it goes back for its one final clean round.
     if (!r.ok && r.unsplittable) return finalRound(heart, project, card, row, r.reason);
     if (!r.ok) {
       const text = escalationText(
@@ -723,7 +723,7 @@ async function split(heart: Heart, project: Project, card: Card, row: TriageRow)
 }
 
 /**
- * A card whose replan gave one piece cannot be split (ADR 0116): its final clean round is recorded as due and it goes
+ * A card whose replan gave one piece cannot be split (ADR 0117): its final clean round is recorded as due and it goes
  * back to Ready on its branch, where its next review that asks for changes is fixed once by the strongest AI; if that
  * round's review still asks for changes, the card goes to the digest. Audited, never told to the user as an error.
  */

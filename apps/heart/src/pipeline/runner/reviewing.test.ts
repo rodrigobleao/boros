@@ -517,7 +517,7 @@ const tracked = (id: number, state: TrackedFinding["state"], extra: Partial<Trac
 
 const step = (over: Partial<Parameters<typeof nextRoundStep>[0]>) =>
   nextRoundStep({
-    // ADR 0107's rule, which medium and high risk keep; low risk has its own (ADR 0116).
+    // ADR 0107's rule, which medium and high risk keep; low risk has its own (ADR 0117).
     risk: "medium",
     round: 1,
     open: 3,
@@ -701,7 +701,7 @@ describe("review rounds continue while they make progress (boros#1523)", () => {
   });
 });
 
-describe("review rounds spend less on late rounds (boros#1703, ADR 0116)", () => {
+describe("review rounds spend less on late rounds (boros#1703, ADR 0117)", () => {
   const same = later([FIVE[0]]);
   const ONE_FILE = ["src/mod/f00.ts"];
 

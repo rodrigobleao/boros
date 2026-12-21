@@ -677,7 +677,7 @@ export class Heart extends mixins<HeartMethods>(...heartModules()) {
           const r = await this.replan(project, card, reason);
           if (!r.ok && r.unsplittable) {
             // A replan of one piece: the card cannot be split, so it gets its final clean round on its branch
-            // (ADR 0116) instead of a cancel.
+            // (ADR 0117) instead of a cancel.
             setFinalRound(this.d.db, project.slug, card.id, "due");
             await this.runner.prepareRetry(
               project,

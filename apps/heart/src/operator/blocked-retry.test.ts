@@ -319,7 +319,7 @@ describe("the operator's blocked-card diagnosis (boros#1455)", () => {
     expect(w.runtime.sessions).toEqual([]);
   });
 
-  it("never diagnoses a card that had its final clean round: it waits in the digest (boros#1703, ADR 0116)", async () => {
+  it("never diagnoses a card that had its final clean round: it waits in the digest (boros#1703, ADR 0117)", async () => {
     const w = world();
     w.recovery.spendRescue("app", "APP-1");
     w.block(

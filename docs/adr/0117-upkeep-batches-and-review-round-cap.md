@@ -1,4 +1,4 @@
-# 0116. Upkeep batches and the review round cap
+# 0117. Upkeep batches and the review round cap
 
 - Status: accepted
 - Date: 2026-12-21

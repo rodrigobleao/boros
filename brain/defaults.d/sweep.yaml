@@ -17,5 +17,5 @@ cardMinItems: 8
 cardMaxAgeDays: 3
 cardMaxItems: 10
 judgeAfterFailures: 2
-# At most cardsPerDay sweep cards a day per project (ADR 0116): one card covers every area due.
+# At most cardsPerDay sweep cards a day per project (ADR 0117): one card covers every area due.
 cardsPerDay: 1
