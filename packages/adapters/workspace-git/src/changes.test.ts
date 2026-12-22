@@ -1,9 +1,10 @@
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
 import { StreamIdSchema } from "@boros/kernel";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { gitOutput } from "./git.ts";
 import { GitWorkspaces } from "./git-workspaces.ts";
 import { createRepository } from "./testing/index.ts";
 
@@ -42,6 +43,22 @@ describe("what a stream changed", () => {
     const change = await workspaces.changes(project, first, head);
     expect([...change.paths].sort()).toEqual(["model.txt", "prices.txt"]);
     expect(change.lines).toBe(4);
+  });
+
+  it("counts the lines of the files as they are, whatever program the repository names to show them", async () => {
+    const { path } = await workspaces.prepare(project, first);
+    const marker = join(path, "..", "ran-a-program");
+    const program = `sh -c 'echo ran > ${marker}; echo CONVERTED'`;
+    await gitOutput(project.repository, ["config", "diff.external", program]);
+    await gitOutput(project.repository, ["config", "diff.reader.textconv", program]);
+    writeFileSync(join(path, ".gitattributes"), "*.txt diff=reader\n");
+    writeFileSync(join(path, "model.txt"), "a book\nanother book\na third\n");
+    const head = await workspaces.seal(project, first, label);
+
+    const change = await workspaces.changes(project, first, head);
+    expect([...change.paths].sort()).toEqual([".gitattributes", "model.txt"]);
+    expect(change.lines).toBe(4);
+    expect(existsSync(marker)).toBe(false);
   });
 
   it("is nothing when the stream committed nothing", async () => {
