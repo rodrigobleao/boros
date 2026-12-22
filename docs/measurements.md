@@ -348,5 +348,8 @@ in seven days.
 - What this does not show. Four requests are four, and they were chosen: small, at the edges of boros.
   Nothing here says how boros does with two streams at once, with a conflict, or with its own rules,
   which this installation holds back from it.
-- What is left behind: the workspace and the branch of a merged stream stay where they were. Nothing
-  removes them yet.
+- Each of the four streams left 890 megabytes on the disk after it reached the trunk: its workspace,
+  with the packages of the project installed, and its branch. Nothing removed them. A stream that
+  reaches the trunk now gives back its workspace, the copy that its gates read and its branch, and the
+  order to enter the trunk, given again after that, still answers that the stream is there. A stream
+  that is parked keeps everything, since it may be taken up again.

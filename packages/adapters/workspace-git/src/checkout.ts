@@ -1,7 +1,8 @@
 import { existsSync, lstatSync } from "node:fs";
 import { readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { Bound } from "./git.ts";
+import { type CommitId, CommitIdSchema } from "@boros/kernel";
+import { type Bound, git, gitOutput } from "./git.ts";
 
 /** The file that ties a workspace to its data in the repository. */
 const LINK = ".git";
@@ -47,4 +48,14 @@ export async function restoreLink(checkout: Bound): Promise<void> {
   if (isFile && (await readFile(link, "utf8")) === expected) return;
   await rm(link, { recursive: true, force: true });
   await writeFile(link, expected);
+}
+
+/** The commit that a checkout is on. */
+export async function headOf(checkout: Bound): Promise<CommitId> {
+  return CommitIdSchema.parse(await gitOutput(checkout.workTree, ["rev-parse", "HEAD"], checkout));
+}
+
+/** Whether one commit of a repository has another among the commits it grew from, or is that commit. */
+export async function isAncestor(repository: string, ancestor: string, descendant: string): Promise<boolean> {
+  return (await git(repository, ["merge-base", "--is-ancestor", ancestor, descendant])).ok;
 }

@@ -231,6 +231,10 @@ tables have versions, and a file that holds work is copied before its tables cha
 that copy aside and checks it as a whole, down to every merged stream being in the restored trunk, and
 `boros restore` puts it in place where nothing is yet.
 
+A stream keeps its workspace and its branch while it has work ahead of it, and while it is parked,
+since it may be taken up again. Once it is in the trunk it gives both back, with the copy that its
+gates read: what is left of it is its events, the evidence of its gates and the reports of its runs.
+
 `docs/adr/0016-the-store-may-be-on-another-machine.md` has the reasons, and what is not built.
 
 ## Dying at any moment

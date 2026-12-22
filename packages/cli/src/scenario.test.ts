@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { IsolationSchema, ProjectConfigSchema } from "@boros/application";
 import { StreamIdSchema } from "@boros/kernel";
 import { sandboxWorks } from "@boros/sandbox-srt";
-import { commitAt, fileAt, subjectsOf } from "@boros/workspace-git/testing";
+import { branchesOf, commitAt, fileAt, subjectsOf } from "@boros/workspace-git/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { overview, RequestSchema, submit, work } from "./commands.ts";
 import { compose } from "./compose.ts";
@@ -55,6 +55,9 @@ describe("a scripted request, with real git, a real database and a real gate", (
       expect(lines).toEqual([
         expect.stringMatching(/^books {2}merged at [0-9a-f]{10} {2}\(2 sessions, 0 tokens, \$0\.00, \d+s\)$/),
       ]);
+      // A stream that is in the trunk keeps nothing on the machine but its record: no folder, no branch.
+      expect(existsSync(join(installed.dataDir, "workspaces", "books"))).toBe(false);
+      expect(await branchesOf(repository, "boros/*")).toBe("");
     },
     TIMEOUT_MS,
   );

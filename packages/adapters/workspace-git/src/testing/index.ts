@@ -38,3 +38,8 @@ export function messageAt(repository: string, ref: string): Promise<string> {
 export function commitAt(repository: string, ref: string): Promise<string> {
   return gitOutput(repository, ["rev-parse", ref]);
 }
+
+/** The branches of a repository whose names match a pattern, one for each line. Nothing when there is none. */
+export function branchesOf(repository: string, pattern: string): Promise<string> {
+  return gitOutput(repository, ["branch", "--list", "--format=%(refname:short)", pattern]);
+}

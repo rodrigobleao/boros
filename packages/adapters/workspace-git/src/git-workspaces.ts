@@ -1,17 +1,12 @@
 import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { ProjectConfig, SealLabel, WorkspaceRef, Workspaces } from "@boros/application";
-import {
-  type Change,
-  type CommitId,
-  CommitIdSchema,
-  type IntegrationOutcome,
-  type StreamId,
-} from "@boros/kernel";
-import { checkoutAt, restoreLink } from "./checkout.ts";
+import type { Change, CommitId, IntegrationOutcome, StreamId } from "@boros/kernel";
+import { checkoutAt, headOf, restoreLink } from "./checkout.ts";
 import { exportTree } from "./export.ts";
 import { type Bound, git, gitOutput } from "./git.ts";
-import { backOnBranch, REBASE_RETRIES, type Retries, rebaseOn } from "./rebase.ts";
+import { integrateStream } from "./integrate.ts";
+import { REBASE_RETRIES, type Retries } from "./rebase.ts";
 
 /** Every stream works on its own branch, under this prefix. */
 const BRANCH_PREFIX = "boros/";
@@ -118,14 +113,6 @@ function inside(checkout: Bound, args: readonly string[]) {
 
 function outputInside(checkout: Bound, args: readonly string[]): Promise<string> {
   return gitOutput(checkout.workTree, args, checkout);
-}
-
-async function headOf(checkout: Bound): Promise<CommitId> {
-  return CommitIdSchema.parse(await outputInside(checkout, ["rev-parse", "HEAD"]));
-}
-
-async function isAncestor(repository: string, ancestor: string, descendant: string): Promise<boolean> {
-  return (await git(repository, ["merge-base", "--is-ancestor", ancestor, descendant])).ok;
 }
 
 /**
@@ -306,24 +293,17 @@ export class GitWorkspaces implements Workspaces {
     stream: StreamId,
     verified: CommitId,
   ): Promise<IntegrationOutcome> {
-    const checkout = await this.existing(project, stream);
-    const branch = `${BRANCH_PREFIX}${stream}`;
-    // A rebase that a dead process left half done, or done and off its branch, would make every
-    // later step fail or speak of a commit that the branch does not have.
-    await backOnBranch(checkout, branch);
-    const trunkRef = `refs/heads/${project.trunk}`;
-    const head = await headOf(checkout);
-    const trunk = await gitOutput(project.repository, ["rev-parse", trunkRef]);
-    if (await isAncestor(project.repository, head, trunk)) return { kind: "merged", commit: head };
-    // The branch moved after it was verified, as when a process died right after a rebase.
-    // What is there now did not pass the gates, so it goes back to them instead of into the trunk.
-    if (head !== verified) return { kind: "rebased", head };
-    if (await isAncestor(project.repository, trunk, head)) {
-      // Moves the trunk only if it is still where it was read. Otherwise someone else got in first.
-      const advanced = await git(project.repository, ["update-ref", trunkRef, head, trunk]);
-      if (advanced.ok) return { kind: "merged", commit: head };
-    }
-    const outcome = await rebaseOn(checkout, branch, project.trunk, this.retries);
-    return outcome === "conflict" ? { kind: "conflict" } : { kind: "rebased", head: await headOf(checkout) };
+    const checkout = await checkoutAt(project.repository, this.pathOf(stream));
+    if (checkout) await this.clearStaleLocks(project, checkout);
+    const leftovers = {
+      workspace: this.pathOf(stream),
+      exported: join(this.workspacesDir, EXPORTS_FOLDER, stream),
+      branch: `${BRANCH_PREFIX}${stream}`,
+    };
+    const { repository, trunk } = project;
+    return integrateStream(
+      { repository, trunk, stream, checkout, leftovers, retries: this.retries },
+      verified,
+    );
   }
 }

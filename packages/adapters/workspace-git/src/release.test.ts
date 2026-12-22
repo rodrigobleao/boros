@@ -1,0 +1,112 @@
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
+import { StreamIdSchema } from "@boros/kernel";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { git, gitOutput } from "./git.ts";
+import { GitWorkspaces } from "./git-workspaces.ts";
+import { commitAt, createRepository, fileAt } from "./testing/index.ts";
+
+/** Each of these tests runs a real git a few dozen times, beside the rest of the suite. */
+vi.setConfig({ testTimeout: 30_000 });
+
+const root = mkdtempSync(join(tmpdir(), "boros-release-"));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+const first = StreamIdSchema.parse("stream-1");
+const second = StreamIdSchema.parse("stream-2");
+const label = { ask: 1, step: 0, attempt: 1, title: "Add a file" };
+
+let cases = 0;
+let project: ProjectConfig;
+let workspaces: GitWorkspaces;
+let folder: string;
+
+beforeEach(async () => {
+  folder = join(root, `case-${++cases}`);
+  const repository = await createRepository(folder, { "README.md": "A shop.\n" });
+  project = ProjectConfigSchema.parse({ id: "shop", organization: "acme", repository });
+  workspaces = new GitWorkspaces(join(folder, "workspaces"));
+});
+
+async function work(stream: typeof first, file: string) {
+  const { path } = await workspaces.prepare(project, stream);
+  writeFileSync(join(path, file), "a book\n");
+  return workspaces.seal(project, stream, label);
+}
+
+/** What a stream still has on the machine: its folder, the copy for its gates, its branch, its entry in the repository. */
+async function leftOf(stream: typeof first) {
+  const path = join(folder, "workspaces", stream);
+  const listed = await gitOutput(project.repository, ["worktree", "list", "--porcelain"]);
+  return {
+    workspace: existsSync(path),
+    exported: existsSync(join(folder, "workspaces", ".exports", stream)),
+    branch: (
+      await git(project.repository, ["rev-parse", "--verify", "--quiet", `refs/heads/boros/${stream}`])
+    ).ok,
+    registered: listed.includes(`workspaces/${stream}\n`),
+  };
+}
+
+const NOTHING = { workspace: false, exported: false, branch: false, registered: false };
+const EVERYTHING = { workspace: true, exported: true, branch: true, registered: true };
+
+describe("a stream that reaches the trunk", () => {
+  it("gives back its workspace, the copy that its gates read, and its branch", async () => {
+    const sealed = await work(first, "model.txt");
+    await workspaces.export(project, first);
+    expect(await leftOf(first)).toEqual(EVERYTHING);
+
+    expect(await workspaces.integrate(project, first, sealed)).toEqual({ kind: "merged", commit: sealed });
+    expect(await leftOf(first)).toEqual(NOTHING);
+    expect(await commitAt(project.repository, "main")).toBe(sealed);
+    expect(await fileAt(project.repository, "main", "model.txt")).toBe("a book");
+  });
+
+  it("is said to be there when the order is given again, with nothing left to work in", async () => {
+    const sealed = await work(first, "model.txt");
+    await workspaces.integrate(project, first, sealed);
+
+    expect(await workspaces.integrate(project, first, sealed)).toEqual({ kind: "merged", commit: sealed });
+    expect(await leftOf(first)).toEqual(NOTHING);
+    expect(await commitAt(project.repository, "main")).toBe(sealed);
+  });
+
+  it("gives back what a boros left behind when it died right after it moved the trunk", async () => {
+    const sealed = await work(first, "model.txt");
+    await workspaces.export(project, first);
+    // The trunk was moved, and nothing else was done.
+    await gitOutput(project.repository, ["update-ref", "refs/heads/main", sealed]);
+
+    expect(await workspaces.integrate(project, first, sealed)).toEqual({ kind: "merged", commit: sealed });
+    expect(await leftOf(first)).toEqual(NOTHING);
+  });
+
+  it("leaves another stream as it is: the one that was only put on top of the trunk keeps everything", async () => {
+    const model = await work(first, "model.txt");
+    const endpoint = await work(second, "endpoint.txt");
+    await workspaces.export(project, second);
+    await workspaces.integrate(project, first, model);
+
+    expect(await workspaces.integrate(project, second, endpoint)).toMatchObject({ kind: "rebased" });
+    expect(await leftOf(second)).toEqual(EVERYTHING);
+    expect(await leftOf(first)).toEqual(NOTHING);
+  });
+});
+
+describe("a stream that is not in the trunk and has no workspace", () => {
+  it("is not said to have merged: its workspace is missing, and the trunk stays where it was", async () => {
+    const sealed = await work(first, "model.txt");
+    const trunk = await commitAt(project.repository, "main");
+    rmSync(join(folder, "workspaces", first), { recursive: true, force: true });
+
+    await expect(workspaces.integrate(project, first, sealed)).rejects.toThrow(
+      "The workspace of the stream stream-1 is missing.",
+    );
+    expect(await commitAt(project.repository, "main")).toBe(trunk);
+    // The branch still holds the work, so the workspace can be made again from it.
+    expect((await leftOf(first)).branch).toBe(true);
+  });
+});

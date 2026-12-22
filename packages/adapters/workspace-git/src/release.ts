@@ -1,0 +1,26 @@
+import { rm } from "node:fs/promises";
+import { git } from "./git.ts";
+
+/** What a stream leaves on the machine besides its commits. */
+export type Leftovers = {
+  /** The folder that its agents worked in. */
+  readonly workspace: string;
+  /** The copy of its files that its gates read, when they run in a container. */
+  readonly exported: string;
+  readonly branch: string;
+};
+
+/**
+ * Gives back what a stream worked in, once its commits are in the trunk: its workspace, the copy
+ * that its gates read, and its branch, whose commits the trunk now holds. The workspace of a
+ * project with its packages installed is most of a gigabyte, and a stream that is in the trunk never
+ * works again. Any of the three may be gone already, because the order that leads here may be given
+ * twice: nothing of this fails for what is not there.
+ */
+export async function release(repository: string, left: Leftovers): Promise<void> {
+  await rm(left.workspace, { recursive: true, force: true });
+  await rm(left.exported, { recursive: true, force: true });
+  // The repository forgets a workspace whose folder is gone.
+  await git(repository, ["worktree", "prune"]);
+  await git(repository, ["update-ref", "-d", `refs/heads/${left.branch}`]);
+}
