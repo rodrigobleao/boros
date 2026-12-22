@@ -1,0 +1,133 @@
+import {
+  addUsage,
+  type Instant,
+  NO_USAGE,
+  type ParkReason,
+  ParkReasonSchema,
+  RunUsageSchema,
+  totalTokens,
+} from "@boros/kernel";
+import { z } from "zod";
+import { stateOf, usageOf } from "./history.ts";
+import type { StoredEvent } from "./ports.ts";
+
+const count = z.number().int().nonnegative();
+const middle = z.number().nonnegative().optional();
+
+/**
+ * What the work of a project looked like over a time, read from its events and nothing else. These
+ * are the numbers that the charter sets targets for, so that a change to boros can be judged by
+ * what it did to them.
+ */
+export const WorkReportSchema = z.object({
+  streams: count,
+  merged: count,
+  /** The streams that are still under way, or wait for something. */
+  open: count,
+  /** How many streams stopped without reaching the trunk, by the reason they gave. */
+  parked: z.partialRecord(ParkReasonSchema, count),
+  /** Of the streams that reached the trunk, the median of each: sessions, tokens, cost and time from the request. */
+  sessionsPerMerged: middle,
+  tokensPerMerged: middle,
+  costMicroUsdPerMerged: middle,
+  msToMerge: middle,
+  /** What all the streams consumed, together. */
+  usage: RunUsageSchema,
+  /** The changes that a reviewer read, and how many of them were approved at the first reading. */
+  reviewed: count,
+  approvedAtFirstReading: count,
+  /** The streams that were handed to the rescue route, and how many of those reached the trunk. */
+  rescued: count,
+  rescuedAndMerged: count,
+  /** The steps that were committed, and how many of them without a run having to be repeated. */
+  steps: count,
+  stepsAtFirstRun: count,
+  /** The streams that boros planned, and the plannings that gave no plan. */
+  planned: count,
+  planningsFailed: count,
+});
+export type WorkReport = z.infer<typeof WorkReportSchema>;
+
+const HALF = 2;
+
+/** The middle value. Nothing when there is no value to speak of. */
+function median(values: readonly number[]): number | undefined {
+  if (values.length === 0) return undefined;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / HALF);
+  const upper = sorted[middle] ?? 0;
+  return sorted.length % HALF === 1 ? upper : ((sorted[middle - 1] ?? upper) + upper) / HALF;
+}
+
+function eventsOfType(history: readonly StoredEvent[], type: StoredEvent["body"]["type"]): number {
+  return history.filter((event) => event.body.type === type).length;
+}
+
+/** How the first review of a stream ended, when it had one that ended with a verdict. */
+function firstVerdict(history: readonly StoredEvent[]): "approved" | "rejected" | undefined {
+  const first = history.find(({ body }) => body.type === "ReviewPassed" || body.type === "ReviewRejected");
+  if (!first) return undefined;
+  return first.body.type === "ReviewPassed" ? "approved" : "rejected";
+}
+
+/** The steps of a stream that were committed, each with whether a run of it ever had to be repeated. */
+function stepsOf(history: readonly StoredEvent[]): { sealed: number; atFirstRun: number } {
+  const repeated = new Set<number>();
+  const sealed = new Set<number>();
+  for (const { body } of history) {
+    if (body.type === "StepRetryGranted") repeated.add(body.step);
+    if (body.type === "StepSealed") sealed.add(body.step);
+  }
+  return { sealed: sealed.size, atFirstRun: [...sealed].filter((step) => !repeated.has(step)).length };
+}
+
+function sessionsIn(history: readonly StoredEvent[]): number {
+  return history.filter(({ body }) => "usage" in body && body.usage !== undefined).length;
+}
+
+/**
+ * The report of the streams whose first event is at or after `since`. Each history is the events of
+ * one stream, in order.
+ */
+export function reportOf(histories: readonly (readonly StoredEvent[])[], since?: Instant): WorkReport {
+  const inTime = histories.filter((history) => {
+    const first = history[0];
+    return first !== undefined && (since === undefined || first.meta.occurredAt >= since);
+  });
+  const parked: Partial<Record<ParkReason, number>> = {};
+  const merged: (readonly StoredEvent[])[] = [];
+  let open = 0;
+  for (const history of inTime) {
+    const state = stateOf(history);
+    if (state.status === "merged") merged.push(history);
+    else if (state.status === "parked") parked[state.reason] = (parked[state.reason] ?? 0) + 1;
+    else open += 1;
+  }
+  const rescued = inTime.filter((history) =>
+    history.some(({ body }) => body.type === "StepRetryGranted" && body.rescue),
+  );
+  const verdicts = inTime.flatMap((history) => firstVerdict(history) ?? []);
+  const steps = inTime.map(stepsOf);
+  const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
+  return {
+    streams: inTime.length,
+    merged: merged.length,
+    open,
+    parked,
+    sessionsPerMerged: median(merged.map(sessionsIn)),
+    tokensPerMerged: median(merged.map((history) => totalTokens(usageOf(history)))),
+    costMicroUsdPerMerged: median(merged.map((history) => usageOf(history).costMicroUsd)),
+    msToMerge: median(
+      merged.map((history) => (history.at(-1)?.meta.occurredAt ?? 0) - (history[0]?.meta.occurredAt ?? 0)),
+    ),
+    usage: inTime.reduce((total, history) => addUsage(total, usageOf(history)), NO_USAGE),
+    reviewed: verdicts.length,
+    approvedAtFirstReading: verdicts.filter((verdict) => verdict === "approved").length,
+    rescued: rescued.length,
+    rescuedAndMerged: rescued.filter((history) => stateOf(history).status === "merged").length,
+    steps: sum(steps.map((each) => each.sealed)),
+    stepsAtFirstRun: sum(steps.map((each) => each.atFirstRun)),
+    planned: inTime.filter((history) => eventsOfType(history, "PlanningStarted") > 0).length,
+    planningsFailed: sum(inTime.map((history) => eventsOfType(history, "PlanningFailed"))),
+  };
+}

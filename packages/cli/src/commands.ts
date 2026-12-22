@@ -3,30 +3,38 @@ import { setTimeout as sleep } from "node:timers/promises";
 import {
   type Application,
   type CommandResult,
+  capsReached,
   handleCommand,
   nextWake,
   type ProjectConfig,
+  type ReachedCap,
+  reportOf,
   runUntilIdle,
   sessionsOf,
   stateOf,
   usageOf,
+  type WorkReport,
 } from "@boros/application";
 import {
   ActorSchema,
   CommandIdSchema,
   type Hold,
+  InstantSchema,
   IntentSchema,
   PlanSchema,
   type StreamCommand,
   type StreamId,
   StreamIdSchema,
   type StreamState,
+  totalTokens,
 } from "@boros/kernel";
 import { ScriptSchema } from "@boros/runtime-scripted";
 import { z } from "zod";
 import { OWNER, SHORT_COMMIT_CHARS } from "./constants.ts";
-import { usageShown } from "./format.ts";
+import { costShown, durationShown, tokensShown, usageShown } from "./format.ts";
 import { acquireInstanceLock } from "./instance-lock.ts";
+
+const MS_PER_DAY = 86_400_000;
 
 /**
  * A step as it is written in a request: what an agent is asked to do, in words. A step may bring a
@@ -137,12 +145,58 @@ function describeState(state: StreamState): string {
 export function overview(app: Application): Promise<string[]> {
   return app.store.transaction(async (tx) => {
     const lines: string[] = [];
+    const histories = [];
     for (const stream of await tx.streams()) {
       const history = await tx.eventsOf(stream);
+      histories.push(history);
       const sessions = sessionsOf(history);
       const consumed = sessions === 0 ? "" : `  (${usageShown(sessions, usageOf(history))})`;
       lines.push(`${stream}  ${describeState(stateOf(history))}${consumed}`);
     }
-    return lines;
+    return [...lines, ...capsReached(app, histories).map(capLine)];
   });
+}
+
+/** Why the streams of a project start nothing: the project spent what it may in seven days. */
+function capLine(cap: ReachedCap): string {
+  const until = new Date(cap.until).toISOString();
+  const money = `${costShown(cap.spentMicroUsd)} of the ${costShown(cap.capMicroUsd)}`;
+  return `project ${cap.project}  starts nothing until ${until}: it spent ${money} it may spend in seven days`;
+}
+
+/** The report of the work of a project, over the last days when a number of them is given. */
+export async function report(app: Application, project: ProjectConfig, days?: number): Promise<WorkReport> {
+  const since =
+    days === undefined ? undefined : InstantSchema.parse(Math.max(0, app.clock.now() - days * MS_PER_DAY));
+  const histories = await app.store.transaction(async (tx) => {
+    const all = [];
+    const origin = { organization: project.organization, project: project.id };
+    for (const stream of await tx.streamsOf(origin)) all.push(await tx.eventsOf(stream));
+    return all;
+  });
+  return reportOf(histories, since);
+}
+
+const shown = (value: number | undefined, show: (value: number) => string) =>
+  value === undefined ? "none yet" : show(value);
+
+/** A report as a person reads it. */
+export function reportLines(found: WorkReport): string[] {
+  const parked = Object.entries(found.parked).map(([reason, count]) => `${count} ${reason}`);
+  const stopped = parked.length === 0 ? "0 parked" : `parked: ${parked.join(", ")}`;
+  const median = [
+    shown(found.sessionsPerMerged, (value) => `${value} sessions`),
+    shown(found.tokensPerMerged, (value) => `${tokensShown(value)} tokens`),
+    shown(found.costMicroUsdPerMerged, costShown),
+    shown(found.msToMerge, (value) => `${durationShown(value)} to the trunk`),
+  ];
+  return [
+    `streams   ${found.streams}: ${found.merged} merged, ${found.open} under way, ${stopped}`,
+    `median    ${found.merged === 0 ? "no stream reached the trunk yet" : median.join(", ")}`,
+    `reviews   ${found.reviewed} changes read, ${found.approvedAtFirstReading} approved at the first reading`,
+    `steps     ${found.steps} committed, ${found.stepsAtFirstRun} at their first run`,
+    `rescues   ${found.rescued} streams handed to the rescue, ${found.rescuedAndMerged} of them merged`,
+    `plans     ${found.planned} streams planned by boros, ${found.planningsFailed} plannings that gave no plan`,
+    `spent     ${tokensShown(totalTokens(found.usage))} tokens, ${costShown(found.usage.costMicroUsd)}`,
+  ];
 }

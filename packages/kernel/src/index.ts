@@ -31,6 +31,7 @@ export {
   routeOf,
   streamBudgetMicroUsd,
 } from "./policy/policy.ts";
+export { type Cap, capOver, type Spend } from "./scheduling/cap.ts";
 export { holdsOf, nextRelease, type StreamSnapshot, selectStartable } from "./scheduling/schedule.ts";
 export { matchesAny, matchesGlob } from "./shared/glob.ts";
 export {
@@ -51,7 +52,14 @@ export {
 } from "./shared/ids.ts";
 export { type Instant, InstantSchema } from "./shared/instant.ts";
 export { accept, type Result, refuse } from "./shared/result.ts";
-export { MICRO_USD_PER_USD, MS_PER_MINUTE, MS_PER_SECOND, SECONDS_PER_MINUTE } from "./shared/units.ts";
+export {
+  MICRO_USD_PER_USD,
+  MS_PER_DAY,
+  MS_PER_MINUTE,
+  MS_PER_SECOND,
+  MS_PER_WEEK,
+  SECONDS_PER_MINUTE,
+} from "./shared/units.ts";
 export {
   type Answer,
   type GateOutcome,

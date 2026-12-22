@@ -1,3 +1,4 @@
+import { WorkReportSchema } from "@boros/application";
 import { TEST_PROJECT } from "@boros/application/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -153,6 +154,23 @@ describe("a request for work", () => {
     const huge = { intent: "x", steps: [{ title: "t", instructions: "y".repeat(1_100_000) }] };
     const tooLarge = await served.call("ana", "POST", `${shop}/requests`, huge);
     expect(tooLarge.status).toBe(413);
+  });
+});
+
+describe("the report of a project", () => {
+  it("says how its work went, to anyone who may read the project", async () => {
+    await served.call("ana", "POST", `${shop}/requests`, request);
+    await served.call("ana", "POST", `${shop}/requests`, request);
+    await served.work();
+
+    const report = await read(served.call("vera", "GET", `${shop}/report`), WorkReportSchema);
+    expect(report).toMatchObject({ streams: 2, merged: 2, open: 0, planned: 2, sessionsPerMerged: 2 });
+    expect(report.usage.costMicroUsd).toBeGreaterThan(0);
+
+    const none = await read(served.call("vera", "GET", "/v1/projects/blog/report"), WorkReportSchema);
+    expect(none).toMatchObject({ streams: 0, merged: 0 });
+    expect((await served.call("vera", "GET", `${shop}/report?days=0`)).status).toBe(400);
+    expect((await served.call("rui", "GET", `${shop}/report`)).status).toBe(404);
   });
 });
 

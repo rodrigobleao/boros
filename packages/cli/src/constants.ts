@@ -39,6 +39,9 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
   run [--wait]            work until nothing is left to do now; with --wait, also wait for a
                           runtime that is out of quota and go on when it takes work again
   status                  list the streams, where each one is and what it consumed
+  report [--days <n>] [--json]
+                          say how the work of the project went: what reached the trunk, in how
+                          many sessions and at what cost, and how the reviews ended
   stop                    end the runs and the gates under way; the next run starts them again
   quota                   say how much of the plan of the runtime is used, without spending any
   serve                   serve the API and work on what it is asked, until it is told to end

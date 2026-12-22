@@ -99,6 +99,19 @@ describe("the scheduler", () => {
     );
   });
 
+  it("never starts a stream that is held back, and gives its place to the next one", async () => {
+    await fc.assert(
+      fc.property(streams, policy, now, fc.array(fc.nat({ max: 11 })), (snapshots, limits, at, picks) => {
+        const heldBack = new Set(picks.flatMap((pick) => snapshots[pick]?.id ?? []));
+        const started = selectStartable(snapshots, limits, at, heldBack);
+        expect(started.filter((id) => heldBack.has(id))).toEqual([]);
+        const others = snapshots.filter((snapshot) => !heldBack.has(snapshot.id));
+        const room = Math.max(0, limits.maxConcurrentStreams - inFlight(snapshots));
+        expect(started).toEqual(selectStartable(others, limits, at).slice(0, room));
+      }),
+    );
+  });
+
   it("starts no run on a runtime that refused a review, until the instant it gave", () => {
     const onePlan = PlanSchema.parse([{ title: "Add the file", instructions: "Write it." }]);
     const room = PolicySchema.parse({ ...TEST_POLICY, maxConcurrentStreams: 2, review: { fromTier: "T0" } });

@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { type Application, type ProjectConfig, ProjectConfigSchema } from "@boros/application";
 import { backup, type Rehearsal, rehearse, restore } from "./backup.ts";
-import { overview, RequestSchema, submit, work } from "./commands.ts";
+import { overview, RequestSchema, report, reportLines, submit, work } from "./commands.ts";
 import { compose } from "./compose.ts";
 import {
   ACCESS_FILE,
@@ -34,6 +34,9 @@ type Invocation = {
   readonly projectFiles: readonly string[];
   readonly policyFile: string | undefined;
   readonly wait: boolean;
+  /** How many of the last days a report covers. All the work, when left out. */
+  readonly days: number | undefined;
+  readonly json: boolean;
   /** The file that says who may call the API. */
   readonly accessFile: string;
   readonly listen: string;
@@ -54,6 +57,8 @@ function invocation(): Invocation {
       project: { type: "string", multiple: true },
       policy: { type: "string" },
       wait: { type: "boolean", default: false },
+      days: { type: "string" },
+      json: { type: "boolean", default: false },
       access: { type: "string" },
       listen: { type: "string" },
       name: { type: "string" },
@@ -71,6 +76,8 @@ function invocation(): Invocation {
     projectFiles: values.project ?? [],
     policyFile: values.policy,
     wait: values.wait,
+    days: values.days === undefined ? undefined : Number(values.days),
+    json: values.json,
     accessFile: values.access ?? join(dataDir, ACCESS_FILE),
     listen: values.listen ?? DEFAULT_LISTEN,
     token: {
@@ -144,6 +151,12 @@ const COMMANDS: Readonly<Record<string, (asked: Asked) => Promise<number>>> = {
     return EXIT_OK;
   },
   serve: ({ asked, app }) => serveUntilTold(asked, app),
+  async report({ asked, app, project }) {
+    if (asked.days !== undefined && !(asked.days > 0)) return EXIT_USAGE;
+    const found = await report(app, project, asked.days);
+    for (const line of asked.json ? [JSON.stringify(found)] : reportLines(found)) say(line);
+    return EXIT_OK;
+  },
   async backup({ asked, project }) {
     if (!asked.argument) return EXIT_USAGE;
     const made = await backup(asked.dataDir, [project], resolve(asked.argument));

@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { handleCommand, type ProjectConfig } from "@boros/application";
+import { handleCommand, type ProjectConfig, reportOf } from "@boros/application";
 import {
   CommandIdSchema,
+  InstantSchema,
   IntentSchema,
   PlanSchema,
   type StreamCommand,
@@ -126,4 +127,26 @@ export async function exportCommands(call: Call): Promise<Reply> {
   const { organization } = call.principal;
   const rows = await call.app.store.transaction((tx) => tx.commandsAfter(organization, after, limit));
   return { status: OK, lines: rows.map(({ position, value }) => ({ position, ...value })) };
+}
+
+const MS_PER_DAY = 86_400_000;
+const MAX_REPORT_DAYS = 3_650;
+
+export const ReportQuerySchema = z.strictObject({
+  /** How many of the last days to report on. Left out, all the work of the project. */
+  days: z.coerce.number().int().positive().max(MAX_REPORT_DAYS).optional(),
+});
+
+/** How the work of a project went, from its events. */
+export async function reportWork(call: Call): Promise<Reply> {
+  const { organization, id: project } = projectOf(call);
+  const { days } = ReportQuerySchema.parse(call.query);
+  const now = call.app.clock.now();
+  const since = days === undefined ? undefined : InstantSchema.parse(Math.max(0, now - days * MS_PER_DAY));
+  const histories = await call.app.store.transaction(async (tx) => {
+    const all = [];
+    for (const stream of await tx.streamsOf({ organization, project })) all.push(await tx.eventsOf(stream));
+    return all;
+  });
+  return { status: OK, body: reportOf(histories, since) };
 }

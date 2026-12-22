@@ -22,6 +22,10 @@ const MAX_GATES = 12;
 
 const DEFAULT_TRUNK = "main";
 
+/** Less than this pays for no work at all, and more is not a cap anyone watches by the week. */
+const MIN_WEEKLY_BUDGET_USD = 0.01;
+const MAX_WEEKLY_BUDGET_USD = 1_000_000;
+
 /** A variable is a name as a shell accepts it, and a value short enough to be a path or a flag. */
 const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const MAX_VARIABLE_CHARS = 2_000;
@@ -66,6 +70,12 @@ export const ProjectConfigSchema = z
       .record(z.string().regex(VARIABLE_NAME), z.string().max(MAX_VARIABLE_CHARS))
       .refine((variables) => Object.keys(variables).length <= MAX_VARIABLES)
       .default({}),
+    /**
+     * What the work of the project may cost in any seven days. Once that is spent, no stream of the
+     * project starts anything until enough of it is more than seven days old. Work under way goes
+     * on. Left out, the project has no cap of its own.
+     */
+    weeklyBudgetUsd: z.number().min(MIN_WEEKLY_BUDGET_USD).max(MAX_WEEKLY_BUDGET_USD).optional(),
   })
   .readonly();
 export type ProjectConfig = z.infer<typeof ProjectConfigSchema>;

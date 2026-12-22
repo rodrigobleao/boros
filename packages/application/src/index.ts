@@ -1,4 +1,5 @@
 export { type BriefInput, briefOf } from "./brief.ts";
+export { capsReached, type ReachedCap } from "./caps.ts";
 export { dispatch, systemCommandMeta } from "./dispatch.ts";
 export { type CommandResult, handleCommand } from "./handle-command.ts";
 export { lastFindings, madeBy, originOf, sessionsOf, stateOf, usageOf } from "./history.ts";
@@ -26,6 +27,7 @@ export type {
 } from "./ports.ts";
 export { type GateSpec, GateSpecSchema, type ProjectConfig, ProjectConfigSchema } from "./project.ts";
 export type { QuotaReader, QuotaReading, QuotaWindow } from "./quota.ts";
+export { reportOf, type WorkReport, WorkReportSchema } from "./report.ts";
 export { nextWake, releaseStranded, runUntilIdle, startReadyStreams } from "./run.ts";
 export {
   type Brief,

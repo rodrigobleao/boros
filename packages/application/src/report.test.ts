@@ -1,0 +1,98 @@
+import { InstantSchema, PolicySchema, StreamIdSchema } from "@boros/kernel";
+import { describe, expect, it } from "vitest";
+import { reportOf } from "./report.ts";
+import { runUntilIdle } from "./run.ts";
+import { handClock, TEST_POLICY, type TestApplication, testApplication } from "./testing/fakes.ts";
+import { historyOf, oneStep, open, plan, twoSteps } from "./testing/requests.ts";
+
+const id = (name: string) => StreamIdSchema.parse(name);
+const reviewed = PolicySchema.parse({
+  ...TEST_POLICY,
+  routes: { ...TEST_POLICY.routes, rescue: { runtime: "fake", model: "the-strongest" } },
+  review: { fromTier: "T1", maxRounds: 1 },
+});
+const finding = {
+  path: "src/model.ts",
+  problem: "It rounds too early.",
+  evidence: "priceOf(10.05) gives 5.03.",
+};
+
+async function historiesOf(app: TestApplication, ...names: string[]) {
+  return Promise.all(names.map((name) => historyOf(app, id(name))));
+}
+
+describe("the report of the work of a project", () => {
+  it("is all zeros, and no median, when there was no work", () => {
+    expect(reportOf([])).toMatchObject({ streams: 0, merged: 0, open: 0, parked: {}, reviewed: 0 });
+    expect(reportOf([]).sessionsPerMerged).toBeUndefined();
+  });
+
+  it("counts what reached the trunk, what stopped and why, and what is still under way", async () => {
+    const app = testApplication({});
+    app.world.onGates = ({ workspace }) =>
+      workspace.stream === id("broken")
+        ? { kind: "failed", gate: "tests", detail: "no" }
+        : { kind: "passed" };
+    await plan(app, id("good"), oneStep);
+    await plan(app, id("broken"), oneStep);
+    await runUntilIdle(app);
+    await plan(app, id("waiting"), oneStep);
+
+    const report = reportOf(await historiesOf(app, "good", "broken", "waiting"));
+    expect(report).toMatchObject({ streams: 3, merged: 1, open: 1, parked: { attempts_exhausted: 1 } });
+    expect(report).toMatchObject({ steps: 1, stepsAtFirstRun: 1, planned: 0 });
+  });
+
+  it("gives the median of the streams that reached the trunk: sessions, tokens, cost and time", async () => {
+    const app = testApplication({ clock: handClock() });
+    await plan(app, id("one"), oneStep);
+    await plan(app, id("two"), twoSteps);
+    await open(app, id("three"));
+    await runUntilIdle(app);
+
+    const report = reportOf(await historiesOf(app, "one", "two", "three"));
+    // One run, two runs, and a planning with one run.
+    expect(report).toMatchObject({ merged: 3, sessionsPerMerged: 2, planned: 1, planningsFailed: 0 });
+    expect(report.tokensPerMerged).toBe(2 * 1_100);
+    expect(report.costMicroUsdPerMerged).toBe(2 * 10_000);
+    expect(report.usage.costMicroUsd).toBe(5 * 10_000);
+    expect(report.msToMerge).toBe(0);
+  });
+
+  it("says how the first reading of each reviewed change ended, and what the rescue was worth", async () => {
+    const app = testApplication({ policy: reviewed });
+    let readings = 0;
+    // The first change is approved at once. The second is rejected, rescued and then approved.
+    app.world.onReview = () =>
+      ++readings === 2 ? { verdict: "reject", findings: [finding] } : { verdict: "approve", findings: [] };
+    await plan(app, id("clean"), oneStep);
+    await runUntilIdle(app);
+    await plan(app, id("fixed"), oneStep);
+    await runUntilIdle(app);
+
+    const report = reportOf(await historiesOf(app, "clean", "fixed"));
+    expect(report).toMatchObject({
+      merged: 2,
+      reviewed: 2,
+      approvedAtFirstReading: 1,
+      rescued: 1,
+      rescuedAndMerged: 1,
+      steps: 2,
+      stepsAtFirstRun: 1,
+    });
+  });
+
+  it("leaves out the streams that began before the time it is asked about", async () => {
+    const clock = handClock(1_000);
+    const app = testApplication({ clock });
+    await plan(app, id("old"), oneStep);
+    await runUntilIdle(app);
+    clock.advance(60_000);
+    await plan(app, id("new"), oneStep);
+    await runUntilIdle(app);
+
+    const histories = await historiesOf(app, "old", "new");
+    expect(reportOf(histories).streams).toBe(2);
+    expect(reportOf(histories, InstantSchema.parse(30_000)).streams).toBe(1);
+  });
+});
