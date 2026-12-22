@@ -1,5 +1,6 @@
-import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
@@ -11,7 +12,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { overview, submit, tell, work } from "./commands.ts";
 import { compose } from "./compose.ts";
 import { EVIDENCE_FOLDER } from "./constants.ts";
-import { installTestProject, requestOf, type TestInstallation } from "./testing/installation.ts";
+import {
+  installTestProject,
+  requestOf,
+  TEST_POLICY_FILE,
+  type TestInstallation,
+} from "./testing/installation.ts";
 
 /** These tests run real git, a real database and real containers. Each one takes a few seconds. */
 const TIMEOUT_MS = 60_000;
@@ -45,9 +51,13 @@ async function deliver(request: ReturnType<typeof requestOf>, of = project) {
   }
 }
 
-/** The folders of the gates that ran for a stream, the oldest round first. */
-function gateFoldersOf(stream: string): string[] {
-  const rounds = join(installed.dataDir, EVIDENCE_FOLDER, stream);
+/**
+ * The folders of the gates that ran for a stream, the oldest round first. A container is named
+ * after the folder of its gate as boros names it: a boros that is started as a command names its
+ * data folder by its real path, which on some systems is not the one the test was given.
+ */
+function gateFoldersOf(stream: string, dataDir = installed.dataDir): string[] {
+  const rounds = join(dataDir, EVIDENCE_FOLDER, stream);
   if (!existsSync(rounds)) return [];
   return readdirSync(rounds).flatMap((round) =>
     readdirSync(join(rounds, round)).map((gate) => join(rounds, round, gate)),
@@ -190,3 +200,50 @@ describe.skipIf(!available)(
     );
   },
 );
+
+describe.skipIf(!available)("a boros that is killed while a gate runs in its container", () => {
+  const BOROS = join(import.meta.dirname, "..", "bin", "boros.mjs");
+  const NODE_FLAGS = ["--disable-warning=ExperimentalWarning"];
+  const withProject = ["--project", "project.json", "--data", "data", "--policy", "policy.yaml"];
+  const boros = (...args: string[]) =>
+    spawnSync(process.execPath, [...NODE_FLAGS, BOROS, ...args], { cwd: installed.folder, encoding: "utf8" });
+
+  it(
+    "leaves the container going, and the next boros waits for that same gate: it is not run twice",
+    async () => {
+      // A gate that takes a while, and leaves a line each time it runs.
+      const slow = contained([
+        { name: "check", command: ["sh", "-c", `echo the gate ran; sleep 4; ${CHECK}`] },
+      ]);
+      writeFileSync(
+        join(installed.folder, "project.json"),
+        JSON.stringify({ ...slow, repository: "project.git" }),
+      );
+      writeFileSync(join(installed.folder, "policy.yaml"), TEST_POLICY_FILE);
+      const request = requestOf("survives", { title: "Add a note", path: "note.txt", content: "x\n" });
+      writeFileSync(join(installed.folder, "request.json"), JSON.stringify(request));
+      expect(boros("submit", "request.json", ...withProject).stdout).toBe("survives  accepted\n");
+
+      const doomed = spawn(process.execPath, [...NODE_FLAGS, BOROS, "run", ...withProject], {
+        cwd: installed.folder,
+        stdio: "ignore",
+      });
+      const gone = once(doomed, "exit");
+      const gates = () => gateFoldersOf("survives", join(realpathSync(installed.folder), "data"));
+      expect(await until(() => gates().some(isThere))).toBe(true);
+      doomed.kill("SIGKILL");
+      await gone;
+      const [gate] = gates();
+      expect(isThere(gate ?? "")).toBe(true);
+
+      const survivor = boros("run", ...withProject);
+
+      expect(survivor.stderr).toBe("");
+      expect(survivor.stdout).toMatch(/^survives {2}merged at [0-9a-f]{10} /);
+      expect(gates()).toEqual([gate]);
+      expect(readFileSync(join(gate ?? "", "output.log"), "utf8").match(/the gate ran/g)).toHaveLength(1);
+      expect(await until(() => !isThere(gate ?? ""))).toBe(true);
+    },
+    TIMEOUT_MS,
+  );
+});
