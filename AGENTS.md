@@ -82,6 +82,10 @@ events. The linter refuses the rest.
 - A use case is tested with the process dying before and after every call to the outside world. See
   `mortal` in `@boros/application/testing`.
 - A runtime passes `describeAgentRuntime`, and a store passes `describeWorkStore`, from the same place.
+- A test that still passes when the line it covers is wrong proves nothing. Before you hand over,
+  break each behavior you added, once and by hand: a condition turned around, a field left out, a limit
+  moved by one, a value handed to the wrong place. See a test fail, and put the line back. Where none
+  fails, write the test that does. The line that wires a part into the real program counts too.
 
 ## In a sandbox
 
