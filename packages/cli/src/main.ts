@@ -26,6 +26,7 @@ import {
 import { eventsOfStream, historyLines } from "./history.ts";
 import { quotaLines } from "./quota.ts";
 import { addToken, DEFAULT_LISTEN, loadAccess, serve } from "./serve.ts";
+import { service, thisMachine } from "./service.ts";
 import { loadSettings } from "./settings.ts";
 import { stopAll } from "./stop.ts";
 import { summary, summaryLines } from "./summary.ts";
@@ -248,6 +249,9 @@ function projectFrom(file: string): ProjectConfig {
 async function main(): Promise<number> {
   const asked = invocation();
   if (asked.command === "token") return mint(asked);
+  if (asked.command === "service") {
+    return service(asked.argument, asked, thisMachine());
+  }
   const [project, ...others] = asked.projectFiles.map(projectFrom);
   // A restore runs before there is a database to open.
   if (asked.command === "restore") {

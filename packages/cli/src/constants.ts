@@ -69,6 +69,11 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
   backup <folder>         copy the database and the repositories to a new folder, while boros works
   rehearse <folder>       restore a backup aside and check it as a whole, changing nothing
   restore <folder>        put a backup in place, where there is no database and no repository yet
+  service install         on macOS, run serve by itself when you sign in, and again when it ends
+                            --project <project.json> ... [--data <folder>] [--policy <policy.yaml>]
+                            [--listen <host:port>]; what it prints goes to service.log in the data folder
+  service remove          stop that service and delete its file
+  service status          say whether that service is installed and whether it is running
 
   The work is kept in a file of the data folder, or in the PostgreSQL database whose address
   is in the variable BOROS_DATABASE_URL.

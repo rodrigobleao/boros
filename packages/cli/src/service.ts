@@ -1,0 +1,202 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { isAbsolute, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { z } from "zod";
+import { DATABASE_VARIABLE, EXIT_FAILED, EXIT_OK, EXIT_USAGE } from "./constants.ts";
+import { logFileOf, propertyList } from "./service-plist.ts";
+
+/** The program that talks to launchd. It is named here and nowhere else, so that a test can put another in its place. */
+export const LAUNCHCTL = "/bin/launchctl";
+
+/** The one service of boros: its name for launchd, and the name of its file. */
+export const SERVICE_LABEL = "dev.boros.serve";
+
+/** What the service prints, in the data folder, where the owner looks when it does not work. */
+export const SERVICE_LOG_FILE = "service.log";
+
+/** The only system whose service manager boros knows. */
+export const SUPPORTED_PLATFORM = "darwin";
+
+/** Where launchd looks for the agents of the signed-in user, under the home folder. */
+const AGENTS_FOLDER = ["Library", "LaunchAgents"] as const;
+
+/** What launchctl answers when asked to unload an agent that is not loaded: no such process, and no such service. */
+const NOT_LOADED_STATUSES: readonly (number | null)[] = [3, 113];
+
+/** The bin of this copy of boros, found from this file, because the service does not start where the owner is. */
+const BOROS_BIN = fileURLToPath(new URL("../bin/boros.mjs", import.meta.url));
+
+/** Everything that ties the service to this machine. A test gives its own. */
+export type Machine = {
+  readonly platform: string;
+  readonly home: string;
+  readonly uid: number;
+  readonly program: string;
+  readonly execPath: string;
+  readonly execArgv: readonly string[];
+  readonly path: string | undefined;
+  /** Whether the address of a PostgreSQL database is in the environment: the service does not get it. */
+  readonly databaseSet: boolean;
+  readonly say: (line: string) => void;
+  readonly complain: (line: string) => void;
+};
+
+/** What the owner gave on the command line. */
+export type ServiceSettings = {
+  readonly dataDir: string;
+  readonly projectFiles: readonly string[];
+  readonly policyFile: string | undefined;
+  readonly listen: string;
+};
+
+/** The machine boros runs on, as the process sees it. */
+export function thisMachine(): Machine {
+  return {
+    platform: process.platform,
+    home: homedir(),
+    // unobservable: only a system without user ids (Windows) lacks getuid, and the platform check refuses it before the id is read.
+    uid: process.getuid?.() ?? -1,
+    program: LAUNCHCTL,
+    execPath: process.execPath,
+    execArgv: process.execArgv,
+    path: process.env["PATH"],
+    databaseSet: (process.env[DATABASE_VARIABLE] ?? "") !== "",
+    say: (line) => process.stdout.write(`${line}\n`),
+    complain: (line) => process.stderr.write(`${line}\n`),
+  };
+}
+
+type Run = { readonly status: number | null; readonly output: string; readonly error: string };
+
+function launchctl(machine: Machine, args: readonly string[]): Run {
+  const done = spawnSync(machine.program, [...args], { encoding: "utf8" });
+  return { status: done.status, output: done.stdout ?? "", error: done.stderr ?? "" };
+}
+
+function agentFile(machine: Machine): string {
+  return join(machine.home, ...AGENTS_FOLDER, `${SERVICE_LABEL}.plist`);
+}
+
+function target(machine: Machine): string {
+  return `gui/${machine.uid}/${SERVICE_LABEL}`;
+}
+
+/** Unloads the agent. An agent that was not loaded is what a first install and a second removal find. */
+function unload(machine: Machine): Run | undefined {
+  const done = launchctl(machine, ["bootout", target(machine)]);
+  return done.status === 0 || NOT_LOADED_STATUSES.includes(done.status) ? undefined : done;
+}
+
+function fail(machine: Machine, what: string, run: Run): number {
+  machine.complain(`boros: ${what}: ${run.error.trim() || `launchctl ended with ${run.status}`}`);
+  return EXIT_FAILED;
+}
+
+function serveArguments(settings: ServiceSettings): string[] {
+  return [
+    "serve",
+    "--data",
+    resolve(settings.dataDir),
+    ...(settings.policyFile === undefined ? [] : ["--policy", resolve(settings.policyFile)]),
+    ...settings.projectFiles.flatMap((file) => ["--project", resolve(file)]),
+    "--listen",
+    settings.listen,
+  ];
+}
+
+const RepositorySchema = z.object({ repository: z.string() });
+
+/** What is wrong with a project file for a service, or undefined. The service starts in the data folder, so a relative repository would point somewhere else than it does for the owner. */
+function problemWith(file: string): string | undefined {
+  let written: unknown;
+  try {
+    // unobservable: JSON.parse turns a Buffer into the same text, so "utf8" changes nothing here.
+    written = JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    return `cannot read the project file ${file}: ${String(error)}`;
+  }
+  const found = RepositorySchema.safeParse(written);
+  if (!found.success) return `the project file ${file} names no repository`;
+  return isAbsolute(found.data.repository)
+    ? undefined
+    : `the repository of ${file} is a relative path, and the service does not start where you are: write it as an absolute path`;
+}
+
+function install(machine: Machine, settings: ServiceSettings): number {
+  if (settings.projectFiles.length === 0) return EXIT_USAGE;
+  for (const projectFile of settings.projectFiles) {
+    const problem = problemWith(resolve(projectFile));
+    if (problem) {
+      machine.complain(`boros: ${problem}`);
+      return EXIT_FAILED;
+    }
+  }
+  const dataDir = resolve(settings.dataDir);
+  const file = agentFile(machine);
+  mkdirSync(dataDir, { recursive: true });
+  mkdirSync(join(machine.home, ...AGENTS_FOLDER), { recursive: true });
+  writeFileSync(
+    file,
+    propertyList({
+      label: SERVICE_LABEL,
+      arguments: [machine.execPath, ...machine.execArgv, BOROS_BIN, ...serveArguments(settings)],
+      path: machine.path,
+      workingDirectory: dataDir,
+      logFile: join(dataDir, SERVICE_LOG_FILE),
+    }),
+  );
+  const failedToUnload = unload(machine);
+  if (failedToUnload) return fail(machine, "could not unload the service", failedToUnload);
+  const loaded = launchctl(machine, ["bootstrap", `gui/${machine.uid}`, file]);
+  if (loaded.status !== 0) return fail(machine, "could not load the service", loaded);
+  if (machine.databaseSet) {
+    machine.complain(
+      `boros: ${DATABASE_VARIABLE} is set, but the service does not get it, so that no secret is written to its file: the service keeps its work in a file of the data folder`,
+    );
+  }
+  machine.say(`the service is installed: ${file}`);
+  return EXIT_OK;
+}
+
+function remove(machine: Machine): number {
+  const file = agentFile(machine);
+  const failedToUnload = unload(machine);
+  if (failedToUnload) return fail(machine, "could not unload the service", failedToUnload);
+  const was = existsSync(file);
+  rmSync(file, { force: true });
+  machine.say(was ? "the service is removed" : "there was nothing to remove");
+  return EXIT_OK;
+}
+
+function status(machine: Machine): number {
+  const file = agentFile(machine);
+  if (!existsSync(file)) {
+    machine.say("the service is not installed");
+    return EXIT_OK;
+  }
+  const printed = launchctl(machine, ["print", target(machine)]);
+  if (printed.status !== 0 || !/\bstate = running\b/.test(printed.output)) {
+    machine.say("the service is installed and not running");
+    return EXIT_OK;
+  }
+  machine.say("the service is installed and running");
+  const pid = /\bpid = (\d+)/.exec(printed.output)?.[1];
+  if (pid !== undefined) machine.say(`pid: ${pid}`);
+  // unobservable: a Buffer is turned into the same text when the pattern reads it, so "utf8" changes nothing here.
+  const log = logFileOf(readFileSync(file, "utf8"));
+  if (log !== undefined) machine.say(`log: ${log}`);
+  return EXIT_OK;
+}
+
+/** `boros service <install|remove|status>`: the exit code of the command. */
+export function service(action: string | undefined, settings: ServiceSettings, machine: Machine): number {
+  if (action !== "install" && action !== "remove" && action !== "status") return EXIT_USAGE;
+  if (machine.platform !== SUPPORTED_PLATFORM) {
+    machine.complain(`boros does not know how to run a service on ${machine.platform}`);
+    return EXIT_FAILED;
+  }
+  if (action === "install") return install(machine, settings);
+  return action === "remove" ? remove(machine) : status(machine);
+}
