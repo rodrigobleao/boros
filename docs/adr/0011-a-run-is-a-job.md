@@ -24,8 +24,11 @@ and the next boros had to wait a moment before touching the same workspace.
   run has to start, so a run under way never has its workspace cleaned under it.
 - A job ends with everything it started: it kills its own group when it exits. Before a job starts,
   whatever an earlier job left in its folder is ended.
-- A process is known by its id together with the time it started, never by the id alone. Processes
-  that a dead job left behind are ended one by one, and only those that started while it was alive.
+- A process is known by its id together with the time it started, never by the id alone. The start is
+  read from what the system keeps for the process and never works out again: on Linux a count of
+  ticks, because the time that `ps` prints there can differ by a second from one call to the next, and
+  a living job was taken for a lost one. Processes that a dead job left behind are ended one by one,
+  and only those that started while it was alive.
 - A run that passes its time limit is told to stop, and ended anyway if it does not listen.
 
 ## Consequences

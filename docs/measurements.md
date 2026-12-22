@@ -155,3 +155,10 @@ review and nothing decides yet for the plan.
   the tests.
 - The stronger generator found a second defect on its first run: a review that was put off could be
   reported twice and counted twice. Record 0009 has the rule that came out of it.
+- CI on Linux failed three times in a row, each time in another test, after the tests of the later
+  phases made its machine busier. The three had one cause, and it was in boros: on Linux a living job
+  could be taken for a lost one, because of how the start of a process was read. Record 0011 has it.
+  After the fix the same commit passed five times in a row. Three tests that waited a fixed time for
+  another process were also changed to wait for the thing itself.
+- 85 deliberate wrong changes in all, across the kernel, the use cases, the API, the commits of git,
+  the cap and the notices, are caught by the tests.
