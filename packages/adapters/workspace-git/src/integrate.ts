@@ -3,6 +3,7 @@ import { headOf, isAncestor } from "./checkout.ts";
 import { type Bound, git, gitOutput } from "./git.ts";
 import { backOnBranch, type Retries, rebaseOn } from "./rebase.ts";
 import { type Leftovers, release } from "./release.ts";
+import { followRemote, publish, type Remote } from "./remote.ts";
 
 /** What taking a stream to the trunk needs to know. */
 export type Integration = {
@@ -13,6 +14,9 @@ export type Integration = {
   readonly checkout: Bound | undefined;
   readonly leftovers: Leftovers;
   readonly retries: Retries;
+  /** Where the project is kept besides this repository, when it is, and how reading it is tried again. */
+  readonly remote: Remote | undefined;
+  readonly remoteRetries: Retries;
 };
 
 /** A stream that is in the trunk gives back what it worked in, and the answer is that it merged. */
@@ -22,9 +26,37 @@ async function inTheTrunk(at: Integration, commit: CommitId): Promise<Integratio
 }
 
 /**
+ * Moves the trunk from where it was read to a commit that grew from there, and answers whether it
+ * did. Without a remote, it does not when someone else moved the trunk first.
+ *
+ * With a remote, the branch there takes the commit first and the trunk of boros follows, so the
+ * trunk of boros never holds what the remote does not. When the remote does not take it, reading
+ * its branch again tells why. Someone put work there first: the trunk of boros has moved to it,
+ * and the answer is no. Or the branch is where it was, and the remote refuses the commit for a
+ * reason of its own, which waiting does not change: that is an error, with what git said.
+ */
+async function advance(at: Integration, head: CommitId, trunk: string): Promise<boolean> {
+  const { repository, remote } = at;
+  const trunkRef = `refs/heads/${at.trunk}`;
+  // Moves the trunk only if it is still where it was read. Otherwise someone else got in first.
+  if (!remote) return (await git(repository, ["update-ref", trunkRef, head, trunk])).ok;
+  const sent = await publish(repository, head, remote);
+  if (!sent.ok) {
+    await followRemote(repository, at.trunk, remote, at.remoteRetries);
+    if ((await gitOutput(repository, ["rev-parse", trunkRef])) !== trunk) return false;
+    throw new Error(
+      `The remote did not take the commit of the stream ${at.stream}. Git said: ${sent.output}`,
+    );
+  }
+  await gitOutput(repository, ["update-ref", trunkRef, head, trunk]);
+  return true;
+}
+
+/**
  * Takes the verified commit of a stream to the trunk, or says why it is not there yet. The trunk
  * moves only forward, to a commit that passed the gates, and only if nobody moved it in the
  * meantime. A stream that the trunk left behind is put on top of it and goes back to the gates.
+ * The trunk of a project with a remote is read from there first, and moves there first.
  *
  * The order may be given twice. Given again after the stream got in, it finds the commit in the
  * trunk and no workspace, since the workspace is given back then. With no workspace and the commit
@@ -32,8 +64,8 @@ async function inTheTrunk(at: Integration, commit: CommitId): Promise<Integratio
  */
 export async function integrateStream(at: Integration, verified: CommitId): Promise<IntegrationOutcome> {
   const { repository, checkout } = at;
-  const trunkRef = `refs/heads/${at.trunk}`;
-  const trunk = await gitOutput(repository, ["rev-parse", trunkRef]);
+  if (at.remote) await followRemote(repository, at.trunk, at.remote, at.remoteRetries);
+  const trunk = await gitOutput(repository, ["rev-parse", `refs/heads/${at.trunk}`]);
   if (!checkout) {
     if (await isAncestor(repository, verified, trunk)) return inTheTrunk(at, verified);
     throw new Error(`The workspace of the stream ${at.stream} is missing.`);
@@ -46,10 +78,8 @@ export async function integrateStream(at: Integration, verified: CommitId): Prom
   // The branch moved after it was verified, as when a process died right after a rebase.
   // What is there now did not pass the gates, so it goes back to them instead of into the trunk.
   if (head !== verified) return { kind: "rebased", head };
-  if (await isAncestor(repository, trunk, head)) {
-    // Moves the trunk only if it is still where it was read. Otherwise someone else got in first.
-    const advanced = await git(repository, ["update-ref", trunkRef, head, trunk]);
-    if (advanced.ok) return inTheTrunk(at, head);
+  if ((await isAncestor(repository, trunk, head)) && (await advance(at, head, trunk))) {
+    return inTheTrunk(at, head);
   }
   const outcome = await rebaseOn(checkout, at.leftovers.branch, at.trunk, at.retries);
   return outcome === "conflict" ? { kind: "conflict" } : { kind: "rebased", head: await headOf(checkout) };

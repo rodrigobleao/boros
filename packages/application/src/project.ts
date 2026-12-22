@@ -22,6 +22,21 @@ const MAX_GATES = 12;
 
 const DEFAULT_TRUNK = "main";
 
+/**
+ * A branch as git names one. It never starts with a dash, which git would read as an option, and
+ * holds nothing that gives a second meaning to the place where boros writes it.
+ */
+const BRANCH_NAME = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
+const MAX_BRANCH_CHARS = 200;
+
+/**
+ * The address of a repository in the forms that carry nothing else: over HTTPS with no name or
+ * secret in it, over SSH, or a folder of this machine. Git takes other forms that run a program.
+ */
+const REMOTE_ADDRESS =
+  /^(?:https:\/\/[^@\s/]+\/[^\s]+|ssh:\/\/[^\s]+|[A-Za-z0-9_][A-Za-z0-9_.-]*@[A-Za-z0-9.-]+:[^\s]+|file:\/\/\/[^\s]+|\/[^\s]+)$/;
+const MAX_ADDRESS_CHARS = 1_000;
+
 /** A variable is a name as a shell accepts it, and a value short enough to be a path or a flag. */
 const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const MAX_VARIABLE_CHARS = 2_000;
@@ -98,6 +113,21 @@ export const ProjectConfigSchema = z
     organization: OrganizationIdSchema,
     repository: z.string().min(1),
     trunk: z.string().min(1).default(DEFAULT_TRUNK),
+    /**
+     * Where the project is kept besides the repository that boros owns, when it is: the address as
+     * git takes it, and the branch that is the trunk there, which has the name of the trunk when
+     * left out. With it the trunk of boros follows that branch. Boros reads it before a stream
+     * starts and before one enters the trunk, and a stream is in the trunk only once that branch
+     * holds it. `credentials` is a program that hands git the secret of the address, the way git
+     * asks a credential helper. The secret itself is never written here.
+     */
+    remote: z
+      .strictObject({
+        url: z.string().regex(REMOTE_ADDRESS).max(MAX_ADDRESS_CHARS),
+        branch: z.string().regex(BRANCH_NAME).max(MAX_BRANCH_CHARS).optional(),
+        credentials: CommandSchema.optional(),
+      })
+      .optional(),
     gates: z.array(GateSpecSchema).max(MAX_GATES).default([]),
     /**
      * Commands that make a workspace ready to work in, such as installing what the project depends

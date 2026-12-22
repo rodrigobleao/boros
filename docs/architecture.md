@@ -183,6 +183,15 @@ excuse one line in ten that way, and whoever reviews it checks the reasons.
 
 `docs/adr/0020-a-gate-is-told-what-the-stream-changes.md` has the reasons, and what is not built.
 
+## A project that is kept somewhere else
+
+A project may name a remote: an address and a branch. Then the branch there is the trunk, and the trunk
+in the repository of boros is its copy. boros reads the remote before a stream starts and before one
+enters. A stream enters by a push that the remote takes only when the commit grew from what is there,
+and the copy moves after that. When someone else got there first, the stream goes on top of their work
+and back to the gates, as it does when the trunk moves here. The secret of the remote is handed to git
+by a program that the project names, and is written nowhere. Record 0021 says why.
+
 ## Stopping a stream, and taking it up again
 
 boros waits for nobody, and whoever answers for the work may still speak at any moment. There are three
