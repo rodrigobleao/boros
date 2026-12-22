@@ -42,6 +42,8 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
   report [--days <n>] [--json]
                           say how the work of the project went: what reached the trunk, in how
                           many sessions and at what cost, and how the reviews ended
+  history <stream>        show what happened to one stream, event by event: runs, gates, tier,
+                          reviews, why it was parked, and what each session consumed
   stop                    end the runs and the gates under way; the next run starts them again
   cancel <stream> [--why <text>]
                           stop one stream where it is, and end the work under way for it

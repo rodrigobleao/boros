@@ -21,6 +21,7 @@ import {
   EXIT_USAGE,
   USAGE,
 } from "./constants.ts";
+import { eventsOfStream, historyLines } from "./history.ts";
 import { quotaLines } from "./quota.ts";
 import { addToken, DEFAULT_LISTEN, loadAccess, serve } from "./serve.ts";
 import { loadSettings } from "./settings.ts";
@@ -195,6 +196,17 @@ const COMMANDS: Readonly<Record<string, (asked: Asked) => Promise<number>>> = {
     if (asked.days !== undefined && !(asked.days > 0)) return EXIT_USAGE;
     const found = await report(app, project, asked.days);
     for (const line of asked.json ? [JSON.stringify(found)] : reportLines(found)) say(line);
+    return EXIT_OK;
+  },
+  async history({ asked, app, project }) {
+    const stream = StreamIdSchema.safeParse(asked.argument);
+    if (!stream.success) return EXIT_USAGE;
+    const found = await eventsOfStream(app, project, stream.data);
+    if (!found) {
+      process.stderr.write(`boros: no stream ${stream.data} in project ${project.id}\n`);
+      return EXIT_FAILED;
+    }
+    for (const line of historyLines(found)) say(line);
     return EXIT_OK;
   },
   async backup({ asked, project }) {
