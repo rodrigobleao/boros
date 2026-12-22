@@ -253,3 +253,68 @@ Record 0018 has the rule. What checking it showed:
   `packages/adapters/runtime-claude/src/smoke-judges.ts` is the check.
 - 27 deliberate wrong changes to the rule, from the reading of git to the brief of the reviewer, are
   all caught by the tests.
+
+## After the phases: boros works on its own repository
+
+The owner wants boros to keep improving itself. Three requests about this repository were given to
+boros, each as one paragraph that says what is wanted and names no step. boros planned, implemented,
+gated, reviewed and merged each of them by itself, into a copy of this repository that it owns. What
+it merged was then read line by line and verified, and its tests were checked with deliberate wrong
+changes, before any of it was published.
+
+The gates were `pnpm verify` in the container of record 0019. The plan was written by Claude Opus 5.5
+at medium effort, the steps by Claude Sonnet 5.5 at medium, the review by Claude Opus 5.5 at high for
+every change of code, and the rescue was Claude Fable 5.2 at high. boros took into the trunk by itself
+what is up to tier T2. Its kernel, its jobs, its stores, the adapters that isolate, its tools and
+whatever judges a change were T3: in this installation boros may not change those. A cap of 10 dollars
+in seven days.
+
+| The request                                     | Sessions | Tokens | Cost  | From the request to the trunk | Lines changed | Wrong changes its tests noticed |
+| ----------------------------------------------- | -------- | ------ | ----- | ----------------------------- | ------------- | ------------------------------- |
+| The history of one stream on the command line   | 7        | 2.4M   | $3.44 | 13 min 55 s                   | 532           | 31 of 60                        |
+| A token of the API that stops working at a date | 5        | 1.1M   | $1.17 | 8 min 2 s                     | 193           | 13 of 14                        |
+| Notices in the form that chat tools take        | 5        | 870k   | $0.89 | 6 min 58 s                    | 180           | 15 of 21                        |
+
+- All three reached the trunk with nobody asked, and each passes the whole verification outside the
+  container too. Reading them found no defect, and found small things: a count of one written in the
+  plural, a constant in the wrong place, a commit shown at another length than elsewhere.
+- The reviewer was worth its cost each time. The first reading of every change found something real
+  that no gate could see, four findings in all, each with its evidence: text written by an agent that
+  went to a terminal with its control characters; two ways into a command that no test went through; a
+  number of days with no upper limit, which ended the command with a raw error; text written by an
+  agent that went to a chat tool with markup that calls a whole channel. Each was fixed in one run and
+  passed the second reading.
+- A third of what the first request cost was not work. A test of boros itself failed once in the
+  container, on nothing the change had touched: the PostgreSQL of the tests took more than the 10
+  seconds a test file gives its last step to stop. The agent said that the failure was not its own and
+  that it had changed nothing, which cost it its second attempt, and the rescue said the same for a
+  dollar. Since a stream that was handed to the rescue stays there, the fix after the review was done
+  by the rescue too.
+  - That stop takes 3.9 seconds alone in the container and 6 to 10 when four clusters work at once.
+    With nothing forced to the disk, which nobody will read again, it takes 0.3 and 1.5.
+  - Gates that refuse the work are now asked again on the same work before the refusal counts. With a
+    real git and a command that fails once and passes ever after, the stream reaches the trunk in the
+    sessions it would have taken anyway, and the refusal is kept and shown to its reviewer. 39 of 39
+    deliberate wrong changes to that rule are caught.
+- The first agent could not run `pnpm typecheck`. Its shell saw one Node and its programs ran another:
+  the sandbox of an agent closes the home of the user to reading, and a Node that a version manager
+  installs there can still be run. Five checks with a real agent, 23 cents in all, found it and proved
+  the fix: the installation of the Node that runs boros is opened for reading, and nothing else of the
+  home is. In the second and the third request the agent ran the linter, the type check and its tests
+  before it handed over.
+- With those three fixes a request of this size costs about a dollar and takes seven or eight minutes,
+  half of them the two rounds of gates, of 107 to 112 seconds each.
+- The tests that boros writes are thinner than the ones this repository asks for. They noticed 59 of
+  95 wrong changes. What they missed: lines with no test, 16 of the 27 kinds of event in the first
+  request; a message that is checked by pieces of it; and the line that wires a part into the real
+  program. In the second request that line gave the server its clock: with a clock that stands still,
+  a token that expired would work for ever and every test would pass. The gaps were closed by hand, and
+  the guide for agents now says to break each new behavior once and see a test fail. In the one request
+  that came after it, the agent reported doing that for the fix it made. That is an instruction, and
+  three requests do not show whether it holds. A gate that makes such wrong changes to the lines of a
+  change, and counts what its tests notice, is not built.
+- What this does not show. Three requests are three, and they were chosen: small, one step each, at
+  the edges of boros. Nothing here says how boros does with a request of several steps, or with its
+  own rules, which this installation holds back from it.
+- What is left behind: the workspace and the branch of a merged stream stay where they were. Nothing
+  removes them yet.
