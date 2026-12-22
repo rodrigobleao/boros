@@ -1,6 +1,7 @@
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { IsolationSchema } from "@boros/application";
 import { describeAgentRuntime, runRequest } from "@boros/application/testing";
@@ -121,8 +122,12 @@ describe("a run with Codex", () => {
 
   it("asks Codex to end when it is told to stop, and still counts what it consumed", async () => {
     const stop = new AbortController();
+    const ready = `${log}.ready`;
+    rmSync(ready, { force: true });
     const running = runtime.start(request("hang"), stop.signal);
-    setTimeout(() => stop.abort(), 400);
+    // Codex is told to stop once it is at work, however long this machine took to start it.
+    for (let tries = 0; tries < 400 && !existsSync(ready); tries++) await sleep(25);
+    stop.abort();
     const report = await running;
 
     expect(report.ending.kind).toBe("failed");

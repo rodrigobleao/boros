@@ -41,6 +41,8 @@ if (behavior === "hang") {
     });
     process.exit(130);
   });
+  // Says that it can now be interrupted, for a test that must not interrupt it before.
+  if (callLog) writeFileSync(`${callLog}.ready`, "");
   setTimeout(() => {}, 60_000);
 } else {
   const verdict =

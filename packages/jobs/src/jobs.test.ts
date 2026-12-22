@@ -111,12 +111,20 @@ describe("a command run as a job", () => {
 describe("a job whose starter is gone", () => {
   it("goes on, and whoever looks at its folder later finds it and waits for its result", async () => {
     const dir = newFolder();
-    const spec = script('setTimeout(() => { console.log("late"); process.exit(0); }, 1200)');
+    // The job ends when it is told to, by a file, so that nothing here depends on how fast the machine is.
+    const go = join(root, `go-${folders}`);
+    const waitForIt = `const fs = require("node:fs"); setInterval(() => { if (fs.existsSync(${JSON.stringify(go)})) { console.log("late"); process.exit(0); } }, 20)`;
+    const spec = script(waitForIt);
     // Nobody waits for this call: it stands for a process that started the job and died.
     void runCommand(dir, spec, 60_000);
-    await sleep(600);
+    let state = (await inspectJob(dir)).state;
+    for (let tries = 0; tries < 400 && state !== "running"; tries++) {
+      await sleep(50);
+      state = (await inspectJob(dir)).state;
+    }
 
-    expect((await inspectJob(dir)).state).toBe("running");
+    expect(state).toBe("running");
+    writeFileSync(go, "");
     expect(await runCommand(dir, spec)).toEqual({ exitCode: 0, timedOut: false });
     expect(readFileSync(join(dir, OUTPUT_FILE), "utf8").match(/late/g)).toHaveLength(1);
   });

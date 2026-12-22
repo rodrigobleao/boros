@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { writeFileSync } from "node:fs";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileAt, subjectsOf } from "@boros/workspace-git/testing";
@@ -19,8 +19,11 @@ const NODE_FLAGS = ["--disable-warning=ExperimentalWarning"];
 /** Each step pauses this long, so that a kill has a good chance of landing in the middle of the work. */
 const STEP_PAUSE_MS = 120;
 
-/** Long enough for a second boros to start and find the first one still working, on any machine. */
-const LONG_PAUSE_MS = 3_000;
+/**
+ * Long enough for a second boros to start and find the first one still working, on a machine that
+ * is busy with other tests. The tests do not wait this long: they wait for the run to be under way.
+ */
+const LONG_PAUSE_MS = 8_000;
 
 /**
  * How long after the start each run is killed. The whole run takes about a second, so these land
@@ -53,6 +56,21 @@ function boros(...args: string[]) {
     cwd: installed.folder,
     encoding: "utf8",
   });
+}
+
+/** Whether a folder, or any folder under it, holds the record that a job writes once it is running. */
+function holdsAJob(folder: string): boolean {
+  if (!existsSync(folder)) return false;
+  return readdirSync(folder, { withFileTypes: true }).some((entry) =>
+    entry.isDirectory() ? holdsAJob(join(folder, entry.name)) : entry.name === "job.json",
+  );
+}
+
+/** Waits until the boros that was started has a run under way, however slow the machine is. */
+async function untilARunIsUnderWay(): Promise<void> {
+  const runs = join(installed.folder, "data", "runs");
+  for (let tries = 0; tries < 600 && !holdsAJob(runs); tries++) await sleep(50);
+  if (!holdsAJob(runs)) throw new Error("boros never started the run.");
 }
 
 function startBoros(...args: string[]): ChildProcess {
@@ -109,13 +127,15 @@ describe("the boros command", () => {
       boros("submit", "slow.json", ...withProject);
       const running = startBoros("run", ...withProject);
       const finished = once(running, "exit");
-      await sleep(LONG_PAUSE_MS / 2);
+      await untilARunIsUnderWay();
       const second = boros("run", ...withProject);
-      await finished;
 
       expect(second.status).toBe(1);
       expect(second.stderr).toContain("Another boros is working in this folder");
-      expect(boros("status", ...withProject).stdout).toContain("merged");
+      // The first one was not disturbed: it is still at its step, and is ended here, not waited for.
+      expect(boros("status", ...withProject).stdout).toMatch(/^slow {2}running, /);
+      boros("stop", ...withProject);
+      await finished;
     },
     TIMEOUT_MS,
   );
@@ -135,7 +155,7 @@ describe("the stop command", () => {
       boros("submit", "slow.json", ...withProject);
       const working = startBoros("run", ...withProject);
       const finished = once(working, "exit");
-      await sleep(LONG_PAUSE_MS / 2);
+      await untilARunIsUnderWay();
 
       expect(boros("stop", ...withProject).stdout).toBe(
         "stopped 1 under way, and the boros that was working\n",
