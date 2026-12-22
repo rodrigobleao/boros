@@ -8,11 +8,15 @@ not stop to ask.
 
 ## Status
 
-This branch, `newBoros`, is version 0.5: a rewrite of the prototype. It is at phase 1.
+This branch, `newBoros`, is version 0.5: a rewrite of the prototype. A slice of every phase of its plan
+is built and verified, and no phase after the second is complete. [The charter](docs/charter.md) has a
+table that says what each phase has and what it still owes, and
+[the measurements](docs/measurements.md) say what was run for real and what it showed.
 
-A request goes from a file to commits on the trunk. boros plans the stream, runs each step, passes the
-gates of the project, commits and merges, and it survives being killed at any moment. The steps are
-carried out by a scripted runtime. Real agents arrive in phase 2.
+A request goes from a paragraph that says what is wanted to commits on the trunk. boros plans the
+stream, has an agent carry out each step in a sandbox, passes the gates of the project, has another
+model read the change when its risk asks for it, and merges. It survives being killed at any moment,
+and it has changed its own repository this way.
 
 The `main` branch holds version 0.4, the prototype this rewrite replaces. It stays there, frozen, until 0.5
 takes over.
@@ -22,19 +26,24 @@ Version 1.0 is the release the owner declares stable, by hand. Nothing in this r
 
 ## What is here
 
-| Path                            | What it holds                                                                         |
-| ------------------------------- | ------------------------------------------------------------------------------------- |
-| `packages/kernel`               | The pure core: the state machine of a stream, its effects, the scheduler, the policy. |
-| `packages/application`          | Use cases and the ports through which boros reaches the outside world.                |
-| `packages/adapters`             | SQLite store, git workspaces, scripted runtime, gates that are commands.              |
-| `packages/cli`                  | The `boros` command, and the only place that wires adapters together.                 |
-| `tools/verify`                  | Repository rules that a linter cannot express, checked by program.                    |
-| `lint-rules`                    | The project's own lint rules, each with fixtures that show what breaks it.            |
-| `docs/charter.md`               | Scope, non-goals, principles and targets of 0.5.                                      |
-| `docs/architecture.md`          | The map: layers, the dependency rule, where each kind of rule lives.                  |
-| `docs/glossary.md`              | The fifteen words of boros.                                                           |
-| `docs/adr`                      | Why each hard-to-reverse decision was taken.                                          |
-| `docs/parity/capabilities.yaml` | What 0.4 does, and what happens to each capability in 0.5.                            |
+| Path                            | What it holds                                                                           |
+| ------------------------------- | --------------------------------------------------------------------------------------- |
+| `packages/kernel`               | The pure core: the state machine of a stream, its effects, the risk of a change, policy |
+| `packages/application`          | Use cases and the ports through which boros reaches the outside world                   |
+| `packages/jobs`                 | Processes that outlive boros: a run and a gate are jobs                                 |
+| `packages/adapters`             | One folder for each technology: stores, git, runtimes of agents, sandbox, containers    |
+| `packages/api`                  | The HTTP API, with tokens, roles and one organization at a time                         |
+| `packages/cli`                  | The `boros` command, and the only place that wires adapters together                    |
+| `tools/verify`                  | Repository rules that a linter cannot express, checked by program                       |
+| `tools/container`               | The image in which the gates of boros run when boros works on itself                    |
+| `lint-rules`                    | The project's own lint rules, each with fixtures that show what breaks it               |
+| `docs/charter.md`               | Scope, non-goals, principles, targets, and where the work stands                        |
+| `docs/architecture.md`          | The map: layers, the dependency rule, the life of a request                             |
+| `docs/measurements.md`          | What was run against the real services, and what the numbers were                       |
+| `docs/threat-model.md`          | What is protected, by which control and with which proof, and what is left open         |
+| `docs/glossary.md`              | The fifteen words of boros                                                              |
+| `docs/adr`                      | Why each hard-to-reverse decision was taken                                             |
+| `docs/parity/capabilities.yaml` | What 0.4 does, and what happens to each capability in 0.5                               |
 
 ## Try it
 
@@ -50,19 +59,12 @@ gates:
 }
 ```
 
-A request says what is wanted and the steps. While there is no planner, each step brings the script that
-the scripted runtime follows:
+A request says what is wanted. boros plans it, and records what the plan took for granted:
 
 ```json
 {
   "stream": "books",
-  "intent": "Sell books in the shop.",
-  "steps": [
-    {
-      "title": "Add the book model",
-      "script": { "actions": [{ "kind": "write", "path": "model.txt", "content": "a book\n" }] }
-    }
-  ]
+  "intent": "Sell books in the shop: a model for a book, and a page that lists the books there are."
 }
 ```
 
@@ -70,9 +72,16 @@ the scripted runtime follows:
 packages/cli/bin/boros.mjs submit request.json --project project.json
 packages/cli/bin/boros.mjs run --project project.json
 packages/cli/bin/boros.mjs status --project project.json
+packages/cli/bin/boros.mjs history books --project project.json
 ```
 
-`run` works until nothing is left to do. It can be killed at any moment and started again.
+`run` works until nothing is left to do. It can be killed at any moment and started again. The work is
+done by Claude Code unless a policy file names other routes, so it spends from the plan or the key of
+whoever runs it, inside the budgets of the policy. A request may also bring its steps, and a step may
+bring a script for the runtime that follows scripts, which is how the tests of boros run with no model.
+
+`packages/cli/bin/boros.mjs` with no command lists the others: stopping a stream and taking it up
+again, letting in a change that boros holds back, the report, the API, backups.
 
 ## Verify
 
