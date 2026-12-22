@@ -95,6 +95,7 @@ unit in the name and one line saying why this value.
 | `packages/adapters/sandbox-srt`      | Phase 2 | The sandbox that holds the commands of the gates                     |
 | `packages/adapters/gates-command`    | Phase 1 | Gates that are commands of the project, each one a job               |
 | `packages/adapters/notices-webhook`  | Phase 6 | The notice that a stream is over, sent to an address and signed      |
+| `packages/adapters/code-map-builtin` | Phase 3 | The map of a project that boros makes by itself, for its planner     |
 | `packages/api`                       | Phase 4 | The HTTP API: requests in, and the streams that carry them out       |
 | `packages/cli`                       | Phase 1 | The `boros` command, the process of a run, the wiring of adapters    |
 | `tools/verify`                       | Phase 0 | Repository rules                                                     |
@@ -117,6 +118,16 @@ token, and whoever holds one that works may do everything the API does.
 A request says what is wanted. It may bring the steps to carry it out. When it brings none, a planner
 reads the repository and writes them, together with what it took for granted where the request did not
 say. Nobody is asked: the assumptions are recorded with the plan.
+
+A project may ask for a map, with `codeMap` in its file. Then the planner is given, in what it is
+told, a short text that a program makes at that moment from the files that git tracks in the
+workspace: the modules of the project, which are its packages and its top folders, the files of each
+with their number of lines, and the names that the TypeScript and JavaScript files export. No model
+makes it, and the same files give the same text. It has a size that it never passes. What does not
+fit is left out in a fixed order, first the names and then the files of the modules with the fewest
+lines, and the text says what is missing. The map is behind a port of its own, with one adapter. A
+map that cannot be made stops nothing: the planner goes without it, and boros says why on its error
+output.
 
 1. A command is recorded. In the same transaction, the rules of the stream decide which events happen,
    and each event that needs the outside world leaves an effect to carry out.
@@ -248,7 +259,8 @@ the project still makes the workspace ready for the agent, and the container mak
 
 Nothing found in a workspace may choose a program that boros runs. No settings or hooks are loaded from
 it, and git is told where the data of a workspace is instead of believing the `.git` file of the
-folder, and runs no hook and no watcher.
+folder, and runs no hook and no watcher. What boros itself reads in a workspace, to make the map of a
+project, it reads only where the path says it is: a path that goes through a link is not read.
 
 `docs/adr/0013-fences-around-the-work-of-an-agent.md` has the reasons, and says what these fences are
 not. `docs/adr/0019-the-gates-of-a-project-may-run-in-a-container.md` has the ones of the container.

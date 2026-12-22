@@ -59,6 +59,9 @@ gates:
 }
 ```
 
+With `"codeMap": "builtin"` in that file, whoever plans a request is given a map of the project to
+start from: its modules, their files and what they export, made by a program from what git tracks.
+
 A request says what is wanted. boros plans it, and records what the plan took for granted:
 
 ```json
