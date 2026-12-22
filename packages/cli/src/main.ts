@@ -8,7 +8,7 @@ import {
   ProjectConfigSchema,
   type Steering,
 } from "@boros/application";
-import { CommitIdSchema, StreamIdSchema } from "@boros/kernel";
+import { CommitIdSchema, InstantSchema, StreamIdSchema } from "@boros/kernel";
 import { backup, type Rehearsal, rehearse, restore } from "./backup.ts";
 import { overview, RequestSchema, report, reportLines, submit, tell, work } from "./commands.ts";
 import { compose } from "./compose.ts";
@@ -19,6 +19,7 @@ import {
   EXIT_FAILED,
   EXIT_OK,
   EXIT_USAGE,
+  MAX_TOKEN_DAYS,
   USAGE,
 } from "./constants.ts";
 import { eventsOfStream, historyLines } from "./history.ts";
@@ -130,8 +131,12 @@ function told(rehearsal: Rehearsal): number {
 function mint(asked: Invocation): number {
   const { name, organization, kind, grants } = asked.token;
   if (!name || !organization || grants.length === 0) return EXIT_USAGE;
+  if (asked.days !== undefined && !Number.isInteger(asked.days)) return EXIT_USAGE;
+  if (asked.days !== undefined && asked.days <= 0) return EXIT_USAGE;
+  if (asked.days !== undefined && asked.days > MAX_TOKEN_DAYS) return EXIT_USAGE;
   mkdirSync(asked.dataDir, { recursive: true });
-  const token = addToken(asked.accessFile, { name, organization, kind, grants });
+  const clock = { now: () => InstantSchema.parse(Date.now()) };
+  const token = addToken(asked.accessFile, { name, organization, kind, grants, days: asked.days }, clock);
   say(token);
   return EXIT_OK;
 }

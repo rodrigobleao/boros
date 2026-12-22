@@ -1,8 +1,8 @@
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import { type AccessFile, AccessFileSchema, createApi, mintToken, TokenAccess } from "@boros/api";
-import { type Application, nextWake, runUntilIdle, stopStrays } from "@boros/application";
-import { type Grant, GrantSchema, PrincipalSchema } from "@boros/kernel";
+import { type Application, type Clock, nextWake, runUntilIdle, stopStrays } from "@boros/application";
+import { type Grant, GrantSchema, InstantSchema, MS_PER_DAY, PrincipalSchema } from "@boros/kernel";
 import { parse, stringify } from "yaml";
 import { VERSION } from "./constants.ts";
 import { acquireInstanceLock } from "./instance-lock.ts";
@@ -29,13 +29,15 @@ export type TokenRequest = {
   readonly organization: string;
   readonly kind: string;
   readonly grants: readonly string[];
+  /** For how many days the token works. For ever, when left out. */
+  readonly days?: number | undefined;
 };
 
 /**
  * Makes a token for a person or a service and adds it to the access file. Answers the token, which
  * is shown this once: the file keeps only its digest.
  */
-export function addToken(path: string, asked: TokenRequest): string {
+export function addToken(path: string, asked: TokenRequest, clock: Clock): string {
   const principal = PrincipalSchema.parse({
     actor: { kind: asked.kind, id: asked.name },
     organization: asked.organization,
@@ -45,7 +47,11 @@ export function addToken(path: string, asked: TokenRequest): string {
   if (file.tokens.some((entry) => entry.name === asked.name)) {
     throw new Error(`There is already a token named ${asked.name} in ${path}.`);
   }
-  const { token, entry } = mintToken(asked.name, principal);
+  const { token, entry } = mintToken(
+    asked.name,
+    principal,
+    asked.days === undefined ? undefined : InstantSchema.parse(clock.now() + asked.days * MS_PER_DAY),
+  );
   writeFileSync(path, stringify({ tokens: [...file.tokens, entry] }), { mode: ACCESS_FILE_MODE });
   chmodSync(path, ACCESS_FILE_MODE);
   return token;
@@ -134,7 +140,7 @@ export async function serve(
   const worker = new Worker(app, report);
   const server = createApi({
     app,
-    access: new TokenAccess(access),
+    access: new TokenAccess(access, app.clock),
     version: VERSION,
     onWork: () => worker.wake(),
     onFailure: report,

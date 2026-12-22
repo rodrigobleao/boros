@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { type Principal, PrincipalSchema } from "@boros/kernel";
+import type { Clock } from "@boros/application";
+import { type Instant, InstantSchema, type Principal, PrincipalSchema } from "@boros/kernel";
 import { z } from "zod";
 import { TOKEN_BYTES, TOKEN_PREFIX } from "./constants.ts";
 
@@ -15,6 +16,8 @@ export const TokenSchema = z
     name: z.string().min(1).max(MAX_NAME_CHARS),
     sha256: DigestSchema,
     principal: PrincipalSchema,
+    /** The instant at which the token stops working. A token kept without it works for ever. */
+    expiresAt: InstantSchema.optional(),
   })
   .readonly();
 export type Token = z.infer<typeof TokenSchema>;
@@ -38,28 +41,44 @@ export function digestOf(token: string): string {
  * A new token: random enough that it cannot be guessed, so a plain digest of it is safe to keep.
  * Answers the token, to be shown once, and the entry that the access file keeps.
  */
-export function mintToken(name: string, principal: Principal): { token: string; entry: Token } {
+export function mintToken(
+  name: string,
+  principal: Principal,
+  expiresAt?: Instant,
+): { token: string; entry: Token } {
   const token = `${TOKEN_PREFIX}${randomBytes(TOKEN_BYTES).toString("base64url")}`;
-  return { token, entry: TokenSchema.parse({ name, sha256: digestOf(token), principal }) };
+  const entry = TokenSchema.parse({
+    name,
+    sha256: digestOf(token),
+    principal,
+    ...(expiresAt === undefined ? {} : { expiresAt }),
+  });
+  return { token, entry };
 }
 
 /**
  * Access by the tokens of a file. Every entry is compared, in constant time each, so how long the
- * answer takes says nothing about which token came close.
+ * answer takes says nothing about which token came close. The date of a token is checked only after
+ * the digests are compared, and a token whose date has passed is answered as one nobody knows.
+ * A token stops working at its date: at that instant and after it, it is refused.
  */
 export class TokenAccess implements Access {
   private readonly tokens: readonly Token[];
 
-  constructor(file: AccessFile) {
+  private readonly clock: Clock;
+
+  constructor(file: AccessFile, clock: Clock) {
     this.tokens = file.tokens;
+    this.clock = clock;
   }
 
   principalOf(token: string): Principal | undefined {
     const presented = Buffer.from(digestOf(token), "hex");
-    let found: Principal | undefined;
+    let found: Token | undefined;
     for (const entry of this.tokens) {
-      if (timingSafeEqual(presented, Buffer.from(entry.sha256, "hex"))) found = entry.principal;
+      if (timingSafeEqual(presented, Buffer.from(entry.sha256, "hex"))) found = entry;
     }
-    return found;
+    if (found?.expiresAt !== undefined && this.clock.now() >= found.expiresAt) return undefined;
+    return found?.principal;
   }
 }

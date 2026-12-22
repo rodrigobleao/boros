@@ -27,6 +27,9 @@ export const OWNER = "owner";
 
 export const EXIT_OK = 0;
 export const EXIT_FAILED = 1;
+/** The longest life a token may be given, a hundred years: far enough to mean "never" without overflowing an instant. */
+export const MAX_TOKEN_DAYS = 36_500;
+
 export const EXIT_USAGE = 2;
 
 /** How many characters of a commit id are shown to a person. */
@@ -65,6 +68,6 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
 
   token                   make a token for the API and show it once
                             --name <who> --organization <id> --grant <project|*>:<role> ...
-                            [--kind person|service] [--access <access.yaml>]
+                            [--kind person|service] [--days <n>] [--access <access.yaml>]
                             a role is viewer, requester or admin
 `;

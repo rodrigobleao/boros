@@ -122,6 +122,38 @@ describe("the token command", () => {
     },
     TIMEOUT_MS,
   );
+
+  it(
+    "writes a date for --days, refuses a bad count, and writes none when it is left out",
+    async () => {
+      const file = join(installed.folder, "data", "access.yaml");
+      const dayMs = 86_400_000;
+      const before = Date.now();
+      const made = boros(
+        ...["token", "--data", "data", "--name", "ana", "--organization", "acme", "--grant", "shop:viewer"],
+        ...["--days", "30"],
+      );
+      expect(made.status).toBe(0);
+      const [, written] = /expiresAt: (\d+)/.exec(readFileSync(file, "utf8")) ?? [];
+      const expiresAt = Number(written);
+      expect(expiresAt).toBeGreaterThanOrEqual(before + 30 * dayMs);
+      expect(expiresAt).toBeLessThanOrEqual(Date.now() + 30 * dayMs);
+
+      for (const days of ["0", "-3", "1.5", "soon", "", "36501", "1000000000"]) {
+        const bad = boros(
+          ...["token", "--data", "data", "--name", "bia", "--organization", "acme", "--grant", "shop:viewer"],
+          ...[`--days=${days}`],
+        );
+        expect(bad.status).toBe(2);
+      }
+
+      tokenFor("cai", "acme", "shop:viewer");
+      const kept = readFileSync(file, "utf8");
+      expect(kept.match(/expiresAt/g)).toHaveLength(1);
+      expect(kept).toContain("name: cai");
+    },
+    TIMEOUT_MS,
+  );
 });
 
 describe("the serve command", () => {

@@ -36,8 +36,8 @@ work of one organization is kept from another.
 - Who may call is one port, `Access`. Tokens in a file are its first adapter. Sign-in through the
   identity provider of a company, and passkeys for people, are other adapters of the same port and are
   not built yet.
-- A token does not expire and is taken away by removing its line from the file. Rotation and expiry
-  come with the adapter that needs them.
+- A token may have a date, after which it works no more, and is taken away before that by removing its
+  line from the file. Rotation comes with the adapter that needs it.
 - The name of a stream is unique in the whole store. A caller that picks a name already used by
   another organization is told there is a conflict, which reveals that the name exists. A name per
   organization closes that, and changes the key of every stream.
