@@ -78,9 +78,11 @@ describe.skipIf(!available)("a container that an earlier try left behind", () =>
     "is removed before the job starts its own: a job never has two",
     async () => {
       const dir = nextFolder();
+      // It removes itself when its time is over, so a test that fails here leaves nothing for good.
       const leftover = [
         "run",
         "--detach",
+        "--rm",
         "--pull",
         "never",
         "--name",
