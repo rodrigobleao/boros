@@ -87,11 +87,15 @@ describe("a request whose project has a check that fails now and then, with real
 
         // Both rounds are there to be looked at: the one that refused, and the one that let the work in.
         expect(endingsOf("books")).toEqual([0, 1]);
-        expect(historyLines(history)).toContainEqual(
-          expect.stringMatching(
-            /gates failed \(step\), gate sometimes, asked again: FAIL store\.test\.ts: the hook timed out in 10000ms \/ exit code 1$/,
-          ),
+        const lines = historyLines(history);
+        const askedAt = lines.findIndex((line) =>
+          line.endsWith("gates failed (step), gate sometimes, asked again"),
         );
+        expect(askedAt).toBeGreaterThanOrEqual(0);
+        expect(lines.slice(askedAt + 1, askedAt + 3)).toEqual([
+          "  FAIL store.test.ts: the hook timed out in 10000ms",
+          "  exit code 1",
+        ]);
 
         const asked = askedOf("books");
         expect(asked.filter(({ purpose }) => purpose === "implement")).toHaveLength(1);

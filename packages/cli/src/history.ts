@@ -10,14 +10,8 @@ import {
 import { SHORT_COMMIT_CHARS } from "./constants.ts";
 import { costShown, durationShown, tokensShown } from "./format.ts";
 
-/** The end of what a gate printed that a line keeps: enough to see which check failed, not the whole log. */
-const GATE_TAIL_CHARS = 300;
-
-/** What is put where a gate's output was cut, so a person knows there was more before it. */
-const CUT_MARK = "...";
-
-/** What joins the last lines of a gate's output on the one line. */
-const GATE_LINE_JOINER = " / ";
+/** What sets the output of a gate under the line of its event. */
+const OUTPUT_INDENT = "  ";
 
 const ESCAPE = "\u001b";
 const BELL = "\u0007";
@@ -62,18 +56,28 @@ function harmless(text: string): string {
   return text.replace(TERMINAL_SEQUENCES, "").replace(UNSEEN, "");
 }
 
-/** The end of what a gate printed, its last lines joined on one line. */
-function gateTail(detail: string): string {
-  // Colours go first, so that the end that is kept is measured in what is shown.
-  const printed = detail.replace(TERMINAL_SEQUENCES, "");
-  const cut = printed.length > GATE_TAIL_CHARS;
-  const lines = (cut ? printed.slice(-GATE_TAIL_CHARS) : printed)
-    .split(/[\r\n]+/)
-    .map(oneLine)
-    .filter((line) => line !== "");
-  // The first line of a cut tail is probably half a line: it is not shown as if it were whole.
-  const whole = cut && lines.length > 1 ? lines.slice(1) : lines;
-  return `${cut ? `${CUT_MARK} ` : ""}${whole.join(GATE_LINE_JOINER)}`;
+/** Everything a gate printed, one string per visible line, in order, each indented under its event. */
+function gateOutput(detail: string): string[] {
+  return (
+    detail
+      .replace(TERMINAL_SEQUENCES, "")
+      .split(/[\r\n]+/)
+      // White space is collapsed before the unseen marks go, so a tab between words is a space, not a join.
+      .map((line) => oneLine(oneLine(line).replace(UNSEEN, "")))
+      .filter((line) => line !== "")
+      .map((line) => `${OUTPUT_INDENT}${line}`)
+  );
+}
+
+/** The lines that follow an event: what a refusing gate printed. */
+function outputOf(event: StoredEvent["body"]): string[] {
+  switch (event.type) {
+    case "GatesFailed":
+    case "GatesAskedAgain":
+      return gateOutput(event.detail);
+    default:
+      return [];
+  }
 }
 
 /** A count with what it counts, which is one thing or several. */
@@ -138,9 +142,9 @@ function said(event: StoredEvent["body"]): string {
     case "GatesPassed":
       return `gates passed (${event.purpose})`;
     case "GatesFailed":
-      return `gates failed (${event.purpose}), gate ${event.gate}: ${gateTail(event.detail)}`;
+      return `gates failed (${event.purpose}), gate ${event.gate}`;
     case "GatesAskedAgain":
-      return `gates failed (${event.purpose}), gate ${event.gate}, asked again: ${gateTail(event.detail)}`;
+      return `gates failed (${event.purpose}), gate ${event.gate}, asked again`;
     case "StepRetryGranted":
       return `retry granted, ${stepShown(event.step, event.attempt)}, after ${event.feedback.kind}${event.rescue ? ", handed to the rescue" : ""}`;
     case "StepSealed":
@@ -197,13 +201,13 @@ function usageOf(event: StoredEvent["body"]): RunUsage | undefined {
 }
 
 /**
- * One line per event, in the order given: when it happened, what it says, and what its session
+ * One line per event, in the order given, and under a refusing gate what it printed: when it happened, what it says, and what its session
  * consumed. Nothing of a line can command the terminal it is written to.
  */
 export function historyLines(history: readonly StoredEvent[]): string[] {
-  return history.map(({ meta, body }) => {
+  return history.flatMap(({ meta, body }) => {
     const usage = usageOf(body);
     const tail = usage ? `  (${consumed(usage)})` : "";
-    return `${until(meta.occurredAt)}  ${harmless(said(body))}${tail}`;
+    return [`${until(meta.occurredAt)}  ${harmless(said(body))}${tail}`, ...outputOf(body)];
   });
 }

@@ -16,10 +16,9 @@ function saidBy(body: unknown): string {
   return (line ?? "").replace(WHEN, "");
 }
 
-/** What a failed gate that printed this is shown as, after the name of the gate. */
-function tailShown(detail: string): string {
-  const said = saidBy({ type: "GatesFailed", purpose: "step", gate: "test", detail });
-  return said.replace("gates failed (step), gate test: ", "");
+/** The lines that follow the line of a gate event, which are what the gate printed. */
+function outputShown(type: string, detail: string): string[] {
+  return historyLines(listed([{ type, purpose: "step", gate: "test", detail }])).slice(1);
 }
 
 const assessed = { type: "ChangeAssessed", head: COMMIT, tier: "T0", because: "It changes\nonly documents." };
@@ -88,7 +87,7 @@ describe("what each kind of event says in the history of a stream", () => {
         gate: "test",
         detail: "FAIL a.test.ts\n  timed out",
       },
-      "gates failed (integration), gate test, asked again: FAIL a.test.ts / timed out",
+      "gates failed (integration), gate test, asked again",
     ],
     [
       "one more attempt, and after what",
@@ -179,32 +178,65 @@ describe("what each kind of event says in the history of a stream", () => {
   });
 });
 
-describe("the end of what a failed gate printed", () => {
-  const TAIL_CHARS = 300;
-
-  it("is everything, when the gate printed no more than is kept", () => {
-    const all = "x".repeat(TAIL_CHARS);
-    expect(tailShown(all)).toBe(all);
+describe("what a failed gate printed", () => {
+  it("is on lines under the event, in order, and not on the line of the event", () => {
+    const lines = historyLines(
+      listed([{ type: "GatesFailed", purpose: "step", gate: "test", detail: "FAIL a.test.ts\nexpected 1" }]),
+    );
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toMatch(WHEN);
+    expect(lines[0]?.replace(WHEN, "")).toBe("gates failed (step), gate test");
+    expect(lines.slice(1)).toEqual(["  FAIL a.test.ts", "  expected 1"]);
   });
 
-  it("is its last whole lines, without the line that the cut left in half", () => {
-    const lines = Array.from({ length: 100 }, (_, index) => `line-${String(index).padStart(3, "0")}`);
-    // The last 300 characters start in the middle of line 66: "066", then lines 67 to 99.
-    expect(tailShown(lines.join("\n"))).toBe(`... ${lines.slice(67).join(" / ")}`);
+  it("is everything, first line included, when it is long", () => {
+    const printed = Array.from({ length: 100 }, (_, index) => `line-${String(index).padStart(3, "0")}`);
+    expect(printed.join("\n").length).toBeGreaterThan(300);
+    const shown = outputShown("GatesFailed", printed.join("\n"));
+    expect(shown).toEqual(printed.map((line) => `  ${line}`));
+    expect(shown.join("")).not.toContain("...");
   });
 
-  it("is the end of the one line, when the gate printed one long line", () => {
-    expect(tailShown("y".repeat(TAIL_CHARS + 100))).toBe(`... ${"y".repeat(TAIL_CHARS)}`);
+  it("shows the finding and then the advice", () => {
+    expect(outputShown("GatesFailed", "src/a.ts:3 survived\nwrite a test that fails")).toEqual([
+      "  src/a.ts:3 survived",
+      "  write a test that fails",
+    ]);
   });
 
-  it("is measured in what is shown, not in the colours around it", () => {
-    const lines = Array.from({ length: 20 }, (_, index) => `failure ${index}`);
-    const coloured = lines.map((line) => `${ESCAPE}[31m${line}${ESCAPE}[39m`).join("\n");
-    expect(coloured.length).toBeGreaterThan(TAIL_CHARS);
-    expect(tailShown(coloured)).toBe(lines.join(" / "));
+  it("leaves out the blank lines and collapses white space", () => {
+    expect(outputShown("GatesFailed", "\nFAIL   a.test.ts\r\n   \n\texpected 1\n")).toEqual([
+      "  FAIL a.test.ts",
+      "  expected 1",
+    ]);
   });
 
-  it("has no place for the lines that say nothing", () => {
-    expect(tailShown("\nFAIL a.test.ts\n   \n\texpected 1\n")).toBe("FAIL a.test.ts / expected 1");
+  it("turns a tab, form feed or vertical tab between words into a space", () => {
+    expect(outputShown("GatesFailed", "FAIL\ta.test.ts\nfile\fname\vx")).toEqual([
+      "  FAIL a.test.ts",
+      "  file name x",
+    ]);
+  });
+
+  it("is shown without colours", () => {
+    const coloured = `${ESCAPE}[31mFAIL${ESCAPE}[39m a.test.ts\n${ESCAPE}[1mexpected 1${ESCAPE}[22m`;
+    expect(outputShown("GatesFailed", coloured)).toEqual(["  FAIL a.test.ts", "  expected 1"]);
+  });
+
+  it("gives only the line of the event when nothing of it can be seen", () => {
+    expect(outputShown("GatesFailed", "")).toEqual([]);
+    expect(outputShown("GatesFailed", `\n  \n${ESCAPE}[31m\u0007\n`)).toEqual([]);
+  });
+
+  it("is shown the same when the gate is asked again", () => {
+    const lines = historyLines(
+      listed([
+        { type: "GatesAskedAgain", purpose: "step", gate: "test", detail: "FAIL a.test.ts\n\nexit code 1" },
+      ]),
+    );
+    expect(lines).toHaveLength(3);
+    expect(lines[0]?.replace(WHEN, "")).toBe("gates failed (step), gate test, asked again");
+    expect(lines.slice(1)).toEqual(["  FAIL a.test.ts", "  exit code 1"]);
+    expect(outputShown("GatesAskedAgain", " \n")).toEqual([]);
   });
 });

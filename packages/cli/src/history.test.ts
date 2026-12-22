@@ -34,17 +34,19 @@ describe("the history of a stream as lines", () => {
     expect(line).not.toContain("\n");
   });
 
-  it("shows only the end of what a failed gate printed, on one line", () => {
+  it("shows all of what a failed gate printed, on indented lines under the event", () => {
     const detail = [
       ...Array.from({ length: 100 }, (_, index) => `noise line ${index}`),
       "FAIL packages/kernel/src/a.test.ts",
       "  expected 1 to be 2",
     ].join("\n");
-    const [line] = historyLines(listed([{ type: "GatesFailed", purpose: "step", gate: "test", detail }]));
-    expect(line).toContain("gates failed (step), gate test: ... ");
-    expect(line).toContain("FAIL packages/kernel/src/a.test.ts / expected 1 to be 2");
-    expect(line).not.toContain("noise line 0 ");
-    expect(line).not.toContain("\n");
+    const lines = historyLines(listed([{ type: "GatesFailed", purpose: "step", gate: "test", detail }]));
+    expect(lines).toHaveLength(103);
+    expect(lines[0]).toMatch(/ {2}gates failed \(step\), gate test$/);
+    expect(lines[1]).toBe("  noise line 0");
+    expect(lines[100]).toBe("  noise line 99");
+    expect(lines[101]).toBe("  FAIL packages/kernel/src/a.test.ts");
+    expect(lines[102]).toBe("  expected 1 to be 2");
   });
 
   it("says the tier of a change and why, with its size and its reviewer", () => {
@@ -118,12 +120,14 @@ describe("the history of a stream as lines", () => {
         },
       ]),
     );
-    expect(lines).toHaveLength(4);
+    expect(lines).toHaveLength(6);
     for (const line of lines) expect(line).not.toMatch(/[\p{Cc}\p{Cf}]/u);
     expect(lines[0]).toMatch(/stream opened: Add booksRED$/);
     expect(lines[1]).toContain("run failed, step 1, attempt 1: goneall is well");
-    expect(lines[2]).toMatch(/gate test: FAIL a\.test\.ts \/ 1Aexpected 1 to be 2$/);
-    expect(lines[3]).toContain("round 1: src/a.ts leak");
+    expect(lines[2]).toMatch(/gates failed \(step\), gate test$/);
+    expect(lines[3]).toBe("  FAIL a.test.ts");
+    expect(lines[4]).toBe("  1Aexpected 1 to be 2");
+    expect(lines[5]).toContain("round 1: src/a.ts leak");
   });
 
   it("says how many steps a plan has", () => {
