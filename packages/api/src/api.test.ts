@@ -25,10 +25,17 @@ const ListSchema = z.object({ streams: z.array(StreamViewSchema) });
 /** The parts of the document that these tests look at. */
 const DocumentSchema = z.object({
   openapi: z.string(),
-  info: z.object({ title: z.string(), version: z.string() }),
+  info: z.object({ title: z.string(), version: z.string(), description: z.string() }),
   paths: z.record(
     z.string(),
-    z.record(z.string(), z.object({ operationId: z.string(), requestBody: z.unknown().optional() })),
+    z.record(
+      z.string(),
+      z.object({
+        operationId: z.string(),
+        requestBody: z.unknown().optional(),
+        responses: z.record(z.string(), z.object({ description: z.string(), content: z.unknown() })),
+      }),
+    ),
   ),
   components: z.object({ securitySchemes: z.record(z.string(), z.unknown()) }),
 });
@@ -53,6 +60,16 @@ describe("the API, to anyone", () => {
       ROUTES.map((route) => `${route.method} /v1${route.path} ${route.id}`).sort(),
     );
     expect(document.components.securitySchemes["token"]).toMatchObject({ type: "http", scheme: "bearer" });
+    expect(document.info.description).toBe(
+      "Ask boros for work, follow the streams that carry it out, and say what becomes of them.",
+    );
+    const listed = document.paths["/v1/projects/{project}/streams"]?.["get"]?.responses;
+    expect(listed?.["200"]).toEqual({
+      description: "The answer.",
+      content: { "application/json": { schema: expect.objectContaining({ type: "object" }) } },
+    });
+    expect(listed?.["404"]?.description).toBe("There is no such thing here.");
+    expect(Object.keys(listed ?? {}).sort()).toEqual(["200", "400", "401", "404", "409"]);
     expect(document.paths["/v1/projects/{project}/requests"]?.["post"]?.requestBody).toMatchObject({
       content: { "application/json": { schema: { type: "object", required: ["intent"] } } },
     });
@@ -114,6 +131,19 @@ describe("a request for work", () => {
 
     const list = await read(served.call("ana", "GET", `${shop}/streams`), ListSchema);
     expect(list.streams).toHaveLength(1);
+  });
+
+  it("is another request under another key, from the same caller", async () => {
+    const one = await read(
+      served.call("ana", "POST", `${shop}/requests`, request, { "idempotency-key": "order-1" }),
+      SubmittedSchema,
+    );
+    const two = await read(
+      served.call("ana", "POST", `${shop}/requests`, request, { "idempotency-key": "order-2" }),
+      SubmittedSchema,
+    );
+    expect(two.result).toBe("accepted");
+    expect(two.stream).not.toBe(one.stream);
   });
 
   it("is another request when another caller happens to use the same key", async () => {

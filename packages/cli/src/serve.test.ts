@@ -50,10 +50,10 @@ function tokenFor(name: string): string {
 }
 
 /** Starts `boros serve` on a port the system chooses, and answers the address it printed. */
-async function startServing(): Promise<string> {
+async function startServing(...more: string[]): Promise<string> {
   const child = spawn(
     process.execPath,
-    [...NODE_FLAGS, BOROS, "serve", "--listen", "127.0.0.1:0", ...withProject],
+    [...NODE_FLAGS, BOROS, "serve", "--listen", "127.0.0.1:0", ...withProject, ...more],
     { cwd: installed.folder, stdio: ["ignore", "pipe", "inherit"] },
   );
   serving = child;
@@ -202,6 +202,24 @@ describe("the serve command", () => {
       const refused = await answer(expired);
       expect(refused.status).toBe(401);
       expect(refused).toEqual(await answer("boros_not-a-real-token"));
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "serves every project it is given, each under its own name",
+    async () => {
+      const blog = { ...installed.project, id: "blog", repository: "project.git" };
+      writeFileSync(join(installed.folder, "blog.json"), JSON.stringify(blog));
+      const token = tokenFor("ana");
+      const url = await startServing("--project", "blog.json");
+      const headers = { authorization: `Bearer ${token}` };
+
+      const theirs = await fetch(`${url}/v1/projects/blog/streams`, { headers });
+      expect(theirs.status).toBe(200);
+      expect(await theirs.json()).toEqual({ streams: [] });
+      expect((await fetch(`${url}/v1/projects/shop/streams`, { headers })).status).toBe(200);
+      expect((await fetch(`${url}/v1/projects/site/streams`, { headers })).status).toBe(404);
     },
     TIMEOUT_MS,
   );

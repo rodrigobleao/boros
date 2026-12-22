@@ -64,6 +64,7 @@ export async function changeSince(repository: string, trunk: string, head: Commi
   const plain = [
     "-z",
     "--no-renames",
+    // unobservable: git runs no outside program to count lines, and this keeps it so whatever it does later
     "--no-ext-diff",
     // unobservable: git counts the lines of a file as it is, and this keeps it so whatever it does later
     "--no-textconv",

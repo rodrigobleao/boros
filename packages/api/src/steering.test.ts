@@ -70,6 +70,15 @@ describe("stopping a stream through the API", () => {
     expect((await problemIn(again)).detail).toBe("The stream is not waiting for this. It is parked.");
   });
 
+  it("is another order when the same key comes with another word", async () => {
+    await served.call("ana", "POST", `${shop}/requests`, request);
+    const key = { "idempotency-key": "the-search" };
+    expect((await served.call("ana", "POST", `${search}/cancel`, {}, key)).status).toBe(200);
+    const resumed = await served.call("ana", "POST", `${search}/resume`, undefined, key);
+    expect(resumed.status).toBe(200);
+    expect((await viewIn(resumed)).status).toBe("queued");
+  });
+
   it("is refused, with the reason, for a stream that is over", async () => {
     await served.call("ana", "POST", `${shop}/requests`, request);
     await served.work();

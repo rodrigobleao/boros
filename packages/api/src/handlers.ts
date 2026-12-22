@@ -41,9 +41,7 @@ export function projectOf(call: Call): ProjectConfig {
  * used in one project never meets the same key in another.
  */
 export function derived(call: Call, key: string, purpose: string): string {
-  const { organization, id: project } = projectOf(call);
-  const { kind, id } = call.caller;
-  const text = [purpose, organization, project, kind, id, key].join("\n");
+  const text = JSON.stringify([purpose, projectOf(call).id, call.caller.id, key]);
   return createHash("sha256").update(text).digest("hex").slice(0, DERIVED_ID_CHARS);
 }
 

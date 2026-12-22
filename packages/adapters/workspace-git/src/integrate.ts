@@ -39,6 +39,7 @@ async function advance(at: Integration, head: CommitId, trunk: string): Promise<
   const { repository, remote } = at;
   const trunkRef = `refs/heads/${at.trunk}`;
   // Moves the trunk only if it is still where it was read. Otherwise someone else got in first.
+  // unobservable: only another process moves the trunk between the reading and this line
   if (!remote) return (await git(repository, ["update-ref", trunkRef, head, trunk])).ok;
   const sent = await publish(repository, head, remote);
   if (!sent.ok) {

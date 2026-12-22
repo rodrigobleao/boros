@@ -1,6 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Application } from "@boros/application";
-import { ProjectIdSchema } from "@boros/kernel";
 import { z } from "zod";
 import type { Access, Caller } from "./access.ts";
 import {
@@ -89,8 +88,7 @@ async function serve(parts: ApiParts, request: IncomingMessage, url: URL): Promi
   const { route, params } = match(request.method ?? "", url.pathname);
   const caller = callerOf(parts.access, request);
   const named = params["project"];
-  const projectId = named === undefined ? undefined : ProjectIdSchema.safeParse(named);
-  const project = projectId?.success ? parts.app.projects.find(projectId.data) : undefined;
+  const project = parts.app.projects.all().find((each) => each.id === named);
   if (named !== undefined && !project) throw notFound("project");
   const call: Call = {
     app: parts.app,

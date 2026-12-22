@@ -98,8 +98,22 @@ describe("integrating a stream", () => {
     await workspaces.integrate(project, first, commit);
 
     // The second stream left the trunk where the tag is. The trunk is where the first one took it.
-    expect(await workspaces.integrate(project, second, later)).toMatchObject({ kind: "rebased" });
+    const rebased = await workspaces.integrate(project, second, later);
+    if (rebased.kind !== "rebased") throw new Error(`Expected a rebase, got ${rebased.kind}.`);
     expect(await commitAt(project.repository, "refs/heads/main")).toBe(commit);
+    expect(await workspaces.integrate(project, second, rebased.head)).toMatchObject({ kind: "merged" });
+  });
+
+  it("starts a stream from the trunk of its project, also when the repository opens on another branch", async () => {
+    await gitOutput(project.repository, ["branch", "stable", "main"]);
+    const onStable = ProjectConfigSchema.parse({ ...project, trunk: "stable" });
+    const { path } = await workspaces.prepare(onStable, first);
+    writeFileSync(join(path, "model.txt"), "a book");
+    const commit = await workspaces.seal(onStable, first, label);
+    expect(await workspaces.integrate(onStable, first, commit)).toEqual({ kind: "merged", commit });
+
+    const later = await workspaces.prepare(onStable, second);
+    expect(readFileSync(join(later.path, "model.txt"), "utf8")).toBe("a book");
   });
 
   it("answers the same when it is repeated", async () => {

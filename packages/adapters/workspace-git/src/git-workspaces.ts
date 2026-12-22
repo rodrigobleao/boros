@@ -148,7 +148,7 @@ export class GitWorkspaces implements Workspaces {
     if (remote) await followRemote(project.repository, project.trunk, remote, this.remoteRetries);
     const add = hasBranch
       ? ["worktree", "add", "--quiet", path, branch]
-      : ["worktree", "add", "--quiet", "-b", branch, path, trunkOf(project)];
+      : ["worktree", "add", "-b", branch, path, trunkOf(project)];
     await gitOutput(project.repository, add);
     const created = await checkoutAt(project.repository, path);
     if (!created) throw new Error(`The workspace of the stream ${stream} could not be created at ${path}.`);
