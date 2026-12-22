@@ -256,7 +256,7 @@ Record 0018 has the rule. What checking it showed:
 
 ## After the phases: boros works on its own repository
 
-The owner wants boros to keep improving itself. Three requests about this repository were given to
+The owner wants boros to keep improving itself. Four requests about this repository were given to
 boros, each as one paragraph that says what is wanted and names no step. boros planned, implemented,
 gated, reviewed and merged each of them by itself, into a copy of this repository that it owns. What
 it merged was then read line by line and verified, and its tests were checked with deliberate wrong
@@ -269,20 +269,23 @@ what is up to tier T2. Its kernel, its jobs, its stores, the adapters that isola
 whatever judges a change were T3: in this installation boros may not change those. A cap of 10 dollars
 in seven days.
 
-| The request                                     | Sessions | Tokens | Cost  | From the request to the trunk | Lines changed | Wrong changes its tests noticed |
-| ----------------------------------------------- | -------- | ------ | ----- | ----------------------------- | ------------- | ------------------------------- |
-| The history of one stream on the command line   | 7        | 2.4M   | $3.44 | 13 min 55 s                   | 532           | 31 of 60                        |
-| A token of the API that stops working at a date | 5        | 1.1M   | $1.17 | 8 min 2 s                     | 193           | 13 of 14                        |
-| Notices in the form that chat tools take        | 5        | 870k   | $0.89 | 6 min 58 s                    | 180           | 15 of 21                        |
+| The request                                            | Sessions | Tokens | Cost  | From the request to the trunk | Lines changed | Wrong changes its tests noticed |
+| ------------------------------------------------------ | -------- | ------ | ----- | ----------------------------- | ------------- | ------------------------------- |
+| The history of one stream on the command line          | 7        | 2.4M   | $3.44 | 13 min 55 s                   | 532           | 31 of 60                        |
+| A token of the API that stops working at a date        | 5        | 1.1M   | $1.17 | 8 min 2 s                     | 193           | 13 of 14                        |
+| Notices in the form that chat tools take               | 5        | 870k   | $0.89 | 6 min 58 s                    | 180           | 15 of 21                        |
+| A summary of what boros did, by command and in the API | 7        | 2.8M   | $2.07 | 17 min 6 s, then it waited    | 645           | 25 of 31                        |
 
-- All three reached the trunk with nobody asked, and each passes the whole verification outside the
+- The first three reached the trunk with nobody asked, and the fourth waited for someone, as the
+  policy of this installation said it should. Each passes the whole verification outside the
   container too. Reading them found no defect, and found small things: a count of one written in the
   plural, a constant in the wrong place, a commit shown at another length than elsewhere.
 - The reviewer was worth its cost each time. The first reading of every change found something real
-  that no gate could see, four findings in all, each with its evidence: text written by an agent that
+  that no gate could see, six findings in four changes, each with its evidence: text written by an agent that
   went to a terminal with its control characters; two ways into a command that no test went through; a
   number of days with no upper limit, which ended the command with a raw error; text written by an
-  agent that went to a chat tool with markup that calls a whole channel. Each was fixed in one run and
+  agent that went to a chat tool with markup that calls a whole channel; a count that named only the
+  last of the checks that had refused; a test that could not fail. Each was fixed in one run and
   passed the second reading.
 - A third of what the first request cost was not work. A test of boros itself failed once in the
   container, on nothing the change had touched: the PostgreSQL of the tests took more than the 10
@@ -302,16 +305,18 @@ in seven days.
   the fix: the installation of the Node that runs boros is opened for reading, and nothing else of the
   home is. In the second and the third request the agent ran the linter, the type check and its tests
   before it handed over.
-- With those three fixes a request of this size costs about a dollar and takes seven or eight minutes,
-  half of them the two rounds of gates, of 107 to 112 seconds each.
-- The tests that boros writes are thinner than the ones this repository asks for. They noticed 59 of
-  95 wrong changes. What they missed: lines with no test, 16 of the 27 kinds of event in the first
+- With those three fixes a request of one step costs about a dollar and takes seven or eight minutes,
+  half of them the two rounds of gates, of 107 to 112 seconds each. The one of two steps cost two
+  dollars. The four together spent 7.57 of the 10 dollars of the cap.
+- The tests that boros writes are thinner than the ones this repository asks for. They noticed 84 of
+  126 wrong changes. What they missed: lines with no test, 16 of the 27 kinds of event in the first
   request; a message that is checked by pieces of it; and the line that wires a part into the real
   program. In the second request that line gave the server its clock: with a clock that stands still,
   a token that expired would work for ever and every test would pass. The gaps were closed by hand, and
-  the guide for agents now says to break each new behavior once and see a test fail. In the one request
-  that came after it, the agent reported doing that for the fix it made. That is an instruction, and
-  three requests do not show whether it holds. A gate that makes such wrong changes to the lines of a
+  the guide for agents now says to break each new behavior once and see a test fail. In the two requests
+  that came after it, the agent reported doing that for the fixes it made, and the entry of a new
+  command into the real program was still left with no test. That is an instruction, and four
+  requests do not show whether it holds. A gate that makes such wrong changes to the lines of a
   change, and counts what its tests notice, is not built.
 - One of the five pushes of this work failed in CI, on a test of boros that kills it at every call
   to the outside world. The stream that should have been parked because its gates refused it after a
@@ -323,8 +328,25 @@ in seven days.
   now a conflict only when git leaves files unmerged. Any other failure is tried again from a
   workspace put back on its branch, and fails the order when it goes on. 17 of 17 deliberate wrong
   changes are caught, by tests that wait for nothing.
-- What this does not show. Three requests are three, and they were chosen: small, one step each, at
-  the edges of boros. Nothing here says how boros does with a request of several steps, or with its
-  own rules, which this installation holds back from it.
+- The fourth request was larger, and boros planned it in two steps with eight things it took for
+  granted, all on record. It showed what the first three had not.
+  - The gates were asked again for real. They refused the second step, refused it again, and that
+    counted: the agent fixed its test in 14 seconds and three cents. The rule cost one round of gates,
+    115 seconds, on a refusal that was true.
+  - The change waited for someone. It had changed one line of a test that was there before, the line
+    that brings a name in, and this installation held whatever takes lines from a test to the highest
+    tier. It was read twice by the reviewer, parked, and let in by hand as the commit that had been
+    read. The trunk had moved in the meantime: boros rebased the stream, ran the gates on it again
+    in the container and took it to the trunk, 111 seconds after the order. The tests now have a tier
+    of their own in the policy, so that an owner may have such a change read and keep the wait for a
+    change to the checks.
+  - Reading it found a defect that no test could have noticed: the summary promised the tier of a
+    change that waits, and where a stream stops no longer says it. A wrong change made on purpose to
+    that line passed every test, which is how it was found. The tier is now read from the events.
+  - Using it on these four streams found another: a line held the whole paragraph of a request before
+    the commit it was there to show. A line now shows the first sentence.
+- What this does not show. Four requests are four, and they were chosen: small, at the edges of boros.
+  Nothing here says how boros does with two streams at once, with a conflict, or with its own rules,
+  which this installation holds back from it.
 - What is left behind: the workspace and the branch of a merged stream stay where they were. Nothing
   removes them yet.
