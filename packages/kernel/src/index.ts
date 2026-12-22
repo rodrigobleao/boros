@@ -103,6 +103,8 @@ export {
   type Change,
   ChangeSchema,
   isAtLeast,
+  type Judges,
+  JudgesSchema,
   MAX_CHANGED_PATH_CHARS,
   MAX_CHANGED_PATHS,
   type Risk,

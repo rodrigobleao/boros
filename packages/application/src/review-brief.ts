@@ -1,4 +1,4 @@
-import type { Finding, Tier } from "@boros/kernel";
+import type { Finding, Judges, Tier } from "@boros/kernel";
 import { listed } from "./brief.ts";
 import type { GateSpec } from "./project.ts";
 
@@ -13,6 +13,8 @@ export type ReviewBriefInput = {
   readonly guidance: string;
   /** What an earlier review of this change found, when the change comes back after being sent away. */
   readonly earlier?: readonly Finding[];
+  /** What of its own judges the change touches, when it touches any. */
+  readonly judges?: Judges | undefined;
 };
 
 const FRAME =
@@ -30,6 +32,33 @@ const AGAIN_FRAME =
  */
 const AGAIN_ANSWER =
   "Check each of those problems against the change as it is now. Answer approve when none of them is left and nothing was broken by what was done about them. Otherwise answer reject, with one finding for each problem that is still there, or that the answer to one of them caused. A problem somewhere else, which the earlier review did not raise, is not a reason to reject now.";
+
+/**
+ * The gates and this review are only as good as the files that tell them what to check. A change
+ * that rewrote those passed checks of its own making, so the reviewer is sent to them first.
+ */
+const OWN_JUDGES =
+  "A change may not pass by weakening what judges it. Look at each of these files in the diff before anything else. A check that was removed, skipped or loosened, an expectation that was changed to fit the code, a limit that was lowered, or an instruction to agents that was changed is a finding, unless what the change is for calls for it.";
+
+function named(title: string, paths: readonly string[]): string {
+  return paths.length === 0 ? "" : `${title}\n${paths.map((path) => `- ${path}`).join("\n")}`;
+}
+
+/** What the reviewer is told when the change touches its own judges. Nothing when it touches none. */
+function ownJudges(judges: Judges | undefined): string {
+  if (!judges) return "";
+  return [
+    "This change touches what judges it.",
+    named(
+      "It changes what decides how a change is checked, or what tells an agent how to work:",
+      judges.checks,
+    ),
+    named("It takes lines away from tests:", judges.tests),
+    OWN_JUDGES,
+  ]
+    .filter((part) => part.length > 0)
+    .join("\n");
+}
 
 function checked(gates: readonly GateSpec[]): string {
   if (gates.length === 0) return "No automatic check ran on this change.";
@@ -52,6 +81,7 @@ export function reviewBriefOf(input: ReviewBriefInput): string {
     `The steps it was meant to carry out:\n${numbered}`,
     `See the whole change with: git diff ${trunk}...HEAD\nIts risk tier is ${tier}.`,
     checked(gates),
+    ownJudges(input.judges),
     guidance.trim(),
     again ? `The earlier review found these problems:\n${listed(earlier)}` : "",
     again ? AGAIN_ANSWER : ANSWER,

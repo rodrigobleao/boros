@@ -158,7 +158,11 @@ describe("a run that committed its work by itself", () => {
     await commitLikeARun(path, "I committed this myself");
 
     const sealed = await workspaces.seal(project, first, label);
-    expect(await workspaces.changes(project, first, sealed)).toEqual({ paths: ["model.txt"], lines: 1 });
+    expect(await workspaces.changes(project, first, sealed)).toEqual({
+      paths: ["model.txt"],
+      lines: 1,
+      tookFrom: [],
+    });
     expect(await workspaces.integrate(project, first, sealed)).toEqual({ kind: "merged", commit: sealed });
     expect(await subjectsOf(project.repository, "main")).toEqual(["Add the book model", "Start the project"]);
   });

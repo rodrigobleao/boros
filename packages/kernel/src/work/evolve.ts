@@ -96,6 +96,7 @@ function afterChangeAssessed(state: StreamState, event: EventOf<"ChangeAssessed"
       head: assessing.head,
       tier: event.tier,
       because: event.because,
+      judges: event.judges,
       reviewer: event.reviewer,
       reviewRound: assessing.reviewRound + 1,
       failures: 0,

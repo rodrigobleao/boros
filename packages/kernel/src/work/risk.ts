@@ -28,16 +28,41 @@ const MIN_LARGE_CHANGE_LINES = 1;
 const DEFAULT_LARGE_CHANGE_LINES = 400;
 const MAX_LARGE_CHANGE_LINES = 100_000;
 
+const PathSchema = z.string().min(1).max(MAX_PATH_CHARS);
+
 /** What a run changed in its stream, compared with the trunk. */
 export const ChangeSchema = z
   .object({
-    paths: z.array(z.string().min(1).max(MAX_PATH_CHARS)).max(MAX_CHANGED_PATHS),
+    paths: z.array(PathSchema).max(MAX_CHANGED_PATHS),
     /** How many more files it touches that `paths` does not name: there were too many, or a name was too long. */
     omitted: z.number().int().nonnegative().optional(),
     lines: z.number().int().nonnegative(),
+    /**
+     * The paths it took something away from: lines that were there are gone, or the whole file is.
+     * Left out by whoever cannot tell, and then no file is taken to have lost anything.
+     */
+    tookFrom: z.array(PathSchema).max(MAX_CHANGED_PATHS).optional(),
+    /**
+     * The paths among them that a gate of the project runs by name. Such a file is a check of the
+     * project whatever it is called, so a change to it changes what judges the change.
+     */
+    runByGates: z.array(PathSchema).max(MAX_CHANGED_PATHS).optional(),
   })
   .readonly();
 export type Change = z.infer<typeof ChangeSchema>;
+
+/** A reviewer reads this many names. A change that touches more of its judges than this is told by the first ones. */
+export const MAX_NAMED_JUDGES = 20;
+
+/**
+ * What of its own judges a change touches: `checks` are the files it changed that decide how a
+ * change is checked or tell an agent how to work, and `tests` are the tests it took something from.
+ */
+export const JudgesSchema = z.object({
+  checks: z.array(PathSchema).max(MAX_NAMED_JUDGES),
+  tests: z.array(PathSchema).max(MAX_NAMED_JUDGES),
+});
+export type Judges = z.infer<typeof JudgesSchema>;
 
 const RuleSchema = z.strictObject({
   paths: z.array(z.string().min(1).max(MAX_PATH_CHARS)).min(1).max(MAX_PATTERNS),
@@ -74,6 +99,87 @@ const DEFAULT_RULES: z.infer<typeof RuleSchema>[] = [
   { tier: "T3", paths: [".env*", "*.pem", "*.key", "**/secrets/**", "**/terraform/**", "infra/**"] },
 ];
 
+/**
+ * What decides how a change is checked, or tells an agent how to work, in any repository whatever
+ * its language: the pipelines and the hooks, the files that hold the commands of a project, the
+ * configuration of the tools that check, and the guides for agents.
+ */
+const DEFAULT_JUDGE_PATHS = [
+  ".github/**",
+  ".gitlab-ci.yml",
+  ".circleci/**",
+  ".husky/**",
+  ".pre-commit-config.yaml",
+  "lefthook.y*ml",
+  "package.json",
+  "Makefile",
+  "justfile",
+  "Taskfile.y*ml",
+  "pyproject.toml",
+  "tox.ini",
+  "setup.cfg",
+  "noxfile.py",
+  "conftest.py",
+  "biome.json*",
+  ".eslintrc*",
+  "eslint.config.*",
+  ".prettierrc*",
+  "tsconfig*.json",
+  "vitest.config.*",
+  "vitest.workspace.*",
+  "jest.config.*",
+  "playwright.config.*",
+  "cypress.config.*",
+  "pytest.ini",
+  ".flake8",
+  "ruff.toml",
+  ".ruff.toml",
+  "mypy.ini",
+  ".golangci.y*ml",
+  ".rubocop.yml",
+  "phpunit.xml*",
+  "codecov.y*ml",
+  ".coveragerc",
+  "sonar-project.properties",
+  "AGENTS.md",
+  "CLAUDE.md",
+  "GEMINI.md",
+  ".claude/**",
+  ".codex/**",
+  ".cursor/**",
+  ".cursorrules",
+];
+
+/** Where tests live, by the names that the usual tools look for. */
+const DEFAULT_TEST_PATHS = [
+  "*.test.*",
+  "*.spec.*",
+  "*_test.*",
+  "test_*.py",
+  "*Test.java",
+  "*Tests.cs",
+  "*_spec.rb",
+  "**/test/**",
+  "**/tests/**",
+  "**/__tests__/**",
+  "**/spec/**",
+  "**/__snapshots__/**",
+];
+
+/**
+ * What judges a change, and how much proof a change needs when it touches that. The gates and the
+ * review are only as good as the files that tell them what to check, and a change that could
+ * rewrite those in silence would be judging itself.
+ */
+const JudgesRuleSchema = z.strictObject({
+  /** A change that touches its judges is at least of this tier, so that someone else reads it. */
+  tier: TierSchema.default("T2"),
+  /** What decides how a change is checked, or tells an agent how to work. Any change to these counts. */
+  paths: z.array(PathSchema).max(MAX_PATTERNS).default(DEFAULT_JUDGE_PATHS),
+  /** The tests. Adding to them judges more, so only a change that takes something away from them counts. */
+  tests: z.array(PathSchema).max(MAX_PATTERNS).default(DEFAULT_TEST_PATHS),
+});
+
 export const RiskSchema = z
   .strictObject({
     /** The tier of a path that no rule names. */
@@ -89,6 +195,7 @@ export const RiskSchema = z
       .default(DEFAULT_LARGE_CHANGE_LINES),
     /** The highest tier that boros takes into the trunk by itself. Above it, the work is done and waits. */
     autonomy: TierSchema.default("T2"),
+    judges: JudgesRuleSchema.default(JudgesRuleSchema.parse({})),
   })
   .readonly();
 export type Risk = z.infer<typeof RiskSchema>;
@@ -111,7 +218,28 @@ export type Assessment = {
   readonly tier: Tier;
   /** What set the tier, in words for whoever reads why a change was reviewed or held. */
   readonly because: string;
+  /** What of its own judges the change touches. Absent when it touches none. */
+  readonly judges?: Judges;
 };
+
+/**
+ * What of its own judges a change touches, named up to what a reviewer reads. Nothing when it
+ * touches none: most changes add code and tests, and take nothing away from what checks them.
+ */
+function judgesOf(change: Change, risk: Risk): Judges | undefined {
+  const runByGates = new Set(change.runByGates ?? []);
+  const checks = change.paths.filter((path) => runByGates.has(path) || matchesAny(risk.judges.paths, path));
+  const tests = (change.tookFrom ?? []).filter((path) => matchesAny(risk.judges.tests, path));
+  if (checks.length === 0 && tests.length === 0) return undefined;
+  return { checks: checks.slice(0, MAX_NAMED_JUDGES), tests: tests.slice(0, MAX_NAMED_JUDGES) };
+}
+
+/** Why a change that touches its judges needs someone else to read it, by the first of them. */
+function becauseOf(judges: Judges): string {
+  const [check] = judges.checks;
+  if (check !== undefined) return `${check} decides how a change is judged.`;
+  return `${judges.tests[0] ?? "A test"} is a test, and the change takes lines away from it.`;
+}
 
 /** How many files a change touches, named or not. */
 export function filesOf(change: Change): number {
@@ -119,11 +247,20 @@ export function filesOf(change: Change): number {
 }
 
 /**
- * The tier of a change: that of its riskiest path, raised to T2 when the change is large. A change
- * that touches nothing is T0. A change with files that are not named is of the highest tier: a file
- * that nobody named cannot be known to be safe.
+ * The tier of a change: that of its riskiest path, raised to T2 when the change is large, and to
+ * the tier of the policy when it touches what judges it. A change that touches nothing is T0. A
+ * change with files that are not named is of the highest tier: a file that nobody named cannot be
+ * known to be safe.
  */
 export function assess(change: Change, risk: Risk): Assessment {
+  const byPaths = assessPaths(change, risk);
+  const judges = (change.omitted ?? 0) > 0 ? undefined : judgesOf(change, risk);
+  if (!judges) return byPaths;
+  if (isAtLeast(byPaths.tier, risk.judges.tier)) return { ...byPaths, judges };
+  return { tier: risk.judges.tier, because: becauseOf(judges), judges };
+}
+
+function assessPaths(change: Change, risk: Risk): Assessment {
   const omitted = change.omitted ?? 0;
   if (omitted > 0) {
     const because = `It changes ${omitted} files that could not be listed, so nothing says they are safe.`;

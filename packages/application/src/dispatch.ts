@@ -47,7 +47,39 @@ function withinLimits(change: Change): Change {
   const named = change.paths.filter((path) => path.length <= MAX_CHANGED_PATH_CHARS);
   const paths = named.slice(0, MAX_CHANGED_PATHS);
   const omitted = (change.omitted ?? 0) + change.paths.length - paths.length;
-  return { paths, lines: change.lines, ...(omitted > 0 ? { omitted } : {}) };
+  const kept = new Set(paths);
+  const tookFrom = change.tookFrom?.filter((path) => kept.has(path));
+  return {
+    paths,
+    lines: change.lines,
+    ...(omitted > 0 ? { omitted } : {}),
+    ...(tookFrom === undefined ? {} : { tookFrom }),
+  };
+}
+
+/** How a command names a file of the folder it runs in, when it says so. */
+const HERE = "./";
+const FOLDER_SEPARATOR = "/";
+
+/**
+ * The files of the repository that a command names. Its arguments may each be one. Its program is
+ * one only when it is given as a path: a bare name is looked for among the programs of the machine.
+ */
+function filesNamedBy(command: readonly string[]): string[] {
+  const [program, ...args] = command;
+  const words = program?.includes(FOLDER_SEPARATOR) ? [program, ...args] : args;
+  return words.map((word) => (word.startsWith(HERE) ? word.slice(HERE.length) : word));
+}
+
+/**
+ * The files that the commands of a project run by name, among the ones a change touched. A gate
+ * that is a script of the repository is one of its checks whatever it is called.
+ */
+function runByGates(project: ProjectConfig, change: Change): Change {
+  const commands = [...project.setup, ...project.gates].map((gate) => gate.command);
+  const named = new Set(commands.flatMap(filesNamedBy));
+  const run = change.paths.filter((path) => named.has(path));
+  return run.length === 0 ? change : { ...change, runByGates: run };
 }
 
 /** A command that boros issues by itself, on behalf of the organization and project of the stream. */
@@ -101,7 +133,7 @@ async function perform(app: Application, pending: PendingEffect): Promise<Answer
     }
     case "AssessChange": {
       const change = await app.workspaces.changes(project, stream, effect.head);
-      return { type: "ReportChange", change: withinLimits(change) };
+      return { type: "ReportChange", change: runByGates(project, withinLimits(change)) };
     }
     case "ReviewChange":
       return carryOutReview(app, project, pending, effect);

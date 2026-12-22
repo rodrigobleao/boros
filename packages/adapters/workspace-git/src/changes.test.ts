@@ -47,7 +47,7 @@ describe("what a stream changed", () => {
   it("is nothing when the stream committed nothing", async () => {
     await workspaces.prepare(project, first);
     const head = await workspaces.seal(project, first, label);
-    expect(await workspaces.changes(project, first, head)).toEqual({ paths: [], lines: 0 });
+    expect(await workspaces.changes(project, first, head)).toEqual({ paths: [], lines: 0, tookFrom: [] });
   });
 
   it("names a file that went, both names of one that was renamed, and one that is not text", async () => {
@@ -60,6 +60,41 @@ describe("what a stream changed", () => {
     const change = await workspaces.changes(project, first, head);
     expect([...change.paths].sort()).toEqual(["GUIDE.md", "README.md", "logo.bin", "prices.txt"]);
     expect(change.lines).toBe(3);
+  });
+
+  it("says which files it took something away from: lines that are gone, or the whole file", async () => {
+    const { path } = await workspaces.prepare(project, first);
+    writeFileSync(join(path, "prices.txt"), "10\n12\n");
+    writeFileSync(join(path, "model.txt"), "a book\n");
+    writeFileSync(join(path, "README.md"), "A bookshop.\n");
+    const head = await workspaces.seal(project, first, label);
+
+    // The prices only grew and the model is new: the guide is the one file that lost a line.
+    const change = await workspaces.changes(project, first, head);
+    expect([...change.paths].sort()).toEqual(["README.md", "model.txt", "prices.txt"]);
+    expect(change.tookFrom).toEqual(["README.md"]);
+
+    const { path: other } = await workspaces.prepare(project, second);
+    rmSync(join(other, "prices.txt"));
+    const gone = await workspaces.seal(project, second, label);
+    expect((await workspaces.changes(project, second, gone)).tookFrom).toEqual(["prices.txt"]);
+  });
+
+  it("takes a file that is not text to have lost something when it was there before, and not when it is new", async () => {
+    const { path } = await workspaces.prepare(project, first);
+    writeFileSync(join(path, "logo.bin"), Buffer.from([0, 1, 2, 0, 255, 254]));
+    const added = await workspaces.seal(project, first, label);
+    expect((await workspaces.changes(project, first, added)).tookFrom).toEqual([]);
+    await workspaces.integrate(project, first, added);
+
+    const { path: other } = await workspaces.prepare(project, second);
+    writeFileSync(join(other, "logo.bin"), Buffer.from([0, 9, 9, 0, 255, 254]));
+    const changed = await workspaces.seal(project, second, label);
+    expect(await workspaces.changes(project, second, changed)).toEqual({
+      paths: ["logo.bin"],
+      lines: 0,
+      tookFrom: ["logo.bin"],
+    });
   });
 
   it("names every file as it is, whatever is in its name", async () => {
@@ -80,6 +115,7 @@ describe("what a stream changed", () => {
     expect(await workspaces.changes(project, second, endpoint)).toEqual({
       paths: ["endpoint.txt"],
       lines: 1,
+      tookFrom: [],
     });
 
     const rebased = await workspaces.integrate(project, second, endpoint);
@@ -87,6 +123,7 @@ describe("what a stream changed", () => {
     expect(await workspaces.changes(project, second, rebased.head)).toEqual({
       paths: ["endpoint.txt"],
       lines: 1,
+      tookFrom: [],
     });
   });
 
@@ -94,6 +131,10 @@ describe("what a stream changed", () => {
     const head = await work(first, "model.txt", "a book\n");
     const { path } = await workspaces.locate(project, first);
     writeFileSync(join(path, "loose.txt"), "never committed\n");
-    expect(await workspaces.changes(project, first, head)).toEqual({ paths: ["model.txt"], lines: 1 });
+    expect(await workspaces.changes(project, first, head)).toEqual({
+      paths: ["model.txt"],
+      lines: 1,
+      tookFrom: [],
+    });
   });
 });

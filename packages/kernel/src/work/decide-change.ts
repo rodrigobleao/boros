@@ -33,7 +33,7 @@ export function onChangeReport(
   policy: Policy,
 ): Decision {
   if (state.status !== "assessing") return reject(state, "stale_report");
-  const { tier, because } = assess(command.change, policy.risk);
+  const { tier, because, judges } = assess(command.change, policy.risk);
   const needsReview = isAtLeast(tier, policy.review.fromTier);
   const assessed: StreamEvent = {
     type: "ChangeAssessed",
@@ -43,6 +43,7 @@ export function onChangeReport(
     files: filesOf(command.change),
     lines: command.change.lines,
     ...(needsReview ? { reviewer: reviewerOf(policy) } : {}),
+    ...(judges ? { judges } : {}),
   };
   return accept([assessed, ...(needsReview ? [] : heldForAuthorization(tier, because, policy))]);
 }

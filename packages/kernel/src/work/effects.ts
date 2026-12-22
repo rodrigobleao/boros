@@ -13,7 +13,7 @@ import {
   StepIndexSchema,
   TitleSchema,
 } from "./plan.ts";
-import { TierSchema } from "./risk.ts";
+import { JudgesSchema, TierSchema } from "./risk.ts";
 import { type Continuation, ContinuationSchema, RouteSchema } from "./run.ts";
 import type { StreamState } from "./state.ts";
 
@@ -61,6 +61,8 @@ export const EffectSchema = z.discriminatedUnion("kind", [
     /** What the stream is for and what its steps were, so the review reads the change against them. */
     intent: IntentSchema,
     steps: z.array(TitleSchema),
+    /** What of its own judges the change touches, which the reviewer is told to look at. */
+    judges: JudgesSchema.optional(),
     /** Not to be carried out before this instant, when the reviewer could not take the work. */
     notBefore: InstantSchema.optional(),
   }),
@@ -129,7 +131,7 @@ function afterGates(after: StreamState, purpose: GatePurpose): Wanted[] {
 /** A review that was put off waits for the instant its runtime gave. */
 function review(after: StreamState): Wanted[] {
   if (after.status !== "reviewing") return [];
-  const { head, tier, reviewer, intent, plan, reviewRound, hold } = after;
+  const { head, tier, reviewer, intent, plan, reviewRound, hold, judges } = after;
   const steps = plan.map((step) => step.title);
   const wanted: Wanted = {
     kind: "ReviewChange",
@@ -139,6 +141,7 @@ function review(after: StreamState): Wanted[] {
     route: reviewer,
     intent,
     steps,
+    ...(judges ? { judges } : {}),
     ...(hold ? { notBefore: hold.until } : {}),
   };
   return [wanted];

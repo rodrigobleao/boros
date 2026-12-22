@@ -12,7 +12,7 @@ import {
   StepIndexSchema,
   SummarySchema,
 } from "./plan.ts";
-import { TierSchema } from "./risk.ts";
+import { JudgesSchema, TierSchema } from "./risk.ts";
 import {
   FeedbackSchema,
   FindingsSchema,
@@ -95,6 +95,8 @@ export const StreamEventSchema = z.discriminatedUnion("type", [
     lines: z.number().int().nonnegative(),
     /** Who reviews the change. Absent when its tier needs no review. */
     reviewer: RouteSchema.optional(),
+    /** What of its own judges the change touches. Absent when it touches none. */
+    judges: JudgesSchema.optional(),
   }),
   z.object({ type: z.literal("ReviewPassed"), round: z.number().int().positive(), usage: RunUsageSchema }),
   z.object({

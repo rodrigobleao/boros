@@ -61,12 +61,35 @@ function countOf(printed: string): number {
   return Number.isFinite(count) ? count : 0;
 }
 
+/** What git prints in place of a count of lines for a file that is not text. */
+const NOT_TEXT = "-";
+
+/** The letter git gives a file that the change brought in. Any other file was there before. */
+const ADDED = "A";
+
+/**
+ * Reads what `git diff --name-status -z` printed, and answers the files that were there before the
+ * change: the ones it changed and the ones it took away.
+ */
+function thereBefore(nameStatus: string): Set<string> {
+  const fields = nameStatus.split(ENTRY_END);
+  const before = new Set<string>();
+  for (let index = 0; index + 1 < fields.length; index += 2) {
+    const path = fields[index + 1];
+    if (path !== undefined && path.length > 0 && fields[index] !== ADDED) before.add(path);
+  }
+  return before;
+}
+
 /**
  * Reads what `git diff --numstat -z` printed: for each file the lines added, the lines removed and
- * the path, as it is. A rename is told as one file that went and one that came.
+ * the path, as it is. A rename is told as one file that went and one that came. A file lost
+ * something when lines of it are gone. For a file that is not text git counts no lines, so one that
+ * was there before is taken to have lost something: nothing says it did not.
  */
-function changeOf(numstat: string): Change {
+function changeOf(numstat: string, before: ReadonlySet<string>): Change {
   const paths: string[] = [];
+  const tookFrom: string[] = [];
   let lines = 0;
   for (const entry of numstat.split(ENTRY_END)) {
     const [added, removed, ...rest] = entry.split(FIELD_SEPARATOR);
@@ -74,8 +97,10 @@ function changeOf(numstat: string): Change {
     if (added === undefined || removed === undefined || path.length === 0) continue;
     paths.push(path);
     lines += countOf(added) + countOf(removed);
+    const lost = removed === NOT_TEXT ? before.has(path) : countOf(removed) > 0;
+    if (lost) tookFrom.push(path);
   }
-  return { paths, lines };
+  return { paths, lines, tookFrom };
 }
 
 /** Git in a workspace, told by boros where the data of the workspace is. */
@@ -246,8 +271,10 @@ export class GitWorkspaces implements Workspaces {
   async changes(project: ProjectConfig, _stream: StreamId, head: CommitId): Promise<Change> {
     // Three dots: what the commit changed since its branch left the trunk, whatever the trunk did since.
     const range = `${project.trunk}...${head}`;
-    const listed = ["diff", "--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", range];
-    return changeOf(await gitOutput(project.repository, listed));
+    const plain = ["-z", "--no-renames", "--no-ext-diff", "--no-textconv", range];
+    const counted = await gitOutput(project.repository, ["diff", "--numstat", ...plain]);
+    const named = await gitOutput(project.repository, ["diff", "--name-status", ...plain]);
+    return changeOf(counted, thereBefore(named));
   }
 
   integrate(project: ProjectConfig, stream: StreamId, verified: CommitId): Promise<IntegrationOutcome> {

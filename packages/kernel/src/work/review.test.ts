@@ -59,6 +59,7 @@ describe("a change, step by step", () => {
         route: { runtime: "scripted" },
         intent: "a request",
         steps: ["Add the file"],
+        judges: { checks: ["package.json"], tests: [] },
       },
     ]);
   });

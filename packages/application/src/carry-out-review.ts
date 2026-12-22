@@ -73,6 +73,7 @@ async function requestOf(
     gates: project.gates,
     guidance: app.skills.review,
     earlier,
+    judges: effect.judges,
   });
   return {
     run: { stream, id: pending.id },

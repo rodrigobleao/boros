@@ -54,7 +54,7 @@ describe("the tier of a change", () => {
   });
 
   it("says which path set it", () => {
-    expect(assess({ paths: ["README.md", "package.json", "src/a.ts"], lines: 5 }, risk)).toEqual({
+    expect(assess({ paths: ["README.md", "package.json", "src/a.ts"], lines: 5 }, risk)).toMatchObject({
       tier: "T2",
       because: "package.json is T2.",
     });
@@ -83,6 +83,139 @@ describe("the tier of a change", () => {
     const strict = RiskSchema.parse({ otherwise: "T2", rules: [{ tier: "T0", paths: ["notes/**"] }] });
     expect(assess({ paths: ["notes/a.md"], lines: 1 }, strict).tier).toBe("T0");
     expect(assess({ paths: ["README.md"], lines: 1 }, strict).tier).toBe("T2");
+  });
+});
+
+describe("a change that touches what judges it", () => {
+  it("is read by someone else when it changes what decides how a change is checked", () => {
+    expect(assess({ paths: ["src/model.ts", "vitest.config.ts"], lines: 8 }, risk)).toEqual({
+      tier: "T2",
+      because: "vitest.config.ts decides how a change is judged.",
+      judges: { checks: ["vitest.config.ts"], tests: [] },
+    });
+  });
+
+  it.each([
+    "biome.json",
+    "packages/api/tsconfig.json",
+    ".github/workflows/verify.yml",
+    "Makefile",
+    "services/billing/pyproject.toml",
+    "tests/conftest.py",
+    ".eslintrc.cjs",
+  ])("takes %s for something that decides how a change is checked", (path) => {
+    expect(assess({ paths: [path], lines: 1 }, risk).judges).toEqual({ checks: [path], tests: [] });
+  });
+
+  it("does not take the guide for agents for text that nobody runs", () => {
+    expect(assess({ paths: ["docs/guide.md"], lines: 5 }, risk)).toEqual({
+      tier: "T0",
+      because: "docs/guide.md is T0.",
+    });
+    for (const guide of [
+      "AGENTS.md",
+      "packages/api/CLAUDE.md",
+      ".claude/settings.json",
+      ".cursor/rules/a.mdc",
+    ]) {
+      expect(assess({ paths: [guide], lines: 5 }, risk)).toMatchObject({
+        tier: "T2",
+        because: `${guide} decides how a change is judged.`,
+      });
+    }
+  });
+
+  it("is read by someone else when it takes lines away from a test, and not when it only adds to one", () => {
+    const paths = ["src/price.ts", "src/price.test.ts"];
+    expect(assess({ paths, lines: 40 }, risk)).toEqual({ tier: "T1", because: "src/price.ts is T1." });
+    expect(assess({ paths, lines: 40, tookFrom: ["src/price.ts"] }, risk).tier).toBe("T1");
+    expect(assess({ paths, lines: 40, tookFrom: ["src/price.test.ts"] }, risk)).toEqual({
+      tier: "T2",
+      because: "src/price.test.ts is a test, and the change takes lines away from it.",
+      judges: { checks: [], tests: ["src/price.test.ts"] },
+    });
+  });
+
+  it.each([
+    "src/price.spec.ts",
+    "pkg/price_test.go",
+    "tests/test_price.py",
+    "src/test/java/PriceTest.java",
+    "app/__tests__/price.js",
+    "spec/price_spec.rb",
+    "src/__snapshots__/price.test.ts.snap",
+  ])("takes %s for a test", (path) => {
+    expect(assess({ paths: [path], lines: 3, tookFrom: [path] }, risk).judges?.tests).toEqual([path]);
+  });
+
+  it("says so also when the tier was already as high for another reason", () => {
+    const change = { paths: ["package.json", "src/a.test.ts"], lines: 5, tookFrom: ["src/a.test.ts"] };
+    expect(assess(change, risk)).toEqual({
+      tier: "T2",
+      because: "package.json is T2.",
+      judges: { checks: ["package.json"], tests: ["src/a.test.ts"] },
+    });
+    expect(assess({ paths: [".env.production", "biome.json"], lines: 2 }, risk)).toMatchObject({
+      tier: "T3",
+      because: ".env.production is T3.",
+      judges: { checks: ["biome.json"] },
+    });
+  });
+
+  it("is kept out of the trunk until someone lets it in, when the owner says so", () => {
+    const strict = RiskSchema.parse({ judges: { tier: "T3" } });
+    expect(assess({ paths: ["src/a.test.ts"], lines: 2, tookFrom: ["src/a.test.ts"] }, strict).tier).toBe(
+      "T3",
+    );
+    expect(assess({ paths: ["src/a.test.ts"], lines: 2 }, strict).tier).toBe("T1");
+  });
+
+  it("follows the lists of the owner in place of the usual ones", () => {
+    const own = RiskSchema.parse({ judges: { paths: ["tools/verify/**"], tests: ["checks/**"] } });
+    expect(assess({ paths: ["tools/verify/rules.ts"], lines: 2 }, own).tier).toBe("T2");
+    expect(
+      assess({ paths: ["biome.json", "src/a.test.ts"], lines: 2, tookFrom: ["src/a.test.ts"] }, own),
+    ).toEqual({
+      tier: "T1",
+      because: "biome.json is T1.",
+    });
+    const none = RiskSchema.parse({ judges: { paths: [], tests: [] } });
+    expect(assess({ paths: ["AGENTS.md"], lines: 2, tookFrom: ["AGENTS.md"] }, none).tier).toBe("T0");
+  });
+
+  it("takes a file that a gate of the project runs for one of its checks, whatever it is called", () => {
+    const paths = ["scripts/check.mjs", "src/model.ts"];
+    expect(assess({ paths, lines: 4 }, risk).tier).toBe("T1");
+    expect(assess({ paths, lines: 4, runByGates: ["scripts/check.mjs"] }, risk)).toEqual({
+      tier: "T2",
+      because: "scripts/check.mjs decides how a change is judged.",
+      judges: { checks: ["scripts/check.mjs"], tests: [] },
+    });
+  });
+
+  it("says nothing of its judges when some of its files could not be named: it is held whole", () => {
+    const change = { paths: ["src/a.test.ts"], lines: 3, omitted: 1, tookFrom: ["src/a.test.ts"] };
+    expect(assess(change, risk)).toEqual({
+      tier: "T3",
+      because: "It changes 1 files that could not be listed, so nothing says they are safe.",
+    });
+  });
+
+  it("names at most twenty of them", () => {
+    const tests = Array.from({ length: 30 }, (_, index) => `src/part-${index}.test.ts`);
+    const { judges } = assess({ paths: tests, lines: 90, tookFrom: tests }, risk);
+    expect(judges?.tests).toEqual(tests.slice(0, 20));
+  });
+
+  it("never lowers the tier of a change, whatever it takes from", async () => {
+    await fc.assert(
+      fc.property(change, fc.subarray(["src/model.test.ts", "README.md", "src/model.ts"]), (given, taken) => {
+        const plain = assess(given, risk).tier;
+        const named: readonly string[] = given.paths;
+        const tookFrom = taken.filter((path) => named.includes(path));
+        expect(isAtLeast(assess({ ...given, tookFrom }, risk).tier, plain)).toBe(true);
+      }),
+    );
   });
 });
 

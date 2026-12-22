@@ -1,7 +1,7 @@
 import type { Instant } from "../shared/instant.ts";
 import type { StreamEvent } from "./events.ts";
 import type { CommitId, ParkReason, Plan } from "./plan.ts";
-import type { Tier } from "./risk.ts";
+import type { Judges, Tier } from "./risk.ts";
 import type { Feedback, Route, RuntimeName } from "./run.ts";
 
 /** Where a stream is in its plan, and what its runs left behind so far. */
@@ -71,6 +71,8 @@ export type Unfinished =
       readonly tier: Tier;
       /** What set the tier, for whoever is asked to let the change in. */
       readonly because: string;
+      /** What of its own judges the change touches, for the reviewer to look at first. */
+      readonly judges: Judges | undefined;
       readonly reviewer: Route;
       /** How many times this review was asked and ended without a verdict. */
       readonly failures: number;

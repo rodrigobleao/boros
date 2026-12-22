@@ -147,8 +147,12 @@ the change a risk tier, from the paths and the size, with the rules of the polic
   the policy the work goes once to the strongest model, and then the stream is parked.
 - Above the tier that boros takes into the trunk by itself, the work is done, read by the reviewer when
   its tier asks for one, kept on its branch and parked. Nobody is asked.
+- A change that touches what judges it is at least of the tier that is reviewed: one that changes what
+  decides the checks or the guide for agents, or that takes lines away from a test. The reviewer is told
+  which files those are, and takes no guide from the change it reads.
 
-`docs/adr/0014-a-change-is-held-to-its-tier.md` has the reasons.
+`docs/adr/0014-a-change-is-held-to-its-tier.md` and
+`docs/adr/0018-a-change-is-not-judged-by-what-it-rewrote.md` have the reasons.
 
 ## Stopping a stream, and taking it up again
 

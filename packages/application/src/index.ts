@@ -32,6 +32,7 @@ export type {
 export { type GateSpec, GateSpecSchema, type ProjectConfig, ProjectConfigSchema } from "./project.ts";
 export type { QuotaReader, QuotaReading, QuotaWindow } from "./quota.ts";
 export { reportOf, type WorkReport, WorkReportSchema } from "./report.ts";
+export { type ReviewBriefInput, reviewBriefOf } from "./review-brief.ts";
 export { nextWake, releaseStranded, runUntilIdle, startReadyStreams } from "./run.ts";
 export {
   type Brief,

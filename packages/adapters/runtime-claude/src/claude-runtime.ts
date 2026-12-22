@@ -94,7 +94,9 @@ export class ClaudeRuntime implements AgentRuntime {
     const options = optionsFor(request, {
       abort,
       environment: this.environment,
-      guide: guideIn(request.workspace.path),
+      // A reviewer takes no instruction from the change it reads, and the guide of the folder is part
+      // of that change. It can still read the file, as it reads everything else.
+      guide: request.purpose === "review" ? undefined : guideIn(request.workspace.path),
       resume: before?.id,
     });
     const session = this.startSession({ prompt: input, options });

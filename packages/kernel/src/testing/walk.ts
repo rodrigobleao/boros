@@ -44,7 +44,10 @@ export function instantAt(turn: number) {
 
 const failedGate = { kind: "failed", gate: "tests", detail: "1 test failed" } as const;
 
-/** What a stream may have changed, from text that nobody runs to a secret. The first needs no review. */
+/**
+ * What a stream may have changed, from text that nobody runs to a secret. The first needs no
+ * review. The last two touch what judges a change: a test that lost lines, and the guide for agents.
+ */
 export const CHANGES: readonly Change[] = [
   { paths: ["README.md"], lines: 4 },
   { paths: ["src/model.ts", "src/model.test.ts"], lines: 60 },
@@ -52,6 +55,8 @@ export const CHANGES: readonly Change[] = [
   { paths: [".env.production"], lines: 1 },
   { paths: ["src/model.ts"], lines: 900 },
   { paths: ["README.md"], lines: 3, omitted: 2 },
+  { paths: ["src/model.ts", "src/model.test.ts"], lines: 14, tookFrom: ["src/model.test.ts"] },
+  { paths: ["AGENTS.md"], lines: 3 },
 ];
 
 export const FINDING = {
