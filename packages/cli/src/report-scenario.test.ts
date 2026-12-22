@@ -1,4 +1,4 @@
-import { ProjectConfigSchema, reportOf } from "@boros/application";
+import { reportOf } from "@boros/application";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { overview, report, reportLines, submit, work } from "./commands.ts";
 import { compose } from "./compose.ts";
@@ -22,11 +22,10 @@ const books = requestOf(
 
 describe("the report of a project, with real git and a real database", () => {
   it(
-    "says how its work went, also for a project with a cap that its work never reached",
+    "says how its work went",
     async () => {
-      // The scripted runtime costs nothing, so the cap is never reached and the overview says nothing of it.
-      const project = ProjectConfigSchema.parse({ ...installed.project, weeklyBudgetUsd: 5 });
-      const app = compose({ ...installed, project });
+      const { project } = installed;
+      const app = compose(installed);
       try {
         await submit(app, project, books);
         await work(app, installed.dataDir);

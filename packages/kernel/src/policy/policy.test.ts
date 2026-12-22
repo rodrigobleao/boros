@@ -9,7 +9,7 @@ describe("the policy", () => {
       maxAttemptsPerStep: 2,
       maxConcurrentStreams: 2,
       routes,
-      budget: { runUsd: 2, streamUsd: 6, runMinutes: 30 },
+      budget: { runUsd: 10, streamUsd: 50, runMinutes: 30 },
       quota: { retryMinutes: 10 },
       risk: expect.objectContaining({ otherwise: "T1", largeChangeLines: 400, autonomy: "T2" }),
       gates: { rerunsOnFailure: 1 },

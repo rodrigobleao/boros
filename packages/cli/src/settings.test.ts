@@ -54,7 +54,7 @@ describe("the settings", () => {
     expect(named.policy).toMatchObject({
       maxConcurrentStreams: 3,
       routes: { implement: { runtime: "codex" } },
-      budget: { runUsd: 2, streamUsd: 10 },
+      budget: { runUsd: 10, streamUsd: 10 },
     });
     expect(named.isolation.allowedDomains).toEqual(["registry.npmjs.org"]);
     expect(loadSettings(dataDir).policy.routes.implement.runtime).toBe("claude");

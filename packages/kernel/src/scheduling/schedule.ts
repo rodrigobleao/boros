@@ -49,14 +49,12 @@ export function nextRelease(streams: readonly StreamSnapshot[], now: Instant): I
  * Which streams start now: the planning of one that has no plan, or the next step of one that has.
  * Streams come in the order they were created, and the oldest that wait for a start take the places
  * that the streams in flight leave free. A stream whose runtime is on hold keeps its turn and
- * waits, and does not keep a stream on another runtime from starting. The same goes for a stream
- * that is held back for a reason of its own, such as a project that spent what it may.
+ * waits, and does not keep a stream on another runtime from starting.
  */
 export function selectStartable(
   streams: readonly StreamSnapshot[],
   policy: Policy,
   now: Instant,
-  heldBack: ReadonlySet<StreamId> = new Set(),
 ): StreamId[] {
   const inFlight = streams.filter((stream) => isInFlight(stream.state)).length;
   const free = Math.max(0, policy.maxConcurrentStreams - inFlight);
@@ -68,7 +66,7 @@ export function selectStartable(
     return releasedAt === undefined || releasedAt <= now;
   };
   return streams
-    .filter((stream) => !heldBack.has(stream.id) && takesWork(stream.state))
+    .filter((stream) => takesWork(stream.state))
     .slice(0, free)
     .map((stream) => stream.id);
 }

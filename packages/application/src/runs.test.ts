@@ -9,7 +9,8 @@ import { historyOf, oneStep, open, plan, statusOf, stream, twoSteps } from "./te
 
 describe("a run", () => {
   it("is told the goal, the step, the checks and how to work, and is held to the limits of the policy", async () => {
-    const app = testApplication({});
+    const policy = PolicySchema.parse({ ...TEST_POLICY, budget: { runUsd: 3, runMinutes: 7 } });
+    const app = testApplication({ policy });
     await plan(app, stream, twoSteps);
     await runUntilIdle(app);
 
@@ -22,7 +23,7 @@ describe("a run", () => {
     expect(second?.brief.opening).toContain("Step 2 of 2: Add the endpoint");
     expect(first).toMatchObject({
       route: { runtime: "fake" },
-      limits: { costUsd: 2, timeoutMs: 30 * MS_PER_MINUTE },
+      limits: { costUsd: 3, timeoutMs: 7 * MS_PER_MINUTE },
       instructions: "Create the book model.",
     });
     expect(first).not.toHaveProperty("session");

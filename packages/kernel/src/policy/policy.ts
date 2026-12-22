@@ -24,11 +24,14 @@ const MAX_CONCURRENT_STREAMS = 16;
 const MIN_BUDGET_USD = 0.05;
 const MAX_BUDGET_USD = 1_000;
 
-/** A small task costs well under a dollar. A run that passes this is lost, not working. */
-const DEFAULT_RUN_BUDGET_USD = 2;
+/**
+ * A net, not a brake: a long step given to the most costly model stays under half of this. A run
+ * that passes it is lost, not working.
+ */
+const DEFAULT_RUN_BUDGET_USD = 10;
 
-/** Room for the runs of a short plan with one repair each. */
-const DEFAULT_STREAM_BUDGET_USD = 6;
+/** Room for a long plan with repairs, readings and a rescue. A stream that passes it goes in circles. */
+const DEFAULT_STREAM_BUDGET_USD = 50;
 
 const MIN_RUN_MINUTES = 1;
 

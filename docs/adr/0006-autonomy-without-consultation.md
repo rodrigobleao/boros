@@ -38,5 +38,5 @@ stream that changes a behavior cannot change, in the same stream, what evaluates
 - The owner controls boros before, through policy, and after, through the summary. Never during.
 - boros will sometimes assume wrong. The design makes the error cheap to undo, not impossible.
 - Work that no rung solves stays parked. It is never delivered half done or with a known defect.
-- The ladder has a budget cap, and each rung has its success rate measured. A rung that does not solve is
+- The ladder works within the budget of the stream, and each rung has its success rate measured. A rung that does not solve is
   removed.
