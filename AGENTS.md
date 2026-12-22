@@ -15,6 +15,9 @@ how to fix it.
 | `pnpm rules`     | Repository rules: size of the glossary, of this file, the capability contract. |
 | `pnpm test`      | Unit and property tests.                                                       |
 
+`pnpm run check:dependencies` fails on a package with a known flaw of high severity, and `pnpm run sbom`
+writes the list of what a build is made from. CI runs both in the workflow `dependencies`.
+
 ## Where things are
 
 | Path                   | What lives there                                                                |
@@ -27,7 +30,7 @@ how to fix it.
 | `packages/cli`         | The command line, and the only place that wires adapters together.              |
 | `tools/verify`         | Checks that a linter cannot express.                                            |
 | `lint-rules`           | Custom lint rules and their fixtures.                                           |
-| `docs`                 | Charter, architecture map, glossary, decision records, measurements, parity.    |
+| `docs`                 | Charter, architecture map, glossary, decisions, measurements, threats, parity.  |
 
 Packages arrive in the order of the plan in `docs/charter.md`. Do not create one before its phase.
 

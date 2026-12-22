@@ -76,6 +76,8 @@ describe("what a run may touch", () => {
         "/home/ana/.aws",
         "/home/ana/.config/gh",
         "/home/ana/Library/Keychains",
+        "/home/ana/.claude/.credentials.json",
+        "/home/ana/.codex/auth.json",
         "/home/ana/Documents",
         "/data/boros/boros.db",
         "/data/boros/boros.db-wal",

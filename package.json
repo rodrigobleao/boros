@@ -13,7 +13,9 @@
     "format": "biome check --write .",
     "typecheck": "pnpm -r run typecheck",
     "rules": "node tools/verify/src/cli.ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "check:dependencies": "pnpm audit --audit-level high",
+    "sbom": "pnpm sbom --sbom-format cyclonedx --sbom-type application --out sbom.cdx.json"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",

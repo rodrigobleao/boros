@@ -1,0 +1,74 @@
+# Threat model
+
+What boros protects, from whom, by which control, and what is left open. Every control names the test
+or the check that proves it. A line that has no proof says so.
+
+## What is protected
+
+| Asset                       | What would be the harm                                              |
+| --------------------------- | ------------------------------------------------------------------- |
+| The trunk of a project      | Code enters it that no gate and no review judged                    |
+| The work of an organization | Another organization reads it, or changes it                        |
+| The secrets of the machine  | Keys, tokens and the credential of the model leave it               |
+| The log of events           | The record of who asked what, and what happened, is changed or lost |
+| The money of the owner      | Work that goes on spending with nobody deciding so                  |
+
+## Who could do harm
+
+1. **An agent that errs, or that follows a text it should not.** A file of the repository, a message of
+   an error or a page of documentation can carry instructions. This is the adversary that boros meets
+   every day, and most of the controls are for it.
+2. **Code that an agent wrote**, when the gates run it.
+3. **A caller of the API**, of another organization, or with a token that was stolen.
+4. **A package that boros is built from.**
+
+Someone who already has the user account that boros runs under is not kept out by anything here.
+
+## Threats and controls
+
+| #   | Threat                                                                | Control                                                                                                                                                                      | Proof                                                           |
+| --- | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| 1   | An agent writes outside its workspace, or reads a secret              | Its shell runs in a sandbox with no way out; its file tools are refused outside the workspace and on denied paths; it gets a short list of variables                         | `runtime-claude/src/smoke.ts`, against the real service         |
+| 2   | An agent moves the trunk, or rewrites the history of its branch       | The repository is a protected path of every run; boros alone commits; a commit of a run is folded into the commit of the step                                                | The same check, in a real workspace of git; `seal.test.ts`      |
+| 3   | An agent plants a program that boros then runs                        | Git is told where its data is and runs no hook and no watcher; no settings, hooks or servers are loaded from a workspace                                                     | `git-workspaces.test.ts`, the workspace whose link was replaced |
+| 4   | Code written by an agent does harm when the gates run it              | The gates run in the same sandbox: the workspace and a temporary folder to write, no network but the hosts of the policy                                                     | `sandbox.test.ts`; skipped where the system offers no sandbox   |
+| 5   | A change enters the trunk that was not verified                       | Only the commit that passed the gates is integrated; a branch that moved goes back to the gates                                                                              | Death at every call, `application.test.ts` and `death.test.ts`  |
+| 6   | An agent declares its change harmless                                 | The tier is computed from the paths and the size, by rules of the policy; a file that could not be named is the highest tier                                                 | `risk.test.ts`, `review-scenario.test.ts`                       |
+| 7   | A risky change enters with nobody reading it                          | From a tier of the policy another model reads it, and may change nothing; above the tier of autonomy it is parked                                                            | Properties in `review-properties.test.ts`                       |
+| 8   | A report is taken twice, or for work that is over                     | A report counts only for the ask that the stream waits on                                                                                                                    | Properties in `stream.test.ts`                                  |
+| 9   | A caller reads or changes the work of another organization            | A token stands for a principal of one organization; the store reads one organization; what belongs elsewhere is not found                                                    | `tenancy.test.ts`, and wrong changes that those tests catch     |
+| 10  | A caller does more than its role allows                               | Three roles as a pure rule; the trail needs a grant over the whole organization                                                                                              | Properties in `access.test.ts`                                  |
+| 11  | A token is read from the disk                                         | Only its digest is kept, in a file that its owner alone reads                                                                                                                | `serve.test.ts`                                                 |
+| 12  | Work goes on spending                                                 | A limit for each run, a budget for each stream, a bound on attempts and on rounds of review, a cap for each project in seven days                                            | Properties in `runs.test.ts` and `cap.test.ts`                  |
+| 13  | A package of boros is replaced, or runs a script when it is installed | Exact versions in a lockfile; a package younger than the policy allows is refused; no install script runs unless it was read and allowed; actions of CI are pinned by commit | `pnpm-workspace.yaml`; the workflow `dependencies`              |
+| 14  | A package of boros has a known flaw                                   | A check on every push and every week fails on a flaw of high severity, and the list of what a build holds is kept with it                                                    | The workflow `dependencies`                                     |
+| 15  | The work is lost                                                      | A backup of the database and the repositories, and a rehearsal that restores it and checks it                                                                                | `backup.test.ts`                                                |
+
+## What is left open
+
+Each of these is a decision to take before boros works for people who do not trust each other.
+
+- **One user account.** The sandbox of the vendor is not a boundary by its own account. A container or
+  a virtual machine for each run is the boundary, and it is not built.
+- **A credential of the model that is given through the environment is in the environment of the agent**,
+  and so in reach of the commands it runs. The sandbox keeps it from most of the network, not from a
+  file of the workspace. The files where the agents keep their own sign-in are denied to what an agent
+  runs. A vault that hands a short-lived credential to each run is not built.
+- **Only one runtime was checked against the real service.** The Codex adapter was never run for real,
+  and its sandbox cannot be told which paths to deny for reading.
+- **An agent can weaken the checks that judge it**, by changing a test or the configuration of a gate in
+  the same stream. Pipelines and manifests are reviewed by their tier. The rule that a stream may not
+  change what evaluates it is not built.
+- **An agent that was led astray writes what it was led to write.** The gates and the review are what
+  stands between that and the trunk. A change of the lowest tiers is not reviewed.
+- **The model sees the code.** That is what it is for. Which vendor sees which project is a choice of
+  routes in the policy.
+- **The trail can be rewritten by whoever can write the database.** It has no chain of digests and no
+  signature. Exporting it to a store that only appends is the control until it has.
+- **Tokens do not expire**, and there is no sign-in through an identity provider. The API has no limit of
+  calls, speaks plain HTTP and expects a proxy in front of it. The name of a stream is unique in the
+  whole store, so a name reveals that a stream exists in another organization.
+- **Releases are not signed**, there is no statement of where a build came from, and the repository has
+  no licence yet. Thirteen packages of the list name no licence in a form a program reads.
+- **A database on another machine** is reached by the address that the owner gives. Whether that
+  connection is encrypted is in that address, and boros does not insist on it.

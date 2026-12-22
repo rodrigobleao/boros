@@ -43,6 +43,10 @@ const SECRETS_AT_HOME = [
   ".npmrc",
   ".pypirc",
   "Library/Keychains",
+  // Where the agents keep their own sign-in. The agent is started by its program, which reads
+  // these itself: nothing that the agent runs or opens has a reason to.
+  ".claude/.credentials.json",
+  ".codex/auth.json",
 ];
 
 /** Folders of a home that hold the life of a person and nothing a run needs. */
