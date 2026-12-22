@@ -1,0 +1,19 @@
+import { type Policy, PolicySchema } from "@boros/kernel";
+import type { ProjectDirectory } from "../ports.ts";
+import { type ProjectConfig, ProjectConfigSchema } from "../project.ts";
+
+/** The policy and the project that the tests of the application work with, and a directory of projects. */
+
+/** The defaults of the policy, with a runtime that exists only in tests. */
+export const TEST_POLICY: Policy = PolicySchema.parse({ routes: { implement: { runtime: "fake" } } });
+
+export const TEST_PROJECT: ProjectConfig = ProjectConfigSchema.parse({
+  id: "shop",
+  organization: "acme",
+  repository: "/repositories/shop.git",
+  gates: [{ name: "tests", command: ["run-the-tests"] }],
+});
+
+export function directoryOf(...projects: ProjectConfig[]): ProjectDirectory {
+  return { find: (id) => projects.find((project) => project.id === id) };
+}

@@ -6,6 +6,8 @@ export type PlanBriefInput = {
   readonly gates: readonly GateSpec[];
   /** How to plan here: the text of the `plan` skill. */
   readonly guidance: string;
+  /** The map of the project, when the project asks for one and it could be made. */
+  readonly map?: string | undefined;
 };
 
 const FRAME =
@@ -15,17 +17,22 @@ const NO_CHECKS = "No automatic check runs on the steps of this project.";
 
 const CHECKS = "When a step is done, these checks of the project run on it, and every one has to pass:";
 
+const MAP =
+  "A map of the project, made by a program from the files of this folder at this moment, so nothing in it is out of date. Start from it instead of listing the folder:";
+
 const ANSWER =
   "Answer with the steps, in the order they are carried out, and with what you took for granted where the request did not say.";
 
 /**
  * What a planner is told. It says what is wanted and how each step will be judged, and leaves the
- * reading of the repository to the planner.
+ * reading of the repository to the planner, with a map to start from when there is one. The map
+ * comes before how to plan, so that the last thing read is what to do with it.
  */
 export function planBriefOf(input: PlanBriefInput): string {
-  const { intent, gates, guidance } = input;
+  const { intent, gates, guidance, map } = input;
   const checks = gates.length === 0 ? NO_CHECKS : [CHECKS, ...commandsOf(gates)].join("\n");
-  return [FRAME, `What is wanted:\n${intent}`, checks, guidance.trim(), ANSWER]
+  const mapped = map === undefined ? "" : `${MAP}\n${map}`;
+  return [FRAME, `What is wanted:\n${intent}`, checks, mapped, guidance.trim(), ANSWER]
     .filter((part) => part.length > 0)
     .join("\n\n");
 }

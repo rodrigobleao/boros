@@ -12,13 +12,19 @@ import {
 } from "@boros/kernel";
 import { clip, clipTo, isolationFor, limitsOf, reportOf, waitUntil } from "./ask-runtime.ts";
 import { planBriefOf } from "./plan-brief.ts";
-import type { Application, PendingEffect } from "./ports.ts";
+import type { Application, PendingEffect, WorkspaceRef } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 import { PLAN_JSON_SCHEMA, PlanAnswerSchema, type RunEnding, type RunRequest } from "./run-contract.ts";
 
 type PlanEffect = Extract<Effect, { kind: "PlanWork" }>;
 
 const NO_PLAN = "The planner ended without the plan that was asked.";
+
+/**
+ * The most characters of a map that a planner is given: some two thousand tokens, which is room
+ * for the modules of a project and a hundred of its files or so.
+ */
+const MAX_MAP_CHARS = 6_000;
 
 function oneLine(text: string): string {
   return text.replaceAll(/\s+/g, " ").trim();
@@ -57,6 +63,26 @@ function outcomeOf(app: Pick<Application, "clock" | "policy">, ending: RunEnding
   }
 }
 
+/**
+ * The map of a project for its planner, when the project asks for one: made now, from the workspace
+ * that the planner is about to read, and held to the size that was asked. A map that cannot be
+ * made stops nothing. The planner goes without it, as for a project that asks for none, and
+ * whoever stands behind the port says why: the application has nowhere to say it.
+ */
+async function mapOf(
+  app: Pick<Application, "codeMap">,
+  project: ProjectConfig,
+  workspace: WorkspaceRef,
+): Promise<string | undefined> {
+  if (project.codeMap === undefined) return undefined;
+  try {
+    const map = (await app.codeMap.describe({ project, workspace, maxChars: MAX_MAP_CHARS })).trim();
+    return map === "" ? undefined : clipTo(map, MAX_MAP_CHARS);
+  } catch {
+    return undefined;
+  }
+}
+
 /** The request of a planning. The planner reads the repository in the workspace of the stream, as the trunk has it. */
 async function requestOf(
   app: Application,
@@ -66,7 +92,13 @@ async function requestOf(
 ): Promise<RunRequest> {
   const { stream } = pending;
   const workspace = await app.workspaces.prepare(project, stream);
-  const opening = planBriefOf({ intent: effect.intent, gates: project.gates, guidance: app.skills.plan });
+  const map = await mapOf(app, project, workspace);
+  const opening = planBriefOf({
+    intent: effect.intent,
+    gates: project.gates,
+    guidance: app.skills.plan,
+    map,
+  });
   return {
     run: { stream, id: pending.id },
     purpose: "plan",

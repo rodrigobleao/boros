@@ -8,6 +8,8 @@ export type {
   Application,
   Awaitable,
   Clock,
+  CodeMap,
+  CodeMapRequest,
   CommandDisposition,
   GateRequest,
   GateRunner,

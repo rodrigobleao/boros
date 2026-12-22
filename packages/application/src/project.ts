@@ -169,6 +169,13 @@ export const ProjectConfigSchema = z
         format: z.enum(["boros", "chat"]).default("boros"),
       })
       .optional(),
+    /**
+     * Asks for a map of the project to be given to whoever plans a request of it: what the project
+     * holds and where, made by a program at the moment of planning, so that the planner reads less
+     * to find its way. `builtin` is the map that boros makes by itself, from the files that git
+     * tracks. Left out, the planner gets no map and is told what it was told before there was one.
+     */
+    codeMap: z.enum(["builtin"]).optional(),
   })
   .readonly();
 export type ProjectConfig = z.infer<typeof ProjectConfigSchema>;

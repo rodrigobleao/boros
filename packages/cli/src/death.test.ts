@@ -36,6 +36,7 @@ afterEach(() => installed.remove());
 function doomedBy(app: Application, death: Death): { app: Application; died: Promise<void> } {
   const real = {
     resume: app.runtime.resume.bind(app.runtime),
+    describe: app.codeMap.describe.bind(app.codeMap),
     start: app.runtime.start.bind(app.runtime),
     run: app.gates.run.bind(app.gates),
     prepare: app.workspaces.prepare.bind(app.workspaces),
@@ -48,7 +49,7 @@ function doomedBy(app: Application, death: Death): { app: Application; died: Pro
     integrate: app.workspaces.integrate.bind(app.workspaces),
   };
   const { ports, died } = mortal(real, death);
-  return { app: { ...app, runtime: ports, workspaces: ports, gates: ports }, died };
+  return { app: { ...app, runtime: ports, workspaces: ports, gates: ports, codeMap: ports }, died };
 }
 
 /** Submits the requests and works until the process dies at the given call. */

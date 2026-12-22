@@ -1,0 +1,17 @@
+{
+  "name": "@boros/code-map-builtin",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The map of a project that boros makes by itself: its modules, their files and what they export.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@boros/application": "workspace:*",
+    "@boros/kernel": "workspace:*"
+  }
+}

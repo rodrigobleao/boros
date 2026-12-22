@@ -204,6 +204,15 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(vite@8.4.4(@types/node@24.19.5)(yaml@2.9.1))
 
+  packages/adapters/code-map-builtin:
+    dependencies:
+      '@boros/application':
+        specifier: workspace:*
+        version: link:../../application
+      '@boros/kernel':
+        specifier: workspace:*
+        version: link:../../kernel
+
   packages/adapters/container-docker:
     dependencies:
       '@boros/application':
@@ -347,6 +356,9 @@ importers:
       '@boros/application':
         specifier: workspace:*
         version: link:../application
+      '@boros/code-map-builtin':
+        specifier: workspace:*
+        version: link:../adapters/code-map-builtin
       '@boros/container-docker':
         specifier: workspace:*
         version: link:../adapters/container-docker

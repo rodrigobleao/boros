@@ -13,6 +13,7 @@
   "dependencies": {
     "@boros/api": "workspace:*",
     "@boros/application": "workspace:*",
+    "@boros/code-map-builtin": "workspace:*",
     "@boros/container-docker": "workspace:*",
     "@boros/gates-command": "workspace:*",
     "@boros/jobs": "workspace:*",

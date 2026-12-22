@@ -54,3 +54,23 @@ describe("the remote of a project", () => {
     expect(withRemote({ url: "https://github.com/acme/shop.git", ...more }).success).toBe(false);
   });
 });
+
+describe("the map of a project", () => {
+  it("is not asked for unless the project says so", () => {
+    expect(ProjectConfigSchema.parse(shop).codeMap).toBeUndefined();
+  });
+
+  it("may be the one that boros makes by itself", () => {
+    expect(ProjectConfigSchema.parse({ ...shop, codeMap: "builtin" }).codeMap).toBe("builtin");
+  });
+
+  it.each([
+    ["a map that boros does not know", "graphify"],
+    ["a name written another way", "Builtin"],
+    ["no name", ""],
+    ["a yes", true],
+    ["settings of its own", { kind: "builtin" }],
+  ])("is refused when the project asks for %s", (_what, codeMap) => {
+    expect(ProjectConfigSchema.safeParse({ ...shop, codeMap }).success).toBe(false);
+  });
+});

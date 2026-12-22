@@ -6,7 +6,6 @@ import {
   type IntegrationOutcome,
   NO_USAGE,
   type Policy,
-  PolicySchema,
   type RunUsage,
   type StreamId,
 } from "@boros/kernel";
@@ -15,11 +14,12 @@ import type {
   AgentRuntime,
   Application,
   Clock,
+  CodeMap,
+  CodeMapRequest,
   GateRequest,
   GateRunner,
   IdSource,
   Notifier,
-  ProjectDirectory,
   SealLabel,
   UnderWay,
   Work,
@@ -27,7 +27,7 @@ import type {
   WorkspaceRef,
   Workspaces,
 } from "../ports.ts";
-import { type ProjectConfig, ProjectConfigSchema } from "../project.ts";
+import type { ProjectConfig } from "../project.ts";
 import {
   type EffectRef,
   IsolationSchema,
@@ -40,20 +40,7 @@ import {
 import { sequentialIds, tickingClock } from "./clocks.ts";
 import { APPROVED, endingOf, type FakeEnding, ONE_STEP } from "./endings.ts";
 import { MemoryStore } from "./memory-store.ts";
-
-/** The defaults of the policy, with a runtime that exists only in tests. */
-export const TEST_POLICY: Policy = PolicySchema.parse({ routes: { implement: { runtime: "fake" } } });
-
-export const TEST_PROJECT: ProjectConfig = ProjectConfigSchema.parse({
-  id: "shop",
-  organization: "acme",
-  repository: "/repositories/shop.git",
-  gates: [{ name: "tests", command: ["run-the-tests"] }],
-});
-
-export function directoryOf(...projects: ProjectConfig[]): ProjectDirectory {
-  return { find: (id) => projects.find((project) => project.id === id) };
-}
+import { directoryOf, TEST_POLICY, TEST_PROJECT } from "./projects.ts";
 
 /**
  * `dirty` means the last run left changes that no commit holds yet. `sealed` is the ask of the last
@@ -62,11 +49,11 @@ export function directoryOf(...projects: ProjectConfig[]): ProjectDirectory {
 type Workspace = { head: CommitId; dirty: boolean; sealed: number | undefined };
 
 /**
- * A world in memory behind the three ports that carry out effects. Like the real adapters, every
+ * A world in memory behind the ports that carry out effects. Like the real adapters, every
  * operation may be repeated and gives the same answer. Tests can script what a run, a review, a
  * gate or the trunk answers, and read what was asked in `log`, `requests` and `opened`.
  */
-export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier, UnderWay {
+export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier, UnderWay, CodeMap {
   readonly log: string[] = [];
   /** Every piece of work that was told to stop, and what a boros that died left under way outside. */
   readonly stopped: Work[] = [];
@@ -83,6 +70,10 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   readonly opened: string[] = [];
   /** Who each commit says did its work. */
   readonly madeBy: (string | undefined)[] = [];
+  /** Every map that was asked for, as it was asked. A map that was made twice is here twice. */
+  readonly maps: CodeMapRequest[] = [];
+  /** The map of a project: one line that names it, unless a test says otherwise or makes it fail. */
+  onMap: (request: CodeMapRequest) => string = ({ project }) => `The project ${project.id} is one module.`;
   trunk: CommitId = FakeWorld.commit(0);
   onRun: (request: RunRequest) => FakeEnding | Promise<FakeEnding> = () => ({
     kind: "succeeded",
@@ -223,6 +214,12 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
     return "verdict" in answered ? { kind: "answered", answer: answered } : answered;
   }
 
+  async describe(request: CodeMapRequest): Promise<string> {
+    this.maps.push(request);
+    this.log.push(`map ${request.workspace.stream}`);
+    return this.onMap(request);
+  }
+
   async announce(_project: ProjectConfig, notice: Notice): Promise<void> {
     this.onNotice(notice);
     this.notices.push(notice);
@@ -276,7 +273,7 @@ export function testApplication(parts: {
   ids?: IdSource;
   clock?: Clock;
   project?: ProjectConfig;
-  ports?: AgentRuntime & Workspaces & GateRunner;
+  ports?: AgentRuntime & Workspaces & GateRunner & CodeMap;
 }): TestApplication {
   const world = parts.world ?? new FakeWorld();
   const ports = parts.ports ?? world;
@@ -291,6 +288,7 @@ export function testApplication(parts: {
     gates: ports,
     underWay: world,
     notifier: world,
+    codeMap: ports,
     skills: {
       plan: "Use as few steps as the work has.",
       implement: "Leave your changes uncommitted.",
@@ -302,3 +300,4 @@ export function testApplication(parts: {
 }
 
 export type { FakeEnding } from "./endings.ts";
+export { directoryOf, TEST_POLICY, TEST_PROJECT } from "./projects.ts";

@@ -1,6 +1,6 @@
-import type { AgentRuntime, GateRunner, Workspaces } from "../ports.ts";
+import type { AgentRuntime, CodeMap, GateRunner, Workspaces } from "../ports.ts";
 
-type Ports = AgentRuntime & Workspaces & GateRunner;
+type Ports = AgentRuntime & Workspaces & GateRunner & CodeMap;
 
 /** When the process dies around a call to the outside world: before it had any effect, or right after. */
 export type Death = { readonly atCall: number; readonly moment: "before" | "after" };
@@ -13,7 +13,10 @@ export type Death = { readonly atCall: number; readonly moment: "before" | "afte
  *
  * The calls that count are the ones that change the world: starting a run, the gates, the commit
  * and the trunk. Opening a workspace and asking whether a run already happened change nothing that
- * a repetition would not redo, so they are not counted.
+ * a repetition would not redo, so they are not counted. The making of a map changes nothing either,
+ * and is counted all the same, so that a test can have the process die there: it is the one call
+ * that reads a whole project, between making the workspace ready and asking the planner. Only a
+ * project that asks for a map has that call, so the calls of every other project count as before.
  *
  * A dead process calls nothing more, counted or not. Streams work at the same time, and without
  * this the dead instance would go on with the work of another stream, side by side with the
@@ -48,6 +51,7 @@ export function mortal(ports: Ports, death: Death): { ports: Ports; died: Promis
     died,
     ports: {
       resume: (run) => alive(() => ports.resume(run)),
+      describe: (request) => guarded(() => ports.describe(request)),
       start: (request) => guarded(() => ports.start(request)),
       run: (request) => guarded(() => ports.run(request)),
       prepare: (project, stream) => alive(() => ports.prepare(project, stream)),

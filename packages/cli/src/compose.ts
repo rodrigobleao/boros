@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Application, Clock, ProjectConfig, UnderWay, Work } from "@boros/application";
+import { BuiltinCodeMap } from "@boros/code-map-builtin";
 import { checkContainer, containerFor } from "@boros/container-docker";
 import { CommandGates } from "@boros/gates-command";
 import { nodeJob } from "@boros/jobs";
@@ -13,6 +14,7 @@ import { ProcessRuntime } from "@boros/runtime-process";
 import { sandboxFor } from "@boros/sandbox-srt";
 import { SqliteStore } from "@boros/store-sqlite";
 import { GitWorkspaces } from "@boros/workspace-git";
+import { sayingWhy } from "./code-map.ts";
 import { DATABASE_FILE, EVIDENCE_FOLDER, RUNS_FOLDER, WORKSPACES_FOLDER } from "./constants.ts";
 import {
   deniedOnThisMachine,
@@ -71,6 +73,9 @@ export function compose({ dataDir, project, others, settings }: Installation): A
   // The gates run what an agent wrote, so they are held to the limits of a run.
   const held = isolation.gates === "sandboxed" ? { wrap: sandboxFor(isolation) } : {};
   const runtime = new ProcessRuntime(join(dataDir, RUNS_FOLDER), (dir) => nodeJob(RUNNER_MAIN, [dir]));
+  const workspaces = new GitWorkspaces(join(dataDir, WORKSPACES_FOLDER));
+  // The map of a project is made from the files that git tracks in a workspace: nothing that the project ignores.
+  const codeMap = new BuiltinCodeMap((of, workspace) => workspaces.tracked(of, workspace.stream));
   // A project that names a container has its gates run in it, whatever holds the gates of the others.
   const inContainer = { check: checkContainer, wrap: containerFor };
   const gates = new CommandGates(join(dataDir, EVIDENCE_FOLDER), { ...held, inContainer });
@@ -81,10 +86,11 @@ export function compose({ dataDir, project, others, settings }: Installation): A
     policy,
     projects: { find: (id) => projects.find((each) => each.id === id) },
     runtime,
-    workspaces: new GitWorkspaces(join(dataDir, WORKSPACES_FOLDER)),
+    workspaces,
     gates,
     underWay: underWayOf(runtime, gates),
     notifier: new WebhookNotifier(),
+    codeMap: sayingWhy(codeMap),
     skills: { plan: skill("plan"), implement: skill("implement"), review: skill("review") },
     isolation,
   };

@@ -45,6 +45,24 @@ describe("a process that dies at a call to the outside world", () => {
     expect(world.requests).toEqual([]);
   });
 
+  it("may die at the making of a map, which counts as a call though it changes nothing", async () => {
+    const asked = { project: TEST_PROJECT, workspace: { stream, path: "/w" }, maxChars: 100 };
+    const before = new FakeWorld();
+    const dyingBefore = mortal(before, { atCall: 1, moment: "before" });
+    expect(await outcomeOf(dyingBefore.ports.describe(asked))).toBe("never returned");
+    expect(before.maps).toEqual([]);
+
+    const after = new FakeWorld();
+    const dyingAfter = mortal(after, { atCall: 1, moment: "after" });
+    expect(await outcomeOf(dyingAfter.ports.describe(asked))).toBe("never returned");
+    expect(after.maps).toEqual([asked]);
+
+    const later = new FakeWorld();
+    const dyingLater = mortal(later, { atCall: 2, moment: "before" });
+    expect(await outcomeOf(dyingLater.ports.describe(asked))).toBe("returned");
+    expect(await outcomeOf(dyingLater.ports.start(runRequest({ path: "/w" })))).toBe("never returned");
+  });
+
   it("goes on as usual until the call it dies at", async () => {
     const world = new FakeWorld();
     const dying = mortal(world, { atCall: 2, moment: "before" });

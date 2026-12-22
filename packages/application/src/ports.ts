@@ -230,6 +230,25 @@ export interface Notifier {
   announce(project: ProjectConfig, notice: Notice): Promise<void>;
 }
 
+/** What a map of a project is asked with. */
+export type CodeMapRequest = {
+  readonly project: ProjectConfig;
+  /** The folder that holds the project as its stream has it now. */
+  readonly workspace: WorkspaceRef;
+  /** The most characters that the map may have. What does not fit is left out, and the map says so. */
+  readonly maxChars: number;
+};
+
+/**
+ * Makes the map of a project: a short text that says what the project holds and where, so that an
+ * agent finds its way without reading it all. A program makes it from the workspace as it is at
+ * that moment, with no model, and the same files give the same text. Making it changes nothing, so
+ * it may be asked again after a crash. It fails when the map cannot be made.
+ */
+export interface CodeMap {
+  describe(request: CodeMapRequest): Promise<string>;
+}
+
 export interface ProjectDirectory {
   find(id: ProjectId): ProjectConfig | undefined;
 }
@@ -247,6 +266,8 @@ export type Application = {
   /** The runs and the gates that are under way, to end the ones a stream no longer waits for. */
   readonly underWay: UnderWay;
   readonly notifier: Notifier;
+  /** Makes the map of a project for whoever plans a request of it, when the project asks for one. */
+  readonly codeMap: CodeMap;
   readonly skills: Skills;
   /** What every run may touch besides its own workspace. */
   readonly isolation: Isolation;

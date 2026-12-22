@@ -1,0 +1,130 @@
+import { join } from "node:path";
+import { type Application, ProjectConfigSchema, type RunRequest } from "@boros/application";
+import { StreamIdSchema } from "@boros/kernel";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { overview, RequestSchema, submit, work } from "./commands.ts";
+import { compose } from "./compose.ts";
+import { installTestProject, type TestInstallation } from "./testing/installation.ts";
+
+/**
+ * What the adapters do once they are put together, for what only shows there: the map of a project
+ * is made by one adapter from what another one reads in git. These tests run real git, a real
+ * database and real commands. Each one may take a few seconds.
+ */
+const TIMEOUT_MS = 30_000;
+
+let installed: TestInstallation;
+beforeEach(async () => {
+  installed = await installTestProject();
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  installed.remove();
+});
+
+/** What the scripted runtime plans: an intent that is already a plan, of one step that writes a file. */
+const intent = JSON.stringify({
+  steps: [
+    {
+      title: "Add the book model",
+      instructions: JSON.stringify({ actions: [{ kind: "write", path: "model.txt", content: "a book\n" }] }),
+    },
+  ],
+  assumptions: [],
+});
+
+/** The same application, which also keeps what its runtime was asked. */
+function watched(app: Application): { app: Application; requests: RunRequest[] } {
+  const requests: RunRequest[] = [];
+  const runtime = {
+    resume: app.runtime.resume.bind(app.runtime),
+    start: (request: RunRequest) => {
+      requests.push(request);
+      return app.runtime.start(request);
+    },
+  };
+  return { app: { ...app, runtime }, requests };
+}
+
+/** Has boros plan and deliver one request of the project, and answers what its runtime was asked. */
+async function delivered(project: TestInstallation["project"]): Promise<RunRequest[]> {
+  const real = compose({ ...installed, project });
+  const { app, requests } = watched(real);
+  try {
+    await submit(app, project, RequestSchema.parse({ stream: "books", intent }));
+    await work(app, installed.dataDir);
+    expect(await overview(app)).toEqual([expect.stringMatching(/^books {2}merged at /)]);
+    return requests;
+  } finally {
+    await real.store.close();
+  }
+}
+
+const MAP = [
+  "A map of the project, made by a program from the files of this folder at this moment, so nothing in it is out of date. Start from it instead of listing the folder:",
+  "Map of the project. Modules: 1. Files: 3. Lines: 7. A module is a package or a top folder. Each tracked file is listed with its number of lines, and with the names it exports when it is TypeScript or JavaScript.",
+  "./ (files: 3, lines: 7)",
+  "  README.md 1",
+  "  check.mjs 5",
+  "  prices.txt 1",
+].join("\n");
+
+describe("a project that asks for the map that boros makes, with real git", () => {
+  it(
+    "has its planner told what git tracks in the workspace, and nobody else",
+    async () => {
+      const project = ProjectConfigSchema.parse({ ...installed.project, codeMap: "builtin" });
+      const [planning, ...others] = await delivered(project);
+
+      expect(planning?.purpose).toBe("plan");
+      expect(planning?.workspace.path).toBe(join(installed.dataDir, "workspaces", "books"));
+      expect(planning?.brief.opening).toContain(`\n\n${MAP}\n\n`);
+      expect(others.map((request) => request.purpose)).toEqual(["implement"]);
+      for (const request of others) expect(request.brief.opening).not.toContain("A map of the project");
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "says on the error output why a map could not be made, once, and fails for whoever asked",
+    async () => {
+      const written: unknown[] = [];
+      vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+        written.push(chunk);
+        return true;
+      });
+      const project = ProjectConfigSchema.parse({ ...installed.project, codeMap: "builtin" });
+      const app = compose({ ...installed, project });
+      try {
+        // A stream that boros never made a workspace for, in a folder that is there.
+        const workspace = { stream: StreamIdSchema.parse("ghost"), path: installed.folder };
+        const asked = { project, workspace, maxChars: 6_000 };
+        await expect(app.codeMap.describe(asked)).rejects.toThrow(
+          "The workspace of the stream ghost is missing.",
+        );
+        await expect(app.codeMap.describe(asked)).rejects.toThrow(
+          "The workspace of the stream ghost is missing.",
+        );
+        expect(written).toEqual([
+          "boros: the map of the project shop could not be made, and its planner goes without one: The workspace of the stream ghost is missing.\n",
+        ]);
+      } finally {
+        await app.store.close();
+      }
+    },
+    TIMEOUT_MS,
+  );
+});
+
+describe("a project that asks for no map, with real git", () => {
+  it(
+    "has its planner told nothing of one",
+    async () => {
+      const [planning] = await delivered(installed.project);
+
+      expect(planning?.purpose).toBe("plan");
+      expect(planning?.brief.opening).not.toContain("map");
+    },
+    TIMEOUT_MS,
+  );
+});
