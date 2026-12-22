@@ -15,6 +15,7 @@ function withTail(outcome: GateOutcome): GateOutcome {
 
 /** The refusal of a gate that the project says is certain is reported as one, so it is not asked again. */
 function withCertainty(outcome: GateOutcome, gates: readonly GateSpec[]): GateOutcome {
+  // unobservable: only the types need it, since a round that passed names no gate and finds none
   if (outcome.kind === "passed") return outcome;
   const refusing = gates.find((gate) => gate.name === outcome.gate);
   return refusing?.certain ? { ...outcome, certain: true } : outcome;
@@ -40,14 +41,11 @@ export async function carryOutGates(
   const ref = { stream, id: pending.id };
   const { environment, container } = project;
   const patch = await app.workspaces.patch(project, stream);
-  if (!container) {
-    const gates = [...project.setup, ...project.gates];
-    const outcome = await app.gates.run({ ref, workspace, gates, environment, patch });
-    return { type: "ReportGates", outcome: withTail(withCertainty(outcome, gates)) };
-  }
-  const tree = await app.workspaces.export(project, stream);
-  const inContainer = { container, tree };
-  const { gates } = project;
-  const outcome = await app.gates.run({ ref, workspace, gates, environment, patch, inContainer });
+  // In a container the setup of the workspace is no part of what runs: the container readies its copy.
+  const gates = container ? project.gates : [...project.setup, ...project.gates];
+  const inContainer = container
+    ? { inContainer: { container, tree: await app.workspaces.export(project, stream) } }
+    : {};
+  const outcome = await app.gates.run({ ref, workspace, gates, environment, patch, ...inContainer });
   return { type: "ReportGates", outcome: withTail(withCertainty(outcome, gates)) };
 }

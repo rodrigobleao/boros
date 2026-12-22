@@ -85,15 +85,9 @@ async function read(repository: string, trunk: string, remote: Remote, retries: 
   // The first try waits for nothing. Each of the others comes after its wait.
   for (const wait of [undefined, ...retries.pausesMs]) {
     if (wait !== undefined) await retries.pause(wait);
-    const fetched = await reaching(repository, remote, [
-      "fetch",
-      "--quiet",
-      "--no-tags",
-      "--",
-      remote.url,
-      wanted,
-    ]);
-    if (fetched.ok) return gitOutput(repository, ["rev-parse", "--verify", kept]);
+    // The two dashes: whatever the address looks like, git takes it for an address and no option.
+    const fetched = await reaching(repository, remote, ["fetch", "--no-tags", "--", remote.url, wanted]);
+    if (fetched.ok) return gitOutput(repository, ["rev-parse", kept]);
     said = fetched.output;
   }
   throw new Error(`The branch ${remote.branch} of the remote could not be read. Git said: ${said}`);
@@ -105,7 +99,13 @@ async function read(repository: string, trunk: string, remote: Remote, retries: 
  */
 export function publish(repository: string, commit: string, remote: Remote): Promise<GitResult> {
   const where = `${commit}:refs/heads/${remote.branch}`;
-  return reaching(repository, remote, ["push", "--quiet", "--", remote.url, where]);
+  return reaching(repository, remote, [
+    "push",
+    // unobservable: without it git still fails on such an address, since nothing is left to push to
+    "--",
+    remote.url,
+    where,
+  ]);
 }
 
 /**
@@ -126,12 +126,10 @@ export async function followRemote(
 ): Promise<void> {
   const theirs = await read(repository, trunk, remote, retries);
   const trunkRef = `refs/heads/${trunk}`;
-  const found = await git(repository, ["rev-parse", "--verify", "--quiet", trunkRef]);
-  // For git, an empty old value says that the name must not be there yet.
+  const found = await git(repository, ["rev-parse", trunkRef]);
   const ours = found.ok ? found.output : "";
-  if (ours === theirs) return;
   if (ours === "" || (await isAncestor(repository, ours, theirs))) {
-    await gitOutput(repository, ["update-ref", trunkRef, theirs, ours]);
+    await gitOutput(repository, ["update-ref", trunkRef, theirs]);
     return;
   }
   if (!(await isAncestor(repository, theirs, ours))) {

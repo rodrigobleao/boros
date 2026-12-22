@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,7 +7,7 @@ import { ProjectConfigSchema } from "@boros/application";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { gitOutput } from "./git.ts";
 import type { Retries } from "./rebase.ts";
-import { credentialSettings, followRemote, type Remote, reachOf, remoteOf } from "./remote.ts";
+import { credentialSettings, followRemote, publish, type Remote, reachOf, remoteOf } from "./remote.ts";
 import {
   branchesOf,
   commitAt,
@@ -85,6 +85,26 @@ describe("the trunk of boros, for a project that is kept somewhere else", () => 
     await followRemote(repository, "main", remote, waits(0).retries);
     expect(await commitAt(repository, "refs/boros/remote/main")).toBe(theirs);
     expect(await branchesOf(repository, "*")).toBe("main");
+  });
+
+  it("brings no tag of the remote with it", async () => {
+    await gitOutput(remote.url, ["tag", "v9", "main"]);
+    await pushedElsewhere(folder, remote.url, "notes.txt", "from the owner");
+    await followRemote(repository, "main", remote, waits(0).retries);
+    expect(await gitOutput(repository, ["tag", "--list"])).toBe("");
+  });
+
+  it("takes an address that looks like an option for an address, when it reads and when it writes", async () => {
+    const marker = join(folder, "ran-a-program");
+    const reading = { ...remote, url: `--upload-pack=touch ${marker}` };
+    await expect(followRemote(repository, "main", reading, waits(0).retries)).rejects.toThrow(
+      /could not be read/,
+    );
+    await verifiedHere();
+    await followRemote(repository, "main", remote, waits(0).retries);
+    const writing = { ...remote, url: `--receive-pack=touch ${marker}` };
+    expect((await publish(repository, await commitAt(repository, "main"), writing)).ok).toBe(false);
+    expect(existsSync(marker)).toBe(false);
   });
 
   it("takes to the remote the work that boros verified before it knew the remote", async () => {
