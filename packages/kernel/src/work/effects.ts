@@ -65,13 +65,21 @@ export const EffectSchema = z.discriminatedUnion("kind", [
     notBefore: InstantSchema.optional(),
   }),
   z.object({ kind: z.literal("Integrate"), ...asked, head: CommitIdSchema }),
+  /**
+   * Says that the stream is over, to whoever wants to hear of it. It is the one effect that asks
+   * nothing: no report answers it, and the stream waits for none.
+   */
+  z.object({ kind: z.literal("Announce"), ending: z.enum(["merged", "parked"]) }),
 ]);
 export type Effect = z.infer<typeof EffectSchema>;
+
+/** An effect that the stream waits to hear of: its report names the ask. */
+export type AskedEffect = Extract<Effect, { readonly ask: number }>;
 
 type Unnumbered<Kind> = Kind extends unknown ? Omit<Kind, "ask"> : never;
 
 /** What is asked for, before it gets the number of the ask. */
-type Wanted = Unnumbered<Effect>;
+type Wanted = Unnumbered<AskedEffect>;
 
 function continuationOf(state: Extract<StreamState, { status: "running" }>): Continuation | undefined {
   const { feedback, interrupted, session } = state;
@@ -171,6 +179,10 @@ function wantedAfter(after: StreamState, event: StreamEvent): Wanted[] {
  * The effects are stored together with the events, so none is lost and none is invented on replay.
  */
 export function effectsOf(after: StreamState, event: StreamEvent): Effect[] {
+  if (event.type === "StreamMerged" && after.status === "merged")
+    return [{ kind: "Announce", ending: "merged" }];
+  if (event.type === "StreamParked" && after.status === "parked")
+    return [{ kind: "Announce", ending: "parked" }];
   if (!("ask" in after)) return [];
   const { ask } = after;
   return wantedAfter(after, event).map((wanted) => ({ ...wanted, ask }));

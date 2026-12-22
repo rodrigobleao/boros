@@ -96,6 +96,7 @@ unit in the name and one line saying why this value.
 | `packages/adapters/runtime-codex`    | Phase 2 | A run carried out by the command line of Codex                       |
 | `packages/adapters/sandbox-srt`      | Phase 2 | The sandbox that holds the commands of the gates                     |
 | `packages/adapters/gates-command`    | Phase 1 | Gates that are commands of the project, each one a job               |
+| `packages/adapters/notices-webhook`  | Phase 6 | The notice that a stream is over, sent to an address and signed      |
 | `packages/api`                       | Phase 4 | The HTTP API: requests in, streams and the trail of what happened    |
 | `packages/cli`                       | Phase 1 | The `boros` command, the process of a run, the wiring of adapters    |
 | `tools/verify`                       | Phase 0 | Repository rules                                                     |
@@ -129,6 +130,10 @@ say. Nobody is asked: the assumptions are recorded with the plan.
 4. The scheduler starts the oldest streams that wait for a start, within what the policy allows and on
    a runtime that takes work: the planning of a stream that has no plan, or the next step of one that
    has.
+
+5. When a stream is over, in the trunk or parked, that is announced: a notice goes to the address that
+   the project names, signed, with what was asked, how it ended and what it consumed. It is the one
+   effect that nothing answers. boros asks nobody anything, so this is how its owner hears of the work.
 
 ## Before the trunk
 

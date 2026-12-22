@@ -16,6 +16,7 @@ import type {
   StreamEvent,
   StreamId,
 } from "@boros/kernel";
+import type { Notice } from "./notice.ts";
 import type { GateSpec, ProjectConfig } from "./project.ts";
 import type { EffectRef, Isolation, RunReport, RunRequest } from "./run-contract.ts";
 
@@ -189,6 +190,14 @@ export interface GateRunner {
   run(request: GateRequest): Promise<GateOutcome>;
 }
 
+/**
+ * Tells the outside that a stream is over. A notice may be delivered more than once, and carries an
+ * id so that whoever receives it can tell. A project that wants no notices gets none.
+ */
+export interface Notifier {
+  announce(project: ProjectConfig, notice: Notice): Promise<void>;
+}
+
 export interface ProjectDirectory {
   find(id: ProjectId): ProjectConfig | undefined;
 }
@@ -203,6 +212,7 @@ export type Application = {
   readonly runtime: AgentRuntime;
   readonly workspaces: Workspaces;
   readonly gates: GateRunner;
+  readonly notifier: Notifier;
   readonly skills: Skills;
   /** What every run may touch besides its own workspace. */
   readonly isolation: Isolation;

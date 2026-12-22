@@ -1,0 +1,17 @@
+{
+  "name": "@boros/notices-webhook",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Notices of boros sent to an address of the project, signed.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@boros/application": "workspace:*",
+    "@boros/kernel": "workspace:*"
+  }
+}

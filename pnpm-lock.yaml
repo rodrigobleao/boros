@@ -216,6 +216,15 @@ importers:
         specifier: workspace:*
         version: link:../../kernel
 
+  packages/adapters/notices-webhook:
+    dependencies:
+      '@boros/application':
+        specifier: workspace:*
+        version: link:../../application
+      '@boros/kernel':
+        specifier: workspace:*
+        version: link:../../kernel
+
   packages/adapters/runtime-claude:
     dependencies:
       '@anthropic-ai/claude-agent-sdk':
@@ -366,6 +375,9 @@ importers:
       '@boros/kernel':
         specifier: workspace:*
         version: link:../kernel
+      '@boros/notices-webhook':
+        specifier: workspace:*
+        version: link:../adapters/notices-webhook
       '@boros/runtime-claude':
         specifier: workspace:*
         version: link:../adapters/runtime-claude

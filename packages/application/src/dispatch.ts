@@ -15,7 +15,9 @@ import { carryOutReview } from "./carry-out-review.ts";
 import { carryOutRun } from "./carry-out-run.ts";
 import { handleCommand } from "./handle-command.ts";
 import { madeBy } from "./history.ts";
+import { noticeOf } from "./notice.ts";
 import type { Application, Origin, PendingEffect } from "./ports.ts";
+import type { ProjectConfig } from "./project.ts";
 
 /**
  * How many times carrying out an effect may fail before boros gives it up and tells the stream.
@@ -24,7 +26,8 @@ import type { Application, Origin, PendingEffect } from "./ports.ts";
 const MAX_EFFECT_ATTEMPTS = 3;
 
 type Attempt =
-  { readonly kind: "done"; readonly answer: Answer } | { readonly kind: "failed"; readonly why: string };
+  | { readonly kind: "done"; readonly answer: Answer | undefined }
+  | { readonly kind: "failed"; readonly why: string };
 
 /** What stands where the start of the output of a gate was cut, so nobody takes the rest for all of it. */
 const CUT_MARK = "[the start of the output is not shown]\n";
@@ -58,12 +61,26 @@ export function systemCommandMeta(app: Pick<Application, "clock" | "ids">, origi
   };
 }
 
-/** Carries out one effect through the ports, and says what it found. */
-async function perform(app: Application, pending: PendingEffect): Promise<Answer> {
+/** Tells the outside that a stream is over. Nothing comes back of it. */
+async function announce(
+  app: Application,
+  project: ProjectConfig,
+  pending: PendingEffect,
+): Promise<undefined> {
+  const history = await app.store.transaction((tx) => tx.eventsOf(pending.stream));
+  const notice = noticeOf(pending, history);
+  if (notice) await app.notifier.announce(project, notice);
+  return undefined;
+}
+
+/** Carries out one effect through the ports, and says what it found. An announcement finds nothing. */
+async function perform(app: Application, pending: PendingEffect): Promise<Answer | undefined> {
   const project = app.projects.find(pending.origin.project);
   if (!project) throw new Error(`The project ${pending.origin.project} is not registered.`);
   const { effect, stream } = pending;
   switch (effect.kind) {
+    case "Announce":
+      return announce(app, project, pending);
     case "PlanWork":
       return carryOutPlanning(app, project, pending, effect);
     case "ExecuteRun":
@@ -104,12 +121,22 @@ async function attempt(app: Application, pending: PendingEffect): Promise<Attemp
   }
 }
 
+/** The report that an effect is answered with. Nothing for an effect that asked nothing, such as an announcement. */
+function reportOf(pending: PendingEffect, result: Attempt): StreamCommand | undefined {
+  const { effect } = pending;
+  if (!("ask" in effect)) return undefined;
+  if (result.kind === "failed") {
+    return { type: "ReportEffectFailure", ask: effect.ask, why: result.why.slice(0, MAX_SUMMARY_CHARS) };
+  }
+  return result.answer === undefined ? undefined : { ...result.answer, ask: effect.ask };
+}
+
 /**
  * Carries out one pending effect. The report and the completion of the effect are recorded in one
  * transaction. If the process dies after the effect ran and before that transaction, the effect is
  * still pending and is asked for again: that is why every effect must give the same result when
  * repeated. The report names the ask of the effect, so the stream takes it only if it still waits
- * for it.
+ * for it. An effect that keeps failing is given up, and the stream is told when it waits for it.
  */
 export async function dispatch(app: Application, pending: PendingEffect): Promise<void> {
   const result = await attempt(app, pending);
@@ -118,12 +145,8 @@ export async function dispatch(app: Application, pending: PendingEffect): Promis
       result.kind === "failed" &&
       (await tx.countEffectFailure(pending.id, result.why)) >= MAX_EFFECT_ATTEMPTS;
     if (result.kind === "failed" && !givenUp) return;
-    const answer: Answer =
-      result.kind === "done"
-        ? result.answer
-        : { type: "ReportEffectFailure", why: result.why.slice(0, MAX_SUMMARY_CHARS) };
-    const report: StreamCommand = { ...answer, ask: pending.effect.ask };
-    await handleCommand(app, tx, systemCommandMeta(app, pending.origin), pending.stream, report);
+    const report = reportOf(pending, result);
+    if (report) await handleCommand(app, tx, systemCommandMeta(app, pending.origin), pending.stream, report);
     await tx.completeEffect(pending.id);
   });
 }

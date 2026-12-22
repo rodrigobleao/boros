@@ -105,9 +105,12 @@ describe("the scheduler", () => {
         const heldBack = new Set(picks.flatMap((pick) => snapshots[pick]?.id ?? []));
         const started = selectStartable(snapshots, limits, at, heldBack);
         expect(started.filter((id) => heldBack.has(id))).toEqual([]);
-        const others = snapshots.filter((snapshot) => !heldBack.has(snapshot.id));
+        // Everything that could start if there were room for all, in order. A stream that is held
+        // back still holds its runtime when that runtime refused it, so it stays in this picture.
+        const roomForAll = PolicySchema.parse({ ...limits, maxConcurrentStreams: 16 });
+        const couldStart = selectStartable(snapshots, roomForAll, at);
         const room = Math.max(0, limits.maxConcurrentStreams - inFlight(snapshots));
-        expect(started).toEqual(selectStartable(others, limits, at).slice(0, room));
+        expect(started).toEqual(couldStart.filter((id) => !heldBack.has(id)).slice(0, room));
       }),
     );
   });

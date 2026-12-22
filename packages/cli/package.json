@@ -16,6 +16,7 @@
     "@boros/gates-command": "workspace:*",
     "@boros/jobs": "workspace:*",
     "@boros/kernel": "workspace:*",
+    "@boros/notices-webhook": "workspace:*",
     "@boros/runtime-claude": "workspace:*",
     "@boros/runtime-codex": "workspace:*",
     "@boros/runtime-process": "workspace:*",

@@ -76,6 +76,14 @@ export const ProjectConfigSchema = z
      * on. Left out, the project has no cap of its own.
      */
     weeklyBudgetUsd: z.number().min(MIN_WEEKLY_BUDGET_USD).max(MAX_WEEKLY_BUDGET_USD).optional(),
+    /**
+     * Where to tell that a stream of the project is over: an address that takes a notice as JSON.
+     * `secretVariable` names a variable of the environment of boros whose value signs each notice.
+     * The secret itself is never written here.
+     */
+    notices: z
+      .strictObject({ url: z.url(), secretVariable: z.string().regex(VARIABLE_NAME).optional() })
+      .optional(),
   })
   .readonly();
 export type ProjectConfig = z.infer<typeof ProjectConfigSchema>;

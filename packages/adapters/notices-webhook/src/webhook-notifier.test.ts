@@ -1,0 +1,114 @@
+import { createServer, type Server } from "node:http";
+import { type Notice, NoticeSchema, ProjectConfigSchema } from "@boros/application";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { SIGNATURE_HEADER, signatureOf, WebhookNotifier } from "./webhook-notifier.ts";
+
+type Received = {
+  readonly body: string;
+  readonly signature: string | undefined;
+  readonly type: string | undefined;
+};
+
+let server: Server;
+let url: string;
+let received: Received[];
+let answerWith: number;
+
+beforeEach(async () => {
+  received = [];
+  answerWith = 204;
+  server = createServer((request, response) => {
+    const chunks: Buffer[] = [];
+    request.on("data", (chunk: Buffer) => chunks.push(chunk));
+    request.on("end", () => {
+      const signature = request.headers[SIGNATURE_HEADER];
+      received.push({
+        body: Buffer.concat(chunks).toString("utf8"),
+        signature: typeof signature === "string" ? signature : undefined,
+        type: request.headers["content-type"],
+      });
+      // Asked to go elsewhere once: a client that follows comes back for `/elsewhere`, and is counted.
+      const elsewhere = answerWith === 302 && request.url === "/notices";
+      const status = answerWith === 302 && !elsewhere ? 204 : answerWith;
+      response.writeHead(status, elsewhere ? { location: "/elsewhere" } : {});
+      response.end();
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("The receiver has no port.");
+  url = `http://127.0.0.1:${address.port}/notices`;
+});
+afterEach(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+const notice: Notice = NoticeSchema.parse({
+  id: "effect-1",
+  organization: "acme",
+  project: "shop",
+  stream: "books",
+  ending: "merged",
+  intent: "Sell books.",
+  commit: "a".repeat(40),
+  sessions: 2,
+  usage: {
+    inputTokens: 10,
+    cacheWriteTokens: 0,
+    cacheReadTokens: 0,
+    outputTokens: 5,
+    costMicroUsd: 100,
+    durationMs: 9,
+    turns: 2,
+  },
+  at: 1_766_000_000_000,
+});
+
+const shop = (notices?: object) =>
+  ProjectConfigSchema.parse({
+    id: "shop",
+    organization: "acme",
+    repository: "/repositories/shop.git",
+    ...(notices ? { notices } : {}),
+  });
+
+describe("a notice sent to the address of a project", () => {
+  it("arrives as JSON, as it is", async () => {
+    await new WebhookNotifier({}).announce(shop({ url }), notice);
+    expect(received).toHaveLength(1);
+    expect(received[0]?.type).toBe("application/json");
+    expect(JSON.parse(received[0]?.body ?? "")).toEqual(notice);
+    expect(received[0]?.signature).toBeUndefined();
+  });
+
+  it("is signed with the secret of the variable that the project names, so the receiver can check it", async () => {
+    const notifier = new WebhookNotifier({ SHOP_NOTICES_SECRET: "a secret" });
+    await notifier.announce(shop({ url, secretVariable: "SHOP_NOTICES_SECRET" }), notice);
+    const [got] = received;
+    expect(got?.signature).toBe(signatureOf(got?.body ?? "", "a secret"));
+    expect(got?.signature).toMatch(/^sha256=[0-9a-f]{64}$/);
+    expect(got?.signature).not.toBe(signatureOf(got?.body ?? "", "another secret"));
+  });
+
+  it("is not sent unsigned when the secret it should be signed with is missing", async () => {
+    const notifier = new WebhookNotifier({});
+    await expect(
+      notifier.announce(shop({ url, secretVariable: "SHOP_NOTICES_SECRET" }), notice),
+    ).rejects.toThrow("SHOP_NOTICES_SECRET");
+    expect(received).toEqual([]);
+  });
+
+  it("fails, to be tried again, when the receiver refuses it", async () => {
+    answerWith = 503;
+    await expect(new WebhookNotifier({}).announce(shop({ url }), notice)).rejects.toThrow("answered 503");
+  });
+
+  it("does not follow the receiver to another address", async () => {
+    answerWith = 302;
+    await expect(new WebhookNotifier({}).announce(shop({ url }), notice)).rejects.toThrow();
+    expect(received).toHaveLength(1);
+  });
+
+  it("is not sent at all for a project that names no address", async () => {
+    await new WebhookNotifier({}).announce(shop(), notice);
+    expect(received).toEqual([]);
+  });
+});

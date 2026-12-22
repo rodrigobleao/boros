@@ -72,7 +72,7 @@ export {
   StreamCommandSchema,
 } from "./work/commands.ts";
 export { decide, type Rejection } from "./work/decide.ts";
-export { type Effect, EffectSchema, effectsAfter, effectsOf } from "./work/effects.ts";
+export { type AskedEffect, type Effect, EffectSchema, effectsAfter, effectsOf } from "./work/effects.ts";
 export { type StreamEvent, StreamEventSchema } from "./work/events.ts";
 export { evolve } from "./work/evolve.ts";
 export {

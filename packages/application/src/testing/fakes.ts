@@ -11,6 +11,7 @@ import {
   type RunUsage,
   type StreamId,
 } from "@boros/kernel";
+import type { Notice } from "../notice.ts";
 import type {
   AgentRuntime,
   Application,
@@ -18,6 +19,7 @@ import type {
   GateRequest,
   GateRunner,
   IdSource,
+  Notifier,
   ProjectDirectory,
   SealLabel,
   WorkStore,
@@ -103,8 +105,12 @@ const ONE_STEP: PlanAnswer = {
  * operation may be repeated and gives the same answer. Tests can script what a run, a review, a
  * gate or the trunk answers, and read what was asked in `log`, `requests` and `opened`.
  */
-export class FakeWorld implements AgentRuntime, Workspaces, GateRunner {
+export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier {
   readonly log: string[] = [];
+  /** Every notice that was delivered, in order. A notice delivered twice is here twice. */
+  readonly notices: Notice[] = [];
+  /** What delivering a notice does besides being recorded: nothing, unless a test makes it fail. */
+  onNotice: (notice: Notice) => void = () => {};
   /** Every run and every review that was started, as it was asked for. */
   readonly requests: RunRequest[] = [];
   /** Every round of gates, as it was asked for. */
@@ -204,6 +210,11 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner {
     return "verdict" in answered ? { kind: "answered", answer: answered } : answered;
   }
 
+  async announce(_project: ProjectConfig, notice: Notice): Promise<void> {
+    this.onNotice(notice);
+    this.notices.push(notice);
+  }
+
   async changes(_project: ProjectConfig, stream: StreamId, _head: CommitId): Promise<Change> {
     return this.onChange(stream);
   }
@@ -264,6 +275,7 @@ export function testApplication(parts: {
     runtime: ports,
     workspaces: ports,
     gates: ports,
+    notifier: world,
     skills: {
       plan: "Use as few steps as the work has.",
       implement: "Leave your changes uncommitted.",

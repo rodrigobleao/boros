@@ -3,6 +3,7 @@ export { capsReached, type ReachedCap } from "./caps.ts";
 export { dispatch, systemCommandMeta } from "./dispatch.ts";
 export { type CommandResult, handleCommand } from "./handle-command.ts";
 export { lastFindings, madeBy, originOf, sessionsOf, stateOf, usageOf } from "./history.ts";
+export { type Notice, NoticeSchema, noticeOf } from "./notice.ts";
 export type {
   AgentRuntime,
   Application,
@@ -12,6 +13,7 @@ export type {
   GateRequest,
   GateRunner,
   IdSource,
+  Notifier,
   Origin,
   PendingEffect,
   ProjectDirectory,

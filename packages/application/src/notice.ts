@@ -1,0 +1,60 @@
+import {
+  CommitIdSchema,
+  EffectIdSchema,
+  InstantSchema,
+  IntentSchema,
+  OrganizationIdSchema,
+  ParkReasonSchema,
+  ProjectIdSchema,
+  RunUsageSchema,
+  StreamIdSchema,
+} from "@boros/kernel";
+import { z } from "zod";
+import { sessionsOf, stateOf, usageOf } from "./history.ts";
+import type { PendingEffect, StoredEvent } from "./ports.ts";
+
+/**
+ * What boros tells the outside when a stream is over. boros asks nobody anything, so this is how
+ * its owner learns that work reached the trunk, or stopped and why.
+ */
+export const NoticeSchema = z.object({
+  /** The same for every delivery of one notice, so whoever receives it twice can tell. */
+  id: EffectIdSchema,
+  organization: OrganizationIdSchema,
+  project: ProjectIdSchema,
+  stream: StreamIdSchema,
+  ending: z.enum(["merged", "parked"]),
+  intent: IntentSchema.optional(),
+  /** The commit of the trunk that holds the work, when it got there. */
+  commit: CommitIdSchema.optional(),
+  /** Why the stream stopped, when it did. */
+  reason: ParkReasonSchema.optional(),
+  detail: z.string().optional(),
+  sessions: z.number().int().nonnegative(),
+  usage: RunUsageSchema,
+  at: InstantSchema,
+});
+export type Notice = z.infer<typeof NoticeSchema>;
+
+/** The notice of the end of a stream, from its events. Nothing when the stream is not over. */
+export function noticeOf(pending: PendingEffect, history: readonly StoredEvent[]): Notice | undefined {
+  const state = stateOf(history);
+  const last = history.at(-1);
+  if (!last || (state.status !== "merged" && state.status !== "parked")) return undefined;
+  const first = history[0]?.body;
+  const intent = first?.type === "StreamOpened" || first?.type === "StreamPlanned" ? first.intent : undefined;
+  return {
+    id: pending.id,
+    organization: pending.origin.organization,
+    project: pending.origin.project,
+    stream: pending.stream,
+    ending: state.status,
+    ...(intent === undefined ? {} : { intent }),
+    ...(state.status === "merged"
+      ? { commit: state.commit }
+      : { reason: state.reason, detail: state.detail }),
+    sessions: sessionsOf(history),
+    usage: usageOf(history),
+    at: last.meta.occurredAt,
+  };
+}

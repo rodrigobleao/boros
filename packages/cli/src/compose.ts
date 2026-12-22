@@ -7,6 +7,7 @@ import type { Application, ProjectConfig } from "@boros/application";
 import { CommandGates } from "@boros/gates-command";
 import { nodeJob } from "@boros/jobs";
 import { InstantSchema } from "@boros/kernel";
+import { WebhookNotifier } from "@boros/notices-webhook";
 import { ProcessRuntime } from "@boros/runtime-process";
 import { sandboxFor } from "@boros/sandbox-srt";
 import { PostgresStore } from "@boros/store-postgres";
@@ -62,6 +63,7 @@ export function compose({ dataDir, project, others, settings, database }: Instal
     runtime: new ProcessRuntime(join(dataDir, RUNS_FOLDER), (dir) => nodeJob(RUNNER_MAIN, [dir])),
     workspaces: new GitWorkspaces(join(dataDir, WORKSPACES_FOLDER)),
     gates: new CommandGates(join(dataDir, EVIDENCE_FOLDER), held),
+    notifier: new WebhookNotifier(),
     skills: { plan: skill("plan"), implement: skill("implement"), review: skill("review") },
     isolation,
   };

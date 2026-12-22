@@ -43,6 +43,7 @@ Someone who already has the user account that boros runs under is not kept out b
 | 13  | A package of boros is replaced, or runs a script when it is installed | Exact versions in a lockfile; a package younger than the policy allows is refused; no install script runs unless it was read and allowed; actions of CI are pinned by commit | `pnpm-workspace.yaml`; the workflow `dependencies`              |
 | 14  | A package of boros has a known flaw                                   | A check on every push and every week fails on a flaw of high severity, and the list of what a build holds is kept with it                                                    | The workflow `dependencies`                                     |
 | 15  | The work is lost                                                      | A backup of the database and the repositories, and a rehearsal that restores it and checks it                                                                                | `backup.test.ts`                                                |
+| 16  | Someone forges a notice of boros, or boros is made to call an address | A notice is signed with a secret that the receiver knows; it goes to the address of the project file and follows no redirection                                              | `webhook-notifier.test.ts`                                      |
 
 ## What is left open
 
