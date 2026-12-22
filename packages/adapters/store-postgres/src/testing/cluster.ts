@@ -19,6 +19,19 @@ const USER = "boros";
 const PASSWORD = "only-for-tests";
 const HOST = "127.0.0.1";
 
+/**
+ * Settings of a server whose files nobody will read again: nothing is forced to the disk. A server
+ * that keeps its promises to the disk took 4 seconds to stop in a container, and up to 10 under the
+ * load of four, which is the limit a test gives its last step. This one took 0.3 and 1.5.
+ */
+const NOTHING_KEPT = ["-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"];
+
+/**
+ * How long a test file waits for its cluster to stop. The slowest stop measured, under the load of
+ * eight clusters in a container, took 7 seconds. A suite that passed is not failed by a slow goodbye.
+ */
+export const CLUSTER_STOP_TIMEOUT_MS = 60_000;
+
 /** A port of this machine that nothing listens on right now. */
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -47,6 +60,7 @@ export async function startCluster(): Promise<Cluster | undefined> {
       password: PASSWORD,
       port,
       persistent: false,
+      postgresFlags: NOTHING_KEPT,
       onLog: () => {},
       onError: () => {},
     });

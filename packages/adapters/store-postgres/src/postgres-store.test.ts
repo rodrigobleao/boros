@@ -9,11 +9,11 @@ import {
 import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 import { PostgresStore } from "./postgres-store.ts";
-import { startCluster } from "./testing/cluster.ts";
+import { CLUSTER_STOP_TIMEOUT_MS, startCluster } from "./testing/cluster.ts";
 
 /** These tests need a PostgreSQL on the machine. Where there is none, there is nothing to prove here. */
 const cluster = await startCluster();
-afterAll(() => cluster?.stop());
+afterAll(() => cluster?.stop(), CLUSTER_STOP_TIMEOUT_MS);
 
 const fresh = async () => {
   if (!cluster) throw new Error("PostgreSQL is not installed.");

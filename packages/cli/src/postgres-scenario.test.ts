@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { startCluster } from "@boros/store-postgres/testing";
+import { CLUSTER_STOP_TIMEOUT_MS, startCluster } from "@boros/store-postgres/testing";
 import { fileAt, subjectsOf } from "@boros/workspace-git/testing";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { overview, submit, work } from "./commands.ts";
@@ -19,7 +19,7 @@ const BOROS = join(import.meta.dirname, "..", "bin", "boros.mjs");
 
 /** Where there is no PostgreSQL for this machine, there is nothing to prove here. */
 const cluster = await startCluster();
-afterAll(() => cluster?.stop());
+afterAll(() => cluster?.stop(), CLUSTER_STOP_TIMEOUT_MS);
 
 let installed: TestInstallation;
 beforeEach(async () => {
