@@ -75,6 +75,11 @@ describe("a summary, as a person reads it", () => {
     expect(asked("  Version 1.5 of the page, then the rest. More.  ")[2]).toBe(
       "  books (Version 1.5 of the page, then the rest.)  commit aaaaaaaaaa",
     );
+    // What was asked with a title, as in an issue, is shown by its title.
+    expect(asked("Sell books\n\nA model for a book. A page that lists them.")[2]).toBe(
+      "  books (Sell books)  commit aaaaaaaaaa",
+    );
+    expect(asked("\nSell books\r\nA model for a book.")[2]).toBe("  books (Sell books)  commit aaaaaaaaaa");
     // A change that waits and was never assessed has no commit and no tier to show.
     expect(asked("Sell books.")).toContain("  pay  head none, tier none: touches money");
   });

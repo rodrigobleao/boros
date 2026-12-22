@@ -29,9 +29,12 @@ function section(title: string, empty: string, lines: readonly string[]): string
   return lines.length === 0 ? [`${title}: ${empty}`] : [`${title}:`, ...lines.map((line) => `  ${line}`)];
 }
 
-/** The first sentence of what was asked, or as much of it as a line holds. */
+/**
+ * The first sentence of what was asked, or its first line when that ends sooner, as a request that
+ * came with a title has one. As much of it as a line holds.
+ */
 function about(intent: string): string {
-  const [sentence = ""] = intent.split(/(?<=\.)\s/, 1);
+  const [sentence = ""] = intent.trim().split(/(?<=\.)\s|\n/);
   const shown = sentence.trim();
   return shown.length <= INTENT_SHOWN_CHARS ? shown : `${shown.slice(0, INTENT_SHOWN_CHARS)}${CUT_MARK}`;
 }
