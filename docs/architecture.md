@@ -96,6 +96,7 @@ unit in the name and one line saying why this value.
 | `packages/adapters/gates-command`    | Phase 1 | Gates that are commands of the project, each one a job               |
 | `packages/adapters/notices-webhook`  | Phase 6 | The notice that a stream is over, sent to an address and signed      |
 | `packages/adapters/code-map-builtin` | Phase 3 | The map of a project that boros makes by itself, for its planner     |
+| `packages/adapters/issues-github`    | Later   | The issues of a repository of GitHub, where work is asked and told   |
 | `packages/api`                       | Phase 4 | The HTTP API: requests in, and the streams that carry them out       |
 | `packages/cli`                       | Phase 1 | The `boros` command, the process of a run, the wiring of adapters    |
 | `tools/verify`                       | Phase 0 | Repository rules                                                     |
@@ -115,7 +116,8 @@ token, and whoever holds one that works may do everything the API does.
 
 ## The life of a request
 
-A request says what is wanted. It may bring the steps to carry it out. When it brings none, a planner
+A request says what is wanted. It is asked on the command line, through the API, or in an issue of
+the repository of its project. It may bring the steps to carry it out. When it brings none, a planner
 reads the repository and writes them, together with what it took for granted where the request did not
 say. Nobody is asked: the assumptions are recorded with the plan.
 
@@ -202,6 +204,27 @@ enters. A stream enters by a push that the remote takes only when the commit gre
 and the copy moves after that. When someone else got there first, the stream goes on top of their work
 and back to the gates, as it does when the trunk moves here. The secret of the remote is handed to git
 by a program that the project names, and is written nowhere. Record 0021 says why.
+
+## Work that is asked in an issue
+
+A project may name the issues of a repository of GitHub as the place where its work is asked: the
+repository, a label, and the people who may ask. An issue that carries the label and was opened by one
+of them is a request. boros takes it as the stream `issue-<number>`, with its title and its text as
+the intent, and says so in the issue. Any other issue is ignored, and nothing is written in it.
+
+- The issue is a way to ask and to follow, and holds no state. Whether an issue was taken is read
+  from the log of boros, by the command that opened the stream, and nothing that is written in the
+  issue after it was taken is read.
+- When the stream reaches the trunk, the issue gets a comment with the commit and is closed. When the
+  stream is parked, the issue gets a comment with the reason and stays open. A comment carries a mark
+  and is written once, and a stream that is taken up again says each of its ends.
+- The issues are read when `boros run` starts, and every minute while boros serves. A reading that
+  fails stops nothing and parks nothing: it is said once on the error output, and tried again.
+- The secret is asked of the program that the project names for its remote, each time, and is
+  written nowhere. It goes to GitHub, and to no address that an answer of GitHub names.
+
+`docs/adr/0023-an-issue-is-a-way-to-ask-and-the-log-stays-the-truth.md` has the reasons, and what is
+not built.
 
 ## Stopping a stream, and taking it up again
 

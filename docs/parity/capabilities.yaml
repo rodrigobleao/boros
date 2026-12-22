@@ -85,7 +85,9 @@ capabilities:
   - id: github-as-database
     capability: Cards are stored as GitHub issues.
     status: reshaped
-    becomes: The event log of boros is the source of truth. GitHub is an optional mirror.
+    becomes: >-
+      The event log of boros is the source of truth. An issue of GitHub is a way to ask for work and to
+      hear how it ended, and holds no state.
 
   - id: run-modes
     capability: The eat, bask and self-consumption modes.

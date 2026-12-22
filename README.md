@@ -86,6 +86,21 @@ bring a script for the runtime that follows scripts, which is how the tests of b
 `packages/cli/bin/boros.mjs` with no command lists the others: stopping a stream and taking it up
 again, letting in a change that boros holds back, the report, the API, backups.
 
+A project may also take its requests from the issues of its repository on GitHub. Its file then names
+the repository, a label and who may ask, beside a remote with the program that hands over the secret:
+
+```json
+{
+  "remote": { "url": "https://github.com/acme/shop.git", "credentials": ["gh", "auth", "git-credential"] },
+  "issues": { "repository": "acme/shop", "label": "boros", "authors": ["ana"] }
+}
+```
+
+An issue that carries the label and was opened by one of those people becomes the stream
+`issue-<number>` at the next `run`, or within a minute while boros serves. boros says in the issue that
+it took it and how the work ended, and closes it when the work is in the trunk. The secret that the
+program hands over for github.com has to open the issues of that repository, to read and to write.
+
 ## Verify
 
 Requires Node 24 and pnpm.

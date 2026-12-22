@@ -80,7 +80,7 @@ events. The linter refuses the rest.
   test it by repeating it.
 - A use case is tested with the process dying before and after every call to the outside world. See
   `mortal` in `@boros/application/testing`.
-- A runtime passes `describeAgentRuntime`, and a store passes `describeWorkStore`, from the same place.
+- A runtime passes `describeAgentRuntime`, a store `describeWorkStore` and an inbox `describeInbox`.
 - A test that still passes when the line it covers is wrong proves nothing. A gate, `pnpm mutation`,
   makes a wrong change to each line you changed, one at a time (a condition turned around, a line or a
   field left out, a limit moved by one, a text cut), and refuses the work unless a test of the package
