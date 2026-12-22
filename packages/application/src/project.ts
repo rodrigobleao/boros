@@ -52,6 +52,13 @@ export const GateSpecSchema = z
       .min(MIN_GATE_TIMEOUT_MS)
       .max(MAX_GATE_TIMEOUT_MS)
       .default(DEFAULT_GATE_TIMEOUT_MS),
+    /**
+     * Said of a gate that answers the same whenever it is asked about the same work, such as one
+     * that tries a change wrong. When it refuses, the refusal counts at once: the policy asks the
+     * other gates again, since a test may fail now and then, and asking this one again would only
+     * cost its time once more.
+     */
+    certain: z.boolean().default(false),
   })
   .readonly();
 export type GateSpec = z.infer<typeof GateSpecSchema>;

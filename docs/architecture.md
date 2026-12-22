@@ -181,6 +181,10 @@ was done to them. A line that no test can see go wrong says so in a comment righ
 `// unobservable:` and the reason. Such a line is not tried and is named in the result. A change may
 excuse one line in ten that way, and whoever reviews it checks the reasons.
 
+Gates that refuse are asked again before the refusal counts, since a test may fail now and then. A
+project may say that a gate is certain: it answers the same whenever it is asked about the same work.
+The refusal of such a gate counts at once. This one is certain, and takes minutes.
+
 `docs/adr/0020-a-gate-is-told-what-the-stream-changes.md` has the reasons, and what is not built.
 
 ## A project that is kept somewhere else

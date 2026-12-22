@@ -1,9 +1,10 @@
 import type { Policy } from "../policy/policy.ts";
 import { accept } from "../shared/result.ts";
+import type { GateRefusal } from "./commands.ts";
 import { type CommandOf, type Decision, parkedForBudget, reject, type StateIn } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
 import type { GatePurpose } from "./plan.ts";
-import type { Feedback, GateFailure } from "./run.ts";
+import type { Feedback } from "./run.ts";
 import type { Progress, StreamState } from "./state.ts";
 
 /** The rules of a step: its runs, its gates and its commit. */
@@ -77,14 +78,16 @@ export function onRunReport(state: StreamState, command: CommandOf<"ReportRun">,
 /**
  * Gates that refuse the work are asked again on the same work, as many times as the policy says,
  * before the refusal counts. A check that fails now and then is not the work being wrong, and it
- * should cost the stream neither an attempt nor its place in the trunk.
+ * should cost the stream neither an attempt nor its place in the trunk. A gate that is certain of
+ * its answer is not asked again: it would say the same, and take as long to say it.
  */
 export function askedAgain(
   state: StateIn<"verifying" | "reverifying">,
   purpose: GatePurpose,
-  refusal: GateFailure,
+  refusal: GateRefusal,
   policy: Policy,
 ): StreamEvent[] {
+  if (refusal.certain === true) return [];
   if (state.doubts.length >= policy.gates.rerunsOnFailure) return [];
   return [{ type: "GatesAskedAgain", purpose, gate: refusal.gate, detail: refusal.detail }];
 }

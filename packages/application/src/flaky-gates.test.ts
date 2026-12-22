@@ -1,7 +1,8 @@
 import { PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import { type ProjectConfig, ProjectConfigSchema } from "./project.ts";
 import { runUntilIdle } from "./run.ts";
-import { FakeWorld, TEST_POLICY, testApplication } from "./testing/fakes.ts";
+import { FakeWorld, TEST_POLICY, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
 import { historyOf, oneStep, plan, statusOf, stream } from "./testing/requests.ts";
 
 const REFUSAL = {
@@ -21,8 +22,13 @@ const believedAtOnce = PolicySchema.parse({ ...allRead, gates: { rerunsOnFailure
  * Delivers a stream whose gates refuse the rounds given, counted from 1, and pass every other. With
  * `rebasedOnce` the trunk moves before the stream gets in, so its gates run again on the new base.
  */
-async function delivered(refused: readonly number[], policy = allRead, rebasedOnce = false) {
-  const app = testApplication({ policy });
+async function delivered(
+  refused: readonly number[],
+  policy = allRead,
+  rebasedOnce = false,
+  project: ProjectConfig = TEST_PROJECT,
+) {
+  const app = testApplication({ policy, project });
   app.world.onGates = () => (refused.includes(app.world.rounds.length) ? REFUSAL : { kind: "passed" });
   let offered = 0;
   app.world.onIntegrate = () =>
@@ -96,6 +102,43 @@ describe("a check that refuses the work again when it is asked again", () => {
     expect(runs).toHaveLength(2);
     expect(kinds).not.toContain("GatesAskedAgain");
     expect(kinds.filter((kind) => kind === "GatesFailed")).toHaveLength(1);
+  });
+});
+
+/** The project with two checks, of which the one named answers the same whenever it is asked about the same work. */
+const withACertainCheck = (name: string) =>
+  ProjectConfigSchema.parse({
+    ...TEST_PROJECT,
+    gates: [
+      { name: "tests", command: ["run-the-tests"], certain: name === "tests" },
+      { name: "mutation", command: ["try-it-wrong"], certain: name === "mutation" },
+    ],
+  });
+
+describe("a check that the project says is certain of its answer", () => {
+  it("is not asked again when it refuses: the work goes back to the agent at once", async () => {
+    const { app, kinds, runs } = await delivered([1], allRead, false, withACertainCheck(REFUSAL.gate));
+
+    expect((await statusOf(app, stream)).status).toBe("merged");
+    expect(kinds).not.toContain("GatesAskedAgain");
+    expect(kinds.filter((kind) => kind === "GatesFailed")).toHaveLength(1);
+    expect(runs).toHaveLength(2);
+    expect(app.world.rounds).toHaveLength(2);
+  });
+
+  it("leaves the other checks of the project to be asked again", async () => {
+    const { kinds, runs } = await delivered([1], allRead, false, withACertainCheck("mutation"));
+
+    expect(kinds.filter((kind) => kind === "GatesAskedAgain")).toHaveLength(1);
+    expect(kinds).not.toContain("GatesFailed");
+    expect(runs).toHaveLength(1);
+  });
+
+  it("is believed at once on a stream that was rebased too, and the stream waits", async () => {
+    const { app, kinds } = await delivered([2], allRead, true, withACertainCheck(REFUSAL.gate));
+
+    expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "broken_after_rebase" });
+    expect(kinds).not.toContain("GatesAskedAgain");
   });
 });
 
