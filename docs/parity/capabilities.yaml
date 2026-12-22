@@ -90,7 +90,7 @@ capabilities:
   - id: run-modes
     capability: The eat, bask and self-consumption modes.
     status: reshaped
-    becomes: One autonomy switch per project, plus a budget cap for the work of boros on itself.
+    becomes: One autonomy switch per project, plus a bound on how many changes boros makes to itself at a time.
 
   - id: update-with-drain
     capability: An update waits for running work to drain before it restarts.
@@ -113,8 +113,8 @@ capabilities:
     capability: Lessons, sweeps, nightly grooming and detectors.
     status: reshaped
     becomes: >-
-      An improvement loop with a measured signal, a hypothesis with a metric, a budget cap and an
-      automatic revert.
+      An improvement loop with a measured signal, a hypothesis with a metric, a bound on the changes
+      under way and an automatic revert.
 
   - id: rescue
     capability: Rescue by a stronger model, a judge and a recovery ladder.
@@ -150,7 +150,7 @@ capabilities:
     capability: An error budget and circuit breakers hold work when quality drops.
     status: removed
     reason: Each of them brought false stops of its own.
-    insteadOf: A spend cap, a limit of two attempts per stream and one rule for a red trunk.
+    insteadOf: A budget for each stream, a limit of two attempts per stream and one rule for a red trunk.
 
   - id: waves-and-promotion
     capability: Waves, promotion of backlog cards and versions of a card.

@@ -463,3 +463,11 @@ reasons that were measured: it has no way to leave out a statement, an argument 
 what escaped in the four changes, and takes no new kinds of mistakes; it took 7 minutes 51 seconds for
 50 wrong changes on those two files, where the tool of this repository takes 2 minutes 46 for 107 on
 the same change; and it brings 134 packages.
+
+## After the phases: the cap of a project is taken out
+
+The sections above speak of a cap on what a project may spend in seven days. It was taken out on
+2026-12-22. The owner runs boros on a subscription, where the dollars that boros counts are an estimate
+at list price and not a bill, and wants speed and quality before a limit on what is spent. A run and a
+stream keep their limits, as a net under work that goes in circles, and boros still waits when the
+vendor says that a window of the plan is spent.

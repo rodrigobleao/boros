@@ -28,8 +28,8 @@ started a moment after. And whoever lets a risky change in has to know which com
 - **A stream that an agent works for is told to stop first, and parked by the last word of that work.**
   The run is told, says what it consumed and ends, and is ended if it does not. Its report parks the
   stream whatever it says of the work. So what a stopped session consumed counts against the budget of
-  the stream and the cap of the project like any other, and the session it left is the one that the
-  stream goes on in if it is taken up again. Ending the process at once, which the first version did,
+  the stream like any other, and the session it left is the one that the stream goes on in if it is
+  taken up again. Ending the process at once, which the first version did,
   left that consumption on no record: a real run showed it.
 - **Stopping work leaves a mark in the folder of its job, and the mark is never taken away.** The folder is
   named after the effect, and an effect is asked once. A job writes its name and then looks for the mark.

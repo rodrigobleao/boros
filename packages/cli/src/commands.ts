@@ -3,11 +3,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 import {
   type Application,
   type CommandResult,
-  capsReached,
   handleCommand,
   nextWake,
   type ProjectConfig,
-  type ReachedCap,
   reportOf,
   runUntilIdle,
   type Steering,
@@ -170,23 +168,14 @@ function describeState(state: StreamState): string {
 export function overview(app: Application): Promise<string[]> {
   return app.store.transaction(async (tx) => {
     const lines: string[] = [];
-    const histories = [];
     for (const stream of await tx.streams()) {
       const history = await tx.eventsOf(stream);
-      histories.push(history);
       const sessions = sessionsOf(history);
       const consumed = sessions === 0 ? "" : `  (${usageShown(sessions, usageOf(history))})`;
       lines.push(`${stream}  ${describeState(stateOf(history))}${consumed}`);
     }
-    return [...lines, ...capsReached(app, histories).map(capLine)];
+    return lines;
   });
-}
-
-/** Why the streams of a project start nothing: the project spent what it may in seven days. */
-function capLine(cap: ReachedCap): string {
-  const until = new Date(cap.until).toISOString();
-  const money = `${costShown(cap.spentMicroUsd)} of the ${costShown(cap.capMicroUsd)}`;
-  return `project ${cap.project}  starts nothing until ${until}: it spent ${money} it may spend in seven days`;
 }
 
 /** The report of the work of a project, over the last days when a number of them is given. */

@@ -31,7 +31,6 @@ export {
   routeOf,
   streamBudgetMicroUsd,
 } from "./policy/policy.ts";
-export { type Cap, capOver, type Spend } from "./scheduling/cap.ts";
 export { holdsOf, nextRelease, type StreamSnapshot, selectStartable } from "./scheduling/schedule.ts";
 export { matchesAny, matchesGlob } from "./shared/glob.ts";
 export {
@@ -57,7 +56,6 @@ export {
   MS_PER_DAY,
   MS_PER_MINUTE,
   MS_PER_SECOND,
-  MS_PER_WEEK,
   SECONDS_PER_MINUTE,
 } from "./shared/units.ts";
 export {

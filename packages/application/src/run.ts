@@ -1,17 +1,15 @@
 import {
   type Instant,
-  InstantSchema,
   isInFlight,
   nextRelease,
   type StreamId,
   type StreamSnapshot,
   selectStartable,
 } from "@boros/kernel";
-import { capsReached } from "./caps.ts";
 import { dispatch, systemCommandMeta } from "./dispatch.ts";
 import { handleCommand } from "./handle-command.ts";
 import { originOf, stateOf } from "./history.ts";
-import type { Application, PendingEffect, StoredEvent, WorkTransaction } from "./ports.ts";
+import type { Application, PendingEffect, WorkTransaction } from "./ports.ts";
 
 /** The instant before which an effect is not carried out, when it has one. */
 function dueAt(pending: PendingEffect): Instant | undefined {
@@ -23,27 +21,10 @@ function isDue(pending: PendingEffect, now: Instant): boolean {
   return due === undefined || due <= now;
 }
 
-/** The events of every stream, in the order the streams were created. */
-async function historiesIn(tx: WorkTransaction): Promise<StoredEvent[][]> {
-  const histories: StoredEvent[][] = [];
-  for (const id of await tx.streams()) histories.push(await tx.eventsOf(id));
-  return histories;
-}
-
-function snapshotsOf(histories: readonly (readonly StoredEvent[])[]): StreamSnapshot[] {
-  return histories.flatMap((history) => {
-    const id = history[0]?.meta.stream;
-    return id === undefined ? [] : [{ id, state: stateOf(history) }];
-  });
-}
-
 async function snapshotsIn(tx: WorkTransaction): Promise<StreamSnapshot[]> {
-  return snapshotsOf(await historiesIn(tx));
-}
-
-/** Whether a stream waits for the scheduler: to be planned, or to start its next step. */
-function waitsForAStart({ state }: StreamSnapshot): boolean {
-  return state.status === "queued" || state.status === "ready";
+  const snapshots: StreamSnapshot[] = [];
+  for (const id of await tx.streams()) snapshots.push({ id, state: stateOf(await tx.eventsOf(id)) });
+  return snapshots;
 }
 
 /**
@@ -53,10 +34,7 @@ function waitsForAStart({ state }: StreamSnapshot): boolean {
  */
 export function startReadyStreams(app: Application): Promise<number> {
   return app.store.transaction(async (tx) => {
-    const histories = await historiesIn(tx);
-    // A project that spent what it may in seven days starts nothing. What it has under way goes on.
-    const heldBack = new Set(capsReached(app, histories).flatMap((cap) => cap.streams));
-    const startable = selectStartable(snapshotsOf(histories), app.policy, app.clock.now(), heldBack);
+    const startable = selectStartable(await snapshotsIn(tx), app.policy, app.clock.now());
     for (const id of startable) {
       const origin = originOf(await tx.eventsOf(id));
       if (origin) await handleCommand(app, tx, systemCommandMeta(app, origin), id, { type: "StartWork" });
@@ -114,22 +92,11 @@ export async function runUntilIdle(app: Application): Promise<void> {
 }
 
 /**
- * When there will be work again: the instant the next runtime on hold takes work, or a project that
- * spent what it may is under its cap again and has a stream to start. A stream waits for its
- * runtime before a run, and a change waits for its reviewer, and both say so in their state.
- * Nothing when nothing waits.
+ * When there will be work again: the instant the next runtime on hold takes work. A stream waits
+ * for its runtime before a run, and a change waits for its reviewer, and both say so in their
+ * state. Nothing when nothing waits.
  */
-export function nextWake(
-  app: Pick<Application, "store" | "clock" | "projects">,
-): Promise<Instant | undefined> {
+export function nextWake(app: Pick<Application, "store" | "clock">): Promise<Instant | undefined> {
   const now = app.clock.now();
-  return app.store.transaction(async (tx) => {
-    const histories = await historiesIn(tx);
-    const snapshots = snapshotsOf(histories);
-    const waiting = new Set(snapshots.filter(waitsForAStart).map((snapshot) => snapshot.id));
-    const caps = capsReached(app, histories).filter((cap) => cap.streams.some((id) => waiting.has(id)));
-    const released = nextRelease(snapshots, now);
-    const instants = [...(released === undefined ? [] : [released]), ...caps.map((cap) => cap.until)];
-    return instants.length === 0 ? undefined : InstantSchema.parse(Math.min(...instants));
-  });
+  return app.store.transaction(async (tx) => nextRelease(await snapshotsIn(tx), now));
 }

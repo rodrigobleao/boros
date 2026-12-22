@@ -1,5 +1,4 @@
 export { type BriefInput, briefOf } from "./brief.ts";
-export { capsReached, type ReachedCap } from "./caps.ts";
 export { dispatch, systemCommandMeta } from "./dispatch.ts";
 export { type CommandResult, handleCommand } from "./handle-command.ts";
 export { lastFindings, madeBy, originOf, sessionsOf, stateOf, usageOf } from "./history.ts";

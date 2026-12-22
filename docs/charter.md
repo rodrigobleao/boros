@@ -13,7 +13,7 @@ What boros owns, because nothing else provides it:
 3. Verification by evidence.
 4. Routing between vendors and economy of quota.
 5. An operation that is simple to understand.
-6. Improvement of itself, with a budget cap and with proof.
+6. Improvement of itself, a bounded number of changes at a time and with proof.
 
 ## Versions
 
@@ -55,7 +55,7 @@ the API is stable.
 - **Context.** Code intelligence behind one port: a built-in map of modules, and graphify as a second
   adapter. It serves planning, navigation, scheduling by area and the choice of tests to run.
 - **Autonomy.** Decisions without consultation, a resolution ladder for stuck work, an active search for
-  bugs, and improvement of itself under a budget cap.
+  bugs, and improvement of itself, a bounded number of changes at a time.
 - **Governance.** Organizations, projects, people and roles; sign-in by passkey and OIDC; an exportable
   audit trail; policy in layers; budgets per organization, project and person.
 - **Scale and operation.** SQLite and Postgres behind one port, remote runners, one container per run, a
@@ -148,7 +148,7 @@ The kernel starts from zero. The knowledge does not.
 | 5. Scale and operation       | Postgres, remote runners, containers, secrets, deployment                                |
 | 6. Integrations              | GitHub App, a second forge, a tracker, notices, enterprise models                        |
 | 7. Security and cutover      | Threat model, signed releases, this branch becomes the trunk                             |
-| 8. Self-improvement          | boros works on itself, under its cap and with a metric per change                        |
+| 8. Self-improvement          | boros works on itself, a few changes at a time, with a metric per change                 |
 
 Each phase ends with a demonstration and a measurement. boros works on itself only in phase 8. Until
 then, the real test is building another project, which is what it is for.
@@ -167,7 +167,7 @@ checked against the real thing was: a real agent, a real git, a real PostgreSQL.
 | 5     | A store that may be on another machine, PostgreSQL, versions of the tables, a backup that is rehearsed. The gates of a project in a container of their own, in which boros checks itself                                                                                                                                                                                                                                                                                                                                                                                         | Runners on other machines, a container for the session of an agent, a vault, several writers to one database, a chart to deploy boros                                         |
 | 6     | The notice that a stream is over, signed, to an address of the project, as JSON or as a chat message                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | A forge: pull requests and remote CI for the higher tiers. A tracker as a source of intents. Models through an enterprise cloud, verified                                     |
 | 7     | A threat model with the proof of each control, a check of the dependencies on every push, the list of what a build holds                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Signed releases and a statement of where a build came from. The cutover: this branch is still `newBoros`, and version 0.4 is still on `main`                                  |
-| 8     | A report of the numbers that the targets are about, read from the events. A cap on what a project may spend in seven days. The history of one stream and a summary of what boros did, with what its planners took for granted. Five small changes that boros made to its own repository by itself, outside its rules: gated in a container, read by another model, the first four then checked by hand and the fifth by the gate that tries a change wrong                                                                                                                       | boros working on itself as a habit, and on its own rules. The loop of improvement: a signal, a hypothesis with a metric, a change, and a revert when the metric does not move |
+| 8     | A report of the numbers that the targets are about, read from the events. The history of one stream and a summary of what boros did, with what its planners took for granted. Five small changes that boros made to its own repository by itself, outside its rules: gated in a container, read by another model, the first four then checked by hand and the fifth by the gate that tries a change wrong                                                                                                                                                                        | boros working on itself as a habit, and on its own rules. The loop of improvement: a signal, a hypothesis with a metric, a change, and a revert when the metric does not move |
 
 The measurements are in `docs/measurements.md`, and what is left open for security in
 `docs/threat-model.md`.
