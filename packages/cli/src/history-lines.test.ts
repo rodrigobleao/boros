@@ -81,6 +81,16 @@ describe("what each kind of event says in the history of a stream", () => {
       "gates passed (integration)",
     ],
     [
+      "gates that refused the work and are asked again, and what they printed",
+      {
+        type: "GatesAskedAgain",
+        purpose: "integration",
+        gate: "test",
+        detail: "FAIL a.test.ts\n  timed out",
+      },
+      "gates failed (integration), gate test, asked again: FAIL a.test.ts / timed out",
+    ],
+    [
       "one more attempt, and after what",
       {
         type: "StepRetryGranted",

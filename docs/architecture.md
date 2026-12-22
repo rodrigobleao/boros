@@ -136,6 +136,12 @@ say. Nobody is asked: the assumptions are recorded with the plan.
    the project names, signed, with what was asked, how it ended and what it consumed. It is the one
    effect that nothing answers. boros asks nobody anything, so this is how its owner hears of the work.
 
+Gates that refuse the work are asked again on the same work before the refusal counts, as many times
+as the policy says: once, unless it says otherwise. A check that fails now and then is not the work
+being wrong, and it should cost a stream neither an attempt nor, after a rebase, its place in the
+trunk. A refusal that did not repeat stays in the log with what the check printed, is counted by the
+report, and is shown to whoever reviews the change, who judges whether the change is behind it.
+
 ## Before the trunk
 
 When the last step of a stream is committed, boros lists what the stream changed and the kernel gives

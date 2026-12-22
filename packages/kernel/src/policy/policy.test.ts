@@ -12,6 +12,7 @@ describe("the policy", () => {
       budget: { runUsd: 2, streamUsd: 6, runMinutes: 30 },
       quota: { retryMinutes: 10 },
       risk: expect.objectContaining({ otherwise: "T1", largeChangeLines: 400, autonomy: "T2" }),
+      gates: { rerunsOnFailure: 1 },
       review: { fromTier: "T2", maxRounds: 2 },
     });
     expect(PolicySchema.safeParse({}).success).toBe(false);
@@ -27,6 +28,10 @@ describe("the policy", () => {
     refuses({ budget: { streamUsd: 1_001 } });
     refuses({ budget: { runMinutes: 0 } });
     refuses({ quota: { retryMinutes: 0 } });
+    refuses({ gates: { rerunsOnFailure: -1 } });
+    refuses({ gates: { rerunsOnFailure: 4 } });
+    refuses({ gates: { rerunsOnFailure: 0.5 } });
+    refuses({ gates: { reruns: 1 } });
     refuses({ routes: { implement: { runtime: "Not A Name" } } });
     refuses({ routes: { implement: { runtime: "claude", effort: "extreme" } } });
   });
@@ -36,6 +41,8 @@ describe("the policy", () => {
     accepts({ maxAttemptsPerStep: 1, maxConcurrentStreams: 16 });
     accepts({ maxAttemptsPerStep: 5, maxConcurrentStreams: 1 });
     accepts({ budget: { runUsd: 0.05, streamUsd: 1_000, runMinutes: 240 } });
+    accepts({ gates: { rerunsOnFailure: 0 } });
+    accepts({ gates: { rerunsOnFailure: 3 } });
     accepts({ routes: { implement: { runtime: "claude", model: "claude-sonnet-5-5", effort: "medium" } } });
   });
 

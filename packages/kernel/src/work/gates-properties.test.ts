@@ -1,0 +1,103 @@
+import * as fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { plan, policy } from "../testing/arbitraries.ts";
+import { type Turn, walk } from "../testing/walk.ts";
+import type { StreamEvent } from "./events.ts";
+import type { GateFailure } from "./run.ts";
+
+const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
+
+/**
+ * What the events of a stream say about its gates, read the slow way: how many times in a row they
+ * were asked again on the same work, the refusal of a step that does not count yet, and the last
+ * refusal of a step that did not repeat.
+ */
+type Seen = {
+  readonly again: number;
+  readonly doubted: GateFailure | undefined;
+  readonly flaked: GateFailure | undefined;
+};
+
+const NOTHING_SEEN: Seen = { again: 0, doubted: undefined, flaked: undefined };
+
+function afterEvent(seen: Seen, event: StreamEvent): Seen {
+  switch (event.type) {
+    // The gates have new work to judge.
+    case "RunSucceeded":
+    case "StreamRebased":
+      return { ...seen, again: 0 };
+    case "GatesAskedAgain": {
+      const doubted = event.purpose === "step" ? { gate: event.gate, detail: event.detail } : seen.doubted;
+      return { ...seen, again: seen.again + 1, doubted };
+    }
+    case "GatesFailed":
+      return event.purpose === "step" ? { ...seen, doubted: undefined } : seen;
+    case "GatesPassed":
+      return event.purpose === "step"
+        ? { ...seen, doubted: undefined, flaked: seen.doubted ?? seen.flaked }
+        : seen;
+    default:
+      return seen;
+  }
+}
+
+/** Shows each turn of a walk together with what its events, and the ones before, say about the gates. */
+function told(turns: readonly Turn[], onEach: (seen: Seen, turn: Turn) => void): void {
+  let seen = NOTHING_SEEN;
+  for (const turn of turns) {
+    seen = turn.events.reduce(afterEvent, seen);
+    onEach(seen, turn);
+  }
+}
+
+describe("gates that refuse the work, whatever else happens to the stream", () => {
+  it("are asked again on the same work as many times as the policy says, and only then does the refusal count", async () => {
+    await fc.assert(
+      fc.property(plan, policy, choices, (steps, limits, picks) => {
+        told(walk(steps, limits, picks, true), ({ again }, { events }) => {
+          expect(again).toBeLessThanOrEqual(limits.gates.rerunsOnFailure);
+          if (events.some((event) => event.type === "GatesFailed")) {
+            expect(again).toBe(limits.gates.rerunsOnFailure);
+          }
+        });
+      }),
+    );
+  });
+
+  it("change nothing of the stream when they are asked again, but what it waits on and what it doubts", async () => {
+    await fc.assert(
+      fc.property(plan, policy, choices, (steps, limits, picks) => {
+        for (const { before, events, after } of walk(steps, limits, picks, true)) {
+          const [event] = events;
+          if (event?.type !== "GatesAskedAgain") continue;
+          if (before.status !== "verifying" && before.status !== "reverifying")
+            throw new Error(before.status);
+          expect(events).toHaveLength(1);
+          const doubts = [...before.doubts, { gate: event.gate, detail: event.detail }];
+          expect(after).toEqual({ ...before, doubts, ask: before.ask + 1 });
+        }
+      }),
+    );
+  });
+
+  it("tell the reviewer of the last refusal that did not repeat, and of none that did", async () => {
+    await fc.assert(
+      fc.property(plan, policy, choices, (steps, limits, picks) => {
+        told(walk(steps, limits, picks, true), ({ flaked }, { after }) => {
+          if (after.status === "reviewing") expect(after.flaked).toEqual(flaked);
+        });
+      }),
+    );
+  });
+
+  it("are never asked again when the policy says that a refusal counts at once", async () => {
+    await fc.assert(
+      fc.property(plan, policy, choices, (steps, limits, picks) => {
+        const strict = { ...limits, gates: { rerunsOnFailure: 0 } };
+        for (const { events } of walk(steps, strict, picks, true)) {
+          expect(events.map((event) => event.type)).not.toContain("GatesAskedAgain");
+        }
+      }),
+    );
+  });
+});

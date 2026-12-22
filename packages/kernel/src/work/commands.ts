@@ -4,13 +4,12 @@ import {
   AskSchema,
   AssumptionsSchema,
   CommitIdSchema,
-  GateNameSchema,
   IntentSchema,
   PlanSchema,
   SummarySchema,
 } from "./plan.ts";
 import { ChangeSchema } from "./risk.ts";
-import { FindingsSchema, MAX_GATE_DETAIL_CHARS, RunUsageSchema, SessionRefSchema } from "./run.ts";
+import { FindingsSchema, GateFailureSchema, RunUsageSchema, SessionRefSchema } from "./run.ts";
 
 /**
  * How a run ended. `postponed` is not a failure: the runtime could not take the work now, as when
@@ -25,11 +24,7 @@ export type RunOutcome = z.infer<typeof RunOutcomeSchema>;
 
 const GateOutcomeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("passed") }),
-  z.object({
-    kind: z.literal("failed"),
-    gate: GateNameSchema,
-    detail: z.string().max(MAX_GATE_DETAIL_CHARS),
-  }),
+  z.object({ kind: z.literal("failed"), ...GateFailureSchema.shape }),
 ]);
 export type GateOutcome = z.infer<typeof GateOutcomeSchema>;
 

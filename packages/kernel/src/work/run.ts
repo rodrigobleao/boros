@@ -100,17 +100,20 @@ export type Finding = z.infer<typeof FindingSchema>;
 
 export const FindingsSchema = z.array(FindingSchema).min(1).max(MAX_FINDINGS);
 
+/** What a gate said when it refused the work: which gate, and the end of what it printed. */
+export const GateFailureSchema = z.object({
+  gate: GateNameSchema,
+  detail: z.string().max(MAX_GATE_DETAIL_CHARS),
+});
+export type GateFailure = z.infer<typeof GateFailureSchema>;
+
 /**
  * Why a run that finished was not enough: it said so itself, a gate refused its work, or a review
  * found problems in it.
  */
 export const FeedbackSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("run_failed"), why: SummarySchema }),
-  z.object({
-    kind: z.literal("gate_failed"),
-    gate: GateNameSchema,
-    detail: z.string().max(MAX_GATE_DETAIL_CHARS),
-  }),
+  z.object({ kind: z.literal("gate_failed"), ...GateFailureSchema.shape }),
   z.object({ kind: z.literal("review_rejected"), findings: FindingsSchema }),
 ]);
 export type Feedback = z.infer<typeof FeedbackSchema>;

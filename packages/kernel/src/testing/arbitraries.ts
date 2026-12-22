@@ -82,6 +82,7 @@ export const policy = fc
     routes,
     budget: fc.record({ streamUsd: fc.integer({ min: 1, max: 12 }) }),
     risk: fc.record({ autonomy: tier }),
+    gates: fc.record({ rerunsOnFailure: fc.integer({ min: 0, max: 3 }) }),
     review: fc.record({ fromTier: tier, maxRounds: fc.integer({ min: 1, max: 4 }) }),
   })
   .map((raw) => PolicySchema.parse(raw));

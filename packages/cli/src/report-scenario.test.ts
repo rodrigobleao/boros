@@ -1,4 +1,4 @@
-import { ProjectConfigSchema } from "@boros/application";
+import { ProjectConfigSchema, reportOf } from "@boros/application";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { overview, report, reportLines, submit, work } from "./commands.ts";
 import { compose } from "./compose.ts";
@@ -37,6 +37,7 @@ describe("the report of a project, with real git and a real database", () => {
           "steps     2 committed, 2 at their first run",
           "rescues   0 streams handed to the rescue, 0 of them merged",
           "plans     0 streams planned by boros, 0 plannings that gave no plan",
+          "gates     0 refusals asked again, 0 of them did not repeat",
           "spent     0 tokens, $0.00",
         ]);
         expect((await report(app, project, 7)).streams).toBe(1);
@@ -46,4 +47,11 @@ describe("the report of a project, with real git and a real database", () => {
     },
     TIMEOUT_MS,
   );
+});
+
+describe("the report of a project, as a person reads it", () => {
+  it("says how many refusals of the gates were asked again, and how many of those did not repeat", () => {
+    const lines = reportLines({ ...reportOf([]), gatesAskedAgain: 3, gateRefusalsNotRepeated: 2 });
+    expect(lines).toContain("gates     3 refusals asked again, 2 of them did not repeat");
+  });
 });

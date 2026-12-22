@@ -14,7 +14,7 @@ import {
   TitleSchema,
 } from "./plan.ts";
 import { JudgesSchema, TierSchema } from "./risk.ts";
-import { type Continuation, ContinuationSchema, RouteSchema } from "./run.ts";
+import { type Continuation, ContinuationSchema, GateFailureSchema, RouteSchema } from "./run.ts";
 import type { StreamState } from "./state.ts";
 
 /** What every effect says first: which ask of the stream it is, for the report to name. */
@@ -63,6 +63,8 @@ export const EffectSchema = z.discriminatedUnion("kind", [
     steps: z.array(TitleSchema),
     /** What of its own judges the change touches, which the reviewer is told to look at. */
     judges: JudgesSchema.optional(),
+    /** A refusal of the gates that did not repeat when they were asked again, which the reviewer is told of. */
+    flaked: GateFailureSchema.optional(),
     /** Not to be carried out before this instant, when the reviewer could not take the work. */
     notBefore: InstantSchema.optional(),
   }),
@@ -131,7 +133,7 @@ function afterGates(after: StreamState, purpose: GatePurpose): Wanted[] {
 /** A review that was put off waits for the instant its runtime gave. */
 function review(after: StreamState): Wanted[] {
   if (after.status !== "reviewing") return [];
-  const { head, tier, reviewer, intent, plan, reviewRound, hold, judges } = after;
+  const { head, tier, reviewer, intent, plan, reviewRound, hold, judges, flaked } = after;
   const steps = plan.map((step) => step.title);
   const wanted: Wanted = {
     kind: "ReviewChange",
@@ -142,6 +144,7 @@ function review(after: StreamState): Wanted[] {
     intent,
     steps,
     ...(judges ? { judges } : {}),
+    ...(flaked ? { flaked } : {}),
     ...(hold ? { notBefore: hold.until } : {}),
   };
   return [wanted];
@@ -184,6 +187,8 @@ function wantedAfter(after: StreamState, event: StreamEvent): Wanted[] {
       return [{ kind: "RunGates", purpose: "step" }];
     case "GatesPassed":
       return afterGates(after, event.purpose);
+    case "GatesAskedAgain":
+      return [{ kind: "RunGates", purpose: event.purpose }];
     case "StepSealed":
       return after.status === "assessing" ? [{ kind: "AssessChange", head: after.head }] : [];
     case "ChangeAssessed":

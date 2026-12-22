@@ -157,6 +157,8 @@ describe("the run that a stream asks for", () => {
     const report = { type: "ReportRun", ask: askOf(state), outcome: done, usage: usageAt(1) } as const;
     state = apply(state, { ...report, session: "session-a" }, TEST_POLICY).after;
     const gate = { kind: "failed", gate: "tests", detail: "expected 2, got 3" } as const;
+    // Twice: the gates are asked again before their refusal counts.
+    state = apply(state, { type: "ReportGates", ask: askOf(state), outcome: gate }, TEST_POLICY).after;
     state = apply(state, { type: "ReportGates", ask: askOf(state), outcome: gate }, TEST_POLICY).after;
     const retry = apply(state, { type: "StartWork" }, TEST_POLICY);
 

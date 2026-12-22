@@ -4,7 +4,6 @@ import {
   AssumptionsSchema,
   AttemptSchema,
   CommitIdSchema,
-  GateNameSchema,
   GatePurposeSchema,
   IntentSchema,
   ParkReasonSchema,
@@ -16,7 +15,7 @@ import { JudgesSchema, TierSchema } from "./risk.ts";
 import {
   FeedbackSchema,
   FindingsSchema,
-  MAX_GATE_DETAIL_CHARS,
+  GateFailureSchema,
   RouteSchema,
   RuntimeNameSchema,
   RunUsageSchema,
@@ -71,12 +70,12 @@ export const StreamEventSchema = z.discriminatedUnion("type", [
     why: SummarySchema,
   }),
   z.object({ type: z.literal("GatesPassed"), purpose: GatePurposeSchema }),
-  z.object({
-    type: z.literal("GatesFailed"),
-    purpose: GatePurposeSchema,
-    gate: GateNameSchema,
-    detail: z.string().max(MAX_GATE_DETAIL_CHARS),
-  }),
+  z.object({ type: z.literal("GatesFailed"), purpose: GatePurposeSchema, ...GateFailureSchema.shape }),
+  /**
+   * The gates refused the work, and that does not count yet: they are asked again on the same work.
+   * A check that fails now and then is not the work being wrong.
+   */
+  z.object({ type: z.literal("GatesAskedAgain"), purpose: GatePurposeSchema, ...GateFailureSchema.shape }),
   z.object({
     type: z.literal("StepRetryGranted"),
     step: StepIndexSchema,

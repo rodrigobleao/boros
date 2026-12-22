@@ -74,6 +74,7 @@ async function requestOf(
     guidance: app.skills.review,
     earlier,
     judges: effect.judges,
+    flaked: effect.flaked,
   });
   return {
     run: { stream, id: pending.id },

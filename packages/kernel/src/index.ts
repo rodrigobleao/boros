@@ -121,6 +121,7 @@ export {
   type Finding,
   FindingSchema,
   FindingsSchema,
+  type GateFailure,
   MAX_GATE_DETAIL_CHARS,
   NO_USAGE,
   type Route,

@@ -1,5 +1,6 @@
 import type { StreamEvent } from "./events.ts";
-import { type EventOf, from, inconsistent, isIn, type StateIn } from "./evolution.ts";
+import { type EventOf, from, inconsistent, isIn, towardsTheTrunk } from "./evolution.ts";
+import { afterGatesAskedAgain, afterGatesFailed, afterGatesPassed } from "./evolve-gates.ts";
 import {
   afterAuthorized,
   afterParked,
@@ -20,28 +21,6 @@ function afterRun(progress: Progress, event: RunEnded): Progress {
     spentMicroUsd: progress.spentMicroUsd + event.usage.costMicroUsd,
     session: event.session ?? progress.session,
   };
-}
-
-/** What is left of a stream once its change may enter the trunk: the trunk needs nothing else of it. */
-function towardsTheTrunk(state: StateIn<"assessing" | "reviewing" | "reverifying">): StreamState {
-  return { status: "integrating", plan: state.plan, head: state.head, ask: state.ask };
-}
-
-/**
- * The gates of a step that fail say what the next run has to answer. The gates of a stream that was
- * rebased say nothing to a run: that stream is not repaired here.
- */
-function afterGatesFailed(state: StreamState, event: EventOf<"GatesFailed">): StreamState {
-  if (event.purpose === "integration") return from(state, "reverifying", event, (reverifying) => reverifying);
-  const feedback = { kind: "gate_failed", gate: event.gate, detail: event.detail } as const;
-  return from(state, "verifying", event, (verifying) => ({ ...verifying, feedback }));
-}
-
-function afterGatesPassed(state: StreamState, event: EventOf<"GatesPassed">): StreamState {
-  if (event.purpose === "step") {
-    return from(state, "verifying", event, (verifying) => ({ ...verifying, status: "sealing" }));
-  }
-  return from(state, "reverifying", event, towardsTheTrunk);
 }
 
 /**
@@ -139,6 +118,7 @@ function afterPlanned(state: StreamState, event: EventOf<"StreamPlanned">): Stre
     interrupted: false,
     rescued: false,
     reviewRound: 0,
+    flaked: undefined,
     ask: planned.ask,
     hold: undefined,
   };
@@ -198,6 +178,7 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
       return from(state, "running", event, (running) => ({
         ...afterRun(running, event),
         status: "verifying",
+        doubts: [],
       }));
     case "RunFailed":
       return from(state, "running", event, (running) => ({
@@ -216,6 +197,8 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
       return afterGatesPassed(state, event);
     case "GatesFailed":
       return afterGatesFailed(state, event);
+    case "GatesAskedAgain":
+      return afterGatesAskedAgain(state, event);
     case "StepRetryGranted":
       return afterRetryGranted(state, event);
     case "StepSealed":
@@ -233,6 +216,7 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
         plan,
         head: event.head,
         ask,
+        doubts: [],
       }));
     case "StreamMerged":
       return from(state, "integrating", event, () => ({ status: "merged", commit: event.commit }));
@@ -258,6 +242,7 @@ const ASKS: ReadonlySet<StreamEvent["type"]> = new Set([
   "RunStarted",
   "RunSucceeded",
   "GatesPassed",
+  "GatesAskedAgain",
   "StepSealed",
   "ChangeAssessed",
   "ReviewFailed",

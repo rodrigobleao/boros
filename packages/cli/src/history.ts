@@ -139,6 +139,8 @@ function said(event: StoredEvent["body"]): string {
       return `gates passed (${event.purpose})`;
     case "GatesFailed":
       return `gates failed (${event.purpose}), gate ${event.gate}: ${gateTail(event.detail)}`;
+    case "GatesAskedAgain":
+      return `gates failed (${event.purpose}), gate ${event.gate}, asked again: ${gateTail(event.detail)}`;
     case "StepRetryGranted":
       return `retry granted, ${stepShown(event.step, event.attempt)}, after ${event.feedback.kind}${event.rescue ? ", handed to the rescue" : ""}`;
     case "StepSealed":

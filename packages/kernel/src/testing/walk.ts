@@ -42,7 +42,10 @@ export function instantAt(turn: number) {
   return InstantSchema.parse(turn * 1_000);
 }
 
-const failedGate = { kind: "failed", gate: "tests", detail: "1 test failed" } as const;
+/** What gates that refuse the work say, different at each turn so that one refusal is told from another. */
+function refusalAt(turn: number) {
+  return { kind: "failed", gate: "tests", detail: `1 test failed at turn ${turn}` } as const;
+}
 
 /**
  * What a stream may have changed, from text that nobody runs to a secret. The first needs no
@@ -103,7 +106,7 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
     case "reverifying":
       return [
         { type: "ReportGates", ask, outcome: { kind: "passed" } },
-        { type: "ReportGates", ask, outcome: failedGate },
+        { type: "ReportGates", ask, outcome: refusalAt(turn) },
       ];
     case "sealing":
       return [{ type: "ReportSeal", ask, commit: commitNumber(turn) }];

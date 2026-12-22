@@ -1,8 +1,9 @@
 import type { Policy } from "../policy/policy.ts";
 import { accept } from "../shared/result.ts";
-import { type CommandOf, type Decision, parkedForBudget, reject } from "./decision.ts";
+import { type CommandOf, type Decision, parkedForBudget, reject, type StateIn } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
-import type { Feedback } from "./run.ts";
+import type { GatePurpose } from "./plan.ts";
+import type { Feedback, GateFailure } from "./run.ts";
 import type { Progress, StreamState } from "./state.ts";
 
 /** The rules of a step: its runs, its gates and its commit. */
@@ -73,10 +74,27 @@ export function onRunReport(state: StreamState, command: CommandOf<"ReportRun">,
   }
 }
 
+/**
+ * Gates that refuse the work are asked again on the same work, as many times as the policy says,
+ * before the refusal counts. A check that fails now and then is not the work being wrong, and it
+ * should cost the stream neither an attempt nor its place in the trunk.
+ */
+export function askedAgain(
+  state: StateIn<"verifying" | "reverifying">,
+  purpose: GatePurpose,
+  refusal: GateFailure,
+  policy: Policy,
+): StreamEvent[] {
+  if (state.doubts.length >= policy.gates.rerunsOnFailure) return [];
+  return [{ type: "GatesAskedAgain", purpose, gate: refusal.gate, detail: refusal.detail }];
+}
+
 export function onStepGates(state: StreamState, command: CommandOf<"ReportGates">, policy: Policy): Decision {
   if (state.status !== "verifying") return reject(state, "stale_report");
   if (command.outcome.kind === "passed") return accept([{ type: "GatesPassed", purpose: "step" }]);
   const { gate, detail } = command.outcome;
+  const again = askedAgain(state, "step", command.outcome, policy);
+  if (again.length > 0) return accept(again);
   return accept([
     { type: "GatesFailed", purpose: "step", gate, detail },
     ...retryOrPark(state, state.spentMicroUsd, policy, { kind: "gate_failed", gate, detail }),

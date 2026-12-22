@@ -48,7 +48,7 @@ export function decide(state: StreamState, command: StreamCommand, policy: Polic
       return onRunReport(state, command, policy);
     case "ReportGates":
       return state.status === "reverifying"
-        ? onIntegrationGates(state, command)
+        ? onIntegrationGates(state, command, policy)
         : onStepGates(state, command, policy);
     case "ReportSeal":
       return onSealReport(state, command, policy);

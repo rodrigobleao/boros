@@ -14,7 +14,7 @@ import {
   passed,
   planned,
   ran,
-  refusedByGate,
+  refusedForGood,
   rejected,
   resume,
   reviewing,
@@ -81,7 +81,7 @@ describe("a stream that is taken up again", () => {
   });
 
   it("does again a step that the gates refused, with what the gate printed", () => {
-    const parked = told(once, planned(once), start, ran, refusedByGate).after;
+    const parked = told(once, planned(once), start, ran, ...refusedForGood).after;
     expect(parked).toMatchObject({
       status: "parked",
       reason: "attempts_exhausted",
@@ -193,7 +193,7 @@ describe("a stream that is taken up again", () => {
     };
     const afterConflict = told(TEST_POLICY, integrating, conflict, resume);
     expect(effectsOfTurn(afterConflict)).toMatchObject([{ kind: "Integrate", head: SEALED }]);
-    const afterBreak = told(TEST_POLICY, integrating, rebased, refusedByGate, resume);
+    const afterBreak = told(TEST_POLICY, integrating, rebased, ...refusedForGood, resume);
     expect(afterBreak.after).toMatchObject({ status: "reverifying", head: commitNumber(9) });
     expect(effectsOfTurn(afterBreak)).toMatchObject([{ kind: "RunGates", purpose: "integration" }]);
   });

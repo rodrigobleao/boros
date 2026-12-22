@@ -76,8 +76,9 @@ describe("a scripted request, with real git, a real database and a real gate", (
         ),
       ]);
       expect(await commitAt(installed.project.repository, "main")).toBe(trunkBefore);
+      // Two attempts, and the gates were asked twice about each: a refusal counts when it repeats.
       const rounds = readdirSync(join(installed.dataDir, "evidence", "broken"));
-      expect(rounds).toHaveLength(2);
+      expect(rounds).toHaveLength(4);
       for (const round of rounds) {
         const folder = join(installed.dataDir, "evidence", "broken", round, "1-check");
         expect(JSON.parse(readFileSync(join(folder, "result.json"), "utf8"))).toMatchObject({ exitCode: 1 });

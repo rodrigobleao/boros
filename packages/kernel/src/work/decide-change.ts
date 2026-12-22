@@ -1,6 +1,6 @@
 import { type Policy, reviewerOf } from "../policy/policy.ts";
 import { accept } from "../shared/result.ts";
-import { canBeRescued, failureOf } from "./decide-step.ts";
+import { askedAgain, canBeRescued, failureOf } from "./decide-step.ts";
 import { type CommandOf, type Decision, parkedForBudget, reject, type StateIn } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
 import { FIRST_ATTEMPT } from "./plan.ts";
@@ -115,11 +115,21 @@ export function onReviewReport(
   }
 }
 
-/** A stream that was rebased and no longer passes its gates is not repaired here. It is parked. */
-export function onIntegrationGates(state: StreamState, command: CommandOf<"ReportGates">): Decision {
+/**
+ * A stream that was rebased and no longer passes its gates is not repaired here. It is parked, once
+ * the gates were asked again as the policy says: finished work is not thrown away for a check that
+ * fails now and then.
+ */
+export function onIntegrationGates(
+  state: StreamState,
+  command: CommandOf<"ReportGates">,
+  policy: Policy,
+): Decision {
   if (state.status !== "reverifying") return reject(state, "stale_report");
   if (command.outcome.kind === "passed") return accept([{ type: "GatesPassed", purpose: "integration" }]);
   const { gate, detail } = command.outcome;
+  const again = askedAgain(state, "integration", command.outcome, policy);
+  if (again.length > 0) return accept(again);
   return accept([
     { type: "GatesFailed", purpose: "integration", gate, detail },
     { type: "StreamParked", reason: "broken_after_rebase", detail: `The gate ${gate} failed.` },

@@ -47,6 +47,8 @@ export const refusedByGate = {
   ask: 0,
   outcome: { kind: "failed", gate: "tests", detail: "1 failed" },
 };
+/** The gates refuse the work, and refuse it again when asked again: under the default policy, that counts. */
+export const refusedForGood = [refusedByGate, refusedByGate];
 export const sealed = { type: "ReportSeal", ask: 0, commit: SEALED };
 export const approved = { type: "ReportReview", ask: 0, outcome: { kind: "approved" }, usage: usageAt(1) };
 export const rejected = {

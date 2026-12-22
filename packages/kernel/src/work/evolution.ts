@@ -26,3 +26,8 @@ export function from<Status extends StreamStatus>(
 ): StreamState {
   return isIn(state, status) ? next(state) : inconsistent(state, event);
 }
+
+/** What is left of a stream once its change may enter the trunk: the trunk needs nothing else of it. */
+export function towardsTheTrunk(state: StateIn<"assessing" | "reviewing" | "reverifying">): StreamState {
+  return { status: "integrating", plan: state.plan, head: state.head, ask: state.ask };
+}

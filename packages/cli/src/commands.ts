@@ -222,6 +222,7 @@ export function reportLines(found: WorkReport): string[] {
     `steps     ${found.steps} committed, ${found.stepsAtFirstRun} at their first run`,
     `rescues   ${found.rescued} streams handed to the rescue, ${found.rescuedAndMerged} of them merged`,
     `plans     ${found.planned} streams planned by boros, ${found.planningsFailed} plannings that gave no plan`,
+    `gates     ${found.gatesAskedAgain} refusals asked again, ${found.gateRefusalsNotRepeated} of them did not repeat`,
     `spent     ${tokensShown(totalTokens(found.usage))} tokens, ${costShown(found.usage.costMicroUsd)}`,
   ];
 }

@@ -50,6 +50,7 @@ Someone who already has the user account that boros runs under is not kept out b
 | 20  | A change makes itself pass: it weakens a test, the configuration of a check or the guide for agents                           | Such a change is at least the tier that the policy sets for it, whatever else it holds; which files lost lines is read from git; the reviewer is told which they are, and takes no guide from the change it reads                                                                     | `risk.test.ts`, `judges.test.ts`, `changes.test.ts`, `claude-runtime.test.ts`                                                           |
 | 21  | What the gates checked is not what was committed: a file that git ignores made a check pass, or a check wrote into the commit | In a container the gates get the files that sealing would commit, written out by git, and can write none of them                                                                                                                                                                      | `export.test.ts`, `container-scenario.test.ts`                                                                                          |
 | 22  | A container outlives the gate it ran for, or runs an image that nobody chose                                                  | A container ends when the job that started it is gone, however it went; boros pulls no image, and a missing one stops the round before any gate starts                                                                                                                                | `lifecycle.test.ts`, `check.test.ts`, with a real Docker                                                                                |
+| 23  | A change that makes a check fail now and then gets in, because the check passed the second time it was asked                  | A refusal that did not repeat is an event of the stream, with what the check printed; the reviewer of the change is shown it and asked whether the change is behind it; the report counts such refusals; the policy can make a refusal count at once                                  | `gates.test.ts`, `gates-properties.test.ts`, `flaky-gates.test.ts`, `flaky-gate-scenario.test.ts`                                       |
 
 ## What is left open
 
@@ -80,6 +81,13 @@ Each of these is a decision to take before boros works for people who do not tru
   changed. Nothing runs the tests of the trunk against the code of the stream, and a check that lives in
   a file the policy does not name is not seen. The Codex runtime reads the guide of its folder by
   itself, so a reviewer on it reads the guide of the change.
+- **A check that fails now and then may let in what it would have refused on another day.** Gates
+  that refuse the work are asked again on the same work before the refusal counts, once unless the
+  policy says otherwise: a check that fails by chance should not cost a stream its attempts. The price
+  is that work which fails by chance passes more often. The refusal stays in the log and in the report,
+  and a reviewer is shown it. A change of a tier that nobody reads gets in with it, and nothing runs
+  the check on the trunk to see whether it failed there before. `gates.rerunsOnFailure: 0` in the
+  policy makes every refusal count.
 - **An agent that was led astray writes what it was led to write.** The gates and the review are what
   stands between that and the trunk. A change of the lowest tiers is not reviewed.
 - **The model sees the code.** That is what it is for. Which vendor sees which project is a choice of

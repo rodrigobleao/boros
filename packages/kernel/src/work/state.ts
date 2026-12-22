@@ -2,7 +2,7 @@ import type { Instant } from "../shared/instant.ts";
 import type { StreamEvent } from "./events.ts";
 import type { CommitId, ParkReason, Plan } from "./plan.ts";
 import type { Judges, Tier } from "./risk.ts";
-import type { Feedback, Route, RuntimeName } from "./run.ts";
+import type { Feedback, GateFailure, Route, RuntimeName } from "./run.ts";
 
 /** Where a stream is in its plan, and what its runs left behind so far. */
 export type Progress = {
@@ -22,10 +22,18 @@ export type Progress = {
   readonly rescued: boolean;
   /** How many reviews the change of the stream had so far. */
   readonly reviewRound: number;
+  /** A refusal of the gates of this stream that did not repeat when they were asked again on the same work. */
+  readonly flaked: GateFailure | undefined;
 } & Asked;
 
 /** The number of the last thing the stream asked of the outside world. A report must name it to count. */
 type Asked = { readonly ask: number };
+
+/**
+ * The refusals of the gates that do not count yet against the work as it is: after each of them the
+ * gates were asked again.
+ */
+type Doubted = { readonly doubts: readonly GateFailure[] };
 
 /** A runtime that cannot take work before an instant, as told by the run it refused. */
 export type Hold = {
@@ -51,7 +59,7 @@ export type Unplanned = {
  * - `planning`: an agent, to turn the intent into steps
  * - `ready`: the scheduler, to start the step. With a `hold`, not before its runtime takes work again.
  * - `running`: an agent, to finish the run
- * - `verifying`: the gates of the step
+ * - `verifying`: the gates of the step. With `doubts`, once more: they refused the work and are asked again.
  * - `sealing`: the commit of the step
  * - `assessing`: the list of what the stream changed, to know how much proof it needs
  * - `reviewing`: another model, to read the change. With a `hold`, not before its runtime takes work again.
@@ -63,7 +71,7 @@ export type Steady =
   | ({ readonly status: "planning"; readonly route: Route } & Unplanned)
   | ({ readonly status: "ready"; readonly hold: Hold | undefined } & Progress)
   | ({ readonly status: "running"; readonly route: Route } & Progress)
-  | ({ readonly status: "verifying" } & Progress)
+  | ({ readonly status: "verifying" } & Doubted & Progress)
   | ({ readonly status: "sealing" } & Progress)
   | ({ readonly status: "assessing"; readonly head: CommitId } & Progress)
   | ({
@@ -81,7 +89,7 @@ export type Steady =
       readonly hold: Hold | undefined;
     } & Progress)
   | ({ readonly status: "integrating"; readonly plan: Plan; readonly head: CommitId } & Asked)
-  | ({ readonly status: "reverifying"; readonly plan: Plan; readonly head: CommitId } & Asked);
+  | ({ readonly status: "reverifying"; readonly plan: Plan; readonly head: CommitId } & Doubted & Asked);
 
 /** A stream while an agent works for it: its planning, a run of a step or the review of its change. */
 export type AtWork = Extract<Steady, { readonly status: "planning" | "running" | "reviewing" }>;
@@ -173,7 +181,7 @@ export function isAtWork(state: StreamState): state is AtWork {
 /** The progress of a stream, without what belongs to one status only. */
 export function progressOf(state: Progress): Progress {
   const { intent, plan, step, attempt, spentMicroUsd, session, feedback, interrupted } = state;
-  const { rescued, reviewRound, ask } = state;
+  const { rescued, reviewRound, flaked, ask } = state;
   return {
     intent,
     plan,
@@ -185,6 +193,7 @@ export function progressOf(state: Progress): Progress {
     interrupted,
     rescued,
     reviewRound,
+    flaked,
     ask,
   };
 }

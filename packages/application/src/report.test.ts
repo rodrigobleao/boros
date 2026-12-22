@@ -83,6 +83,31 @@ describe("the report of the work of a project", () => {
     });
   });
 
+  it("counts the refusals of the gates that were asked again, and the ones that did not repeat", async () => {
+    const app = testApplication({});
+    const refusal = { kind: "failed", gate: "tests", detail: "no" } as const;
+    // The gates refuse the first round of three streams. They refuse `wrong` a second time, and no more.
+    const refusedRounds: Record<string, number> = { flaky: 1, shaky: 1, wrong: 2, good: 0 };
+    const seen = new Map<string, number>();
+    app.world.onGates = ({ workspace }) => {
+      const round = (seen.get(workspace.stream) ?? 0) + 1;
+      seen.set(workspace.stream, round);
+      return round <= (refusedRounds[workspace.stream] ?? 0) ? refusal : { kind: "passed" };
+    };
+    await plan(app, id("flaky"), oneStep);
+    await plan(app, id("shaky"), oneStep);
+    await plan(app, id("wrong"), oneStep);
+    await plan(app, id("good"), oneStep);
+    await runUntilIdle(app);
+
+    const report = reportOf(await historiesOf(app, "flaky", "shaky", "wrong", "good"));
+    expect(report).toMatchObject({ merged: 4, gatesAskedAgain: 3, gateRefusalsNotRepeated: 2 });
+    expect(reportOf(await historiesOf(app, "good"))).toMatchObject({
+      gatesAskedAgain: 0,
+      gateRefusalsNotRepeated: 0,
+    });
+  });
+
   it("leaves out the streams that began before the time it is asked about", async () => {
     const clock = handClock(1_000);
     const app = testApplication({ clock });

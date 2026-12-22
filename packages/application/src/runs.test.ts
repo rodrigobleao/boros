@@ -30,9 +30,10 @@ describe("a run", () => {
 
   it("starts from a clean workspace the first time, and from the work that is there after a refusal", async () => {
     const app = testApplication({});
+    // The gates refuse the work of the first run twice: once, and again when they are asked again.
     let gateRuns = 0;
     app.world.onGates = () =>
-      gateRuns++ === 0 ? { kind: "failed", gate: "tests", detail: "expected 2, got 3" } : { kind: "passed" };
+      gateRuns++ < 2 ? { kind: "failed", gate: "tests", detail: "expected 2, got 3" } : { kind: "passed" };
     await plan(app, stream, oneStep);
     await runUntilIdle(app);
 
@@ -213,9 +214,11 @@ describe("a project whose workspace has to be made ready", () => {
 
   it("tells the agent what happened when the setup fails after its run, as it does for any check", async () => {
     const app = testApplication({ project });
+    // The first round makes the workspace ready for the run. The next two judge its work, and refuse it.
+    const refusing = new Set([2, 3]);
     let rounds = 0;
     app.world.onGates = () =>
-      ++rounds === 2
+      refusing.has(++rounds)
         ? { kind: "failed", gate: "install", detail: "the lockfile is out of date" }
         : { kind: "passed" };
     await plan(app, stream, oneStep);

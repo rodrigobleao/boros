@@ -45,6 +45,12 @@ export const WorkReportSchema = z.object({
   /** The streams that boros planned, and the plannings that gave no plan. */
   planned: count,
   planningsFailed: count,
+  /**
+   * The times the gates refused work and were asked again on the same work, and how many of those
+   * refusals did not repeat: each of these is a check that does not always give the same answer.
+   */
+  gatesAskedAgain: count,
+  gateRefusalsNotRepeated: count,
 });
 export type WorkReport = z.infer<typeof WorkReportSchema>;
 
@@ -81,6 +87,19 @@ function stepsOf(history: readonly StoredEvent[]): { sealed: number; atFirstRun:
   return { sealed: sealed.size, atFirstRun: [...sealed].filter((step) => !repeated.has(step)).length };
 }
 
+/**
+ * The refusals of the gates of a stream that were asked again, and how many of them did not repeat:
+ * the next thing the gates said of the same work was that it passes.
+ */
+function doubtsOf(history: readonly StoredEvent[]): { askedAgain: number; notRepeated: number } {
+  const said = history.map(({ body }) => body.type).filter((type) => type.startsWith("Gates"));
+  const askedAgain = said.filter((type) => type === "GatesAskedAgain").length;
+  const notRepeated = said.filter(
+    (type, index) => type === "GatesAskedAgain" && said[index + 1] === "GatesPassed",
+  ).length;
+  return { askedAgain, notRepeated };
+}
+
 function sessionsIn(history: readonly StoredEvent[]): number {
   return history.filter(({ body }) => "usage" in body && body.usage !== undefined).length;
 }
@@ -108,6 +127,7 @@ export function reportOf(histories: readonly (readonly StoredEvent[])[], since?:
   );
   const verdicts = inTime.flatMap((history) => firstVerdict(history) ?? []);
   const steps = inTime.map(stepsOf);
+  const doubts = inTime.map(doubtsOf);
   const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
   return {
     streams: inTime.length,
@@ -129,5 +149,7 @@ export function reportOf(histories: readonly (readonly StoredEvent[])[], since?:
     stepsAtFirstRun: sum(steps.map((each) => each.atFirstRun)),
     planned: inTime.filter((history) => eventsOfType(history, "PlanningStarted") > 0).length,
     planningsFailed: sum(inTime.map((history) => eventsOfType(history, "PlanningFailed"))),
+    gatesAskedAgain: sum(doubts.map((each) => each.askedAgain)),
+    gateRefusalsNotRepeated: sum(doubts.map((each) => each.notRepeated)),
   };
 }
