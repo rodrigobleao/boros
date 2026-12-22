@@ -7,6 +7,14 @@
 #
 #   docker build --file tools/container/Dockerfile --tag boros-checks:local .
 #
+# And in the file of the project, for its gates to run in it:
+#
+#   "container": {
+#     "image": "boros-checks:local",
+#     "user": "node",
+#     "prepare": [["pnpm", "install", "--frozen-lockfile", "--offline", "--store-dir", "/opt/boros/store"]]
+#   }
+#
 # The base is named by its content, like the actions of the pipelines.
 FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 

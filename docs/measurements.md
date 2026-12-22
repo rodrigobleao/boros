@@ -203,6 +203,15 @@ the files of the working copy as sealing would commit them, the image of `tools/
   each of the three ways a job can be: its starter, the client of Docker, or both at once.
 - 44 deliberate wrong changes, to the way Docker is told to hold a container, to the round of gates and
   to the export of the files, are all caught by the tests.
+- In CI on Linux the tests of containers run against the Docker of the machine, and pass. It is the
+  first time that anything of boros holds a gate on Linux and is checked there: the tests of the
+  sandbox are still skipped on that system.
+- The whole path, once, on a copy of this repository: a real agent, Claude Sonnet 5.5 at low effort,
+  added a sentence to the README in one session of nine seconds and seven cents. boros ran its own
+  verification on that change in the container, 88 seconds, committed it and took it into the trunk
+  of the copy: 118 seconds from the request to the trunk, and no container left. This is one change
+  of two lines of text. It shows that boros can gate work on itself here, not how well it does that
+  work.
 
 ## After the phases: stopping a stream and taking it up again
 
