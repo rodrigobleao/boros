@@ -1,8 +1,8 @@
 import type { Notice } from "@boros/application";
 import { MICRO_USD_PER_USD } from "@boros/kernel";
 
-/** Enough of a commit id to find it in the log, and short enough to read in a line of chat. */
-const COMMIT_SHOWN_CHARS = 8;
+/** As much of a commit id as the command line shows, so that the same letters find it in both. */
+const COMMIT_SHOWN_CHARS = 10;
 
 /** Cents, because a cost shown to the tenth of a cent is noise in a message that someone skims. */
 const COST_DIGITS = 2;

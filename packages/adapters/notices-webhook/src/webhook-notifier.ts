@@ -15,9 +15,10 @@ export function signatureOf(body: string, secret: string): string {
 }
 
 /**
- * Sends each notice to the address that the project names, as JSON, or as a chat message when the project asks. When the project names a
- * variable that holds a secret, the notice is signed with it, so that the receiver can tell that
- * boros sent it. A project that names no address gets no notice.
+ * Sends each notice to the address that the project names, as JSON, or as a chat message when the
+ * project asks. When the project names a variable that holds a secret, the notice is signed with
+ * it, so that the receiver can tell that boros sent it. A project that names no address gets no
+ * notice.
  */
 export class WebhookNotifier implements Notifier {
   private readonly environment: Readonly<Record<string, string | undefined>>;

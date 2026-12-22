@@ -133,8 +133,9 @@ say. Nobody is asked: the assumptions are recorded with the plan.
    has.
 
 5. When a stream is over, in the trunk or parked, that is announced: a notice goes to the address that
-   the project names, as JSON or as a chat message, signed, with what was asked, how it ended and what it consumed. It is the one
-   effect that nothing answers. boros asks nobody anything, so this is how its owner hears of the work.
+   the project names, as JSON or as a chat message, signed, with what was asked, how it ended and what
+   it consumed. It is the one effect that nothing answers. boros asks nobody anything, so this is how
+   its owner hears of the work.
 
 Gates that refuse the work are asked again on the same work before the refusal counts, as many times
 as the policy says: once, unless it says otherwise. A check that fails now and then is not the work

@@ -32,12 +32,35 @@ const parked: Notice = NoticeSchema.parse({
   detail: "The plan touches billing.\nSecond line.",
 });
 
+describe("the chat message of a notice, word for word", () => {
+  it("is one line for work in the trunk: the stream, the commit as the command line shows it, the cost in cents", () => {
+    expect(chatMessageOf(merged)).toBe("Stream shop/books is in the trunk as abcdef01ab. Cost: $1.23.");
+  });
+
+  it("is two lines for parked work: the stream and the cost, then the reason and the first line of the detail", () => {
+    expect(chatMessageOf(parked)).toBe(
+      "Stream shop/books is parked. Cost: $1.23.\nReason: needs_authorization: The plan touches billing.",
+    );
+  });
+
+  it("gives the reason alone when the detail has nothing on its first line, and cuts the space around that line", () => {
+    const withDetail = (detail: string) =>
+      chatMessageOf(NoticeSchema.parse({ ...base, ending: "parked", reason: "conflict", detail }));
+    expect(withDetail("  \nSecond line.")).toBe(
+      "Stream shop/books is parked. Cost: $1.23.\nReason: conflict",
+    );
+    expect(withDetail("  Two streams, one line.  \nSecond line.")).toBe(
+      "Stream shop/books is parked. Cost: $1.23.\nReason: conflict: Two streams, one line.",
+    );
+  });
+});
+
 describe("the chat message of a notice", () => {
   it("names the stream, the ending, the commit and the cost of work in the trunk", () => {
     const text = chatMessageOf(merged);
     expect(text).toContain("shop/books");
     expect(text).toContain("in the trunk");
-    expect(text).toContain("abcdef01");
+    expect(text).toContain("abcdef01ab");
     expect(text).not.toContain(merged.commit ?? "unset");
     expect(text).toContain("$1.23");
   });
