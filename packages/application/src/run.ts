@@ -1,15 +1,17 @@
 import {
   type Instant,
+  InstantSchema,
   isInFlight,
   nextRelease,
+  revisitAt,
   type StreamId,
   type StreamSnapshot,
   selectStartable,
 } from "@boros/kernel";
 import { dispatch, systemCommandMeta } from "./dispatch.ts";
 import { handleCommand } from "./handle-command.ts";
-import { originOf, stateOf } from "./history.ts";
-import type { Application, PendingEffect, WorkTransaction } from "./ports.ts";
+import { originOf, stateOf, stoppedOf } from "./history.ts";
+import type { Application, Origin, PendingEffect, WorkTransaction } from "./ports.ts";
 
 /** The instant before which an effect is not carried out, when it has one. */
 function dueAt(pending: PendingEffect): Instant | undefined {
@@ -66,6 +68,35 @@ export function releaseStranded(app: Application): Promise<number> {
   });
 }
 
+/** The instant from which each stopped stream is taken up again by boros itself, for the ones that are. */
+async function revisitsIn(app: Pick<Application, "policy">, tx: WorkTransaction) {
+  const due: { id: StreamId; origin: Origin; at: Instant }[] = [];
+  for (const id of await tx.streams()) {
+    const history = await tx.eventsOf(id);
+    const stopped = stoppedOf(history);
+    const origin = originOf(history);
+    const at = stopped && revisitAt(stopped, app.policy);
+    if (origin && at !== undefined) due.push({ id, origin, at });
+  }
+  return due;
+}
+
+/**
+ * Takes up again every stream that stopped for a reason that is not in its work, once the wait of
+ * the policy is over: a network, a registry or a service that failed is usually back. Nobody is
+ * asked. A stream that the rules do not let go on, as one with nothing left to spend, stays as it
+ * is.
+ */
+export function revisitStopped(app: Application): Promise<void> {
+  return app.store.transaction(async (tx) => {
+    const now = app.clock.now();
+    for (const { id, origin, at } of await revisitsIn(app, tx)) {
+      if (at > now) continue;
+      await handleCommand(app, tx, systemCommandMeta(app, origin), id, { type: "ResumeStream" });
+    }
+  });
+}
+
 /**
  * Works until nothing is left to do now: no stream to start and no effect to carry out.
  * Effects of different streams are carried out at the same time, and the effects of one stream one
@@ -77,6 +108,7 @@ export function releaseStranded(app: Application): Promise<number> {
  */
 export async function runUntilIdle(app: Application): Promise<void> {
   await releaseStranded(app);
+  await revisitStopped(app);
   const underWay = new Map<StreamId, Promise<void>>();
   for (;;) {
     await startReadyStreams(app);
@@ -92,11 +124,17 @@ export async function runUntilIdle(app: Application): Promise<void> {
 }
 
 /**
- * When there will be work again: the instant the next runtime on hold takes work. A stream waits
- * for its runtime before a run, and a change waits for its reviewer, and both say so in their
- * state. Nothing when nothing waits.
+ * When there will be work again: the instant the next runtime on hold takes work, or the instant
+ * boros takes up again a stream that stopped for a reason outside its work, whichever comes first.
+ * A stream waits for its runtime before a run, and a change waits for its reviewer, and both say
+ * so in their state. Nothing when nothing waits.
  */
-export function nextWake(app: Pick<Application, "store" | "clock">): Promise<Instant | undefined> {
+export function nextWake(app: Pick<Application, "store" | "clock" | "policy">): Promise<Instant | undefined> {
   const now = app.clock.now();
-  return app.store.transaction(async (tx) => nextRelease(await snapshotsIn(tx), now));
+  return app.store.transaction(async (tx) => {
+    const released = nextRelease(await snapshotsIn(tx), now);
+    const revisits = (await revisitsIn(app, tx)).map(({ at }) => at).filter((at) => at > now);
+    const instants = [...(released === undefined ? [] : [released]), ...revisits];
+    return instants.length === 0 ? undefined : InstantSchema.parse(Math.min(...instants));
+  });
 }

@@ -246,6 +246,12 @@ either. A boros that starts ends whatever no pending effect waits for.
 
 `docs/adr/0017-a-stream-can-be-stopped-taken-up-again-and-let-in.md` has the reasons.
 
+A stream that stopped for a reason that is not in its work is taken up again by boros itself: an effect
+that failed, a planning or a review that gave no answer. Something outside failed, and it is usually
+back. boros waits as long as the policy says, ten minutes unless told otherwise, and does this twice
+before it leaves the stream to its owner. A stream that stopped for what its work was judged to be, or
+by a word of its owner, is never taken up that way: waiting changes neither.
+
 ## A run
 
 A run is asked for with everything it needs: the goal of the stream, the step, the checks that will

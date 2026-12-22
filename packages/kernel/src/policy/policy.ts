@@ -39,6 +39,22 @@ const MIN_RUN_MINUTES = 1;
 const DEFAULT_RUN_MINUTES = 30;
 const MAX_RUN_MINUTES = 240;
 
+const MIN_REVISITS = 0;
+
+/** Twice more tells a bad moment of something outside from something that will not work. */
+const DEFAULT_REVISITS = 2;
+
+/** Past this a stream is not waiting for a bad moment to pass. It is asking for someone. */
+const MAX_REVISITS = 5;
+
+const MIN_REVISIT_MINUTES = 1;
+
+/** A network, a registry or a service that failed is usually back within minutes. */
+const DEFAULT_REVISIT_MINUTES = 10;
+
+/** A day. Longer than this is a stream that nobody is going to remember. */
+const MAX_REVISIT_MINUTES = 1_440;
+
 const MIN_QUOTA_RETRY_MINUTES = 1;
 
 /** How long to wait before asking again a runtime that refused work and did not say until when. */
@@ -111,6 +127,23 @@ const BudgetSchema = z
   })
   .readonly();
 
+const RevisitSchema = z
+  .strictObject({
+    /**
+     * How many times boros takes up again, by itself, a stream that stopped for a reason that is not
+     * in its work: something it needed failed. Zero leaves every stopped stream to its owner.
+     */
+    times: z.number().int().min(MIN_REVISITS).max(MAX_REVISITS).default(DEFAULT_REVISITS),
+    /** How long boros waits after such a stream stopped before it takes it up again. */
+    afterMinutes: z
+      .number()
+      .int()
+      .min(MIN_REVISIT_MINUTES)
+      .max(MAX_REVISIT_MINUTES)
+      .default(DEFAULT_REVISIT_MINUTES),
+  })
+  .readonly();
+
 const QuotaSchema = z
   .strictObject({
     retryMinutes: z
@@ -145,6 +178,7 @@ export const PolicySchema = z
     routes: RoutesSchema,
     budget: BudgetSchema.default(BudgetSchema.parse({})),
     quota: QuotaSchema.default(QuotaSchema.parse({})),
+    revisit: RevisitSchema.default(RevisitSchema.parse({})),
     risk: RiskSchema.default(RiskSchema.parse({})),
     gates: GatesSchema.default(GatesSchema.parse({})),
     review: ReviewSchema.default(ReviewSchema.parse({})),

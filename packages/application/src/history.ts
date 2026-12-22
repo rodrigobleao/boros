@@ -6,6 +6,7 @@ import {
   type Finding,
   NO_USAGE,
   type RunUsage,
+  type Stopped,
   type StreamState,
 } from "@boros/kernel";
 import type { Origin, StoredEvent } from "./ports.ts";
@@ -77,4 +78,20 @@ export function refusalsNotRepeated(history: readonly StoredEvent[]): readonly S
     doubted = [];
   }
   return found;
+}
+
+/**
+ * What is known of a stream that stopped, for the rule that says whether boros takes it up again by
+ * itself: why and when it stopped, and how many times boros already took it up without being told.
+ * Nothing for a stream that is not stopped.
+ */
+export function stoppedOf(history: readonly StoredEvent[]): Stopped | undefined {
+  const state = stateOf(history);
+  const last = history.at(-1);
+  // unobservable: only the types need it, since a stream that is not stopped has no reason to judge
+  if (state.status !== "parked" || !last) return undefined;
+  const byItself = history.filter(
+    (event) => event.body.type === "StreamResumed" && event.meta.actor.kind === "system",
+  );
+  return { reason: state.reason, at: last.meta.occurredAt, revisits: byItself.length };
 }

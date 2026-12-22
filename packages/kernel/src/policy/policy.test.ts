@@ -11,6 +11,7 @@ describe("the policy", () => {
       routes,
       budget: { runUsd: 10, streamUsd: 50, runMinutes: 30 },
       quota: { retryMinutes: 10 },
+      revisit: { times: 2, afterMinutes: 10 },
       risk: expect.objectContaining({ otherwise: "T1", largeChangeLines: 400, autonomy: "T2" }),
       gates: { rerunsOnFailure: 1 },
       review: { fromTier: "T2", maxRounds: 2 },

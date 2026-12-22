@@ -18,6 +18,7 @@ export {
   routeOf,
   streamBudgetMicroUsd,
 } from "./policy/policy.ts";
+export { revisitAt, type Stopped } from "./scheduling/revisit.ts";
 export { holdsOf, nextRelease, type StreamSnapshot, selectStartable } from "./scheduling/schedule.ts";
 export { matchesAny, matchesGlob } from "./shared/glob.ts";
 export {
