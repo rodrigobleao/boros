@@ -7,12 +7,9 @@ const ENTRY_END = "\0";
 /** How git separates the lines added, the lines removed and the path of each file of a change. */
 const FIELD_SEPARATOR = "\t";
 
-/** Git prints its counts in base ten. */
-const DECIMAL = 10;
-
 /** A count of lines as git prints it. A file that is not text has none. */
 function countOf(printed: string): number {
-  const count = Number.parseInt(printed, DECIMAL);
+  const count = Number(printed);
   return Number.isFinite(count) ? count : 0;
 }
 
@@ -29,9 +26,10 @@ const ADDED = "A";
 function thereBefore(nameStatus: string): Set<string> {
   const fields = nameStatus.split(ENTRY_END);
   const before = new Set<string>();
+  // unobservable: the list ends with an empty entry, so one turn more finds no path to add
   for (let index = 0; index + 1 < fields.length; index += 2) {
     const path = fields[index + 1];
-    if (path !== undefined && path.length > 0 && fields[index] !== ADDED) before.add(path);
+    if (path !== undefined && fields[index] !== ADDED) before.add(path);
   }
   return before;
 }
@@ -47,9 +45,10 @@ function changeOf(numstat: string, before: ReadonlySet<string>): Change {
   const tookFrom: string[] = [];
   let lines = 0;
   for (const entry of numstat.split(ENTRY_END)) {
-    const [added, removed, ...rest] = entry.split(FIELD_SEPARATOR);
+    const [added = "", removed, ...rest] = entry.split(FIELD_SEPARATOR);
     const path = rest.join(FIELD_SEPARATOR);
-    if (added === undefined || removed === undefined || path.length === 0) continue;
+    // Git prints three fields for every file. Only the empty entry that ends the list has fewer.
+    if (removed === undefined) continue;
     paths.push(path);
     lines += countOf(added) + countOf(removed);
     const lost = removed === NOT_TEXT ? before.has(path) : countOf(removed) > 0;
@@ -62,7 +61,14 @@ function changeOf(numstat: string, before: ReadonlySet<string>): Change {
 export async function changeSince(repository: string, trunk: string, head: CommitId): Promise<Change> {
   // Three dots: what the commit changed since its branch left the trunk, whatever the trunk did since.
   const range = `${trunk}...${head}`;
-  const plain = ["-z", "--no-renames", "--no-ext-diff", "--no-textconv", range];
+  const plain = [
+    "-z",
+    "--no-renames",
+    "--no-ext-diff",
+    // unobservable: git counts the lines of a file as it is, and this keeps it so whatever it does later
+    "--no-textconv",
+    range,
+  ];
   const counted = await gitOutput(repository, ["diff", "--numstat", ...plain]);
   const named = await gitOutput(repository, ["diff", "--name-status", ...plain]);
   return changeOf(counted, thereBefore(named));

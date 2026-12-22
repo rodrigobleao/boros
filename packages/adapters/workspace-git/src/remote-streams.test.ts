@@ -154,6 +154,19 @@ describe("a stream of a project that is kept somewhere else", () => {
     expect(await commitAt(project.repository, "main")).toBe(verified);
   });
 
+  it("asks a remote that does not answer again as it was told to, when it starts and when it enters", async () => {
+    const made: number[] = [];
+    const counted = { pausesMs: [7, 9], pause: async (ms: number) => void made.push(ms) };
+    const patient = new GitWorkspaces(join(folder, "workspaces"), REBASE_RETRIES, counted);
+    const lost = ProjectConfigSchema.parse({ ...project, remote: { url: join(folder, "nowhere.git") } });
+
+    await expect(patient.prepare(lost, first)).rejects.toThrow(/could not be read/);
+    expect(made).toEqual([7, 9]);
+    const verified = await work("model.txt", "a book");
+    await expect(patient.integrate(lost, first, verified)).rejects.toThrow(/could not be read/);
+    expect(made).toEqual([7, 9, 7, 9]);
+  });
+
   it("stays where it is, with its work, while the remote cannot be read", async () => {
     const verified = await work("model.txt", "a book");
     const before = await commitAt(project.repository, "main");
