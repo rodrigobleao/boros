@@ -49,5 +49,3 @@ to change one.
   trunk against the code of the stream would, and is not built.
 - The lists are names of files. A check that lives somewhere they do not name is not seen, and a project
   with tools of its own has to name them in the policy.
-- The Codex runtime reads the guide of its folder by itself. Until that runtime is verified, a reviewer
-  on it reads the guide of the change.

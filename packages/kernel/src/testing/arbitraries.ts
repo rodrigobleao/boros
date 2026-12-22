@@ -62,7 +62,7 @@ export const plan = fc.array(step, { minLength: 1, maxLength: 4 }).map((steps) =
 export const TEST_POLICY = PolicySchema.parse({ routes: { implement: { runtime: "scripted" } } });
 
 export const route = fc.record({
-  runtime: fc.constantFrom("scripted", "claude", "codex"),
+  runtime: fc.constantFrom("scripted", "claude"),
   model: fc.constantFrom("small", "large"),
 });
 

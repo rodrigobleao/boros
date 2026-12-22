@@ -11,7 +11,6 @@ import { InstantSchema } from "@boros/kernel";
 import { WebhookNotifier } from "@boros/notices-webhook";
 import { ProcessRuntime } from "@boros/runtime-process";
 import { sandboxFor } from "@boros/sandbox-srt";
-import { PostgresStore } from "@boros/store-postgres";
 import { SqliteStore } from "@boros/store-sqlite";
 import { GitWorkspaces } from "@boros/workspace-git";
 import { DATABASE_FILE, EVIDENCE_FOLDER, RUNS_FOLDER, WORKSPACES_FOLDER } from "./constants.ts";
@@ -49,12 +48,6 @@ export type Installation = {
   readonly others?: readonly ProjectConfig[];
   /** The settings to work under. Read from the data folder when not given. */
   readonly settings?: Settings;
-  /**
-   * The address of a PostgreSQL database to keep the work in, or its parts. Without it the work is
-   * kept in a file of the data folder. The runs, the workspaces and the evidence stay in the folder
-   * either way.
-   */
-  readonly database?: string | ConstructorParameters<typeof PostgresStore>[0];
 };
 
 /** The clock of the machine: the one place of boros that reads the time. */
@@ -64,7 +57,7 @@ export const CLOCK: Clock = { now: () => InstantSchema.parse(Date.now()) };
  * Builds the application with real adapters. This is the only place that knows which adapter
  * stands behind each port.
  */
-export function compose({ dataDir, project, others, settings, database }: Installation): Application {
+export function compose({ dataDir, project, others, settings }: Installation): Application {
   mkdirSync(dataDir, { recursive: true });
   const projects = [project, ...(others ?? [])];
   const { policy, isolation: tuned } = settings ?? loadSettings(dataDir);
@@ -82,8 +75,7 @@ export function compose({ dataDir, project, others, settings, database }: Instal
   const inContainer = { check: checkContainer, wrap: containerFor };
   const gates = new CommandGates(join(dataDir, EVIDENCE_FOLDER), { ...held, inContainer });
   return {
-    store:
-      database === undefined ? new SqliteStore(join(dataDir, DATABASE_FILE)) : new PostgresStore(database),
+    store: new SqliteStore(join(dataDir, DATABASE_FILE)),
     clock: CLOCK,
     ids: { next: () => randomUUID() },
     policy,

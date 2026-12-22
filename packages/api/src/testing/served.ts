@@ -8,41 +8,20 @@ import {
   testApplication,
   tickingClock,
 } from "@boros/application/testing";
-import { EVERY_PROJECT, type Grant, type Instant, PrincipalSchema } from "@boros/kernel";
+import type { Instant } from "@boros/kernel";
 import { type AccessFile, mintToken, TokenAccess } from "../access.ts";
 import { createApi } from "../server.ts";
 
-/** A project of another organization, which happens to be served by the same boros. */
-export const RIVAL_PROJECT = ProjectConfigSchema.parse({
-  id: "site",
-  organization: "rival",
-  repository: "/repositories/site.git",
-});
-
-/** Another project of the same organization as the shop. */
+/** Another project that the same boros works on. */
 export const SIBLING_PROJECT = ProjectConfigSchema.parse({
   id: "blog",
   organization: "acme",
   repository: "/repositories/blog.git",
 });
 
-function principal(id: string, organization: string, grants: Grant[]) {
-  return PrincipalSchema.parse({ actor: { kind: "person", id }, organization, grants });
-}
-
-const PEOPLE = {
-  /** Asks for work in the shop, and nothing more. */
-  ana: principal("ana", "acme", [{ project: TEST_PROJECT.id, role: "requester" }]),
-  /** Only looks. */
-  vera: principal("vera", "acme", [{ project: EVERY_PROJECT, role: "viewer" }]),
-  /** Reads the trail of the whole organization. */
-  aldo: principal("aldo", "acme", [{ project: EVERY_PROJECT, role: "admin" }]),
-  /** Administers the shop alone, which says nothing of the rest of the organization. */
-  sara: principal("sara", "acme", [{ project: TEST_PROJECT.id, role: "admin" }]),
-  /** The administrator of another organization. */
-  rui: principal("rui", "rival", [{ project: EVERY_PROJECT, role: "admin" }]),
-};
-export type Person = keyof typeof PEOPLE;
+/** The names of the two tokens of these tests. Both are keys of the same owner, told apart by name. */
+const NAMES = ["ana", "aldo"] as const;
+export type Person = (typeof NAMES)[number];
 
 export type Served = {
   readonly app: TestApplication;
@@ -62,7 +41,7 @@ export type Served = {
   ): Promise<Response>;
   /** The clock that the API reads to tell whether a token has expired. A test moves it by hand. */
   readonly clock: ReturnType<typeof handClock>;
-  /** Makes one more token for a person, that stops working at the instant given, and answers it. */
+  /** Makes one more token, that stops working at the instant given, and answers it. */
   mintExpiring(as: Person, expiresAt: Instant): string;
   /** Carries out the work that was asked, as the process of boros would. */
   work(): Promise<void>;
@@ -75,23 +54,10 @@ export type Served = {
  */
 export async function serve(startMs?: number): Promise<Served> {
   const base = testApplication(startMs === undefined ? {} : { clock: tickingClock(startMs) });
-  const app = { ...base, projects: directoryOf(TEST_PROJECT, SIBLING_PROJECT, RIVAL_PROJECT) };
-  const mint = (name: Person) => mintToken(name, PEOPLE[name]);
-  const minted = {
-    ana: mint("ana"),
-    vera: mint("vera"),
-    aldo: mint("aldo"),
-    sara: mint("sara"),
-    rui: mint("rui"),
-  };
-  const file: AccessFile = { tokens: Object.values(minted).map(({ entry }) => entry) };
-  const tokens: Record<Person, string> = {
-    ana: minted.ana.token,
-    vera: minted.vera.token,
-    aldo: minted.aldo.token,
-    sara: minted.sara.token,
-    rui: minted.rui.token,
-  };
+  const app = { ...base, projects: directoryOf(TEST_PROJECT, SIBLING_PROJECT) };
+  const minted = { ana: mintToken("ana"), aldo: mintToken("aldo") };
+  const file: AccessFile = { tokens: NAMES.map((name) => minted[name].entry) };
+  const tokens: Record<Person, string> = { ana: minted.ana.token, aldo: minted.aldo.token };
   const clock = handClock();
   let woken = 0;
   const failures: unknown[] = [];
@@ -116,7 +82,7 @@ export async function serve(startMs?: number): Promise<Served> {
     failures,
     clock,
     mintExpiring: (as, expiresAt) => {
-      const { token, entry } = mintToken(`${as}-expiring`, PEOPLE[as], expiresAt);
+      const { token, entry } = mintToken(`${as}-expiring`, expiresAt);
       file.tokens.push(entry);
       return token;
     },

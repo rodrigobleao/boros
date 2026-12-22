@@ -57,7 +57,7 @@ describe("the policy", () => {
     expect([reviewerOf(one), routeOf(one, true)]).toEqual([routes.implement, routes.implement]);
 
     const strong = { runtime: "claude", model: "the-strongest" };
-    const other = { runtime: "codex" };
+    const other = { runtime: "scripted" };
     const three = PolicySchema.parse({ routes: { ...routes, review: other, rescue: strong } });
     expect([reviewerOf(three), routeOf(three, true), routeOf(three)]).toEqual([
       other,
@@ -71,6 +71,6 @@ describe("the policy", () => {
     refuses({ review: { maxRounds: 0 } });
     refuses({ review: { fromTier: "T4" } });
     refuses({ risk: { autonomy: "high" } });
-    refuses({ routes: { ...routes, reviewer: { runtime: "codex" } } });
+    refuses({ routes: { ...routes, reviewer: { runtime: "scripted" } } });
   });
 });

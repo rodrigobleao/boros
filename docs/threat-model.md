@@ -5,13 +5,12 @@ or the check that proves it. A line that has no proof says so.
 
 ## What is protected
 
-| Asset                       | What would be the harm                                              |
-| --------------------------- | ------------------------------------------------------------------- |
-| The trunk of a project      | Code enters it that no gate and no review judged                    |
-| The work of an organization | Another organization reads it, or changes it                        |
-| The secrets of the machine  | Keys, tokens and the credential of the model leave it               |
-| The log of events           | The record of who asked what, and what happened, is changed or lost |
-| The money of the owner      | Work that goes on spending with nobody deciding so                  |
+| Asset                      | What would be the harm                                              |
+| -------------------------- | ------------------------------------------------------------------- |
+| The trunk of a project     | Code enters it that no gate and no review judged                    |
+| The secrets of the machine | Keys, tokens and the credential of the model leave it               |
+| The log of events          | The record of who asked what, and what happened, is changed or lost |
+| The money of the owner     | Work that goes on spending with nobody deciding so                  |
 
 ## Who could do harm
 
@@ -19,7 +18,7 @@ or the check that proves it. A line that has no proof says so.
    an error or a page of documentation can carry instructions. This is the adversary that boros meets
    every day, and most of the controls are for it.
 2. **Code that an agent wrote**, when the gates run it.
-3. **A caller of the API**, of another organization, or with a token that was stolen.
+3. **A caller of the API** that holds no token, or one that was stolen.
 4. **A package that boros is built from.**
 
 Someone who already has the user account that boros runs under is not kept out by anything here.
@@ -36,8 +35,8 @@ Someone who already has the user account that boros runs under is not kept out b
 | 6   | An agent declares its change harmless                                                                                         | The tier is computed from the paths and the size, by rules of the policy; a file that could not be named is the highest tier                                                                                                                                                                                                  | `risk.test.ts`, `review-scenario.test.ts`                                                                                                          |
 | 7   | A risky change enters with nobody reading it                                                                                  | From a tier of the policy another model reads it, and may change nothing; above the tier of autonomy it waits, read, for someone who may let it in                                                                                                                                                                            | Properties in `review-properties.test.ts`                                                                                                          |
 | 8   | A report is taken twice, or for work that is over                                                                             | A report counts only for the ask that the stream waits on                                                                                                                                                                                                                                                                     | Properties in `stream.test.ts`                                                                                                                     |
-| 9   | A caller reads or changes the work of another organization                                                                    | A token stands for a principal of one organization; the store reads one organization; what belongs elsewhere is not found                                                                                                                                                                                                     | `tenancy.test.ts`, and wrong changes that those tests catch                                                                                        |
-| 10  | A caller does more than its role allows                                                                                       | Three roles as a pure rule; the trail needs a grant over the whole organization                                                                                                                                                                                                                                               | Properties in `access.test.ts`                                                                                                                     |
+| 9   | A caller with no token of this boros reads or changes its work                                                                | Every path but the two that anyone may read takes a token; the file keeps a digest of each token and never the token; every entry is compared, in constant time; a stream of another project is not found                                                                                                                     | `api.test.ts` and `steering.test.ts`, against a real server                                                                                        |
+| 10  | A token that leaked goes on working                                                                                           | A token may be made to stop working at a date, and after it is answered like one that nobody knows; it is taken away by removing its line from the file                                                                                                                                                                       | `expiry.test.ts`, and `serve.test.ts` with the real command                                                                                        |
 | 11  | A token is read from the disk                                                                                                 | Only its digest is kept, in a file that its owner alone reads                                                                                                                                                                                                                                                                 | `serve.test.ts`                                                                                                                                    |
 | 11a | A token that leaked is good for ever                                                                                          | A token may be made with a date (`boros token --days <n>`) and stops working at it; a token that has expired is answered exactly like one that is not known, and the date is checked after the digests are compared                                                                                                           | `expiry.test.ts`, and `serve.test.ts` for the date the command writes and for the real server                                                      |
 | 12  | Work goes on spending                                                                                                         | A limit for each run, a budget for each stream, a bound on attempts and on rounds of review                                                                                                                                                                                                                                   | Properties in `runs.test.ts`                                                                                                                       |
@@ -72,20 +71,17 @@ Each of these is a decision to take before boros works for people who do not tru
   and so in reach of the commands it runs. The sandbox keeps it from most of the network, not from a
   file of the workspace. The files where the agents keep their own sign-in are denied to what an agent
   runs. A vault that hands a short-lived credential to each run is not built.
-- **Only one runtime was checked against the real service.** The Codex adapter was never run for real,
-  and its sandbox cannot be told which paths to deny for reading.
 - **Opening the ports opens all of them, where the machine is not Linux.** A project whose tests start
   a server of their own needs `isolation.localPorts`. On macOS the sandbox cannot open one port alone:
   the code of a run may then listen on any port, where whoever reaches the machine can call it, and
   call every service that listens on the machine, also a proxy that would carry its traffic out. The
   tests of the sandbox show both. On Linux a sandbox has a network of its own and none of this holds.
-- **Whoever may ask for work in a project may stop any stream of it, and take any up again.** Letting a
-  held change in takes an admin, and that is the only order with a role of its own.
+- **Whoever holds a token may do everything the API does,** also let in a change that boros holds back.
+  boros has one owner, and a token is that owner's key.
 - **A change that weakens its own checks is caught by a reader, not by a proof.** Such a change is
   reviewed, and the reviewer is told which tests lost lines and which files that decide the checks
   changed. Nothing runs the tests of the trunk against the code of the stream, and a check that lives in
-  a file the policy does not name is not seen. The Codex runtime reads the guide of its folder by
-  itself, so a reviewer on it reads the guide of the change.
+  a file the policy does not name is not seen.
 - **A check that fails now and then may let in what it would have refused on another day.** Gates
   that refuse the work are asked again on the same work before the refusal counts, once unless the
   policy says otherwise: a check that fails by chance should not cost a stream its attempts. The price
@@ -110,8 +106,7 @@ Each of these is a decision to take before boros works for people who do not tru
 - **A token made without `--days` still works for ever**, and a token is taken away only by removing its
   line from the file. There is no rotation and no sign-in through an identity provider. A change to the
   file takes effect only when boros is started again, because `serve` reads it once. The API has no limit of
-  calls, speaks plain HTTP and expects a proxy in front of it. The name of a stream is unique in the
-  whole store, so a name reveals that a stream exists in another organization.
+  calls, speaks plain HTTP and expects a proxy in front of it.
 - **Releases are not signed**, there is no statement of where a build came from, and the repository has
   no licence yet. Thirteen packages of the list name no licence in a form a program reads.
 - **A database on another machine** is reached by the address that the owner gives. Whether that

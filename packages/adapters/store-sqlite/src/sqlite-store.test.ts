@@ -92,10 +92,8 @@ describe("the store on disk", () => {
     await store.transaction(async (tx) => {
       expect(await tx.eventsOf(StreamIdSchema.parse("stream-1"))).toMatchObject([{ meta, body }]);
       expect(await tx.streamsOf(origin)).toEqual(["stream-1"]);
-      expect(await tx.eventsAfter(acme, 0, 10)).toMatchObject([{ position: 1, value: { body } }]);
-      // The old command still counts, so it is not taken twice. Who sent it was never recorded.
+      // The old command still counts, so it is not taken twice.
       expect(await tx.hasCommand(CommandIdSchema.parse("command-1"))).toBe(true);
-      expect(await tx.commandsAfter(acme, 0, 10)).toEqual([]);
     });
     store.close();
 

@@ -2,7 +2,7 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import { type AccessFile, AccessFileSchema, createApi, mintToken, TokenAccess } from "@boros/api";
 import { type Application, type Clock, nextWake, runUntilIdle, stopStrays } from "@boros/application";
-import { type Grant, GrantSchema, InstantSchema, MS_PER_DAY, PrincipalSchema } from "@boros/kernel";
+import { InstantSchema, MS_PER_DAY } from "@boros/kernel";
 import { parse, stringify } from "yaml";
 import { VERSION } from "./constants.ts";
 import { acquireInstanceLock } from "./instance-lock.ts";
@@ -18,38 +18,24 @@ export function loadAccess(path: string): AccessFile {
   return AccessFileSchema.parse(parse(readFileSync(path, "utf8")) ?? {});
 }
 
-/** A grant as it is typed on the command line: a project, or `*`, and a role, as in `shop:requester`. */
-function grantFrom(written: string): Grant {
-  const [project, role] = written.split(":");
-  return GrantSchema.parse({ project, role });
-}
-
 export type TokenRequest = {
+  /** The name the token goes by: who the trail says asked. */
   readonly name: string;
-  readonly organization: string;
-  readonly kind: string;
-  readonly grants: readonly string[];
   /** For how many days the token works. For ever, when left out. */
   readonly days?: number | undefined;
 };
 
 /**
- * Makes a token for a person or a service and adds it to the access file. Answers the token, which
- * is shown this once: the file keeps only its digest.
+ * Makes a token and adds it to the access file. Answers the token, which is shown this once: the
+ * file keeps only its digest. Whoever holds it may do everything the API does.
  */
 export function addToken(path: string, asked: TokenRequest, clock: Clock): string {
-  const principal = PrincipalSchema.parse({
-    actor: { kind: asked.kind, id: asked.name },
-    organization: asked.organization,
-    grants: asked.grants.map(grantFrom),
-  });
   const file = loadAccess(path);
   if (file.tokens.some((entry) => entry.name === asked.name)) {
     throw new Error(`There is already a token named ${asked.name} in ${path}.`);
   }
   const { token, entry } = mintToken(
     asked.name,
-    principal,
     asked.days === undefined ? undefined : InstantSchema.parse(clock.now() + asked.days * MS_PER_DAY),
   );
   writeFileSync(path, stringify({ tokens: [...file.tokens, entry] }), { mode: ACCESS_FILE_MODE });

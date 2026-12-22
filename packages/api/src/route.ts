@@ -1,12 +1,12 @@
 import type { Application, ProjectConfig } from "@boros/application";
-import type { Action, Principal } from "@boros/kernel";
 import type { z } from "zod";
+import type { Caller } from "./access.ts";
 
 /** What a handler gets: the application, who is asking, and what was asked, already read. */
 export type Call = {
   readonly app: Application;
-  readonly principal: Principal;
-  /** The project named in the path, when the path names one. It belongs to the organization of the caller. */
+  readonly caller: Caller;
+  /** The project named in the path, when the path names one. */
   readonly project: ProjectConfig | undefined;
   readonly params: Readonly<Record<string, string>>;
   readonly query: Readonly<Record<string, unknown>>;
@@ -17,10 +17,8 @@ export type Call = {
   readonly onWork: () => void;
 };
 
-/** What a handler answers: one JSON value, or lines of JSON for a trail that may be long. */
-export type Reply =
-  | { readonly status: number; readonly body: unknown }
-  | { readonly status: number; readonly lines: readonly unknown[] };
+/** What a handler answers: a status and one JSON value. */
+export type Reply = { readonly status: number; readonly body: unknown };
 
 /**
  * One operation of the API. The server and the document that describes the API are both made from
@@ -33,14 +31,10 @@ export type Route = {
   /** The name of the operation in the document. */
   readonly id: string;
   readonly summary: string;
-  /** What the caller must be allowed to do, in the project of the path or across the organization. */
-  readonly needs: Action;
   readonly query?: z.ZodObject;
   readonly body?: z.ZodType;
   /** The status and the shape of the answer when all goes well. */
   readonly status: number;
   readonly answers: z.ZodType;
-  /** Whether the answer is lines of JSON, one value per line. */
-  readonly inLines?: boolean;
   readonly handle: (call: Call) => Reply | Promise<Reply>;
 };

@@ -43,7 +43,7 @@ describe("the settings", () => {
     const content = [
       "maxConcurrentStreams: 3",
       "routes:",
-      "  implement: { runtime: codex }",
+      "  implement: { runtime: scripted }",
       "budget: { streamUsd: 10 }",
       "isolation:",
       "  allowedDomains: [registry.npmjs.org]",
@@ -53,7 +53,7 @@ describe("the settings", () => {
     const named = loadSettings(dataDir, file);
     expect(named.policy).toMatchObject({
       maxConcurrentStreams: 3,
-      routes: { implement: { runtime: "codex" } },
+      routes: { implement: { runtime: "scripted" } },
       budget: { runUsd: 10, streamUsd: 10 },
     });
     expect(named.isolation.allowedDomains).toEqual(["registry.npmjs.org"]);

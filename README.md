@@ -32,7 +32,7 @@ Version 1.0 is the release the owner declares stable, by hand. Nothing in this r
 | `packages/application`          | Use cases and the ports through which boros reaches the outside world                   |
 | `packages/jobs`                 | Processes that outlive boros: a run and a gate are jobs                                 |
 | `packages/adapters`             | One folder for each technology: stores, git, runtimes of agents, sandbox, containers    |
-| `packages/api`                  | The HTTP API, with tokens, roles and one organization at a time                         |
+| `packages/api`                  | The HTTP API: a token of the owner, requests in, and the streams that carry them out    |
 | `packages/cli`                  | The `boros` command, and the only place that wires adapters together                    |
 | `tools/verify`                  | Repository rules that a linter cannot express, checked by program                       |
 | `tools/container`               | The image in which the gates of boros run when boros works on itself                    |

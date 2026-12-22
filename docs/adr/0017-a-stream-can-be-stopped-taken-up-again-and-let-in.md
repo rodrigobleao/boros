@@ -39,8 +39,7 @@ started a moment after. And whoever lets a risky change in has to know which com
   leaves behind when it dies between recording a cancel and ending the work.
 - **A change above the tier of autonomy is read first, and then waits.** Whoever lets it in is shown a
   change that a reviewer approved. The authorization may name the commit that was looked at, and then
-  counts only for that commit. It takes the role that administers the project. Taking a stream up again
-  is never an authorization.
+  counts only for that commit. Taking a stream up again is never an authorization.
 
 ## Consequences
 
@@ -55,5 +54,5 @@ started a moment after. And whoever lets a risky change in has to know which com
   boros that works: told to stop while none does, it is parked when the next one starts.
 - A conflict with the trunk and a rebase that broke the gates are still not repaired by boros. Taking such
   a stream up tries the same thing again, which helps only when something else changed.
-- Whoever may ask for work in a project may stop any stream of it and take any up again. Roles finer than
-  that are not built.
+- Whoever may ask for work may stop any stream and take any up again, and let a held change in: boros has
+  one owner.

@@ -43,9 +43,8 @@ function boros(...args: string[]) {
 }
 
 /** Makes a token with the real command, and answers it as the command printed it. */
-function tokenFor(name: string, organization: string, ...grants: string[]): string {
-  const asked = grants.flatMap((grant) => ["--grant", grant]);
-  const made = boros("token", "--data", "data", "--name", name, "--organization", organization, ...asked);
+function tokenFor(name: string): string {
+  const made = boros("token", "--data", "data", "--name", name);
   expect(made.status).toBe(0);
   return made.stdout.trim();
 }
@@ -84,41 +83,29 @@ describe("the token command", () => {
   it(
     "shows a token once, and keeps only its digest, in a file that only its owner reads",
     async () => {
-      const token = tokenFor("ana", "acme", "shop:requester", "*:viewer");
+      const token = tokenFor("ana");
       expect(token).toMatch(/^boros_[A-Za-z0-9_-]{43}$/);
 
       const file = join(installed.folder, "data", "access.yaml");
       const kept = readFileSync(file, "utf8");
       expect(kept).not.toContain(token);
       expect(kept).toMatch(/sha256: [0-9a-f]{64}/);
-      expect(kept).toContain("role: requester");
+      expect(kept).toContain("name: ana");
       expect(statSync(file).mode & 0o777).toBe(0o600);
     },
     TIMEOUT_MS,
   );
 
   it(
-    "refuses a role that does not exist, a second token of the same name, and a token with no grant",
+    "refuses a second token of the same name, a token with no name, and an option of the roles there were",
     async () => {
-      expect(
-        boros("token", "--data", "data", "--name", "ana", "--organization", "acme", "--grant", "shop:owner")
-          .status,
-      ).toBe(1);
-      tokenFor("ana", "acme", "shop:viewer");
-      const again = boros(
-        "token",
-        "--data",
-        "data",
-        "--name",
-        "ana",
-        "--organization",
-        "acme",
-        "--grant",
-        "shop:viewer",
-      );
+      tokenFor("ana");
+      const again = boros("token", "--data", "data", "--name", "ana");
       expect(again.status).toBe(1);
       expect(again.stderr).toContain("already a token named ana");
-      expect(boros("token", "--data", "data", "--name", "bia", "--organization", "acme").status).toBe(2);
+      expect(boros("token", "--data", "data").status).toBe(2);
+      expect(boros("token", "--data", "data", "--name", "bia", "--grant", "shop:viewer").status).not.toBe(0);
+      expect(readFileSync(join(installed.folder, "data", "access.yaml"), "utf8")).not.toContain("bia");
     },
     TIMEOUT_MS,
   );
@@ -129,10 +116,7 @@ describe("the token command", () => {
       const file = join(installed.folder, "data", "access.yaml");
       const dayMs = 86_400_000;
       const before = Date.now();
-      const made = boros(
-        ...["token", "--data", "data", "--name", "ana", "--organization", "acme", "--grant", "shop:viewer"],
-        ...["--days", "30"],
-      );
+      const made = boros("token", "--data", "data", "--name", "ana", "--days", "30");
       expect(made.status).toBe(0);
       const [, written] = /expiresAt: (\d+)/.exec(readFileSync(file, "utf8")) ?? [];
       const expiresAt = Number(written);
@@ -140,14 +124,11 @@ describe("the token command", () => {
       expect(expiresAt).toBeLessThanOrEqual(Date.now() + 30 * dayMs);
 
       for (const days of ["0", "-3", "1.5", "soon", "", "36501", "1000000000"]) {
-        const bad = boros(
-          ...["token", "--data", "data", "--name", "bia", "--organization", "acme", "--grant", "shop:viewer"],
-          ...[`--days=${days}`],
-        );
+        const bad = boros("token", "--data", "data", "--name", "bia", `--days=${days}`);
         expect(bad.status).toBe(2);
       }
 
-      tokenFor("cai", "acme", "shop:viewer");
+      tokenFor("cai");
       const kept = readFileSync(file, "utf8");
       expect(kept.match(/expiresAt/g)).toHaveLength(1);
       expect(kept).toContain("name: cai");
@@ -160,8 +141,7 @@ describe("the serve command", () => {
   it(
     "takes a request over HTTP, carries it out into the trunk, and ends when it is told to",
     async () => {
-      const token = tokenFor("ana", "acme", "shop:requester");
-      const outsider = tokenFor("rui", "rival", "*:admin");
+      const token = tokenFor("ana");
       const url = await startServing();
       const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
 
@@ -183,12 +163,6 @@ describe("the serve command", () => {
       expect(view.status).toBe("merged");
       expect(await fileAt(installed.project.repository, "main", "model.txt")).toBe("a book");
 
-      // Someone of another organization finds nothing here, with a token that is good.
-      const theirs = await fetch(`${url}/v1/projects/shop/streams/books`, {
-        headers: { authorization: `Bearer ${outsider}` },
-      });
-      expect(theirs.status).toBe(404);
-
       // The same boros answers the command line too, while it serves.
       expect(boros("status", ...withProject).stdout).toMatch(/^books {2}merged at /);
 
@@ -204,7 +178,7 @@ describe("the serve command", () => {
     "takes a token whose date is to come, and answers one whose date has passed like one nobody knows",
     async () => {
       const file = join(installed.folder, "data", "access.yaml");
-      const asked = ["--data", "data", "--organization", "acme", "--grant", "shop:viewer", "--days", "1"];
+      const asked = ["--data", "data", "--days", "1"];
       const good = boros("token", "--name", "ana", ...asked).stdout.trim();
       const expired = boros("token", "--name", "bia", ...asked).stdout.trim();
       // The second token was made a long time ago: its date is the first instant there is after none.
@@ -235,7 +209,7 @@ describe("the serve command", () => {
   it(
     "refuses to serve where another boros is working",
     async () => {
-      tokenFor("ana", "acme", "shop:requester");
+      tokenFor("ana");
       await startServing();
       const second = boros("serve", "--listen", "127.0.0.1:0", ...withProject);
       expect(second.status).toBe(1);

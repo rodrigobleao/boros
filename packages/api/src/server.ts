@@ -1,14 +1,13 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Application } from "@boros/application";
-import { mayDo, type Principal, ProjectIdSchema } from "@boros/kernel";
+import { ProjectIdSchema } from "@boros/kernel";
 import { z } from "zod";
-import type { Access } from "./access.ts";
+import type { Access, Caller } from "./access.ts";
 import {
   API_VERSION,
   HEADERS_TIMEOUT_MS,
   INTERNAL_ERROR,
   JSON_TYPE,
-  LINES_TYPE,
   MAX_BODY_BYTES,
   MAX_IDEMPOTENCY_KEY_CHARS,
   OK,
@@ -16,16 +15,7 @@ import {
   REQUEST_TIMEOUT_MS,
 } from "./constants.ts";
 import { openApiOf } from "./openapi.ts";
-import {
-  notAllowed,
-  notFound,
-  notJson,
-  Problem,
-  tooLarge,
-  unknownCaller,
-  unreadable,
-  wrongMethod,
-} from "./problem.ts";
+import { notFound, notJson, Problem, tooLarge, unknownCaller, unreadable, wrongMethod } from "./problem.ts";
 import type { Call, Reply, Route } from "./route.ts";
 import { ROUTES } from "./routes.ts";
 
@@ -57,11 +47,11 @@ function match(method: string, path: string): Matched {
   throw pathExists ? wrongMethod() : notFound("such path");
 }
 
-function principalOf(access: Access, request: IncomingMessage): Principal {
+function callerOf(access: Access, request: IncomingMessage): Caller {
   const [, token] = BEARER.exec(request.headers.authorization ?? "") ?? [];
-  const principal = token === undefined ? undefined : access.principalOf(token);
-  if (!principal) throw unknownCaller();
-  return principal;
+  const caller = token === undefined ? undefined : access.callerOf(token);
+  if (!caller) throw unknownCaller();
+  return caller;
 }
 
 /** Reads the body of a request as JSON, up to the size a request for work may have. */
@@ -92,22 +82,19 @@ function keyOf(request: IncomingMessage): string | undefined {
 }
 
 /**
- * Serves one request of the API: who is asking, whether the project is theirs, whether they may,
- * and then the operation. A project of another organization is not found, like one that does not exist.
+ * Serves one request of the API: who is asking, the project that the path names, and then the
+ * operation. Whoever holds a token that works may do everything here: boros has one owner.
  */
 async function serve(parts: ApiParts, request: IncomingMessage, url: URL): Promise<Reply> {
   const { route, params } = match(request.method ?? "", url.pathname);
-  const principal = principalOf(parts.access, request);
+  const caller = callerOf(parts.access, request);
   const named = params["project"];
   const projectId = named === undefined ? undefined : ProjectIdSchema.safeParse(named);
-  const found = projectId?.success ? parts.app.projects.find(projectId.data) : undefined;
-  const project = found?.organization === principal.organization ? found : undefined;
+  const project = projectId?.success ? parts.app.projects.find(projectId.data) : undefined;
   if (named !== undefined && !project) throw notFound("project");
-  const place = { organization: principal.organization, ...(project ? { project: project.id } : {}) };
-  if (!mayDo(principal, route.needs, place)) throw notAllowed();
   const call: Call = {
     app: parts.app,
-    principal,
+    caller,
     project,
     params,
     query: Object.fromEntries(url.searchParams),
@@ -151,11 +138,6 @@ function send(response: ServerResponse, status: number, type: string, text: stri
 }
 
 function answer(response: ServerResponse, reply: Reply): void {
-  if ("lines" in reply) {
-    const text = reply.lines.map((line) => `${JSON.stringify(line)}\n`).join("");
-    send(response, reply.status, LINES_TYPE, text);
-    return;
-  }
   send(response, reply.status, JSON_TYPE, JSON.stringify(reply.body));
 }
 

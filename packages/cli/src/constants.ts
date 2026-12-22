@@ -13,12 +13,6 @@ export const EVIDENCE_FOLDER = "evidence";
 export const RUNS_FOLDER = "runs";
 export const LOCK_FILE = "run.lock";
 
-/**
- * The variable that holds the address of a PostgreSQL database. It is read from the environment,
- * never from a file or an option, because the address carries a password.
- */
-export const DATABASE_VARIABLE = "BOROS_DATABASE_URL";
-
 /** The policy file that is read from the data folder when none is named. */
 export const POLICY_FILE = "policy.yaml";
 
@@ -75,11 +69,10 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
   service remove          stop that service and delete its file
   service status          say whether that service is installed and whether it is running
 
-  The work is kept in a file of the data folder, or in the PostgreSQL database whose address
-  is in the variable BOROS_DATABASE_URL.
+  The work is kept in a file of the data folder.
 
   token                   make a token for the API and show it once
-                            --name <who> --organization <id> --grant <project|*>:<role> ...
-                            [--kind person|service] [--days <n>] [--access <access.yaml>]
+                            --name <who> [--days <n>] [--access <access.yaml>]
+                            whoever holds it may do everything the API does
                             a role is viewer, requester or admin
 `;

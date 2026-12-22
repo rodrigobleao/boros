@@ -14,7 +14,6 @@ import { overview, RequestSchema, report, reportLines, submit, tell, work } from
 import { CLOCK, compose } from "./compose.ts";
 import {
   ACCESS_FILE,
-  DATABASE_VARIABLE,
   DEFAULT_DATA_DIR,
   DEFAULT_SUMMARY_DAYS,
   EXIT_FAILED,
@@ -55,13 +54,8 @@ type Invocation = {
   /** The file that says who may call the API. */
   readonly accessFile: string;
   readonly listen: string;
-  /** What a new token is for: whose it is, and what it may do. */
-  readonly token: {
-    readonly name: string | undefined;
-    readonly organization: string | undefined;
-    readonly kind: string;
-    readonly grants: readonly string[];
-  };
+  /** The name that a new token goes by. */
+  readonly tokenName: string | undefined;
 };
 
 function invocation(): Invocation {
@@ -79,9 +73,6 @@ function invocation(): Invocation {
       access: { type: "string" },
       listen: { type: "string" },
       name: { type: "string" },
-      organization: { type: "string" },
-      kind: { type: "string" },
-      grant: { type: "string", multiple: true },
     },
   });
   const [command, argument] = positionals;
@@ -99,12 +90,7 @@ function invocation(): Invocation {
     json: values.json,
     accessFile: values.access ?? join(dataDir, ACCESS_FILE),
     listen: values.listen ?? DEFAULT_LISTEN,
-    token: {
-      name: values.name,
-      organization: values.organization,
-      kind: values.kind ?? "person",
-      grants: values.grant ?? [],
-    },
+    tokenName: values.name,
   };
 }
 
@@ -130,15 +116,15 @@ function told(rehearsal: Rehearsal): number {
   return EXIT_OK;
 }
 
-/** Makes a token. It needs no project: a token belongs to an organization. */
+/** Makes a token. It needs no project: a token is a key to everything this boros serves. */
 function mint(asked: Invocation): number {
-  const { name, organization, kind, grants } = asked.token;
-  if (!name || !organization || grants.length === 0) return EXIT_USAGE;
+  const name = asked.tokenName;
+  if (!name) return EXIT_USAGE;
   if (asked.days !== undefined && !Number.isInteger(asked.days)) return EXIT_USAGE;
   if (asked.days !== undefined && asked.days <= 0) return EXIT_USAGE;
   if (asked.days !== undefined && asked.days > MAX_TOKEN_DAYS) return EXIT_USAGE;
   mkdirSync(asked.dataDir, { recursive: true });
-  const token = addToken(asked.accessFile, { name, organization, kind, grants, days: asked.days }, CLOCK);
+  const token = addToken(asked.accessFile, { name, days: asked.days }, CLOCK);
   say(token);
   return EXIT_OK;
 }
@@ -261,9 +247,7 @@ async function main(): Promise<number> {
   // Only the API speaks of more than one project: every other command is about the one it is given.
   if (!asked.command || !project || (others.length > 0 && asked.command !== "serve")) return EXIT_USAGE;
   const settings = loadSettings(asked.dataDir, asked.policyFile);
-  const database = process.env[DATABASE_VARIABLE];
-  const where = database === undefined || database === "" ? {} : { database };
-  const app = compose({ dataDir: asked.dataDir, project, others, settings, ...where });
+  const app = compose({ dataDir: asked.dataDir, project, others, settings });
   try {
     return await carryOut(asked, app, project);
   } finally {

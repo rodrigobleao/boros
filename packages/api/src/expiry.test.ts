@@ -1,5 +1,5 @@
 import { TEST_PROJECT } from "@boros/application/testing";
-import { InstantSchema, PrincipalSchema } from "@boros/kernel";
+import { InstantSchema } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AccessFileSchema, mintToken } from "./access.ts";
 import { type Served, serve } from "./testing/served.ts";
@@ -48,17 +48,23 @@ describe("a token with a date", () => {
 });
 
 describe("the access file", () => {
-  const principal = PrincipalSchema.parse({
-    actor: { kind: "person", id: "ana" },
-    organization: "acme",
-    grants: [{ project: TEST_PROJECT.id, role: "viewer" }],
-  });
-
   it("still parses without a date, and keeps one when there is one", () => {
-    const { entry } = mintToken("ana", principal);
+    const { entry } = mintToken("ana");
     expect(entry.expiresAt).toBeUndefined();
     expect(AccessFileSchema.parse({ tokens: [entry] }).tokens).toHaveLength(1);
-    const dated = mintToken("bia", principal, InstantSchema.parse(5)).entry;
+    const dated = mintToken("bia", InstantSchema.parse(5)).entry;
     expect(AccessFileSchema.parse({ tokens: [dated] }).tokens[0]?.expiresAt).toBe(5);
+  });
+
+  it("keeps the name and the digest of a token, and never the token", () => {
+    const { token, entry } = mintToken("ana");
+    expect(entry).toEqual({ name: "ana", sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(JSON.stringify(entry)).not.toContain(token);
+  });
+
+  it("refuses an entry with a key it does not know, and a name that is no name", () => {
+    const { entry } = mintToken("ana");
+    expect(AccessFileSchema.safeParse({ tokens: [{ ...entry, grants: [] }] }).success).toBe(false);
+    expect(AccessFileSchema.safeParse({ tokens: [{ ...entry, name: "" }] }).success).toBe(false);
   });
 });

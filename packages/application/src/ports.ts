@@ -59,12 +59,6 @@ export type RecordedCommand = {
   readonly disposition: CommandDisposition;
 };
 
-/** Something the store recorded, with its place in the order it was recorded in. */
-export type Recorded<Value> = {
-  readonly position: number;
-  readonly value: Value;
-};
-
 /** A value that is there already, or that has to be waited for: a store may be a file, or another machine. */
 export type Awaitable<Value> = Value | Promise<Value>;
 
@@ -86,17 +80,6 @@ export interface WorkTransaction {
   streams(): Awaitable<StreamId[]>;
   /** The streams of one project, in the order they were created. */
   streamsOf(origin: Origin): Awaitable<StreamId[]>;
-  /**
-   * The events of one organization that were recorded after a position, the oldest first, at most
-   * `limit` of them. The first position is 1, so `after` 0 starts from the beginning.
-   */
-  eventsAfter(organization: OrganizationId, after: number, limit: number): Awaitable<Recorded<StoredEvent>[]>;
-  /** The commands that one organization sent after a position, the oldest first: also the ones refused. */
-  commandsAfter(
-    organization: OrganizationId,
-    after: number,
-    limit: number,
-  ): Awaitable<Recorded<RecordedCommand>[]>;
 }
 
 /**

@@ -65,7 +65,7 @@ describe("a change, step by step", () => {
   });
 
   it("is reviewed by the route named for reviews, when the policy names one", () => {
-    const reviewer = { runtime: "codex", model: "another-family" };
+    const reviewer = { runtime: "scripted", model: "another-family" };
     const limits = PolicySchema.parse({
       ...TEST_POLICY,
       routes: { ...TEST_POLICY.routes, review: reviewer },

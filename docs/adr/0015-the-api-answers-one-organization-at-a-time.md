@@ -1,6 +1,7 @@
 # 0015. The API answers one organization at a time
 
-Status: accepted, phase 4.
+Status: set aside by record 0022. boros has one owner, and the roles and the trail of an organization
+are kept on the branch `newBoros-later`.
 
 ## Context
 

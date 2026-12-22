@@ -4,7 +4,6 @@ import {
   type Awaitable,
   type Origin,
   type PendingEffect,
-  type Recorded,
   type RecordedCommand,
   type StoredEvent,
   Turns,
@@ -12,18 +11,13 @@ import {
   type WorkTransaction,
 } from "@boros/application";
 import {
-  ActorSchema,
   type CommandId,
-  CommandIdSchema,
   type EffectId,
   EffectIdSchema,
   EffectSchema,
   EventMetaSchema,
-  InstantSchema,
-  type OrganizationId,
   OrganizationIdSchema,
   ProjectIdSchema,
-  StreamCommandSchema,
   StreamEventSchema,
   type StreamId,
   StreamIdSchema,
@@ -40,21 +34,7 @@ const EffectRowSchema = z.object({
   body: z.string(),
 });
 const StreamRowSchema = z.object({ stream: z.string() });
-const PlacedEventRowSchema = EventRowSchema.extend({ position: z.number() });
-const CommandRowSchema = z.object({
-  position: z.number(),
-  id: z.string(),
-  stream: z.string(),
-  organization: z.string(),
-  project: z.string(),
-  actor: z.string(),
-  type: z.string(),
-  disposition: z.enum(["accepted", "rejected", "refused"]),
-  issued_at: z.number(),
-});
 
-/** The kinds of command there are, to read the kind of one back from a row. */
-const CommandTypeSchema = z.enum(StreamCommandSchema.options.map((option) => option.shape.type.value));
 const CountRowSchema = z.object({ failures: z.number() });
 const VersionRowSchema = z.object({ user_version: z.number() });
 
@@ -62,24 +42,6 @@ const VersionRowSchema = z.object({ user_version: z.number() });
 function toStoredEvent(row: unknown): StoredEvent {
   const { meta, body } = EventRowSchema.parse(row);
   return { meta: EventMetaSchema.parse(JSON.parse(meta)), body: StreamEventSchema.parse(JSON.parse(body)) };
-}
-
-function toRecordedCommand(row: unknown): Recorded<RecordedCommand> {
-  const read = CommandRowSchema.parse(row);
-  const meta = {
-    id: CommandIdSchema.parse(read.id),
-    organization: OrganizationIdSchema.parse(read.organization),
-    project: ProjectIdSchema.parse(read.project),
-    actor: ActorSchema.parse(JSON.parse(read.actor)),
-    issuedAt: InstantSchema.parse(read.issued_at),
-  };
-  const value = {
-    meta,
-    stream: StreamIdSchema.parse(read.stream),
-    type: CommandTypeSchema.parse(read.type),
-    disposition: read.disposition,
-  };
-  return { position: read.position, value };
 }
 
 function toPendingEffect(row: unknown): PendingEffect {
@@ -176,25 +138,6 @@ class SqliteTransaction implements WorkTransaction {
       )
       .all(organization, project)
       .map((row) => StreamIdSchema.parse(StreamRowSchema.parse(row).stream));
-  }
-
-  eventsAfter(organization: OrganizationId, after: number, limit: number): Recorded<StoredEvent>[] {
-    return this.db
-      .prepare(
-        "select position, meta, body from events where organization = ? and position > ? order by position limit ?",
-      )
-      .all(organization, after, limit)
-      .map((row) => ({ position: PlacedEventRowSchema.parse(row).position, value: toStoredEvent(row) }));
-  }
-
-  /** The commands that an earlier version recorded say neither who sent them nor what they were, and are left out. */
-  commandsAfter(organization: OrganizationId, after: number, limit: number): Recorded<RecordedCommand>[] {
-    return this.db
-      .prepare(
-        "select * from commands where organization = ? and position > ? and actor is not null and type is not null order by position limit ?",
-      )
-      .all(organization, after, limit)
-      .map(toRecordedCommand);
   }
 }
 

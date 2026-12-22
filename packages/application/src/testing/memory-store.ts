@@ -1,9 +1,8 @@
-import type { CommandId, EffectId, OrganizationId, StreamId } from "@boros/kernel";
+import type { CommandId, EffectId, StreamId } from "@boros/kernel";
 import type {
   Awaitable,
   Origin,
   PendingEffect,
-  Recorded,
   RecordedCommand,
   StoredEvent,
   WorkStore,
@@ -25,20 +24,6 @@ function copyOf(tables: Tables): Tables {
     events: [...tables.events],
     effects: tables.effects.map((row) => ({ ...row })),
   };
-}
-
-/** What was recorded after a position, for one organization, with the place of each thing in the order. */
-function after<Value>(
-  all: readonly Value[],
-  organizationOf: (value: Value) => OrganizationId,
-  organization: OrganizationId,
-  position: number,
-  limit: number,
-): Recorded<Value>[] {
-  return all
-    .map((value, index) => ({ position: index + 1, value }))
-    .filter((row) => row.position > position && organizationOf(row.value) === organization)
-    .slice(0, limit);
 }
 
 function streamsIn(events: readonly StoredEvent[], origin?: Origin): StreamId[] {
@@ -84,16 +69,6 @@ function transactionOver(draft: Tables): WorkTransaction {
     },
     streams: () => streamsIn(draft.events),
     streamsOf: (origin) => streamsIn(draft.events, origin),
-    eventsAfter: (organization, position, limit) =>
-      after(draft.events, (event) => event.meta.organization, organization, position, limit),
-    commandsAfter: (organization, position, limit) =>
-      after(
-        [...draft.commands.values()],
-        (command) => command.meta.organization,
-        organization,
-        position,
-        limit,
-      ),
   };
 }
 

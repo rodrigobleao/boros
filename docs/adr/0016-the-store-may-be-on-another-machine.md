@@ -1,6 +1,7 @@
 # 0016. The store may be on another machine, and a backup is rehearsed
 
-Status: accepted, phase 5.
+Status: the PostgreSQL store was set aside by record 0022 and is kept on the branch `newBoros-later`.
+The store that is waited for and the rehearsed backup stand.
 
 ## Context
 

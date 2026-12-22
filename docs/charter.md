@@ -2,8 +2,7 @@
 
 ## What boros is
 
-boros is a thin, deterministic control plane over coding agents from several vendors. It takes what the
-owner wants, plans the work when it is about to start, runs it in isolation, proves that it works and
+boros is a thin, deterministic control plane over coding agents. It takes what the owner wants, plans the work when it is about to start, runs it in isolation, proves that it works and
 delivers it to the trunk, inside a budget and with an audit trail.
 
 What boros owns, because nothing else provides it:
@@ -11,7 +10,7 @@ What boros owns, because nothing else provides it:
 1. The work model: intent, spec, stream, step, run.
 2. Autonomy governed by policy: risk, budget, gates.
 3. Verification by evidence.
-4. Routing between vendors and economy of quota.
+4. Routing between models and economy of quota.
 5. An operation that is simple to understand.
 6. Improvement of itself, a bounded number of changes at a time and with proof.
 
@@ -46,23 +45,31 @@ carried over. See "What comes from 0.4".
 
 ## Scope of 0.5
 
-Everything below is delivered through the API and the CLI. Screens are a separate track that starts after
-the API is stable.
+boros has one owner, runs on that owner's machine and works with one vendor of agents. Everything below
+is delivered through the command line and the API. Screens are a separate track.
 
-- **Core.** Streams of work, an event log, a scheduler, budgets, gates by risk tier, merge by risk tier.
-- **Agents.** Claude and Codex under one contract, other vendors through the Agent Client Protocol, a
-  scripted runtime for tests and replays.
+- **Core.** Streams of work, an event log, a scheduler, limits on what a run and a stream may spend,
+  gates by risk tier, merge by risk tier.
+- **Agents.** Claude under a contract that another vendor could meet, and a scripted runtime for tests
+  and replays.
 - **Context.** Code intelligence behind one port: a built-in map of modules, and graphify as a second
   adapter. It serves planning, navigation, scheduling by area and the choice of tests to run.
 - **Autonomy.** Decisions without consultation, a resolution ladder for stuck work, an active search for
   bugs, and improvement of itself, a bounded number of changes at a time.
-- **Governance.** Organizations, projects, people and roles; sign-in by passkey and OIDC; an exportable
-  audit trail; policy in layers; budgets per organization, project and person.
-- **Scale and operation.** SQLite and Postgres behind one port, remote runners, one container per run, a
-  secrets vault, Docker Compose and Helm, backup with rehearsed restore, updates that roll back.
-- **Integrations.** A GitHub App and a second forge, a task tracker as a source of intents, notices by
-  message, models through an enterprise cloud.
-- **Security.** A threat model, signed releases, a list of dependencies, a map of controls.
+- **Operation.** The work in one file, backup with rehearsed restore, the gates of a project in a
+  container, boros as a service that starts by itself.
+- **Integrations.** The repository of a project in a remote, requests through the issues of a forge,
+  pull requests and its checks, notices by message.
+- **Security.** A threat model, a list of dependencies, a check of them on every push.
+
+## What waits
+
+These were in the first scope. The owner set them aside until boros is stable for one person, and what
+was already written for them is kept on the branch `newBoros-later`: several people with roles and
+sign-in, organizations kept apart, an exported trail, a second vendor of agents, models through an
+enterprise cloud, the work in a database server, remote runners and an API open to a network, a
+secrets vault, signed releases, the session of an agent in a container, and screens.
+`docs/adr/0022-boros-has-one-owner.md` has the reasons.
 
 ## Non-goals
 
@@ -157,16 +164,16 @@ then, the real test is building another project, which is what it is for.
 
 A slice of every phase is built and verified. No phase after the second is complete, and this table
 says what each one still owes. "Built" means that it passes `pnpm verify`, and that what could be
-checked against the real thing was: a real agent, a real git, a real PostgreSQL.
+checked against the real thing was: a real agent, a real git, a real container.
 
 | Phase | Built                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Not built                                                                                                                                                                     |
 | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0 – 2 | Kernel, event log, effects, jobs, sandboxed gates, the Claude runtime, budgets, routes, waiting for quota, ports of the machine opened by policy                                                                                                                                                                                                                                                                                                                                                                                                                                 | The Codex runtime run against the real service. Runtimes through the Agent Client Protocol                                                                                    |
+| 0 – 2 | Kernel, event log, effects, jobs, sandboxed gates, the Claude runtime, budgets, routes, waiting for quota, ports of the machine opened by policy                                                                                                                                                                                                                                                                                                                                                                                                                                 | Nothing that is wanted now. A second vendor waits                                                                                                                             |
 | 3     | Risk tiers, review with evidence by another model, one rescue, a tier of autonomy, a planner that records what it assumes. Orders to stop a stream, take it up again and let a held change in. A change that touches what judges it is read by another model that is told so. Gates that refuse the work are asked again before the refusal counts, and a refusal that did not repeat is shown to the reviewer. Every gate is told what the stream changes, and a gate of this repository makes a wrong change to each of those lines and refuses the work unless a test notices | The rest of the resolution ladder: diagnose, compete, replan, revisit. Code intelligence. A proof that the checks of the trunk still hold on a change                         |
-| 4     | The HTTP API and its document, tokens that may stop working at a date, three roles, one organization at a time, the trail exported                                                                                                                                                                                                                                                                                                                                                                                                                                               | Sign-in through an identity provider, passkeys, rotation of tokens, limits of calls, policy and budgets in layers                                                             |
-| 5     | A store that may be on another machine, PostgreSQL, versions of the tables, a backup that is rehearsed. The gates of a project in a container of their own, in which boros checks itself                                                                                                                                                                                                                                                                                                                                                                                         | Runners on other machines, a container for the session of an agent, a vault, several writers to one database, a chart to deploy boros                                         |
-| 6     | The notice that a stream is over, signed, to an address of the project, as JSON or as a chat message                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | A forge: pull requests and remote CI for the higher tiers. A tracker as a source of intents. Models through an enterprise cloud, verified                                     |
-| 7     | A threat model with the proof of each control, a check of the dependencies on every push, the list of what a build holds                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Signed releases and a statement of where a build came from. The cutover: this branch is still `newBoros`, and version 0.4 is still on `main`                                  |
+| 4     | The HTTP API and its document, and tokens that may stop working at a date. Three roles and one organization at a time were built and then set aside                                                                                                                                                                                                                                                                                                                                                                                                                              | Rotation of tokens. Sign-in, roles and limits of calls wait                                                                                                                   |
+| 5     | A store that is waited for, versions of the tables, a backup that is rehearsed. The gates of a project in a container of their own, in which boros checks itself. A PostgreSQL store was built and then set aside                                                                                                                                                                                                                                                                                                                                                                | boros as a service that starts by itself. What is not on this machine waits                                                                                                   |
+| 6     | The notice that a stream is over, signed, to an address of the project, as JSON or as a chat message                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | The repository of a project in a remote is built. Requests through issues, pull requests and the checks of a forge are being built. Models through an enterprise cloud wait   |
+| 7     | A threat model with the proof of each control, a check of the dependencies on every push, the list of what a build holds                                                                                                                                                                                                                                                                                                                                                                                                                                                         | The cutover: this branch is still `newBoros`, and version 0.4 is still on `main`. Signed releases wait                                                                        |
 | 8     | A report of the numbers that the targets are about, read from the events. The history of one stream and a summary of what boros did, with what its planners took for granted. Five small changes that boros made to its own repository by itself, outside its rules: gated in a container, read by another model, the first four then checked by hand and the fifth by the gate that tries a change wrong                                                                                                                                                                        | boros working on itself as a habit, and on its own rules. The loop of improvement: a signal, a hypothesis with a metric, a change, and a revert when the metric does not move |
 
 The measurements are in `docs/measurements.md`, and what is left open for security in

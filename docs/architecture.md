@@ -18,8 +18,8 @@ This is the map. It says where things live and which way dependencies point. The
   ports:                    Store  Runtime  Vcs  Gate   ...
                                │      │      │     │
   adapters:                 SQLite  Claude  git   lint
-                            Postgres Codex        tests
-                                    scripted      review
+                                    scripted      tests
+                                                  review
 ```
 
 ## The dependency rule
@@ -88,33 +88,29 @@ unit in the name and one line saying why this value.
 | `packages/application`               | Phase 1 | Handling a command, dispatching an effect, the loop, and the ports   |
 | `packages/jobs`                      | Phase 2 | Processes that outlive boros and leave their result in a folder      |
 | `packages/adapters/store-sqlite`     | Phase 1 | Commands, events and effects in one SQLite file                      |
-| `packages/adapters/store-postgres`   | Phase 5 | The same store in a PostgreSQL database                              |
 | `packages/adapters/workspace-git`    | Phase 1 | One worktree per stream, and the way into the trunk                  |
 | `packages/adapters/runtime-scripted` | Phase 1 | A runtime that follows a script, for tests and replays               |
 | `packages/adapters/runtime-process`  | Phase 2 | Each run of a runtime in a process of its own                        |
 | `packages/adapters/runtime-claude`   | Phase 2 | A run carried out by Claude Code, and the reading of its quota       |
-| `packages/adapters/runtime-codex`    | Phase 2 | A run carried out by the command line of Codex                       |
 | `packages/adapters/sandbox-srt`      | Phase 2 | The sandbox that holds the commands of the gates                     |
 | `packages/adapters/gates-command`    | Phase 1 | Gates that are commands of the project, each one a job               |
 | `packages/adapters/notices-webhook`  | Phase 6 | The notice that a stream is over, sent to an address and signed      |
-| `packages/api`                       | Phase 4 | The HTTP API: requests in, streams and the trail of what happened    |
+| `packages/api`                       | Phase 4 | The HTTP API: requests in, and the streams that carry them out       |
 | `packages/cli`                       | Phase 1 | The `boros` command, the process of a run, the wiring of adapters    |
 | `tools/verify`                       | Phase 0 | Repository rules                                                     |
 | `tools/mutation`                     | Later   | Wrong changes made on purpose to the lines of a change               |
 
 ## Who may ask
 
-The command line belongs to whoever can run it on the machine. The API is for everyone else, and every
-call to it comes from a principal of one organization, proved by a token.
+boros has one owner. The command line belongs to whoever can run it on the machine. The API takes a
+token, and whoever holds one that works may do everything the API does.
 
-- A principal has grants: a role in one project, or in all of them. A viewer reads. A requester also
-  asks for work, stops it and takes up again what stopped. An admin also lets into the trunk what boros
-  does not take there by itself, and reads the trail. The rule is in the kernel.
-- The store reads one organization at a time. What belongs to another is answered as not found.
-- The trail of an organization is what it asked, with who asked and what came of it, and what happened.
-  It is exported as lines of JSON in the order it was recorded.
+- A token has a name and may stop working at a date. The file of tokens keeps a digest of each, never
+  the token. The name is who the events say asked.
+- A path names a project, and a stream of another project is answered as not found.
+- No run holds a token or reaches the API: the sandbox gives a run no network but the hosts of the policy.
 
-`docs/adr/0015-the-api-answers-one-organization-at-a-time.md` has the reasons, and what is not built.
+`docs/adr/0022-boros-has-one-owner.md` has the reasons, and where the roles that were built are kept.
 
 ## The life of a request
 
@@ -259,8 +255,9 @@ not. `docs/adr/0019-the-gates-of-a-project-may-run-in-a-container.md` has the on
 
 ## Keeping the work
 
-The store is one port with two adapters, a file and a PostgreSQL database, held to one contract. Its
-tables have versions, and a file that holds work is copied before its tables change.
+The store is one port, and one adapter keeps the work in a file. The port waits for its answers, so a
+store on another machine can stand behind it. Its tables have versions, and a file that holds work is
+copied before its tables change.
 
 `boros backup` copies the database and the repositories while boros works. `boros rehearse` restores
 that copy aside and checks it as a whole, down to every merged stream being in the restored trunk, and

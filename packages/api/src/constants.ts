@@ -5,7 +5,6 @@ export const OK = 200;
 export const ACCEPTED = 202;
 export const BAD_REQUEST = 400;
 export const UNAUTHORIZED = 401;
-export const FORBIDDEN = 403;
 export const NOT_FOUND = 404;
 export const METHOD_NOT_ALLOWED = 405;
 export const CONFLICT = 409;
@@ -19,10 +18,6 @@ export const MAX_BODY_BYTES = 1_048_576;
 /** How long a client has to send its headers, and its whole request, before the connection is dropped. */
 export const HEADERS_TIMEOUT_MS = 10 * MS_PER_SECOND;
 export const REQUEST_TIMEOUT_MS = 30 * MS_PER_SECOND;
-
-/** How many lines of the trail one call gives when the caller does not say, and at most. */
-export const DEFAULT_PAGE = 200;
-export const MAX_PAGE = 1_000;
 
 /** A key that makes a request safe to send twice is a short text chosen by the client. */
 export const MAX_IDEMPOTENCY_KEY_CHARS = 200;
@@ -38,7 +33,6 @@ export const TOKEN_BYTES = 32;
 
 export const JSON_TYPE = "application/json";
 export const PROBLEM_TYPE = "application/problem+json";
-export const LINES_TYPE = "application/x-ndjson";
 
 /** The version of the API, which is the first part of every path. */
 export const API_VERSION = "v1";

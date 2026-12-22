@@ -1,7 +1,6 @@
 import {
   BAD_REQUEST,
   CONFLICT,
-  FORBIDDEN,
   METHOD_NOT_ALLOWED,
   NOT_FOUND,
   PAYLOAD_TOO_LARGE,
@@ -33,10 +32,6 @@ export const unreadable = (detail: string) => new Problem(BAD_REQUEST, "The requ
 export const unknownCaller = () =>
   new Problem(UNAUTHORIZED, "Who is asking is not known", "Send a token of boros as a bearer token.");
 
-export const notAllowed = () =>
-  new Problem(FORBIDDEN, "The caller may not do this", "The token has no grant that allows it here.");
-
-/** Also the answer for what belongs to another organization: its existence is nobody else's business. */
 export const notFound = (what: string) => new Problem(NOT_FOUND, "Not found", `There is no ${what} here.`);
 
 export const wrongMethod = () =>

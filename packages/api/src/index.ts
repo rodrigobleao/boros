@@ -2,6 +2,7 @@ export {
   type Access,
   type AccessFile,
   AccessFileSchema,
+  type Caller,
   digestOf,
   mintToken,
   type Token,

@@ -1,16 +1,3 @@
-export {
-  type Action,
-  ActionSchema,
-  EVERY_PROJECT,
-  type Grant,
-  GrantSchema,
-  mayDo,
-  type Place,
-  type Principal,
-  PrincipalSchema,
-  type Role,
-  RoleSchema,
-} from "./access/access.ts";
 export { type Actor, ActorSchema } from "./envelope/actor.ts";
 export { type CommandMeta, CommandMetaSchema } from "./envelope/command.ts";
 export {

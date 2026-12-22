@@ -42,7 +42,7 @@ async function tell(call: Call, word: string, command: Steering): Promise<Reply>
     id: CommandIdSchema.parse(key ? derived(call, key, `${word} ${stream}`) : app.ids.next()),
     organization: project.organization,
     project: project.id,
-    actor: call.principal.actor,
+    actor: call.caller,
     issuedAt: app.clock.now(),
   };
   const result = await steer(app, meta, stream, command);

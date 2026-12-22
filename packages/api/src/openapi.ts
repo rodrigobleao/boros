@@ -3,9 +3,7 @@ import {
   API_VERSION,
   BAD_REQUEST,
   CONFLICT,
-  FORBIDDEN,
   JSON_TYPE,
-  LINES_TYPE,
   NOT_FOUND,
   PROBLEM_TYPE,
   UNAUTHORIZED,
@@ -18,8 +16,7 @@ const ProblemSchema = z.object({ title: z.string(), status: z.number().int(), de
 const PROBLEMS: readonly (readonly [number, string])[] = [
   [BAD_REQUEST, "The request cannot be read."],
   [UNAUTHORIZED, "Who is asking is not known."],
-  [FORBIDDEN, "The caller may not do this."],
-  [NOT_FOUND, "There is no such thing in the organization of the caller."],
+  [NOT_FOUND, "There is no such thing here."],
   [CONFLICT, "The request conflicts with what exists."],
 ];
 
@@ -62,10 +59,7 @@ function operationOf(route: Route): unknown {
         }
       : {}),
     responses: {
-      [String(route.status)]: {
-        description: route.inLines ? "One JSON value per line." : "The answer.",
-        content: { [route.inLines ? LINES_TYPE : JSON_TYPE]: answer },
-      },
+      [String(route.status)]: { description: "The answer.", content: { [JSON_TYPE]: answer } },
       ...Object.fromEntries(problems),
     },
   };
@@ -86,8 +80,7 @@ export function openApiOf(routes: readonly Route[], version: string): unknown {
     info: {
       title: "boros",
       version,
-      description:
-        "Ask boros for work, follow the streams that carry it out, and export the trail of what happened.",
+      description: "Ask boros for work, follow the streams that carry it out, and say what becomes of them.",
     },
     paths,
     components: {

@@ -157,57 +157,6 @@ export function describeWorkStore(name: string, open: () => Awaitable<WorkStore>
       await store.close();
     });
 
-    it("gives the events of one organization after a position, the oldest first, and no more than asked", async () => {
-      const store = await open();
-      await store.transaction((tx) =>
-        tx.append([
-          event("stream-a", 1),
-          rivalEvent("stream-r", 1),
-          event("stream-b", 1),
-          event("stream-a", 2),
-        ]),
-      );
-      const all = await store.transaction((tx) => tx.eventsAfter(organization, 0, 10));
-      expect(all.map((row) => row.value)).toEqual([
-        event("stream-a", 1),
-        event("stream-b", 1),
-        event("stream-a", 2),
-      ]);
-      expect(all.map((row) => row.position)).toEqual(
-        [...all.map((row) => row.position)].sort((a, b) => a - b),
-      );
-
-      const firstPage = await store.transaction((tx) => tx.eventsAfter(organization, 0, 2));
-      expect(firstPage.map((row) => row.value)).toEqual([event("stream-a", 1), event("stream-b", 1)]);
-      const cursor = firstPage.at(-1)?.position ?? 0;
-      const rest = await store.transaction((tx) => tx.eventsAfter(organization, cursor, 2));
-      expect(rest.map((row) => row.value)).toEqual([event("stream-a", 2)]);
-      expect(
-        await store.transaction((tx) => tx.eventsAfter(organization, rest.at(-1)?.position ?? 0, 2)),
-      ).toEqual([]);
-
-      const theirs = await store.transaction((tx) => tx.eventsAfter(rival, 0, 10));
-      expect(theirs.map((row) => row.value)).toEqual([rivalEvent("stream-r", 1)]);
-      await store.close();
-    });
-
-    it("gives the commands of one organization after a position, with who asked and what came of each", async () => {
-      const store = await open();
-      await store.transaction(async (tx) => {
-        await tx.recordCommand(recorded(1, "accepted"));
-        await tx.recordCommand(recorded(2, "refused", rival));
-        await tx.recordCommand(recorded(3, "rejected"));
-      });
-      const ours = await store.transaction((tx) => tx.commandsAfter(organization, 0, 10));
-      expect(ours.map((row) => row.value)).toEqual([recorded(1, "accepted"), recorded(3, "rejected")]);
-      const cursor = ours[0]?.position ?? 0;
-      const later = await store.transaction((tx) => tx.commandsAfter(organization, cursor, 10));
-      expect(later.map((row) => row.value)).toEqual([recorded(3, "rejected")]);
-      const theirs = await store.transaction((tx) => tx.commandsAfter(rival, 0, 10));
-      expect(theirs.map((row) => row.value)).toEqual([recorded(2, "refused", rival)]);
-      await store.close();
-    });
-
     it("refuses a command that it already recorded", async () => {
       const store = await open();
       await store.transaction((tx) => tx.recordCommand(recorded(1, "accepted")));

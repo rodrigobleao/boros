@@ -124,6 +124,17 @@ describe("a request for work", () => {
     expect(his.stream).not.toBe(hers.stream);
   });
 
+  it("is another request in another project, under the same key and from the same caller", async () => {
+    const key = { "idempotency-key": "order-1234" };
+    const here = await read(served.call("ana", "POST", `${shop}/requests`, request, key), SubmittedSchema);
+    const there = await read(
+      served.call("ana", "POST", "/v1/projects/blog/requests", request, key),
+      SubmittedSchema,
+    );
+    expect(there.result).toBe("accepted");
+    expect(there.stream).not.toBe(here.stream);
+  });
+
   it("conflicts when it names a stream that already exists", async () => {
     await served.call("ana", "POST", `${shop}/requests`, { ...request, stream: "search" });
     const again = await served.call("ana", "POST", `${shop}/requests`, { ...request, stream: "search" });
@@ -158,76 +169,67 @@ describe("a request for work", () => {
 });
 
 describe("the report of a project", () => {
-  it("says how its work went, to anyone who may read the project", async () => {
+  it("says how its work went, and nothing of the work of another project", async () => {
     await served.call("ana", "POST", `${shop}/requests`, request);
     await served.call("ana", "POST", `${shop}/requests`, request);
     await served.work();
 
-    const report = await read(served.call("vera", "GET", `${shop}/report`), WorkReportSchema);
+    const report = await read(served.call("ana", "GET", `${shop}/report`), WorkReportSchema);
     expect(report).toMatchObject({ streams: 2, merged: 2, open: 0, planned: 2, sessionsPerMerged: 2 });
     expect(report.usage.costMicroUsd).toBeGreaterThan(0);
 
-    const none = await read(served.call("vera", "GET", "/v1/projects/blog/report"), WorkReportSchema);
+    const none = await read(served.call("ana", "GET", "/v1/projects/blog/report"), WorkReportSchema);
     expect(none).toMatchObject({ streams: 0, merged: 0 });
-    expect((await served.call("vera", "GET", `${shop}/report?days=0`)).status).toBe(400);
-    expect((await served.call("rui", "GET", `${shop}/report`)).status).toBe(404);
+    expect((await served.call("ana", "GET", `${shop}/report?days=0`)).status).toBe(400);
   });
 });
 
 describe("the summary of a project", () => {
-  it("lists what happened, to anyone who may read the project", async () => {
+  it("lists what happened", async () => {
     await served.call("ana", "POST", `${shop}/requests`, { ...request, stream: "search" });
     await served.work();
 
-    const summary = await read(served.call("vera", "GET", `${shop}/summary`), WorkSummarySchema);
+    const summary = await read(served.call("ana", "GET", `${shop}/summary`), WorkSummarySchema);
     expect(summary.merged).toHaveLength(1);
     expect(summary.merged[0]).toMatchObject({ stream: "search" });
     // The clock of the tests is younger than a day, so the window starts at zero.
     expect(summary.window.since).toBe(Math.max(0, summary.window.until - 86_400_000));
 
-    const week = await read(served.call("vera", "GET", `${shop}/summary?days=7`), WorkSummarySchema);
+    const week = await read(served.call("ana", "GET", `${shop}/summary?days=7`), WorkSummarySchema);
     expect(week.window.since).toBe(Math.max(0, week.window.until - 7 * 86_400_000));
-    expect((await served.call("vera", "GET", `${shop}/summary?days=0`)).status).toBe(400);
-    expect((await served.call("vera", "GET", `${shop}/summary?days=x`)).status).toBe(400);
-    expect((await served.call("vera", "GET", `${shop}/summary?other=1`)).status).toBe(400);
+    expect((await served.call("ana", "GET", `${shop}/summary?days=0`)).status).toBe(400);
+    expect((await served.call("ana", "GET", `${shop}/summary?days=x`)).status).toBe(400);
+    expect((await served.call("ana", "GET", `${shop}/summary?other=1`)).status).toBe(400);
   });
 
   it("covers the last day when it is not told how many, on a boros that is older than that", async () => {
     const dayMs = 86_400_000;
     const old = await serve(3 * dayMs);
     try {
-      const day = await read(old.call("vera", "GET", `${shop}/summary`), WorkSummarySchema);
+      const day = await read(old.call("ana", "GET", `${shop}/summary`), WorkSummarySchema);
       expect(day.window.until - day.window.since).toBe(dayMs);
-      const two = await read(old.call("vera", "GET", `${shop}/summary?days=2`), WorkSummarySchema);
+      const two = await read(old.call("ana", "GET", `${shop}/summary?days=2`), WorkSummarySchema);
       expect(two.window.until - two.window.since).toBe(2 * dayMs);
     } finally {
       await old.close();
     }
   });
 
-  it("is refused to a caller who may not see the project", async () => {
-    expect((await served.call("rui", "GET", `${shop}/summary`)).status).toBe(404);
+  it("is refused to a caller with no token", async () => {
     expect((await served.call(undefined, "GET", `${shop}/summary`)).status).toBe(401);
   });
 });
 
-describe("what a caller may do", () => {
-  it("is to look, and not to ask, with the role of a viewer", async () => {
-    expect((await served.call("vera", "GET", `${shop}/streams`)).status).toBe(200);
-    const asked = await served.call("vera", "POST", `${shop}/requests`, request);
-    expect(asked.status).toBe(403);
-    expect(await asked.json()).toMatchObject({ status: 403, title: "The caller may not do this" });
-  });
-
-  it("is to read the trail of the organization only with a grant over all of it", async () => {
-    expect((await served.call("ana", "GET", "/v1/audit/events")).status).toBe(403);
-    expect((await served.call("sara", "GET", "/v1/audit/events")).status).toBe(403);
-    expect((await served.call("aldo", "GET", "/v1/audit/events")).status).toBe(200);
-    expect((await served.call("aldo", "GET", "/v1/audit/commands")).status).toBe(200);
+describe("what a caller gets", () => {
+  it("is the same with any token that works: boros has one owner", async () => {
+    await served.call("ana", "POST", `${shop}/requests`, { ...request, stream: "search" });
+    expect((await served.call("aldo", "GET", `${shop}/streams/search`)).status).toBe(200);
+    expect((await served.call("aldo", "POST", `${shop}/streams/search/cancel`, {})).status).toBe(200);
   });
 
   it("is nothing on a path that does not exist, or with a method the path does not take", async () => {
     expect((await served.call("ana", "GET", "/v1/nowhere")).status).toBe(404);
+    expect((await served.call("ana", "GET", "/v1/audit/events")).status).toBe(404);
     expect((await served.call("ana", "DELETE", `${shop}/streams`)).status).toBe(405);
     expect((await served.call("ana", "GET", `${shop}/streams/no-such-stream`)).status).toBe(404);
     expect((await served.call("ana", "GET", "/v1/projects/no-such-project/streams")).status).toBe(404);

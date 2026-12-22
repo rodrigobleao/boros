@@ -10,7 +10,7 @@ import {
   StreamIdSchema,
 } from "@boros/kernel";
 import { z } from "zod";
-import { ACCEPTED, DEFAULT_PAGE, DERIVED_ID_CHARS, MAX_PAGE, OK } from "./constants.ts";
+import { ACCEPTED, DERIVED_ID_CHARS, OK } from "./constants.ts";
 import { conflict, notFound } from "./problem.ts";
 import type { Call, Reply } from "./route.ts";
 import { type StreamView, viewOf } from "./views.ts";
@@ -30,12 +30,6 @@ export const SubmittedSchema = z.object({
   result: z.enum(["accepted", "duplicate"]),
 });
 
-export const PageSchema = z.strictObject({
-  /** The position after which to read. Zero, or nothing, reads from the start. */
-  after: z.coerce.number().int().nonnegative().default(0),
-  limit: z.coerce.number().int().positive().max(MAX_PAGE).default(DEFAULT_PAGE),
-});
-
 export function projectOf(call: Call): ProjectConfig {
   if (!call.project) throw notFound("project");
   return call.project;
@@ -43,11 +37,13 @@ export function projectOf(call: Call): ProjectConfig {
 
 /**
  * An id made from the key that the client chose, so that the same request sent twice is the same
- * command on the same stream. The key of one caller never meets the key of another.
+ * command on the same stream. The key of one caller never meets the key of another, and a key
+ * used in one project never meets the same key in another.
  */
 export function derived(call: Call, key: string, purpose: string): string {
-  const { organization, actor } = call.principal;
-  const text = [purpose, organization, actor.kind, actor.id, key].join("\n");
+  const { organization, id: project } = projectOf(call);
+  const { kind, id } = call.caller;
+  const text = [purpose, organization, project, kind, id, key].join("\n");
   return createHash("sha256").update(text).digest("hex").slice(0, DERIVED_ID_CHARS);
 }
 
@@ -64,7 +60,7 @@ export async function submitWork(call: Call): Promise<Reply> {
     id: CommandIdSchema.parse(key ? derived(call, key, "command") : app.ids.next()),
     organization: project.organization,
     project: project.id,
-    actor: call.principal.actor,
+    actor: call.caller,
     issuedAt: app.clock.now(),
   };
   const result = await app.store.transaction((tx) => handleCommand(app, tx, meta, stream, command));
@@ -88,7 +84,7 @@ export async function listStreams(call: Call): Promise<Reply> {
   return { status: OK, body: { streams } };
 }
 
-/** The events of a stream of this project. A stream of another project, or of another organization, is not found. */
+/** The events of a stream of this project. A stream of another project is not found. */
 export async function historyIn(call: Call, stream: StreamId) {
   const { organization, id: project } = projectOf(call);
   const history = await call.app.store.transaction((tx) => tx.eventsOf(stream));
@@ -111,22 +107,6 @@ export async function showStream(call: Call): Promise<Reply> {
 
 export async function listEvents(call: Call): Promise<Reply> {
   return { status: OK, body: { events: await historyIn(call, streamIn(call)) } };
-}
-
-/** Everything that happened in the organization of the caller, in the order it was recorded. */
-export async function exportEvents(call: Call): Promise<Reply> {
-  const { after, limit } = PageSchema.parse(call.query);
-  const { organization } = call.principal;
-  const rows = await call.app.store.transaction((tx) => tx.eventsAfter(organization, after, limit));
-  return { status: OK, lines: rows.map(({ position, value }) => ({ position, ...value })) };
-}
-
-/** Everything the organization of the caller asked of boros, also what was refused. */
-export async function exportCommands(call: Call): Promise<Reply> {
-  const { after, limit } = PageSchema.parse(call.query);
-  const { organization } = call.principal;
-  const rows = await call.app.store.transaction((tx) => tx.commandsAfter(organization, after, limit));
-  return { status: OK, lines: rows.map(({ position, value }) => ({ position, ...value })) };
 }
 
 const MS_PER_DAY = 86_400_000;
