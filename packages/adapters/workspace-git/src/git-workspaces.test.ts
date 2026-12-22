@@ -189,6 +189,28 @@ describe("a workspace whose run replaced the link to the repository", () => {
     expect(existsSync(marker)).toBe(false);
   });
 
+  it("is put on top of a trunk that moved, in the real repository, and enters it", async () => {
+    const marker = join(root, `case-${cases}`, "ran.txt");
+    const model = await work(first, "model.txt", "a book", "Add the model");
+    const { path } = await workspaces.prepare(project, second);
+    writeFileSync(join(path, "endpoint.txt"), "GET /books");
+    const endpoint = await workspaces.seal(project, second, { ...label, title: "Add the endpoint" });
+    plantRepository(path, marker);
+    await workspaces.integrate(project, first, model);
+
+    // The trunk left the stream behind, so the stream is rebased: every git of that works in the
+    // repository that boros knows, and none in the one that the run planted.
+    const rebased = await workspaces.integrate(project, second, endpoint);
+    if (rebased.kind !== "rebased") throw new Error(`Expected a rebase, got ${rebased.kind}.`);
+    expect(await workspaces.integrate(project, second, rebased.head)).toMatchObject({ kind: "merged" });
+    expect(await subjectsOf(project.repository, "main")).toEqual([
+      "Add the endpoint",
+      "Add the model",
+      "Start the project",
+    ]);
+    expect(existsSync(marker)).toBe(false);
+  });
+
   it("gets its link back when it is opened for the next run", async () => {
     const marker = join(root, `case-${cases}`, "ran.txt");
     const { path } = await workspaces.prepare(project, first);
