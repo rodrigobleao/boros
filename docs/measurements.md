@@ -313,6 +313,16 @@ in seven days.
   that came after it, the agent reported doing that for the fix it made. That is an instruction, and
   three requests do not show whether it holds. A gate that makes such wrong changes to the lines of a
   change, and counts what its tests notice, is not built.
+- One of the five pushes of this work failed in CI, on a test of boros that kills it at every call
+  to the outside world. The stream that should have been parked because its gates refused it after a
+  rebase was parked for a conflict that was not there. A git that the dead boros had started was
+  still at work in the workspace when the next boros began: the rebase of the second failed, and
+  every failed rebase was called a conflict. It showed once in three runs on Linux, and never in
+  over a hundred here. The experiment that explained it showed more: a rebase that fails at its last
+  move leaves the workspace on no branch, and giving the rebase up does not undo that. A rebase is
+  now a conflict only when git leaves files unmerged. Any other failure is tried again from a
+  workspace put back on its branch, and fails the order when it goes on. 17 of 17 deliberate wrong
+  changes are caught, by tests that wait for nothing.
 - What this does not show. Three requests are three, and they were chosen: small, one step each, at
   the edges of boros. Nothing here says how boros does with a request of several steps, or with its
   own rules, which this installation holds back from it.

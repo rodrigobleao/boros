@@ -101,8 +101,11 @@ describe("with real git and a real database, the process dying at any call to th
 const left = requestOf("left", { title: "Add the left half", path: "left.txt", content: "left\n" });
 const right = requestOf("right", { title: "Add the right half", path: "right.txt", content: "right\n" });
 
-/** Four calls for the request that gets there first, and five for the other: its run, gates, commit, rebase and gates again. */
-const CALLS_WITH_A_REBASE = 9;
+/**
+ * Four calls for the request that gets there first, and six for the other: its run, gates, commit,
+ * rebase, the gates again, and the gates once more because they refused it.
+ */
+const CALLS_WITH_A_REBASE = 10;
 const everyDeathWithARebase: Death[] = Array.from(
   { length: CALLS_WITH_A_REBASE },
   (_, index) => index + 1,

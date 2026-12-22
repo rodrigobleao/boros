@@ -11,6 +11,7 @@ import {
 import { checkoutAt, restoreLink } from "./checkout.ts";
 import { exportTree } from "./export.ts";
 import { type Bound, git, gitOutput } from "./git.ts";
+import { backOnBranch, REBASE_RETRIES, type Retries, rebaseOn } from "./rebase.ts";
 
 /** Every stream works on its own branch, under this prefix. */
 const BRANCH_PREFIX = "boros/";
@@ -134,12 +135,17 @@ async function isAncestor(repository: string, ancestor: string, descendant: stri
  */
 export class GitWorkspaces implements Workspaces {
   private readonly workspacesDir: string;
+  private readonly retries: Retries;
   /** The last operation on each repository that the others must not overlap. */
   private readonly turns = new Map<string, Promise<unknown>>();
 
-  /** `workspacesDir` is the folder that holds one workspace per stream. */
-  constructor(workspacesDir: string) {
+  /**
+   * `workspacesDir` is the folder that holds one workspace per stream. `retries` says how a rebase
+   * that git could not carry out is tried again.
+   */
+  constructor(workspacesDir: string, retries: Retries = REBASE_RETRIES) {
     this.workspacesDir = resolve(workspacesDir);
+    this.retries = retries;
   }
 
   private pathOf(stream: StreamId): string {
@@ -301,8 +307,10 @@ export class GitWorkspaces implements Workspaces {
     verified: CommitId,
   ): Promise<IntegrationOutcome> {
     const checkout = await this.existing(project, stream);
-    // A rebase that a dead process left half done would make every later step fail.
-    await inside(checkout, ["rebase", "--abort"]);
+    const branch = `${BRANCH_PREFIX}${stream}`;
+    // A rebase that a dead process left half done, or done and off its branch, would make every
+    // later step fail or speak of a commit that the branch does not have.
+    await backOnBranch(checkout, branch);
     const trunkRef = `refs/heads/${project.trunk}`;
     const head = await headOf(checkout);
     const trunk = await gitOutput(project.repository, ["rev-parse", trunkRef]);
@@ -315,13 +323,7 @@ export class GitWorkspaces implements Workspaces {
       const advanced = await git(project.repository, ["update-ref", trunkRef, head, trunk]);
       if (advanced.ok) return { kind: "merged", commit: head };
     }
-    return this.rebase(checkout, project.trunk);
-  }
-
-  private async rebase(checkout: Bound, trunk: string): Promise<IntegrationOutcome> {
-    const rebased = await inside(checkout, ["rebase", "--quiet", trunk]);
-    if (rebased.ok) return { kind: "rebased", head: await headOf(checkout) };
-    await inside(checkout, ["rebase", "--abort"]);
-    return { kind: "conflict" };
+    const outcome = await rebaseOn(checkout, branch, project.trunk, this.retries);
+    return outcome === "conflict" ? { kind: "conflict" } : { kind: "rebased", head: await headOf(checkout) };
   }
 }

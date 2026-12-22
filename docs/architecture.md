@@ -243,5 +243,9 @@ Everything boros knows is in the store, so the process may be killed and started
   arrives twice, or after the stream moved on, is refused by the rules of the stream.
 - Only the commit that passed the gates may enter the trunk. If the branch moved after it was verified,
   the gates run again.
+- A git that boros started may still be at work in a workspace a moment after boros died. The next
+  boros puts the workspace back on the branch of its stream before it takes the stream to the trunk,
+  and a rebase that git could not carry out is tried again. Only a rebase that leaves files unmerged
+  is a conflict: one that goes on failing for another reason fails the order, and says what git said.
 
 `docs/adr/0009-effects-run-at-least-once.md` has the reasons and the case that led to the last rule.
