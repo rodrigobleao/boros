@@ -23,6 +23,7 @@ how to fix it.
 | `packages/application` | Use cases and ports. As pure as the kernel: it reaches the world through ports. |
 | `packages/adapters/*`  | One adapter per folder. An adapter implements ports for one technology.         |
 | `packages/jobs`        | Processes that outlive boros. Runs and gates are jobs.                          |
+| `packages/api`         | The HTTP API. Its document is made from its list of routes.                     |
 | `packages/cli`         | The command line, and the only place that wires adapters together.              |
 | `tools/verify`         | Checks that a linter cannot express.                                            |
 | `lint-rules`           | Custom lint rules and their fixtures.                                           |

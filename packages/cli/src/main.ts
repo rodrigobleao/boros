@@ -1,11 +1,12 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { type Application, type ProjectConfig, ProjectConfigSchema } from "@boros/application";
 import { overview, RequestSchema, submit, work } from "./commands.ts";
 import { compose } from "./compose.ts";
-import { DEFAULT_DATA_DIR, EXIT_FAILED, EXIT_OK, EXIT_USAGE, USAGE } from "./constants.ts";
+import { ACCESS_FILE, DEFAULT_DATA_DIR, EXIT_FAILED, EXIT_OK, EXIT_USAGE, USAGE } from "./constants.ts";
 import { quotaLines } from "./quota.ts";
+import { addToken, DEFAULT_LISTEN, loadAccess, serve } from "./serve.ts";
 import { loadSettings } from "./settings.ts";
 import { stopAll } from "./stop.ts";
 
@@ -21,9 +22,19 @@ type Invocation = {
   readonly command: string | undefined;
   readonly argument: string | undefined;
   readonly dataDir: string;
-  readonly projectFile: string | undefined;
+  readonly projectFiles: readonly string[];
   readonly policyFile: string | undefined;
   readonly wait: boolean;
+  /** The file that says who may call the API. */
+  readonly accessFile: string;
+  readonly listen: string;
+  /** What a new token is for: whose it is, and what it may do. */
+  readonly token: {
+    readonly name: string | undefined;
+    readonly organization: string | undefined;
+    readonly kind: string;
+    readonly grants: readonly string[];
+  };
 };
 
 function invocation(): Invocation {
@@ -31,20 +42,57 @@ function invocation(): Invocation {
     allowPositionals: true,
     options: {
       data: { type: "string" },
-      project: { type: "string" },
+      project: { type: "string", multiple: true },
       policy: { type: "string" },
       wait: { type: "boolean", default: false },
+      access: { type: "string" },
+      listen: { type: "string" },
+      name: { type: "string" },
+      organization: { type: "string" },
+      kind: { type: "string" },
+      grant: { type: "string", multiple: true },
     },
   });
   const [command, argument] = positionals;
+  const dataDir = resolve(values.data ?? DEFAULT_DATA_DIR);
   return {
     command,
     argument,
-    dataDir: resolve(values.data ?? DEFAULT_DATA_DIR),
-    projectFile: values.project,
+    dataDir,
+    projectFiles: values.project ?? [],
     policyFile: values.policy,
     wait: values.wait,
+    accessFile: values.access ?? join(dataDir, ACCESS_FILE),
+    listen: values.listen ?? DEFAULT_LISTEN,
+    token: {
+      name: values.name,
+      organization: values.organization,
+      kind: values.kind ?? "person",
+      grants: values.grant ?? [],
+    },
   };
+}
+
+/** Serves the API until the process is told to end, by a signal. */
+async function serveUntilTold(asked: Invocation, app: Application): Promise<number> {
+  const serving = await serve(app, asked.dataDir, loadAccess(asked.accessFile), asked.listen);
+  say(`listening on ${serving.url}`);
+  await new Promise<void>((resolve) => {
+    process.once("SIGTERM", resolve);
+    process.once("SIGINT", resolve);
+  });
+  await serving.close();
+  return EXIT_OK;
+}
+
+/** Makes a token. It needs no project: a token belongs to an organization. */
+function mint(asked: Invocation): number {
+  const { name, organization, kind, grants } = asked.token;
+  if (!name || !organization || grants.length === 0) return EXIT_USAGE;
+  mkdirSync(asked.dataDir, { recursive: true });
+  const token = addToken(asked.accessFile, { name, organization, kind, grants });
+  say(token);
+  return EXIT_OK;
 }
 
 async function carryOut(asked: Invocation, app: Application, project: ProjectConfig): Promise<number> {
@@ -70,19 +118,27 @@ async function carryOut(asked: Invocation, app: Application, project: ProjectCon
     case "quota":
       for (const line of await quotaLines(app.policy.routes.implement.runtime)) say(line);
       return EXIT_OK;
+    case "serve":
+      return serveUntilTold(asked, app);
     default:
       return EXIT_USAGE;
   }
 }
 
+/** A project as its file says it. Git runs inside the repository, so its path must not depend on where boros was started. */
+function projectFrom(file: string): ProjectConfig {
+  const written = ProjectConfigSchema.parse(readJson(file));
+  return { ...written, repository: resolve(written.repository) };
+}
+
 async function main(): Promise<number> {
   const asked = invocation();
-  if (!asked.command || !asked.projectFile) return EXIT_USAGE;
-  const written = ProjectConfigSchema.parse(readJson(asked.projectFile));
-  // Git runs inside the repository, so every path it is given must not depend on where boros was started.
-  const project = { ...written, repository: resolve(written.repository) };
+  if (asked.command === "token") return mint(asked);
+  const [project, ...others] = asked.projectFiles.map(projectFrom);
+  // Only the API speaks of more than one project: every other command is about the one it is given.
+  if (!asked.command || !project || (others.length > 0 && asked.command !== "serve")) return EXIT_USAGE;
   const settings = loadSettings(asked.dataDir, asked.policyFile);
-  const app = compose({ dataDir: asked.dataDir, project, settings });
+  const app = compose({ dataDir: asked.dataDir, project, others, settings });
   try {
     return await carryOut(asked, app, project);
   } finally {

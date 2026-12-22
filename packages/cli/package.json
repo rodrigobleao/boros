@@ -11,6 +11,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@boros/api": "workspace:*",
     "@boros/application": "workspace:*",
     "@boros/gates-command": "workspace:*",
     "@boros/jobs": "workspace:*",

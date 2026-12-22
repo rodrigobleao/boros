@@ -95,10 +95,22 @@ unit in the name and one line saying why this value.
 | `packages/adapters/runtime-codex`    | Phase 2 | A run carried out by the command line of Codex                       |
 | `packages/adapters/sandbox-srt`      | Phase 2 | The sandbox that holds the commands of the gates                     |
 | `packages/adapters/gates-command`    | Phase 1 | Gates that are commands of the project, each one a job               |
+| `packages/api`                       | Phase 4 | The HTTP API: requests in, streams and the trail of what happened    |
 | `packages/cli`                       | Phase 1 | The `boros` command, the process of a run, the wiring of adapters    |
 | `tools/verify`                       | Phase 0 | Repository rules                                                     |
 
-The API arrives in phase 4.
+## Who may ask
+
+The command line belongs to whoever can run it on the machine. The API is for everyone else, and every
+call to it comes from a principal of one organization, proved by a token.
+
+- A principal has grants: a role in one project, or in all of them. A viewer reads, a requester also
+  asks for work, an admin also reads the trail. The rule is in the kernel.
+- The store reads one organization at a time. What belongs to another is answered as not found.
+- The trail of an organization is what it asked, with who asked and what came of it, and what happened.
+  It is exported as lines of JSON in the order it was recorded.
+
+`docs/adr/0015-the-api-answers-one-organization-at-a-time.md` has the reasons, and what is not built.
 
 ## The life of a request
 

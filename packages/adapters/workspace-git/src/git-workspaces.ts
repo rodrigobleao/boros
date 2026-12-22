@@ -202,17 +202,25 @@ export class GitWorkspaces implements Workspaces {
   }
 
   /**
-   * The newest commit of the branch that boros made for this stream, or the commit where the branch
-   * left the trunk when there is none yet. Everything after it was not sealed by boros.
+   * Where the commit of a step goes: on top of the newest commit that boros made for another step
+   * of this stream, or on the commit where the branch left the trunk when there is none. Everything
+   * after that belongs to this step, whoever committed it.
    */
-  private async lastOwn(checkout: Bound, project: ProjectConfig, stream: StreamId): Promise<string> {
+  private async baseOf(
+    checkout: Bound,
+    project: ProjectConfig,
+    stream: StreamId,
+    step: number,
+  ): Promise<string> {
     const fork = await outputInside(checkout, ["merge-base", "HEAD", project.trunk]);
     // `%x00` asks git for the byte that ends an entry: an argument cannot hold that byte itself.
     const listed = ["log", "--first-parent", "--format=%H%n%B%x00", `${fork}..HEAD`];
     const commits = (await outputInside(checkout, listed)).split(ENTRY_END);
+    const ofThisStep = `${ownMark(stream)}step ${step} `;
     for (const commit of commits) {
       const [id = "", ...message] = commit.trim().split("\n");
-      if (message.some((line) => line.startsWith(ownMark(stream)))) return id;
+      const marks = message.filter((line) => line.startsWith(ownMark(stream)));
+      if (marks.some((line) => !line.startsWith(ofThisStep))) return id;
     }
     return fork;
   }
@@ -222,14 +230,11 @@ export class GitWorkspaces implements Workspaces {
     const trailer = trailerOf(stream, label);
     const lastMessage = await outputInside(checkout, ["log", "-1", "--format=%B"]);
     if (lastMessage.split("\n").includes(trailer)) return headOf(checkout);
-    // A run is told to leave its work uncommitted. If it committed all the same, the branch goes
-    // back to the last commit that boros made, with the work kept, and boros makes the commit.
-    await outputInside(checkout, [
-      "reset",
-      "--soft",
-      "--quiet",
-      await this.lastOwn(checkout, project, stream),
-    ]);
+    // A step ends in one commit, which boros makes. The branch goes back to where the step began,
+    // with the work kept: a commit that the run made by itself is folded in, and so is the commit
+    // of this same step from before a review sent the work back.
+    const base = await this.baseOf(checkout, project, stream, label.step);
+    await outputInside(checkout, ["reset", "--soft", "--quiet", base]);
     await outputInside(checkout, ["add", "--all"]);
     const nothingToCommit = (await inside(checkout, ["diff", "--cached", "--quiet"])).ok;
     if (!nothingToCommit) {

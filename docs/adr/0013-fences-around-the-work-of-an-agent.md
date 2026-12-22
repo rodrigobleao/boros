@@ -38,9 +38,9 @@ its workspace, paths it may never read, hosts it may reach. Each fence below is 
   The sandbox of Claude Code lets git write the repository of the folder it works in, which is
   outside the workspace. A real run showed it: an agent committed its work by itself. Whoever can
   write there can also move the trunk, with no gate and no review.
-- The commits of a stream are made by boros. When a run commits all the same, sealing the step folds
-  that commit into the one that boros makes, so the history of a stream is the same whatever the
-  runtime allowed.
+- The commits of a stream are made by boros, one for each step. When a run commits all the same,
+  sealing the step folds that commit into the one that boros makes, so the history of a stream is the
+  same whatever the runtime allowed. A step that is sealed again after a review keeps one commit too.
 - The machine adds to the isolation what no policy can remove: the keys and tokens of the home folder,
   private folders and the database of boros.
 

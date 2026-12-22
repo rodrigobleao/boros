@@ -1,0 +1,124 @@
+import { createHash } from "node:crypto";
+import { handleCommand, type ProjectConfig } from "@boros/application";
+import {
+  CommandIdSchema,
+  IntentSchema,
+  PlanSchema,
+  type StreamCommand,
+  type StreamId,
+  StreamIdSchema,
+} from "@boros/kernel";
+import { z } from "zod";
+import { ACCEPTED, DEFAULT_PAGE, DERIVED_ID_CHARS, MAX_PAGE, OK } from "./constants.ts";
+import { conflict, notFound } from "./problem.ts";
+import type { Call, Reply } from "./route.ts";
+import { viewOf } from "./views.ts";
+
+/** A request for work: what is wanted and, for whoever already knows them, the steps. */
+export const WorkRequestSchema = z.strictObject({
+  intent: IntentSchema,
+  /** The steps to carry out. Left out, boros plans them. */
+  steps: PlanSchema.optional(),
+  /** A name for the stream, chosen by the client. Left out, boros names it. */
+  stream: StreamIdSchema.optional(),
+});
+
+export const SubmittedSchema = z.object({
+  stream: StreamIdSchema,
+  /** `duplicate` when this very request was already received: nothing happened the second time. */
+  result: z.enum(["accepted", "duplicate"]),
+});
+
+export const PageSchema = z.strictObject({
+  /** The position after which to read. Zero, or nothing, reads from the start. */
+  after: z.coerce.number().int().nonnegative().default(0),
+  limit: z.coerce.number().int().positive().max(MAX_PAGE).default(DEFAULT_PAGE),
+});
+
+function projectOf(call: Call): ProjectConfig {
+  if (!call.project) throw notFound("project");
+  return call.project;
+}
+
+/**
+ * An id made from the key that the client chose, so that the same request sent twice is the same
+ * command on the same stream. The key of one caller never meets the key of another.
+ */
+function derived(call: Call, key: string, purpose: string): string {
+  const { organization, actor } = call.principal;
+  const text = [purpose, organization, actor.kind, actor.id, key].join("\n");
+  return createHash("sha256").update(text).digest("hex").slice(0, DERIVED_ID_CHARS);
+}
+
+export function submitWork(call: Call): Reply {
+  const project = projectOf(call);
+  const request = WorkRequestSchema.parse(call.body);
+  const key = call.idempotencyKey;
+  const { app } = call;
+  const stream = request.stream ?? StreamIdSchema.parse(key ? derived(call, key, "stream") : app.ids.next());
+  const command: StreamCommand = request.steps
+    ? { type: "PlanStream", intent: request.intent, plan: request.steps }
+    : { type: "OpenStream", intent: request.intent };
+  const meta = {
+    id: CommandIdSchema.parse(key ? derived(call, key, "command") : app.ids.next()),
+    organization: project.organization,
+    project: project.id,
+    actor: call.principal.actor,
+    issuedAt: app.clock.now(),
+  };
+  const result = app.store.transaction((tx) => handleCommand(app, tx, meta, stream, command));
+  if (result.kind === "refused" || result.kind === "rejected") {
+    throw conflict(`There is already a stream named ${stream}. Choose another name, or leave the name out.`);
+  }
+  if (result.kind === "accepted") call.onWork();
+  return { status: result.kind === "accepted" ? ACCEPTED : OK, body: { stream, result: result.kind } };
+}
+
+export function listStreams(call: Call): Reply {
+  const { organization, id: project } = projectOf(call);
+  const streams = call.app.store.transaction((tx) =>
+    tx.streamsOf({ organization, project }).flatMap((stream) => viewOf(tx.eventsOf(stream)) ?? []),
+  );
+  return { status: OK, body: { streams } };
+}
+
+/** The events of a stream of this project. A stream of another project, or of another organization, is not found. */
+function historyIn(call: Call, stream: StreamId) {
+  const { organization, id: project } = projectOf(call);
+  const history = call.app.store.transaction((tx) => tx.eventsOf(stream));
+  const first = history[0]?.meta;
+  if (!first || first.organization !== organization || first.project !== project) throw notFound("stream");
+  return history;
+}
+
+function streamIn(call: Call): StreamId {
+  const named = StreamIdSchema.safeParse(call.params["stream"]);
+  if (!named.success) throw notFound("stream");
+  return named.data;
+}
+
+export function showStream(call: Call): Reply {
+  const view = viewOf(historyIn(call, streamIn(call)));
+  if (!view) throw notFound("stream");
+  return { status: OK, body: view };
+}
+
+export function listEvents(call: Call): Reply {
+  return { status: OK, body: { events: historyIn(call, streamIn(call)) } };
+}
+
+/** Everything that happened in the organization of the caller, in the order it was recorded. */
+export function exportEvents(call: Call): Reply {
+  const { after, limit } = PageSchema.parse(call.query);
+  const { organization } = call.principal;
+  const rows = call.app.store.transaction((tx) => tx.eventsAfter(organization, after, limit));
+  return { status: OK, lines: rows.map(({ position, value }) => ({ position, ...value })) };
+}
+
+/** Everything the organization of the caller asked of boros, also what was refused. */
+export function exportCommands(call: Call): Reply {
+  const { after, limit } = PageSchema.parse(call.query);
+  const { organization } = call.principal;
+  const rows = call.app.store.transaction((tx) => tx.commandsAfter(organization, after, limit));
+  return { status: OK, lines: rows.map(({ position, value }) => ({ position, ...value })) };
+}

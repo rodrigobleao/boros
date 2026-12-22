@@ -25,6 +25,8 @@ function skill(name: string): string {
 export type Installation = {
   readonly dataDir: string;
   readonly project: ProjectConfig;
+  /** The other projects that this boros works on, when it serves more than one. */
+  readonly others?: readonly ProjectConfig[];
   /** The settings to work under. Read from the data folder when not given. */
   readonly settings?: Settings;
 };
@@ -33,15 +35,14 @@ export type Installation = {
  * Builds the application with real adapters. This is the only place that knows which adapter
  * stands behind each port.
  */
-export function compose({ dataDir, project, settings }: Installation): Application {
+export function compose({ dataDir, project, others, settings }: Installation): Application {
   mkdirSync(dataDir, { recursive: true });
+  const projects = [project, ...(others ?? [])];
   const { policy, isolation: tuned } = settings ?? loadSettings(dataDir);
   const onThisMachine = isolationOn(tuned, deniedOnThisMachine(homedir(), dataDir));
-  // The gates run in a sandbox built once, so the repository is kept out of their reach here.
-  const isolation = {
-    ...onThisMachine,
-    protectedPaths: [...onThisMachine.protectedPaths, project.repository],
-  };
+  // The gates run in a sandbox built once, so every repository is kept out of their reach here.
+  const repositories = projects.map((each) => each.repository);
+  const isolation = { ...onThisMachine, protectedPaths: [...onThisMachine.protectedPaths, ...repositories] };
   // The gates run what an agent wrote, so they are held to the limits of a run.
   const held = isolation.gates === "sandboxed" ? { wrap: sandboxFor(isolation) } : {};
   return {
@@ -49,7 +50,7 @@ export function compose({ dataDir, project, settings }: Installation): Applicati
     clock: { now: () => InstantSchema.parse(Date.now()) },
     ids: { next: () => randomUUID() },
     policy,
-    projects: { find: (id) => (id === project.id ? project : undefined) },
+    projects: { find: (id) => projects.find((each) => each.id === id) },
     runtime: new ProcessRuntime(join(dataDir, RUNS_FOLDER), (dir) => nodeJob(RUNNER_MAIN, [dir])),
     workspaces: new GitWorkspaces(join(dataDir, WORKSPACES_FOLDER)),
     gates: new CommandGates(join(dataDir, EVIDENCE_FOLDER), held),

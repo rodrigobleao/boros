@@ -1,3 +1,9 @@
+/** The version of this boros. A release takes its number from the tag it is built from. */
+export const VERSION = "0.5.0-alpha.0";
+
+/** The file that says who may call the API, in the data folder, unless another is named. */
+export const ACCESS_FILE = "access.yaml";
+
 /** Where boros keeps its database, the workspaces and the evidence, unless told otherwise. */
 export const DEFAULT_DATA_DIR = ".boros";
 
@@ -29,4 +35,11 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
   status                  list the streams, where each one is and what it consumed
   stop                    end the runs and the gates under way; the next run starts them again
   quota                   say how much of the plan of the runtime is used, without spending any
+  serve                   serve the API and work on what it is asked, until it is told to end
+                            [--listen <host:port>] [--access <access.yaml>]
+                            --project may be given several times, once for each project
+  token                   make a token for the API and show it once
+                            --name <who> --organization <id> --grant <project|*>:<role> ...
+                            [--kind person|service] [--access <access.yaml>]
+                            a role is viewer, requester or admin
 `;

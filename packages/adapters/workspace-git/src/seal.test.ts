@@ -73,13 +73,18 @@ describe("sealing a step", () => {
     expect(commit).toBe(await commitAt(project.repository, "main"));
   });
 
-  it("commits again when the same step and attempt are sealed for another ask, as after a review", async () => {
+  it("commits the fix when the same step and attempt are sealed for another ask, as after a review", async () => {
     const first_ = await work(first, "model.txt", "a book\n");
     const { path } = await workspaces.locate(project, first);
     writeFileSync(join(path, "model.txt"), "a book, fixed after the review\n");
 
     const second_ = await workspaces.seal(project, first, { ...label, ask: 7 });
     expect(second_).not.toBe(first_);
+    // The step is still one commit: the fix went into it, not on top of it.
+    expect(await subjectsOf(project.repository, "boros/stream-1")).toEqual([
+      "Add the book model",
+      "Start the project",
+    ]);
     expect(await fileAt(project.repository, "boros/stream-1", "model.txt")).toBe(
       "a book, fixed after the review",
     );

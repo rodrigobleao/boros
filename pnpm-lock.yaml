@@ -303,6 +303,18 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
 
+  packages/api:
+    dependencies:
+      '@boros/application':
+        specifier: workspace:*
+        version: link:../application
+      '@boros/kernel':
+        specifier: workspace:*
+        version: link:../kernel
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+
   packages/application:
     dependencies:
       '@boros/kernel':
@@ -314,6 +326,9 @@ importers:
 
   packages/cli:
     dependencies:
+      '@boros/api':
+        specifier: workspace:*
+        version: link:../api
       '@boros/application':
         specifier: workspace:*
         version: link:../application
