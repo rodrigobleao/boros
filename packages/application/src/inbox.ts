@@ -18,6 +18,7 @@ export type WaitingRequest = {
   readonly command: CommandId;
   /** Who asked, as the place names them. */
   readonly by: ActorId;
+  /** What was asked: a title, which is never blank, and the rest, which may be empty. */
   readonly title: string;
   readonly body: string;
 };
@@ -55,7 +56,7 @@ export type Intake = {
 /** What stands between the title of a request and the rest of it: a blank line. */
 const AFTER_TITLE = "\n\n";
 
-/** How a line ends in what a page of the web sends: a return, then the new line. The intent keeps the new line. */
+/** How a line ends in what a page of the web sends: a return and a new line. An intent keeps the second. */
 const RETURN_AND_NEW_LINE = "\r\n";
 
 // unobservable: the kernel always says how long an intent may be, so no test finds this value missing

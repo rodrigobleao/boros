@@ -32,7 +32,7 @@ export class FakeInbox implements Inbox {
   readings = 0;
   /** What reading the inbox does besides answering: nothing, unless a test makes it fail. */
   onWaiting: (project: ProjectConfig) => void = () => {};
-  /** What saying that a request was taken does besides being written: nothing, unless a test makes it fail. */
+  /** What saying that a request was taken does besides being written: nothing, unless a test says so. */
   onAcknowledge: (request: WaitingRequest) => void | Promise<void> = () => {};
 
   /** Someone asks for work in the place of a project. */
