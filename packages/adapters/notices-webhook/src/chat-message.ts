@@ -1,0 +1,44 @@
+import type { Notice } from "@boros/application";
+import { MICRO_USD_PER_USD } from "@boros/kernel";
+
+/** Enough of a commit id to find it in the log, and short enough to read in a line of chat. */
+const COMMIT_SHOWN_CHARS = 8;
+
+/** Cents, because a cost shown to the tenth of a cent is noise in a message that someone skims. */
+const COST_DIGITS = 2;
+
+function costShown(microUsd: number): string {
+  return `$${(microUsd / MICRO_USD_PER_USD).toFixed(COST_DIGITS)}`;
+}
+
+/** First line only: a detail may run over many, and the message is at most two lines. */
+function firstLine(text: string): string {
+  return text.split("\n", 1)[0]?.trim() ?? "";
+}
+
+/**
+ * Slack reads `text` as markup: `<!channel>` notifies everyone and `<url|label>` shows a link under
+ * a false name. Its guidance for incoming webhooks is to escape these three characters. The detail
+ * is written in part by agents, so it is escaped.
+ */
+function escaped(text: string): string {
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+
+/**
+ * The notice as the text of a chat message: one line that says which stream and how it ended, and
+ * for work that stopped, a second with why.
+ */
+export function chatMessageOf(notice: Notice): string {
+  const stream = escaped(`${notice.project}/${notice.stream}`);
+  const cost = costShown(notice.usage.costMicroUsd);
+  if (notice.ending === "merged") {
+    const commit = notice.commit === undefined ? "" : ` as ${notice.commit.slice(0, COMMIT_SHOWN_CHARS)}`;
+    return `Stream ${stream} is in the trunk${commit}. Cost: ${cost}.`;
+  }
+  const detail =
+    notice.detail === undefined || firstLine(notice.detail) === ""
+      ? ""
+      : `: ${escaped(firstLine(notice.detail))}`;
+  return `Stream ${stream} is parked. Cost: ${cost}.\nReason: ${notice.reason ?? "unknown"}${detail}`;
+}

@@ -129,12 +129,18 @@ export const ProjectConfigSchema = z
      */
     weeklyBudgetUsd: z.number().min(MIN_WEEKLY_BUDGET_USD).max(MAX_WEEKLY_BUDGET_USD).optional(),
     /**
-     * Where to tell that a stream of the project is over: an address that takes a notice as JSON.
-     * `secretVariable` names a variable of the environment of boros whose value signs each notice.
-     * The secret itself is never written here.
+     * Where to tell that a stream of the project is over. `format` says what the address takes:
+     * `boros`, the default, is the notice as a JSON document; `chat` is a message of one field of
+     * text, as the incoming webhooks of chat tools take. `secretVariable` names a variable of the
+     * environment of boros whose value signs each notice, whatever its form. The secret itself is
+     * never written here.
      */
     notices: z
-      .strictObject({ url: z.url(), secretVariable: z.string().regex(VARIABLE_NAME).optional() })
+      .strictObject({
+        url: z.url(),
+        secretVariable: z.string().regex(VARIABLE_NAME).optional(),
+        format: z.enum(["boros", "chat"]).default("boros"),
+      })
       .optional(),
   })
   .readonly();

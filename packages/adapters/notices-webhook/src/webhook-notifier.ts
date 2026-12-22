@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import type { Notice, Notifier, ProjectConfig } from "@boros/application";
 import { MS_PER_SECOND } from "@boros/kernel";
+import { chatMessageOf } from "./chat-message.ts";
 
 /** A receiver that does not answer in this long is taken for down, and the notice is tried again later. */
 const TIMEOUT_MS = 10 * MS_PER_SECOND;
@@ -14,7 +15,7 @@ export function signatureOf(body: string, secret: string): string {
 }
 
 /**
- * Sends each notice to the address that the project names, as JSON. When the project names a
+ * Sends each notice to the address that the project names, as JSON, or as a chat message when the project asks. When the project names a
  * variable that holds a secret, the notice is signed with it, so that the receiver can tell that
  * boros sent it. A project that names no address gets no notice.
  */
@@ -28,7 +29,7 @@ export class WebhookNotifier implements Notifier {
   async announce(project: ProjectConfig, notice: Notice): Promise<void> {
     const target = project.notices;
     if (!target) return;
-    const body = JSON.stringify(notice);
+    const body = JSON.stringify(target.format === "chat" ? { text: chatMessageOf(notice) } : notice);
     const secret = target.secretVariable === undefined ? undefined : this.environment[target.secretVariable];
     if (target.secretVariable !== undefined && !secret) {
       throw new Error(`The variable ${target.secretVariable}, which signs the notices, is not set.`);

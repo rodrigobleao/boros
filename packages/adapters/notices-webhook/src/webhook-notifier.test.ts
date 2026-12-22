@@ -1,6 +1,7 @@
 import { createServer, type Server } from "node:http";
 import { type Notice, NoticeSchema, ProjectConfigSchema } from "@boros/application";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { chatMessageOf } from "./chat-message.ts";
 import { SIGNATURE_HEADER, signatureOf, WebhookNotifier } from "./webhook-notifier.ts";
 
 type Received = {
@@ -110,5 +111,37 @@ describe("a notice sent to the address of a project", () => {
   it("is not sent at all for a project that names no address", async () => {
     await new WebhookNotifier({}).announce(shop(), notice);
     expect(received).toEqual([]);
+  });
+});
+
+describe("a notice that the project takes as a chat message", () => {
+  it("arrives as JSON with one field of text", async () => {
+    await new WebhookNotifier({}).announce(shop({ url, format: "chat" }), notice);
+    expect(received[0]?.type).toBe("application/json");
+    expect(JSON.parse(received[0]?.body ?? "")).toEqual({ text: chatMessageOf(notice) });
+  });
+
+  it("is signed over the message that was sent", async () => {
+    const notifier = new WebhookNotifier({ SHOP_NOTICES_SECRET: "a secret" });
+    await notifier.announce(shop({ url, format: "chat", secretVariable: "SHOP_NOTICES_SECRET" }), notice);
+    const [got] = received;
+    expect(got?.signature).toBe(signatureOf(got?.body ?? "", "a secret"));
+    expect(got?.signature).not.toBe(signatureOf(JSON.stringify(notice), "a secret"));
+  });
+
+  it("does not follow the receiver to another address", async () => {
+    answerWith = 302;
+    await expect(new WebhookNotifier({}).announce(shop({ url, format: "chat" }), notice)).rejects.toThrow();
+    expect(received).toHaveLength(1);
+  });
+});
+
+describe("the format of the notices in a project file", () => {
+  it("is the document of boros when the file says nothing", () => {
+    expect(shop({ url }).notices?.format).toBe("boros");
+  });
+
+  it("refuses a format that is not known", () => {
+    expect(() => shop({ url, format: "email" })).toThrow();
   });
 });
