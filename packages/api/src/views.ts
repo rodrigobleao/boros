@@ -33,6 +33,10 @@ export const StreamViewSchema = z.object({
   /** Why the stream stopped without reaching the trunk, when it did. */
   reason: ParkReasonSchema.optional(),
   detail: z.string().optional(),
+  /** Where a parked stream was when it stopped, which is where it goes on from if it is taken up again. */
+  stoppedAt: z.string().optional(),
+  /** The commit of the stream that its change is judged by: the one under review, or the one that waits to be let in. */
+  head: CommitIdSchema.optional(),
   /** The commit of the trunk that holds the work, once it is there. */
   commit: CommitIdSchema.optional(),
   /** What boros took for granted when it planned the stream. */
@@ -58,9 +62,17 @@ function waitOf(state: StreamState): Part {
   return { waitingFor: { runtime, until, why } };
 }
 
+/** The commit that the change of a stream is judged by, once its last step is committed. */
+function headOf(state: StreamState): Part {
+  const holder = state.status === "parked" ? state.at : state;
+  return "head" in holder ? { head: holder.head } : {};
+}
+
 function endOf(state: StreamState): Part {
   if (state.status === "merged") return { commit: state.commit };
-  if (state.status === "parked") return { reason: state.reason, detail: state.detail };
+  if (state.status === "parked") {
+    return { reason: state.reason, detail: state.detail, stoppedAt: state.at.status };
+  }
   return state.status === "reviewing" ? { tier: state.tier } : {};
 }
 
@@ -89,6 +101,7 @@ export function viewOf(history: readonly StoredEvent[]): StreamView | undefined 
     ...progressOf(state),
     ...waitOf(state),
     ...endOf(state),
+    ...headOf(state),
     sessions: sessionsOf(history),
     usage: usageOf(history),
     createdAt: first.meta.occurredAt,

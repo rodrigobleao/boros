@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { closeSync, mkdirSync, openSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   ALIVE_FILE,
@@ -13,11 +13,20 @@ import {
   REAP_POLL_MS,
   REAP_TIMEOUT_MS,
   RESULT_FILE,
+  SHARED_STOP_VARIABLE,
   SLOWEST_POLL_MS,
   SPAWNED_FILE,
   STARTUP_GRACE_MS,
 } from "./constants.ts";
-import { lastSignOfLife, recordOf, resultOf, spawnedAt, writeWhole } from "./job-files.ts";
+import {
+  isStopped,
+  lastSignOfLife,
+  recordOf,
+  resultOf,
+  spawnedAt,
+  stopMarkOf,
+  writeWhole,
+} from "./job-files.ts";
 import { kill, killGroup, type Member, membersOf, startOf } from "./process-table.ts";
 
 /** What to run as a job. The folder of the job is not added: put it in the arguments if the program needs it. */
@@ -26,6 +35,11 @@ export type JobCommand = {
   readonly args: readonly string[];
   readonly cwd?: string;
   readonly env?: Readonly<Record<string, string | undefined>>;
+  /**
+   * A file that stops the job once it exists, besides the mark of its own folder: the mark that
+   * several jobs share, such as the gates of one round, which are stopped together.
+   */
+  readonly sharedStop?: string;
 };
 
 /**
@@ -128,9 +142,13 @@ async function named(dir: string, pid: number | undefined, ended: Promise<void>)
 /**
  * Starts a job in a folder, in a group of processes of its own, with its output in a file. It goes
  * on if the process that started it dies. Whatever an earlier job left running in the folder is
- * ended first, so there is never more than one.
+ * ended first, so there is never more than one. A job that was told to stop does not start.
  */
 export async function startJob(dir: string, command: JobCommand): Promise<void> {
+  // Before anything else: the folder of a job that was stopped is left as it is.
+  if (isStopped(dir, command.sharedStop)) {
+    throw new Error(`The job in ${dir} was stopped and does not start.`);
+  }
   await reapJob(dir);
   mkdirSync(dir, { recursive: true });
   for (const file of FILES_OF_A_RUN) rmSync(join(dir, file), { force: true });
@@ -139,7 +157,11 @@ export async function startJob(dir: string, command: JobCommand): Promise<void> 
   try {
     const child = spawn(command.program, [...command.args], {
       ...(command.cwd === undefined ? {} : { cwd: command.cwd }),
-      env: { ...(command.env ?? process.env), [LEADER_VARIABLE]: "1" },
+      env: {
+        ...(command.env ?? process.env),
+        [LEADER_VARIABLE]: "1",
+        ...(command.sharedStop === undefined ? {} : { [SHARED_STOP_VARIABLE]: command.sharedStop }),
+      },
       detached: true,
       stdio: ["ignore", output, output],
     });
@@ -155,6 +177,34 @@ export async function startJob(dir: string, command: JobCommand): Promise<void> 
   } finally {
     closeSync(output);
   }
+}
+
+/** Whether a job is under way in a folder: spawned a moment ago, or alive. */
+export async function isUnderWay(dir: string): Promise<boolean> {
+  const { state } = await inspectJob(dir);
+  return state === "running" || state === "starting";
+}
+
+/**
+ * Leaves the mark that stops the job of a folder, or every job that shares the folder as their
+ * mark. A job that has not started never will, and one that is about to name itself ends when it does.
+ */
+export function markStopped(dir: string): void {
+  const mark = stopMarkOf(dir);
+  mkdirSync(dirname(mark), { recursive: true });
+  writeFileSync(mark, "");
+}
+
+/**
+ * Stops the job of a folder for good. One that runs is ended with everything it started, and one
+ * that has not started never will. A job that was spawned a moment ago is waited for until it names
+ * itself, which is when it sees the mark and ends, or until it is clear that it never will.
+ */
+export async function stopJob(dir: string): Promise<void> {
+  markStopped(dir);
+  const pause = pauses();
+  while ((await inspectJob(dir)).state === "starting") await pause();
+  await reapJob(dir);
 }
 
 /**

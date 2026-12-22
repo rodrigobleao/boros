@@ -106,8 +106,9 @@ unit in the name and one line saying why this value.
 The command line belongs to whoever can run it on the machine. The API is for everyone else, and every
 call to it comes from a principal of one organization, proved by a token.
 
-- A principal has grants: a role in one project, or in all of them. A viewer reads, a requester also
-  asks for work, an admin also reads the trail. The rule is in the kernel.
+- A principal has grants: a role in one project, or in all of them. A viewer reads. A requester also
+  asks for work, stops it and takes up again what stopped. An admin also lets into the trunk what boros
+  does not take there by itself, and reads the trail. The rule is in the kernel.
 - The store reads one organization at a time. What belongs to another is answered as not found.
 - The trail of an organization is what it asked, with who asked and what came of it, and what happened.
   It is exported as lines of JSON in the order it was recorded.
@@ -144,10 +145,28 @@ the change a risk tier, from the paths and the size, with the rules of the polic
 - From that tier on, another model reads it first. The reviewer may change nothing, and only a finding
   with evidence sends the work back. The fix is read again against those findings. After the rounds of
   the policy the work goes once to the strongest model, and then the stream is parked.
-- Above the tier that boros takes into the trunk by itself, the work is done, kept on its branch and
-  parked. Nobody is asked.
+- Above the tier that boros takes into the trunk by itself, the work is done, read by the reviewer when
+  its tier asks for one, kept on its branch and parked. Nobody is asked.
 
 `docs/adr/0014-a-change-is-held-to-its-tier.md` has the reasons.
+
+## Stopping a stream, and taking it up again
+
+boros waits for nobody, and whoever answers for the work may still speak at any moment. There are three
+orders, on the command line and in the API.
+
+- **Cancel** parks a stream where it is. What it was waiting for is given up in the same transaction,
+  and the run or the gates under way are ended. A stream that is entering the trunk is not cancelled.
+- **Resume** takes a parked stream up again. It keeps where it stopped: work that was refused is done
+  again with what was found, a run that was stopped midway goes on from its work, and anything else is
+  asked for again as it was. It spends nothing while the budget of the stream is spent.
+- **Authorize** lets into the trunk the commit that waits for it. It may name that commit, and it takes
+  an admin.
+
+A job that is stopped gets a mark in its folder that is never taken away, so it does not run later
+either. A boros that starts ends whatever no pending effect waits for.
+
+`docs/adr/0017-a-stream-can-be-stopped-taken-up-again-and-let-in.md` has the reasons.
 
 ## A run
 

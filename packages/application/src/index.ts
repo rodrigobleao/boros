@@ -22,6 +22,8 @@ export type {
   SealLabel,
   Skills,
   StoredEvent,
+  UnderWay,
+  Work,
   WorkStore,
   WorkspaceRef,
   Workspaces,
@@ -57,4 +59,6 @@ export {
   type RunVerdict,
   RunVerdictSchema,
 } from "./run-contract.ts";
+export { type Steering, steer } from "./steer.ts";
 export { Turns } from "./turns.ts";
+export { stopStrays, workOf } from "./work.ts";

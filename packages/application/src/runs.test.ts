@@ -3,13 +3,8 @@ import { describe, expect, it } from "vitest";
 import { sessionsOf, usageOf } from "./history.ts";
 import { ProjectConfigSchema } from "./project.ts";
 import { nextWake, runUntilIdle } from "./run.ts";
-import {
-  handClock,
-  TEST_POLICY,
-  TEST_PROJECT,
-  type TestApplication,
-  testApplication,
-} from "./testing/fakes.ts";
+import { handClock } from "./testing/clocks.ts";
+import { TEST_POLICY, TEST_PROJECT, type TestApplication, testApplication } from "./testing/fakes.ts";
 import { historyOf, oneStep, open, plan, statusOf, stream, twoSteps } from "./testing/requests.ts";
 
 describe("a run", () => {
@@ -209,7 +204,7 @@ describe("a project whose workspace has to be made ready", () => {
     await runUntilIdle(app);
 
     expect(app.world.requests).toEqual([]);
-    expect(await statusOf(app, stream)).toEqual({
+    expect(await statusOf(app, stream)).toMatchObject({
       status: "parked",
       reason: "effect_failed",
       detail: "The workspace could not be made ready: install failed. the registry is unreachable",

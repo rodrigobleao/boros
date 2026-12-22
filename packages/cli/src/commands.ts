@@ -10,8 +10,11 @@ import {
   type ReachedCap,
   reportOf,
   runUntilIdle,
+  type Steering,
   sessionsOf,
   stateOf,
+  steer,
+  stopStrays,
   usageOf,
   type WorkReport,
 } from "@boros/application";
@@ -94,12 +97,34 @@ export async function submit(
 }
 
 /**
+ * Tells a stream what its owner says from the command line: stop, go on, or enter the trunk. A
+ * stream that is stopped has its work ended at once, also when another boros is the one working.
+ */
+export function tell(
+  app: Application,
+  project: ProjectConfig,
+  stream: StreamId,
+  command: Steering,
+): Promise<CommandResult> {
+  const meta = {
+    id: CommandIdSchema.parse(app.ids.next()),
+    organization: project.organization,
+    project: project.id,
+    actor: ActorSchema.parse({ kind: "person", id: OWNER }),
+    issuedAt: app.clock.now(),
+  };
+  return steer(app, meta, stream, command);
+}
+
+/**
  * Works until nothing is left to do, as the only process in the data folder. With `wait`, a stream
  * whose runtime refused work is not left behind: boros sleeps until the runtime takes work again.
  */
 export async function work(app: Application, dataDir: string, wait = false): Promise<void> {
   const lock = await acquireInstanceLock(dataDir);
   try {
+    // What a boros that died left under way for a stream that no longer waits for it is ended first.
+    await stopStrays(app);
     for (;;) {
       await runUntilIdle(app);
       const wake = wait ? await nextWake(app) : undefined;

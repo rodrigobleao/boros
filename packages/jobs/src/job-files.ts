@@ -1,7 +1,17 @@
-import { closeSync, fsyncSync, openSync, readFileSync, renameSync, statSync, writeSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  fsyncSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeSync,
+} from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { ALIVE_FILE, JOB_FILE, RESULT_FILE, SPAWNED_FILE } from "./constants.ts";
+import { ALIVE_FILE, JOB_FILE, RESULT_FILE, SPAWNED_FILE, STOP_FILE } from "./constants.ts";
 
 /** Who a job is: its process, and when that process started. Written by the job itself. */
 export const JobRecordSchema = z.object({
@@ -50,6 +60,27 @@ export function resultOf(dir: string): { readonly result: unknown } | undefined 
 /** When the job was spawned, if it was. */
 export function spawnedAt(dir: string): number | undefined {
   return modifiedAt(join(dir, SPAWNED_FILE));
+}
+
+/** The folders in a folder, by name. None when the folder is not there. */
+export function foldersIn(dir: string): string[] {
+  try {
+    return readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name);
+  } catch {
+    return [];
+  }
+}
+
+/** Where the mark goes that stops the job of a folder, or every job that shares the folder as their mark. */
+export function stopMarkOf(dir: string): string {
+  return join(dir, STOP_FILE);
+}
+
+/** Whether the job of a folder was told to stop: by its own mark, or by one it shares with others. */
+export function isStopped(dir: string, sharedMark: string | undefined): boolean {
+  return existsSync(stopMarkOf(dir)) || (sharedMark !== undefined && existsSync(sharedMark));
 }
 
 /** The last moment the job is known to have been alive. */

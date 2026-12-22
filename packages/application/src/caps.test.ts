@@ -2,7 +2,8 @@ import { MS_PER_WEEK, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { ProjectConfigSchema } from "./project.ts";
 import { nextWake, runUntilIdle } from "./run.ts";
-import { handClock, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
+import { handClock } from "./testing/clocks.ts";
+import { TEST_PROJECT, testApplication } from "./testing/fakes.ts";
 import { oneStep, plan, statusOf } from "./testing/requests.ts";
 
 const id = (name: string) => StreamIdSchema.parse(name);

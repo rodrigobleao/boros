@@ -79,10 +79,11 @@ describe("a stream that is opened with an intent alone", () => {
 
     const second = told(started(first.after).after, noPlan);
     expect(second.events.map((event) => event.type)).toEqual(["PlanningFailed", "StreamParked"]);
-    expect(second.after).toEqual({
+    expect(second.after).toMatchObject({
       status: "parked",
       reason: "planning_failed",
       detail: "The planning ended 2 times without a plan.",
+      at: { status: "queued", failures: 2 },
     });
   });
 

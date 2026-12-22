@@ -1,6 +1,14 @@
 import type { StreamEvent } from "./events.ts";
 import { FIRST_ATTEMPT, FIRST_STEP, NOTHING_ASKED } from "./plan.ts";
-import { isInFlight, type Progress, progressOf, type StreamState, type StreamStatus } from "./state.ts";
+import { resumed } from "./resume.ts";
+import {
+  isInFlight,
+  isUnfinished,
+  type Progress,
+  progressOf,
+  type StreamState,
+  type StreamStatus,
+} from "./state.ts";
 
 type StateIn<Status extends StreamStatus> = Extract<StreamState, { status: Status }>;
 type EventOf<Type extends StreamEvent["type"]> = Extract<StreamEvent, { type: Type }>;
@@ -40,6 +48,16 @@ function towardsTheTrunk(state: StateIn<"assessing" | "reviewing" | "reverifying
   return { status: "integrating", plan: state.plan, head: state.head, ask: state.ask };
 }
 
+/**
+ * The gates of a step that fail say what the next run has to answer. The gates of a stream that was
+ * rebased say nothing to a run: that stream is not repaired here.
+ */
+function afterGatesFailed(state: StreamState, event: EventOf<"GatesFailed">): StreamState {
+  if (event.purpose === "integration") return from(state, "reverifying", event, (reverifying) => reverifying);
+  const feedback = { kind: "gate_failed", gate: event.gate, detail: event.detail } as const;
+  return from(state, "verifying", event, (verifying) => ({ ...verifying, feedback }));
+}
+
 function afterGatesPassed(state: StreamState, event: EventOf<"GatesPassed">): StreamState {
   if (event.purpose === "step") {
     return from(state, "verifying", event, (verifying) => ({ ...verifying, status: "sealing" }));
@@ -77,6 +95,7 @@ function afterChangeAssessed(state: StreamState, event: EventOf<"ChangeAssessed"
       status: "reviewing",
       head: assessing.head,
       tier: event.tier,
+      because: event.because,
       reviewer: event.reviewer,
       reviewRound: assessing.reviewRound + 1,
       failures: 0,
@@ -88,13 +107,17 @@ function afterChangeAssessed(state: StreamState, event: EventOf<"ChangeAssessed"
 /**
  * A review costs like a run does. An approval moves the stream on. A review that was put off is
  * asked again, not before the instant its runtime gave, and one that ended without a verdict is
- * asked again at once. After one that found problems, the next event says the rest.
+ * asked again at once. One that found problems leaves them for the next run to answer, and the next
+ * event says whether there is one.
  */
 function afterReview(state: StreamState, event: ReviewEnded): StreamState {
   return from(state, "reviewing", event, (reviewing) => {
     if (event.type === "ReviewPassed") return towardsTheTrunk(reviewing);
     const spentMicroUsd = reviewing.spentMicroUsd + event.usage.costMicroUsd;
-    if (event.type === "ReviewRejected") return { ...reviewing, spentMicroUsd };
+    if (event.type === "ReviewRejected") {
+      const feedback = { kind: "review_rejected", findings: event.findings } as const;
+      return { ...reviewing, spentMicroUsd, feedback };
+    }
     if (event.type === "ReviewFailed") {
       return { ...reviewing, spentMicroUsd, failures: reviewing.failures + 1, hold: undefined };
     }
@@ -118,15 +141,6 @@ function afterRetryGranted(state: StreamState, event: EventOf<"StepRetryGranted"
     rescued: state.rescued || event.rescue,
     hold: undefined,
   };
-}
-
-/** A failure alone changes nothing. The next event says what follows: a retry or a parked stream. */
-function unchangedWhile(
-  state: StreamState,
-  event: StreamEvent,
-  allowed: readonly StreamStatus[],
-): StreamState {
-  return allowed.includes(state.status) ? state : inconsistent(state, event);
 }
 
 /** The stream has its steps: the ones its author wrote, or the ones that boros planned from the intent. */
@@ -168,11 +182,32 @@ function afterNoPlan(
   }));
 }
 
-/** A stream may be parked while work is under way, or when it would need a run it cannot pay for. */
+/**
+ * A stream with work ahead of it may be parked at any moment: while work is under way, or when it
+ * would need a run it cannot pay for. It keeps where it stopped.
+ */
 function afterParked(state: StreamState, event: EventOf<"StreamParked">): StreamState {
-  return isInFlight(state) || isIn(state, "ready") || isIn(state, "queued")
-    ? { status: "parked", reason: event.reason, detail: event.detail }
+  return isUnfinished(state)
+    ? { status: "parked", reason: event.reason, detail: event.detail, at: state }
     : inconsistent(state, event);
+}
+
+/**
+ * A parked stream goes on from where it stopped. Not one that waits for an authorization: no log
+ * may let a change in by taking its stream up again.
+ */
+function afterResumed(state: StreamState, event: EventOf<"StreamResumed">): StreamState {
+  return from(state, "parked", event, (parked) =>
+    parked.reason === "needs_authorization" ? inconsistent(parked, event) : resumed(parked),
+  );
+}
+
+/** The commit that waited for an authorization goes on to where it was going: nothing else was missing. */
+function afterAuthorized(state: StreamState, event: EventOf<"StreamAuthorized">): StreamState {
+  return from(state, "parked", event, (parked) => {
+    const waited = parked.reason === "needs_authorization" && "head" in parked.at;
+    return waited && parked.at.head === event.head ? parked.at : inconsistent(parked, event);
+  });
 }
 
 /** What an event makes of the state, before the ask is numbered. */
@@ -213,7 +248,11 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
         status: "verifying",
       }));
     case "RunFailed":
-      return from(state, "running", event, (running) => ({ ...running, ...afterRun(running, event) }));
+      return from(state, "running", event, (running) => ({
+        ...running,
+        ...afterRun(running, event),
+        feedback: { kind: "run_failed", why: event.why },
+      }));
     case "RunPostponed":
       return from(state, "running", event, (running) => ({
         ...afterRun(running, event),
@@ -224,7 +263,7 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
     case "GatesPassed":
       return afterGatesPassed(state, event);
     case "GatesFailed":
-      return unchangedWhile(state, event, ["verifying", "reverifying"]);
+      return afterGatesFailed(state, event);
     case "StepRetryGranted":
       return afterRetryGranted(state, event);
     case "StepSealed":
@@ -247,6 +286,10 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
       return from(state, "integrating", event, () => ({ status: "merged", commit: event.commit }));
     case "StreamParked":
       return afterParked(state, event);
+    case "StreamResumed":
+      return afterResumed(state, event);
+    case "StreamAuthorized":
+      return afterAuthorized(state, event);
   }
 }
 
@@ -265,6 +308,8 @@ const ASKS: ReadonlySet<StreamEvent["type"]> = new Set([
   "ReviewPostponed",
   "ReviewPassed",
   "StreamRebased",
+  "StreamResumed",
+  "StreamAuthorized",
 ]);
 
 /**

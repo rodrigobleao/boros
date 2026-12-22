@@ -1,7 +1,8 @@
 # 0014. A change is held to its tier before the trunk
 
 Status: accepted, phase 3. It makes concrete the review of record 0005 and the first rungs of the
-ladder of record 0006.
+ladder of record 0006. Record 0017 changed its last point: such a change is now read before it waits,
+and there is an order that lets it in.
 
 ## Context
 
@@ -29,9 +30,9 @@ read the change from the start and found something new, and 58% of what they fou
 - **The rounds are few, and then one thing changes.** After the rounds of the policy the work goes once
   to the rescue route, the strongest model, with everything the reviews found. If that is not enough the
   stream is parked.
-- **Above the tier of autonomy, the work is done and waits.** It stays on its branch, the stream is
-  parked as needing authorization, and nobody is asked. The owner raises the tier in the policy to let
-  such work in.
+- **Above the tier of autonomy, the work is done, read and waits.** It stays on its branch, the stream
+  is parked as needing authorization, and nobody is asked. Whoever administers the project lets that
+  commit in, or the owner raises the tier in the policy.
 
 ## Consequences
 

@@ -12,6 +12,7 @@ import {
 import { type CommandResult, handleCommand } from "../handle-command.ts";
 import { stateOf } from "../history.ts";
 import type { StoredEvent } from "../ports.ts";
+import { type Steering, steer } from "../steer.ts";
 import { TEST_PROJECT, type TestApplication } from "./fakes.ts";
 
 /** A stream, a plan and a person to ask for them, shared by the tests of the application. */
@@ -63,4 +64,21 @@ export function historyOf(app: TestApplication, id: StreamId): Promise<StoredEve
 
 export async function statusOf(app: TestApplication, id: StreamId): Promise<StreamState> {
   return stateOf(await historyOf(app, id));
+}
+
+/** Tells a stream what whoever answers for it says: stop, go on, or enter the trunk. */
+export function tell(app: TestApplication, id: StreamId, command: Steering): Promise<CommandResult> {
+  return steer(app, fromOwner(app.ids.next()), id, command);
+}
+
+/**
+ * Lets everything go on that needs nothing from outside, until something holds. The world of these
+ * tests answers without waiting, so what has not happened after this many turns never will.
+ */
+export async function until(holds: () => boolean | Promise<boolean>): Promise<void> {
+  for (let turn = 0; turn < 10_000; turn++) {
+    if (await holds()) return;
+    await Promise.resolve();
+  }
+  throw new Error("What the test waited for did not happen.");
 }

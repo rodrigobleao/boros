@@ -145,7 +145,7 @@ describe("a change that the policy wants reviewed, with real git and a real data
 
 describe("a change above what boros takes into the trunk by itself", () => {
   it(
-    "is done, kept on its branch and parked, and no reviewer is asked",
+    "is read by the reviewer, kept on its branch and parked: nobody is asked to let it in",
     async () => {
       const { repository } = installed.project;
       const trunkBefore = await commitAt(repository, "main");
@@ -156,7 +156,7 @@ describe("a change above what boros takes into the trunk by itself", () => {
       });
       const { lines, types } = await deliver(secret);
 
-      expect(types.slice(-2)).toEqual(["ChangeAssessed", "StreamParked"]);
+      expect(types.slice(-3)).toEqual(["ChangeAssessed", "ReviewPassed", "StreamParked"]);
       expect(lines).toEqual([
         expect.stringMatching(
           /^secret {2}parked: needs_authorization\. The change is T3, above the T2 that enters the trunk without authorization\. \.env\.production is T3\./,

@@ -191,6 +191,26 @@ export interface GateRunner {
 }
 
 /**
+ * Something that boros started outside itself for a stream: a session of an agent, or a round of
+ * gates. It is named by the effect that asked for it.
+ */
+export type Work = {
+  readonly kind: "run" | "gates";
+  readonly ref: EffectRef;
+};
+
+/** What goes on outside boros on behalf of the streams, and the way to end it. */
+export interface UnderWay {
+  /**
+   * Ends a piece of work for good: what runs is ended with everything it started, and what has not
+   * started never will. It may be asked twice, and of work that never existed.
+   */
+  stop(work: Work): Promise<void>;
+  /** Everything that is under way right now, whoever started it. */
+  list(): Promise<Work[]>;
+}
+
+/**
  * Tells the outside that a stream is over. A notice may be delivered more than once, and carries an
  * id so that whoever receives it can tell. A project that wants no notices gets none.
  */
@@ -212,6 +232,8 @@ export type Application = {
   readonly runtime: AgentRuntime;
   readonly workspaces: Workspaces;
   readonly gates: GateRunner;
+  /** The runs and the gates that are under way, to end the ones a stream no longer waits for. */
+  readonly underWay: UnderWay;
   readonly notifier: Notifier;
   readonly skills: Skills;
   /** What every run may touch besides its own workspace. */

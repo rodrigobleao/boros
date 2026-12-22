@@ -4,19 +4,20 @@ import { ActorIdSchema, type OrganizationId, OrganizationIdSchema, ProjectIdSche
 /**
  * What someone may do in a project. Each role may do everything the one before it may.
  * - `viewer`: read the streams and their events.
- * - `requester`: also ask for work.
- * - `admin`: also read the trail of everything the organization asked and everything that happened.
+ * - `requester`: also ask for work, stop it, and take up again what stopped.
+ * - `admin`: also let into the trunk a change that boros does not take there by itself, and read the
+ *   trail of everything the organization asked and everything that happened.
  */
 export const RoleSchema = z.enum(["viewer", "requester", "admin"]);
 export type Role = z.infer<typeof RoleSchema>;
 
-export const ActionSchema = z.enum(["read", "request", "audit"]);
+export const ActionSchema = z.enum(["read", "request", "authorize", "audit"]);
 export type Action = z.infer<typeof ActionSchema>;
 
 const ALLOWED: Readonly<Record<Role, readonly Action[]>> = {
   viewer: ["read"],
   requester: ["read", "request"],
-  admin: ["read", "request", "audit"],
+  admin: ["read", "request", "authorize", "audit"],
 };
 
 /** In a grant, every project of the organization, also the ones created later. */

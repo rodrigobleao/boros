@@ -95,6 +95,7 @@ export {
   PlanSchema,
   type Step,
   StepSchema,
+  SummarySchema,
 } from "./work/plan.ts";
 export {
   type Assessment,
@@ -134,7 +135,9 @@ export {
   type Hold,
   isInFlight,
   isOver,
+  isUnfinished,
   type Progress,
   type StreamState,
   type StreamStatus,
+  type Unfinished,
 } from "./work/state.ts";

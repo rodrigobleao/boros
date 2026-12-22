@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import { type AccessFile, AccessFileSchema, createApi, mintToken, TokenAccess } from "@boros/api";
-import { type Application, nextWake, runUntilIdle } from "@boros/application";
+import { type Application, nextWake, runUntilIdle, stopStrays } from "@boros/application";
 import { type Grant, GrantSchema, PrincipalSchema } from "@boros/kernel";
 import { parse, stringify } from "yaml";
 import { VERSION } from "./constants.ts";
@@ -140,6 +140,8 @@ export async function serve(
     onFailure: report,
   });
   try {
+    // What a boros that died left under way for a stream that no longer waits for it is ended first.
+    await stopStrays(app);
     const url = await listening(server, host, port);
     worker.wake();
     return {

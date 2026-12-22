@@ -4,7 +4,7 @@ import { canBeRescued, failureOf } from "./decide-step.ts";
 import { type CommandOf, type Decision, parkedForBudget, reject, type StateIn } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
 import { FIRST_ATTEMPT } from "./plan.ts";
-import { assess, filesOf, isAtLeast } from "./risk.ts";
+import { assess, filesOf, isAtLeast, type Tier } from "./risk.ts";
 import type { Feedback } from "./run.ts";
 import type { StreamState } from "./state.ts";
 
@@ -13,9 +13,19 @@ import type { StreamState } from "./state.ts";
 const CONFLICT_DETAIL = "The stream changes the same lines as a commit that entered the trunk first.";
 
 /**
+ * A change above what boros takes into the trunk by itself is finished work that waits: nobody is
+ * asked, and the branch holds it until someone who may lets it in.
+ */
+function heldForAuthorization(tier: Tier, because: string, policy: Policy): StreamEvent[] {
+  if (isAtLeast(policy.risk.autonomy, tier)) return [];
+  const detail = `The change is ${tier}, above the ${policy.risk.autonomy} that enters the trunk without authorization. ${because}`;
+  return [{ type: "StreamParked", reason: "needs_authorization", detail }];
+}
+
+/**
  * What the stream changed decides what happens to it. A tier that the policy wants reviewed goes to
- * a reviewer. A tier above what boros takes into the trunk by itself is finished work that waits:
- * nobody is asked, and the branch holds it.
+ * a reviewer first, whatever else it needs: whoever is asked to let a change in is shown one that
+ * was read. A tier that needs no review goes to the trunk, or waits for an authorization.
  */
 export function onChangeReport(
   state: StreamState,
@@ -34,9 +44,7 @@ export function onChangeReport(
     lines: command.change.lines,
     ...(needsReview ? { reviewer: reviewerOf(policy) } : {}),
   };
-  if (isAtLeast(policy.risk.autonomy, tier)) return accept([assessed]);
-  const detail = `The change is ${tier}, above the ${policy.risk.autonomy} that enters the trunk without authorization. ${because}`;
-  return accept([assessed, { type: "StreamParked", reason: "needs_authorization", detail }]);
+  return accept([assessed, ...(needsReview ? [] : heldForAuthorization(tier, because, policy))]);
 }
 
 /**
@@ -83,7 +91,10 @@ export function onReviewReport(
   const spent = state.spentMicroUsd + usage.costMicroUsd;
   switch (outcome.kind) {
     case "approved":
-      return accept([{ type: "ReviewPassed", round, usage }]);
+      return accept([
+        { type: "ReviewPassed", round, usage },
+        ...heldForAuthorization(state.tier, state.because, policy),
+      ]);
     case "rejected": {
       const { findings } = outcome;
       return accept([

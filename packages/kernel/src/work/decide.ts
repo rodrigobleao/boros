@@ -3,6 +3,7 @@ import { accept } from "../shared/result.ts";
 import type { StreamCommand } from "./commands.ts";
 import { onChangeReport, onIntegrationGates, onIntegrationReport, onReviewReport } from "./decide-change.ts";
 import { onPlanReport } from "./decide-planning.ts";
+import { onAuthorize, onCancel, onResume } from "./decide-steering.ts";
 import { onRunReport, onSealReport, onStepGates } from "./decide-step.ts";
 import { type Decision, reject } from "./decision.ts";
 import { isInFlight, type StreamState } from "./state.ts";
@@ -58,5 +59,11 @@ export function decide(state: StreamState, command: StreamCommand, policy: Polic
       return onIntegrationReport(state, command);
     case "ReportEffectFailure":
       return accept([{ type: "StreamParked", reason: "effect_failed", detail: command.why }]);
+    case "CancelStream":
+      return onCancel(state, command);
+    case "ResumeStream":
+      return onResume(state, policy);
+    case "AuthorizeStream":
+      return onAuthorize(state, command);
   }
 }

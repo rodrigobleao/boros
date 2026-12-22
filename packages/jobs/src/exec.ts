@@ -43,18 +43,23 @@ export function nodeJob(script: string, args: readonly string[]): { program: str
 /**
  * Runs a command as a job and waits for it, unless the folder shows that it already ran: then the
  * result that is there is the answer, and a command still running is waited for instead of started
- * again. Nothing when the job is gone without a result.
+ * again. Nothing when the job is gone without a result. `sharedStop` is a mark that stops this
+ * command together with others.
  */
 export async function runCommand(
   dir: string,
   spec: ExecSpec,
   slowestPollMs?: number,
+  sharedStop?: string,
 ): Promise<ExecResult | undefined> {
   const before = await inspectJob(dir);
   if (before.state === "absent" || before.state === "lost") {
     mkdirSync(dir, { recursive: true });
     writeWhole(join(dir, COMMAND_FILE), spec);
-    await startJob(dir, nodeJob(EXEC_MAIN, [dir]));
+    await startJob(dir, {
+      ...nodeJob(EXEC_MAIN, [dir]),
+      ...(sharedStop === undefined ? {} : { sharedStop }),
+    });
   }
   const end = await waitForJob(dir, slowestPollMs);
   if (end.state !== "ended") return undefined;

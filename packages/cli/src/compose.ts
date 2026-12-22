@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Application, ProjectConfig } from "@boros/application";
+import type { Application, ProjectConfig, UnderWay, Work } from "@boros/application";
 import { CommandGates } from "@boros/gates-command";
 import { nodeJob } from "@boros/jobs";
 import { InstantSchema } from "@boros/kernel";
@@ -22,6 +22,17 @@ const RUNNER_MAIN = fileURLToPath(new URL("./runner-main.ts", import.meta.url));
 /** How to work, by kind of run: one short text each, in the folder of skills. */
 function skill(name: string): string {
   return readFileSync(fileURLToPath(new URL(`../skills/${name}.md`, import.meta.url)), "utf8");
+}
+
+/** The runs and the gates as one list of what is under way, each ended by the adapter that started it. */
+function underWayOf(runtime: ProcessRuntime, gates: CommandGates): UnderWay {
+  return {
+    stop: (work) => (work.kind === "run" ? runtime.stop(work.ref) : gates.stop(work.ref)),
+    list: async () => [
+      ...(await runtime.underWay()).map((ref): Work => ({ kind: "run", ref })),
+      ...(await gates.underWay()).map((ref): Work => ({ kind: "gates", ref })),
+    ],
+  };
 }
 
 export type Installation = {
@@ -53,6 +64,8 @@ export function compose({ dataDir, project, others, settings, database }: Instal
   const isolation = { ...onThisMachine, protectedPaths: [...onThisMachine.protectedPaths, ...repositories] };
   // The gates run what an agent wrote, so they are held to the limits of a run.
   const held = isolation.gates === "sandboxed" ? { wrap: sandboxFor(isolation) } : {};
+  const runtime = new ProcessRuntime(join(dataDir, RUNS_FOLDER), (dir) => nodeJob(RUNNER_MAIN, [dir]));
+  const gates = new CommandGates(join(dataDir, EVIDENCE_FOLDER), held);
   return {
     store:
       database === undefined ? new SqliteStore(join(dataDir, DATABASE_FILE)) : new PostgresStore(database),
@@ -60,9 +73,10 @@ export function compose({ dataDir, project, others, settings, database }: Instal
     ids: { next: () => randomUUID() },
     policy,
     projects: { find: (id) => projects.find((each) => each.id === id) },
-    runtime: new ProcessRuntime(join(dataDir, RUNS_FOLDER), (dir) => nodeJob(RUNNER_MAIN, [dir])),
+    runtime,
     workspaces: new GitWorkspaces(join(dataDir, WORKSPACES_FOLDER)),
-    gates: new CommandGates(join(dataDir, EVIDENCE_FOLDER), held),
+    gates,
+    underWay: underWayOf(runtime, gates),
     notifier: new WebhookNotifier(),
     skills: { plan: skill("plan"), implement: skill("implement"), review: skill("review") },
     isolation,

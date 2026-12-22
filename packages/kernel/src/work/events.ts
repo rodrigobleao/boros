@@ -120,5 +120,9 @@ export const StreamEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("StreamRebased"), head: CommitIdSchema }),
   z.object({ type: z.literal("StreamMerged"), commit: CommitIdSchema }),
   z.object({ type: z.literal("StreamParked"), reason: ParkReasonSchema, detail: SummarySchema }),
+  /** A parked stream was taken up again, from where it stopped. */
+  z.object({ type: z.literal("StreamResumed") }),
+  /** Someone who may let this commit into the trunk did, though its tier is above what boros takes there by itself. */
+  z.object({ type: z.literal("StreamAuthorized"), head: CommitIdSchema }),
 ]);
 export type StreamEvent = z.infer<typeof StreamEventSchema>;

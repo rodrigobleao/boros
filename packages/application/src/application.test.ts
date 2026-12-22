@@ -9,8 +9,9 @@ import {
 import { describe, expect, it } from "vitest";
 import { handleCommand } from "./handle-command.ts";
 import { runUntilIdle } from "./run.ts";
+import { sequentialIds } from "./testing/clocks.ts";
 import { type Death, mortal } from "./testing/deaths.ts";
-import { FakeWorld, sequentialIds, TEST_POLICY, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
+import { FakeWorld, TEST_POLICY, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
 import { fromOwner, historyOf, plan, statusOf, stream, twoSteps } from "./testing/requests.ts";
 
@@ -62,10 +63,11 @@ describe("a planned stream", () => {
     await plan(app, stream, twoSteps);
     await runUntilIdle(app);
 
-    expect(await statusOf(app, stream)).toEqual({
+    expect(await statusOf(app, stream)).toMatchObject({
       status: "parked",
       reason: "attempts_exhausted",
       detail: "The gate tests failed.",
+      at: { status: "verifying", step: 0 },
     });
     expect(app.world.trunk).toBe(trunkBefore);
   });
@@ -130,7 +132,7 @@ describe("an adapter that fails", () => {
     await runUntilIdle(app);
 
     expect(calls).toBe(3);
-    expect(await statusOf(app, stream)).toEqual({
+    expect(await statusOf(app, stream)).toMatchObject({
       status: "parked",
       reason: "effect_failed",
       detail: "the disk is full",

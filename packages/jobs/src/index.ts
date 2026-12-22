@@ -1,11 +1,14 @@
 export { OUTPUT_FILE } from "./constants.ts";
 export {
   inspectJob,
+  isUnderWay,
   type JobCommand,
   type JobEnd,
   type JobStatus,
+  markStopped,
   reapJob,
   startJob,
+  stopJob,
   waitForJob,
 } from "./control.ts";
 export {
@@ -17,5 +20,6 @@ export {
   nodeJob,
   runCommand,
 } from "./exec.ts";
+export { foldersIn, stopMarkOf } from "./job-files.ts";
 export { type JobMembership, joinJob } from "./member.ts";
 export { ownStart, startOf } from "./process-table.ts";

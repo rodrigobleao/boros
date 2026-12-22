@@ -1,0 +1,89 @@
+import * as fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { plan, policy } from "../testing/arbitraries.ts";
+import { askOf, type Turn, walk } from "../testing/walk.ts";
+import type { AskedEffect, Effect } from "./effects.ts";
+import { effectsAfter } from "./effects.ts";
+import { isInFlight, isOver, type StreamStatus } from "./state.ts";
+
+const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
+
+/** The one effect a stream in flight is waiting for. */
+const AWAITED: Partial<Record<StreamStatus, Effect["kind"]>> = {
+  planning: "PlanWork",
+  running: "ExecuteRun",
+  verifying: "RunGates",
+  sealing: "SealStep",
+  assessing: "AssessChange",
+  reviewing: "ReviewChange",
+  integrating: "Integrate",
+  reverifying: "RunGates",
+};
+
+/** The effects of a decision that the stream waits to hear of. An announcement is not one of them. */
+function askedAfter(turn: Turn): AskedEffect[] {
+  return effectsAfter(turn.before, turn.events).effects.flatMap((effect) =>
+    "ask" in effect ? [effect] : [],
+  );
+}
+
+/**
+ * The effects still waiting for an answer after a turn: a report answers the oldest one, and a
+ * stream that is cancelled gives up the one it waited for.
+ */
+function stillPending(pending: readonly AskedEffect[], turn: Turn): AskedEffect[] {
+  if (turn.events.length === 0) return [...pending];
+  if (turn.command.type === "CancelStream") return [];
+  const waiting = turn.command.type.startsWith("Report") ? pending.slice(1) : [...pending];
+  return [...waiting, ...askedAfter(turn)];
+}
+
+describe("the effects of a stream", () => {
+  it("are exactly one while it is in flight, of the kind it waits for, and none otherwise", async () => {
+    await fc.assert(
+      fc.property(plan, policy, choices, (steps, limits, picks) => {
+        let pending: AskedEffect[] = [];
+        for (const turn of walk(steps, limits, picks, true)) {
+          pending = stillPending(pending, turn);
+          const awaited = AWAITED[turn.after.status];
+          expect(pending.map((effect) => effect.kind)).toEqual(awaited ? [awaited] : []);
+          expect(isInFlight(turn.after)).toBe(awaited !== undefined);
+        }
+      }),
+    );
+  });
+
+  it("each carry a number that no earlier one had, and it is the one the stream waits on", async () => {
+    await fc.assert(
+      fc.property(plan, policy, choices, (steps, limits, picks) => {
+        let last = 0;
+        for (const turn of walk(steps, limits, picks, true)) {
+          for (const effect of askedAfter(turn)) {
+            expect(effect.ask).toBeGreaterThan(last);
+            expect(effect.ask).toBe(askOf(turn.after));
+            last = effect.ask;
+          }
+        }
+      }),
+    );
+  });
+});
+
+/** How the decision of a turn says the stream ended, when it says so. */
+function announcedIn(turn: Turn): string[] {
+  const { effects } = effectsAfter(turn.before, turn.events);
+  return effects.flatMap((effect) => (effect.kind === "Announce" ? [effect.ending] : []));
+}
+
+describe("the end of a stream", () => {
+  it("is announced once, in the decision that ends it, as merged or as parked", async () => {
+    await fc.assert(
+      fc.property(plan, policy, choices, (steps, limits, picks) => {
+        for (const turn of walk(steps, limits, picks, true)) {
+          const endsHere = !isOver(turn.before) && isOver(turn.after);
+          expect(announcedIn(turn)).toEqual(endsHere ? [turn.after.status] : []);
+        }
+      }),
+    );
+  });
+});

@@ -2,7 +2,8 @@ import { InstantSchema, PolicySchema, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { reportOf } from "./report.ts";
 import { runUntilIdle } from "./run.ts";
-import { handClock, TEST_POLICY, type TestApplication, testApplication } from "./testing/fakes.ts";
+import { handClock } from "./testing/clocks.ts";
+import { TEST_POLICY, type TestApplication, testApplication } from "./testing/fakes.ts";
 import { historyOf, oneStep, open, plan, twoSteps } from "./testing/requests.ts";
 
 const id = (name: string) => StreamIdSchema.parse(name);

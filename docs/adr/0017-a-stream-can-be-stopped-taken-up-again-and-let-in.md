@@ -1,0 +1,50 @@
+# 0017. A stream can be stopped, taken up again and let in
+
+Status: accepted, after the phases. It changes the last point of record 0014.
+
+## Context
+
+boros never asks. A stream that cannot go on is parked, says why, and the rest of the work goes on. Until
+now a parked stream was a dead end: nothing could take it up again, nobody could stop a stream that was
+working on the wrong thing, and a change above the tier of autonomy had no way in but a new policy.
+
+Three facts shaped the decision. A run is a process that outlives boros, so recording that a stream was
+stopped does not stop its work. An effect may be picked up a moment before the stream is stopped and
+started a moment after. And whoever lets a risky change in has to know which commit they let in.
+
+## Decision
+
+- **Three orders come from whoever answers for the work**, at the moment they choose: cancel, resume and
+  authorize. boros waits for none of them.
+- **A parked stream keeps where it stopped.** Taken up again, work that was refused is done again with what
+  was found, a run that was stopped midway goes on from what it left, and anything else is asked for again
+  as it was. What the policy gives a step is given anew only when the stream had used it up. What the
+  stream spent stays spent: a stream is not taken up to start a session with no budget left.
+- **Whatever a stream asked before it stopped never counts later.** When it waits again, it waits under a
+  new number, and a report of the old one answers nothing.
+- **Cancelling parks the stream and gives up what it waited for in one transaction**, so nothing carries
+  that out later. Then the work under way is ended. A stream that is entering the trunk is not cancelled:
+  the trunk may already hold it.
+- **Stopping work leaves a mark in the folder of its job, and the mark is never taken away.** The folder is
+  named after the effect, and an effect is asked once. A job writes its name and then looks for the mark.
+  Whoever stops it writes the mark and then looks for the name. One of the two always sees the other, so a
+  job that was stopped never runs, also when the two happen at the same moment.
+- **A boros that starts ends every piece of work that no pending effect waits for.** That is what a boros
+  leaves behind when it dies between recording a cancel and ending the work.
+- **A change above the tier of autonomy is read first, and then waits.** Whoever lets it in is shown a
+  change that a reviewer approved. The authorization may name the commit that was looked at, and then
+  counts only for that commit. It takes the role that administers the project. Taking a stream up again
+  is never an authorization.
+
+## Consequences
+
+- The bounds of the policy on attempts, rounds of review and the rescue hold each time a stream is taken
+  up, not for the whole life of a stream. Its budget holds for its whole life.
+- A parked stream is no longer final. A report counts it as parked until someone takes it up.
+- Where a stream goes on from is computed from where it stopped, by the rule that applies the events. A
+  change to that rule changes how an old log is read, so it needs the care of a change to an event.
+- A run that is cancelled is paid for. Nothing gives back what it consumed.
+- A conflict with the trunk and a rebase that broke the gates are still not repaired by boros. Taking such
+  a stream up tries the same thing again, which helps only when something else changed.
+- Whoever may ask for work in a project may stop any stream of it and take any up again. Roles finer than
+  that are not built.

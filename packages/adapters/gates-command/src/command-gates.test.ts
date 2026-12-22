@@ -1,6 +1,7 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { type GateRequest, type GateSpec, GateSpecSchema } from "@boros/application";
 import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { afterAll, describe, expect, it } from "vitest";
@@ -113,5 +114,46 @@ describe("a round of gates that is asked for again", () => {
     await gates.run(round([gate("count", countingIn(counter))]));
     await gates.run(round([gate("count", countingIn(counter))]));
     expect(readFileSync(counter, "utf8")).toBe("xx");
+  });
+});
+
+describe("a round of gates that is told to stop", () => {
+  /** A gate that says it started, by a file, and then waits for a minute. */
+  const waitingAfter = (file: string) =>
+    `require("node:fs").writeFileSync(${JSON.stringify(file)}, ""); setTimeout(() => {}, 60000)`;
+
+  async function written(file: string): Promise<void> {
+    for (let tries = 0; tries < 400 && !existsSync(file); tries++) await sleep(25);
+    if (!existsSync(file)) throw new Error("The gate never started.");
+  }
+
+  it("is found under way, has its gate ended, and starts none of the gates that were to follow", async () => {
+    const started = join(folder, "stop-started.txt");
+    const later = join(folder, "stop-later.txt");
+    const asked = round([gate("slow", waitingAfter(started)), gate("later", countingIn(later))]);
+    const failed = expect(gates.run(asked)).rejects.toThrow("ended without saying how");
+    await written(started);
+    expect(await gates.underWay()).toContainEqual(asked.ref);
+
+    await gates.stop(asked.ref);
+
+    await failed;
+    expect(await gates.underWay()).not.toContainEqual(asked.ref);
+    expect(existsSync(later)).toBe(false);
+  });
+
+  it("never runs when it is asked for after the order to stop, nor again when asked a second time", async () => {
+    const marker = join(folder, "stop-never.txt");
+    const asked = round([gate("tests", countingIn(marker))]);
+    await gates.stop(asked.ref);
+
+    await expect(gates.run(asked)).rejects.toThrow("was stopped");
+    await expect(gates.run(asked)).rejects.toThrow("was stopped");
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it("leaves the other rounds as they were", async () => {
+    await gates.stop(round([gate("tests", NOTHING)]).ref);
+    expect(await gates.run(round([gate("tests", NOTHING)]))).toEqual({ kind: "passed" });
   });
 });

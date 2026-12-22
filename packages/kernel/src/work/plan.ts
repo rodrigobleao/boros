@@ -72,7 +72,8 @@ export type GatePurpose = z.infer<typeof GatePurposeSchema>;
 
 /**
  * Why a stream stopped without being merged. A parked stream is never delivered half done:
- * what it proved stays on its branch, and the reason says what would have to change.
+ * what it proved stays on its branch, and the reason says what would have to change. `cancelled`
+ * is the one reason that is not of the work: someone who answers for it told the stream to stop.
  */
 export const ParkReasonSchema = z.enum([
   "attempts_exhausted",
@@ -84,5 +85,6 @@ export const ParkReasonSchema = z.enum([
   "review_not_converging",
   "review_failed",
   "needs_authorization",
+  "cancelled",
 ]);
 export type ParkReason = z.infer<typeof ParkReasonSchema>;

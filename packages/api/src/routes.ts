@@ -16,6 +16,7 @@ import {
   WorkRequestSchema,
 } from "./handlers.ts";
 import type { Route } from "./route.ts";
+import { AuthorizeSchema, authorizeStream, CancelSchema, cancelStream, resumeStream } from "./steering.ts";
 import { StreamViewSchema } from "./views.ts";
 
 /** An event as it is recorded: its envelope, which says who caused it and when, and what happened. */
@@ -78,6 +79,41 @@ export const ROUTES: readonly Route[] = [
     status: OK,
     answers: z.object({ events: z.array(EventSchema) }),
     handle: listEvents,
+  },
+  {
+    method: "POST",
+    path: "/projects/{project}/streams/{stream}/cancel",
+    id: "cancelStream",
+    summary:
+      "Stops a stream where it is, and ends the work under way for it. A stream that is entering the trunk is not stopped.",
+    needs: "request",
+    body: CancelSchema,
+    status: OK,
+    answers: StreamViewSchema,
+    handle: cancelStream,
+  },
+  {
+    method: "POST",
+    path: "/projects/{project}/streams/{stream}/resume",
+    id: "resumeStream",
+    summary:
+      "Takes a parked stream up again from where it stopped. Not one that waits for an authorization, and not one with nothing left to spend.",
+    needs: "request",
+    status: OK,
+    answers: StreamViewSchema,
+    handle: resumeStream,
+  },
+  {
+    method: "POST",
+    path: "/projects/{project}/streams/{stream}/authorize",
+    id: "authorizeStream",
+    summary:
+      "Lets into the trunk a change that boros does not take there by itself. When a commit is named, only if it is the one that waits.",
+    needs: "authorize",
+    body: AuthorizeSchema,
+    status: OK,
+    answers: StreamViewSchema,
+    handle: authorizeStream,
   },
   {
     method: "GET",

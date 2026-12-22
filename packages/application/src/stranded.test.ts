@@ -16,10 +16,11 @@ describe("a stream that waits for an answer nobody will give", () => {
 
     await runUntilIdle(app);
 
-    expect(await statusOf(app, stream)).toEqual({
+    expect(await statusOf(app, stream)).toMatchObject({
       status: "parked",
       reason: "effect_failed",
       detail: "The stream waited for an answer that nothing was going to give.",
+      at: { status: "running" },
     });
     expect(app.world.log).toEqual([]);
   });

@@ -3,7 +3,6 @@ import {
   type CommitId,
   CommitIdSchema,
   type GateOutcome,
-  InstantSchema,
   type IntegrationOutcome,
   NO_USAGE,
   type Policy,
@@ -22,6 +21,8 @@ import type {
   Notifier,
   ProjectDirectory,
   SealLabel,
+  UnderWay,
+  Work,
   WorkStore,
   WorkspaceRef,
   Workspaces,
@@ -37,29 +38,8 @@ import {
   type RunReport,
   type RunRequest,
 } from "../run-contract.ts";
+import { sequentialIds, tickingClock } from "./clocks.ts";
 import { MemoryStore } from "./memory-store.ts";
-
-/** A clock that advances one millisecond each time it is read, so every reading is different and repeatable. */
-export function tickingClock(startMs = 1_000): Clock {
-  let nowMs = startMs;
-  return { now: () => InstantSchema.parse(nowMs++) };
-}
-
-/** A clock that a test moves by hand, for what depends on how much time went by. */
-export function handClock(startMs = 1_000): Clock & { advance: (ms: number) => void } {
-  let nowMs = startMs;
-  return {
-    now: () => InstantSchema.parse(nowMs),
-    advance: (ms) => {
-      nowMs += ms;
-    },
-  };
-}
-
-export function sequentialIds(prefix = "id"): IdSource {
-  let last = 0;
-  return { next: () => `${prefix}-${++last}` };
-}
 
 /** The defaults of the policy, with a runtime that exists only in tests. */
 export const TEST_POLICY: Policy = PolicySchema.parse({ routes: { implement: { runtime: "fake" } } });
@@ -105,8 +85,11 @@ const ONE_STEP: PlanAnswer = {
  * operation may be repeated and gives the same answer. Tests can script what a run, a review, a
  * gate or the trunk answers, and read what was asked in `log`, `requests` and `opened`.
  */
-export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier {
+export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier, UnderWay {
   readonly log: string[] = [];
+  /** Every piece of work that was told to stop, and what a boros that died left under way outside. */
+  readonly stopped: Work[] = [];
+  left: Work[] = [];
   /** Every notice that was delivered, in order. A notice delivered twice is here twice. */
   readonly notices: Notice[] = [];
   /** What delivering a notice does besides being recorded: nothing, unless a test makes it fail. */
@@ -142,6 +125,8 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   private commits = 0;
   private readonly workspaces = new Map<StreamId, Workspace>();
   private readonly reports = new Map<string, RunReport>();
+  /** The runs that are under way, each with the way to end it as a process that was killed ends. */
+  private readonly inFlight = new Map<string, (gone: Error) => void>();
 
   static commit(n: number): CommitId {
     return CommitIdSchema.parse(n.toString(16).padStart(40, "0"));
@@ -175,12 +160,38 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
     return this.remembers ? this.reports.get(run.id) : undefined;
   }
 
+  /** Like the real adapters: work that was told to stop never starts. */
+  private refuseIfStopped(kind: Work["kind"], ref: EffectRef): void {
+    const stopped = this.stopped.some((work) => work.kind === kind && work.ref.id === ref.id);
+    if (stopped) throw new Error(`The ${kind} ${ref.id} was stopped and does not start.`);
+  }
+
   async start(request: RunRequest): Promise<RunReport> {
+    this.refuseIfStopped("run", request.run);
     this.requests.push(request);
-    const ending = await this.endingOf(request);
-    const report = { ending, usage: this.usage, session: `session-of-${request.run.id}` };
-    this.reports.set(request.run.id, report);
-    return report;
+    const killed = new Promise<never>((_, reject) => this.inFlight.set(request.run.id, reject));
+    try {
+      const ending = await Promise.race([this.endingOf(request), killed]);
+      const report = { ending, usage: this.usage, session: `session-of-${request.run.id}` };
+      this.reports.set(request.run.id, report);
+      return report;
+    } finally {
+      this.inFlight.delete(request.run.id);
+    }
+  }
+
+  /** A run that is stopped ends without a report, as a process that was killed does. */
+  async stop(work: Work): Promise<void> {
+    this.stopped.push(work);
+    this.left = this.left.filter((each) => each.kind !== work.kind || each.ref.id !== work.ref.id);
+    if (work.kind === "run") this.inFlight.get(work.ref.id)?.(new Error("The run ended without a report."));
+  }
+
+  async list(): Promise<Work[]> {
+    const runs = [...this.requests]
+      .filter((request) => this.inFlight.has(request.run.id))
+      .map((request): Work => ({ kind: "run", ref: request.run }));
+    return [...runs, ...this.left];
   }
 
   private endingOf(request: RunRequest): RunEnding | Promise<RunEnding> {
@@ -220,6 +231,7 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   }
 
   async run(request: GateRequest): Promise<GateOutcome> {
+    this.refuseIfStopped("gates", request.ref);
     this.log.push(`gates ${request.workspace.stream}`);
     this.rounds.push(request);
     return this.onGates(request);
@@ -275,6 +287,7 @@ export function testApplication(parts: {
     runtime: ports,
     workspaces: ports,
     gates: ports,
+    underWay: world,
     notifier: world,
     skills: {
       plan: "Use as few steps as the work has.",

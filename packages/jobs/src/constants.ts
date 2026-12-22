@@ -8,8 +8,17 @@ export const RESULT_FILE = "result.json";
 export const OUTPUT_FILE = "output.log";
 export const COMMAND_FILE = "command.json";
 
+/**
+ * The mark that a job was told to stop for good. It is never taken away: the folder of a job is
+ * named after the one thing that asked for it, and that thing is not asked for again.
+ */
+export const STOP_FILE = "stopped";
+
 /** Set for a job that leads its own group of processes, and so may end the whole group. */
 export const LEADER_VARIABLE = "BOROS_JOB_LEADER";
+
+/** Holds the path of a stop mark that the job shares with others, when it has one. */
+export const SHARED_STOP_VARIABLE = "BOROS_JOB_SHARED_STOP";
 
 /** How often a job says it is alive. */
 export const HEARTBEAT_MS = 2 * MS_PER_SECOND;

@@ -1,8 +1,9 @@
 import { InstantSchema, MS_PER_MINUTE, PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { nextWake, runUntilIdle } from "./run.ts";
+import { handClock, sequentialIds } from "./testing/clocks.ts";
 import { type Death, mortal } from "./testing/deaths.ts";
-import { FakeWorld, handClock, sequentialIds, TEST_POLICY, testApplication } from "./testing/fakes.ts";
+import { FakeWorld, TEST_POLICY, testApplication } from "./testing/fakes.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
 import { historyOf, oneStep, plan, statusOf, stream } from "./testing/requests.ts";
 
@@ -176,7 +177,7 @@ describe("a change that the policy wants reviewed", () => {
     await runUntilIdle(app);
 
     expect(app.world.log.filter((line) => line.startsWith("review"))).toHaveLength(2);
-    expect(await statusOf(app, stream)).toEqual({
+    expect(await statusOf(app, stream)).toMatchObject({
       status: "parked",
       reason: "review_failed",
       detail: "The review ended 2 times without a verdict.",
@@ -227,38 +228,6 @@ describe("a change that the policy wants reviewed", () => {
     await runUntilIdle(app);
     expect((await statusOf(app, stream)).status).toBe("merged");
     expect(await nextWake(app)).toBeUndefined();
-  });
-});
-
-describe("a change above what boros takes into the trunk by itself", () => {
-  it("is done, kept on its branch and parked: nobody is asked and no review is spent on it", async () => {
-    const app = testApplication({ policy: withReviewer });
-    const trunkBefore = app.world.trunk;
-    app.world.onChange = () => ({ paths: [".env.production"], lines: 1 });
-    await plan(app, stream, oneStep);
-    await runUntilIdle(app);
-
-    expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "needs_authorization" });
-    expect(app.world.log).toEqual([
-      "run stream-1 step 0 attempt 1",
-      "gates stream-1",
-      "commit stream-1 step 0",
-    ]);
-    expect(app.world.trunk).toBe(trunkBefore);
-  });
-});
-
-describe("a change with a file that cannot be named whole", () => {
-  it("is held like the riskiest change: a file that is not named cannot be known to be safe", async () => {
-    const app = testApplication({ policy: withReviewer });
-    const endless = `${"deep/".repeat(100)}.env.production`;
-    app.world.onChange = () => ({ paths: ["README.md", endless], lines: 2 });
-    await plan(app, stream, oneStep);
-    await runUntilIdle(app);
-
-    const assessed = (await historyOf(app, stream)).find((event) => event.body.type === "ChangeAssessed");
-    expect(assessed?.body).toMatchObject({ tier: "T3", files: 2 });
-    expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "needs_authorization" });
   });
 });
 

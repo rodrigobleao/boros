@@ -131,6 +131,13 @@ function reportOf(pending: PendingEffect, result: Attempt): StreamCommand | unde
   return result.answer === undefined ? undefined : { ...result.answer, ask: effect.ask };
 }
 
+/** Whether an effect still waits to be carried out. One that a cancelled stream gave up does not. */
+function isWanted(app: Application, pending: PendingEffect): Promise<boolean> {
+  return app.store.transaction(async (tx) =>
+    (await tx.pendingEffects()).some((each) => each.id === pending.id),
+  );
+}
+
 /**
  * Carries out one pending effect. The report and the completion of the effect are recorded in one
  * transaction. If the process dies after the effect ran and before that transaction, the effect is
@@ -139,6 +146,7 @@ function reportOf(pending: PendingEffect, result: Attempt): StreamCommand | unde
  * for it. An effect that keeps failing is given up, and the stream is told when it waits for it.
  */
 export async function dispatch(app: Application, pending: PendingEffect): Promise<void> {
+  if (!(await isWanted(app, pending))) return;
   const result = await attempt(app, pending);
   await app.store.transaction(async (tx) => {
     const givenUp =

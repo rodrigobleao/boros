@@ -1,7 +1,14 @@
 import { utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ALIVE_FILE, HEARTBEAT_MS, JOB_FILE, LEADER_VARIABLE, RESULT_FILE } from "./constants.ts";
-import { writeWhole } from "./job-files.ts";
+import {
+  ALIVE_FILE,
+  HEARTBEAT_MS,
+  JOB_FILE,
+  LEADER_VARIABLE,
+  RESULT_FILE,
+  SHARED_STOP_VARIABLE,
+} from "./constants.ts";
+import { isStopped, writeWhole } from "./job-files.ts";
 import { killGroup, ownStart } from "./process-table.ts";
 
 export type JobMembership = {
@@ -12,9 +19,14 @@ export type JobMembership = {
 /**
  * What a process does first when it runs as a job: it names itself in the folder of the job, keeps
  * saying that it is alive, and makes sure that nothing it started outlives it.
+ *
+ * A job that was told to stop before it could name itself ends here, having done nothing. It looks
+ * for the mark after it wrote its name, and whoever stops a job writes the mark before looking for
+ * the name: so one of the two always sees the other.
  */
 export function joinJob(dir: string): JobMembership {
   writeWhole(join(dir, JOB_FILE), { pid: process.pid, startedAt: ownStart() });
+  if (isStopped(dir, process.env[SHARED_STOP_VARIABLE])) process.exit();
   const alive = join(dir, ALIVE_FILE);
   writeFileSync(alive, "");
   const heartbeat = setInterval(() => {

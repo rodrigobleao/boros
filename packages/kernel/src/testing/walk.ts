@@ -130,10 +130,26 @@ function lateAnswers(state: StreamState, turn: number, plan: Plan): StreamComman
   return answers({ ...state, ask: state.ask - 1 }, turn, plan);
 }
 
+/** A commit that no walk ever seals: what someone names when they looked at another change. */
+const ANOTHER_COMMIT = CommitIdSchema.parse("f".repeat(40));
+
+/**
+ * What whoever answers for the work may tell a stream at any moment: stop, go on, enter the trunk,
+ * or enter the trunk with the commit that they looked at, which is not the one that waits.
+ */
+export function steering(): StreamCommand[] {
+  return [
+    { type: "ResumeStream" },
+    { type: "AuthorizeStream" },
+    { type: "CancelStream", why: "no longer wanted" },
+    { type: "AuthorizeStream", head: ANOTHER_COMMIT },
+  ];
+}
+
 /**
  * Commands that may arrive at any moment, whether the stream waits for them or not: the request
  * again, a start, the failure of what it waits for, a report of each kind for the ask it waits on,
- * and reports of the ask before.
+ * reports of the ask before, and what whoever answers for the work may say.
  */
 function noise(state: StreamState, plan: Plan, turn: number): StreamCommand[] {
   const ask = Math.max(askOf(state), 1);
@@ -150,6 +166,7 @@ function noise(state: StreamState, plan: Plan, turn: number): StreamCommand[] {
     { type: "ReportRun", ask, outcome: { kind: "succeeded", summary: "out of place" }, usage },
     { type: "ReportGates", ask, outcome: { kind: "passed" } },
     ...lateAnswers(state, turn, plan),
+    ...steering(),
   ];
 }
 
@@ -171,6 +188,15 @@ const FORWARD_IN_EIGHT = 5;
 const EIGHT = 8;
 
 /**
+ * A command out of place. A parked stream is told to go on half of the times, so that a walk also
+ * explores what a stream does after it was taken up again.
+ */
+function outOfPlaceAt(state: StreamState, plan: Plan, turn: number, rest: number) {
+  const takenUp = state.status === "parked" && rest % 2 === 0;
+  return pick(takenUp ? steering() : noise(state, plan, turn), Math.floor(rest / 2));
+}
+
+/**
  * The command of a turn. Most turns answer what the stream waits for, and most of those with the
  * answer that moves it on, so that a walk reaches the later states of a stream. With noise, some
  * turns bring a command out of place instead, and so does every turn of a stream that waits for
@@ -180,7 +206,7 @@ function commandAt(state: StreamState, plan: Plan, turn: number, choice: number,
   const expected = answers(state, turn, plan);
   const outOfPlace = withNoise && (choice % NOISE_EVERY === 0 || expected.length === 0);
   const rest = Math.floor(choice / NOISE_EVERY);
-  if (outOfPlace) return pick(noise(state, plan, turn), rest);
+  if (outOfPlace) return outOfPlaceAt(state, plan, turn, rest);
   return rest % EIGHT < FORWARD_IN_EIGHT ? expected[0] : pick(expected, Math.floor(rest / EIGHT));
 }
 

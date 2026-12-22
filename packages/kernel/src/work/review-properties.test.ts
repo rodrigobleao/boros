@@ -4,6 +4,7 @@ import type { Policy } from "../policy/policy.ts";
 import { plan, policy } from "../testing/arbitraries.ts";
 import { type Turn, walk } from "../testing/walk.ts";
 import { isAtLeast } from "./risk.ts";
+import type { StreamState } from "./state.ts";
 
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 
@@ -15,13 +16,29 @@ function stillWaits(waiting: boolean, events: Turn["events"]): boolean {
   }, waiting);
 }
 
-/** Whether the change is above what boros takes into the trunk by itself, after these events. */
+/**
+ * Whether the change is above what boros takes into the trunk by itself, and nobody let it in,
+ * after these events. An assessment says how high it is, and an authorization lets that commit in.
+ */
 function stillHeld(held: boolean, events: Turn["events"], limits: Policy): boolean {
-  const assessed = events.findLast((event) => event.type === "ChangeAssessed");
-  return assessed ? !isAtLeast(limits.risk.autonomy, assessed.tier) : held;
+  return events.reduce((holds, event) => {
+    if (event.type === "ChangeAssessed") return !isAtLeast(limits.risk.autonomy, event.tier);
+    return event.type === "StreamAuthorized" ? false : holds;
+  }, held);
+}
+
+/** How many times the stream was handed to the rescue since it was last taken up again. */
+function rescuesSinceTakenUp(events: readonly Turn["events"][number][]): number {
+  const since = events.findLastIndex((event) => event.type === "StreamResumed") + 1;
+  return events.slice(since).filter((event) => event.type === "StepRetryGranted" && event.rescue).length;
 }
 
 const TOWARDS_THE_TRUNK = ["integrating", "reverifying", "merged"];
+
+/** The commit that a parked stream holds, when it stopped with one. */
+function headOf(state: StreamState): string | undefined {
+  return state.status === "parked" && "head" in state.at ? state.at.head : undefined;
+}
 
 describe("the change of a stream, whatever is asked of it and in whatever order", () => {
   it("never reaches the trunk without an approval when its tier asks for a review", async () => {
@@ -36,13 +53,26 @@ describe("the change of a stream, whatever is asked of it and in whatever order"
     );
   });
 
-  it("never reaches the trunk when its tier is above what boros takes there by itself", async () => {
+  it("never goes towards the trunk when its tier is above what boros takes there by itself, unless someone let that commit in", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         let held = false;
         for (const turn of walk(steps, limits, picks, true)) {
           held = stillHeld(held, turn.events, limits);
-          if (held) expect(turn.after.status).toBe("parked");
+          if (held) expect(TOWARDS_THE_TRUNK).not.toContain(turn.after.status);
+        }
+      }),
+    );
+  });
+
+  it("is let in only as the commit that waited, and by nothing but an authorization", async () => {
+    await fc.assert(
+      fc.property(plan, policy, choices, (steps, limits, picks) => {
+        for (const turn of walk(steps, limits, picks, true)) {
+          const waits = turn.before.status === "parked" && turn.before.reason === "needs_authorization";
+          if (!waits || turn.events.length === 0) continue;
+          expect(turn.command.type).toBe("AuthorizeStream");
+          expect(turn.after).toMatchObject({ status: "integrating", head: headOf(turn.before) });
         }
       }),
     );
@@ -69,13 +99,14 @@ describe("the change of a stream, whatever is asked of it and in whatever order"
     );
   });
 
-  it("is handed to the rescue at most once, and only when the policy names one", async () => {
+  it("is handed to the rescue at most once each time it is taken up, and only when the policy names one", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
-        const handed = walk(steps, limits, picks, true)
-          .flatMap((turn) => turn.events)
-          .filter((event) => event.type === "StepRetryGranted" && event.rescue);
-        expect(handed.length).toBeLessThanOrEqual(limits.routes.rescue ? 1 : 0);
+        const events: Turn["events"][number][] = [];
+        for (const turn of walk(steps, limits, picks, true)) {
+          events.push(...turn.events);
+          expect(rescuesSinceTakenUp(events)).toBeLessThanOrEqual(limits.routes.rescue ? 1 : 0);
+        }
       }),
     );
   });

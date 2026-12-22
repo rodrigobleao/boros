@@ -72,14 +72,36 @@ describe("a change, step by step", () => {
     expect(changed(sealedUnder(limits), manifest, limits).after).toMatchObject({ reviewer });
   });
 
-  it("waits, done and parked, when its tier is above what boros takes into the trunk by itself", () => {
-    const turn = changed(sealedUnder(), secret);
-    expect(turn.events.map((event) => event.type)).toEqual(["ChangeAssessed", "StreamParked"]);
-    expect(turn.after).toEqual({
+  it("is read first, and then waits, done and parked, when its tier is above what boros takes into the trunk by itself", () => {
+    const assessed = changed(sealedUnder(), secret);
+    expect(assessed.events.map((event) => event.type)).toEqual(["ChangeAssessed"]);
+    expect(assessed.after).toMatchObject({ status: "reviewing", tier: "T3" });
+
+    const read = reviewed(assessed.after, approval);
+    expect(read.events.map((event) => event.type)).toEqual(["ReviewPassed", "StreamParked"]);
+    expect(read.after).toMatchObject({
       status: "parked",
       reason: "needs_authorization",
       detail:
         "The change is T3, above the T2 that enters the trunk without authorization. .env.production is T3.",
+      at: { status: "integrating", head: headOf(assessed.after) },
+    });
+  });
+
+  it("waits at once when its tier is above what boros takes there by itself and the policy wants no review of it", () => {
+    const limits = PolicySchema.parse({
+      ...TEST_POLICY,
+      risk: { autonomy: "T1" },
+      review: { fromTier: "T3" },
+    });
+    const turn = changed(sealedUnder(limits), manifest, limits);
+    expect(turn.events.map((event) => event.type)).toEqual(["ChangeAssessed", "StreamParked"]);
+    expect(turn.after).toMatchObject({
+      status: "parked",
+      reason: "needs_authorization",
+      detail:
+        "The change is T2, above the T1 that enters the trunk without authorization. package.json is T2.",
+      at: { status: "integrating" },
     });
   });
 
@@ -109,11 +131,12 @@ describe("a change, step by step", () => {
   it("is parked when the reviews keep finding problems and there is nobody stronger to hand it to", () => {
     const limits = PolicySchema.parse({ ...TEST_POLICY, review: { maxRounds: 1 } });
     const rejected = reviewed(changed(sealedUnder(limits), manifest, limits).after, rejection, limits);
-    expect(rejected.after).toEqual({
+    expect(rejected.after).toMatchObject({
       status: "parked",
       reason: "review_not_converging",
       detail:
         "The review still finds problems. The first one: The price is rounded before the discount is applied.",
+      at: { status: "reviewing", feedback: { kind: "review_rejected", findings: [FINDING] } },
     });
   });
 
@@ -174,10 +197,11 @@ describe("a change, step by step", () => {
 
     const second = reviewed(first.after, noVerdict);
     expect(second.events.map((event) => event.type)).toEqual(["ReviewFailed", "StreamParked"]);
-    expect(second.after).toEqual({
+    expect(second.after).toMatchObject({
       status: "parked",
       reason: "review_failed",
       detail: "The review ended 2 times without a verdict.",
+      at: { status: "reviewing", failures: 2 },
     });
   });
 
@@ -232,10 +256,11 @@ describe("a step that keeps failing, when the policy names a rescue", () => {
 
     const second = started(first.after);
     expect(second.events).toMatchObject([{ type: "RunStarted", attempt: 2, route: rescue }]);
-    expect(failed(second.after).after).toEqual({
+    expect(failed(second.after).after).toMatchObject({
       status: "parked",
       reason: "attempts_exhausted",
       detail: "no",
+      at: { status: "running", rescued: true },
     });
   });
 });

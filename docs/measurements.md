@@ -182,3 +182,20 @@ The linter, the type check and the repository rules pass in both.
   rights of the system, and the sandbox of macOS runs no such program. On Linux the answer is read from
   a file, with no program. So boros verifies itself in a sandbox on Linux only, which is one more
   reason for the container of each run, and until that is built it cannot gate its own changes here.
+
+## After the phases: stopping a stream and taking it up again
+
+Record 0017 has the rules. What checking them showed:
+
+- The properties over generated sequences now also stop a stream, take it up and let it in at any
+  moment. On their first run they found a mistake in the rule: a stream that was taken up got its one
+  rescue anew while its rounds of review were kept, so a change could be read more times than the
+  policy says. What a stream is given anew is now given together, and only when it had run out.
+- 76 deliberate wrong changes to these rules, in the kernel, the jobs, the two adapters that start
+  work, the use cases, the API and the command line, are all caught by the tests. Six survived at
+  first, each for a case no test had: a budget spent to the cent, a stream that was only stopped, a
+  review counted as a session, the gates ended as well as the runs.
+- With real processes: a stream is cancelled from a second boros while the first one works. The run or
+  the gate under way ends, the boros that works finishes by itself, and nothing of the stream is left
+  running. A boros that is killed right after recording a cancel leaves the run going, and the next
+  one to start ends it before anything else.

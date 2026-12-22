@@ -109,10 +109,11 @@ describe("the money of a stream", () => {
       tight,
     );
     expect(turn.events.map((event) => event.type)).toEqual(["RunFailed", "StreamParked"]);
-    expect(turn.after).toEqual({
+    expect(turn.after).toMatchObject({
       status: "parked",
       reason: "budget_exhausted",
       detail: "The stream spent $1.25 of the $1.00 it may spend.",
+      at: { status: "running", spentMicroUsd: 1_250_000 },
     });
   });
 });

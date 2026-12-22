@@ -70,6 +70,11 @@ const answering = { ask: AskSchema };
  * Everything that can be asked of a stream. `OpenStream` and `PlanStream` come from whoever wants
  * the work, the first with an intent that boros plans and the second with the steps already
  * written. `StartWork` comes from the scheduler, and the reports from whatever carried out an effect.
+ *
+ * The last three come from whoever answers for the work, at the moment they choose: boros never
+ * waits for one of them. `CancelStream` stops a stream. `ResumeStream` takes a parked one up again.
+ * `AuthorizeStream` lets into the trunk a change that boros does not take there by itself. It may
+ * name the commit that was looked at, and then counts only if that is the commit that waits.
  */
 export const StreamCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("OpenStream"), intent: IntentSchema }),
@@ -99,6 +104,9 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("ReportIntegration"), ...answering, outcome: IntegrationOutcomeSchema }),
   z.object({ type: z.literal("ReportEffectFailure"), ...answering, why: SummarySchema }),
+  z.object({ type: z.literal("CancelStream"), why: SummarySchema.min(1).optional() }),
+  z.object({ type: z.literal("ResumeStream") }),
+  z.object({ type: z.literal("AuthorizeStream"), head: CommitIdSchema.optional() }),
 ]);
 export type StreamCommand = z.infer<typeof StreamCommandSchema>;
 

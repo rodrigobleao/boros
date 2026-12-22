@@ -148,6 +148,29 @@ function integrate(after: StreamState): Wanted[] {
   return after.status === "integrating" ? [{ kind: "Integrate", head: after.head }] : [];
 }
 
+/**
+ * What a stream waits for once it is taken up again where it stopped: the same thing as before,
+ * asked for again. A stream that goes back to wait for a start asks for nothing here.
+ */
+function asBefore(after: StreamState): Wanted[] {
+  switch (after.status) {
+    case "verifying":
+      return [{ kind: "RunGates", purpose: "step" }];
+    case "sealing":
+      return afterGates(after, "step");
+    case "assessing":
+      return [{ kind: "AssessChange", head: after.head }];
+    case "reviewing":
+      return review(after);
+    case "integrating":
+      return integrate(after);
+    case "reverifying":
+      return [{ kind: "RunGates", purpose: "integration" }];
+    default:
+      return [];
+  }
+}
+
 function wantedAfter(after: StreamState, event: StreamEvent): Wanted[] {
   switch (event.type) {
     case "PlanningStarted":
@@ -169,6 +192,9 @@ function wantedAfter(after: StreamState, event: StreamEvent): Wanted[] {
       return integrate(after);
     case "StreamRebased":
       return [{ kind: "RunGates", purpose: "integration" }];
+    case "StreamResumed":
+    case "StreamAuthorized":
+      return asBefore(after);
     default:
       return [];
   }

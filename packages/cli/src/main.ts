@@ -1,9 +1,16 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { type Application, type ProjectConfig, ProjectConfigSchema } from "@boros/application";
+import {
+  type Application,
+  type CommandResult,
+  type ProjectConfig,
+  ProjectConfigSchema,
+  type Steering,
+} from "@boros/application";
+import { CommitIdSchema, StreamIdSchema } from "@boros/kernel";
 import { backup, type Rehearsal, rehearse, restore } from "./backup.ts";
-import { overview, RequestSchema, report, reportLines, submit, work } from "./commands.ts";
+import { overview, RequestSchema, report, reportLines, submit, tell, work } from "./commands.ts";
 import { compose } from "./compose.ts";
 import {
   ACCESS_FILE,
@@ -34,6 +41,9 @@ type Invocation = {
   readonly projectFiles: readonly string[];
   readonly policyFile: string | undefined;
   readonly wait: boolean;
+  /** Why a stream is stopped, and the commit that is let into the trunk, when the command line says. */
+  readonly why: string | undefined;
+  readonly commit: string | undefined;
   /** How many of the last days a report covers. All the work, when left out. */
   readonly days: number | undefined;
   readonly json: boolean;
@@ -57,6 +67,8 @@ function invocation(): Invocation {
       project: { type: "string", multiple: true },
       policy: { type: "string" },
       wait: { type: "boolean", default: false },
+      why: { type: "string" },
+      commit: { type: "string" },
       days: { type: "string" },
       json: { type: "boolean", default: false },
       access: { type: "string" },
@@ -76,6 +88,8 @@ function invocation(): Invocation {
     projectFiles: values.project ?? [],
     policyFile: values.policy,
     wait: values.wait,
+    why: values.why,
+    commit: values.commit,
     days: values.days === undefined ? undefined : Number(values.days),
     json: values.json,
     accessFile: values.access ?? join(dataDir, ACCESS_FILE),
@@ -123,6 +137,23 @@ function mint(asked: Invocation): number {
 
 type Asked = { readonly asked: Invocation; readonly app: Application; readonly project: ProjectConfig };
 
+/** Says what came of an order to a stream, and why not when the rules of the stream refused it. */
+function sayResult(stream: string, result: CommandResult): number {
+  const why =
+    result.kind === "rejected"
+      ? `: ${result.rejection.reason}, the stream is ${result.rejection.status}`
+      : "";
+  say(`${stream}  ${result.kind}${why}`);
+  return result.kind === "accepted" || result.kind === "duplicate" ? EXIT_OK : EXIT_FAILED;
+}
+
+/** Takes an order of the command line to the stream it names. */
+async function order({ asked, app, project }: Asked, command: Steering): Promise<number> {
+  const stream = StreamIdSchema.safeParse(asked.argument);
+  if (!stream.success) return EXIT_USAGE;
+  return sayResult(stream.data, await tell(app, project, stream.data, command));
+}
+
 async function sayOverview(app: Application): Promise<number> {
   for (const line of await overview(app)) say(line);
   return EXIT_OK;
@@ -133,8 +164,17 @@ const COMMANDS: Readonly<Record<string, (asked: Asked) => Promise<number>>> = {
   async submit({ asked, app, project }) {
     if (!asked.argument) return EXIT_USAGE;
     const { stream, result } = await submit(app, project, RequestSchema.parse(readJson(asked.argument)));
-    say(`${stream}  ${result.kind}`);
-    return result.kind === "accepted" || result.kind === "duplicate" ? EXIT_OK : EXIT_FAILED;
+    return sayResult(stream, result);
+  },
+  cancel: (given) =>
+    order(given, { type: "CancelStream", ...(given.asked.why ? { why: given.asked.why } : {}) }),
+  resume: (given) => order(given, { type: "ResumeStream" }),
+  authorize(given) {
+    const { commit } = given.asked;
+    if (commit === undefined) return order(given, { type: "AuthorizeStream" });
+    const head = CommitIdSchema.safeParse(commit);
+    if (!head.success) return Promise.resolve(EXIT_USAGE);
+    return order(given, { type: "AuthorizeStream", head: head.data });
   },
   async run({ asked, app }) {
     await work(app, asked.dataDir, asked.wait);

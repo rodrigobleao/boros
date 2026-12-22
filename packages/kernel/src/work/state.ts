@@ -45,7 +45,7 @@ export type Unplanned = {
 } & Asked;
 
 /**
- * The state of a stream. Each status says what the stream is waiting for:
+ * A stream that has work ahead of it. Each status says what the stream is waiting for:
  * - `queued`: the scheduler, to start its planning. With a `hold`, not before its runtime takes work again.
  * - `planning`: an agent, to turn the intent into steps
  * - `ready`: the scheduler, to start the step. With a `hold`, not before its runtime takes work again.
@@ -56,11 +56,8 @@ export type Unplanned = {
  * - `reviewing`: another model, to read the change. With a `hold`, not before its runtime takes work again.
  * - `integrating`: the trunk, to take the stream
  * - `reverifying`: the gates again, because the stream was rebased
- * - `merged`, `parked`: nothing. The stream is over.
- * - `inconsistent`: nothing. Its log holds an event that could not follow the previous ones.
  */
-export type StreamState =
-  | { readonly status: "absent" }
+export type Unfinished =
   | ({ readonly status: "queued"; readonly hold: Hold | undefined } & Unplanned)
   | ({ readonly status: "planning"; readonly route: Route } & Unplanned)
   | ({ readonly status: "ready"; readonly hold: Hold | undefined } & Progress)
@@ -72,6 +69,8 @@ export type StreamState =
       readonly status: "reviewing";
       readonly head: CommitId;
       readonly tier: Tier;
+      /** What set the tier, for whoever is asked to let the change in. */
+      readonly because: string;
       readonly reviewer: Route;
       /** How many times this review was asked and ended without a verdict. */
       readonly failures: number;
@@ -79,9 +78,26 @@ export type StreamState =
       readonly hold: Hold | undefined;
     } & Progress)
   | ({ readonly status: "integrating"; readonly plan: Plan; readonly head: CommitId } & Asked)
-  | ({ readonly status: "reverifying"; readonly plan: Plan; readonly head: CommitId } & Asked)
+  | ({ readonly status: "reverifying"; readonly plan: Plan; readonly head: CommitId } & Asked);
+
+/**
+ * The state of a stream. Besides the statuses of a stream with work ahead of it:
+ * - `absent`: nothing. It has no event yet.
+ * - `merged`: nothing. Its change is in the trunk.
+ * - `parked`: someone, to take it up again. Nothing is asked on its behalf, and nobody is asked.
+ * - `inconsistent`: nothing. Its log holds an event that could not follow the previous ones.
+ */
+export type StreamState =
+  | { readonly status: "absent" }
+  | Unfinished
   | { readonly status: "merged"; readonly commit: CommitId }
-  | { readonly status: "parked"; readonly reason: ParkReason; readonly detail: string }
+  | {
+      readonly status: "parked";
+      readonly reason: ParkReason;
+      readonly detail: string;
+      /** Where the stream was when it stopped, which is where it goes on from if it is taken up again. */
+      readonly at: Unfinished;
+    }
   | {
       readonly status: "inconsistent";
       readonly event: StreamEvent["type"];
@@ -105,8 +121,14 @@ const IN_FLIGHT: ReadonlySet<StreamStatus> = new Set([
   "reverifying",
 ]);
 
-/** Statuses from which a stream never moves again. */
+/**
+ * Statuses in which a stream waits for no work and holds no place. A merged stream never moves
+ * again. A parked one moves only when someone who answers for it takes it up again.
+ */
 const OVER: ReadonlySet<StreamStatus> = new Set(["merged", "parked", "inconsistent"]);
+
+/** Statuses that are not of a stream with work ahead of it. */
+const NOT_UNFINISHED: ReadonlySet<StreamStatus> = new Set(["absent", ...OVER]);
 
 export function isInFlight(state: StreamState): boolean {
   return IN_FLIGHT.has(state.status);
@@ -114,6 +136,10 @@ export function isInFlight(state: StreamState): boolean {
 
 export function isOver(state: StreamState): boolean {
   return OVER.has(state.status);
+}
+
+export function isUnfinished(state: StreamState): state is Unfinished {
+  return !NOT_UNFINISHED.has(state.status);
 }
 
 /** The progress of a stream, without what belongs to one status only. */

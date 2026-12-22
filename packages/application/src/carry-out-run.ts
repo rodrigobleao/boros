@@ -1,4 +1,4 @@
-import { type Answer, type Effect, EffectIdSchema, type RunOutcome } from "@boros/kernel";
+import type { Answer, Effect, RunOutcome } from "@boros/kernel";
 import { clip, isolationFor, limitsOf, reportOf, waitUntil } from "./ask-runtime.ts";
 import { briefOf } from "./brief.ts";
 import type { Application, PendingEffect, WorkspaceRef } from "./ports.ts";
@@ -9,11 +9,9 @@ import {
   type RunRequest,
   RunVerdictSchema,
 } from "./run-contract.ts";
+import { setupOf } from "./work.ts";
 
 type RunEffect = Extract<Effect, { kind: "ExecuteRun" }>;
-
-/** What the round of setup of a run is called: the name of the run, marked. */
-const SETUP_SUFFIX = "-setup";
 
 const NO_REPORT = "The agent ended without the report that was asked.";
 
@@ -46,9 +44,8 @@ async function setUp(
   workspace: WorkspaceRef,
 ): Promise<void> {
   if (project.setup.length === 0) return;
-  const ref = { stream: pending.stream, id: EffectIdSchema.parse(`${pending.id}${SETUP_SUFFIX}`) };
   const { setup: gates, environment } = project;
-  const outcome = await app.gates.run({ ref, workspace, gates, environment });
+  const outcome = await app.gates.run({ ref: setupOf(pending), workspace, gates, environment });
   if (outcome.kind === "failed") {
     throw new Error(`The workspace could not be made ready: ${outcome.gate} failed. ${outcome.detail}`);
   }

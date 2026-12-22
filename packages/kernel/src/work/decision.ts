@@ -13,9 +13,20 @@ import type { StreamState, StreamStatus } from "./state.ts";
  * - `unexpected_command`: the stream is not waiting for this.
  * - `stale_report`: a report about something the stream already moved past, such as a second
  *   delivery of the same result. Refusing it is what makes a repeated report harmless.
+ * - `too_late`: the stream is entering the trunk, and may already be there.
+ * - `needs_authorization`: the stream waits for an authorization, and going on is not one.
+ * - `budget_exhausted`: the stream spent what it may, and going on would spend more.
+ * - `another_commit`: the commit that was named is not the one that waits.
  */
 export type Rejection = {
-  readonly reason: "already_planned" | "unexpected_command" | "stale_report";
+  readonly reason:
+    | "already_planned"
+    | "unexpected_command"
+    | "stale_report"
+    | "too_late"
+    | "needs_authorization"
+    | "budget_exhausted"
+    | "another_commit";
   readonly status: StreamStatus;
 };
 

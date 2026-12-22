@@ -36,7 +36,7 @@ export const PageSchema = z.strictObject({
   limit: z.coerce.number().int().positive().max(MAX_PAGE).default(DEFAULT_PAGE),
 });
 
-function projectOf(call: Call): ProjectConfig {
+export function projectOf(call: Call): ProjectConfig {
   if (!call.project) throw notFound("project");
   return call.project;
 }
@@ -45,7 +45,7 @@ function projectOf(call: Call): ProjectConfig {
  * An id made from the key that the client chose, so that the same request sent twice is the same
  * command on the same stream. The key of one caller never meets the key of another.
  */
-function derived(call: Call, key: string, purpose: string): string {
+export function derived(call: Call, key: string, purpose: string): string {
   const { organization, actor } = call.principal;
   const text = [purpose, organization, actor.kind, actor.id, key].join("\n");
   return createHash("sha256").update(text).digest("hex").slice(0, DERIVED_ID_CHARS);
@@ -89,7 +89,7 @@ export async function listStreams(call: Call): Promise<Reply> {
 }
 
 /** The events of a stream of this project. A stream of another project, or of another organization, is not found. */
-async function historyIn(call: Call, stream: StreamId) {
+export async function historyIn(call: Call, stream: StreamId) {
   const { organization, id: project } = projectOf(call);
   const history = await call.app.store.transaction((tx) => tx.eventsOf(stream));
   const first = history[0]?.meta;
@@ -97,7 +97,7 @@ async function historyIn(call: Call, stream: StreamId) {
   return history;
 }
 
-function streamIn(call: Call): StreamId {
+export function streamIn(call: Call): StreamId {
   const named = StreamIdSchema.safeParse(call.params["stream"]);
   if (!named.success) throw notFound("stream");
   return named.data;

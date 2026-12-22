@@ -7,7 +7,8 @@ import {
   RunReportSchema,
   type RunRequest,
 } from "@boros/application";
-import { type JobCommand, startJob, waitForJob } from "@boros/jobs";
+import { foldersIn, isUnderWay, type JobCommand, startJob, stopJob, waitForJob } from "@boros/jobs";
+import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { REQUEST_FILE } from "./constants.ts";
 import { writeRequest } from "./run-folder.ts";
 
@@ -41,6 +42,26 @@ export class ProcessRuntime implements AgentRuntime {
     if (end.state !== "ended") return undefined;
     const report = RunReportSchema.safeParse(end.result);
     return report.success ? report.data : undefined;
+  }
+
+  /** Ends the run for good: one under way is ended with everything it started, and one that has not started never will. */
+  async stop(run: EffectRef): Promise<void> {
+    await stopJob(this.folderOf(run));
+  }
+
+  /** The runs that have a process under way, whoever started them. */
+  async underWay(): Promise<EffectRef[]> {
+    const found: EffectRef[] = [];
+    for (const streamName of foldersIn(this.runsDir)) {
+      for (const runName of foldersIn(join(this.runsDir, streamName))) {
+        const stream = StreamIdSchema.safeParse(streamName);
+        const id = EffectIdSchema.safeParse(runName);
+        if (!stream.success || !id.success) continue;
+        if (await isUnderWay(join(this.runsDir, streamName, runName)))
+          found.push({ stream: stream.data, id: id.data });
+      }
+    }
+    return found;
   }
 
   async start(request: RunRequest): Promise<RunReport> {

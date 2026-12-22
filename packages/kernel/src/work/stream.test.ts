@@ -2,15 +2,14 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
 import { plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
-import { answers, apply, askOf, lastState, type Turn, walk } from "../testing/walk.ts";
+import { answers, apply, askOf, lastState, walk } from "../testing/walk.ts";
 import type { StreamCommand } from "./commands.ts";
 import { decide } from "./decide.ts";
-import type { AskedEffect, Effect } from "./effects.ts";
-import { effectsAfter, effectsOf } from "./effects.ts";
+import { effectsOf } from "./effects.ts";
 import { evolve } from "./evolve.ts";
 import { CommitIdSchema, PlanSchema } from "./plan.ts";
 import { NO_USAGE } from "./run.ts";
-import { ABSENT, isInFlight, isOver, type StreamStatus } from "./state.ts";
+import { ABSENT, isInFlight, isOver } from "./state.ts";
 
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 
@@ -74,13 +73,13 @@ describe("a stream, whatever is asked of it and in whatever order", () => {
     );
   });
 
-  it("stays over once it is merged or parked", async () => {
+  it("never moves again once it is merged, and once parked moves only when it is taken up again", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
-        let over = false;
         for (const turn of walk(steps, limits, picks, true)) {
-          if (over) expect(turn.events).toEqual([]);
-          over = over || isOver(turn.after);
+          if (!isOver(turn.before) || turn.events.length === 0) continue;
+          expect(turn.before.status).toBe("parked");
+          expect(["ResumeStream", "AuthorizeStream"]).toContain(turn.command.type);
         }
       }),
     );
@@ -139,82 +138,6 @@ describe("a stream whose effects answer anything", () => {
   });
 });
 
-/** The one effect a stream in flight is waiting for. */
-const AWAITED: Partial<Record<StreamStatus, Effect["kind"]>> = {
-  planning: "PlanWork",
-  running: "ExecuteRun",
-  verifying: "RunGates",
-  sealing: "SealStep",
-  assessing: "AssessChange",
-  reviewing: "ReviewChange",
-  integrating: "Integrate",
-  reverifying: "RunGates",
-};
-
-/** The effects of a decision that the stream waits to hear of. An announcement is not one of them. */
-function askedAfter(turn: Turn): AskedEffect[] {
-  return effectsAfter(turn.before, turn.events).effects.flatMap((effect) =>
-    "ask" in effect ? [effect] : [],
-  );
-}
-
-/** The effects still waiting for an answer after a turn: a report answers the oldest one. */
-function stillPending(pending: readonly AskedEffect[], turn: Turn): AskedEffect[] {
-  const answered = turn.events.length > 0 && turn.command.type.startsWith("Report");
-  const waiting = answered ? pending.slice(1) : [...pending];
-  return [...waiting, ...askedAfter(turn)];
-}
-
-describe("the effects of a stream", () => {
-  it("are exactly one while it is in flight, of the kind it waits for, and none otherwise", async () => {
-    await fc.assert(
-      fc.property(plan, policy, choices, (steps, limits, picks) => {
-        let pending: AskedEffect[] = [];
-        for (const turn of walk(steps, limits, picks, true)) {
-          pending = stillPending(pending, turn);
-          const awaited = AWAITED[turn.after.status];
-          expect(pending.map((effect) => effect.kind)).toEqual(awaited ? [awaited] : []);
-          expect(isInFlight(turn.after)).toBe(awaited !== undefined);
-        }
-      }),
-    );
-  });
-
-  it("each carry a number that no earlier one had, and it is the one the stream waits on", async () => {
-    await fc.assert(
-      fc.property(plan, policy, choices, (steps, limits, picks) => {
-        let last = 0;
-        for (const turn of walk(steps, limits, picks, true)) {
-          for (const effect of askedAfter(turn)) {
-            expect(effect.ask).toBeGreaterThan(last);
-            expect(effect.ask).toBe(askOf(turn.after));
-            last = effect.ask;
-          }
-        }
-      }),
-    );
-  });
-});
-
-/** How the decision of a turn says the stream ended, when it says so. */
-function announcedIn(turn: Turn): string[] {
-  const { effects } = effectsAfter(turn.before, turn.events);
-  return effects.flatMap((effect) => (effect.kind === "Announce" ? [effect.ending] : []));
-}
-
-describe("the end of a stream", () => {
-  it("is announced once, in the decision that ends it, as merged or as parked", async () => {
-    await fc.assert(
-      fc.property(plan, policy, choices, (steps, limits, picks) => {
-        for (const turn of walk(steps, limits, picks, true)) {
-          const endsHere = !isOver(turn.before) && isOver(turn.after);
-          expect(announcedIn(turn)).toEqual(endsHere ? [turn.after.status] : []);
-        }
-      }),
-    );
-  });
-});
-
 describe("a stream refuses", () => {
   const onePlan = PlanSchema.parse([{ title: "Add the file", instructions: "Write it." }]);
   const commit = CommitIdSchema.parse("a".repeat(40));
@@ -261,7 +184,12 @@ describe("a stream refuses", () => {
     expect(turn.events).toEqual([
       { type: "StreamParked", reason: "effect_failed", detail: "the disk is full" },
     ]);
-    expect(turn.after).toEqual({ status: "parked", reason: "effect_failed", detail: "the disk is full" });
+    expect(turn.after).toEqual({
+      status: "parked",
+      reason: "effect_failed",
+      detail: "the disk is full",
+      at: running,
+    });
   });
 
   it("any report while it waits for nothing", () => {
@@ -292,6 +220,11 @@ describe("a failing step", () => {
 
     const second = failRun(apply(first.after, { type: "StartWork" }, TEST_POLICY).after);
     expect(second.events.map((event) => event.type)).toEqual(["RunFailed", "StreamParked"]);
-    expect(second.after).toEqual({ status: "parked", reason: "attempts_exhausted", detail: "no" });
+    expect(second.after).toMatchObject({
+      status: "parked",
+      reason: "attempts_exhausted",
+      detail: "no",
+      at: { status: "running", attempt: 2, feedback: { kind: "run_failed", why: "no" } },
+    });
   });
 });

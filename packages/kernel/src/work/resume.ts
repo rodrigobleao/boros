@@ -1,0 +1,100 @@
+import { FIRST_ATTEMPT, type ParkReason } from "./plan.ts";
+import { type Progress, progressOf, type StreamState, type Unfinished } from "./state.ts";
+
+type Parked = Extract<StreamState, { status: "parked" }>;
+
+/**
+ * The reasons a stream stops because its work was judged and was not enough: a run that gave up, or
+ * a gate or a review that refused it, with nothing left to try again with. Such work is done again.
+ */
+const REFUSED: ReadonlySet<ParkReason> = new Set([
+  "attempts_exhausted",
+  "budget_exhausted",
+  "review_not_converging",
+]);
+
+/**
+ * The reasons a stream stops because it used up something the policy gives it. Whoever takes such a
+ * stream up again gives it all of that anew. A stream that stopped for any other reason goes on
+ * with what it had left.
+ */
+const OUT_OF_TRIES: ReadonlySet<ParkReason> = new Set([...REFUSED, "planning_failed", "review_failed"]);
+
+/** The statuses whose next move is a session of an agent, which costs money. */
+const STARTS_A_SESSION: ReadonlySet<Unfinished["status"]> = new Set(["queued", "ready", "reviewing"]);
+
+/**
+ * The step done again with everything the policy allows: its attempts, its one rescue and its
+ * rounds of review. What the last run left stays: its work, its session and what was found wrong.
+ */
+function anew(progress: Progress, interrupted: boolean): Unfinished {
+  return {
+    ...progressOf(progress),
+    status: "ready",
+    attempt: FIRST_ATTEMPT,
+    rescued: false,
+    reviewRound: 0,
+    interrupted,
+    hold: undefined,
+  };
+}
+
+/** A stream with no plan waits to be planned, with the tries it had left or with all of them. */
+function toBePlanned(
+  at: Extract<Unfinished, { status: "queued" | "planning" }>,
+  afresh: boolean,
+): Unfinished {
+  if (at.status === "queued" && !afresh) return at;
+  const { intent, spentMicroUsd, ask } = at;
+  return {
+    status: "queued",
+    intent,
+    spentMicroUsd,
+    failures: afresh ? 0 : at.failures,
+    ask,
+    hold: undefined,
+  };
+}
+
+/**
+ * Where a parked stream goes on from when it is taken up again. Work that was refused is done
+ * again, with what was found. A run that was stopped midway goes on from what it left. Anything
+ * else is asked for again as it was: the stream stopped for a reason that was not in its work.
+ * What the stream spent stays spent.
+ */
+export function resumed({ at, reason }: Parked): Unfinished {
+  const refused = REFUSED.has(reason);
+  const afresh = OUT_OF_TRIES.has(reason);
+  switch (at.status) {
+    case "queued":
+    case "planning":
+      return toBePlanned(at, afresh);
+    case "ready":
+      return afresh ? anew(at, at.interrupted) : at;
+    case "running":
+      // A run that reported was not cut short: it gave up, and said why. Any other was stopped midway.
+      return refused
+        ? anew(at, false)
+        : { ...progressOf(at), status: "ready", interrupted: true, hold: undefined };
+    case "verifying":
+      return refused ? anew(at, false) : at;
+    case "reviewing":
+      if (refused) return anew(at, false);
+      return afresh ? { ...at, failures: 0, hold: undefined } : at;
+    case "sealing":
+    case "assessing":
+    case "integrating":
+    case "reverifying":
+      return at;
+  }
+}
+
+/** Whether the next move of a stream is a session of an agent. */
+export function startsASession(state: Unfinished): boolean {
+  return STARTS_A_SESSION.has(state.status);
+}
+
+/** What a stream spent so far. A stream on its way into the trunk no longer says: it spends nothing more. */
+export function spentBy(state: Unfinished): number {
+  return "spentMicroUsd" in state ? state.spentMicroUsd : 0;
+}

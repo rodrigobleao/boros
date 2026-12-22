@@ -43,6 +43,13 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
                           say how the work of the project went: what reached the trunk, in how
                           many sessions and at what cost, and how the reviews ended
   stop                    end the runs and the gates under way; the next run starts them again
+  cancel <stream> [--why <text>]
+                          stop one stream where it is, and end the work under way for it
+  resume <stream>         take a parked stream up again from where it stopped; the next run
+                          goes on with it
+  authorize <stream> [--commit <id>]
+                          let into the trunk a change that boros does not take there by
+                          itself; with --commit, only if that is the commit that waits
   quota                   say how much of the plan of the runtime is used, without spending any
   serve                   serve the API and work on what it is asked, until it is told to end
                             [--listen <host:port>] [--access <access.yaml>]

@@ -129,3 +129,43 @@ describe("a run whose process is killed", () => {
     expect(await fileIn(request.workspace.path, "count.txt")).toBe("xx");
   });
 });
+
+describe("a run that is told to stop", () => {
+  it("is found under way, ends with everything it started, and leaves no report", async () => {
+    const request = asked("child hang");
+    const waited = runtime.start(request);
+    const failed = expect(waited).rejects.toThrow("ended without a report");
+    const child = Number(await fileIn(request.workspace.path, "child.pid"));
+    expect(await newRuntime().underWay()).toContainEqual(request.run);
+
+    await newRuntime().stop(request.run);
+
+    await failed;
+    expect(await ended(child)).toBe(true);
+    expect(await runtime.underWay()).not.toContainEqual(request.run);
+    expect(await runtime.resume(request.run)).toBeUndefined();
+  });
+
+  it("never starts again, and one that was stopped before it started never starts at all", async () => {
+    const stopped = asked("count hang");
+    const waited = expect(runtime.start(stopped)).rejects.toThrow("ended without a report");
+    await fileIn(stopped.workspace.path, "count.txt");
+    await runtime.stop(stopped.run);
+    await waited;
+    await expect(runtime.start({ ...stopped, instructions: "count" })).rejects.toThrow("was stopped");
+    expect(await fileIn(stopped.workspace.path, "count.txt")).toBe("x");
+
+    const never = asked("count");
+    await runtime.stop(never.run);
+    await expect(runtime.start(never)).rejects.toThrow("was stopped");
+    expect(existsSync(join(never.workspace.path, "count.txt"))).toBe(false);
+  });
+
+  it("leaves the other runs as they were", async () => {
+    const kept = asked("count slow");
+    const going = runtime.start(kept);
+    await fileIn(kept.workspace.path, "count.txt");
+    await runtime.stop(asked("count").run);
+    expect((await going).ending.kind).toBe("answered");
+  });
+});

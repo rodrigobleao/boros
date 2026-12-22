@@ -1,8 +1,9 @@
 import { InstantSchema, MS_PER_MINUTE, PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { nextWake, runUntilIdle } from "./run.ts";
+import { handClock, sequentialIds } from "./testing/clocks.ts";
 import { type Death, mortal } from "./testing/deaths.ts";
-import { FakeWorld, handClock, sequentialIds, TEST_POLICY, testApplication } from "./testing/fakes.ts";
+import { FakeWorld, TEST_POLICY, testApplication } from "./testing/fakes.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
 import { historyOf, open, statusOf, stream } from "./testing/requests.ts";
 
@@ -85,7 +86,7 @@ describe("a request that says only what is wanted", () => {
     await runUntilIdle(app);
 
     expect(app.world.log).toEqual(["plan stream-1", "plan stream-1"]);
-    expect(await statusOf(app, stream)).toEqual({
+    expect(await statusOf(app, stream)).toMatchObject({
       status: "parked",
       reason: "planning_failed",
       detail: "The planning ended 2 times without a plan.",

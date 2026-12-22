@@ -1,8 +1,18 @@
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { GateRequest, GateRunner, GateSpec } from "@boros/application";
-import { type ExecResult, type ExecWrapper, OUTPUT_FILE, runCommand } from "@boros/jobs";
-import { type GateOutcome, MAX_GATE_DETAIL_CHARS } from "@boros/kernel";
+import type { EffectRef, GateRequest, GateRunner, GateSpec } from "@boros/application";
+import {
+  type ExecResult,
+  type ExecWrapper,
+  foldersIn,
+  isUnderWay,
+  markStopped,
+  OUTPUT_FILE,
+  runCommand,
+  stopJob,
+  stopMarkOf,
+} from "@boros/jobs";
+import { EffectIdSchema, type GateOutcome, MAX_GATE_DETAIL_CHARS, StreamIdSchema } from "@boros/kernel";
 
 /** What a gate may see of the environment of boros. Nothing else is passed on, secrets least of all. */
 const PASSED_ON = ["PATH", "HOME", "TMPDIR", "LANG"];
@@ -97,12 +107,39 @@ export class CommandGates implements GateRunner {
         timeoutMs: gate.timeoutMs,
       };
       const held = this.options.wrap?.(spec, dir) ?? spec;
-      const result = await runCommand(dir, held, this.options.slowestPollMs);
+      // Every gate of the round shares the mark of the round, so that stopping the round stops them all.
+      const result = await runCommand(dir, held, this.options.slowestPollMs, stopMarkOf(folder));
       if (!result) throw new Error(`The gate ${gate.name} ended without saying how. Its folder is ${dir}.`);
       if (result.exitCode === 0 && !result.timedOut) continue;
       const detail = detailOf(tailOf(join(dir, OUTPUT_FILE)), endingOf(gate, result));
       return { kind: "failed", gate: gate.name, detail };
     }
     return { kind: "passed" };
+  }
+
+  /**
+   * Ends a round for good: the gate that runs is ended with everything it started, and no other
+   * gate of the round starts, now or later.
+   */
+  async stop(ref: EffectRef): Promise<void> {
+    const folder = this.folderOf(ref);
+    markStopped(folder);
+    for (const gate of foldersIn(folder)) await stopJob(join(folder, gate));
+  }
+
+  /** The rounds that have a gate under way, whoever started them. */
+  async underWay(): Promise<EffectRef[]> {
+    const found: EffectRef[] = [];
+    for (const streamName of foldersIn(this.evidenceDir)) {
+      for (const roundName of foldersIn(join(this.evidenceDir, streamName))) {
+        const stream = StreamIdSchema.safeParse(streamName);
+        const id = EffectIdSchema.safeParse(roundName);
+        if (!stream.success || !id.success) continue;
+        const round = join(this.evidenceDir, streamName, roundName);
+        const gates = await Promise.all(foldersIn(round).map((gate) => isUnderWay(join(round, gate))));
+        if (gates.some(Boolean)) found.push({ stream: stream.data, id: id.data });
+      }
+    }
+    return found;
   }
 }

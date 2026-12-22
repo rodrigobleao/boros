@@ -1,0 +1,91 @@
+import type { Policy } from "../policy/policy.ts";
+import { type StreamCommand, StreamCommandSchema } from "../work/commands.ts";
+import { type Effect, effectsAfter } from "../work/effects.ts";
+import { type Plan, PlanSchema } from "../work/plan.ts";
+import type { Change } from "../work/risk.ts";
+import { NO_USAGE } from "../work/run.ts";
+import { ABSENT, type StreamState } from "../work/state.ts";
+import { TEST_POLICY } from "./arbitraries.ts";
+import { apply, askOf, CHANGES, commitNumber, FINDING, type Turn, usageAt } from "./walk.ts";
+
+/**
+ * What a stream is told in a test that goes step by step, as short words: each report below leaves
+ * its ask at zero, and `told` fills in the ask the stream waits on.
+ */
+
+export const TWO_STEPS = PlanSchema.parse([
+  { title: "Add the file", instructions: "Write it." },
+  { title: "Use the file", instructions: "Call it." },
+]);
+export const ONE_STEP = PlanSchema.parse([{ title: "Add the file", instructions: "Write it." }]);
+
+/** The commit that every stream of these tests seals. */
+export const SEALED = commitNumber(7);
+
+const [, , MANIFEST] = CHANGES;
+
+export const cancel: StreamCommand = { type: "CancelStream" };
+export const resume: StreamCommand = { type: "ResumeStream" };
+export const authorize: StreamCommand = { type: "AuthorizeStream" };
+
+export const start: StreamCommand = { type: "StartWork" };
+export const ran = {
+  type: "ReportRun",
+  ask: 0,
+  outcome: { kind: "succeeded", summary: "done" },
+  usage: NO_USAGE,
+};
+export const gaveUp = {
+  type: "ReportRun",
+  ask: 0,
+  outcome: { kind: "failed", why: "it does not build" },
+  usage: NO_USAGE,
+};
+export const passed = { type: "ReportGates", ask: 0, outcome: { kind: "passed" } };
+export const refusedByGate = {
+  type: "ReportGates",
+  ask: 0,
+  outcome: { kind: "failed", gate: "tests", detail: "1 failed" },
+};
+export const sealed = { type: "ReportSeal", ask: 0, commit: SEALED };
+export const approved = { type: "ReportReview", ask: 0, outcome: { kind: "approved" }, usage: usageAt(1) };
+export const rejected = {
+  type: "ReportReview",
+  ask: 0,
+  outcome: { kind: "rejected", findings: [FINDING] },
+  usage: usageAt(1),
+};
+export const noVerdict = {
+  type: "ReportReview",
+  ask: 0,
+  outcome: { kind: "failed", why: "nothing" },
+  usage: usageAt(1),
+};
+export const changed = (change: Change | undefined = MANIFEST) => ({ type: "ReportChange", ask: 0, change });
+
+/** A report as the stream would take it now: addressed to the ask it waits on. */
+export function addressed(state: StreamState, command: object): StreamCommand {
+  return StreamCommandSchema.parse("ask" in command ? { ...command, ask: askOf(state) } : command);
+}
+
+/** Tells a stream each thing in turn, and answers the last turn. */
+export function told(limits: Policy, state: StreamState, ...commands: object[]): Turn {
+  let turn: Turn = { before: state, command: cancel, events: [], after: state };
+  for (const command of commands) turn = apply(turn.after, addressed(turn.after, command), limits);
+  return turn;
+}
+
+/** A stream whose steps were written by whoever asked, waiting to start. */
+export function planned(limits: Policy = TEST_POLICY, plan: Plan = TWO_STEPS): StreamState {
+  return apply(ABSENT, { type: "PlanStream", intent: "a request", plan }, limits).after;
+}
+
+/** A stream of one step whose change waits for its review. */
+export function reviewing(limits: Policy = TEST_POLICY, change: Change | undefined = MANIFEST): StreamState {
+  return told(limits, planned(limits, ONE_STEP), start, ran, passed, sealed, changed(change)).after;
+}
+
+/** What the decision of a turn asks of the outside world. */
+export function effectsOfTurn(turn: Turn): Effect[] {
+  return effectsAfter(turn.before, turn.events).effects;
+}
