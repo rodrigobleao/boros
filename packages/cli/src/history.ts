@@ -76,6 +76,11 @@ function gateTail(detail: string): string {
   return `${cut ? `${CUT_MARK} ` : ""}${whole.join(GATE_LINE_JOINER)}`;
 }
 
+/** A count with what it counts, which is one thing or several. */
+function counted(count: number, thing: string): string {
+  return `${count} ${thing}${count === 1 ? "" : "s"}`;
+}
+
 function short(commit: string): string {
   return commit.slice(0, SHORT_COMMIT_CHARS);
 }
@@ -121,7 +126,7 @@ function said(event: StoredEvent["body"]): string {
     case "PlanningPostponed":
       return `planning postponed, ${event.runtime} until ${until(event.until)}: ${oneLine(event.why)}`;
     case "StreamPlanned":
-      return `stream planned in ${event.plan.length === 1 ? "1 step" : `${event.plan.length} steps`}: ${oneLine(event.intent)}`;
+      return `stream planned in ${counted(event.plan.length, "step")}: ${oneLine(event.intent)}`;
     case "RunStarted":
       return `run started, ${stepShown(event.step, event.attempt)}, by ${routeShown(event.route)}`;
     case "RunSucceeded":
@@ -139,9 +144,10 @@ function said(event: StoredEvent["body"]): string {
     case "StepSealed":
       return `step ${event.step + FIRST_STEP_NUMBER_OFFSET} sealed at ${short(event.commit)}`;
     case "ChangeAssessed": {
+      const size = `${counted(event.files, "file")}, ${counted(event.lines, "line")}`;
       const reviewer = event.reviewer ? `, reviewer ${routeShown(event.reviewer)}` : "";
       const judges = event.judges ? `, judges ${judgesShown(event.judges)}` : "";
-      return `change assessed at ${short(event.head)}: tier ${event.tier} because ${oneLine(event.because)}, ${event.files} files, ${event.lines} lines${reviewer}${judges}`;
+      return `change assessed at ${short(event.head)}, tier ${event.tier}, ${size}${reviewer}${judges}: ${oneLine(event.because)}`;
     }
     case "ReviewPassed":
       return `review passed, round ${event.round}`;

@@ -1,59 +1,11 @@
 import { ProjectConfigSchema, type StoredEvent } from "@boros/application";
 import { MemoryStore, testApplication } from "@boros/application/testing";
-import {
-  ActorSchema,
-  CommandIdSchema,
-  CommitIdSchema,
-  EventIdSchema,
-  InstantSchema,
-  OrganizationIdSchema,
-  ProjectIdSchema,
-  SequenceSchema,
-  type StreamEvent,
-  StreamEventSchema,
-  type StreamId,
-  StreamIdSchema,
-} from "@boros/kernel";
+import { type StreamEvent, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { eventsOfStream, historyLines } from "./history.ts";
+import { COMMIT, FIRST_MS, listed, STEP_MS, STREAM, stored, USAGE } from "./testing/stored-events.ts";
 
-const STREAM = StreamIdSchema.parse("books");
 const OTHER_STREAM = StreamIdSchema.parse("elsewhere");
-const FIRST_MS = 1_700_000_000_000;
-const STEP_MS = 60_000;
-const COMMIT = CommitIdSchema.parse("0123456789abcdef0123456789abcdef01234567");
-
-const USAGE = {
-  inputTokens: 1_000,
-  cacheWriteTokens: 0,
-  cacheReadTokens: 500,
-  outputTokens: 500,
-  costMicroUsd: 120_000,
-  durationMs: 65_000,
-  turns: 3,
-};
-
-function stored(
-  body: unknown,
-  sequence: number,
-  where: { stream?: StreamId; project?: string; organization?: string } = {},
-): StoredEvent {
-  return {
-    meta: {
-      id: EventIdSchema.parse(`event-${where.stream ?? STREAM}-${sequence}`),
-      organization: OrganizationIdSchema.parse(where.organization ?? "acme"),
-      project: ProjectIdSchema.parse(where.project ?? "shop"),
-      actor: ActorSchema.parse({ kind: "person", id: "ana" }),
-      stream: where.stream ?? STREAM,
-      sequence: SequenceSchema.parse(sequence),
-      causedBy: CommandIdSchema.parse("command-1"),
-      occurredAt: InstantSchema.parse(FIRST_MS + sequence * STEP_MS),
-    },
-    body: StreamEventSchema.parse(body),
-  };
-}
-
-const listed = (bodies: unknown[]) => bodies.map((body, index) => stored(body, index + 1));
 
 describe("the history of a stream as lines", () => {
   it("makes one line per event, in order, each starting with its time", () => {
@@ -111,7 +63,7 @@ describe("the history of a stream as lines", () => {
       ]),
     );
     expect(line).toContain(
-      "change assessed at 0123456789: tier T2 because it touches the auth module, 3 files, 120 lines, reviewer claude opus, judges checks lint-rules/a.ts",
+      "change assessed at 0123456789, tier T2, 3 files, 120 lines, reviewer claude opus, judges checks lint-rules/a.ts: it touches the auth module",
     );
   });
 
