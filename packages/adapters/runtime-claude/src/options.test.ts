@@ -6,6 +6,7 @@ import { environmentFor, optionsFor } from "./options.ts";
 const isolation = IsolationSchema.parse({
   protectedPaths: ["/data/repositories/books.git"],
   writablePaths: ["/caches/pnpm"],
+  readablePaths: ["/home/ana/.nvm/versions/node/v24.5.0"],
   deniedReadPaths: ["/home/ana/.ssh", "/data/boros.db"],
   allowedDomains: ["registry.npmjs.org"],
 });
@@ -60,6 +61,19 @@ describe("how Claude Code is started for a run", () => {
       },
       network: { allowedDomains: ["registry.npmjs.org"], strictAllowlist: true },
     });
+  });
+
+  it("lets its commands read, outside the workspace, what the isolation opens and what they may write", () => {
+    expect(options.sandbox?.filesystem?.allowRead).toEqual([
+      "/home/ana/.nvm/versions/node/v24.5.0",
+      "/caches/pnpm",
+    ]);
+    const closed = optionsFor({ ...request, isolation: IsolationSchema.parse({}) }, parts);
+    expect(closed.sandbox?.filesystem?.allowRead).toEqual([]);
+    const twice = IsolationSchema.parse({ writablePaths: ["/caches"], readablePaths: ["/caches"] });
+    expect(optionsFor({ ...request, isolation: twice }, parts).sandbox?.filesystem?.allowRead).toEqual([
+      "/caches",
+    ]);
   });
 
   it("keeps the ports of the machine closed to its commands, unless the isolation opens them", () => {
@@ -169,6 +183,13 @@ describe("how Claude Code is started for a run that only reads, such as a review
         denyRead: ["/home/ana/.ssh", "/data/boros.db"],
       },
     });
+  });
+
+  it("lets its commands read what the isolation opens, as a run that writes does", () => {
+    expect(reading.sandbox?.filesystem?.allowRead).toEqual([
+      "/home/ana/.nvm/versions/node/v24.5.0",
+      "/caches/pnpm",
+    ]);
   });
 
   it("answers no to every change of a file that Claude Code would ask about", async () => {

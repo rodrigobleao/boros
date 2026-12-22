@@ -34,6 +34,23 @@ const PathSchema = z.string().min(1).max(MAX_PATH_CHARS);
 export const EffectRefSchema = z.object({ stream: StreamIdSchema, id: EffectIdSchema }).readonly();
 export type EffectRef = z.infer<typeof EffectRefSchema>;
 
+/** Whether one of two paths is the other, or holds it somewhere below. */
+export function overlap(one: string, other: string): boolean {
+  const [first, second] = [one, other].map((path) => path.replace(/\/+$/, ""));
+  if (first === undefined || second === undefined) return false;
+  return first === second || first.startsWith(`${second}/`) || second.startsWith(`${first}/`);
+}
+
+type Reading = { readonly readablePaths: readonly string[]; readonly deniedReadPaths: readonly string[] };
+
+/**
+ * A path that may be read would open again whatever it holds, and a runtime lets what is opened win
+ * over what is denied. So it may neither hold a path that may never be read nor lie in one.
+ */
+function opensNothingDenied({ readablePaths, deniedReadPaths }: Reading): boolean {
+  return readablePaths.every((readable) => !deniedReadPaths.some((denied) => overlap(readable, denied)));
+}
+
 /**
  * What the work of an agent may touch, whatever the vendor of its runtime. Each runtime turns this
  * into its own sandbox. The workspace of the run is always writable and is not listed here.
@@ -42,6 +59,13 @@ export const IsolationSchema = z
   .strictObject({
     /** Folders a run may write besides its workspace, such as the cache of a package manager. */
     writablePaths: z.array(PathSchema).max(MAX_LISTED).default([]),
+    /**
+     * Folders outside the workspace that the commands of a run may read. A runtime that keeps its
+     * agent from reading outside the workspace also hides the tools of the machine that live under
+     * the home of its user: they can still be run, and nothing can look at them, so whatever looks
+     * for a tool before it runs one finds another, or none.
+     */
+    readablePaths: z.array(PathSchema).max(MAX_LISTED).default([]),
     /** Files and folders a run may never read: keys, tokens, the database of boros. */
     deniedReadPaths: z.array(PathSchema).max(MAX_LISTED).default([]),
     /**
@@ -64,6 +88,10 @@ export const IsolationSchema = z
      * so they are, unless boros itself already runs somewhere that is isolated as a whole.
      */
     gates: z.enum(["sandboxed", "open"]).default("sandboxed"),
+  })
+  .refine(opensNothingDenied, {
+    path: ["readablePaths"],
+    message: "A path that a run may read holds, or lies in, one that no run may read.",
   })
   .readonly();
 export type Isolation = z.infer<typeof IsolationSchema>;

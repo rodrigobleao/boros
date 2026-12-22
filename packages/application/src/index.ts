@@ -48,6 +48,7 @@ export {
   EffectRefSchema,
   type Isolation,
   IsolationSchema,
+  overlap,
   PLAN_JSON_SCHEMA,
   type PlanAnswer,
   PlanAnswerSchema,

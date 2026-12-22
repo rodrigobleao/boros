@@ -15,7 +15,13 @@ import { PostgresStore } from "@boros/store-postgres";
 import { SqliteStore } from "@boros/store-sqlite";
 import { GitWorkspaces } from "@boros/workspace-git";
 import { DATABASE_FILE, EVIDENCE_FOLDER, RUNS_FOLDER, WORKSPACES_FOLDER } from "./constants.ts";
-import { deniedOnThisMachine, isolationOn, loadSettings, type Settings } from "./settings.ts";
+import {
+  deniedOnThisMachine,
+  isolationOn,
+  loadSettings,
+  readableOnThisMachine,
+  type Settings,
+} from "./settings.ts";
 
 /** The entry point of the process that carries out one run. */
 const RUNNER_MAIN = fileURLToPath(new URL("./runner-main.ts", import.meta.url));
@@ -59,7 +65,10 @@ export function compose({ dataDir, project, others, settings, database }: Instal
   mkdirSync(dataDir, { recursive: true });
   const projects = [project, ...(others ?? [])];
   const { policy, isolation: tuned } = settings ?? loadSettings(dataDir);
-  const onThisMachine = isolationOn(tuned, deniedOnThisMachine(homedir(), dataDir));
+  const onThisMachine = isolationOn(tuned, {
+    denied: deniedOnThisMachine(homedir(), dataDir),
+    readable: readableOnThisMachine(process.execPath, homedir()),
+  });
   // The gates run in a sandbox built once, so every repository is kept out of their reach here.
   const repositories = projects.map((each) => each.repository);
   const isolation = { ...onThisMachine, protectedPaths: [...onThisMachine.protectedPaths, ...repositories] };

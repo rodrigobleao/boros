@@ -73,6 +73,16 @@ function writableFor(request: RunRequest): { allowWrite: string[]; denyWrite: st
 }
 
 /**
+ * What the shell commands of a run may read outside its workspace. Claude Code closes everything
+ * there to them once the file tools are kept inside the working folder, the home of the user
+ * included. What the isolation opens is opened again, and so is what a run may write: a cache that
+ * can be written and not read is of no use.
+ */
+function readableFor(request: RunRequest): string[] {
+  return [...new Set([...request.isolation.readablePaths, ...request.isolation.writablePaths])];
+}
+
+/**
  * How Claude Code is started for a run. Three things keep the agent in its place, because none of
  * them does it alone: the sandbox holds every shell command to the workspace and to no network, the
  * file tools are refused outside the working folder, and nothing the workspace holds configures the
@@ -110,7 +120,11 @@ export function optionsFor(request: RunRequest, parts: SessionParts): Options {
       failIfUnavailable: true,
       autoAllowBashIfSandboxed: true,
       allowUnsandboxedCommands: false,
-      filesystem: { ...writableFor(request), denyRead: [...isolation.deniedReadPaths] },
+      filesystem: {
+        ...writableFor(request),
+        denyRead: [...isolation.deniedReadPaths],
+        allowRead: readableFor(request),
+      },
       network: {
         allowedDomains: [...isolation.allowedDomains],
         strictAllowlist: true,

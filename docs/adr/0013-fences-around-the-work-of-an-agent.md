@@ -43,12 +43,18 @@ its workspace, paths it may never read, hosts it may reach. Each fence below is 
   same whatever the runtime allowed. A step that is sealed again after a review keeps one commit too.
 - The machine adds to the isolation what no policy can remove: the keys and tokens of the home folder,
   private folders and the database of boros.
+- The shell commands of the agent read nothing outside the workspace but the system and what the
+  isolation opens. The machine opens one folder: the installation of the Node that runs boros, when it
+  lies under the home of the user. Closed, that Node could still be run and not looked at, so a shell
+  picked another one and a package manager that asked both ways ran nothing: the first time boros
+  worked on itself showed it. A path that is opened may neither hold a denied path nor lie in one.
 - The ports of the machine are closed to what a run starts. The tests of many projects start a server
   of their own, so the policy may open them, for the agent and for the gates alike. Where the machine
   is not Linux that opens every port, not one: the threat model says what follows from it.
 
 A check that spends a few cents, `packages/adapters/runtime-claude/src/smoke.ts`, asks a real agent to
-break out in each of these ways and verifies from outside that it could not.
+break out in each of these ways and verifies from outside that it could not. `smoke-tools.ts`, beside
+it, verifies that the shell of an agent finds the Node that runs boros.
 
 ## Consequences
 

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { type Isolation, IsolationSchema } from "@boros/application";
+import { basename, dirname, join } from "node:path";
+import { type Isolation, IsolationSchema, overlap } from "@boros/application";
 import { type Policy, PolicySchema } from "@boros/kernel";
 import { parse } from "yaml";
 import { z } from "zod";
@@ -84,7 +84,38 @@ export function deniedOnThisMachine(home: string, dataDir: string): string[] {
   ];
 }
 
-/** The isolation of the policy, with what the machine denies added. The policy cannot take from that list. */
-export function isolationOn(policy: Isolation, deniedByMachine: readonly string[]): Isolation {
-  return { ...policy, deniedReadPaths: [...new Set([...deniedByMachine, ...policy.deniedReadPaths])] };
+/** The name of the folder that holds the programs of an installation. */
+const PROGRAMS_FOLDER = "bin";
+
+/**
+ * What a run on this machine may read besides its workspace, whatever the policy says: the
+ * installation of the Node that runs boros, when it lies under the home of the user, as the ones of
+ * a version manager do. The commands of a run find that `node` on their path. Where it can be run
+ * and not looked at, a shell picks another `node`, and a tool that asks both ways gets two answers.
+ * An installation that is the home itself, or holds it, is not offered: it would open everything.
+ */
+export function readableOnThisMachine(nodePath: string, home: string): string[] {
+  const programs = dirname(nodePath);
+  const installation = basename(programs) === PROGRAMS_FOLDER ? dirname(programs) : programs;
+  return installation.startsWith(`${home}/`) ? [installation] : [];
+}
+
+/** What a machine adds to the isolation of a policy. */
+export type MachineIsolation = {
+  /** What no run may read. The policy cannot take from this list. */
+  readonly denied: readonly string[];
+  /** What a run may read besides its workspace, unless something denies it. */
+  readonly readable: readonly string[];
+};
+
+/**
+ * The isolation of the policy, with what the machine denies and offers added. A denial wins: what
+ * the machine offers to read is left out where it would open a path that is denied, and a path that
+ * the policy itself opens against a denial is a mistake that is refused.
+ */
+export function isolationOn(policy: Isolation, machine: MachineIsolation): Isolation {
+  const deniedReadPaths = [...new Set([...machine.denied, ...policy.deniedReadPaths])];
+  const offered = machine.readable.filter((path) => !deniedReadPaths.some((denied) => overlap(path, denied)));
+  const readablePaths = [...new Set([...offered, ...policy.readablePaths])];
+  return IsolationSchema.parse({ ...policy, deniedReadPaths, readablePaths });
 }

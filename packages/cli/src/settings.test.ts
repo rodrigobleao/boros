@@ -1,10 +1,18 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { ProjectConfigSchema } from "@boros/application";
 import { NO_USAGE } from "@boros/kernel";
 import { afterAll, describe, expect, it } from "vitest";
+import { compose } from "./compose.ts";
 import { costShown, durationShown, tokensShown, usageShown } from "./format.ts";
-import { deniedOnThisMachine, isolationOn, loadSettings, settingsFrom } from "./settings.ts";
+import {
+  deniedOnThisMachine,
+  isolationOn,
+  loadSettings,
+  readableOnThisMachine,
+  settingsFrom,
+} from "./settings.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "boros-settings-"));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
@@ -20,6 +28,7 @@ describe("the settings", () => {
     expect(policy.maxAttemptsPerStep).toBe(2);
     expect(isolation).toEqual({
       writablePaths: [],
+      readablePaths: [],
       deniedReadPaths: [],
       protectedPaths: [],
       allowedDomains: [],
@@ -95,7 +104,7 @@ describe("what a run may touch", () => {
         gates: "open",
       },
     }).isolation;
-    const combined = isolationOn(policy, denied);
+    const combined = isolationOn(policy, { denied, readable: [] });
 
     expect(combined.deniedReadPaths).toEqual([...denied, "/srv/secrets"]);
     expect(combined).toMatchObject({
@@ -103,6 +112,83 @@ describe("what a run may touch", () => {
       writablePaths: ["/cache"],
       gates: "open",
     });
+  });
+
+  it("may read the installation of the Node that runs boros, when it lies under the home", () => {
+    const home = "/home/ana";
+    expect(readableOnThisMachine("/home/ana/.nvm/versions/node/v24.5.0/bin/node", home)).toEqual([
+      "/home/ana/.nvm/versions/node/v24.5.0",
+    ]);
+    // A program that is not in a folder of programs is an installation of one folder.
+    expect(readableOnThisMachine("/home/ana/tools/node-24/node", home)).toEqual(["/home/ana/tools/node-24"]);
+    // Outside the home nothing is closed to begin with.
+    expect(readableOnThisMachine("/opt/homebrew/Cellar/node/26.14.0/bin/node", home)).toEqual([]);
+    expect(readableOnThisMachine("/usr/bin/node", home)).toEqual([]);
+  });
+
+  it("is not offered the home itself to read, wherever the Node that runs boros is", () => {
+    expect(readableOnThisMachine("/home/ana/bin/node", "/home/ana")).toEqual([]);
+    expect(readableOnThisMachine("/home/ana/node", "/home/ana")).toEqual([]);
+    expect(readableOnThisMachine("/home/bin/node", "/home/ana")).toEqual([]);
+    expect(readableOnThisMachine("/home/anabel/.nvm/bin/node", "/home/ana")).toEqual([]);
+  });
+
+  it("reads what the machine offers and what the policy opens, the offer first and each path once", () => {
+    const policy = settingsFrom({ isolation: { readablePaths: ["/home/ana/.pyenv", "/home/ana/.nvm"] } });
+    const combined = isolationOn(policy.isolation, {
+      denied,
+      readable: ["/home/ana/.nvm", "/home/ana/.volta"],
+    });
+    expect(combined.readablePaths).toEqual(["/home/ana/.nvm", "/home/ana/.volta", "/home/ana/.pyenv"]);
+  });
+
+  it("is not offered a path that would open one that is denied: the offer gives way", () => {
+    const strict = settingsFrom({
+      isolation: { deniedReadPaths: ["/home/ana/.nvm/versions/node/v24.5.0/lib"] },
+    });
+    const offered = [
+      "/home/ana/.nvm/versions/node/v24.5.0",
+      "/home/ana/.ssh/tools",
+      "/home/ana",
+      "/home/ana/.volta",
+    ];
+    const combined = isolationOn(strict.isolation, { denied, readable: offered });
+    expect(combined.readablePaths).toEqual(["/home/ana/.volta"]);
+  });
+
+  it("refuses a policy that opens a path against a denial, of the machine or of its own", () => {
+    const opening =
+      (readablePaths: string[], deniedReadPaths: string[] = []) =>
+      () =>
+        isolationOn(settingsFrom({ isolation: { readablePaths, deniedReadPaths } }).isolation, {
+          denied,
+          readable: [],
+        });
+    const refusal = /may read holds, or lies in, one that no run may read/;
+    expect(opening(["/home/ana"])).toThrow(refusal);
+    expect(opening(["/home/ana/.ssh/known"])).toThrow(refusal);
+    expect(opening(["/home/ana/.config"])).toThrow(refusal);
+    expect(() =>
+      settingsFrom({ isolation: { readablePaths: ["/srv"], deniedReadPaths: ["/srv/keys"] } }),
+    ).toThrow(refusal);
+    expect(opening(["/home/ana/.pyenv"], ["/srv/keys"])).not.toThrow();
+  });
+
+  it("is given to every run with what this machine denies and offers", async () => {
+    const dataDir = join(folder, "composed");
+    const project = ProjectConfigSchema.parse({
+      id: "shop",
+      organization: "acme",
+      repository: "/nowhere.git",
+    });
+    const app = compose({ dataDir, project, settings: settingsFrom({}) });
+    try {
+      expect(app.isolation.readablePaths).toEqual(readableOnThisMachine(process.execPath, homedir()));
+      expect(app.isolation.deniedReadPaths).toEqual(deniedOnThisMachine(homedir(), dataDir));
+      expect(app.isolation.protectedPaths).toEqual(["/nowhere.git"]);
+    } finally {
+      await app.store.close();
+    }
   });
 
   it("holds the gates in a sandbox unless the policy says they run open", () => {
