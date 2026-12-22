@@ -123,10 +123,12 @@ describe("a request that breaks on top of the trunk, the process dying at any ca
       const subjects = await subjectsOf(repository, "main");
       expect(subjects).toHaveLength(2);
       expect(["Add the left half", "Add the right half"]).toContain(subjects[0]);
-      expect(lines.filter((line) => line.includes("merged at"))).toHaveLength(1);
-      expect(
-        lines.filter((line) => /parked: broken_after_rebase\. The gate check failed\./.test(line)),
-      ).toHaveLength(1);
+      // Compared as a whole, so that a failure shows how each of the two ended.
+      const endings = lines.map((line) => line.replace(/^\w+ {2}/, "").replace(/ {2}\(.*$/, "")).sort();
+      expect(endings).toEqual([
+        expect.stringMatching(/^merged at [0-9a-f]{10}$/),
+        "parked: broken_after_rebase. The gate check failed.",
+      ]);
     },
     TIMEOUT_MS,
   );

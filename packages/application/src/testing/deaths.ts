@@ -13,20 +13,33 @@ export type Death = { readonly atCall: number; readonly moment: "before" | "afte
  *
  * The calls that count are the ones that change the world: starting a run, the gates, the commit
  * and the trunk. Opening a workspace and asking whether a run already happened change nothing that
- * a repetition would not redo, so they pass through.
+ * a repetition would not redo, so they are not counted.
+ *
+ * A dead process calls nothing more, counted or not. Streams work at the same time, and without
+ * this the dead instance would go on with the work of another stream, side by side with the
+ * process that took its place. What it had already asked for when it died may still finish, as a
+ * program that it started would.
  */
 export function mortal(ports: Ports, death: Death): { ports: Ports; died: Promise<void> } {
   let calls = 0;
+  let dead = false;
   let announce: () => void = () => {};
   const died = new Promise<void>((resolve) => {
     announce = resolve;
   });
   const never = new Promise<never>(() => {});
 
+  /** A call that changes nothing lasting: it happens while the process lives. */
+  function alive<Value>(real: () => Promise<Value>): Promise<Value> {
+    return dead ? never : real();
+  }
+
   async function guarded<Value>(real: () => Promise<Value>): Promise<Value> {
+    if (dead) return never;
     calls += 1;
     if (calls !== death.atCall) return real();
     if (death.moment === "after") await real();
+    dead = true;
     announce();
     return never;
   }
@@ -34,14 +47,14 @@ export function mortal(ports: Ports, death: Death): { ports: Ports; died: Promis
   return {
     died,
     ports: {
-      resume: (run) => ports.resume(run),
+      resume: (run) => alive(() => ports.resume(run)),
       start: (request) => guarded(() => ports.start(request)),
       run: (request) => guarded(() => ports.run(request)),
-      prepare: (project, stream) => ports.prepare(project, stream),
-      reopen: (project, stream) => ports.reopen(project, stream),
-      locate: (project, stream) => ports.locate(project, stream),
+      prepare: (project, stream) => alive(() => ports.prepare(project, stream)),
+      reopen: (project, stream) => alive(() => ports.reopen(project, stream)),
+      locate: (project, stream) => alive(() => ports.locate(project, stream)),
       seal: (project, stream, label) => guarded(() => ports.seal(project, stream, label)),
-      changes: (project, stream, head) => ports.changes(project, stream, head),
+      changes: (project, stream, head) => alive(() => ports.changes(project, stream, head)),
       integrate: (project, stream, verified) => guarded(() => ports.integrate(project, stream, verified)),
     },
   };
