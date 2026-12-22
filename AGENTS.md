@@ -83,6 +83,16 @@ events. The linter refuses the rest.
   `mortal` in `@boros/application/testing`.
 - A runtime passes `describeAgentRuntime`, and a store passes `describeWorkStore`, from the same place.
 
+## In a sandbox
+
+An agent that boros runs works in a sandbox where no program may listen on a port and, on macOS, none
+may list the processes of the machine. The tests that serve HTTP or follow processes cannot pass there,
+and some wait minutes before they fail: the ones of `packages/api`, `packages/jobs`, the scenarios of
+`packages/cli` and the adapters that start programs. So do not run `pnpm verify` or `pnpm test` there.
+Run `pnpm lint`, `pnpm typecheck` and the tests that concern your change, one file at a time, as in
+`pnpm exec vitest run packages/kernel/src/work/risk.test.ts`. The whole verification runs after you, in a
+container that has what those tests need, and what it finds comes back to you.
+
 ## Files
 
 - A source file has at most 300 lines. Split by responsibility, not by line count.
