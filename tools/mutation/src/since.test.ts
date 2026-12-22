@@ -1,0 +1,107 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { changedLines } from "./patch.ts";
+import { patchSince } from "./since.ts";
+
+const root = mkdtempSync(join(tmpdir(), "boros-since-"));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+/** Runs git in the folder with no settings of the machine, and answers what it printed. */
+function git(...args: string[]): string {
+  const env = {
+    PATH: process.env["PATH"] ?? "",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_AUTHOR_NAME: "test",
+    GIT_AUTHOR_EMAIL: "test@localhost",
+    GIT_COMMITTER_NAME: "test",
+    GIT_COMMITTER_EMAIL: "test@localhost",
+  };
+  return execFileSync("git", args, { cwd: root, env, encoding: "utf8" });
+}
+
+git("init", "--quiet", "--initial-branch=main");
+writeFileSync(join(root, "kept.ts"), "one\ntwo\nthree\n");
+writeFileSync(join(root, "moved.ts"), Array.from({ length: 12 }, (_, line) => `line ${line}\n`).join(""));
+git("add", "--all");
+git("commit", "--quiet", "--message", "start");
+const start = git("rev-parse", "HEAD").trim();
+writeFileSync(join(root, "kept.ts"), "one\nTWO\nthree\n");
+git("add", "--all");
+git("commit", "--quiet", "--message", "a commit of the change");
+writeFileSync(join(root, "kept.ts"), "one\nTWO\nthree\nfour\n");
+writeFileSync(join(root, "new.ts"), "never added to git\n");
+git("mv", "moved.ts", "renamed.ts");
+
+/** What a patch changes, as plain values. */
+function read(patch: string): Record<string, number[]> {
+  return Object.fromEntries([...changedLines(patch)].map(([file, lines]) => [file, [...lines].sort()]));
+}
+
+describe("the change of a folder since it left a commit", () => {
+  it("is what its commits changed and what is not committed yet, with the files that git was never told of", () => {
+    expect(read(patchSince(root, start))).toEqual({ "kept.ts": [2, 4], "new.ts": [1] });
+  });
+
+  it("says that a file moved, so that its lines are not taken for new ones", () => {
+    const patch = patchSince(root, start);
+    expect(patch).toContain("rename from moved.ts\nrename to renamed.ts\n");
+    expect(read(patch)).not.toHaveProperty("renamed.ts");
+  });
+
+  it("is only what is not committed, since the commit that the folder is on", () => {
+    expect(read(patchSince(root, "HEAD"))).toEqual({ "kept.ts": [4], "new.ts": [1] });
+  });
+
+  it("leaves the folder as it was: what git would commit, and no file of its own", () => {
+    const status = git("status", "--porcelain");
+    const files = readdirSync(root).sort();
+    patchSince(root, start);
+    expect(git("status", "--porcelain")).toBe(status);
+    expect(status).toContain("?? new.ts");
+    expect(readdirSync(root).sort()).toEqual(files);
+  });
+
+  it("is the same whatever the person who runs it has set git to do with a comparison", () => {
+    const plain = patchSince(root, start);
+    const marker = join(root, "..", "since-ran-a-program");
+    const program = `sh -c 'echo ran > ${marker}; echo CONVERTED'`;
+    writeFileSync(join(root, ".git", "info", "attributes"), "*.ts diff=reader\n");
+    for (const [name, value] of [
+      ["color.diff", "always"],
+      ["diff.renames", "false"],
+      ["diff.external", program],
+      ["diff.reader.textconv", program],
+    ]) {
+      git("config", name ?? "", value ?? "");
+    }
+    try {
+      expect(patchSince(root, start)).toBe(plain);
+      expect(existsSync(marker)).toBe(false);
+    } finally {
+      for (const name of ["color.diff", "diff.renames", "diff.external", "diff.reader.textconv"]) {
+        git("config", "--unset", name);
+      }
+      rmSync(join(root, ".git", "info", "attributes"));
+    }
+  });
+
+  it("takes a change of more than a megabyte", () => {
+    const large = join(root, "large.ts");
+    writeFileSync(large, `${"export const filler = 1;\n".repeat(60_000)}`);
+    try {
+      const patch = patchSince(root, "HEAD");
+      expect(patch.length).toBeGreaterThan(1_500_000);
+      expect(changedLines(patch).get("large.ts")?.size).toBe(60_000);
+    } finally {
+      rmSync(large);
+    }
+  });
+
+  it("fails, saying what git said, for a commit that is not there", () => {
+    expect(() => patchSince(root, "no-such-commit")).toThrow("no-such-commit");
+  });
+});

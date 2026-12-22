@@ -1,0 +1,96 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { EXIT_COULD_NOT_TELL, EXIT_OK, EXIT_REFUSED, MAX_MUTANTS, PATCH_VARIABLE } from "./constants.ts";
+import { countIn, limited, offeredIn } from "./offer.ts";
+import { changedLines } from "./patch.ts";
+import { type Round, tryAll } from "./round.ts";
+import { patchSince } from "./since.ts";
+import { type Found, reportOf, verdictOf } from "./verdict.ts";
+
+const USAGE = `Usage: pnpm mutation [--since <commit>] [--patch <file>] [--root <folder>] [--most <n>] [--copies <n>]
+
+Makes wrong changes to the lines that a change adds or rewrites, one at a time, and runs the tests of
+the package each one is in. It fails when a test does not notice one of them.
+
+The change is read from the file that --patch names, or from the file that the variable
+${PATCH_VARIABLE} names, which boros sets for the gates of a stream. With --since, the change is
+what the files of the folder hold now compared with where they left that commit.
+
+--most tries at most that many wrong changes, spread evenly over the change, and says how many it
+left out. --copies is how many are tried at the same time, each in a copy of the files.`;
+
+const NOTHING_TRIED: Round = { outcomes: [], failing: [] };
+
+const MS_PER_SECOND = 1_000;
+
+const OPTIONS = {
+  since: { type: "string" },
+  patch: { type: "string" },
+  root: { type: "string" },
+  most: { type: "string" },
+  copies: { type: "string" },
+} as const;
+
+function say(line: string): void {
+  process.stdout.write(`${line}\n`);
+}
+
+/** A count that was given on the command line: a whole number above zero. Nothing, when none was given. */
+function countFrom(given: string | undefined): number | undefined {
+  if (given === undefined) return undefined;
+  const count = Number(given);
+  if (!Number.isInteger(count) || count < 1)
+    throw new Error(`${given} is not a count: give a whole number above zero.`);
+  return count;
+}
+
+/** The change to judge, as a patch: from the file that was named, or worked out from a commit. */
+function patchFrom(root: string, values: { since?: string; patch?: string }): string | undefined {
+  const named = values.patch ?? process.env[PATCH_VARIABLE];
+  if (named !== undefined) return readFileSync(named, "utf8");
+  return values.since === undefined ? undefined : patchSince(root, values.since);
+}
+
+/** Says what was found, and answers how the tool ends for it. */
+function closed(found: Found): number {
+  const verdict = verdictOf(found);
+  say(reportOf(verdict));
+  return verdict.passes ? EXIT_OK : EXIT_REFUSED;
+}
+
+async function main(): Promise<number> {
+  const { values } = parseArgs({ options: OPTIONS });
+  const root = resolve(values.root ?? ".");
+  const most = countFrom(values.most) ?? MAX_MUTANTS;
+  const mostCopies = countFrom(values.copies);
+  const patch = patchFrom(root, values);
+  if (patch === undefined) {
+    process.stderr.write(`${USAGE}\n`);
+    return EXIT_COULD_NOT_TELL;
+  }
+  const { targets: offered, excused, lines } = offeredIn(root, changedLines(patch));
+  const targets = limited(offered, most);
+  const notTried = countIn(offered) - countIn(targets);
+  if (targets.length === 0) return closed({ ...NOTHING_TRIED, excused, lines, notTried });
+  say(`Mutation: ${countIn(targets)} wrong changes to try, in ${targets.length} files.`);
+  const started = performance.now();
+  const round = await tryAll(root, targets, { say, mostCopies });
+  say(`The round took ${Math.round((performance.now() - started) / MS_PER_SECOND)} s.\n`);
+  return closed({ ...round, excused, lines, notTried });
+}
+
+/**
+ * Whatever keeps the tool from judging is said as it is, and is no verdict: nothing is refused and
+ * nothing is passed. A gate that ends this way did not say that the work is wrong.
+ */
+async function ended(): Promise<number> {
+  try {
+    return await main();
+  } catch (error) {
+    say(`Mutation: nothing can be told. ${error instanceof Error ? error.message : String(error)}`);
+    return EXIT_COULD_NOT_TELL;
+  }
+}
+
+process.exitCode = await ended();

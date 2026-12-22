@@ -1,0 +1,130 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { MODULE } from "./mutant.ts";
+import { forget, marked, reached, reachKey } from "./reach.ts";
+
+const folder = mkdtempSync(join(tmpdir(), "boros-reach-"));
+afterAll(() => rmSync(folder, { recursive: true, force: true }));
+
+const marks = join(folder, "marks");
+
+const CODE = [
+  "export function once() {",
+  '  return "once";',
+  "}",
+  "export function never() {",
+  '  return "never";',
+  "}",
+  "export const arrow = (value) => {",
+  "  return value;",
+  "};",
+].join("\n");
+
+/** The place right after the brace that opens the body of what is declared by `name`. */
+function bodyOf(name: string): number {
+  return CODE.indexOf("{", CODE.indexOf(name)) + 1;
+}
+
+/** Writes a marked file and a program that uses it, runs the program, and answers what it printed. */
+function run(name: string, markedCode: string, program: string): string {
+  writeFileSync(join(folder, `${name}.mjs`), markedCode);
+  writeFileSync(join(folder, `${name}-main.mjs`), program);
+  return execFileSync(process.execPath, [join(folder, `${name}-main.mjs`)], { encoding: "utf8" });
+}
+
+describe("code that is marked", () => {
+  it("does what it did, and says which of its scopes ran: the file itself, and each function that was called", () => {
+    forget(marks);
+    const scopes = [bodyOf("once"), bodyOf("never"), bodyOf("arrow"), MODULE];
+    const program = 'import { once, arrow } from "./plain.mjs"; console.log(once(), arrow("x"));';
+    const printed = run("plain", marked(CODE, scopes, 7, marks), program);
+
+    expect(printed).toBe("once x\n");
+    expect(reached(marks)).toEqual(
+      new Set([reachKey(7, MODULE), reachKey(7, bodyOf("once")), reachKey(7, bodyOf("arrow"))]),
+    );
+    expect(reachKey(7, bodyOf("once"))).toBe(`7:${bodyOf("once")}`);
+  });
+
+  it("says a scope once for each program, however many times it runs", () => {
+    forget(marks);
+    const program = 'import { once } from "./often.mjs"; once(); once(); once();';
+    run("often", marked(CODE, [bodyOf("once")], 0, marks), program);
+    run("often", marked(CODE, [bodyOf("once")], 0, marks), program);
+
+    const said = readFileSync(marks, "utf8").split("\n").filter(Boolean);
+    expect(said.sort()).toEqual(["0:-1", "0:-1", `0:${bodyOf("once")}`, `0:${bodyOf("once")}`]);
+  });
+
+  it("marks only the scopes that were asked for, each one once", () => {
+    forget(marks);
+    const program = 'import { once, never } from "./some.mjs"; once(); never();';
+    const code = marked(CODE, [bodyOf("never"), bodyOf("never")], 3, marks);
+    run("some", code, program);
+
+    expect(reached(marks)).toEqual(new Set(["3:-1", `3:${bodyOf("never")}`]));
+    expect(code.split("__borosReached(").length - 1).toBe(3);
+  });
+
+  it("has the lines of the code where they were, so that what a test says of a line is still true", () => {
+    const code = marked(CODE, [bodyOf("once"), bodyOf("never"), bodyOf("arrow")], 0, marks);
+    const lines = code.split("\n");
+    expect(lines).toHaveLength(CODE.split("\n").length);
+    expect(lines.slice(1, 3)).toEqual(CODE.split("\n").slice(1, 3));
+  });
+
+  it("can be called by another file before it is done loading, as when two files need each other", () => {
+    forget(marks);
+    const first =
+      'import { second } from "./ring-b.mjs";\nexport function hello() {\n  return "hello";\n}\nexport const b = second;';
+    const place = first.indexOf("{", first.indexOf("hello")) + 1;
+    writeFileSync(
+      join(folder, "ring-b.mjs"),
+      'import { hello } from "./ring.mjs";\nexport const second = hello();',
+    );
+    const printed = run(
+      "ring",
+      marked(first, [place], 1, marks),
+      'import { b } from "./ring.mjs"; console.log(b);',
+    );
+
+    expect(printed).toBe("hello\n");
+    expect(reached(marks)).toEqual(new Set(["1:-1", `1:${place}`]));
+  });
+
+  it("keeps the first line first when the system runs the file by that line", () => {
+    const program = "#!/usr/bin/env node\nexport const answer = 42;";
+    const code = marked(program, [], 0, marks);
+    const [first, second, ...more] = code.split("\n");
+    expect(first).toBe("#!/usr/bin/env node");
+    expect(more).toEqual([]);
+    // The code of the file comes once, after the mark, and nothing of the first line is said again.
+    expect(second?.startsWith("function __borosReached(scope) {")).toBe(true);
+    expect(second?.endsWith("__borosReached(-1); export const answer = 42;")).toBe(true);
+    expect(second?.split("export const answer").length).toBe(2);
+    expect(second).not.toContain("#!");
+  });
+
+  it("goes on working when its marks cannot be written", () => {
+    const nowhere = join(folder, "no-such-folder", "marks");
+    const printed = run(
+      "lost",
+      marked(CODE, [bodyOf("once")], 0, nowhere),
+      'import { once } from "./lost.mjs"; console.log(once());',
+    );
+    expect(printed).toBe("once\n");
+  });
+});
+
+describe("the marks of a run", () => {
+  it("are none when nothing ran, and none after they are forgotten", () => {
+    expect(reached(join(folder, "never-written"))).toEqual(new Set());
+    writeFileSync(marks, "0:1\n0:2\n");
+    expect(reached(marks)).toEqual(new Set(["0:1", "0:2"]));
+    forget(marks);
+    expect(reached(marks)).toEqual(new Set());
+  });
+});

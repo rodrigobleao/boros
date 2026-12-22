@@ -5,6 +5,7 @@ Look for what those checks cannot see:
 - The change does not do what it was meant to do, or does only a part of it.
 - A case that the code gets wrong: an empty input, a boundary, an error that is swallowed, two things that happen at once.
 - A test that would still pass if the code were wrong, or behavior that changed and has no test.
+- A line under a comment that starts with `// unobservable:`. The comment says that no test can see the line go wrong, and for that it was let through unchecked. Read each one in the change: when a test could tell the line from a wrong one, the comment is not true, and that is a finding.
 - Something that leaves the project weaker: a secret in the code, input that is trusted without being checked, a check that was removed or loosened so that the change would pass.
 - Work beyond what was asked that changes behavior nobody asked to change.
 

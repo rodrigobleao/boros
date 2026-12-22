@@ -14,6 +14,7 @@
     "typecheck": "pnpm -r run typecheck",
     "rules": "node tools/verify/src/cli.ts",
     "test": "vitest run",
+    "mutation": "node tools/mutation/src/cli.ts",
     "check:dependencies": "pnpm audit --audit-level high",
     "sbom": "pnpm sbom --sbom-format cyclonedx --sbom-type application --out sbom.cdx.json"
   },
