@@ -17,8 +17,12 @@ import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { containerFor, containerNameOf } from "../container.ts";
 import { TEST_IMAGE } from "./image.ts";
 
-/** What a test asks of a container: parts of the container of a project, a time limit, variables. */
-export type Asked = Partial<Container> & { timeoutMs?: number; environment?: Record<string, string> };
+/** What a test asks of a container: parts of the container of a project, a time limit, variables, the change of a stream. */
+export type Asked = Partial<Container> & {
+  timeoutMs?: number;
+  environment?: Record<string, string>;
+  patch?: string;
+};
 
 export type Harness = ReturnType<typeof harness>;
 
@@ -39,13 +43,14 @@ export function harness() {
   let jobs = 0;
 
   function requestFor(parts: Asked): GateRequest {
-    const { timeoutMs: _, environment, ...container } = parts;
+    const { timeoutMs: _, environment, patch, ...container } = parts;
     return {
       ref: { stream, id: EffectIdSchema.parse(`round-${jobs}`) },
       workspace: { stream, path: tree },
       gates: [],
       environment: environment ?? {},
       inContainer: { container: ContainerSchema.parse({ image: TEST_IMAGE, ...container }), tree },
+      ...(patch === undefined ? {} : { patch }),
     };
   }
 

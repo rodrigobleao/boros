@@ -146,6 +146,12 @@ export interface Workspaces {
    */
   export(project: ProjectConfig, stream: StreamId): Promise<string>;
   /**
+   * Writes into a file what the stream changes compared with where it left the trunk, as sealing
+   * the step would commit it now, and answers that file. It is a patch, as `git diff` prints one.
+   * The workspace and the branch are left as they are. Asked again, the file is written again.
+   */
+  patch(project: ProjectConfig, stream: StreamId): Promise<string>;
+  /**
    * Commits what the run changed, as one commit that boros makes, and answers the commit the branch
    * is at. A commit that the run made by itself is folded into it.
    */
@@ -182,6 +188,12 @@ export type Skills = {
   readonly review: string;
 };
 
+/**
+ * The variable in which every gate of a stream finds the file that holds the change of the stream.
+ * It is part of what boros promises to the commands of a project, so it does not change lightly.
+ */
+export const PATCH_VARIABLE = "BOROS_PATCH";
+
 export type GateRequest = {
   /** The effect that asked for the gates. Asked again under the same name, they are not run twice. */
   readonly ref: EffectRef;
@@ -194,6 +206,12 @@ export type GateRequest = {
    * project, and the folder that holds the files of the stream as sealing would commit them.
    */
   readonly inContainer?: { readonly container: Container; readonly tree: string };
+  /**
+   * The file that holds what the stream changes compared with the trunk, as a patch. Every gate is
+   * told where it is, so that one may judge the change and not the whole project: only the lines
+   * that changed, for example. Absent for the commands that only make a workspace ready.
+   */
+  readonly patch?: string;
 };
 
 /** Runs the gates of a project on a workspace, and keeps what each one printed as evidence. */

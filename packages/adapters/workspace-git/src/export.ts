@@ -2,7 +2,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { type Bound, gitOutput } from "./git.ts";
 
 /** The variable that tells git to use an index other than the one of the checkout. */
-const INDEX_VARIABLE = "GIT_INDEX_FILE";
+export const INDEX_VARIABLE = "GIT_INDEX_FILE";
 
 /**
  * Writes into a folder the files that sealing the step would commit: what the workspace holds now,

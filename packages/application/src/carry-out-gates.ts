@@ -19,6 +19,9 @@ function withTail(outcome: GateOutcome): GateOutcome {
  * In the workspace, the setup comes first: what the run changed may need installing before it can
  * be checked. In a container the gates get a copy of what sealing would commit, and the container
  * makes that copy ready by itself: the setup of the workspace is for the agent, and is no part of it.
+ *
+ * Either way the gates are told what the stream changes, as it is right now: a gate may judge the
+ * lines that changed and leave the rest of the project alone.
  */
 export async function carryOutGates(
   app: Application,
@@ -29,13 +32,15 @@ export async function carryOutGates(
   const workspace = await app.workspaces.locate(project, stream);
   const ref = { stream, id: pending.id };
   const { environment, container } = project;
+  const patch = await app.workspaces.patch(project, stream);
   if (!container) {
     const gates = [...project.setup, ...project.gates];
-    const outcome = await app.gates.run({ ref, workspace, gates, environment });
+    const outcome = await app.gates.run({ ref, workspace, gates, environment, patch });
     return { type: "ReportGates", outcome: withTail(outcome) };
   }
   const tree = await app.workspaces.export(project, stream);
   const inContainer = { container, tree };
-  const outcome = await app.gates.run({ ref, workspace, gates: project.gates, environment, inContainer });
+  const { gates } = project;
+  const outcome = await app.gates.run({ ref, workspace, gates, environment, patch, inContainer });
   return { type: "ReportGates", outcome: withTail(outcome) };
 }

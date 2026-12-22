@@ -87,6 +87,15 @@ describe("a round of gates that does not ask for a container", () => {
       ...request,
       inContainer: { container: ContainerSchema.parse({ image: TEST_IMAGE }), tree: "/data/a,b" },
     };
-    expect(() => containerFor(odd)).toThrow("has a comma or a quote in its name");
+    expect(() => containerFor(odd)).toThrow(
+      "/data/a,b has a comma or a quote in its name, and cannot be given to a container.",
+    );
+  });
+
+  it("is refused when the file of its change cannot be told to Docker", () => {
+    const odd = { ...requestFor({}), patch: '/data/a "b".patch' };
+    expect(() => containerFor(odd)).toThrow(
+      '/data/a "b".patch has a comma or a quote in its name, and cannot be given to a container.',
+    );
   });
 });

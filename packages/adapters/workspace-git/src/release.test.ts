@@ -36,13 +36,14 @@ async function work(stream: typeof first, file: string) {
   return workspaces.seal(project, stream, label);
 }
 
-/** What a stream still has on the machine: its folder, the copy for its gates, its branch, its entry in the repository. */
+/** What a stream still has on the machine: its folder, the copy and the patch for its gates, its branch, its entry in the repository. */
 async function leftOf(stream: typeof first) {
   const path = join(folder, "workspaces", stream);
   const listed = await gitOutput(project.repository, ["worktree", "list", "--porcelain"]);
   return {
     workspace: existsSync(path),
     exported: existsSync(join(folder, "workspaces", ".exports", stream)),
+    patch: existsSync(join(folder, "workspaces", ".exports", `${stream}.patch`)),
     branch: (
       await git(project.repository, ["rev-parse", "--verify", "--quiet", `refs/heads/boros/${stream}`])
     ).ok,
@@ -50,13 +51,14 @@ async function leftOf(stream: typeof first) {
   };
 }
 
-const NOTHING = { workspace: false, exported: false, branch: false, registered: false };
-const EVERYTHING = { workspace: true, exported: true, branch: true, registered: true };
+const NOTHING = { workspace: false, exported: false, patch: false, branch: false, registered: false };
+const EVERYTHING = { workspace: true, exported: true, patch: true, branch: true, registered: true };
 
 describe("a stream that reaches the trunk", () => {
-  it("gives back its workspace, the copy that its gates read, and its branch", async () => {
+  it("gives back its workspace, the copy and the patch that its gates read, and its branch", async () => {
     const sealed = await work(first, "model.txt");
     await workspaces.export(project, first);
+    await workspaces.patch(project, first);
     expect(await leftOf(first)).toEqual(EVERYTHING);
 
     expect(await workspaces.integrate(project, first, sealed)).toEqual({ kind: "merged", commit: sealed });
@@ -77,6 +79,7 @@ describe("a stream that reaches the trunk", () => {
   it("gives back what a boros left behind when it died right after it moved the trunk", async () => {
     const sealed = await work(first, "model.txt");
     await workspaces.export(project, first);
+    await workspaces.patch(project, first);
     // The trunk was moved, and nothing else was done.
     await gitOutput(project.repository, ["update-ref", "refs/heads/main", sealed]);
 
@@ -88,6 +91,7 @@ describe("a stream that reaches the trunk", () => {
     const model = await work(first, "model.txt");
     const endpoint = await work(second, "endpoint.txt");
     await workspaces.export(project, second);
+    await workspaces.patch(project, second);
     await workspaces.integrate(project, first, model);
 
     expect(await workspaces.integrate(project, second, endpoint)).toMatchObject({ kind: "rebased" });

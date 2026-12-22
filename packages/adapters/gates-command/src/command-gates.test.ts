@@ -81,6 +81,21 @@ describe("gates that are commands", () => {
     expect(log).toContain("2 tests failed");
   });
 
+  it("tell every command where the change of the stream is, whatever a variable of the project says", async () => {
+    const patch = join(folder, "stream-1.patch");
+    const told = `process.exit(process.env.BOROS_PATCH === ${JSON.stringify(patch)} ? 0 : 1)`;
+    const request = { ...round([gate("lint", told), gate("tests", told)]), patch };
+    expect(await gates.run(request)).toEqual({ kind: "passed" });
+
+    const renamed = { ...request, ref: round([]).ref, environment: { BOROS_PATCH: "/somewhere/else" } };
+    expect(await gates.run(renamed)).toEqual({ kind: "passed" });
+  });
+
+  it("say nothing of a change to the commands of a round that has none", async () => {
+    const untold = 'process.exit("BOROS_PATCH" in process.env ? 1 : 0)';
+    expect(await gates.run(round([gate("install", untold)]))).toEqual({ kind: "passed" });
+  });
+
   it("do not pass the environment of boros on to the command", async () => {
     process.env["BOROS_TEST_SECRET"] = "do-not-leak";
     const script = "process.exit(process.env.BOROS_TEST_SECRET ? 1 : 0)";

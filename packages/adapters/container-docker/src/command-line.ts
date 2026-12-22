@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { HOME, PIDS_LIMIT, SOURCE, WORK } from "./constants.ts";
+import { HOME, PATCH, PIDS_LIMIT, SOURCE, WORK } from "./constants.ts";
 
 /** One container to run: everything that the program that starts it needs to know. */
 export const ContainerRunSchema = z.object({
@@ -9,6 +9,8 @@ export const ContainerRunSchema = z.object({
   user: z.string().min(1),
   /** The folder of the machine that holds the files to work on. It is mounted for reading only. */
   tree: z.string().min(1),
+  /** The file of the machine that holds the change of the stream, when the commands are told of it. */
+  patch: z.string().min(1).optional(),
   /** The commands that make the copy ready, and then the command whose result is the result. */
   prepare: z.array(z.array(z.string()).min(1)),
   command: z.array(z.string()).min(1),
@@ -65,9 +67,15 @@ function limitsOf(run: ContainerRun): string[] {
   ];
 }
 
+/** One thing of the machine that the container may read, and never write. */
+function readOnly(source: string, target: string): string[] {
+  return ["--mount", `type=bind,source=${source},target=${target},readonly`];
+}
+
 /**
  * The arguments that make Docker run the container, and hold it:
- * - no network at all, and nothing of the machine but the files to work on, for reading only;
+ * - no network at all, and nothing of the machine but the files to work on and the file that says
+ *   what the stream changes, for reading only;
  * - a user that is not the administrator, with no way to become more than it is;
  * - an image that is already on the machine, and never one that Docker would fetch;
  * - gone when it ends, with everything it wrote.
@@ -93,8 +101,8 @@ export function dockerArgsFor(run: ContainerRun): string[] {
     ...limitsOf(run),
     "--user",
     run.user,
-    "--mount",
-    `type=bind,source=${run.tree},target=${SOURCE},readonly`,
+    ...readOnly(run.tree, SOURCE),
+    ...(run.patch === undefined ? [] : readOnly(run.patch, PATCH)),
     ...Object.keys(run.variables).flatMap((name) => ["--env", name]),
     run.image,
     "sh",

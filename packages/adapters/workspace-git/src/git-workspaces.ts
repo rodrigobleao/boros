@@ -6,6 +6,7 @@ import { checkoutAt, headOf, restoreLink } from "./checkout.ts";
 import { exportTree } from "./export.ts";
 import { type Bound, git, gitOutput } from "./git.ts";
 import { integrateStream } from "./integrate.ts";
+import { writePatch } from "./patch.ts";
 import { REBASE_RETRIES, type Retries } from "./rebase.ts";
 
 /** Every stream works on its own branch, under this prefix. */
@@ -28,6 +29,9 @@ const FIELD_SEPARATOR = "\t";
  * them. No stream can have this name: the name of a stream starts with a letter or a digit.
  */
 const EXPORTS_FOLDER = ".exports";
+
+/** How the file that holds the change of a stream is named, beside the copy of its files. */
+const PATCH_SUFFIX = ".patch";
 
 /** Lock files that git creates in the data of a workspace while it writes. */
 const WORKSPACE_LOCKS = ["index.lock", "HEAD.lock"];
@@ -275,6 +279,16 @@ export class GitWorkspaces implements Workspaces {
     return into;
   }
 
+  private patchOf(stream: StreamId): string {
+    return join(this.workspacesDir, EXPORTS_FOLDER, `${stream}${PATCH_SUFFIX}`);
+  }
+
+  async patch(project: ProjectConfig, stream: StreamId): Promise<string> {
+    const checkout = await this.existing(project, stream);
+    await writePatch(checkout, project.trunk, this.patchOf(stream));
+    return this.patchOf(stream);
+  }
+
   async changes(project: ProjectConfig, _stream: StreamId, head: CommitId): Promise<Change> {
     // Three dots: what the commit changed since its branch left the trunk, whatever the trunk did since.
     const range = `${project.trunk}...${head}`;
@@ -298,6 +312,7 @@ export class GitWorkspaces implements Workspaces {
     const leftovers = {
       workspace: this.pathOf(stream),
       exported: join(this.workspacesDir, EXPORTS_FOLDER, stream),
+      patch: this.patchOf(stream),
       branch: `${BRANCH_PREFIX}${stream}`,
     };
     const { repository, trunk } = project;

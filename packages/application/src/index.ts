@@ -29,6 +29,7 @@ export type {
   Workspaces,
   WorkTransaction,
 } from "./ports.ts";
+export { PATCH_VARIABLE } from "./ports.ts";
 export {
   type Container,
   ContainerSchema,

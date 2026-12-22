@@ -6,6 +6,9 @@ export const DOCKER = "docker";
 /** Where the files of the stream are, inside the container, for reading only. */
 export const SOURCE = "/src";
 
+/** Where the change of the stream is, inside the container: one file, for reading only. */
+export const PATCH = "/src.patch";
+
 /**
  * Where the commands work, on a copy of those files, and the home of a user that the image gives
  * none. Every image has a temporary folder that any user may write, so no image has to be made for

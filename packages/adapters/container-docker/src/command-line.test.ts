@@ -35,6 +35,14 @@ describe("the way Docker is told to run a gate", () => {
     expect(args.filter((arg) => arg === "--volume" || arg === "-v")).toEqual([]);
   });
 
+  it("gives it the file that says what the stream changes as well, for reading only, when there is one", () => {
+    const told = dockerArgsFor({ ...run, patch: "/data/workspaces/.exports/stream-1.patch" });
+    expect(valuesOf(told, "--mount")).toEqual([
+      "type=bind,source=/data/workspaces/.exports/stream-1,target=/src,readonly",
+      "type=bind,source=/data/workspaces/.exports/stream-1.patch,target=/src.patch,readonly",
+    ]);
+  });
+
   it("runs it as the user that was named, from an image that is already here, and leaves nothing of it", () => {
     expect(valuesOf(args, "--user")).toEqual(["node"]);
     expect(valuesOf(args, "--pull")).toEqual(["never"]);

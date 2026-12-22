@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { OUTPUT_FILE, runCommand } from "@boros/jobs";
 import { afterAll, describe, expect, it } from "vitest";
@@ -89,6 +89,29 @@ describe.skipIf(!available)("a command in a container", () => {
       );
       expect(known.output).toContain("home of root is /root\ncan write it");
       expect(output).toContain("/opt/store|two words; $HOME|canary=.");
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "is told where the change of the stream is, reads it there, and cannot write it",
+    async () => {
+      const patch = join(root, "stream-1.patch");
+      writeFileSync(patch, "+++ b/src/price.txt\n+12\n");
+      const script = [
+        'echo "it is at $BOROS_PATCH"',
+        'cat "$BOROS_PATCH"',
+        '(echo planted >> "$BOROS_PATCH") 2>/dev/null || echo could not write the change',
+      ].join("; ");
+      // A variable of the project by that name does not send the command to another file.
+      const { output } = await inContainer(script, { patch, environment: { BOROS_PATCH: "/etc/hostname" } });
+      expect(output).toContain("it is at /src.patch\n+++ b/src/price.txt\n+12\ncould not write the change");
+      expect(readFileSync(patch, "utf8")).toBe("+++ b/src/price.txt\n+12\n");
+
+      const untold = await inContainer(
+        'echo "change=$BOROS_PATCH."; ls /src.patch 2>/dev/null || echo no file',
+      );
+      expect(untold.output).toContain("change=.\nno file");
     },
     TIMEOUT_MS,
   );

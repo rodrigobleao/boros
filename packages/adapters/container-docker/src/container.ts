@@ -3,10 +3,18 @@ import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { GateRequest } from "@boros/application";
+import { type GateRequest, PATCH_VARIABLE } from "@boros/application";
 import { type ExecSpec, type ExecWrapper, nodeJob } from "@boros/jobs";
 import type { ContainerRun } from "./command-line.ts";
-import { DOCKER, DOCKER_TIMEOUT_MS, DOCKER_VARIABLES, NAME_CHARS, NOBODY, RUN_FILE } from "./constants.ts";
+import {
+  DOCKER,
+  DOCKER_TIMEOUT_MS,
+  DOCKER_VARIABLES,
+  NAME_CHARS,
+  NOBODY,
+  PATCH,
+  RUN_FILE,
+} from "./constants.ts";
 
 const CONTAINER_MAIN = fileURLToPath(new URL("./container-main.ts", import.meta.url));
 
@@ -80,11 +88,14 @@ export async function checkContainer(request: GateRequest): Promise<void> {
  */
 export function containerFor(request: GateRequest): ExecWrapper {
   const { container, tree } = held(request);
-  if (MOUNT_SEPARATORS.test(tree)) {
-    throw new Error(
-      `The folder ${tree} has a comma or a quote in its name, and cannot be given to a container.`,
-    );
+  const { patch } = request;
+  const odd = [tree, patch ?? ""].find((given) => MOUNT_SEPARATORS.test(given));
+  if (odd !== undefined) {
+    throw new Error(`${odd} has a comma or a quote in its name, and cannot be given to a container.`);
   }
+  // Inside the container the change of the stream is always at the same place, said last so that
+  // no variable of the project can name another.
+  const told = patch === undefined ? {} : { [PATCH_VARIABLE]: PATCH };
   return (spec: ExecSpec, dir: string): ExecSpec => {
     const run: ContainerRun = {
       name: containerNameOf(dir),
@@ -93,7 +104,8 @@ export function containerFor(request: GateRequest): ExecWrapper {
       tree,
       prepare: container.prepare.map((command) => [...command]),
       command: [spec.program, ...spec.args],
-      variables: { ...request.environment },
+      patch,
+      variables: { ...request.environment, ...told },
       ...(container.memoryMb === undefined ? {} : { memoryMb: container.memoryMb }),
       ...(container.cpus === undefined ? {} : { cpus: container.cpus }),
     };

@@ -147,6 +147,12 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
     return `memory://${stream}/tree`;
   }
 
+  /** The patch is named after how many runs worked on the stream so far, to show when it was taken. */
+  async patch(_project: ProjectConfig, stream: StreamId): Promise<string> {
+    const runs = this.log.filter((line) => line.startsWith(`run ${stream} `)).length;
+    return `memory://${stream}/patch-after-${runs}-runs`;
+  }
+
   async resume(run: EffectRef): Promise<RunReport | undefined> {
     return this.remembers ? this.reports.get(run.id) : undefined;
   }

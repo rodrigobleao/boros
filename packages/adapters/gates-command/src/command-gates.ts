@@ -1,6 +1,12 @@
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { EffectRef, GateRequest, GateRunner, GateSpec } from "@boros/application";
+import {
+  type EffectRef,
+  type GateRequest,
+  type GateRunner,
+  type GateSpec,
+  PATCH_VARIABLE,
+} from "@boros/application";
 import {
   type ExecResult,
   type ExecWrapper,
@@ -26,6 +32,15 @@ function environment(): Record<string, string> {
     return value === undefined ? [] : [[name, value]];
   });
   return Object.fromEntries(entries);
+}
+
+/**
+ * Where a command of the round finds the change of the stream, when the round has one. It is said
+ * last, so that no variable of the project can point the command somewhere else.
+ */
+function changeOf(request: GateRequest): Record<string, string> {
+  // unobservable: a variable that holds nothing is not handed to a program, so both ways are the same to it
+  return request.patch === undefined ? {} : { [PATCH_VARIABLE]: request.patch };
 }
 
 /** The end of a file, without reading the rest of it. */
@@ -127,7 +142,7 @@ export class CommandGates implements GateRunner {
         program,
         args,
         cwd: request.workspace.path,
-        env: { ...environment(), ...request.environment },
+        env: { ...environment(), ...request.environment, ...changeOf(request) },
         timeoutMs: gate.timeoutMs,
       };
       const held = hold?.(spec, dir) ?? spec;
