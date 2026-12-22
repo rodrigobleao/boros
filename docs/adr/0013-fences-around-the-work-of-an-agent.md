@@ -43,6 +43,9 @@ its workspace, paths it may never read, hosts it may reach. Each fence below is 
   same whatever the runtime allowed. A step that is sealed again after a review keeps one commit too.
 - The machine adds to the isolation what no policy can remove: the keys and tokens of the home folder,
   private folders and the database of boros.
+- The ports of the machine are closed to what a run starts. The tests of many projects start a server
+  of their own, so the policy may open them, for the agent and for the gates alike. Where the machine
+  is not Linux that opens every port, not one: the threat model says what follows from it.
 
 A check that spends a few cents, `packages/adapters/runtime-claude/src/smoke.ts`, asks a real agent to
 break out in each of these ways and verifies from outside that it could not.

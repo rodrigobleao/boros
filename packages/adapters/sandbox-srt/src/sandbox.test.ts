@@ -7,10 +7,11 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { IsolationSchema } from "@boros/application";
-import { type ExecSpec, OUTPUT_FILE, runCommand } from "@boros/jobs";
+import { type ExecSpec, type ExecWrapper, OUTPUT_FILE, runCommand } from "@boros/jobs";
 import { afterAll, describe, expect, it } from "vitest";
 import { sandboxFor } from "./sandbox.ts";
 
@@ -31,10 +32,12 @@ const isolation = IsolationSchema.parse({
   protectedPaths: [repository],
 });
 const wrap = sandboxFor(isolation);
+/** The same isolation, with the ports of the machine opened. */
+const wrapOpen = sandboxFor({ ...isolation, localPorts: true });
 
 let jobs = 0;
-/** Runs a script with Node in the sandbox, as a gate would run a command. Answers how it ended and what it printed. */
-async function sandboxed(script: string, ...args: string[]) {
+/** Runs a script with Node in a sandbox, as a gate would run a command. Answers how it ended and what it printed. */
+async function held(by: ExecWrapper, script: string, ...args: string[]) {
   const dir = join(root, "jobs", `job-${++jobs}`);
   const spec: ExecSpec = {
     program: process.execPath,
@@ -43,12 +46,56 @@ async function sandboxed(script: string, ...args: string[]) {
     env: { PATH: process.env["PATH"] ?? "", HOME: process.env["HOME"] ?? "" },
     timeoutMs: 30_000,
   };
-  const result = await runCommand(dir, wrap(spec, dir), 50);
+  const result = await runCommand(dir, by(spec, dir), 50);
   const output = existsSync(join(dir, OUTPUT_FILE)) ? readFileSync(join(dir, OUTPUT_FILE), "utf8") : "";
   return { result, output };
 }
+const sandboxed = (script: string, ...args: string[]) => held(wrap, script, ...args);
+const withPorts = (script: string, ...args: string[]) => held(wrapOpen, script, ...args);
 
 const write = (path: string) => `require("node:fs").writeFileSync(${JSON.stringify(path)}, "written")`;
+
+const ON_LINUX = process.platform === "linux";
+const LOOPBACK = "127.0.0.1";
+/** How the scripts below end when they could not listen, and when their call was not answered. */
+const COULD_NOT_LISTEN = 3;
+const COULD_NOT_CALL = 5;
+
+/** A script that calls a port of this machine, and ends well when the call was answered. */
+const callTo = (port: number | string) =>
+  `require("node:http").get({ host: "${LOOPBACK}", port: ${port} }, (answer) => process.exit(answer.statusCode === 200 ? 0 : 4)).on("error", () => process.exit(${COULD_NOT_CALL}))`;
+
+/** A script that listens on a port of this machine and calls itself there. */
+const SERVE_ITSELF = [
+  'const server = require("node:http").createServer((_, answer) => answer.end("served"));',
+  `server.on("error", () => process.exit(${COULD_NOT_LISTEN}));`,
+  `server.listen(0, "${LOOPBACK}", () => { ${callTo("server.address().port")} });`,
+].join("\n");
+
+/** A script that listens, writes down where, answers one call and ends. */
+const serveOnce = (note: string) =>
+  [
+    'const server = require("node:http").createServer((_, answer) => answer.end("served from the sandbox", () => process.exit(0)));',
+    `server.on("error", () => process.exit(${COULD_NOT_LISTEN}));`,
+    `server.listen(0, "${LOOPBACK}", () => require("node:fs").writeFileSync(${JSON.stringify(note)}, String(server.address().port)));`,
+  ].join("\n");
+
+function portOf(server: Server): number {
+  const address = server.address();
+  if (address === null || typeof address === "string")
+    throw new Error("the server is not listening on a port");
+  return address.port;
+}
+
+/** Waits for a value that something else is about to leave. */
+async function until<T>(read: () => T | undefined): Promise<T> {
+  for (let tries = 0; tries < 400; tries++) {
+    const value = read();
+    if (value !== undefined) return value;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error("waited too long");
+}
 
 /** The sandbox needs what the system offers for it. Where that is missing, these tests have nothing to prove. */
 const probe = await sandboxed("process.exit(0)");
@@ -96,10 +143,51 @@ describe.skipIf(!available)("a command in the sandbox", () => {
     expect((await sandboxed(script)).result?.exitCode).toBe(9);
   });
 
+  // On Linux a sandbox has a network of its own, where a port is always there to use.
+  it.skipIf(ON_LINUX)("cannot listen on a port of this machine", async () => {
+    expect((await sandboxed(SERVE_ITSELF)).result?.exitCode).toBe(COULD_NOT_LISTEN);
+  });
+
   it("gets its words as they were given, and ends with the exit code of the command", async () => {
     const script = "console.log(JSON.stringify(process.argv.slice(1))); process.exit(7)";
     const { result, output } = await sandboxed(script, "two words", 'a "quoted" one', "it's", "$HOME;ls");
     expect(result).toEqual({ exitCode: 7, timedOut: false });
     expect(output).toContain(JSON.stringify(["two words", 'a "quoted" one', "it's", "$HOME;ls"]));
+  });
+});
+
+describe.skipIf(!available)("a command in a sandbox whose isolation opens the ports of the machine", () => {
+  it("starts a server of its own and calls it, as the tests of many projects do", async () => {
+    expect((await withPorts(SERVE_ITSELF)).result).toEqual({ exitCode: 0, timedOut: false });
+  });
+
+  it("still reaches no host outside the machine, and still writes nowhere else", async () => {
+    const script = `fetch("https://example.com").then(() => process.exit(0), () => process.exit(9))`;
+    expect((await withPorts(script)).result?.exitCode).toBe(9);
+    expect((await withPorts(write(join(outside, "by-port.txt")))).result?.exitCode).not.toBe(0);
+    expect(existsSync(join(outside, "by-port.txt"))).toBe(false);
+  });
+
+  // The price of opening the ports where a sandbox has no network of its own, which is what the
+  // warning in the isolation is about. On Linux it has one, and neither test applies.
+  it.skipIf(ON_LINUX)("also reaches what listens on this machine outside the sandbox", async () => {
+    const neighbour = createServer((_, response) => response.end("a service of the machine"));
+    await new Promise<void>((resolve) => neighbour.listen(0, LOOPBACK, resolve));
+    try {
+      const call = callTo(portOf(neighbour));
+      expect((await withPorts(call)).result?.exitCode).toBe(0);
+      expect((await sandboxed(call)).result?.exitCode).toBe(COULD_NOT_CALL);
+    } finally {
+      await new Promise<void>((resolve) => neighbour.close(() => resolve()));
+    }
+  });
+
+  it.skipIf(ON_LINUX)("is also called from outside the sandbox", async () => {
+    const note = join(workspace, "port.txt");
+    const serving = withPorts(serveOnce(note));
+    const port = await until(() => (existsSync(note) ? Number(readFileSync(note, "utf8")) : undefined));
+    const answer = await fetch(`http://${LOOPBACK}:${port}`);
+    expect(await answer.text()).toBe("served from the sandbox");
+    expect((await serving).result).toEqual({ exitCode: 0, timedOut: false });
   });
 });

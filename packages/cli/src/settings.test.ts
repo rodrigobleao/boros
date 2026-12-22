@@ -23,6 +23,7 @@ describe("the settings", () => {
       deniedReadPaths: [],
       protectedPaths: [],
       allowedDomains: [],
+      localPorts: false,
       gates: "sandboxed",
     });
   });

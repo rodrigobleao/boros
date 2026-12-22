@@ -168,8 +168,9 @@ have the reasons.
 ## What a run may touch
 
 An agent writes only in its workspace and in the folders the policy adds. It never reads the keys and
-tokens of the machine, private folders or the database of boros, and it reaches only the hosts the
-policy allows. That description is the isolation. Each runtime turns it into its own sandbox, and the
+tokens of the machine, private folders or the database of boros, it reaches only the hosts the policy
+allows, and it uses no port of the machine unless the policy opens them. That description is the
+isolation. Each runtime turns it into its own sandbox, and the
 commands of the gates, which run what the agent wrote, are held in a sandbox built from the same
 description.
 

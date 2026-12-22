@@ -62,6 +62,12 @@ describe("how Claude Code is started for a run", () => {
     });
   });
 
+  it("keeps the ports of the machine closed to its commands, unless the isolation opens them", () => {
+    expect(options.sandbox?.network).not.toHaveProperty("allowLocalBinding");
+    const open = optionsFor({ ...request, isolation: { ...isolation, localPorts: true } }, parts);
+    expect(open.sandbox?.network).toMatchObject({ allowLocalBinding: true, strictAllowlist: true });
+  });
+
   it("keeps the file tools inside the working folder and away from what no run may read", () => {
     expect(options.settings).toEqual({
       permissions: { blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true },

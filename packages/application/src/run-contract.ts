@@ -52,6 +52,14 @@ export const IsolationSchema = z
     /** Hosts a run may reach besides those its own runtime needs. */
     allowedDomains: z.array(z.string().min(1).max(MAX_DOMAIN_CHARS)).max(MAX_LISTED).default([]),
     /**
+     * Whether what a run starts may use the ports of this machine. Tests that start a server of
+     * their own need it. On Linux a sandbox has a network of its own, where a port is always there
+     * to use and is not one of the machine, so this changes nothing there. Anywhere else it lets
+     * the code of a run listen on any port, where whoever reaches this machine can call it, and
+     * call every service that listens on this machine.
+     */
+    localPorts: z.boolean().default(false),
+    /**
      * Whether the commands of the gates are held to the same limits. They run what an agent wrote,
      * so they are, unless boros itself already runs somewhere that is isolated as a whole.
      */

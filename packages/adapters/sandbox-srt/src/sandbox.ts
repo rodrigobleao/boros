@@ -66,7 +66,11 @@ export function sandboxFor(isolation: Isolation): ExecWrapper {
           allowWrite: writable,
           denyWrite: [join(spec.cwd, WORKSPACE_LINK), ...isolation.protectedPaths].flatMap(bothNames),
         },
-        network: { allowedDomains: [...isolation.allowedDomains], deniedDomains: [] },
+        network: {
+          allowedDomains: [...isolation.allowedDomains],
+          deniedDomains: [],
+          ...(isolation.localPorts ? { allowLocalBinding: true } : {}),
+        },
       }),
     );
     // The runtime takes one string and gives it to a shell, so every word is quoted here. It also

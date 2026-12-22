@@ -162,3 +162,23 @@ review and nothing decides yet for the plan.
   another process were also changed to wait for the thing itself.
 - 85 deliberate wrong changes in all, across the kernel, the use cases, the API, the commits of git,
   the cap and the notices, are caught by the tests.
+
+## After the phases: can boros verify itself?
+
+boros is meant to keep improving itself, so its own `pnpm verify` was run as a gate would run it: in
+the sandbox of the gates, on a copy of this repository, on macOS.
+
+| The isolation               | Tests that pass | Tests that fail | Why they fail                                   |
+| --------------------------- | --------------- | --------------- | ----------------------------------------------- |
+| The default                 | 466             | 132             | No port to listen on; `ps` may not be run       |
+| With `localPorts` in policy | 501             | 97              | `ps` may not be run, and that is the only cause |
+
+The linter, the type check and the repository rules pass in both.
+
+- A test that starts a server cannot listen in the default sandbox. That holds for any project, so the
+  policy may now open the ports. A check against the real Claude Code shows the same for the shell of an
+  agent: closed by default, open when the policy says so.
+- On macOS a job is told from another by asking `ps` when its process started. `ps` runs with the
+  rights of the system, and the sandbox of macOS runs no such program. On Linux the answer is read from
+  a file, with no program. So boros verifies itself in a sandbox on Linux only, which is one more
+  reason for the container of each run, and until that is built it cannot gate its own changes here.

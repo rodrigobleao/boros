@@ -111,7 +111,11 @@ export function optionsFor(request: RunRequest, parts: SessionParts): Options {
       autoAllowBashIfSandboxed: true,
       allowUnsandboxedCommands: false,
       filesystem: { ...writableFor(request), denyRead: [...isolation.deniedReadPaths] },
-      network: { allowedDomains: [...isolation.allowedDomains], strictAllowlist: true },
+      network: {
+        allowedDomains: [...isolation.allowedDomains],
+        strictAllowlist: true,
+        ...(isolation.localPorts ? { allowLocalBinding: true } : {}),
+      },
     },
     outputFormat: { type: "json_schema", schema: request.answer },
     maxBudgetUsd: limits.costUsd,
