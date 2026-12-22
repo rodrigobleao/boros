@@ -27,10 +27,10 @@ export const OWNER = "owner";
 
 export const EXIT_OK = 0;
 export const EXIT_FAILED = 1;
+export const EXIT_USAGE = 2;
+
 /** The longest life a token may be given, a hundred years: far enough to mean "never" without overflowing an instant. */
 export const MAX_TOKEN_DAYS = 36_500;
-
-export const EXIT_USAGE = 2;
 
 /** How many characters of a commit id are shown to a person. */
 export const SHORT_COMMIT_CHARS = 10;

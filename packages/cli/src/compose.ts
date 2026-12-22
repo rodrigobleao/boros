@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Application, ProjectConfig, UnderWay, Work } from "@boros/application";
+import type { Application, Clock, ProjectConfig, UnderWay, Work } from "@boros/application";
 import { checkContainer, containerFor } from "@boros/container-docker";
 import { CommandGates } from "@boros/gates-command";
 import { nodeJob } from "@boros/jobs";
@@ -57,6 +57,9 @@ export type Installation = {
   readonly database?: string | ConstructorParameters<typeof PostgresStore>[0];
 };
 
+/** The clock of the machine: the one place of boros that reads the time. */
+export const CLOCK: Clock = { now: () => InstantSchema.parse(Date.now()) };
+
 /**
  * Builds the application with real adapters. This is the only place that knows which adapter
  * stands behind each port.
@@ -81,7 +84,7 @@ export function compose({ dataDir, project, others, settings, database }: Instal
   return {
     store:
       database === undefined ? new SqliteStore(join(dataDir, DATABASE_FILE)) : new PostgresStore(database),
-    clock: { now: () => InstantSchema.parse(Date.now()) },
+    clock: CLOCK,
     ids: { next: () => randomUUID() },
     policy,
     projects: { find: (id) => projects.find((each) => each.id === id) },

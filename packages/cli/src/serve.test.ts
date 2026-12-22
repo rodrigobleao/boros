@@ -201,6 +201,38 @@ describe("the serve command", () => {
   );
 
   it(
+    "takes a token whose date is to come, and answers one whose date has passed like one nobody knows",
+    async () => {
+      const file = join(installed.folder, "data", "access.yaml");
+      const asked = ["--data", "data", "--organization", "acme", "--grant", "shop:viewer", "--days", "1"];
+      const good = boros("token", "--name", "ana", ...asked).stdout.trim();
+      const expired = boros("token", "--name", "bia", ...asked).stdout.trim();
+      // The second token was made a long time ago: its date is the first instant there is after none.
+      const dates = [...readFileSync(file, "utf8").matchAll(/expiresAt: \d+/g)];
+      expect(dates).toHaveLength(2);
+      const written = readFileSync(file, "utf8");
+      const at = dates[1]?.index ?? 0;
+      writeFileSync(
+        file,
+        `${written.slice(0, at)}expiresAt: 1${written.slice(at + (dates[1]?.[0].length ?? 0))}`,
+      );
+
+      const url = await startServing();
+      const answer = async (token: string) => {
+        const response = await fetch(`${url}/v1/projects/shop/streams`, {
+          headers: { authorization: `Bearer ${token}` },
+        });
+        return { status: response.status, body: await response.text() };
+      };
+      expect((await answer(good)).status).toBe(200);
+      const refused = await answer(expired);
+      expect(refused.status).toBe(401);
+      expect(refused).toEqual(await answer("boros_not-a-real-token"));
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     "refuses to serve where another boros is working",
     async () => {
       tokenFor("ana", "acme", "shop:requester");

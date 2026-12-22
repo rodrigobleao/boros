@@ -8,10 +8,10 @@ import {
   ProjectConfigSchema,
   type Steering,
 } from "@boros/application";
-import { CommitIdSchema, InstantSchema, StreamIdSchema } from "@boros/kernel";
+import { CommitIdSchema, StreamIdSchema } from "@boros/kernel";
 import { backup, type Rehearsal, rehearse, restore } from "./backup.ts";
 import { overview, RequestSchema, report, reportLines, submit, tell, work } from "./commands.ts";
-import { compose } from "./compose.ts";
+import { CLOCK, compose } from "./compose.ts";
 import {
   ACCESS_FILE,
   DATABASE_VARIABLE,
@@ -46,7 +46,7 @@ type Invocation = {
   /** Why a stream is stopped, and the commit that is let into the trunk, when the command line says. */
   readonly why: string | undefined;
   readonly commit: string | undefined;
-  /** How many of the last days a report covers. All the work, when left out. */
+  /** A number of days: how far back a report looks, or for how long a token works. */
   readonly days: number | undefined;
   readonly json: boolean;
   /** The file that says who may call the API. */
@@ -135,8 +135,7 @@ function mint(asked: Invocation): number {
   if (asked.days !== undefined && asked.days <= 0) return EXIT_USAGE;
   if (asked.days !== undefined && asked.days > MAX_TOKEN_DAYS) return EXIT_USAGE;
   mkdirSync(asked.dataDir, { recursive: true });
-  const clock = { now: () => InstantSchema.parse(Date.now()) };
-  const token = addToken(asked.accessFile, { name, organization, kind, grants, days: asked.days }, clock);
+  const token = addToken(asked.accessFile, { name, organization, kind, grants, days: asked.days }, CLOCK);
   say(token);
   return EXIT_OK;
 }
