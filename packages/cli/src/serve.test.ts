@@ -83,7 +83,7 @@ const scripted = {
 describe("the token command", () => {
   it(
     "shows a token once, and keeps only its digest, in a file that only its owner reads",
-    () => {
+    async () => {
       const token = tokenFor("ana", "acme", "shop:requester", "*:viewer");
       expect(token).toMatch(/^boros_[A-Za-z0-9_-]{43}$/);
 
@@ -99,7 +99,7 @@ describe("the token command", () => {
 
   it(
     "refuses a role that does not exist, a second token of the same name, and a token with no grant",
-    () => {
+    async () => {
       expect(
         boros("token", "--data", "data", "--name", "ana", "--organization", "acme", "--grant", "shop:owner")
           .status,

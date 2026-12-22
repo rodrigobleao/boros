@@ -75,7 +75,7 @@ describe("the boros command", () => {
 
   it(
     "explains how to use it when the command is missing, and fails",
-    () => {
+    async () => {
       const result = boros();
       expect(result.status).toBe(2);
       expect(result.stderr).toContain("usage: boros <command>");
@@ -85,7 +85,7 @@ describe("the boros command", () => {
 
   it(
     "refuses a request it cannot read, says why, and records nothing",
-    () => {
+    async () => {
       const noIntent = { steps: [{ title: "Add the model", instructions: "Create it." }] };
       writeFileSync(join(installed.folder, "bad.json"), JSON.stringify(noIntent));
       const result = boros("submit", "bad.json", ...withProject);

@@ -70,29 +70,29 @@ function record(
  * produced and the effects they call for are recorded together, so a crash never leaves one without
  * the others.
  */
-export function handleCommand(
+export async function handleCommand(
   app: Recorder,
   tx: WorkTransaction,
   meta: CommandMeta,
   stream: StreamId,
   command: StreamCommand,
-): CommandResult {
-  if (tx.hasCommand(meta.id)) return { kind: "duplicate" };
-  const history = tx.eventsOf(stream);
+): Promise<CommandResult> {
+  if (await tx.hasCommand(meta.id)) return { kind: "duplicate" };
+  const history = await tx.eventsOf(stream);
   const { type } = command;
   if (belongsElsewhere(history, meta)) {
-    tx.recordCommand({ meta, stream, type, disposition: "refused" });
+    await tx.recordCommand({ meta, stream, type, disposition: "refused" });
     return { kind: "refused" };
   }
   const before = stateOf(history);
   const decision = decide(before, command, app.policy);
   if (!decision.ok) {
-    tx.recordCommand({ meta, stream, type, disposition: "rejected" });
+    await tx.recordCommand({ meta, stream, type, disposition: "rejected" });
     return { kind: "rejected", rejection: decision.refusal };
   }
   const { events, effects } = record(app, meta, stream, history, before, decision.value);
-  tx.recordCommand({ meta, stream, type, disposition: "accepted" });
-  tx.append(events);
-  tx.enqueue(effects);
+  await tx.recordCommand({ meta, stream, type, disposition: "accepted" });
+  await tx.append(events);
+  await tx.enqueue(effects);
   return { kind: "accepted", events };
 }

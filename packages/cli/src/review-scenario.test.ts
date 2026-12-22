@@ -36,12 +36,13 @@ const dependencies = requestOf("deps", {
 async function deliver(request: ReturnType<typeof requestOf>, settings = reviewedBy()) {
   const app = compose({ ...installed, settings });
   try {
-    const { stream } = submit(app, installed.project, request);
+    const { stream } = await submit(app, installed.project, request);
     await work(app, installed.dataDir);
-    const events = app.store.transaction((tx) => tx.eventsOf(stream).map((event) => event.body));
-    return { lines: overview(app), events, types: events.map((event) => event.type) };
+    const history = await app.store.transaction((tx) => tx.eventsOf(stream));
+    const events = history.map((event) => event.body);
+    return { lines: await overview(app), events, types: events.map((event) => event.type) };
   } finally {
-    app.store.close();
+    await app.store.close();
   }
 }
 
@@ -165,9 +166,9 @@ describe("a change above what boros takes into the trunk by itself", () => {
       expect(await fileAt(repository, "boros/secret", ".env.production")).toBe("TOKEN=abc");
       const pending = compose(installed);
       try {
-        expect(pending.store.transaction((tx) => tx.pendingEffects())).toEqual([]);
+        expect(await pending.store.transaction((tx) => tx.pendingEffects())).toEqual([]);
       } finally {
-        pending.store.close();
+        await pending.store.close();
       }
     },
     TIMEOUT_MS,
@@ -219,13 +220,13 @@ describe("a request that brings no steps", () => {
     TIMEOUT_MS,
   );
 
-  it("waits to be planned until boros works", () => {
+  it("waits to be planned until boros works", async () => {
     const app = compose({ ...installed, settings: reviewedBy() });
     try {
-      submit(app, installed.project, RequestSchema.parse({ stream: "planned", intent }));
-      expect(overview(app)).toEqual(["planned  waiting to be planned"]);
+      await submit(app, installed.project, RequestSchema.parse({ stream: "planned", intent }));
+      expect(await overview(app)).toEqual(["planned  waiting to be planned"]);
     } finally {
-      app.store.close();
+      await app.store.close();
     }
   });
 });
@@ -252,17 +253,17 @@ describe("a change whose reviewer cannot take the work", () => {
       const app = withoutReviewer(real);
       try {
         const trunkBefore = await commitAt(installed.project.repository, "main");
-        submit(app, installed.project, dependencies);
+        await submit(app, installed.project, dependencies);
         await work(app, installed.dataDir);
 
-        expect(overview(app)).toEqual([
+        expect(await overview(app)).toEqual([
           expect.stringMatching(
             /^deps {2}reviewing, round 1, tier T2, waiting for scripted until 2099-01-01T00:00:00\.000Z: out of quota {2}\(2 sessions, /,
           ),
         ]);
         expect(await commitAt(installed.project.repository, "main")).toBe(trunkBefore);
       } finally {
-        real.store.close();
+        await real.store.close();
       }
     },
     TIMEOUT_MS,

@@ -64,40 +64,48 @@ export type Recorded<Value> = {
   readonly value: Value;
 };
 
+/** A value that is there already, or that has to be waited for: a store may be a file, or another machine. */
+export type Awaitable<Value> = Value | Promise<Value>;
+
 /** What the application may do to the store inside one transaction. */
 export interface WorkTransaction {
-  hasCommand(id: CommandId): boolean;
-  recordCommand(command: RecordedCommand): void;
+  hasCommand(id: CommandId): Awaitable<boolean>;
+  recordCommand(command: RecordedCommand): Awaitable<void>;
   /** The events of a stream, in order. Empty when the stream does not exist. */
-  eventsOf(stream: StreamId): StoredEvent[];
+  eventsOf(stream: StreamId): Awaitable<StoredEvent[]>;
   /** Adds events at the end of their streams. Refuses a sequence number that is already taken. */
-  append(events: readonly StoredEvent[]): void;
-  enqueue(effects: readonly PendingEffect[]): void;
+  append(events: readonly StoredEvent[]): Awaitable<void>;
+  enqueue(effects: readonly PendingEffect[]): Awaitable<void>;
   /** The effects that still wait to be carried out, the oldest first. */
-  pendingEffects(): PendingEffect[];
-  completeEffect(id: EffectId): void;
+  pendingEffects(): Awaitable<PendingEffect[]>;
+  completeEffect(id: EffectId): Awaitable<void>;
   /** Notes that carrying out the effect failed, and answers how many times it has failed so far. */
-  countEffectFailure(id: EffectId, why: string): number;
+  countEffectFailure(id: EffectId, why: string): Awaitable<number>;
   /** Every stream, in the order they were created. */
-  streams(): StreamId[];
+  streams(): Awaitable<StreamId[]>;
   /** The streams of one project, in the order they were created. */
-  streamsOf(origin: Origin): StreamId[];
+  streamsOf(origin: Origin): Awaitable<StreamId[]>;
   /**
    * The events of one organization that were recorded after a position, the oldest first, at most
    * `limit` of them. The first position is 1, so `after` 0 starts from the beginning.
    */
-  eventsAfter(organization: OrganizationId, after: number, limit: number): Recorded<StoredEvent>[];
+  eventsAfter(organization: OrganizationId, after: number, limit: number): Awaitable<Recorded<StoredEvent>[]>;
   /** The commands that one organization sent after a position, the oldest first: also the ones refused. */
-  commandsAfter(organization: OrganizationId, after: number, limit: number): Recorded<RecordedCommand>[];
+  commandsAfter(
+    organization: OrganizationId,
+    after: number,
+    limit: number,
+  ): Awaitable<Recorded<RecordedCommand>[]>;
 }
 
 /**
- * The store of the work: commands received, the event log and the effects to carry out.
- * Everything the application writes in one transaction is recorded together or not at all.
+ * The store of the work: commands received, the log of events and the effects to carry out.
+ * Everything the application writes in one transaction is recorded together or not at all, and one
+ * transaction never sees another half done: each one waits for the one before.
  */
 export interface WorkStore {
-  transaction<Value>(work: (tx: WorkTransaction) => Value): Value;
-  close(): void;
+  transaction<Value>(work: (tx: WorkTransaction) => Awaitable<Value>): Promise<Value>;
+  close(): Awaitable<void>;
 }
 
 /** A folder where a stream is worked on, checked out on the stream's own branch. */

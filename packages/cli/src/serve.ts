@@ -88,7 +88,7 @@ class Worker {
       this.again = false;
       await runUntilIdle(this.app).catch(this.onFailure);
     } while (this.again);
-    const at = nextWake(this.app);
+    const at = await nextWake(this.app);
     if (at === undefined) return;
     this.timer = setTimeout(() => this.wake(), Math.max(0, at - this.app.clock.now()));
     this.timer.unref();

@@ -24,11 +24,11 @@ afterEach(() => installed.remove());
 async function deliver(...requests: ReturnType<typeof requestOf>[]): Promise<string[]> {
   const app = compose(installed);
   try {
-    for (const request of requests) submit(app, installed.project, request);
+    for (const request of requests) await submit(app, installed.project, request);
     await work(app, installed.dataDir);
-    return overview(app);
+    return await overview(app);
   } finally {
-    app.store.close();
+    await app.store.close();
   }
 }
 
@@ -149,21 +149,26 @@ describe("two requests, under a policy that lets two streams work at once", () =
         requestOf(stream, { title: `Add ${path}`, path, content: "done\n", waitMs: 400 });
       const app = compose({ ...installed, settings: twoAtOnce });
       try {
-        submit(app, installed.project, slow("one", "one.txt"));
-        submit(app, installed.project, slow("two", "two.txt"));
+        await submit(app, installed.project, slow("one", "one.txt"));
+        await submit(app, installed.project, slow("two", "two.txt"));
         await work(app, installed.dataDir);
 
-        const order = app.store.transaction((tx) =>
-          [...tx.eventsOf(StreamIdSchema.parse("one")), ...tx.eventsOf(StreamIdSchema.parse("two"))]
-            .sort((a, b) => a.meta.occurredAt - b.meta.occurredAt)
-            .map((event) => `${event.meta.stream} ${event.body.type}`),
-        );
+        const both = await app.store.transaction(async (tx) => [
+          ...(await tx.eventsOf(StreamIdSchema.parse("one"))),
+          ...(await tx.eventsOf(StreamIdSchema.parse("two"))),
+        ]);
+        const order = both
+          .sort((a, b) => a.meta.occurredAt - b.meta.occurredAt)
+          .map((event) => `${event.meta.stream} ${event.body.type}`);
         expect(order.indexOf("two RunStarted")).toBeLessThan(order.indexOf("one RunSucceeded"));
-        expect(overview(app)).toEqual([expect.stringContaining("merged"), expect.stringContaining("merged")]);
+        expect(await overview(app)).toEqual([
+          expect.stringContaining("merged"),
+          expect.stringContaining("merged"),
+        ]);
         expect(await fileAt(installed.project.repository, "main", "one.txt")).toBe("done");
         expect(await fileAt(installed.project.repository, "main", "two.txt")).toBe("done");
       } finally {
-        app.store.close();
+        await app.store.close();
       }
     },
     TIMEOUT_MS,
@@ -191,9 +196,9 @@ describe("a request whose runtime cannot take it now", () => {
       });
       const app = compose(installed);
       try {
-        submit(app, installed.project, later);
+        await submit(app, installed.project, later);
         await work(app, installed.dataDir);
-        expect(overview(app)).toEqual([
+        expect(await overview(app)).toEqual([
           expect.stringMatching(
             /^later {2}ready, step 1 of 1, attempt 1, waiting for scripted until \d{4}-\d{2}-\d{2}T.+Z: The script says to come back later\. {2}\(1 session, /,
           ),
@@ -201,13 +206,13 @@ describe("a request whose runtime cannot take it now", () => {
 
         await work(app, installed.dataDir, true);
         const { repository } = installed.project;
-        expect(overview(app)).toEqual([
+        expect(await overview(app)).toEqual([
           expect.stringMatching(/^later {2}merged at [0-9a-f]{10} {2}\(2 sessions, /),
         ]);
         expect(await fileAt(repository, "main", "late.txt")).toBe("done");
         await expect(fileAt(repository, "main", "come-back.marker")).rejects.toThrow();
       } finally {
-        app.store.close();
+        await app.store.close();
       }
     },
     TIMEOUT_MS,
@@ -225,16 +230,16 @@ describe("a request written for an agent", () => {
           intent: "Sell books in the shop.",
           steps: [{ title: "Add the model", instructions: "Create the book model and test it." }],
         });
-        expect(submit(app, installed.project, request).result.kind).toBe("accepted");
-        expect(overview(app)).toEqual(["words  ready, step 1 of 1, attempt 1"]);
+        expect((await submit(app, installed.project, request)).result.kind).toBe("accepted");
+        expect(await overview(app)).toEqual(["words  ready, step 1 of 1, attempt 1"]);
       } finally {
-        app.store.close();
+        await app.store.close();
       }
     },
     TIMEOUT_MS,
   );
 
-  it("is refused when a step has both words and a script, or neither", () => {
+  it("is refused when a step has both words and a script, or neither", async () => {
     const step = { title: "Add the model", instructions: "Create it.", script: { actions: [] } };
     expect(RequestSchema.safeParse({ intent: "x", steps: [step] }).success).toBe(false);
     expect(RequestSchema.safeParse({ intent: "x", steps: [{ title: "Add the model" }] }).success).toBe(false);
@@ -262,10 +267,10 @@ describe.skipIf(!canSandbox)(
         });
         const app = compose({ ...installed, project, settings: sandboxed });
         try {
-          submit(app, project, books);
+          await submit(app, project, books);
           await work(app, installed.dataDir);
 
-          expect(overview(app)).toEqual([
+          expect(await overview(app)).toEqual([
             expect.stringMatching(/^books {2}parked: attempts_exhausted\. The gate escape failed\./),
           ]);
           expect(existsSync(escaped)).toBe(false);
@@ -273,7 +278,7 @@ describe.skipIf(!canSandbox)(
           const passed = join(installed.dataDir, "evidence", "books", first, "1-check", "result.json");
           expect(JSON.parse(readFileSync(passed, "utf8"))).toMatchObject({ exitCode: 0 });
         } finally {
-          app.store.close();
+          await app.store.close();
         }
       },
       TIMEOUT_MS,

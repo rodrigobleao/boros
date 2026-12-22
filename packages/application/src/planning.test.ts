@@ -21,7 +21,7 @@ describe("a request that says only what is wanted", () => {
   it("is planned by boros, carried out step by step and taken into the trunk", async () => {
     const app = testApplication({ policy: withPlanner });
     app.world.onPlan = () => twoSteps;
-    open(app, stream);
+    await open(app, stream);
     await runUntilIdle(app);
 
     expect(app.world.log).toEqual([
@@ -34,12 +34,12 @@ describe("a request that says only what is wanted", () => {
       "commit stream-1 step 1",
       "merge stream-1",
     ]);
-    expect(statusOf(app, stream).status).toBe("merged");
+    expect((await statusOf(app, stream)).status).toBe("merged");
   });
 
   it("asks the planner with the intent and the checks of the project, to read and to change nothing", async () => {
     const app = testApplication({ policy: withPlanner });
-    open(app, stream, "Let readers search the catalogue by author.");
+    await open(app, stream, "Let readers search the catalogue by author.");
     await runUntilIdle(app);
 
     const asked = app.world.requests[0];
@@ -59,10 +59,10 @@ describe("a request that says only what is wanted", () => {
   it("records what the planner took for granted, and what the planning consumed", async () => {
     const app = testApplication({});
     app.world.onPlan = () => twoSteps;
-    open(app, stream);
+    await open(app, stream);
     await runUntilIdle(app);
 
-    const planned = historyOf(app, stream).find((event) => event.body.type === "StreamPlanned");
+    const planned = (await historyOf(app, stream)).find((event) => event.body.type === "StreamPlanned");
     expect(planned?.body).toMatchObject({
       assumptions: ["Prices are in cents."],
       usage: { costMicroUsd: 10_000 },
@@ -72,7 +72,7 @@ describe("a request that says only what is wanted", () => {
 
   it("starts its first step from a clean workspace, whatever the planner left there", async () => {
     const app = testApplication({});
-    open(app, stream);
+    await open(app, stream);
     await runUntilIdle(app);
     // Before the planning, after it, and before the run of the step.
     expect(app.world.opened).toEqual(["prepare stream-1", "prepare stream-1", "prepare stream-1"]);
@@ -81,11 +81,11 @@ describe("a request that says only what is wanted", () => {
   it("is planned again when the planner gives no plan, and is parked when the next one gives none either", async () => {
     const app = testApplication({});
     app.world.onPlan = () => ({ kind: "failed", why: "the planner crashed" });
-    open(app, stream);
+    await open(app, stream);
     await runUntilIdle(app);
 
     expect(app.world.log).toEqual(["plan stream-1", "plan stream-1"]);
-    expect(statusOf(app, stream)).toEqual({
+    expect(await statusOf(app, stream)).toEqual({
       status: "parked",
       reason: "planning_failed",
       detail: "The planning ended 2 times without a plan.",
@@ -100,26 +100,26 @@ describe("a request that says only what is wanted", () => {
     const app = testApplication({});
     let asked = 0;
     app.world.onPlan = () => (++asked === 1 ? answer : twoSteps);
-    open(app, stream);
+    await open(app, stream);
     await runUntilIdle(app);
 
-    const failed = historyOf(app, stream).find((event) => event.body.type === "PlanningFailed");
+    const failed = (await historyOf(app, stream)).find((event) => event.body.type === "PlanningFailed");
     expect(failed?.body).toMatchObject({ why: "The planner ended without the plan that was asked." });
-    expect(statusOf(app, stream).status).toBe("merged");
+    expect((await statusOf(app, stream)).status).toBe("merged");
   });
 
   it("does not cut a plan that is too long for one stream: the work is asked to be planned again", async () => {
     const app = testApplication({});
     const step = { title: "One more", instructions: "Do it." };
     app.world.onPlan = () => ({ steps: Array.from({ length: 21 }, () => step), assumptions: [] });
-    open(app, stream);
+    await open(app, stream);
     await runUntilIdle(app);
 
-    const failed = historyOf(app, stream).find((event) => event.body.type === "PlanningFailed");
+    const failed = (await historyOf(app, stream)).find((event) => event.body.type === "PlanningFailed");
     expect(failed?.body).toMatchObject({
       why: "The plan has 21 steps, and a stream holds 20. The work is more than one stream.",
     });
-    expect(statusOf(app, stream)).toMatchObject({ status: "parked", reason: "planning_failed" });
+    expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "planning_failed" });
   });
 
   it("fits the words of the planner to the limits of a plan, and says where it cut", async () => {
@@ -128,10 +128,10 @@ describe("a request that says only what is wanted", () => {
       steps: [{ title: `Add the model\n${"x".repeat(200)}`, instructions: "Create it." }],
       assumptions: Array.from({ length: 12 }, (_, index) => `Assumption ${index + 1}.`),
     });
-    open(app, stream);
+    await open(app, stream);
     await runUntilIdle(app);
 
-    const planned = historyOf(app, stream).find((event) => event.body.type === "StreamPlanned");
+    const planned = (await historyOf(app, stream)).find((event) => event.body.type === "StreamPlanned");
     if (planned?.body.type !== "StreamPlanned") throw new Error("The stream was not planned.");
     expect(planned.body.plan[0]?.title).toMatch(/^Add the model x{100}x* \[cut\]$/);
     expect(planned.body.plan[0]?.title).toHaveLength(120);
@@ -146,15 +146,15 @@ describe("a request that says only what is wanted", () => {
     app.world.remembers = false;
     app.world.onPlan = () =>
       ++asked === 1 ? { kind: "postponed", why: "out of quota", until: resetsAt } : twoSteps;
-    open(app, stream);
+    await open(app, stream);
     await runUntilIdle(app);
 
-    expect(statusOf(app, stream)).toMatchObject({ status: "queued", failures: 0 });
-    expect(nextWake(app)).toBe(resetsAt);
+    expect(await statusOf(app, stream)).toMatchObject({ status: "queued", failures: 0 });
+    expect(await nextWake(app)).toBe(resetsAt);
 
     clock.advance(30 * MS_PER_MINUTE);
     await runUntilIdle(app);
-    expect(statusOf(app, stream).status).toBe("merged");
+    expect((await statusOf(app, stream)).status).toBe("merged");
   });
 });
 
@@ -175,13 +175,13 @@ describe("the process dying at any call, with a stream that boros plans", () => 
       const world = new FakeWorld();
       const dying = mortal(world, death);
       const doomed = testApplication({ store, world, ports: dying.ports, ids: sequentialIds("first") });
-      open(doomed, stream);
+      await open(doomed, stream);
       await Promise.race([runUntilIdle(doomed), dying.died]);
 
       const survivor = testApplication({ store, world, ids: sequentialIds("second") });
       await runUntilIdle(survivor);
 
-      expect(statusOf(survivor, stream)).toEqual({ status: "merged", commit: world.trunk });
+      expect(await statusOf(survivor, stream)).toEqual({ status: "merged", commit: world.trunk });
       expect(world.log.filter((line) => line.startsWith("plan"))).toHaveLength(1);
       expect(world.log.filter((line) => line.startsWith("merge"))).toHaveLength(1);
     },

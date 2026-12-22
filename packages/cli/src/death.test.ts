@@ -53,9 +53,9 @@ function doomedBy(app: Application, death: Death): { app: Application; died: Pro
 async function workUntilDeath(death: Death, ...requests: Request[]): Promise<void> {
   const first = compose(installed);
   const doomed = doomedBy(first, death);
-  for (const request of requests) submit(doomed.app, installed.project, request);
+  for (const request of requests) await submit(doomed.app, installed.project, request);
   await Promise.race([work(doomed.app, installed.dataDir).catch(() => {}), doomed.died]);
-  first.store.close();
+  await first.store.close();
   // The dead process never released its lock, and its process id is ours. The test removes the lock,
   // which is what the next process does when it finds the lock of a process that is gone.
   rmSync(join(installed.dataDir, LOCK_FILE), { force: true });
@@ -66,9 +66,9 @@ async function surviveAndFinish(): Promise<string[]> {
   const survivor = compose(installed);
   try {
     await work(survivor, installed.dataDir);
-    return overview(survivor);
+    return await overview(survivor);
   } finally {
-    survivor.store.close();
+    await survivor.store.close();
   }
 }
 

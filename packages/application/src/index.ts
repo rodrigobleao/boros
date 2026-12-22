@@ -5,6 +5,7 @@ export { lastFindings, madeBy, originOf, sessionsOf, stateOf, usageOf } from "./
 export type {
   AgentRuntime,
   Application,
+  Awaitable,
   Clock,
   CommandDisposition,
   GateRequest,
@@ -52,3 +53,4 @@ export {
   type RunVerdict,
   RunVerdictSchema,
 } from "./run-contract.ts";
+export { Turns } from "./turns.ts";

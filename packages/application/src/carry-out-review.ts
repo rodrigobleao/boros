@@ -64,7 +64,7 @@ async function requestOf(
 ): Promise<RunRequest> {
   const { stream } = pending;
   const workspace = await app.workspaces.locate(project, stream);
-  const earlier = app.store.transaction((tx) => lastFindings(tx.eventsOf(stream)));
+  const earlier = await app.store.transaction(async (tx) => lastFindings(await tx.eventsOf(stream)));
   const opening = reviewBriefOf({
     intent: effect.intent,
     steps: effect.steps,

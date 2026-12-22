@@ -1,5 +1,6 @@
 import type { CommandId, EffectId, OrganizationId, StreamId } from "@boros/kernel";
 import type {
+  Awaitable,
   Origin,
   PendingEffect,
   Recorded,
@@ -8,6 +9,7 @@ import type {
   WorkStore,
   WorkTransaction,
 } from "../ports.ts";
+import { Turns } from "../turns.ts";
 
 type EffectRow = { readonly pending: PendingEffect; done: boolean; failures: number };
 
@@ -101,12 +103,15 @@ function transactionOver(draft: Tables): WorkTransaction {
  */
 export class MemoryStore implements WorkStore {
   private tables: Tables = { commands: new Map(), events: [], effects: [] };
+  private readonly turns = new Turns();
 
-  transaction<Value>(work: (tx: WorkTransaction) => Value): Value {
-    const draft = copyOf(this.tables);
-    const value = work(transactionOver(draft));
-    this.tables = draft;
-    return value;
+  transaction<Value>(work: (tx: WorkTransaction) => Awaitable<Value>): Promise<Value> {
+    return this.turns.take(async () => {
+      const draft = copyOf(this.tables);
+      const value = await work(transactionOver(draft));
+      this.tables = draft;
+      return value;
+    });
   }
 
   close(): void {}

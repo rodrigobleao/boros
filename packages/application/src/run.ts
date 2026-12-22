@@ -21,8 +21,10 @@ function isDue(pending: PendingEffect, now: Instant): boolean {
   return due === undefined || due <= now;
 }
 
-function snapshotsIn(tx: WorkTransaction): StreamSnapshot[] {
-  return tx.streams().map((id) => ({ id, state: stateOf(tx.eventsOf(id)) }));
+async function snapshotsIn(tx: WorkTransaction): Promise<StreamSnapshot[]> {
+  const snapshots: StreamSnapshot[] = [];
+  for (const id of await tx.streams()) snapshots.push({ id, state: stateOf(await tx.eventsOf(id)) });
+  return snapshots;
 }
 
 /**
@@ -30,12 +32,12 @@ function snapshotsIn(tx: WorkTransaction): StreamSnapshot[] {
  * It reads the history of every stream, which is enough while there are few. A projection of the
  * open streams replaces this reading when the number grows.
  */
-export function startReadyStreams(app: Application): number {
-  return app.store.transaction((tx) => {
-    const startable = selectStartable(snapshotsIn(tx), app.policy, app.clock.now());
+export function startReadyStreams(app: Application): Promise<number> {
+  return app.store.transaction(async (tx) => {
+    const startable = selectStartable(await snapshotsIn(tx), app.policy, app.clock.now());
     for (const id of startable) {
-      const origin = originOf(tx.eventsOf(id));
-      if (origin) handleCommand(app, tx, systemCommandMeta(app, origin), id, { type: "StartWork" });
+      const origin = originOf(await tx.eventsOf(id));
+      if (origin) await handleCommand(app, tx, systemCommandMeta(app, origin), id, { type: "StartWork" });
     }
     return startable.length;
   });
@@ -49,15 +51,16 @@ const STRANDED = "The stream waited for an answer that nothing was going to give
  * happen. It is a net under that rule: a stream left like this would hold one of the places of the
  * policy for ever, and say nothing. Answers how many streams it found.
  */
-export function releaseStranded(app: Application): number {
-  return app.store.transaction((tx) => {
-    const waitedFor = new Set(tx.pendingEffects().map((pending) => pending.stream));
-    const stranded = snapshotsIn(tx).filter(({ id, state }) => isInFlight(state) && !waitedFor.has(id));
+export function releaseStranded(app: Application): Promise<number> {
+  return app.store.transaction(async (tx) => {
+    const waitedFor = new Set((await tx.pendingEffects()).map((pending) => pending.stream));
+    const snapshots = await snapshotsIn(tx);
+    const stranded = snapshots.filter(({ id, state }) => isInFlight(state) && !waitedFor.has(id));
     for (const { id, state } of stranded) {
-      const origin = originOf(tx.eventsOf(id));
+      const origin = originOf(await tx.eventsOf(id));
       if (!origin || !("ask" in state)) continue;
       const report = { type: "ReportEffectFailure", ask: state.ask, why: STRANDED } as const;
-      handleCommand(app, tx, systemCommandMeta(app, origin), id, report);
+      await handleCommand(app, tx, systemCommandMeta(app, origin), id, report);
     }
     return stranded.length;
   });
@@ -73,12 +76,12 @@ export function releaseStranded(app: Application): number {
  * Streams that wait for a runtime on hold are left waiting: `nextWake` says until when.
  */
 export async function runUntilIdle(app: Application): Promise<void> {
-  releaseStranded(app);
+  await releaseStranded(app);
   const underWay = new Map<StreamId, Promise<void>>();
   for (;;) {
-    startReadyStreams(app);
+    await startReadyStreams(app);
     const now = app.clock.now();
-    for (const pending of app.store.transaction((tx) => tx.pendingEffects())) {
+    for (const pending of await app.store.transaction((tx) => tx.pendingEffects())) {
       if (underWay.has(pending.stream) || !isDue(pending, now)) continue;
       const carried = dispatch(app, pending).finally(() => underWay.delete(pending.stream));
       underWay.set(pending.stream, carried);
@@ -93,7 +96,7 @@ export async function runUntilIdle(app: Application): Promise<void> {
  * for its runtime before a run, and a change waits for its reviewer, and both say so in their
  * state. Nothing when nothing waits.
  */
-export function nextWake(app: Pick<Application, "store" | "clock">): Instant | undefined {
+export function nextWake(app: Pick<Application, "store" | "clock">): Promise<Instant | undefined> {
   const now = app.clock.now();
-  return app.store.transaction((tx) => nextRelease(snapshotsIn(tx), now));
+  return app.store.transaction(async (tx) => nextRelease(await snapshotsIn(tx), now));
 }

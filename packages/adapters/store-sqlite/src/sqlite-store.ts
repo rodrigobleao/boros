@@ -1,12 +1,14 @@
 import { DatabaseSync } from "node:sqlite";
-import type {
-  Origin,
-  PendingEffect,
-  Recorded,
-  RecordedCommand,
-  StoredEvent,
-  WorkStore,
-  WorkTransaction,
+import {
+  type Awaitable,
+  type Origin,
+  type PendingEffect,
+  type Recorded,
+  type RecordedCommand,
+  type StoredEvent,
+  Turns,
+  type WorkStore,
+  type WorkTransaction,
 } from "@boros/application";
 import {
   ActorSchema,
@@ -201,6 +203,8 @@ class SqliteTransaction implements WorkTransaction {
  */
 export class SqliteStore implements WorkStore {
   private readonly db: DatabaseSync;
+  /** One connection holds one transaction at a time, so each one waits for the one before. */
+  private readonly turns = new Turns();
 
   constructor(path: string) {
     this.db = new DatabaseSync(path);
@@ -222,20 +226,34 @@ export class SqliteStore implements WorkStore {
     }
     MIGRATIONS.slice(version).forEach((change, index) => {
       const next = version + index + 1;
-      this.transaction(() => this.db.exec(`${change} pragma user_version = ${next};`));
+      this.atomically(() => this.db.exec(`${change} pragma user_version = ${next};`));
     });
   }
 
-  transaction<Value>(work: (tx: WorkTransaction) => Value): Value {
+  /** Runs statements that need nothing awaited, all recorded together or not at all. */
+  private atomically(work: () => void): void {
     this.db.exec("begin immediate");
     try {
-      const value = work(new SqliteTransaction(this.db));
+      work();
       this.db.exec("commit");
-      return value;
     } catch (error) {
       this.db.exec("rollback");
       throw error;
     }
+  }
+
+  transaction<Value>(work: (tx: WorkTransaction) => Awaitable<Value>): Promise<Value> {
+    return this.turns.take(async () => {
+      this.db.exec("begin immediate");
+      try {
+        const value = await work(new SqliteTransaction(this.db));
+        this.db.exec("commit");
+        return value;
+      } catch (error) {
+        this.db.exec("rollback");
+        throw error;
+      }
+    });
   }
 
   close(): void {

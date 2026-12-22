@@ -78,7 +78,7 @@ async function perform(app: Application, pending: PendingEffect): Promise<Answer
     }
     case "SealStep": {
       const { step, attempt, title } = effect;
-      const by = app.store.transaction((tx) => madeBy(tx.eventsOf(stream), step));
+      const by = await app.store.transaction(async (tx) => madeBy(await tx.eventsOf(stream), step));
       const label = { ask: effect.ask, step, attempt, title, ...(by === undefined ? {} : { madeBy: by }) };
       return { type: "ReportSeal", commit: await app.workspaces.seal(project, stream, label) };
     }
@@ -113,16 +113,17 @@ async function attempt(app: Application, pending: PendingEffect): Promise<Attemp
  */
 export async function dispatch(app: Application, pending: PendingEffect): Promise<void> {
   const result = await attempt(app, pending);
-  app.store.transaction((tx) => {
-    if (result.kind === "failed" && tx.countEffectFailure(pending.id, result.why) < MAX_EFFECT_ATTEMPTS) {
-      return;
-    }
+  await app.store.transaction(async (tx) => {
+    const givenUp =
+      result.kind === "failed" &&
+      (await tx.countEffectFailure(pending.id, result.why)) >= MAX_EFFECT_ATTEMPTS;
+    if (result.kind === "failed" && !givenUp) return;
     const answer: Answer =
       result.kind === "done"
         ? result.answer
         : { type: "ReportEffectFailure", why: result.why.slice(0, MAX_SUMMARY_CHARS) };
     const report: StreamCommand = { ...answer, ask: pending.effect.ask };
-    handleCommand(app, tx, systemCommandMeta(app, pending.origin), pending.stream, report);
-    tx.completeEffect(pending.id);
+    await handleCommand(app, tx, systemCommandMeta(app, pending.origin), pending.stream, report);
+    await tx.completeEffect(pending.id);
   });
 }

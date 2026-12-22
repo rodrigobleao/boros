@@ -66,7 +66,11 @@ function commandOf(request: Request): StreamCommand {
   return { type: "PlanStream", intent, plan };
 }
 
-export function submit(app: Application, project: ProjectConfig, request: Request): Submission {
+export async function submit(
+  app: Application,
+  project: ProjectConfig,
+  request: Request,
+): Promise<Submission> {
   const stream = request.stream ?? StreamIdSchema.parse(randomUUID());
   const meta = {
     id: CommandIdSchema.parse(app.ids.next()),
@@ -75,7 +79,9 @@ export function submit(app: Application, project: ProjectConfig, request: Reques
     actor: ActorSchema.parse({ kind: "person", id: OWNER }),
     issuedAt: app.clock.now(),
   };
-  const result = app.store.transaction((tx) => handleCommand(app, tx, meta, stream, commandOf(request)));
+  const result = await app.store.transaction((tx) =>
+    handleCommand(app, tx, meta, stream, commandOf(request)),
+  );
   return { stream, result };
 }
 
@@ -88,7 +94,7 @@ export async function work(app: Application, dataDir: string, wait = false): Pro
   try {
     for (;;) {
       await runUntilIdle(app);
-      const wake = wait ? nextWake(app) : undefined;
+      const wake = wait ? await nextWake(app) : undefined;
       if (wake === undefined) return;
       await sleep(Math.max(0, wake - app.clock.now()));
     }
@@ -128,13 +134,15 @@ function describeState(state: StreamState): string {
 }
 
 /** One line per stream, in the order they were created: where it is, and what its sessions consumed. */
-export function overview(app: Application): string[] {
-  return app.store.transaction((tx) =>
-    tx.streams().map((stream) => {
-      const history = tx.eventsOf(stream);
+export function overview(app: Application): Promise<string[]> {
+  return app.store.transaction(async (tx) => {
+    const lines: string[] = [];
+    for (const stream of await tx.streams()) {
+      const history = await tx.eventsOf(stream);
       const sessions = sessionsOf(history);
       const consumed = sessions === 0 ? "" : `  (${usageShown(sessions, usageOf(history))})`;
-      return `${stream}  ${describeState(stateOf(history))}${consumed}`;
-    }),
-  );
+      lines.push(`${stream}  ${describeState(stateOf(history))}${consumed}`);
+    }
+    return lines;
+  });
 }

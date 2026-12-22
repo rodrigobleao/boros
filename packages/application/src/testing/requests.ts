@@ -40,7 +40,7 @@ export function plan(
   id: StreamId,
   steps: Plan,
   commandId = `plan-${id}`,
-): CommandResult {
+): Promise<CommandResult> {
   return app.store.transaction((tx) =>
     handleCommand(app, tx, fromOwner(commandId), id, {
       type: "PlanStream",
@@ -51,16 +51,16 @@ export function plan(
 }
 
 /** Opens a stream with an intent alone, for boros to plan. */
-export function open(app: TestApplication, id: StreamId, intent = "Sell books"): CommandResult {
+export function open(app: TestApplication, id: StreamId, intent = "Sell books"): Promise<CommandResult> {
   return app.store.transaction((tx) =>
     handleCommand(app, tx, fromOwner(`open-${id}`), id, { type: "OpenStream", intent }),
   );
 }
 
-export function historyOf(app: TestApplication, id: StreamId): StoredEvent[] {
+export function historyOf(app: TestApplication, id: StreamId): Promise<StoredEvent[]> {
   return app.store.transaction((tx) => tx.eventsOf(id));
 }
 
-export function statusOf(app: TestApplication, id: StreamId): StreamState {
-  return stateOf(historyOf(app, id));
+export async function statusOf(app: TestApplication, id: StreamId): Promise<StreamState> {
+  return stateOf(await historyOf(app, id));
 }

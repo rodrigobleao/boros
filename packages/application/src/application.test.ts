@@ -17,7 +17,7 @@ import { fromOwner, historyOf, plan, statusOf, stream, twoSteps } from "./testin
 describe("a planned stream", () => {
   it("runs each step, passes the gates, commits and enters the trunk", async () => {
     const app = testApplication({});
-    plan(app, stream, twoSteps);
+    await plan(app, stream, twoSteps);
     await runUntilIdle(app);
 
     expect(app.world.log).toEqual([
@@ -29,15 +29,15 @@ describe("a planned stream", () => {
       "commit stream-1 step 1",
       "merge stream-1",
     ]);
-    expect(statusOf(app, stream)).toEqual({ status: "merged", commit: app.world.trunk });
+    expect(await statusOf(app, stream)).toEqual({ status: "merged", commit: app.world.trunk });
   });
 
   it("numbers its events with no gap, all in the project that asked, and names who did what", async () => {
     const app = testApplication({});
-    plan(app, stream, twoSteps);
+    await plan(app, stream, twoSteps);
     await runUntilIdle(app);
 
-    const history = historyOf(app, stream);
+    const history = await historyOf(app, stream);
     expect(history.map((event) => event.meta.sequence)).toEqual(history.map((_, index) => index + 1));
     expect(new Set(history.map((event) => event.meta.project))).toEqual(new Set([TEST_PROJECT.id]));
     expect(history[0]?.meta.actor).toEqual({ kind: "person", id: "ana" });
@@ -48,21 +48,21 @@ describe("a planned stream", () => {
     const app = testApplication({});
     app.world.onRun = ({ attempt }) =>
       attempt === 1 ? { kind: "failed", why: "the agent gave up" } : { kind: "succeeded", summary: "done" };
-    plan(app, stream, PlanSchema.parse([twoSteps[0]]));
+    await plan(app, stream, PlanSchema.parse([twoSteps[0]]));
     await runUntilIdle(app);
 
     expect(app.world.log).toContain("run stream-1 step 0 attempt 2");
-    expect(statusOf(app, stream).status).toBe("merged");
+    expect((await statusOf(app, stream)).status).toBe("merged");
   });
 
   it("is parked, with the trunk untouched, when a step keeps failing its gates", async () => {
     const app = testApplication({});
     const trunkBefore = app.world.trunk;
     app.world.onGates = () => ({ kind: "failed", gate: "tests", detail: "1 test failed" });
-    plan(app, stream, twoSteps);
+    await plan(app, stream, twoSteps);
     await runUntilIdle(app);
 
-    expect(statusOf(app, stream)).toEqual({
+    expect(await statusOf(app, stream)).toEqual({
       status: "parked",
       reason: "attempts_exhausted",
       detail: "The gate tests failed.",
@@ -72,35 +72,35 @@ describe("a planned stream", () => {
 });
 
 describe("a command", () => {
-  it("does nothing the second time it arrives with the same id", () => {
+  it("does nothing the second time it arrives with the same id", async () => {
     const app = testApplication({});
-    expect(plan(app, stream, twoSteps, "command-1").kind).toBe("accepted");
-    expect(plan(app, stream, twoSteps, "command-1").kind).toBe("duplicate");
-    expect(historyOf(app, stream)).toHaveLength(1);
+    expect((await plan(app, stream, twoSteps, "command-1")).kind).toBe("accepted");
+    expect((await plan(app, stream, twoSteps, "command-1")).kind).toBe("duplicate");
+    expect(await historyOf(app, stream)).toHaveLength(1);
   });
 
-  it("is refused when the stream belongs to another project", () => {
+  it("is refused when the stream belongs to another project", async () => {
     const app = testApplication({});
-    plan(app, stream, twoSteps);
+    await plan(app, stream, twoSteps);
     const intruder = fromOwner("command-2", ProjectIdSchema.parse("another-project"));
-    const result = app.store.transaction((tx) =>
+    const result = await app.store.transaction((tx) =>
       handleCommand(app, tx, intruder, stream, { type: "StartWork" }),
     );
 
     expect(result.kind).toBe("refused");
-    expect(statusOf(app, stream).status).toBe("ready");
+    expect((await statusOf(app, stream)).status).toBe("ready");
   });
 
-  it("is recorded even when the rules of the stream reject it", () => {
+  it("is recorded even when the rules of the stream reject it", async () => {
     const app = testApplication({});
-    const result = app.store.transaction((tx) =>
+    const result = await app.store.transaction((tx) =>
       handleCommand(app, tx, fromOwner("command-1"), stream, { type: "StartWork" }),
     );
     expect(result).toEqual({
       kind: "rejected",
       rejection: { reason: "unexpected_command", status: "absent" },
     });
-    expect(app.store.transaction((tx) => tx.hasCommand(CommandIdSchema.parse("command-1")))).toBe(true);
+    expect(await app.store.transaction((tx) => tx.hasCommand(CommandIdSchema.parse("command-1")))).toBe(true);
   });
 });
 
@@ -113,10 +113,10 @@ describe("an adapter that fails", () => {
       if (failures++ === 0) throw new Error("the disk is busy");
       return seal(project, id, label);
     };
-    plan(app, stream, twoSteps);
+    await plan(app, stream, twoSteps);
     await runUntilIdle(app);
 
-    expect(statusOf(app, stream).status).toBe("merged");
+    expect((await statusOf(app, stream)).status).toBe("merged");
   });
 
   it("parks the stream after failing three times in a row", async () => {
@@ -126,11 +126,11 @@ describe("an adapter that fails", () => {
       calls += 1;
       throw new Error("the disk is full");
     };
-    plan(app, stream, twoSteps);
+    await plan(app, stream, twoSteps);
     await runUntilIdle(app);
 
     expect(calls).toBe(3);
-    expect(statusOf(app, stream)).toEqual({
+    expect(await statusOf(app, stream)).toEqual({
       status: "parked",
       reason: "effect_failed",
       detail: "the disk is full",
@@ -153,10 +153,13 @@ describe("streams that the policy lets work at once", () => {
       else await untilTheSecondStarts;
       return { kind: "succeeded", summary: "done" };
     };
-    for (const id of ids) plan(app, id, PlanSchema.parse([twoSteps[0]]));
+    for (const id of ids) await plan(app, id, PlanSchema.parse([twoSteps[0]]));
     await runUntilIdle(app);
 
-    expect(ids.map((id) => statusOf(app, id).status)).toEqual(["merged", "merged"]);
+    expect(await Promise.all(ids.map(async (id) => (await statusOf(app, id)).status))).toEqual([
+      "merged",
+      "merged",
+    ]);
   });
 
   it("never have two effects of the same stream under way", async () => {
@@ -175,11 +178,14 @@ describe("streams that the policy lets work at once", () => {
     app.world.start = (request) => exclusive(request.workspace.stream, () => start.call(app.world, request));
     app.world.run = (request) => exclusive(request.workspace.stream, () => run.call(app.world, request));
     app.world.seal = (project, id, label) => exclusive(id, () => seal.call(app.world, project, id, label));
-    for (const id of ids) plan(app, id, twoSteps);
+    for (const id of ids) await plan(app, id, twoSteps);
     await runUntilIdle(app);
 
     expect(overlapped).toBe(false);
-    expect(ids.map((id) => statusOf(app, id).status)).toEqual(["merged", "merged"]);
+    expect(await Promise.all(ids.map(async (id) => (await statusOf(app, id)).status))).toEqual([
+      "merged",
+      "merged",
+    ]);
   });
 });
 
@@ -189,16 +195,20 @@ describe("the application, with several streams", () => {
     const app = testApplication({ policy });
     const ids = ["stream-1", "stream-2", "stream-3"].map((id) => StreamIdSchema.parse(id));
     let mostInFlight = 0;
-    app.world.onRun = () => {
-      const inFlight = ids.filter((id) => isInFlight(statusOf(app, id))).length;
-      mostInFlight = Math.max(mostInFlight, inFlight);
+    app.world.onRun = async () => {
+      const states = await Promise.all(ids.map((id) => statusOf(app, id)));
+      mostInFlight = Math.max(mostInFlight, states.filter(isInFlight).length);
       return { kind: "succeeded", summary: "done" };
     };
-    for (const id of ids) plan(app, id, twoSteps);
+    for (const id of ids) await plan(app, id, twoSteps);
     await runUntilIdle(app);
 
     expect(mostInFlight).toBe(1);
-    expect(ids.map((id) => statusOf(app, id).status)).toEqual(["merged", "merged", "merged"]);
+    expect(await Promise.all(ids.map(async (id) => (await statusOf(app, id)).status))).toEqual([
+      "merged",
+      "merged",
+      "merged",
+    ]);
   });
 });
 
@@ -223,15 +233,15 @@ describe.each([
       world.remembers = remembers;
       const dying = mortal(world, death);
       const doomed = testApplication({ store, world, ports: dying.ports, ids: sequentialIds("first") });
-      plan(doomed, stream, twoSteps);
+      await plan(doomed, stream, twoSteps);
       await Promise.race([runUntilIdle(doomed), dying.died]);
 
       const survivor = testApplication({ store, world, ids: sequentialIds("second") });
       await runUntilIdle(survivor);
 
-      const sealed = historyOf(survivor, stream).filter((event) => event.body.type === "StepSealed");
+      const sealed = (await historyOf(survivor, stream)).filter((event) => event.body.type === "StepSealed");
       const runs = world.log.filter((line) => line.startsWith("run"));
-      expect(statusOf(survivor, stream)).toEqual({ status: "merged", commit: world.trunk });
+      expect(await statusOf(survivor, stream)).toEqual({ status: "merged", commit: world.trunk });
       expect(sealed).toHaveLength(twoSteps.length);
       expect(world.log.filter((line) => line.startsWith("commit"))).toHaveLength(twoSteps.length);
       expect(world.log.filter((line) => line.startsWith("merge"))).toHaveLength(1);

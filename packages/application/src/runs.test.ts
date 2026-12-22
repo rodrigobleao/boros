@@ -15,7 +15,7 @@ import { historyOf, oneStep, open, plan, statusOf, stream, twoSteps } from "./te
 describe("a run", () => {
   it("is told the goal, the step, the checks and how to work, and is held to the limits of the policy", async () => {
     const app = testApplication({});
-    plan(app, stream, twoSteps);
+    await plan(app, stream, twoSteps);
     await runUntilIdle(app);
 
     const [first, second] = app.world.requests;
@@ -38,7 +38,7 @@ describe("a run", () => {
     let gateRuns = 0;
     app.world.onGates = () =>
       gateRuns++ === 0 ? { kind: "failed", gate: "tests", detail: "expected 2, got 3" } : { kind: "passed" };
-    plan(app, stream, oneStep);
+    await plan(app, stream, oneStep);
     await runUntilIdle(app);
 
     const retry = app.world.requests[1];
@@ -47,16 +47,16 @@ describe("a run", () => {
     expect(retry?.brief.followUp).toContain("The check tests refused your work.");
     expect(retry?.brief.followUp).toContain("expected 2, got 3");
     expect(retry?.brief.opening).toContain("the check tests refused it");
-    expect(statusOf(app, stream).status).toBe("merged");
+    expect((await statusOf(app, stream)).status).toBe("merged");
   });
 
   it("keeps only the end of what a failing check printed", async () => {
     const app = testApplication({ policy: PolicySchema.parse({ ...TEST_POLICY, maxAttemptsPerStep: 1 }) });
     app.world.onGates = () => ({ kind: "failed", gate: "tests", detail: `${"x".repeat(5_000)}the end` });
-    plan(app, stream, oneStep);
+    await plan(app, stream, oneStep);
     await runUntilIdle(app);
 
-    const failed = historyOf(app, stream).find((event) => event.body.type === "GatesFailed");
+    const failed = (await historyOf(app, stream)).find((event) => event.body.type === "GatesFailed");
     expect(failed?.body).toMatchObject({
       detail: expect.stringMatching(/^\[the start of the output is not shown\]\nx+the end$/),
     });
@@ -67,7 +67,7 @@ describe("a run", () => {
   it("may never write the repository of its project, whoever does the work: a step, a review or a plan", async () => {
     const policy = PolicySchema.parse({ ...TEST_POLICY, review: { fromTier: "T0" } });
     const app = testApplication({ policy });
-    open(app, stream);
+    await open(app, stream);
     await runUntilIdle(app);
 
     expect(app.world.requests.map((request) => request.purpose)).toEqual(["plan", "implement", "review"]);
@@ -80,10 +80,10 @@ describe("a run", () => {
     const app = testApplication({});
     app.world.onRun = ({ attempt }) =>
       attempt === 1 ? { kind: "failed", why: "the agent gave up" } : { kind: "succeeded", summary: "done" };
-    plan(app, stream, oneStep);
+    await plan(app, stream, oneStep);
     await runUntilIdle(app);
 
-    const history = historyOf(app, stream);
+    const history = await historyOf(app, stream);
     expect(sessionsOf(history)).toBe(2);
     expect(usageOf(history)).toEqual({
       inputTokens: 2_000,
@@ -117,43 +117,50 @@ describe("a runtime that cannot take work", () => {
     const resetsAt = clock.now() + 90 * MS_PER_MINUTE;
     refuseOnce(app, resetsAt);
     const other = StreamIdSchema.parse("stream-2");
-    plan(app, stream, oneStep);
-    plan(app, other, oneStep);
+    await plan(app, stream, oneStep);
+    await plan(app, other, oneStep);
     await runUntilIdle(app);
 
-    expect(statusOf(app, stream)).toMatchObject({ status: "ready", attempt: 1, hold: { until: resetsAt } });
-    expect(statusOf(app, other).status).toBe("ready");
+    expect(await statusOf(app, stream)).toMatchObject({
+      status: "ready",
+      attempt: 1,
+      hold: { until: resetsAt },
+    });
+    expect((await statusOf(app, other)).status).toBe("ready");
     expect(app.world.log).toEqual(["run stream-1 step 0 attempt 1"]);
-    expect(nextWake(app)).toBe(resetsAt);
+    expect(await nextWake(app)).toBe(resetsAt);
 
     clock.advance(90 * MS_PER_MINUTE);
     await runUntilIdle(app);
 
-    expect(nextWake(app)).toBeUndefined();
+    expect(await nextWake(app)).toBeUndefined();
     expect(app.world.opened).toEqual(["prepare stream-1", "reopen stream-1", "prepare stream-2"]);
     expect(app.world.requests[1]?.brief.opening).toContain("was cut short");
-    expect([statusOf(app, stream).status, statusOf(app, other).status]).toEqual(["merged", "merged"]);
+    expect([(await statusOf(app, stream)).status, (await statusOf(app, other)).status]).toEqual([
+      "merged",
+      "merged",
+    ]);
   });
 
   it("is asked again after the interval of the policy when it did not say until when", async () => {
     const clock = handClock();
     const app = testApplication({ clock });
     refuseOnce(app);
-    plan(app, stream, oneStep);
+    await plan(app, stream, oneStep);
     await runUntilIdle(app);
 
-    expect(nextWake(app)).toBe(clock.now() + 10 * MS_PER_MINUTE);
+    expect(await nextWake(app)).toBe(clock.now() + 10 * MS_PER_MINUTE);
   });
 
   it("is not asked again in a loop when it says it takes work this very instant", async () => {
     const clock = handClock();
     const app = testApplication({ clock });
     refuseOnce(app, clock.now());
-    plan(app, stream, oneStep);
+    await plan(app, stream, oneStep);
     await runUntilIdle(app);
 
     expect(app.world.log).toHaveLength(1);
-    expect(nextWake(app)).toBe(clock.now() + MS_PER_MINUTE);
+    expect(await nextWake(app)).toBe(clock.now() + MS_PER_MINUTE);
   });
 });
 
@@ -168,7 +175,7 @@ describe("a project whose workspace has to be made ready", () => {
 
   it("is set up before each run, and again as the first thing of every round of gates", async () => {
     const app = testApplication({ project });
-    plan(app, stream, oneStep);
+    await plan(app, stream, oneStep);
     await runUntilIdle(app);
 
     expect(commandsOf(app)).toEqual(["install", "install+tests"]);
@@ -184,7 +191,7 @@ describe("a project whose workspace has to be made ready", () => {
 
   it("gives its variables to the commands and to the agent, and tells the agent how the folder was made ready", async () => {
     const app = testApplication({ project });
-    plan(app, stream, oneStep);
+    await plan(app, stream, oneStep);
     await runUntilIdle(app);
 
     const [request] = app.world.requests;
@@ -198,11 +205,11 @@ describe("a project whose workspace has to be made ready", () => {
   it("starts no run in a workspace that could not be made ready, and parks the stream saying why", async () => {
     const app = testApplication({ project });
     app.world.onGates = () => ({ kind: "failed", gate: "install", detail: "the registry is unreachable" });
-    plan(app, stream, oneStep);
+    await plan(app, stream, oneStep);
     await runUntilIdle(app);
 
     expect(app.world.requests).toEqual([]);
-    expect(statusOf(app, stream)).toEqual({
+    expect(await statusOf(app, stream)).toEqual({
       status: "parked",
       reason: "effect_failed",
       detail: "The workspace could not be made ready: install failed. the registry is unreachable",
@@ -216,11 +223,11 @@ describe("a project whose workspace has to be made ready", () => {
       ++rounds === 2
         ? { kind: "failed", gate: "install", detail: "the lockfile is out of date" }
         : { kind: "passed" };
-    plan(app, stream, oneStep);
+    await plan(app, stream, oneStep);
     await runUntilIdle(app);
 
     expect(app.world.requests[1]?.brief.followUp).toContain("The check install refused your work.");
-    expect(statusOf(app, stream).status).toBe("merged");
+    expect((await statusOf(app, stream)).status).toBe("merged");
   });
 });
 
@@ -228,10 +235,10 @@ describe("what a run says about itself", () => {
   it("is cut with a mark when it is longer than an event may hold", async () => {
     const app = testApplication({});
     app.world.onRun = () => ({ kind: "succeeded", summary: "y".repeat(900) });
-    plan(app, stream, oneStep);
+    await plan(app, stream, oneStep);
     await runUntilIdle(app);
 
-    const succeeded = historyOf(app, stream).find((event) => event.body.type === "RunSucceeded");
+    const succeeded = (await historyOf(app, stream)).find((event) => event.body.type === "RunSucceeded");
     expect(succeeded?.body).toMatchObject({ summary: expect.stringMatching(/^y{494} \[cut\]$/) });
   });
 });

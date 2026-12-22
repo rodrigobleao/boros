@@ -99,16 +99,16 @@ async function carryOut(asked: Invocation, app: Application, project: ProjectCon
   switch (asked.command) {
     case "submit": {
       if (!asked.argument) return EXIT_USAGE;
-      const { stream, result } = submit(app, project, RequestSchema.parse(readJson(asked.argument)));
+      const { stream, result } = await submit(app, project, RequestSchema.parse(readJson(asked.argument)));
       say(`${stream}  ${result.kind}`);
       return result.kind === "accepted" || result.kind === "duplicate" ? EXIT_OK : EXIT_FAILED;
     }
     case "run":
       await work(app, asked.dataDir, asked.wait);
-      for (const line of overview(app)) say(line);
+      for (const line of await overview(app)) say(line);
       return EXIT_OK;
     case "status":
-      for (const line of overview(app)) say(line);
+      for (const line of await overview(app)) say(line);
       return EXIT_OK;
     case "stop": {
       const { worker, jobs } = await stopAll(asked.dataDir);
@@ -142,7 +142,7 @@ async function main(): Promise<number> {
   try {
     return await carryOut(asked, app, project);
   } finally {
-    app.store.close();
+    await app.store.close();
   }
 }
 

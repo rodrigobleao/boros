@@ -12,7 +12,7 @@ import { z } from "zod";
 import { ACCEPTED, DEFAULT_PAGE, DERIVED_ID_CHARS, MAX_PAGE, OK } from "./constants.ts";
 import { conflict, notFound } from "./problem.ts";
 import type { Call, Reply } from "./route.ts";
-import { viewOf } from "./views.ts";
+import { type StreamView, viewOf } from "./views.ts";
 
 /** A request for work: what is wanted and, for whoever already knows them, the steps. */
 export const WorkRequestSchema = z.strictObject({
@@ -50,7 +50,7 @@ function derived(call: Call, key: string, purpose: string): string {
   return createHash("sha256").update(text).digest("hex").slice(0, DERIVED_ID_CHARS);
 }
 
-export function submitWork(call: Call): Reply {
+export async function submitWork(call: Call): Promise<Reply> {
   const project = projectOf(call);
   const request = WorkRequestSchema.parse(call.body);
   const key = call.idempotencyKey;
@@ -66,7 +66,7 @@ export function submitWork(call: Call): Reply {
     actor: call.principal.actor,
     issuedAt: app.clock.now(),
   };
-  const result = app.store.transaction((tx) => handleCommand(app, tx, meta, stream, command));
+  const result = await app.store.transaction((tx) => handleCommand(app, tx, meta, stream, command));
   if (result.kind === "refused" || result.kind === "rejected") {
     throw conflict(`There is already a stream named ${stream}. Choose another name, or leave the name out.`);
   }
@@ -74,18 +74,23 @@ export function submitWork(call: Call): Reply {
   return { status: result.kind === "accepted" ? ACCEPTED : OK, body: { stream, result: result.kind } };
 }
 
-export function listStreams(call: Call): Reply {
+export async function listStreams(call: Call): Promise<Reply> {
   const { organization, id: project } = projectOf(call);
-  const streams = call.app.store.transaction((tx) =>
-    tx.streamsOf({ organization, project }).flatMap((stream) => viewOf(tx.eventsOf(stream)) ?? []),
-  );
+  const streams = await call.app.store.transaction(async (tx) => {
+    const views: StreamView[] = [];
+    for (const stream of await tx.streamsOf({ organization, project })) {
+      const view = viewOf(await tx.eventsOf(stream));
+      if (view) views.push(view);
+    }
+    return views;
+  });
   return { status: OK, body: { streams } };
 }
 
 /** The events of a stream of this project. A stream of another project, or of another organization, is not found. */
-function historyIn(call: Call, stream: StreamId) {
+async function historyIn(call: Call, stream: StreamId) {
   const { organization, id: project } = projectOf(call);
-  const history = call.app.store.transaction((tx) => tx.eventsOf(stream));
+  const history = await call.app.store.transaction((tx) => tx.eventsOf(stream));
   const first = history[0]?.meta;
   if (!first || first.organization !== organization || first.project !== project) throw notFound("stream");
   return history;
@@ -97,28 +102,28 @@ function streamIn(call: Call): StreamId {
   return named.data;
 }
 
-export function showStream(call: Call): Reply {
-  const view = viewOf(historyIn(call, streamIn(call)));
+export async function showStream(call: Call): Promise<Reply> {
+  const view = viewOf(await historyIn(call, streamIn(call)));
   if (!view) throw notFound("stream");
   return { status: OK, body: view };
 }
 
-export function listEvents(call: Call): Reply {
-  return { status: OK, body: { events: historyIn(call, streamIn(call)) } };
+export async function listEvents(call: Call): Promise<Reply> {
+  return { status: OK, body: { events: await historyIn(call, streamIn(call)) } };
 }
 
 /** Everything that happened in the organization of the caller, in the order it was recorded. */
-export function exportEvents(call: Call): Reply {
+export async function exportEvents(call: Call): Promise<Reply> {
   const { after, limit } = PageSchema.parse(call.query);
   const { organization } = call.principal;
-  const rows = call.app.store.transaction((tx) => tx.eventsAfter(organization, after, limit));
+  const rows = await call.app.store.transaction((tx) => tx.eventsAfter(organization, after, limit));
   return { status: OK, lines: rows.map(({ position, value }) => ({ position, ...value })) };
 }
 
 /** Everything the organization of the caller asked of boros, also what was refused. */
-export function exportCommands(call: Call): Reply {
+export async function exportCommands(call: Call): Promise<Reply> {
   const { after, limit } = PageSchema.parse(call.query);
   const { organization } = call.principal;
-  const rows = call.app.store.transaction((tx) => tx.commandsAfter(organization, after, limit));
+  const rows = await call.app.store.transaction((tx) => tx.commandsAfter(organization, after, limit));
   return { status: OK, lines: rows.map(({ position, value }) => ({ position, ...value })) };
 }

@@ -181,10 +181,7 @@ describe("what a caller may do", () => {
 
 describe("an unexpected failure of boros", () => {
   it("is told to the caller as a failure, with nothing of the inside, and is reported", async () => {
-    served.app.store.close = () => {};
-    served.app.store.transaction = () => {
-      throw new Error("the disk at /var/lib/boros is full");
-    };
+    served.app.store.transaction = () => Promise.reject(new Error("the disk at /var/lib/boros is full"));
     const response = await served.call("ana", "GET", `${shop}/streams`);
     expect(response.status).toBe(500);
     const body = await response.text();

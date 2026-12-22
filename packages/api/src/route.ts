@@ -42,5 +42,5 @@ export type Route = {
   readonly answers: z.ZodType;
   /** Whether the answer is lines of JSON, one value per line. */
   readonly inLines?: boolean;
-  readonly handle: (call: Call) => Reply;
+  readonly handle: (call: Call) => Reply | Promise<Reply>;
 };

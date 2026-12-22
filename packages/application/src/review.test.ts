@@ -24,11 +24,11 @@ const finding = {
 describe("a change of ordinary code", () => {
   it("enters the trunk without a review", async () => {
     const app = testApplication({ policy: withReviewer });
-    plan(app, stream, oneStep);
+    await plan(app, stream, oneStep);
     await runUntilIdle(app);
 
     expect(app.world.log.some((line) => line.startsWith("review"))).toBe(false);
-    expect(statusOf(app, stream).status).toBe("merged");
+    expect((await statusOf(app, stream)).status).toBe("merged");
   });
 
   it("is committed saying who did the work", async () => {
@@ -36,7 +36,7 @@ describe("a change of ordinary code", () => {
       routes: { implement: { runtime: "claude", model: "claude-sonnet-5-5" } },
     });
     const app = testApplication({ policy });
-    plan(app, stream, oneStep);
+    await plan(app, stream, oneStep);
     await runUntilIdle(app);
 
     expect(app.world.madeBy).toEqual(["claude/claude-sonnet-5-5"]);
@@ -47,7 +47,7 @@ describe("a change that the policy wants reviewed", () => {
   it("is read by the reviewer, which may change nothing, before it enters the trunk", async () => {
     const app = testApplication({ policy: withReviewer });
     app.world.onChange = risky;
-    plan(app, stream, oneStep);
+    await plan(app, stream, oneStep);
     await runUntilIdle(app);
 
     expect(app.world.log).toEqual([
@@ -73,7 +73,7 @@ describe("a change that the policy wants reviewed", () => {
     let reviews = 0;
     app.world.onReview = () =>
       ++reviews === 1 ? { verdict: "reject", findings: [finding] } : { verdict: "approve", findings: [] };
-    plan(app, stream, oneStep);
+    await plan(app, stream, oneStep);
     await runUntilIdle(app);
 
     const fix = app.world.requests[2];
@@ -93,7 +93,7 @@ describe("a change that the policy wants reviewed", () => {
       "1. src/model.ts:12: The price is rounded before the discount is applied.\n   What shows it: priceOf(10.05, 0.5) gives 5.03",
     );
     expect(fix?.brief.opening).toContain("A review of it found these problems:");
-    expect(statusOf(app, stream).status).toBe("merged");
+    expect((await statusOf(app, stream)).status).toBe("merged");
 
     // The first reading looks at everything. The second looks at what the first found, and no further.
     const [firstReview, secondReview] = app.world.requests.filter((request) => request.purpose === "review");
@@ -109,10 +109,10 @@ describe("a change that the policy wants reviewed", () => {
     const trunkBefore = app.world.trunk;
     app.world.onChange = risky;
     app.world.onReview = () => ({ verdict: "reject", findings: [finding] });
-    plan(app, stream, oneStep);
+    await plan(app, stream, oneStep);
     await runUntilIdle(app);
 
-    expect(statusOf(app, stream)).toMatchObject({ status: "parked", reason: "review_not_converging" });
+    expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "review_not_converging" });
     expect(app.world.log.filter((line) => line.startsWith("review"))).toHaveLength(2);
     expect(app.world.trunk).toBe(trunkBefore);
   });
@@ -125,12 +125,12 @@ describe("a change that the policy wants reviewed", () => {
     let reviews = 0;
     app.world.onReview = () =>
       ++reviews <= 2 ? { verdict: "reject", findings: [finding] } : { verdict: "approve", findings: [] };
-    plan(app, stream, oneStep);
+    await plan(app, stream, oneStep);
     await runUntilIdle(app);
 
     const runs = app.world.requests.filter((request) => request.access === "write");
     expect(runs.map((request) => request.route.model)).toEqual([undefined, undefined, "the-strongest"]);
-    expect(statusOf(app, stream).status).toBe("merged");
+    expect((await statusOf(app, stream)).status).toBe("merged");
     expect(app.world.madeBy.at(-1)).toBe("fake/the-strongest");
   });
 
@@ -139,14 +139,14 @@ describe("a change that the policy wants reviewed", () => {
     app.world.onChange = risky;
     let reviews = 0;
     app.world.onReview = () => ({ verdict: ++reviews === 1 ? "reject" : "approve", findings: [] });
-    plan(app, stream, oneStep);
+    await plan(app, stream, oneStep);
     await runUntilIdle(app);
 
-    const failed = historyOf(app, stream).find((event) => event.body.type === "ReviewFailed");
+    const failed = (await historyOf(app, stream)).find((event) => event.body.type === "ReviewFailed");
     expect(failed?.body).toMatchObject({ why: "The reviewer rejected the change and named no problem." });
     expect(app.world.log.filter((line) => line.startsWith("run"))).toHaveLength(1);
     expect(reviews).toBe(2);
-    expect(statusOf(app, stream).status).toBe("merged");
+    expect((await statusOf(app, stream)).status).toBe("merged");
   });
 
   it("keeps a long finding, cut to size, instead of losing the review", async () => {
@@ -158,10 +158,10 @@ describe("a change that the policy wants reviewed", () => {
       verdict: "reject",
       findings: [{ ...finding, evidence: "e".repeat(5_000) }],
     });
-    plan(app, stream, oneStep);
+    await plan(app, stream, oneStep);
     await runUntilIdle(app);
 
-    const rejected = historyOf(app, stream).find((event) => event.body.type === "ReviewRejected");
+    const rejected = (await historyOf(app, stream)).find((event) => event.body.type === "ReviewRejected");
     expect(rejected?.body).toMatchObject({
       findings: [{ evidence: expect.stringMatching(/^e{594} \[cut\]$/) }],
     });
@@ -172,11 +172,11 @@ describe("a change that the policy wants reviewed", () => {
     const trunkBefore = app.world.trunk;
     app.world.onChange = risky;
     app.world.onReview = () => ({ kind: "failed", why: "the reviewer crashed" });
-    plan(app, stream, oneStep);
+    await plan(app, stream, oneStep);
     await runUntilIdle(app);
 
     expect(app.world.log.filter((line) => line.startsWith("review"))).toHaveLength(2);
-    expect(statusOf(app, stream)).toEqual({
+    expect(await statusOf(app, stream)).toEqual({
       status: "parked",
       reason: "review_failed",
       detail: "The review ended 2 times without a verdict.",
@@ -190,20 +190,20 @@ describe("a change that the policy wants reviewed", () => {
     let reviews = 0;
     app.world.onReview = () =>
       ++reviews === 1 ? { kind: "failed", why: "the service is down" } : { verdict: "approve", findings: [] };
-    plan(app, stream, oneStep);
+    await plan(app, stream, oneStep);
     await runUntilIdle(app);
 
-    expect(statusOf(app, stream).status).toBe("merged");
+    expect((await statusOf(app, stream)).status).toBe("merged");
   });
 
   it("counts an answer of the reviewer that is not a verdict as no verdict", async () => {
     const app = testApplication({ policy: withReviewer });
     app.world.onChange = risky;
     app.world.onAnswer = () => ({ opinion: "looks fine" });
-    plan(app, stream, oneStep);
+    await plan(app, stream, oneStep);
     await runUntilIdle(app);
 
-    expect(statusOf(app, stream)).toMatchObject({ status: "parked", reason: "review_failed" });
+    expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "review_failed" });
   });
 
   it("waits for a reviewer that is out of quota, and is read when the reviewer takes work again", async () => {
@@ -217,16 +217,16 @@ describe("a change that the policy wants reviewed", () => {
       ++asked === 1
         ? { kind: "postponed", why: "out of quota", until: resetsAt }
         : { verdict: "approve", findings: [] };
-    plan(app, stream, oneStep);
+    await plan(app, stream, oneStep);
     await runUntilIdle(app);
 
-    expect(statusOf(app, stream).status).toBe("reviewing");
-    expect(nextWake(app)).toBe(resetsAt);
+    expect((await statusOf(app, stream)).status).toBe("reviewing");
+    expect(await nextWake(app)).toBe(resetsAt);
 
     clock.advance(30 * MS_PER_MINUTE);
     await runUntilIdle(app);
-    expect(statusOf(app, stream).status).toBe("merged");
-    expect(nextWake(app)).toBeUndefined();
+    expect((await statusOf(app, stream)).status).toBe("merged");
+    expect(await nextWake(app)).toBeUndefined();
   });
 });
 
@@ -235,10 +235,10 @@ describe("a change above what boros takes into the trunk by itself", () => {
     const app = testApplication({ policy: withReviewer });
     const trunkBefore = app.world.trunk;
     app.world.onChange = () => ({ paths: [".env.production"], lines: 1 });
-    plan(app, stream, oneStep);
+    await plan(app, stream, oneStep);
     await runUntilIdle(app);
 
-    expect(statusOf(app, stream)).toMatchObject({ status: "parked", reason: "needs_authorization" });
+    expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "needs_authorization" });
     expect(app.world.log).toEqual([
       "run stream-1 step 0 attempt 1",
       "gates stream-1",
@@ -253,12 +253,12 @@ describe("a change with a file that cannot be named whole", () => {
     const app = testApplication({ policy: withReviewer });
     const endless = `${"deep/".repeat(100)}.env.production`;
     app.world.onChange = () => ({ paths: ["README.md", endless], lines: 2 });
-    plan(app, stream, oneStep);
+    await plan(app, stream, oneStep);
     await runUntilIdle(app);
 
-    const assessed = historyOf(app, stream).find((event) => event.body.type === "ChangeAssessed");
+    const assessed = (await historyOf(app, stream)).find((event) => event.body.type === "ChangeAssessed");
     expect(assessed?.body).toMatchObject({ tier: "T3", files: 2 });
-    expect(statusOf(app, stream)).toMatchObject({ status: "parked", reason: "needs_authorization" });
+    expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "needs_authorization" });
   });
 });
 
@@ -286,13 +286,13 @@ describe("the process dying at any call, with a change that is reviewed", () => 
         policy: withReviewer,
         ids: sequentialIds("first"),
       });
-      plan(doomed, stream, oneStep);
+      await plan(doomed, stream, oneStep);
       await Promise.race([runUntilIdle(doomed), dying.died]);
 
       const survivor = testApplication({ store, world, policy: withReviewer, ids: sequentialIds("second") });
       await runUntilIdle(survivor);
 
-      expect(statusOf(survivor, stream)).toEqual({ status: "merged", commit: world.trunk });
+      expect(await statusOf(survivor, stream)).toEqual({ status: "merged", commit: world.trunk });
       expect(world.log.filter((line) => line.startsWith("review"))).toHaveLength(1);
       expect(world.log.filter((line) => line.startsWith("merge"))).toHaveLength(1);
     },

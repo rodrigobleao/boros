@@ -39,7 +39,7 @@ const newFile = () => join(folder, `store-${++files}.db`);
 describeWorkStore("the store on disk", () => new SqliteStore(newFile()));
 
 describe("the store on disk", () => {
-  it("still has what was recorded after it is closed and opened again", () => {
+  it("still has what was recorded after it is closed and opened again", async () => {
     const file = newFile();
     const stream = StreamIdSchema.parse("stream-1");
     const meta = {
@@ -50,15 +50,17 @@ describe("the store on disk", () => {
       issuedAt: InstantSchema.parse(1),
     };
     const first = new SqliteStore(file);
-    first.transaction((tx) => tx.recordCommand({ meta, stream, type: "StartWork", disposition: "accepted" }));
+    await first.transaction((tx) =>
+      tx.recordCommand({ meta, stream, type: "StartWork", disposition: "accepted" }),
+    );
     first.close();
 
     const second = new SqliteStore(file);
-    expect(second.transaction((tx) => tx.hasCommand(meta.id))).toBe(true);
+    expect(await second.transaction((tx) => tx.hasCommand(meta.id))).toBe(true);
     second.close();
   });
 
-  it("brings a database of the first version up to date, and loses nothing that was in it", () => {
+  it("brings a database of the first version up to date, and loses nothing that was in it", async () => {
     const file = newFile();
     const old = new DatabaseSync(file);
     old.exec(FIRST_VERSION);
@@ -87,13 +89,13 @@ describe("the store on disk", () => {
     const store = new SqliteStore(file);
     const acme = OrganizationIdSchema.parse("acme");
     const origin = { organization: acme, project: ProjectIdSchema.parse("shop") };
-    store.transaction((tx) => {
-      expect(tx.eventsOf(StreamIdSchema.parse("stream-1"))).toMatchObject([{ meta, body }]);
-      expect(tx.streamsOf(origin)).toEqual(["stream-1"]);
-      expect(tx.eventsAfter(acme, 0, 10)).toMatchObject([{ position: 1, value: { body } }]);
+    await store.transaction(async (tx) => {
+      expect(await tx.eventsOf(StreamIdSchema.parse("stream-1"))).toMatchObject([{ meta, body }]);
+      expect(await tx.streamsOf(origin)).toEqual(["stream-1"]);
+      expect(await tx.eventsAfter(acme, 0, 10)).toMatchObject([{ position: 1, value: { body } }]);
       // The old command still counts, so it is not taken twice. Who sent it was never recorded.
-      expect(tx.hasCommand(CommandIdSchema.parse("command-1"))).toBe(true);
-      expect(tx.commandsAfter(acme, 0, 10)).toEqual([]);
+      expect(await tx.hasCommand(CommandIdSchema.parse("command-1"))).toBe(true);
+      expect(await tx.commandsAfter(acme, 0, 10)).toEqual([]);
     });
     store.close();
 
@@ -102,7 +104,7 @@ describe("the store on disk", () => {
     reopened.close();
   });
 
-  it("refuses a database written by a newer version", () => {
+  it("refuses a database written by a newer version", async () => {
     const file = newFile();
     const database = new DatabaseSync(file);
     database.exec("pragma user_version = 99");
