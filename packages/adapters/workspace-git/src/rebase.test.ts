@@ -126,7 +126,7 @@ describe("a stream whose folder another git still holds when it is rebased", () 
     writeFileSync(lock, "");
 
     await expect(workspaces.integrate(project, second, sealed)).rejects.toThrow(
-      /could not be put on top of main, and not for a conflict\. Git said: .*stream-2\.lock/s,
+      /could not be put on top of refs\/heads\/main, and not for a conflict\. Git said: .*stream-2\.lock/s,
     );
     expect(made).toEqual([1, 2]);
     expect(await commitAt(project.repository, "main")).toBe(trunk);

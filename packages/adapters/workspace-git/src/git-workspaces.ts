@@ -58,6 +58,11 @@ function messageOf(label: SealLabel, trailer: string): string {
   return `${oneLine(label.title)}\n\n${trailer}${madeBy}`;
 }
 
+/** The trunk of a project by its whole name, so that no tag of the same name is taken for it. */
+function trunkOf(project: ProjectConfig): string {
+  return `refs/heads/${project.trunk}`;
+}
+
 /** Git in a workspace, told by boros where the data of the workspace is. */
 function inside(checkout: Bound, args: readonly string[]) {
   return git(checkout.workTree, args, checkout);
@@ -142,7 +147,7 @@ export class GitWorkspaces implements Workspaces {
     if (remote) await followRemote(project.repository, project.trunk, remote, this.remoteRetries);
     const add = hasBranch
       ? ["worktree", "add", "--quiet", path, branch]
-      : ["worktree", "add", "--quiet", "-b", branch, path, project.trunk];
+      : ["worktree", "add", "--quiet", "-b", branch, path, trunkOf(project)];
     await gitOutput(project.repository, add);
     const created = await checkoutAt(project.repository, path);
     if (!created) throw new Error(`The workspace of the stream ${stream} could not be created at ${path}.`);
@@ -202,7 +207,7 @@ export class GitWorkspaces implements Workspaces {
     stream: StreamId,
     step: number,
   ): Promise<string> {
-    const fork = await outputInside(checkout, ["merge-base", "HEAD", project.trunk]);
+    const fork = await outputInside(checkout, ["merge-base", "HEAD", trunkOf(project)]);
     // `%x00` asks git for the byte that ends an entry: an argument cannot hold that byte itself.
     const listed = ["log", "--first-parent", "--format=%H%n%B%x00", `${fork}..HEAD`];
     const commits = (await outputInside(checkout, listed)).split(ENTRY_END);
@@ -246,12 +251,12 @@ export class GitWorkspaces implements Workspaces {
 
   async patch(project: ProjectConfig, stream: StreamId): Promise<string> {
     const checkout = await this.existing(project, stream);
-    await writePatch(checkout, project.trunk, this.patchOf(stream));
+    await writePatch(checkout, trunkOf(project), this.patchOf(stream));
     return this.patchOf(stream);
   }
 
   changes(project: ProjectConfig, _stream: StreamId, head: CommitId): Promise<Change> {
-    return changeSince(project.repository, project.trunk, head);
+    return changeSince(project.repository, trunkOf(project), head);
   }
 
   integrate(project: ProjectConfig, stream: StreamId, verified: CommitId): Promise<IntegrationOutcome> {

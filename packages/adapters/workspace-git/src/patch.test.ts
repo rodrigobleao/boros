@@ -198,7 +198,7 @@ describe("what a stream changes, written as a patch", () => {
     const lost = ProjectConfigSchema.parse({ ...project, trunk: "no-such-trunk" });
 
     await expect(workspaces.patch(lost, stream)).rejects.toThrow(
-      /^git merge-base HEAD no-such-trunk failed in /,
+      /^git merge-base HEAD refs\/heads\/no-such-trunk failed in /,
     );
     expect(existsSync(join(root, `case-${cases}`, "workspaces", ".exports", "stream-1.patch"))).toBe(false);
   });

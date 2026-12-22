@@ -26,6 +26,7 @@ const READ_PREFIX = "refs/boros/remote/";
  * A network that fails for a moment is back in seconds, and two more tries tell that from a remote
  * that will not answer.
  */
+// unobservable: a test would wait six seconds to see these waits, and every test brings its own
 export const REMOTE_RETRIES: Retries = { pausesMs: [1_000, 5_000], pause: (ms) => sleep(ms) };
 
 /** The remote of a project, when it has one. Its branch has the name of the trunk unless the project says another. */

@@ -3,10 +3,11 @@ import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ProjectConfigSchema } from "@boros/application";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { gitOutput } from "./git.ts";
 import type { Retries } from "./rebase.ts";
-import { credentialSettings, followRemote, type Remote, reachOf } from "./remote.ts";
+import { credentialSettings, followRemote, type Remote, reachOf, remoteOf } from "./remote.ts";
 import {
   branchesOf,
   commitAt,
@@ -127,6 +128,25 @@ describe("the trunk of boros, for a project that is kept somewhere else", () => 
   });
 });
 
+describe("the remote of a project", () => {
+  const shop = { id: "shop", organization: "acme", repository: "/data/shop.git", trunk: "stable" };
+
+  it("is none for a project that names none", () => {
+    expect(remoteOf(ProjectConfigSchema.parse(shop))).toBeUndefined();
+  });
+
+  it("has the branch of the name of the trunk, unless the project says another", () => {
+    const url = "https://example.com/acme/shop.git";
+    expect(remoteOf(ProjectConfigSchema.parse({ ...shop, remote: { url } }))).toStrictEqual({
+      url,
+      branch: "stable",
+      credentials: undefined,
+    });
+    const named = { url, branch: "release", credentials: ["hand-it-over", "now"] };
+    expect(remoteOf(ProjectConfigSchema.parse({ ...shop, remote: named }))).toStrictEqual(named);
+  });
+});
+
 describe("a remote that does not answer", () => {
   it("is asked again after each wait, and then is an error that says what git said", async () => {
     const nowhere = { ...remote, url: join(folder, "nowhere.git") };
@@ -236,7 +256,9 @@ describe("the secret of a remote", () => {
 
 describe("what git gets of the machine to reach a remote", () => {
   it("is the folder of the user, the agent that holds the keys, and an SSH that asks nobody", () => {
-    expect(reachOf({ HOME: "/home/someone", SSH_AUTH_SOCK: "/tmp/agent.sock", SECRET: "kept out" })).toEqual({
+    expect(
+      reachOf({ HOME: "/home/someone", SSH_AUTH_SOCK: "/tmp/agent.sock", SECRET: "kept out" }),
+    ).toStrictEqual({
       HOME: "/home/someone",
       SSH_AUTH_SOCK: "/tmp/agent.sock",
       GIT_SSH_COMMAND: "ssh -o BatchMode=yes",
@@ -244,7 +266,7 @@ describe("what git gets of the machine to reach a remote", () => {
   });
 
   it("names no agent on a machine that has none, and no folder where there is none", () => {
-    expect(reachOf({})).toEqual({ HOME: "", GIT_SSH_COMMAND: "ssh -o BatchMode=yes" });
+    expect(reachOf({})).toStrictEqual({ HOME: "", GIT_SSH_COMMAND: "ssh -o BatchMode=yes" });
   });
 
   it("is given to the git that takes work to the remote", async () => {

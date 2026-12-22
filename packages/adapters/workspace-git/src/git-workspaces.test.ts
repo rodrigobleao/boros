@@ -90,6 +90,18 @@ describe("integrating a stream", () => {
     expect(await fileAt(project.repository, "main", "model.txt")).toBe("a book");
   });
 
+  it("is not misled by a tag that has the name of the trunk", async () => {
+    const start = await commitAt(project.repository, "refs/heads/main");
+    const commit = await work(first, "model.txt", "a book");
+    await gitOutput(project.repository, ["tag", "main", start]);
+    const later = await work(second, "endpoint.txt", "GET /books");
+    await workspaces.integrate(project, first, commit);
+
+    // The second stream left the trunk where the tag is. The trunk is where the first one took it.
+    expect(await workspaces.integrate(project, second, later)).toMatchObject({ kind: "rebased" });
+    expect(await commitAt(project.repository, "refs/heads/main")).toBe(commit);
+  });
+
   it("answers the same when it is repeated", async () => {
     const commit = await work(first, "model.txt", "a book");
     await workspaces.integrate(project, first, commit);

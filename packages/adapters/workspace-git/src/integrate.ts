@@ -48,7 +48,7 @@ async function advance(at: Integration, head: CommitId, trunk: string): Promise<
       `The remote did not take the commit of the stream ${at.stream}. Git said: ${sent.output}`,
     );
   }
-  await gitOutput(repository, ["update-ref", trunkRef, head, trunk]);
+  await gitOutput(repository, ["update-ref", trunkRef, head]);
   return true;
 }
 
@@ -56,7 +56,7 @@ async function advance(at: Integration, head: CommitId, trunk: string): Promise<
  * Takes the verified commit of a stream to the trunk, or says why it is not there yet. The trunk
  * moves only forward, to a commit that passed the gates, and only if nobody moved it in the
  * meantime. A stream that the trunk left behind is put on top of it and goes back to the gates.
- * The trunk of a project with a remote is read from there first, and moves there first.
+ * The trunk of a project with a remote moves there first, and the remote says when it is behind.
  *
  * The order may be given twice. Given again after the stream got in, it finds the commit in the
  * trunk and no workspace, since the workspace is given back then. With no workspace and the commit
@@ -64,7 +64,6 @@ async function advance(at: Integration, head: CommitId, trunk: string): Promise<
  */
 export async function integrateStream(at: Integration, verified: CommitId): Promise<IntegrationOutcome> {
   const { repository, checkout } = at;
-  if (at.remote) await followRemote(repository, at.trunk, at.remote, at.remoteRetries);
   const trunk = await gitOutput(repository, ["rev-parse", `refs/heads/${at.trunk}`]);
   if (!checkout) {
     if (await isAncestor(repository, verified, trunk)) return inTheTrunk(at, verified);
@@ -81,6 +80,6 @@ export async function integrateStream(at: Integration, verified: CommitId): Prom
   if ((await isAncestor(repository, trunk, head)) && (await advance(at, head, trunk))) {
     return inTheTrunk(at, head);
   }
-  const outcome = await rebaseOn(checkout, at.leftovers.branch, at.trunk, at.retries);
+  const outcome = await rebaseOn(checkout, at.leftovers.branch, `refs/heads/${at.trunk}`, at.retries);
   return outcome === "conflict" ? { kind: "conflict" } : { kind: "rebased", head: await headOf(checkout) };
 }
