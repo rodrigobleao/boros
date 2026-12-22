@@ -23,7 +23,7 @@ export type {
 } from "./ports.ts";
 export { type GateSpec, GateSpecSchema, type ProjectConfig, ProjectConfigSchema } from "./project.ts";
 export type { QuotaReader, QuotaReading, QuotaWindow } from "./quota.ts";
-export { nextWake, runUntilIdle, startReadyStreams } from "./run.ts";
+export { nextWake, releaseStranded, runUntilIdle, startReadyStreams } from "./run.ts";
 export {
   type Brief,
   BriefSchema,

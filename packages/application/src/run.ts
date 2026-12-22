@@ -1,5 +1,6 @@
 import {
   type Instant,
+  isInFlight,
   nextRelease,
   type StreamId,
   type StreamSnapshot,
@@ -40,6 +41,28 @@ export function startReadyStreams(app: Application): number {
   });
 }
 
+const STRANDED = "The stream waited for an answer that nothing was going to give.";
+
+/**
+ * Parks every stream that waits for an answer nobody will give: it is in flight, and no effect of
+ * its own is pending. The store records a report and the next effect together, so this cannot
+ * happen. It is a net under that rule: a stream left like this would hold one of the places of the
+ * policy for ever, and say nothing. Answers how many streams it found.
+ */
+export function releaseStranded(app: Application): number {
+  return app.store.transaction((tx) => {
+    const waitedFor = new Set(tx.pendingEffects().map((pending) => pending.stream));
+    const stranded = snapshotsIn(tx).filter(({ id, state }) => isInFlight(state) && !waitedFor.has(id));
+    for (const { id, state } of stranded) {
+      const origin = originOf(tx.eventsOf(id));
+      if (!origin || !("ask" in state)) continue;
+      const report = { type: "ReportEffectFailure", ask: state.ask, why: STRANDED } as const;
+      handleCommand(app, tx, systemCommandMeta(app, origin), id, report);
+    }
+    return stranded.length;
+  });
+}
+
 /**
  * Works until nothing is left to do now: no stream to start and no effect to carry out.
  * Effects of different streams are carried out at the same time, and the effects of one stream one
@@ -50,6 +73,7 @@ export function startReadyStreams(app: Application): number {
  * Streams that wait for a runtime on hold are left waiting: `nextWake` says until when.
  */
 export async function runUntilIdle(app: Application): Promise<void> {
+  releaseStranded(app);
   const underWay = new Map<StreamId, Promise<void>>();
   for (;;) {
     startReadyStreams(app);
