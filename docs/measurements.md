@@ -424,6 +424,37 @@ made by hand that its tests all caught, were given to the tool too.
   machine where the runner is broken. A change now counts as noticed only when the runner counted a
   test file that failed, and a runner that counted none ends the round with no verdict.
 
+### In its real place
+
+- With no model: a scripted run wrote a small function and its test into a copy of this repository,
+  and boros ran both gates on it in the container. With a test that tried one value, the whole
+  verification passed, 1,108 tests in 162 seconds, and the gate that tries the change wrong refused the
+  work in 8: two of its four wrong changes went unnoticed, the limit moved by one and the condition
+  never true. The stream was parked, saying that the gate mutation failed. With a test that also held
+  the limit and the other side of the condition, the same change entered the trunk in 173 seconds.
+- The first try failed before any gate ran. The tool is a new package of the workspace, so the
+  lockfile changed, and the image of the gates had been built from the one before: a container with no
+  network cannot check a lockfile it has not seen. The image was built again, which took 17 seconds.
+  That is the rule of record 0019, and it holds for a change that brings no package too.
+- With real agents: a fifth request about this repository, with both gates. boros was asked to show,
+  in the history of a stream, everything a refusing gate printed, since the three hundred characters
+  that were shown held the advice of the new gate and not its finding. It planned one step and wrote
+  down five things it took for granted. The step changed 13 places where a wrong change can be made,
+  and its tests noticed all 13 at the first round: the gate passed, in 119 seconds, after the whole
+  verification. The four changes before it, made without the gate, had noticed two in three.
+- The gate and the reviewer found different things. The gate found nothing to refuse. The reviewer
+  found a defect that no wrong change shows, because the tests agreed with the code: a tab inside a
+  line that a gate printed was removed and not turned into a space, so two words ran together. The
+  agent fixed it for two cents, the gate passed again, 13 of 13, and the second reading passed.
+- It reached the trunk in 12 minutes 38 seconds with nobody asked: 5 sessions, 577 thousand tokens,
+  98 cents. A request of one step took 7 to 8 minutes before. The difference is the two rounds of
+  gates, which now take about 4 minutes 40 seconds each: 162 seconds of verification, more than
+  before because the tests of the tool are part of it, and 105 to 119 of the new gate, most of them
+  the tests of the package on the code as it is.
+- One request is one request. It does not show what an agent does when the gate refuses its work,
+  which the scripted run shows only for the gate. The guide for agents now says that the gate is
+  there and what it does, and the agent knew before it wrote its tests.
+
 ### Why not the tool that everybody uses
 
 Stryker was tried first, on a copy. It works here, with its plugin named and the files changed in
