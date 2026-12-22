@@ -10,6 +10,7 @@ import { integrateStream } from "./integrate.ts";
 import { writePatch } from "./patch.ts";
 import { REBASE_RETRIES, type Retries } from "./rebase.ts";
 import { followRemote, REMOTE_RETRIES, remoteOf } from "./remote.ts";
+import { trackedFiles } from "./tracked.ts";
 
 /** Every stream works on its own branch, under this prefix. */
 const BRANCH_PREFIX = "boros/";
@@ -253,6 +254,17 @@ export class GitWorkspaces implements Workspaces {
     const checkout = await this.existing(project, stream);
     await writePatch(checkout, trunkOf(project), this.patchOf(stream));
     return this.patchOf(stream);
+  }
+
+  /**
+   * The files that git tracks in the workspace of a stream, as paths from its top. It is not a
+   * question of the port: whatever makes the map of a project asks it, through the entry point.
+   * It reads only, so it clears no lock and waits for no turn.
+   */
+  async tracked(project: ProjectConfig, stream: StreamId): Promise<string[]> {
+    const checkout = await checkoutAt(project.repository, this.pathOf(stream));
+    if (!checkout) throw new Error(`The workspace of the stream ${stream} is missing.`);
+    return trackedFiles(checkout);
   }
 
   changes(project: ProjectConfig, _stream: StreamId, head: CommitId): Promise<Change> {
