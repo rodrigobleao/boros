@@ -25,5 +25,11 @@ function end(result: ExecResult): never {
   return job.finish(result);
 }
 
+// A command that is told to stop has nothing to say: it ends, with the command, and leaves no result.
+job.stopped.addEventListener("abort", () => {
+  child.kill("SIGKILL");
+  process.exit();
+});
+
 child.once("error", (error) => end({ exitCode: null, timedOut, startError: error.message }));
 child.once("exit", (exitCode) => end({ exitCode, timedOut }));

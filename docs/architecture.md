@@ -160,7 +160,9 @@ boros waits for nobody, and whoever answers for the work may still speak at any 
 orders, on the command line and in the API.
 
 - **Cancel** parks a stream where it is. What it was waiting for is given up in the same transaction,
-  and the run or the gates under way are ended. A stream that is entering the trunk is not cancelled.
+  and the gates under way are ended. A stream that an agent works for is told to stop first: the run
+  says what it consumed and ends, and that last word is what parks the stream. A stream that is
+  entering the trunk is not cancelled.
 - **Resume** takes a parked stream up again. It keeps where it stopped: work that was refused is done
   again with what was found, a run that was stopped midway goes on from its work, and anything else is
   asked for again as it was. It spends nothing while the budget of the stream is spent.

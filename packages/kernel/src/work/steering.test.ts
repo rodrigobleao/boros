@@ -5,6 +5,7 @@ import {
   addressed,
   approved,
   cancel,
+  cancelled,
   changed,
   effectsOfTurn,
   gaveUp,
@@ -20,6 +21,7 @@ import {
   SEALED,
   sealed,
   start,
+  stoppedRun,
   told,
 } from "../testing/telling.ts";
 import { apply, askOf, commitNumber, FINDING } from "../testing/walk.ts";
@@ -33,13 +35,18 @@ describe("a stream that is taken up again", () => {
   it("goes on from the work of a run that was stopped midway, with the attempts it had left", () => {
     const second = told(TEST_POLICY, planned(), start, gaveUp, start).after;
     expect(second).toMatchObject({ status: "running", attempt: 2 });
-    const turn = told(TEST_POLICY, second, cancel, resume);
+    const turn = told(TEST_POLICY, second, cancel, stoppedRun, resume);
     expect(turn.events).toEqual([{ type: "StreamResumed" }]);
     expect(turn.after).toMatchObject({ status: "ready", step: 0, attempt: 2, interrupted: true });
 
+    // The next run picks up the session that the stopped one left.
     const again = apply(turn.after, start, TEST_POLICY);
     expect(effectsOfTurn(again)).toMatchObject([
-      { kind: "ExecuteRun", attempt: 2, continues: { interrupted: true, feedback: { kind: "run_failed" } } },
+      {
+        kind: "ExecuteRun",
+        attempt: 2,
+        continues: { interrupted: true, session: "stopped-session", feedback: { kind: "run_failed" } },
+      },
     ]);
     expect(askOf(again.after)).toBeGreaterThan(askOf(second));
   });
@@ -100,7 +107,7 @@ describe("a stream that is taken up again", () => {
     const sealing = told(TEST_POLICY, planned(), start, ran, passed).after;
     const assessing = told(TEST_POLICY, planned(TEST_POLICY, ONE_STEP), start, ran, passed, sealed).after;
     const kinds = [sealing, assessing, reviewing()].map((state) =>
-      effectsOfTurn(told(TEST_POLICY, state, cancel, resume)).map((effect) => effect.kind),
+      effectsOfTurn(apply(cancelled(TEST_POLICY, state), resume, TEST_POLICY)).map((effect) => effect.kind),
     );
     expect(kinds).toEqual([["SealStep"], ["AssessChange"], ["ReviewChange"]]);
   });
@@ -170,7 +177,7 @@ describe("a stream that is taken up again", () => {
     const opened = apply(ABSENT, { type: "OpenStream", intent: "a request" }, TEST_POLICY).after;
     const planning = told(TEST_POLICY, opened, start, noPlan, start).after;
     expect(planning).toMatchObject({ status: "planning", failures: 1 });
-    expect(told(TEST_POLICY, planning, cancel, resume).after).toMatchObject({
+    expect(apply(cancelled(TEST_POLICY, planning), resume, TEST_POLICY).after).toMatchObject({
       status: "queued",
       failures: 1,
     });
@@ -220,7 +227,7 @@ describe("a stream that is taken up again", () => {
       changed(),
     ).after;
     expect(waitingForReview.status).toBe("reviewing");
-    const parked = apply(waitingForReview, cancel, tight).after;
+    const parked = cancelled(tight, waitingForReview);
     expect(decide(parked, resume, tight)).toMatchObject({
       ok: false,
       refusal: { reason: "budget_exhausted" },
@@ -237,7 +244,8 @@ describe("a stream that is taken up again", () => {
   it("is not taken up when it is not parked, and not twice", () => {
     const running = told(TEST_POLICY, planned(), start).after;
     expect(decide(running, resume, TEST_POLICY).ok).toBe(false);
-    const takenUp = told(TEST_POLICY, running, cancel, resume).after;
+    expect(decide(apply(running, cancel, TEST_POLICY).after, resume, TEST_POLICY).ok).toBe(false);
+    const takenUp = apply(cancelled(TEST_POLICY, running), resume, TEST_POLICY).after;
     expect(decide(takenUp, resume, TEST_POLICY)).toMatchObject({
       ok: false,
       refusal: { reason: "unexpected_command" },

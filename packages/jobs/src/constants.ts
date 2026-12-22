@@ -20,6 +20,15 @@ export const LEADER_VARIABLE = "BOROS_JOB_LEADER";
 /** Holds the path of a stop mark that the job shares with others, when it has one. */
 export const SHARED_STOP_VARIABLE = "BOROS_JOB_SHARED_STOP";
 
+/** How often a job looks whether it was told to stop. Often: whoever stops it is waiting. */
+export const STOP_POLL_MS = 250;
+
+/**
+ * How long a job that was told to stop has to end by itself, before it is ended. It is more than
+ * the time a run is given to say what it consumed, which is the reason to wait at all.
+ */
+export const STOP_GRACE_MS = 25 * MS_PER_SECOND;
+
 /** How often a job says it is alive. */
 export const HEARTBEAT_MS = 2 * MS_PER_SECOND;
 

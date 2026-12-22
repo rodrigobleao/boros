@@ -6,8 +6,17 @@ import type { AgentRuntime, RunEnding, RunReport, RunRequest } from "@boros/appl
 import { InstantSchema, NO_USAGE } from "@boros/kernel";
 import { type Action, parseScript } from "./script.ts";
 
-/** Carries out one action. Answers how the run ends because of it, or nothing when the run goes on. */
-async function carryOut(action: Action, request: RunRequest): Promise<RunEnding | undefined> {
+const TOLD_TO_STOP = "The script was told to stop.";
+
+/**
+ * Carries out one action. Answers how the run ends because of it, or nothing when the run goes on.
+ * A wait ends at once when the run is told to stop, and the run ends there.
+ */
+async function carryOut(
+  action: Action,
+  request: RunRequest,
+  stop: AbortSignal | undefined,
+): Promise<RunEnding | undefined> {
   const inWorkspace = (path: string) => join(request.workspace.path, path);
   switch (action.kind) {
     case "write":
@@ -22,8 +31,8 @@ async function carryOut(action: Action, request: RunRequest): Promise<RunEnding 
       await rm(inWorkspace(action.path), { force: true, recursive: true });
       return undefined;
     case "wait":
-      await sleep(action.ms);
-      return undefined;
+      await sleep(action.ms, undefined, { signal: stop }).catch(() => undefined);
+      return stop?.aborted ? { kind: "failed", why: TOLD_TO_STOP } : undefined;
     case "postpone": {
       const marker = inWorkspace(action.marker);
       if (existsSync(marker)) {
@@ -42,11 +51,11 @@ async function carryOut(action: Action, request: RunRequest): Promise<RunEnding 
   }
 }
 
-async function follow(request: RunRequest): Promise<RunEnding> {
+async function follow(request: RunRequest, stop: AbortSignal | undefined): Promise<RunEnding> {
   const parsed = parseScript(request.instructions);
   if ("problem" in parsed) return { kind: "failed", why: `Not a script. ${parsed.problem}` };
   for (const action of parsed.script.actions) {
-    const ending = await carryOut(action, request);
+    const ending = await carryOut(action, request, stop);
     if (ending) return ending;
   }
   const summary = `Carried out ${parsed.script.actions.length} actions.`;
@@ -102,9 +111,9 @@ function planning(request: RunRequest): RunEnding {
 }
 
 /** How a request ends, by what it is for. */
-function endingOf(request: RunRequest): RunEnding | Promise<RunEnding> {
+function endingOf(request: RunRequest, stop: AbortSignal | undefined): RunEnding | Promise<RunEnding> {
   if (request.purpose === "plan") return planning(request);
-  return request.purpose === "review" ? review(request) : follow(request);
+  return request.purpose === "review" ? review(request) : follow(request, stop);
 }
 
 /**
@@ -119,9 +128,9 @@ export class ScriptedRuntime implements AgentRuntime {
     return undefined;
   }
 
-  async start(request: RunRequest): Promise<RunReport> {
+  async start(request: RunRequest, stop?: AbortSignal): Promise<RunReport> {
     const startedAt = Date.now();
-    const ending = await endingOf(request);
+    const ending = await endingOf(request, stop);
     return { ending, usage: { ...NO_USAGE, durationMs: Date.now() - startedAt } };
   }
 }

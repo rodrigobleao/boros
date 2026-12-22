@@ -17,6 +17,7 @@ import {
   SLOWEST_POLL_MS,
   SPAWNED_FILE,
   STARTUP_GRACE_MS,
+  STOP_GRACE_MS,
 } from "./constants.ts";
 import {
   isStopped,
@@ -117,6 +118,9 @@ function pauses(slowestMs = SLOWEST_POLL_MS): () => Promise<void> {
   };
 }
 
+/** Whoever stops a job looks at it this often at most: the job ends within a moment of seeing the mark. */
+const STOP_POLL_MS_FOR_WHOEVER_WAITS = 100;
+
 /** What stands in the place of the start of a process that ended before it named itself. */
 const NEVER_NAMED = "ended before naming itself";
 
@@ -196,14 +200,21 @@ export function markStopped(dir: string): void {
 }
 
 /**
- * Stops the job of a folder for good. One that runs is ended with everything it started, and one
- * that has not started never will. A job that was spawned a moment ago is waited for until it names
- * itself, which is when it sees the mark and ends, or until it is clear that it never will.
+ * Stops the job of a folder for good. One that has not started never will. One that runs sees the
+ * mark and is given `graceMs` to end by itself, which is how a run gets to say what it consumed.
+ * Then whatever is left of it is ended. A job that was spawned a moment ago is waited for until it
+ * names itself, which is when it sees the mark and ends, or until it is clear that it never will.
  */
-export async function stopJob(dir: string): Promise<void> {
+export async function stopJob(dir: string, graceMs = STOP_GRACE_MS): Promise<void> {
   markStopped(dir);
-  const pause = pauses();
-  while ((await inspectJob(dir)).state === "starting") await pause();
+  const pause = pauses(STOP_POLL_MS_FOR_WHOEVER_WAITS);
+  const deadline = Date.now() + graceMs;
+  for (;;) {
+    const { state } = await inspectJob(dir);
+    const waitsForIt = state === "starting" || (state === "running" && Date.now() < deadline);
+    if (!waitsForIt) break;
+    await pause();
+  }
   await reapJob(dir);
 }
 

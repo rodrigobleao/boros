@@ -3,7 +3,7 @@ import { accept } from "../shared/result.ts";
 import type { StreamCommand } from "./commands.ts";
 import { onChangeReport, onIntegrationGates, onIntegrationReport, onReviewReport } from "./decide-change.ts";
 import { onPlanReport } from "./decide-planning.ts";
-import { onAuthorize, onCancel, onResume } from "./decide-steering.ts";
+import { onAuthorize, onCancel, onLastWord, onResume } from "./decide-steering.ts";
 import { onRunReport, onSealReport, onStepGates } from "./decide-step.ts";
 import { type Decision, reject } from "./decision.ts";
 import { isInFlight, type StreamState } from "./state.ts";
@@ -32,6 +32,7 @@ function onStart(state: StreamState, policy: Policy): Decision {
  */
 export function decide(state: StreamState, command: StreamCommand, policy: Policy): Decision {
   if ("ask" in command && !isAwaited(state, command.ask)) return reject(state, "stale_report");
+  if ("ask" in command && state.status === "stopping") return onLastWord(state, command);
   switch (command.type) {
     case "OpenStream":
       if (state.status !== "absent") return reject(state, "already_planned");

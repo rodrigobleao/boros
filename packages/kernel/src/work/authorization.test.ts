@@ -3,7 +3,7 @@ import { TEST_POLICY } from "../testing/arbitraries.ts";
 import {
   approved,
   authorize,
-  cancel,
+  cancelled,
   effectsOfTurn,
   resume,
   reviewing,
@@ -44,8 +44,8 @@ describe("a change that waits for an authorization", () => {
   });
 
   it("is the only thing an authorization lets in: a stream parked for another reason takes none", () => {
-    const cancelled = apply(reviewing(), cancel, TEST_POLICY).after;
-    for (const state of [cancelled, reviewing(), apply(waiting, authorize, TEST_POLICY).after]) {
+    const stopped = cancelled(TEST_POLICY, reviewing());
+    for (const state of [stopped, reviewing(), apply(waiting, authorize, TEST_POLICY).after]) {
       expect(decide(state, authorize, TEST_POLICY)).toMatchObject({
         ok: false,
         refusal: { reason: "unexpected_command" },
@@ -56,8 +56,8 @@ describe("a change that waits for an authorization", () => {
   it("cannot be read into a log where it lets in another commit, or a stream that waited for none", () => {
     const another = { type: "StreamAuthorized", head: commitNumber(8) } as const;
     expect(evolve(waiting, another)).toMatchObject({ status: "inconsistent", event: "StreamAuthorized" });
-    const cancelled = apply(reviewing(), cancel, TEST_POLICY).after;
-    expect(evolve(cancelled, { type: "StreamAuthorized", head })).toMatchObject({ status: "inconsistent" });
+    const stopped = cancelled(TEST_POLICY, reviewing());
+    expect(evolve(stopped, { type: "StreamAuthorized", head })).toMatchObject({ status: "inconsistent" });
     // Nor is a change let in by a log that takes its stream up again.
     expect(evolve(waiting, { type: "StreamResumed" })).toMatchObject({
       status: "inconsistent",

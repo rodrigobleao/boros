@@ -111,6 +111,34 @@ describe("a job that is told to stop", () => {
   });
 });
 
+describe("a job that has something to say when it is told to stop", () => {
+  const lastWord = fileURLToPath(new URL("./testing/last-word.ts", import.meta.url));
+
+  it("says it before it ends, and is not ended before", async () => {
+    const dir = newFolder();
+    await startJob(dir, nodeJob(lastWord, [dir, "says"]));
+    expect((await inspectJob(dir)).state).toBe("running");
+
+    await stopJob(dir);
+
+    expect(await inspectJob(dir)).toEqual({ state: "ended", result: { lastWord: "what it consumed" } });
+    expect(await gone(recordOf(dir)?.pid ?? 0)).toBe(true);
+  });
+
+  it("is ended when it does not listen, once the time it was given is over", async () => {
+    const dir = newFolder();
+    await startJob(dir, nodeJob(lastWord, [dir, "deaf"]));
+    const leader = recordOf(dir)?.pid ?? 0;
+    const askedAt = Date.now();
+
+    await stopJob(dir, 400);
+
+    expect(Date.now() - askedAt).toBeGreaterThanOrEqual(400);
+    expect(await gone(leader)).toBe(true);
+    expect((await inspectJob(dir)).state).toBe("lost");
+  });
+});
+
 describe("jobs that share a mark", () => {
   it("are stopped together: the next one does not start, and one that is starting ends", async () => {
     const round = newFolder();

@@ -1,8 +1,10 @@
 import { type Policy, streamBudgetMicroUsd } from "../policy/policy.ts";
 import { accept } from "../shared/result.ts";
-import { type CommandOf, type Decision, reject } from "./decision.ts";
+import type { Report } from "./commands.ts";
+import { type CommandOf, type Decision, reject, type StateIn } from "./decision.ts";
+import type { StreamEvent } from "./events.ts";
 import { resumed, spentBy, startsASession } from "./resume.ts";
-import { isUnfinished, type StreamState } from "./state.ts";
+import { isAtWork, isUnfinished, type StreamState } from "./state.ts";
 
 /**
  * The rules of what whoever answers for the work may tell a stream: stop, go on, and enter the
@@ -13,12 +15,39 @@ const CANCELLED = "The stream was cancelled.";
 
 /**
  * A stream with work ahead of it stops where it is. One that is entering the trunk does not: the
- * trunk may have taken it already, and a stream that is in the trunk was not cancelled.
+ * trunk may have taken it already, and a stream that is in the trunk was not cancelled. One that an
+ * agent is working for is not parked yet: the agent is stopped, and says what it consumed first.
  */
 export function onCancel(state: StreamState, command: CommandOf<"CancelStream">): Decision {
   if (state.status === "integrating") return reject(state, "too_late");
-  if (!isUnfinished(state)) return reject(state, "unexpected_command");
-  return accept([{ type: "StreamParked", reason: "cancelled", detail: command.why ?? CANCELLED }]);
+  if (!isUnfinished(state) || state.status === "stopping") return reject(state, "unexpected_command");
+  const why = command.why ?? CANCELLED;
+  if (isAtWork(state)) return accept([{ type: "StreamStopping", why }]);
+  return accept([{ type: "StreamParked", reason: "cancelled", detail: why }]);
+}
+
+/** The report that each kind of work ends with. */
+const LAST_WORD = { planning: "ReportPlan", running: "ReportRun", reviewing: "ReportReview" } as const;
+
+/**
+ * The last word of work that was told to stop. Whatever it says of the work, the stream is parked:
+ * nobody waits for the result any more. What the work consumed counts like any other, and the
+ * session it left can be picked up if the stream is taken up again. Work that could not even say
+ * so parks the stream all the same.
+ */
+export function onLastWord(state: StateIn<"stopping">, command: Report): Decision {
+  const parked: StreamEvent = { type: "StreamParked", reason: "cancelled", detail: state.why };
+  if (command.type === "ReportEffectFailure") return accept([parked]);
+  if (command.type !== LAST_WORD[state.at.status] || !("usage" in command)) {
+    return reject(state, "stale_report");
+  }
+  const session = "session" in command ? command.session : undefined;
+  const stopped: StreamEvent = {
+    type: "WorkStopped",
+    usage: command.usage,
+    ...(session === undefined ? {} : { session }),
+  };
+  return accept([stopped, parked]);
 }
 
 /**

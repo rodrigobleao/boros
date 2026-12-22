@@ -1,0 +1,52 @@
+import { type EventOf, from, inconsistent } from "./evolution.ts";
+import { resumed } from "./resume.ts";
+import { isAtWork, isUnfinished, type StreamState } from "./state.ts";
+
+/** What becomes of a stream that stops, is told to stop, is taken up again or is let in. */
+
+/**
+ * A stream with work ahead of it may be parked at any moment: while work is under way, or when it
+ * would need a run it cannot pay for. It keeps where it stopped.
+ */
+export function afterParked(state: StreamState, event: EventOf<"StreamParked">): StreamState {
+  if (!isUnfinished(state)) return inconsistent(state, event);
+  const at = state.status === "stopping" ? state.at : state;
+  return { status: "parked", reason: event.reason, detail: event.detail, at };
+}
+
+/** A stream that an agent works for is told to stop: it waits, under the same number, for the last word of that work. */
+export function afterStopping(state: StreamState, event: EventOf<"StreamStopping">): StreamState {
+  return isAtWork(state)
+    ? { status: "stopping", why: event.why, at: state, ask: state.ask }
+    : inconsistent(state, event);
+}
+
+/**
+ * The work that was told to stop said its last word. What it consumed is added to what the stream
+ * spent, and a run leaves its session. The next event parks the stream where that work was.
+ */
+export function afterWorkStopped(state: StreamState, event: EventOf<"WorkStopped">): StreamState {
+  return from(state, "stopping", event, ({ at }) => {
+    const spentMicroUsd = at.spentMicroUsd + event.usage.costMicroUsd;
+    if (at.status !== "running") return { ...at, spentMicroUsd };
+    return { ...at, spentMicroUsd, session: event.session ?? at.session };
+  });
+}
+
+/**
+ * A parked stream goes on from where it stopped. Not one that waits for an authorization: no log
+ * may let a change in by taking its stream up again.
+ */
+export function afterResumed(state: StreamState, event: EventOf<"StreamResumed">): StreamState {
+  return from(state, "parked", event, (parked) =>
+    parked.reason === "needs_authorization" ? inconsistent(parked, event) : resumed(parked),
+  );
+}
+
+/** The commit that waited for an authorization goes on to where it was going: nothing else was missing. */
+export function afterAuthorized(state: StreamState, event: EventOf<"StreamAuthorized">): StreamState {
+  return from(state, "parked", event, (parked) => {
+    const waited = parked.reason === "needs_authorization" && "head" in parked.at;
+    return waited && parked.at.head === event.head ? parked.at : inconsistent(parked, event);
+  });
+}

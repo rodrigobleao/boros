@@ -31,7 +31,6 @@ import { type ProjectConfig, ProjectConfigSchema } from "../project.ts";
 import {
   type EffectRef,
   IsolationSchema,
-  type PlanAnswer,
   type ReviewVerdict,
   type RunEnding,
   RunEndingSchema,
@@ -39,6 +38,7 @@ import {
   type RunRequest,
 } from "../run-contract.ts";
 import { sequentialIds, tickingClock } from "./clocks.ts";
+import { APPROVED, endingOf, type FakeEnding, ONE_STEP } from "./endings.ts";
 import { MemoryStore } from "./memory-store.ts";
 
 /** The defaults of the policy, with a runtime that exists only in tests. */
@@ -60,25 +60,6 @@ export function directoryOf(...projects: ProjectConfig[]): ProjectDirectory {
  * seal: like the real adapter, sealing twice for the same ask commits once, whatever the workspace holds.
  */
 type Workspace = { head: CommitId; dirty: boolean; sealed: number | undefined };
-
-/**
- * How a run of a step ends, in the words of a test. A run that succeeded is an agent that answered
- * that the step is done.
- */
-export type FakeEnding =
-  { readonly kind: "succeeded"; readonly summary: string } | Exclude<RunEnding, { kind: "answered" }>;
-
-function endingOf(fake: FakeEnding): RunEnding {
-  if (fake.kind !== "succeeded") return fake;
-  return { kind: "answered", answer: { status: "done", summary: fake.summary } };
-}
-
-const APPROVED: ReviewVerdict = { verdict: "approve", findings: [] };
-
-const ONE_STEP: PlanAnswer = {
-  steps: [{ title: "Do the work", instructions: "Do what was asked." }],
-  assumptions: [],
-};
 
 /**
  * A world in memory behind the three ports that carry out effects. Like the real adapters, every
@@ -125,8 +106,13 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   private commits = 0;
   private readonly workspaces = new Map<StreamId, Workspace>();
   private readonly reports = new Map<string, RunReport>();
-  /** The runs that are under way, each with the way to end it as a process that was killed ends. */
-  private readonly inFlight = new Map<string, (gone: Error) => void>();
+  /** Whether a run that is told to stop says what it consumed first, as a runtime that listens does. */
+  listens = true;
+  /** The runs that are under way, each with the way to end it: with a last word, or as a process that was killed. */
+  private readonly inFlight = new Map<
+    string,
+    { say: (word: RunEnding) => void; kill: (gone: Error) => void }
+  >();
 
   static commit(n: number): CommitId {
     return CommitIdSchema.parse(n.toString(16).padStart(40, "0"));
@@ -169,9 +155,9 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   async start(request: RunRequest): Promise<RunReport> {
     this.refuseIfStopped("run", request.run);
     this.requests.push(request);
-    const killed = new Promise<never>((_, reject) => this.inFlight.set(request.run.id, reject));
+    const stopped = new Promise<RunEnding>((say, kill) => this.inFlight.set(request.run.id, { say, kill }));
     try {
-      const ending = await Promise.race([this.endingOf(request), killed]);
+      const ending = await Promise.race([this.endingOf(request), stopped]);
       const report = { ending, usage: this.usage, session: `session-of-${request.run.id}` };
       this.reports.set(request.run.id, report);
       return report;
@@ -180,11 +166,16 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
     }
   }
 
-  /** A run that is stopped ends without a report, as a process that was killed does. */
+  /**
+   * A run that is stopped says that it was, with what it consumed, and ends. One that does not
+   * listen ends without a report, as a process that was killed does.
+   */
   async stop(work: Work): Promise<void> {
     this.stopped.push(work);
     this.left = this.left.filter((each) => each.kind !== work.kind || each.ref.id !== work.ref.id);
-    if (work.kind === "run") this.inFlight.get(work.ref.id)?.(new Error("The run ended without a report."));
+    const run = work.kind === "run" ? this.inFlight.get(work.ref.id) : undefined;
+    if (this.listens) run?.say({ kind: "failed", why: "The run was stopped." });
+    else run?.kill(new Error("The run ended without a report."));
   }
 
   async list(): Promise<Work[]> {
@@ -298,3 +289,5 @@ export function testApplication(parts: {
     world,
   };
 }
+
+export type { FakeEnding } from "./endings.ts";

@@ -7,6 +7,7 @@ import {
   LEADER_VARIABLE,
   RESULT_FILE,
   SHARED_STOP_VARIABLE,
+  STOP_POLL_MS,
 } from "./constants.ts";
 import { isStopped, writeWhole } from "./job-files.ts";
 import { killGroup, ownStart } from "./process-table.ts";
@@ -14,6 +15,11 @@ import { killGroup, ownStart } from "./process-table.ts";
 export type JobMembership = {
   /** Leaves the result of the job in its folder and ends the process, with everything it started. */
   finish(result: unknown): never;
+  /**
+   * Fires when the job is told to stop. A job that has something to say first, such as what it
+   * consumed, says it and finishes. One that does not finish is ended a little later.
+   */
+  readonly stopped: AbortSignal;
 };
 
 /**
@@ -22,11 +28,19 @@ export type JobMembership = {
  *
  * A job that was told to stop before it could name itself ends here, having done nothing. It looks
  * for the mark after it wrote its name, and whoever stops a job writes the mark before looking for
- * the name: so one of the two always sees the other.
+ * the name: so one of the two always sees the other. From then on it keeps looking for the mark.
  */
 export function joinJob(dir: string): JobMembership {
   writeWhole(join(dir, JOB_FILE), { pid: process.pid, startedAt: ownStart() });
-  if (isStopped(dir, process.env[SHARED_STOP_VARIABLE])) process.exit();
+  const sharedStop = process.env[SHARED_STOP_VARIABLE];
+  if (isStopped(dir, sharedStop)) process.exit();
+  const told = new AbortController();
+  const watch = setInterval(() => {
+    if (!isStopped(dir, sharedStop)) return;
+    clearInterval(watch);
+    told.abort();
+  }, STOP_POLL_MS);
+  watch.unref();
   const alive = join(dir, ALIVE_FILE);
   writeFileSync(alive, "");
   const heartbeat = setInterval(() => {
@@ -45,5 +59,6 @@ export function joinJob(dir: string): JobMembership {
       writeWhole(join(dir, RESULT_FILE), result);
       process.exit();
     },
+    stopped: told.signal,
   };
 }

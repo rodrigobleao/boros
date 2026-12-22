@@ -25,6 +25,12 @@ started a moment after. And whoever lets a risky change in has to know which com
 - **Cancelling parks the stream and gives up what it waited for in one transaction**, so nothing carries
   that out later. Then the work under way is ended. A stream that is entering the trunk is not cancelled:
   the trunk may already hold it.
+- **A stream that an agent works for is told to stop first, and parked by the last word of that work.**
+  The run is told, says what it consumed and ends, and is ended if it does not. Its report parks the
+  stream whatever it says of the work. So what a stopped session consumed counts against the budget of
+  the stream and the cap of the project like any other, and the session it left is the one that the
+  stream goes on in if it is taken up again. Ending the process at once, which the first version did,
+  left that consumption on no record: a real run showed it.
 - **Stopping work leaves a mark in the folder of its job, and the mark is never taken away.** The folder is
   named after the effect, and an effect is asked once. A job writes its name and then looks for the mark.
   Whoever stops it writes the mark and then looks for the name. One of the two always sees the other, so a
@@ -43,7 +49,10 @@ started a moment after. And whoever lets a risky change in has to know which com
 - A parked stream is no longer final. A report counts it as parked until someone takes it up.
 - Where a stream goes on from is computed from where it stopped, by the rule that applies the events. A
   change to that rule changes how an old log is read, so it needs the care of a change to an event.
-- A run that is cancelled is paid for. Nothing gives back what it consumed.
+- A run that is cancelled is paid for, and recorded. Nothing gives back what it consumed. A run whose
+  runtime does not listen is ended after a moment, and then what it consumed is on no record.
+- A stream that was told to stop holds its place until the last word of its work arrives. That takes a
+  boros that works: told to stop while none does, it is parked when the next one starts.
 - A conflict with the trunk and a rebase that broke the gates are still not repaired by boros. Taking such
   a stream up tries the same thing again, which helps only when something else changed.
 - Whoever may ask for work in a project may stop any stream of it and take any up again. Roles finer than

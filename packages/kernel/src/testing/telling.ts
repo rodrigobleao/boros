@@ -63,6 +63,13 @@ export const noVerdict = {
 };
 export const changed = (change: Change | undefined = MANIFEST) => ({ type: "ReportChange", ask: 0, change });
 
+/** The last word of work that was told to stop: it failed, and says what it consumed. */
+const stoppedWork = { outcome: { kind: "failed", why: "The run was stopped." }, usage: usageAt(2) };
+export const stoppedRun = { type: "ReportRun", ask: 0, ...stoppedWork, session: "stopped-session" };
+export const stoppedReview = { type: "ReportReview", ask: 0, ...stoppedWork };
+export const stoppedPlan = { type: "ReportPlan", ask: 0, ...stoppedWork };
+const LAST_WORDS = { planning: stoppedPlan, running: stoppedRun, reviewing: stoppedReview };
+
 /** A report as the stream would take it now: addressed to the ask it waits on. */
 export function addressed(state: StreamState, command: object): StreamCommand {
   return StreamCommandSchema.parse("ask" in command ? { ...command, ask: askOf(state) } : command);
@@ -73,6 +80,16 @@ export function told(limits: Policy, state: StreamState, ...commands: object[]):
   let turn: Turn = { before: state, command: cancel, events: [], after: state };
   for (const command of commands) turn = apply(turn.after, addressed(turn.after, command), limits);
   return turn;
+}
+
+/**
+ * A stream that was stopped for good: told to stop and, when an agent was at work for it, given the
+ * last word of that work.
+ */
+export function cancelled(limits: Policy, state: StreamState): StreamState {
+  const stopped = apply(state, cancel, limits).after;
+  if (stopped.status !== "stopping") return stopped;
+  return told(limits, stopped, LAST_WORDS[stopped.at.status]).after;
 }
 
 /** A stream whose steps were written by whoever asked, waiting to start. */

@@ -118,6 +118,9 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
         { ...reviewed, outcome: { kind: "postponed", until: instantAt(turn + 3), why: "out of quota" } },
       ];
     }
+    case "stopping":
+      // The work that was told to stop still answers, under the number the stream waits on.
+      return answers({ ...state.at, ask }, turn, plan);
     case "integrating":
       return [
         { type: "ReportIntegration", ask, outcome: { kind: "merged", commit: state.head } },

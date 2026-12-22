@@ -131,24 +131,38 @@ describe("a run whose process is killed", () => {
 });
 
 describe("a run that is told to stop", () => {
-  it("is found under way, ends with everything it started, and leaves no report", async () => {
-    const request = asked("child hang");
+  it("says what it consumed before it ends, and its report says that it was stopped", async () => {
+    const request = asked("count obey");
     const waited = runtime.start(request);
-    const failed = expect(waited).rejects.toThrow("ended without a report");
-    const child = Number(await fileIn(request.workspace.path, "child.pid"));
+    await fileIn(request.workspace.path, "count.txt");
     expect(await newRuntime().underWay()).toContainEqual(request.run);
 
     await newRuntime().stop(request.run);
 
-    await failed;
-    expect(await ended(child)).toBe(true);
+    expect(await waited).toEqual({
+      ending: { kind: "failed", why: "The run was stopped." },
+      usage: expect.objectContaining({ costMicroUsd: 1_000 }),
+      session: "session-1",
+    });
     expect(await runtime.underWay()).not.toContainEqual(request.run);
-    expect(await runtime.resume(request.run)).toBeUndefined();
+  });
+
+  it("is ended with everything it started when its runtime does not listen, and still leaves a report", async () => {
+    const request = asked("child hang");
+    const waited = runtime.start(request);
+    const child = Number(await fileIn(request.workspace.path, "child.pid"));
+
+    await newRuntime().stop(request.run);
+
+    const report = await waited;
+    expect(report.ending).toEqual({ kind: "failed", why: "The run was stopped." });
+    expect(report.usage.costMicroUsd).toBe(0);
+    expect(await ended(child)).toBe(true);
   });
 
   it("never starts again, and one that was stopped before it started never starts at all", async () => {
-    const stopped = asked("count hang");
-    const waited = expect(runtime.start(stopped)).rejects.toThrow("ended without a report");
+    const stopped = asked("count obey");
+    const waited = runtime.start(stopped);
     await fileIn(stopped.workspace.path, "count.txt");
     await runtime.stop(stopped.run);
     await waited;

@@ -121,6 +121,14 @@ export const StreamEventSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("StreamRebased"), head: CommitIdSchema }),
   z.object({ type: z.literal("StreamMerged"), commit: CommitIdSchema }),
+  /** The stream was told to stop while an agent worked for it. It waits for the last word of that work. */
+  z.object({ type: z.literal("StreamStopping"), why: SummarySchema }),
+  /** The work that was told to stop ended, and said what it consumed and the session it left. */
+  z.object({
+    type: z.literal("WorkStopped"),
+    usage: RunUsageSchema,
+    session: SessionRefSchema.optional(),
+  }),
   z.object({ type: z.literal("StreamParked"), reason: ParkReasonSchema, detail: SummarySchema }),
   /** A parked stream was taken up again, from where it stopped. */
   z.object({ type: z.literal("StreamResumed") }),

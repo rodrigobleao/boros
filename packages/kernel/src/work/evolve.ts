@@ -1,38 +1,17 @@
 import type { StreamEvent } from "./events.ts";
-import { FIRST_ATTEMPT, FIRST_STEP, NOTHING_ASKED } from "./plan.ts";
-import { resumed } from "./resume.ts";
+import { type EventOf, from, inconsistent, isIn, type StateIn } from "./evolution.ts";
 import {
-  isInFlight,
-  isUnfinished,
-  type Progress,
-  progressOf,
-  type StreamState,
-  type StreamStatus,
-} from "./state.ts";
+  afterAuthorized,
+  afterParked,
+  afterResumed,
+  afterStopping,
+  afterWorkStopped,
+} from "./evolve-steering.ts";
+import { FIRST_ATTEMPT, FIRST_STEP, NOTHING_ASKED } from "./plan.ts";
+import { isInFlight, type Progress, progressOf, type StreamState } from "./state.ts";
 
-type StateIn<Status extends StreamStatus> = Extract<StreamState, { status: Status }>;
-type EventOf<Type extends StreamEvent["type"]> = Extract<StreamEvent, { type: Type }>;
 type RunEnded = EventOf<"RunSucceeded" | "RunFailed" | "RunPostponed">;
 type ReviewEnded = EventOf<"ReviewPassed" | "ReviewRejected" | "ReviewFailed" | "ReviewPostponed">;
-
-function isIn<Status extends StreamStatus>(state: StreamState, status: Status): state is StateIn<Status> {
-  return state.status === status;
-}
-
-/** The log holds an event that cannot follow the state. The stream stops and says which one. */
-function inconsistent(state: StreamState, event: StreamEvent): StreamState {
-  return { status: "inconsistent", event: event.type, previous: state.status };
-}
-
-/** Applies `next` when the stream is in the status the event expects. Otherwise the log is inconsistent. */
-function from<Status extends StreamStatus>(
-  state: StreamState,
-  status: Status,
-  event: StreamEvent,
-  next: (state: StateIn<Status>) => StreamState,
-): StreamState {
-  return isIn(state, status) ? next(state) : inconsistent(state, event);
-}
 
 /** The progress after a run ended: what it cost is added, and its session replaces the one before. */
 function afterRun(progress: Progress, event: RunEnded): Progress {
@@ -183,34 +162,6 @@ function afterNoPlan(
   }));
 }
 
-/**
- * A stream with work ahead of it may be parked at any moment: while work is under way, or when it
- * would need a run it cannot pay for. It keeps where it stopped.
- */
-function afterParked(state: StreamState, event: EventOf<"StreamParked">): StreamState {
-  return isUnfinished(state)
-    ? { status: "parked", reason: event.reason, detail: event.detail, at: state }
-    : inconsistent(state, event);
-}
-
-/**
- * A parked stream goes on from where it stopped. Not one that waits for an authorization: no log
- * may let a change in by taking its stream up again.
- */
-function afterResumed(state: StreamState, event: EventOf<"StreamResumed">): StreamState {
-  return from(state, "parked", event, (parked) =>
-    parked.reason === "needs_authorization" ? inconsistent(parked, event) : resumed(parked),
-  );
-}
-
-/** The commit that waited for an authorization goes on to where it was going: nothing else was missing. */
-function afterAuthorized(state: StreamState, event: EventOf<"StreamAuthorized">): StreamState {
-  return from(state, "parked", event, (parked) => {
-    const waited = parked.reason === "needs_authorization" && "head" in parked.at;
-    return waited && parked.at.head === event.head ? parked.at : inconsistent(parked, event);
-  });
-}
-
 /** What an event makes of the state, before the ask is numbered. */
 function applied(state: StreamState, event: StreamEvent): StreamState {
   switch (event.type) {
@@ -285,6 +236,10 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
       }));
     case "StreamMerged":
       return from(state, "integrating", event, () => ({ status: "merged", commit: event.commit }));
+    case "StreamStopping":
+      return afterStopping(state, event);
+    case "WorkStopped":
+      return afterWorkStopped(state, event);
     case "StreamParked":
       return afterParked(state, event);
     case "StreamResumed":

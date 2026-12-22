@@ -199,6 +199,14 @@ Record 0017 has the rules. What checking them showed:
   the gate under way ends, the boros that works finishes by itself, and nothing of the stream is left
   running. A boros that is killed right after recording a cancel leaves the run going, and the next
   one to start ends it before anything else.
+- With a real agent: a run of Claude Sonnet 5.5 was cancelled in the middle of a command that takes
+  four minutes. One second later the stream was parked, the boros that worked had finished, and no
+  process of the run was left. The first version ended the process at once, and what the run had
+  consumed was on no record, which would have let the cap of a project be walked around. The stream is
+  now told to stop and parked by the last word of the run: the same check shows one session of 15
+  thousand tokens and three cents on record. Taken up again, the next run went on in the same session
+  of Claude Code, finished the step, and the stream reached the trunk: two sessions and four cents in
+  all. 16 more deliberate wrong changes, to the rule that a stopped run has the last word, are caught.
 
 ## After the phases: a change that touches what judges it
 

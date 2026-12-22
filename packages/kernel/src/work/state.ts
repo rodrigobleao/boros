@@ -45,7 +45,8 @@ export type Unplanned = {
 } & Asked;
 
 /**
- * A stream that has work ahead of it. Each status says what the stream is waiting for:
+ * A stream that has work ahead of it and that nobody told to stop. Each status says what the stream
+ * is waiting for:
  * - `queued`: the scheduler, to start its planning. With a `hold`, not before its runtime takes work again.
  * - `planning`: an agent, to turn the intent into steps
  * - `ready`: the scheduler, to start the step. With a `hold`, not before its runtime takes work again.
@@ -57,7 +58,7 @@ export type Unplanned = {
  * - `integrating`: the trunk, to take the stream
  * - `reverifying`: the gates again, because the stream was rebased
  */
-export type Unfinished =
+export type Steady =
   | ({ readonly status: "queued"; readonly hold: Hold | undefined } & Unplanned)
   | ({ readonly status: "planning"; readonly route: Route } & Unplanned)
   | ({ readonly status: "ready"; readonly hold: Hold | undefined } & Progress)
@@ -82,6 +83,23 @@ export type Unfinished =
   | ({ readonly status: "integrating"; readonly plan: Plan; readonly head: CommitId } & Asked)
   | ({ readonly status: "reverifying"; readonly plan: Plan; readonly head: CommitId } & Asked);
 
+/** A stream while an agent works for it: its planning, a run of a step or the review of its change. */
+export type AtWork = Extract<Steady, { readonly status: "planning" | "running" | "reviewing" }>;
+
+/**
+ * A stream that was told to stop while an agent worked for it. It waits for the last word of that
+ * work, which says what it consumed, under the same number as before. Then it is parked.
+ */
+export type Stopping = {
+  readonly status: "stopping";
+  /** Why it was told to stop, in the words of whoever said so. */
+  readonly why: string;
+  readonly at: AtWork;
+} & Asked;
+
+/** A stream that has work ahead of it. */
+export type Unfinished = Steady | Stopping;
+
 /**
  * The state of a stream. Besides the statuses of a stream with work ahead of it:
  * - `absent`: nothing. It has no event yet.
@@ -98,7 +116,7 @@ export type StreamState =
       readonly reason: ParkReason;
       readonly detail: string;
       /** Where the stream was when it stopped, which is where it goes on from if it is taken up again. */
-      readonly at: Unfinished;
+      readonly at: Steady;
     }
   | {
       readonly status: "inconsistent";
@@ -121,7 +139,11 @@ const IN_FLIGHT: ReadonlySet<StreamStatus> = new Set([
   "reviewing",
   "integrating",
   "reverifying",
+  "stopping",
 ]);
+
+/** Statuses in which an agent works for the stream. */
+const AT_WORK: ReadonlySet<StreamStatus> = new Set(["planning", "running", "reviewing"]);
 
 /**
  * Statuses in which a stream waits for no work and holds no place. A merged stream never moves
@@ -142,6 +164,10 @@ export function isOver(state: StreamState): boolean {
 
 export function isUnfinished(state: StreamState): state is Unfinished {
   return !NOT_UNFINISHED.has(state.status);
+}
+
+export function isAtWork(state: StreamState): state is AtWork {
+  return AT_WORK.has(state.status);
 }
 
 /** The progress of a stream, without what belongs to one status only. */

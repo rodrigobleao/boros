@@ -1,0 +1,72 @@
+import { EffectIdSchema } from "@boros/kernel";
+import { describe, expect, it } from "vitest";
+import { runUntilIdle, startReadyStreams } from "./run.ts";
+import { type FakeEnding, testApplication } from "./testing/fakes.ts";
+import { oneStep, plan, statusOf, stream, tell, until } from "./testing/requests.ts";
+import { stopStrays } from "./work.ts";
+
+const cancel = { type: "CancelStream", why: "The feature was dropped." } as const;
+
+/** A run that goes on until something ends it: what an agent at work looks like from here. */
+const atWork = () => new Promise<FakeEnding>(() => {});
+
+const pendingOf = (app: ReturnType<typeof testApplication>) =>
+  app.store.transaction((tx) => tx.pendingEffects());
+
+describe("work that a boros that died left going", () => {
+  it("is ended when boros starts, when the stream was told to stop by a boros that died before it stopped the work", async () => {
+    const app = testApplication({});
+    app.world.onRun = atWork;
+    await plan(app, stream, oneStep);
+    void runUntilIdle(app);
+    await until(() => app.world.requests.length === 1);
+    // The process dies right after it recorded the cancel: it never gets to stop the run.
+    const dying = {
+      ...app,
+      underWay: { stop: () => new Promise<void>(() => {}), list: () => app.world.list() },
+    };
+    void tell(dying, stream, cancel);
+    await until(async () => (await statusOf(app, stream)).status === "stopping");
+    expect(app.world.stopped).toEqual([]);
+
+    const next = testApplication({ store: app.store, world: app.world });
+    expect(await next.world.list()).toHaveLength(1);
+    await stopStrays(next);
+
+    expect(next.world.stopped).toContainEqual({ kind: "run", ref: app.world.requests[0]?.run });
+    await until(async () => (await statusOf(app, stream)).status === "parked");
+    expect(await statusOf(app, stream)).toMatchObject({
+      reason: "cancelled",
+      at: { spentMicroUsd: app.world.usage.costMicroUsd },
+    });
+  });
+
+  it("is ended when boros starts, when no stream waits for it at all", async () => {
+    const app = testApplication({});
+    const stray = {
+      kind: "gates",
+      ref: { stream, id: EffectIdSchema.parse("an-effect-that-is-gone") },
+    } as const;
+    app.world.left = [stray];
+    expect(await stopStrays(app)).toBe(1);
+    expect(app.world.stopped).toEqual([stray]);
+    expect(await app.world.list()).toEqual([]);
+  });
+
+  it("is told apart from the work of a pending effect, which is left alone", async () => {
+    const app = testApplication({});
+    await plan(app, stream, oneStep);
+    await startReadyStreams(app);
+    const [run] = await pendingOf(app);
+    if (!run) throw new Error("The run was not asked for.");
+    const stray = { stream, id: EffectIdSchema.parse("an-effect-that-is-gone") };
+    app.world.left = [
+      { kind: "run", ref: { stream, id: run.id } },
+      { kind: "gates", ref: { stream, id: EffectIdSchema.parse(`${run.id}-setup`) } },
+      { kind: "gates", ref: stray },
+    ];
+
+    expect(await stopStrays(app)).toBe(1);
+    expect(app.world.stopped).toEqual([{ kind: "gates", ref: stray }]);
+  });
+});

@@ -1,5 +1,5 @@
 import { FIRST_ATTEMPT, type ParkReason } from "./plan.ts";
-import { type Progress, progressOf, type StreamState, type Unfinished } from "./state.ts";
+import { type Progress, progressOf, type Steady, type StreamState } from "./state.ts";
 
 type Parked = Extract<StreamState, { status: "parked" }>;
 
@@ -21,13 +21,13 @@ const REFUSED: ReadonlySet<ParkReason> = new Set([
 const OUT_OF_TRIES: ReadonlySet<ParkReason> = new Set([...REFUSED, "planning_failed", "review_failed"]);
 
 /** The statuses whose next move is a session of an agent, which costs money. */
-const STARTS_A_SESSION: ReadonlySet<Unfinished["status"]> = new Set(["queued", "ready", "reviewing"]);
+const STARTS_A_SESSION: ReadonlySet<Steady["status"]> = new Set(["queued", "ready", "reviewing"]);
 
 /**
  * The step done again with everything the policy allows: its attempts, its one rescue and its
  * rounds of review. What the last run left stays: its work, its session and what was found wrong.
  */
-function anew(progress: Progress, interrupted: boolean): Unfinished {
+function anew(progress: Progress, interrupted: boolean): Steady {
   return {
     ...progressOf(progress),
     status: "ready",
@@ -40,10 +40,7 @@ function anew(progress: Progress, interrupted: boolean): Unfinished {
 }
 
 /** A stream with no plan waits to be planned, with the tries it had left or with all of them. */
-function toBePlanned(
-  at: Extract<Unfinished, { status: "queued" | "planning" }>,
-  afresh: boolean,
-): Unfinished {
+function toBePlanned(at: Extract<Steady, { status: "queued" | "planning" }>, afresh: boolean): Steady {
   if (at.status === "queued" && !afresh) return at;
   const { intent, spentMicroUsd, ask } = at;
   return {
@@ -62,7 +59,7 @@ function toBePlanned(
  * else is asked for again as it was: the stream stopped for a reason that was not in its work.
  * What the stream spent stays spent.
  */
-export function resumed({ at, reason }: Parked): Unfinished {
+export function resumed({ at, reason }: Parked): Steady {
   const refused = REFUSED.has(reason);
   const afresh = OUT_OF_TRIES.has(reason);
   switch (at.status) {
@@ -90,11 +87,11 @@ export function resumed({ at, reason }: Parked): Unfinished {
 }
 
 /** Whether the next move of a stream is a session of an agent. */
-export function startsASession(state: Unfinished): boolean {
+export function startsASession(state: Steady): boolean {
   return STARTS_A_SESSION.has(state.status);
 }
 
 /** What a stream spent so far. A stream on its way into the trunk no longer says: it spends nothing more. */
-export function spentBy(state: Unfinished): number {
+export function spentBy(state: Steady): number {
   return "spentMicroUsd" in state ? state.spentMicroUsd : 0;
 }

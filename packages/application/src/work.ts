@@ -1,4 +1,5 @@
 import { EffectIdSchema } from "@boros/kernel";
+import { stateOf } from "./history.ts";
 import type { Application, PendingEffect, Work } from "./ports.ts";
 import type { EffectRef } from "./run-contract.ts";
 
@@ -38,15 +39,23 @@ function nameOf(work: Work): string {
 }
 
 /**
- * Ends everything under way that no pending effect waits for, and answers how much that was. A
- * boros that died right after it recorded that a stream was cancelled leaves such work behind. The
- * next one to start ends it before it starts anything, so that a stream never has two pieces of
- * work in its workspace.
+ * Ends what a boros that died while it stopped a stream left going, and answers how much that was:
+ * the work that no pending effect waits for, and the work of a stream that was told to stop. The
+ * next boros to start does this before anything else, so that a stream never has two pieces of work
+ * in its workspace, and one that was told to stop does stop.
  */
 export async function stopStrays(app: Pick<Application, "store" | "underWay">): Promise<number> {
-  const pending = await app.store.transaction((tx) => tx.pendingEffects());
+  const { pending, stopping } = await app.store.transaction(async (tx) => {
+    const pending = await tx.pendingEffects();
+    const stopping: PendingEffect[] = [];
+    for (const each of pending) {
+      if (stateOf(await tx.eventsOf(each.stream)).status === "stopping") stopping.push(each);
+    }
+    return { pending, stopping };
+  });
   const waitedFor = new Set(pending.flatMap(workOf).map(nameOf));
   const strays = (await app.underWay.list()).filter((work) => !waitedFor.has(nameOf(work)));
-  for (const work of strays) await app.underWay.stop(work);
-  return strays.length;
+  const toStop = [...strays, ...stopping.flatMap(workOf)];
+  for (const work of toStop) await app.underWay.stop(work);
+  return toStop.length;
 }

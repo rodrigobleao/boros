@@ -4,7 +4,7 @@ import { plan, policy } from "../testing/arbitraries.ts";
 import { askOf, type Turn, walk } from "../testing/walk.ts";
 import type { AskedEffect, Effect } from "./effects.ts";
 import { effectsAfter } from "./effects.ts";
-import { isInFlight, isOver, type StreamStatus } from "./state.ts";
+import { isInFlight, isOver, type StreamState, type StreamStatus } from "./state.ts";
 
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 
@@ -27,13 +27,19 @@ function askedAfter(turn: Turn): AskedEffect[] {
   );
 }
 
+/** The one effect that a stream waits for. A stream that was told to stop waits for the one of the work that goes on. */
+function awaitedBy(state: StreamState): Effect["kind"] | undefined {
+  return AWAITED[state.status === "stopping" ? state.at.status : state.status];
+}
+
 /**
- * The effects still waiting for an answer after a turn: a report answers the oldest one, and a
- * stream that is cancelled gives up the one it waited for.
+ * The effects still waiting for an answer after a turn: a report answers the oldest one. A stream
+ * that is parked by a cancel gives up the one it waited for, and one that is told to stop while an
+ * agent works for it keeps waiting for that work.
  */
 function stillPending(pending: readonly AskedEffect[], turn: Turn): AskedEffect[] {
   if (turn.events.length === 0) return [...pending];
-  if (turn.command.type === "CancelStream") return [];
+  if (turn.command.type === "CancelStream") return turn.after.status === "parked" ? [] : [...pending];
   const waiting = turn.command.type.startsWith("Report") ? pending.slice(1) : [...pending];
   return [...waiting, ...askedAfter(turn)];
 }
@@ -45,7 +51,7 @@ describe("the effects of a stream", () => {
         let pending: AskedEffect[] = [];
         for (const turn of walk(steps, limits, picks, true)) {
           pending = stillPending(pending, turn);
-          const awaited = AWAITED[turn.after.status];
+          const awaited = awaitedBy(turn.after);
           expect(pending.map((effect) => effect.kind)).toEqual(awaited ? [awaited] : []);
           expect(isInFlight(turn.after)).toBe(awaited !== undefined);
         }

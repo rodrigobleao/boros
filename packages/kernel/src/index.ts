@@ -134,11 +134,14 @@ export {
 } from "./work/run.ts";
 export {
   ABSENT,
+  type AtWork,
   type Hold,
+  isAtWork,
   isInFlight,
   isOver,
   isUnfinished,
   type Progress,
+  type Steady,
   type StreamState,
   type StreamStatus,
   type Unfinished,

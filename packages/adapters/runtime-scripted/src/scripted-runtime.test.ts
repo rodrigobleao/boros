@@ -27,6 +27,21 @@ describeAgentRuntime("the scripted runtime", () => ({
 }));
 
 describe("the scripted runtime", () => {
+  it("ends at once when it is told to stop in the middle of a wait, and does nothing of what came next", async () => {
+    const told = new AbortController();
+    const actions = [
+      { kind: "wait", ms: 60_000 },
+      { kind: "write", path: "after-the-wait.txt", content: "too late" },
+    ];
+    const startedAt = Date.now();
+    const ended = runtime.start(request(actions), told.signal);
+    told.abort();
+
+    expect((await ended).ending).toEqual({ kind: "failed", why: "The script was told to stop." });
+    expect(Date.now() - startedAt).toBeLessThan(5_000);
+    expect(existsSync(join(workspace, "after-the-wait.txt"))).toBe(false);
+  });
+
   it("writes and removes files inside the workspace, creating folders as needed", async () => {
     const ending = await endingOf([
       { kind: "write", path: "src/books/model.txt", content: "a book" },
