@@ -69,5 +69,6 @@ export {
   RunVerdictSchema,
 } from "./run-contract.ts";
 export { type Steering, steer } from "./steer.ts";
+export { summaryOf, type WorkSummary, WorkSummarySchema } from "./summary.ts";
 export { Turns } from "./turns.ts";
 export { stopStrays, workOf } from "./work.ts";

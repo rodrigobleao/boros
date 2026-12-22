@@ -8,7 +8,7 @@ import {
   totalTokens,
 } from "@boros/kernel";
 import { z } from "zod";
-import { stateOf, usageOf } from "./history.ts";
+import { refusalsNotRepeated, stateOf, usageOf } from "./history.ts";
 import type { StoredEvent } from "./ports.ts";
 
 const count = z.number().int().nonnegative();
@@ -92,11 +92,8 @@ function stepsOf(history: readonly StoredEvent[]): { sealed: number; atFirstRun:
  * the next thing the gates said of the same work was that it passes.
  */
 function doubtsOf(history: readonly StoredEvent[]): { askedAgain: number; notRepeated: number } {
-  const said = history.map(({ body }) => body.type).filter((type) => type.startsWith("Gates"));
-  const askedAgain = said.filter((type) => type === "GatesAskedAgain").length;
-  const notRepeated = said.filter(
-    (type, index) => type === "GatesAskedAgain" && said[index + 1] === "GatesPassed",
-  ).length;
+  const askedAgain = history.filter(({ body }) => body.type === "GatesAskedAgain").length;
+  const notRepeated = refusalsNotRepeated(history).length;
   return { askedAgain, notRepeated };
 }
 

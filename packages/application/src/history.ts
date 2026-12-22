@@ -49,3 +49,14 @@ export function lastFindings(history: readonly StoredEvent[]): readonly Finding[
   const rejected = history.findLast((event) => event.body.type === "ReviewRejected");
   return rejected?.body.type === "ReviewRejected" ? rejected.body.findings : [];
 }
+
+/**
+ * The refusals of the gates that were asked again and did not repeat: the next thing the gates said
+ * of the same work was that it passes. A check that does this does not always give the same answer.
+ */
+export function refusalsNotRepeated(history: readonly StoredEvent[]): readonly StoredEvent[] {
+  const said = history.filter(({ body }) => body.type.startsWith("Gates"));
+  return said.filter(
+    (event, index) => event.body.type === "GatesAskedAgain" && said[index + 1]?.body.type === "GatesPassed",
+  );
+}
