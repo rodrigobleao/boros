@@ -37,7 +37,7 @@ function shown(part: string): string {
   return /^[A-Za-z0-9_./:=@-]+$/.test(part) ? part : JSON.stringify(part);
 }
 
-function commandsOf(commands: readonly GateSpec[]): string[] {
+export function commandsOf(commands: readonly GateSpec[]): string[] {
   return commands.map((gate) => `- ${gate.name}: \`${gate.command.map(shown).join(" ")}\``);
 }
 

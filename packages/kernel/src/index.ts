@@ -10,7 +10,14 @@ export {
   type Sequence,
   SequenceSchema,
 } from "./envelope/event.ts";
-export { type Policy, PolicySchema, reviewerOf, routeOf, streamBudgetMicroUsd } from "./policy/policy.ts";
+export {
+  type Policy,
+  PolicySchema,
+  plannerOf,
+  reviewerOf,
+  routeOf,
+  streamBudgetMicroUsd,
+} from "./policy/policy.ts";
 export { holdsOf, nextRelease, type StreamSnapshot, selectStartable } from "./scheduling/schedule.ts";
 export { matchesAny, matchesGlob } from "./shared/glob.ts";
 export {
@@ -36,6 +43,7 @@ export {
   type Answer,
   type GateOutcome,
   type IntegrationOutcome,
+  type PlanningOutcome,
   type Report,
   type ReviewOutcome,
   type RunOutcome,
@@ -47,6 +55,7 @@ export { type Effect, EffectSchema, effectsAfter, effectsOf } from "./work/effec
 export { type StreamEvent, StreamEventSchema } from "./work/events.ts";
 export { evolve } from "./work/evolve.ts";
 export {
+  AssumptionsSchema,
   type CommitId,
   CommitIdSchema,
   FIRST_ATTEMPT,
@@ -54,7 +63,11 @@ export {
   GateNameSchema,
   type GatePurpose,
   IntentSchema,
+  MAX_ASSUMPTIONS,
+  MAX_INSTRUCTIONS_CHARS,
+  MAX_STEPS,
   MAX_SUMMARY_CHARS,
+  MAX_TITLE_CHARS,
   type ParkReason,
   type Plan,
   PlanSchema,

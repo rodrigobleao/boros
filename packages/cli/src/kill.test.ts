@@ -67,7 +67,7 @@ describe("the boros command", () => {
       const run = boros("run", ...withProject);
 
       expect(run.status).toBe(0);
-      expect(run.stdout).toMatch(/^books {2}merged at [0-9a-f]{10} {2}\(2 runs, .+\)\n$/);
+      expect(run.stdout).toMatch(/^books {2}merged at [0-9a-f]{10} {2}\(2 sessions, .+\)\n$/);
       expect(boros("status", ...withProject).stdout).toBe(run.stdout);
     },
     TIMEOUT_MS,
@@ -86,7 +86,8 @@ describe("the boros command", () => {
   it(
     "refuses a request it cannot read, says why, and records nothing",
     () => {
-      writeFileSync(join(installed.folder, "bad.json"), JSON.stringify({ intent: "No steps." }));
+      const noIntent = { steps: [{ title: "Add the model", instructions: "Create it." }] };
+      writeFileSync(join(installed.folder, "bad.json"), JSON.stringify(noIntent));
       const result = boros("submit", "bad.json", ...withProject);
       expect(result.status).toBe(1);
       expect(result.stderr).toContain("boros:");
@@ -145,7 +146,7 @@ describe("the stop command", () => {
 
       const again = boros("run", ...withProject);
       expect(again.stderr).toBe("");
-      expect(again.stdout).toMatch(/^slow {2}merged at [0-9a-f]{10} {2}\(1 run, /);
+      expect(again.stdout).toMatch(/^slow {2}merged at [0-9a-f]{10} {2}\(1 session, /);
     },
     TIMEOUT_MS,
   );
@@ -166,7 +167,7 @@ describe("the boros process, killed for real", () => {
       const survivor = boros("run", ...withProject);
       const { repository } = installed.project;
       expect(survivor.stderr).toBe("");
-      expect(survivor.stdout).toMatch(/^books {2}merged at [0-9a-f]{10} {2}\(\d runs, .+\)\n$/);
+      expect(survivor.stdout).toMatch(/^books {2}merged at [0-9a-f]{10} {2}\(\d sessions, .+\)\n$/);
       expect(await subjectsOf(repository, "main")).toEqual([
         "Add the endpoint",
         "Add the book model",

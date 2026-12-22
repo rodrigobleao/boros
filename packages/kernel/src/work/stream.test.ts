@@ -141,6 +141,7 @@ describe("a stream whose effects answer anything", () => {
 
 /** The one effect a stream in flight is waiting for. */
 const AWAITED: Partial<Record<StreamStatus, Effect["kind"]>> = {
+  planning: "PlanWork",
   running: "ExecuteRun",
   verifying: "RunGates",
   sealing: "SealStep",
@@ -196,7 +197,7 @@ describe("a stream refuses", () => {
     { type: "PlanStream", intent: "a request", plan: onePlan },
     TEST_POLICY,
   ).after;
-  const running = apply(planned, { type: "StartStep" }, TEST_POLICY).after;
+  const running = apply(planned, { type: "StartWork" }, TEST_POLICY).after;
 
   it("a plan when it already has one", () => {
     const decision = decide(planned, { type: "PlanStream", intent: "another", plan: onePlan }, TEST_POLICY);
@@ -204,11 +205,11 @@ describe("a stream refuses", () => {
   });
 
   it("a start when it is not ready", () => {
-    expect(decide(running, { type: "StartStep" }, TEST_POLICY)).toEqual({
+    expect(decide(running, { type: "StartWork" }, TEST_POLICY)).toEqual({
       ok: false,
       refusal: { reason: "unexpected_command", status: "running" },
     });
-    expect(decide(ABSENT, { type: "StartStep" }, TEST_POLICY).ok).toBe(false);
+    expect(decide(ABSENT, { type: "StartWork" }, TEST_POLICY).ok).toBe(false);
   });
 
   it("the report of an ask other than the one it waits on", () => {
@@ -259,11 +260,11 @@ describe("a failing step", () => {
       { type: "PlanStream", intent: "a request", plan: onePlan },
       TEST_POLICY,
     ).after;
-    const first = failRun(apply(planned, { type: "StartStep" }, TEST_POLICY).after);
+    const first = failRun(apply(planned, { type: "StartWork" }, TEST_POLICY).after);
     expect(first.events.map((event) => event.type)).toEqual(["RunFailed", "StepRetryGranted"]);
     expect(first.after).toMatchObject({ status: "ready", step: 0, attempt: 2 });
 
-    const second = failRun(apply(first.after, { type: "StartStep" }, TEST_POLICY).after);
+    const second = failRun(apply(first.after, { type: "StartWork" }, TEST_POLICY).after);
     expect(second.events.map((event) => event.type)).toEqual(["RunFailed", "StreamParked"]);
     expect(second.after).toEqual({ status: "parked", reason: "attempts_exhausted", detail: "no" });
   });

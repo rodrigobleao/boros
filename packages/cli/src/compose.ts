@@ -48,7 +48,7 @@ export function compose({ dataDir, project, settings }: Installation): Applicati
     runtime: new ProcessRuntime(join(dataDir, RUNS_FOLDER), (dir) => nodeJob(RUNNER_MAIN, [dir])),
     workspaces: new GitWorkspaces(join(dataDir, WORKSPACES_FOLDER)),
     gates: new CommandGates(join(dataDir, EVIDENCE_FOLDER), held),
-    skills: { implement: skill("implement"), review: skill("review") },
+    skills: { plan: skill("plan"), implement: skill("implement"), review: skill("review") },
     isolation,
   };
 }

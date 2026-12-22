@@ -2,7 +2,7 @@ import type { Application } from "@boros/application";
 import { InstantSchema, NO_USAGE } from "@boros/kernel";
 import { commitAt, fileAt, messageAt } from "@boros/workspace-git/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { overview, submit, work } from "./commands.ts";
+import { overview, RequestSchema, submit, work } from "./commands.ts";
 import { compose } from "./compose.ts";
 import { settingsFrom } from "./settings.ts";
 import { installTestProject, requestOf, type TestInstallation } from "./testing/installation.ts";
@@ -85,7 +85,8 @@ describe("a change that the policy wants reviewed, with real git and a real data
 
       expect(types.filter((type) => type.startsWith("Review"))).toEqual(["ReviewRejected", "ReviewPassed"]);
       expect(types.filter((type) => type === "RunStarted")).toHaveLength(2);
-      expect(lines).toEqual([expect.stringMatching(/^deps {2}merged at [0-9a-f]{10} {2}\(2 runs, /)]);
+      // Two runs and two reviews.
+      expect(lines).toEqual([expect.stringMatching(/^deps {2}merged at [0-9a-f]{10} {2}\(4 sessions, /)]);
     },
     TIMEOUT_MS,
   );
@@ -142,6 +143,62 @@ describe("a change above what boros takes into the trunk by itself", () => {
   );
 });
 
+describe("a request that brings no steps", () => {
+  /** What the scripted runtime plans: an intent that is already a plan, each step a script. */
+  const written = (path: string, content: string) => ({
+    title: `Add ${path}`,
+    instructions: JSON.stringify({ actions: [{ kind: "write", path, content }] }),
+  });
+  const intent = JSON.stringify({
+    steps: [written("model.txt", "a book\n"), written("endpoint.txt", "GET /books\n")],
+    assumptions: ["A book has only a title."],
+  });
+
+  it(
+    "is planned by boros and then carried out step by step into the trunk",
+    async () => {
+      const request = RequestSchema.parse({ stream: "planned", intent });
+      const { lines, events, types } = await deliver(request);
+      const { repository } = installed.project;
+
+      expect(types.slice(0, 4)).toEqual(["StreamOpened", "PlanningStarted", "StreamPlanned", "RunStarted"]);
+      expect(events.find((event) => event.type === "StreamPlanned")).toMatchObject({
+        assumptions: ["A book has only a title."],
+        plan: [{ title: "Add model.txt" }, { title: "Add endpoint.txt" }],
+      });
+      // One planning and two runs.
+      expect(lines).toEqual([expect.stringMatching(/^planned {2}merged at [0-9a-f]{10} {2}\(3 sessions, /)]);
+      expect(await fileAt(repository, "main", "model.txt")).toBe("a book");
+      expect(await fileAt(repository, "main", "endpoint.txt")).toBe("GET /books");
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "is parked, saying so, when it cannot be planned",
+    async () => {
+      const request = RequestSchema.parse({ stream: "vague", intent: "Sell books in the shop." });
+      const { lines } = await deliver(request);
+      expect(lines).toEqual([
+        expect.stringMatching(
+          /^vague {2}parked: planning_failed\. The planning ended 2 times without a plan\. {2}\(2 sessions, /,
+        ),
+      ]);
+    },
+    TIMEOUT_MS,
+  );
+
+  it("waits to be planned until boros works", () => {
+    const app = compose({ ...installed, settings: reviewedBy() });
+    try {
+      submit(app, installed.project, RequestSchema.parse({ stream: "planned", intent }));
+      expect(overview(app)).toEqual(["planned  waiting to be planned"]);
+    } finally {
+      app.store.close();
+    }
+  });
+});
+
 /** The same application, with a reviewer that is out of quota until an instant far away. */
 function withoutReviewer(app: Application): Application {
   const until = InstantSchema.parse(Date.UTC(2099, 0, 1));
@@ -169,7 +226,7 @@ describe("a change whose reviewer cannot take the work", () => {
 
         expect(overview(app)).toEqual([
           expect.stringMatching(
-            /^deps {2}reviewing, round 1, tier T2, waiting for scripted until 2099-01-01T00:00:00\.000Z: out of quota {2}\(1 run, /,
+            /^deps {2}reviewing, round 1, tier T2, waiting for scripted until 2099-01-01T00:00:00\.000Z: out of quota {2}\(2 sessions, /,
           ),
         ]);
         expect(await commitAt(installed.project.repository, "main")).toBe(trunkBefore);

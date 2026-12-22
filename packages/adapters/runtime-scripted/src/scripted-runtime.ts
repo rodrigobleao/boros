@@ -83,9 +83,31 @@ function review(request: RunRequest): RunEnding {
 }
 
 /**
+ * A planning has no script either. This runtime plans only an intent that is already a plan,
+ * written in JSON, and answers it as it is.
+ */
+function planning(request: RunRequest): RunEnding {
+  try {
+    return { kind: "answered", answer: JSON.parse(request.instructions) };
+  } catch {
+    return {
+      kind: "failed",
+      why: "The scripted runtime plans only an intent that is a plan written in JSON.",
+    };
+  }
+}
+
+/** How a request ends, by what it is for. */
+function endingOf(request: RunRequest): RunEnding | Promise<RunEnding> {
+  if (request.purpose === "plan") return planning(request);
+  return request.purpose === "review" ? review(request) : follow(request);
+}
+
+/**
  * A runtime with no model behind it: the instructions of the step are a script, and it follows the
- * script. A review is answered by a reviewer that always says the same. It makes the whole path
- * from an intent to the trunk testable, repeatable and free.
+ * script. A review is answered by a reviewer that always says the same, and a planning by the plan
+ * that the intent already is. It makes the whole path from an intent to the trunk testable,
+ * repeatable and free.
  * It remembers nothing: a run that is asked for again is followed again, which costs nothing.
  */
 export class ScriptedRuntime implements AgentRuntime {
@@ -95,7 +117,7 @@ export class ScriptedRuntime implements AgentRuntime {
 
   async start(request: RunRequest): Promise<RunReport> {
     const startedAt = Date.now();
-    const ending = request.purpose === "review" ? review(request) : await follow(request);
+    const ending = await endingOf(request);
     return { ending, usage: { ...NO_USAGE, durationMs: Date.now() - startedAt } };
   }
 }

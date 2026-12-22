@@ -6,8 +6,8 @@ import {
   handleCommand,
   nextWake,
   type ProjectConfig,
-  runsOf,
   runUntilIdle,
+  sessionsOf,
   stateOf,
   usageOf,
 } from "@boros/application";
@@ -17,6 +17,7 @@ import {
   type Hold,
   IntentSchema,
   PlanSchema,
+  type StreamCommand,
   type StreamId,
   StreamIdSchema,
   type StreamState,
@@ -37,13 +38,13 @@ const StepSchema = z.union([
 ]);
 
 /**
- * A request as it is written in a file: what is wanted, and the steps to carry it out.
- * While boros has no planner, whoever asks also says the steps.
+ * A request as it is written in a file: what is wanted and, for whoever already knows them, the
+ * steps to carry it out. A request without steps is planned by boros.
  */
 export const RequestSchema = z.object({
   stream: StreamIdSchema.optional(),
   intent: IntentSchema,
-  steps: z.array(StepSchema).min(1),
+  steps: z.array(StepSchema).min(1).optional(),
 });
 export type Request = z.infer<typeof RequestSchema>;
 
@@ -52,14 +53,21 @@ export type Submission = {
   readonly result: CommandResult;
 };
 
-export function submit(app: Application, project: ProjectConfig, request: Request): Submission {
-  const stream = request.stream ?? StreamIdSchema.parse(randomUUID());
+/** What a request asks of a stream: to carry out the steps it brings, or to plan them first. */
+function commandOf(request: Request): StreamCommand {
+  const { intent, steps } = request;
+  if (!steps) return { type: "OpenStream", intent };
   const plan = PlanSchema.parse(
-    request.steps.map((step) => ({
+    steps.map((step) => ({
       title: step.title,
       instructions: "script" in step ? JSON.stringify(step.script) : step.instructions,
     })),
   );
+  return { type: "PlanStream", intent, plan };
+}
+
+export function submit(app: Application, project: ProjectConfig, request: Request): Submission {
+  const stream = request.stream ?? StreamIdSchema.parse(randomUUID());
   const meta = {
     id: CommandIdSchema.parse(app.ids.next()),
     organization: project.organization,
@@ -67,9 +75,7 @@ export function submit(app: Application, project: ProjectConfig, request: Reques
     actor: ActorSchema.parse({ kind: "person", id: OWNER }),
     issuedAt: app.clock.now(),
   };
-  const result = app.store.transaction((tx) =>
-    handleCommand(app, tx, meta, stream, { type: "PlanStream", intent: request.intent, plan }),
-  );
+  const result = app.store.transaction((tx) => handleCommand(app, tx, meta, stream, commandOf(request)));
   return { stream, result };
 }
 
@@ -108,6 +114,10 @@ function describeState(state: StreamState): string {
     case "verifying":
     case "sealing":
       return `${state.status}, step ${state.step + 1} of ${state.plan.length}, attempt ${state.attempt}`;
+    case "queued":
+      return `waiting to be planned${waiting(state.hold)}`;
+    case "planning":
+      return "planning";
     case "assessing":
       return "assessing what it changed";
     case "reviewing":
@@ -117,13 +127,13 @@ function describeState(state: StreamState): string {
   }
 }
 
-/** One line per stream, in the order they were created: where it is, and what its runs consumed. */
+/** One line per stream, in the order they were created: where it is, and what its sessions consumed. */
 export function overview(app: Application): string[] {
   return app.store.transaction((tx) =>
     tx.streams().map((stream) => {
       const history = tx.eventsOf(stream);
-      const runs = runsOf(history);
-      const consumed = runs === 0 ? "" : `  (${usageShown(runs, usageOf(history))})`;
+      const sessions = sessionsOf(history);
+      const consumed = sessions === 0 ? "" : `  (${usageShown(sessions, usageOf(history))})`;
       return `${stream}  ${describeState(stateOf(history))}${consumed}`;
     }),
   );

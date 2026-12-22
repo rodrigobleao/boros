@@ -17,7 +17,7 @@ const runEffectOf = (state: StreamState, event: Turn["events"][number]) =>
 /** A stream with one step, planned and with its first run started. */
 function runningUnder(limits = TEST_POLICY): StreamState {
   const planned = apply(ABSENT, { type: "PlanStream", intent: "a request", plan: onePlan }, limits).after;
-  return apply(planned, { type: "StartStep" }, limits).after;
+  return apply(planned, { type: "StartWork" }, limits).after;
 }
 
 /** What the run asked for after `before` must go on from: nothing the first time, everything left otherwise. */
@@ -38,7 +38,7 @@ describe("the money of a stream", () => {
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         let reported = 0;
         for (const turn of walk(steps, limits, picks, true)) {
-          const consumed = turn.command.type === "ReportRun" || turn.command.type === "ReportReview";
+          const consumed = "usage" in turn.command;
           if (consumed && turn.events.length > 0) reported += turn.command.usage.costMicroUsd;
           if ("spentMicroUsd" in turn.after) expect(turn.after.spentMicroUsd).toBe(reported);
         }
@@ -50,7 +50,7 @@ describe("the money of a stream", () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         for (const { after } of walk(steps, limits, picks, true)) {
-          if (after.status === "ready") {
+          if (after.status === "ready" || after.status === "queued") {
             expect(after.spentMicroUsd).toBeLessThan(streamBudgetMicroUsd(limits));
           }
         }
@@ -81,7 +81,7 @@ describe("the money of a stream", () => {
     const costly = { ...NO_USAGE, costMicroUsd: 1_000_000 };
     const done = { kind: "succeeded", summary: "done" } as const;
     let state = apply(ABSENT, { type: "PlanStream", intent: "a request", plan: twoSteps }, tight).after;
-    state = apply(state, { type: "StartStep" }, tight).after;
+    state = apply(state, { type: "StartWork" }, tight).after;
     state = apply(state, { type: "ReportRun", ask: askOf(state), outcome: done, usage: costly }, tight).after;
     state = apply(
       state,
@@ -157,7 +157,7 @@ describe("the run that a stream asks for", () => {
     state = apply(state, { ...report, session: "session-a" }, TEST_POLICY).after;
     const gate = { kind: "failed", gate: "tests", detail: "expected 2, got 3" } as const;
     state = apply(state, { type: "ReportGates", ask: askOf(state), outcome: gate }, TEST_POLICY).after;
-    const retry = apply(state, { type: "StartStep" }, TEST_POLICY);
+    const retry = apply(state, { type: "StartWork" }, TEST_POLICY);
 
     expect(retry.events[0] && runEffectOf(retry.after, retry.events[0])).toMatchObject({
       attempt: 2,
@@ -199,7 +199,7 @@ describe("a postponed run, step by step", () => {
       hold: { runtime: "scripted", until: instantAt(60), why: "out of quota" },
     });
 
-    const again = apply(postponed.after, { type: "StartStep" }, TEST_POLICY);
+    const again = apply(postponed.after, { type: "StartWork" }, TEST_POLICY);
     expect(again.events[0] && runEffectOf(again.after, again.events[0])).toMatchObject({
       attempt: 1,
       continues: { interrupted: true, session: "session-a" },

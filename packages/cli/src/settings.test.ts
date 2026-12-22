@@ -117,7 +117,7 @@ describe("what a stream consumed, as shown to a person", () => {
     expect(costShown(123_456)).toBe("$0.12");
   });
 
-  it("says the runs, the tokens of every kind together, the cost and the time", () => {
+  it("says the sessions, the tokens of every kind together, the cost and the time", () => {
     const usage = {
       ...NO_USAGE,
       inputTokens: 1_000,
@@ -127,7 +127,7 @@ describe("what a stream consumed, as shown to a person", () => {
       costMicroUsd: 81_000,
       durationMs: 65_000,
     };
-    expect(usageShown(1, usage)).toBe("1 run, 33.5k tokens, $0.08, 1m 5s");
-    expect(usageShown(3, NO_USAGE)).toBe("3 runs, 0 tokens, $0.00, 0s");
+    expect(usageShown(1, usage)).toBe("1 session, 33.5k tokens, $0.08, 1m 5s");
+    expect(usageShown(3, NO_USAGE)).toBe("3 sessions, 0 tokens, $0.00, 0s");
   });
 });

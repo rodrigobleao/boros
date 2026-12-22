@@ -69,8 +69,11 @@ export const route = fc.record({
 /** Budgets small enough for a walk to reach them: the runs of a walk cost up to a few dollars each. */
 const tier = fc.constantFrom("T0", "T1", "T2", "T3");
 
-/** Routes with and without a reviewer of its own and a rescue, as an owner may or may not name them. */
-const routes = fc.record({ implement: route, review: route, rescue: route }, { requiredKeys: ["implement"] });
+/** Routes with and without a planner, a reviewer and a rescue of their own, as an owner may or may not name them. */
+const routes = fc.record(
+  { implement: route, plan: route, review: route, rescue: route },
+  { requiredKeys: ["implement"] },
+);
 
 export const policy = fc
   .record({

@@ -130,6 +130,7 @@ export interface AgentRuntime {
 
 /** How to work, by kind of run: short texts that the owner may tune, given to the agent as they are. */
 export type Skills = {
+  readonly plan: string;
   readonly implement: string;
   readonly review: string;
 };

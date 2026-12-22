@@ -34,7 +34,7 @@ export function startReadyStreams(app: Application): number {
     const startable = selectStartable(snapshotsIn(tx), app.policy, app.clock.now());
     for (const id of startable) {
       const origin = originOf(tx.eventsOf(id));
-      if (origin) handleCommand(app, tx, systemCommandMeta(app, origin), id, { type: "StartStep" });
+      if (origin) handleCommand(app, tx, systemCommandMeta(app, origin), id, { type: "StartWork" });
     }
     return startable.length;
   });

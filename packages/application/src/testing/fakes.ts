@@ -28,8 +28,10 @@ import { type ProjectConfig, ProjectConfigSchema } from "../project.ts";
 import {
   type EffectRef,
   IsolationSchema,
+  type PlanAnswer,
   type ReviewVerdict,
   type RunEnding,
+  RunEndingSchema,
   type RunReport,
   type RunRequest,
 } from "../run-contract.ts";
@@ -88,6 +90,11 @@ function endingOf(fake: FakeEnding): RunEnding {
 
 const APPROVED: ReviewVerdict = { verdict: "approve", findings: [] };
 
+const ONE_STEP: PlanAnswer = {
+  steps: [{ title: "Do the work", instructions: "Do what was asked." }],
+  assumptions: [],
+};
+
 /**
  * A world in memory behind the three ports that carry out effects. Like the real adapters, every
  * operation may be repeated and gives the same answer. Tests can script what a run, a review, a
@@ -111,6 +118,8 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner {
   /** What a reviewer answers, or how its run ends when it does not answer. */
   onReview: (request: RunRequest) => ReviewVerdict | Exclude<RunEnding, { kind: "answered" }> = () =>
     APPROVED;
+  /** What a planner answers, or how its run ends when it does not answer. */
+  onPlan: (request: RunRequest) => unknown | Exclude<RunEnding, { kind: "answered" }> = () => ONE_STEP;
   /** What a reviewer answers when a test wants an answer of another shape than a verdict. */
   onAnswer: ((request: RunRequest) => unknown) | undefined = undefined;
   /** What a stream changed. Ordinary code by default, which the usual policy does not send to review. */
@@ -159,10 +168,24 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner {
 
   async start(request: RunRequest): Promise<RunReport> {
     this.requests.push(request);
-    const ending = request.purpose === "review" ? this.review(request) : await this.work(request);
+    const ending = await this.endingOf(request);
     const report = { ending, usage: this.usage, session: `session-of-${request.run.id}` };
     this.reports.set(request.run.id, report);
     return report;
+  }
+
+  private endingOf(request: RunRequest): RunEnding | Promise<RunEnding> {
+    if (request.purpose === "plan") return this.planning(request);
+    return request.purpose === "review" ? this.review(request) : this.work(request);
+  }
+
+  private planning(request: RunRequest): RunEnding {
+    this.log.push(`plan ${request.workspace.stream}`);
+    const answered = this.onPlan(request);
+    const ended = RunEndingSchema.safeParse(answered);
+    return ended.success && ended.data.kind !== "answered"
+      ? ended.data
+      : { kind: "answered", answer: answered };
   }
 
   private async work(request: RunRequest): Promise<RunEnding> {
@@ -237,7 +260,11 @@ export function testApplication(parts: {
     runtime: ports,
     workspaces: ports,
     gates: ports,
-    skills: { implement: "Leave your changes uncommitted.", review: "Leave style to the linter." },
+    skills: {
+      plan: "Use as few steps as the work has.",
+      implement: "Leave your changes uncommitted.",
+      review: "Leave style to the linter.",
+    },
     isolation: IsolationSchema.parse({}),
     world,
   };

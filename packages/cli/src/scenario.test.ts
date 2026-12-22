@@ -53,7 +53,7 @@ describe("a scripted request, with real git, a real database and a real gate", (
       expect(await fileAt(repository, "main", "model.txt")).toBe("a book");
       expect(await fileAt(repository, "main", "endpoint.txt")).toBe("GET /books");
       expect(lines).toEqual([
-        expect.stringMatching(/^books {2}merged at [0-9a-f]{10} {2}\(2 runs, 0 tokens, \$0\.00, \d+s\)$/),
+        expect.stringMatching(/^books {2}merged at [0-9a-f]{10} {2}\(2 sessions, 0 tokens, \$0\.00, \d+s\)$/),
       ]);
     },
     TIMEOUT_MS,
@@ -72,7 +72,7 @@ describe("a scripted request, with real git, a real database and a real gate", (
 
       expect(lines).toEqual([
         expect.stringMatching(
-          /^broken {2}parked: attempts_exhausted\. The gate check failed\. {2}\(2 runs, /,
+          /^broken {2}parked: attempts_exhausted\. The gate check failed\. {2}\(2 sessions, /,
         ),
       ]);
       expect(await commitAt(installed.project.repository, "main")).toBe(trunkBefore);
@@ -195,14 +195,14 @@ describe("a request whose runtime cannot take it now", () => {
         await work(app, installed.dataDir);
         expect(overview(app)).toEqual([
           expect.stringMatching(
-            /^later {2}ready, step 1 of 1, attempt 1, waiting for scripted until \d{4}-\d{2}-\d{2}T.+Z: The script says to come back later\. {2}\(1 run, /,
+            /^later {2}ready, step 1 of 1, attempt 1, waiting for scripted until \d{4}-\d{2}-\d{2}T.+Z: The script says to come back later\. {2}\(1 session, /,
           ),
         ]);
 
         await work(app, installed.dataDir, true);
         const { repository } = installed.project;
         expect(overview(app)).toEqual([
-          expect.stringMatching(/^later {2}merged at [0-9a-f]{10} {2}\(2 runs, /),
+          expect.stringMatching(/^later {2}merged at [0-9a-f]{10} {2}\(2 sessions, /),
         ]);
         expect(await fileAt(repository, "main", "late.txt")).toBe("done");
         await expect(fileAt(repository, "main", "come-back.marker")).rejects.toThrow();

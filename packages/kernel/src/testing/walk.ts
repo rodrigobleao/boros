@@ -66,12 +66,25 @@ export function askOf(state: StreamState): number {
   return "ask" in state ? state.ask : NOTHING_ASKED;
 }
 
-/** The reports that whatever the stream is waiting for could send back. */
-export function answers(state: StreamState, turn: number): StreamCommand[] {
+/** The plan that a planner of a walk gives when the test did not say one. */
+const SOME_PLAN: Plan = [{ title: "Do the work", instructions: "Do it." }];
+
+/** The reports that whatever the stream is waiting for could send back. `plan` is what a planner answers. */
+export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN): StreamCommand[] {
   const ask = askOf(state);
   switch (state.status) {
+    case "queued":
     case "ready":
-      return [{ type: "StartStep" }];
+      return [{ type: "StartWork" }];
+    case "planning": {
+      const told = { type: "ReportPlan", ask, usage: usageAt(turn) } as const;
+      const until = instantAt(turn + 3);
+      return [
+        { ...told, outcome: { kind: "planned", plan, assumptions: ["The price is in cents."] } },
+        { ...told, outcome: { kind: "failed", why: "the planner gave no plan" } },
+        { ...told, outcome: { kind: "postponed", until, why: "out of quota" } },
+      ];
+    }
     case "running": {
       const ran = { type: "ReportRun", ask, usage: usageAt(turn) } as const;
       const until = instantAt(turn + 3);
@@ -112,9 +125,9 @@ export function answers(state: StreamState, turn: number): StreamCommand[] {
 }
 
 /** The reports of the ask before this one: what a second delivery of an old report looks like. */
-function lateAnswers(state: StreamState, turn: number): StreamCommand[] {
+function lateAnswers(state: StreamState, turn: number, plan: Plan): StreamCommand[] {
   if (!("ask" in state) || state.ask <= 1) return [];
-  return answers({ ...state, ask: state.ask - 1 }, turn);
+  return answers({ ...state, ask: state.ask - 1 }, turn, plan);
 }
 
 /**
@@ -127,14 +140,16 @@ function noise(state: StreamState, plan: Plan, turn: number): StreamCommand[] {
   const usage = usageAt(turn);
   return [
     { type: "PlanStream", intent: "the same request again", plan },
-    { type: "StartStep" },
+    { type: "OpenStream", intent: "the same request again" },
+    { type: "ReportPlan", ask, outcome: { kind: "planned", plan, assumptions: [] }, usage },
+    { type: "StartWork" },
     { type: "ReportEffectFailure", ask, why: "the adapter failed" },
     { type: "ReportSeal", ask, commit: commitNumber(turn) },
     { type: "ReportChange", ask, change: { paths: ["README.md"], lines: 1 } },
     { type: "ReportReview", ask, outcome: { kind: "approved" }, usage },
     { type: "ReportRun", ask, outcome: { kind: "succeeded", summary: "out of place" }, usage },
     { type: "ReportGates", ask, outcome: { kind: "passed" } },
-    ...lateAnswers(state, turn),
+    ...lateAnswers(state, turn, plan),
   ];
 }
 
@@ -162,16 +177,30 @@ const EIGHT = 8;
  * nothing.
  */
 function commandAt(state: StreamState, plan: Plan, turn: number, choice: number, withNoise: boolean) {
-  const expected = answers(state, turn);
+  const expected = answers(state, turn, plan);
   const outOfPlace = withNoise && (choice % NOISE_EVERY === 0 || expected.length === 0);
   const rest = Math.floor(choice / NOISE_EVERY);
   if (outOfPlace) return pick(noise(state, plan, turn), rest);
   return rest % EIGHT < FORWARD_IN_EIGHT ? expected[0] : pick(expected, Math.floor(rest / EIGHT));
 }
 
-/** Plans the stream, then lets each number choose the next command. */
+/** One walk in this many starts from an intent that boros plans, instead of from steps already written. */
+const PLANNED_BY_BOROS_EVERY = 3;
+
+/**
+ * How a walk starts: with the steps written by whoever asks or, when the first number says so, with
+ * an intent alone. A walk of zeros starts with its steps written.
+ */
+function opening(plan: Plan, choices: readonly number[]): StreamCommand {
+  const byBoros = (choices[0] ?? 0) % PLANNED_BY_BOROS_EVERY === PLANNED_BY_BOROS_EVERY - 1;
+  return byBoros
+    ? { type: "OpenStream", intent: "a request" }
+    : { type: "PlanStream", intent: "a request", plan };
+}
+
+/** Opens the stream, then lets each number choose the next command. */
 export function walk(plan: Plan, policy: Policy, choices: readonly number[], withNoise: boolean): Turn[] {
-  const planned = apply(ABSENT, { type: "PlanStream", intent: "a request", plan }, policy);
+  const planned = apply(ABSENT, opening(plan, choices), policy);
   const turns = [planned];
   let state = planned.after;
   choices.forEach((choice, turn) => {

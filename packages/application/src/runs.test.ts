@@ -1,6 +1,6 @@
 import { InstantSchema, MS_PER_MINUTE, PolicySchema, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { runsOf, usageOf } from "./history.ts";
+import { sessionsOf, usageOf } from "./history.ts";
 import { ProjectConfigSchema } from "./project.ts";
 import { nextWake, runUntilIdle } from "./run.ts";
 import {
@@ -72,7 +72,7 @@ describe("a run", () => {
     await runUntilIdle(app);
 
     const history = historyOf(app, stream);
-    expect(runsOf(history)).toBe(2);
+    expect(sessionsOf(history)).toBe(2);
     expect(usageOf(history)).toEqual({
       inputTokens: 2_000,
       cacheWriteTokens: 0,

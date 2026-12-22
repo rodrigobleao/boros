@@ -129,9 +129,48 @@ function unchangedWhile(
   return allowed.includes(state.status) ? state : inconsistent(state, event);
 }
 
+/** The stream has its steps: the ones its author wrote, or the ones that boros planned from the intent. */
+function afterPlanned(state: StreamState, event: EventOf<"StreamPlanned">): StreamState {
+  if (!isIn(state, "absent") && !isIn(state, "planning")) return inconsistent(state, event);
+  const planned = isIn(state, "planning") ? state : { spentMicroUsd: 0, ask: NOTHING_ASKED };
+  return {
+    status: "ready",
+    intent: event.intent,
+    plan: event.plan,
+    step: FIRST_STEP,
+    attempt: FIRST_ATTEMPT,
+    spentMicroUsd: planned.spentMicroUsd + (event.usage?.costMicroUsd ?? 0),
+    session: undefined,
+    feedback: undefined,
+    interrupted: false,
+    rescued: false,
+    reviewRound: 0,
+    ask: planned.ask,
+    hold: undefined,
+  };
+}
+
+/** A planning that gave no plan, or that its runtime could not take, puts the stream back in the queue. */
+function afterNoPlan(
+  state: StreamState,
+  event: EventOf<"PlanningFailed" | "PlanningPostponed">,
+): StreamState {
+  return from(state, "planning", event, ({ intent, spentMicroUsd, failures, ask }) => ({
+    status: "queued",
+    intent,
+    spentMicroUsd: spentMicroUsd + event.usage.costMicroUsd,
+    failures: event.type === "PlanningFailed" ? failures + 1 : failures,
+    ask,
+    hold:
+      event.type === "PlanningPostponed"
+        ? { runtime: event.runtime, until: event.until, why: event.why }
+        : undefined,
+  }));
+}
+
 /** A stream may be parked while work is under way, or when it would need a run it cannot pay for. */
 function afterParked(state: StreamState, event: EventOf<"StreamParked">): StreamState {
-  return isInFlight(state) || isIn(state, "ready")
+  return isInFlight(state) || isIn(state, "ready") || isIn(state, "queued")
     ? { status: "parked", reason: event.reason, detail: event.detail }
     : inconsistent(state, event);
 }
@@ -139,22 +178,29 @@ function afterParked(state: StreamState, event: EventOf<"StreamParked">): Stream
 /** What an event makes of the state, before the ask is numbered. */
 function applied(state: StreamState, event: StreamEvent): StreamState {
   switch (event.type) {
-    case "StreamPlanned":
+    case "StreamOpened":
       return from(state, "absent", event, () => ({
-        status: "ready",
+        status: "queued",
         intent: event.intent,
-        plan: event.plan,
-        step: FIRST_STEP,
-        attempt: FIRST_ATTEMPT,
         spentMicroUsd: 0,
-        session: undefined,
-        feedback: undefined,
-        interrupted: false,
-        rescued: false,
-        reviewRound: 0,
+        failures: 0,
         ask: NOTHING_ASKED,
         hold: undefined,
       }));
+    case "PlanningStarted":
+      return from(state, "queued", event, ({ intent, spentMicroUsd, failures, ask }) => ({
+        status: "planning",
+        intent,
+        spentMicroUsd,
+        failures,
+        ask,
+        route: event.route,
+      }));
+    case "PlanningFailed":
+    case "PlanningPostponed":
+      return afterNoPlan(state, event);
+    case "StreamPlanned":
+      return afterPlanned(state, event);
     case "RunStarted":
       return from(state, "ready", event, (ready) => ({
         ...progressOf(ready),
@@ -209,6 +255,7 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
  * the ask its next number, so the report of an earlier ask no longer counts.
  */
 const ASKS: ReadonlySet<StreamEvent["type"]> = new Set([
+  "PlanningStarted",
   "RunStarted",
   "RunSucceeded",
   "GatesPassed",

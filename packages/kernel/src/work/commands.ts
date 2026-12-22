@@ -2,6 +2,7 @@ import { z } from "zod";
 import { InstantSchema } from "../shared/instant.ts";
 import {
   AskSchema,
+  AssumptionsSchema,
   CommitIdSchema,
   GateNameSchema,
   IntentSchema,
@@ -51,16 +52,35 @@ const ReviewOutcomeSchema = z.discriminatedUnion("kind", [
 ]);
 export type ReviewOutcome = z.infer<typeof ReviewOutcomeSchema>;
 
+/**
+ * What came of planning a stream. Like a run, a planning that its runtime could not take is put
+ * off, and one that gave no plan is `failed`.
+ */
+const PlanningOutcomeSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("planned"), plan: PlanSchema, assumptions: AssumptionsSchema.default([]) }),
+  z.object({ kind: z.literal("failed"), why: SummarySchema }),
+  z.object({ kind: z.literal("postponed"), until: InstantSchema, why: SummarySchema }),
+]);
+export type PlanningOutcome = z.infer<typeof PlanningOutcomeSchema>;
+
 /** What every report says first: which ask of the stream it answers. */
 const answering = { ask: AskSchema };
 
 /**
- * Everything that can be asked of a stream. `PlanStream` comes from whoever wants the work,
- * `StartStep` from the scheduler, and the reports from whatever carried out an effect.
+ * Everything that can be asked of a stream. `OpenStream` and `PlanStream` come from whoever wants
+ * the work, the first with an intent that boros plans and the second with the steps already
+ * written. `StartWork` comes from the scheduler, and the reports from whatever carried out an effect.
  */
 export const StreamCommandSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("OpenStream"), intent: IntentSchema }),
   z.object({ type: z.literal("PlanStream"), intent: IntentSchema, plan: PlanSchema }),
-  z.object({ type: z.literal("StartStep") }),
+  z.object({ type: z.literal("StartWork") }),
+  z.object({
+    type: z.literal("ReportPlan"),
+    ...answering,
+    outcome: PlanningOutcomeSchema,
+    usage: RunUsageSchema,
+  }),
   z.object({
     type: z.literal("ReportRun"),
     ...answering,

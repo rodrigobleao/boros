@@ -61,12 +61,14 @@ const ReviewSchema = z
   .readonly();
 
 /**
- * Who does each kind of work. Only the one that implements is required. A review falls to it when
- * no other is named, and without a rescue a step that keeps failing is parked.
+ * Who does each kind of work. Only the one that implements is required. A plan and a review fall to
+ * it when no other is named, and without a rescue a step that keeps failing is parked.
  */
 const RoutesSchema = z
   .strictObject({
     implement: RouteSchema,
+    /** Who turns an intent into the steps of a stream. */
+    plan: RouteSchema.optional(),
     /** Who reads a change before it enters the trunk. Another family of models sees what the first missed. */
     review: RouteSchema.optional(),
     /** Who takes over a step that the usual route could not finish: the strongest model there is. */
@@ -130,6 +132,11 @@ export type Policy = z.infer<typeof PolicySchema>;
 /** Who carries out a run of a step: the usual route, or the rescue once the stream was handed to it. */
 export function routeOf(policy: Policy, rescued = false): Route {
   return rescued ? (policy.routes.rescue ?? policy.routes.implement) : policy.routes.implement;
+}
+
+/** Who plans a stream: the route named for it, or the one that implements when there is no other. */
+export function plannerOf(policy: Policy): Route {
+  return policy.routes.plan ?? policy.routes.implement;
 }
 
 /** Who reviews a change: the route named for it, or the one that implements when there is no other. */

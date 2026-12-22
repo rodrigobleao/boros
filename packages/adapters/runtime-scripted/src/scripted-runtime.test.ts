@@ -113,6 +113,18 @@ describe("the scripted runtime", () => {
     });
   });
 
+  it("plans an intent that is already a plan, and no other", async () => {
+    const written = { steps: [{ title: "Add the model", instructions: "{}" }], assumptions: [] };
+    const asked = (intent: string) =>
+      runtime.start(runRequest({ path: workspace, purpose: "plan", access: "read", instructions: intent }));
+
+    expect((await asked(JSON.stringify(written))).ending).toEqual({ kind: "answered", answer: written });
+    expect((await asked("Sell books in the shop.")).ending).toEqual({
+      kind: "failed",
+      why: "The scripted runtime plans only an intent that is a plan written in JSON.",
+    });
+  });
+
   it("says how long it took and that it cost nothing", async () => {
     const report = await runtime.start(request([{ kind: "wait", ms: 30 }]));
     expect(report.usage.durationMs).toBeGreaterThanOrEqual(25);

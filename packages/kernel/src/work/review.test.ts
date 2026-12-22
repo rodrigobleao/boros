@@ -15,7 +15,7 @@ const [docs, code, manifest, secret] = CHANGES;
 /** A stream of one step whose work is done and committed, waiting to hear what it changed. */
 function sealedUnder(limits = TEST_POLICY, turn = 1): StreamState {
   let state = apply(ABSENT, { type: "PlanStream", intent: "a request", plan: onePlan }, limits).after;
-  state = apply(state, { type: "StartStep" }, limits).after;
+  state = apply(state, { type: "StartWork" }, limits).after;
   const ran = { type: "ReportRun", outcome: done, usage: NO_USAGE, session: "worker" } as const;
   state = apply(state, { ...ran, ask: askOf(state) }, limits).after;
   state = apply(state, { type: "ReportGates", ask: askOf(state), outcome: { kind: "passed" } }, limits).after;
@@ -100,7 +100,7 @@ describe("a change, step by step", () => {
       feedback: { kind: "review_rejected", findings: [FINDING] },
     });
 
-    const fixing = apply(rejected.after, { type: "StartStep" }, TEST_POLICY);
+    const fixing = apply(rejected.after, { type: "StartWork" }, TEST_POLICY);
     expect(fixing.events[0] && effectsOf(fixing.after, fixing.events[0])).toMatchObject([
       { kind: "ExecuteRun", continues: { session: "worker", feedback: { kind: "review_rejected" } } },
     ]);
@@ -126,7 +126,7 @@ describe("a change, step by step", () => {
     });
     const rejected = reviewed(changed(sealedUnder(limits), manifest, limits).after, rejection, limits);
     expect(rejected.after).toMatchObject({ status: "ready", rescued: true });
-    expect(apply(rejected.after, { type: "StartStep" }, limits).events).toMatchObject([
+    expect(apply(rejected.after, { type: "StartWork" }, limits).events).toMatchObject([
       { type: "RunStarted", route: rescue },
     ]);
   });
@@ -198,7 +198,7 @@ describe("a change, step by step", () => {
       apply(reviewing, { type: "ReportChange", ask: askOf(assessing), change }, TEST_POLICY).events,
     ).toEqual([]);
 
-    const fixing = apply(reviewed(reviewing, rejection).after, { type: "StartStep" }, TEST_POLICY).after;
+    const fixing = apply(reviewed(reviewing, rejection).after, { type: "StartWork" }, TEST_POLICY).after;
     const late = {
       type: "ReportReview",
       ask: askOf(reviewing),
@@ -220,7 +220,7 @@ describe("a step that keeps failing, when the policy names a rescue", () => {
     const outcome = { kind: "failed", why: "no" } as const;
     return apply(state, { type: "ReportRun", ask: askOf(state), outcome, usage: NO_USAGE }, limits);
   };
-  const started = (state: StreamState) => apply(state, { type: "StartStep" }, limits);
+  const started = (state: StreamState) => apply(state, { type: "StartWork" }, limits);
   const planned = apply(ABSENT, { type: "PlanStream", intent: "a request", plan: onePlan }, limits).after;
 
   it("is handed once to the rescue route, and parked when that fails too", () => {

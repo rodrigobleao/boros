@@ -22,7 +22,8 @@ export const SHORT_COMMIT_CHARS = 10;
 
 export const USAGE = `usage: boros <command> --project <project.json> [--data <folder>] [--policy <policy.yaml>]
 
-  submit <request.json>   record a request: an intent and the steps to carry it out
+  submit <request.json>   record a request: an intent, and the steps to carry it out when the
+                          request brings them; boros plans a request that brings none
   run [--wait]            work until nothing is left to do now; with --wait, also wait for a
                           runtime that is out of quota and go on when it takes work again
   status                  list the streams, where each one is and what it consumed

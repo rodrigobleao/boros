@@ -10,6 +10,7 @@ import {
   MAX_SUMMARY_CHARS,
   type StreamCommand,
 } from "@boros/kernel";
+import { carryOutPlanning } from "./carry-out-planning.ts";
 import { carryOutReview } from "./carry-out-review.ts";
 import { carryOutRun } from "./carry-out-run.ts";
 import { handleCommand } from "./handle-command.ts";
@@ -63,6 +64,8 @@ async function perform(app: Application, pending: PendingEffect): Promise<Answer
   if (!project) throw new Error(`The project ${pending.origin.project} is not registered.`);
   const { effect, stream } = pending;
   switch (effect.kind) {
+    case "PlanWork":
+      return carryOutPlanning(app, project, pending, effect);
     case "ExecuteRun":
       return carryOutRun(app, project, pending, effect);
     case "RunGates": {

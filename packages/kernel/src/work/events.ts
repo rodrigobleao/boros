@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { InstantSchema } from "../shared/instant.ts";
 import {
+  AssumptionsSchema,
   AttemptSchema,
   CommitIdSchema,
   GateNameSchema,
@@ -35,7 +36,25 @@ const ranFields = {
  * and the state of a stream is nothing more than its events applied in order.
  */
 export const StreamEventSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("StreamPlanned"), intent: IntentSchema, plan: PlanSchema }),
+  z.object({ type: z.literal("StreamOpened"), intent: IntentSchema }),
+  z.object({ type: z.literal("PlanningStarted"), route: RouteSchema }),
+  z.object({ type: z.literal("PlanningFailed"), why: SummarySchema, usage: RunUsageSchema }),
+  z.object({
+    type: z.literal("PlanningPostponed"),
+    runtime: RuntimeNameSchema,
+    until: InstantSchema,
+    why: SummarySchema,
+    usage: RunUsageSchema,
+  }),
+  z.object({
+    type: z.literal("StreamPlanned"),
+    intent: IntentSchema,
+    plan: PlanSchema,
+    /** What the planner took for granted, when boros planned the stream. */
+    assumptions: AssumptionsSchema.optional(),
+    /** What the planning consumed, when boros planned the stream. */
+    usage: RunUsageSchema.optional(),
+  }),
   z.object({
     type: z.literal("RunStarted"),
     step: StepIndexSchema,

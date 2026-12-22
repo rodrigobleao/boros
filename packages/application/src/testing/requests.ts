@@ -50,6 +50,13 @@ export function plan(
   );
 }
 
+/** Opens a stream with an intent alone, for boros to plan. */
+export function open(app: TestApplication, id: StreamId, intent = "Sell books"): CommandResult {
+  return app.store.transaction((tx) =>
+    handleCommand(app, tx, fromOwner(`open-${id}`), id, { type: "OpenStream", intent }),
+  );
+}
+
 export function historyOf(app: TestApplication, id: StreamId): StoredEvent[] {
   return app.store.transaction((tx) => tx.eventsOf(id));
 }

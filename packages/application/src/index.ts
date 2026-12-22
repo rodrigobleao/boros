@@ -1,7 +1,7 @@
 export { type BriefInput, briefOf } from "./brief.ts";
 export { dispatch, systemCommandMeta } from "./dispatch.ts";
 export { type CommandResult, handleCommand } from "./handle-command.ts";
-export { madeBy, originOf, runsOf, stateOf, usageOf } from "./history.ts";
+export { lastFindings, madeBy, originOf, sessionsOf, stateOf, usageOf } from "./history.ts";
 export type {
   AgentRuntime,
   Application,
@@ -31,6 +31,9 @@ export {
   EffectRefSchema,
   type Isolation,
   IsolationSchema,
+  PLAN_JSON_SCHEMA,
+  type PlanAnswer,
+  PlanAnswerSchema,
   REVIEW_VERDICT_JSON_SCHEMA,
   type ReviewVerdict,
   ReviewVerdictSchema,

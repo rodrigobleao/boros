@@ -35,8 +35,19 @@ export type Hold = {
   readonly why: string;
 };
 
+/** What a stream with an intent and no plan yet keeps. */
+export type Unplanned = {
+  readonly intent: string;
+  /** What its plannings cost so far, in millionths of a dollar. */
+  readonly spentMicroUsd: number;
+  /** How many times its planning ended without a plan. */
+  readonly failures: number;
+} & Asked;
+
 /**
  * The state of a stream. Each status says what the stream is waiting for:
+ * - `queued`: the scheduler, to start its planning. With a `hold`, not before its runtime takes work again.
+ * - `planning`: an agent, to turn the intent into steps
  * - `ready`: the scheduler, to start the step. With a `hold`, not before its runtime takes work again.
  * - `running`: an agent, to finish the run
  * - `verifying`: the gates of the step
@@ -50,6 +61,8 @@ export type Hold = {
  */
 export type StreamState =
   | { readonly status: "absent" }
+  | ({ readonly status: "queued"; readonly hold: Hold | undefined } & Unplanned)
+  | ({ readonly status: "planning"; readonly route: Route } & Unplanned)
   | ({ readonly status: "ready"; readonly hold: Hold | undefined } & Progress)
   | ({ readonly status: "running"; readonly route: Route } & Progress)
   | ({ readonly status: "verifying" } & Progress)
@@ -82,6 +95,7 @@ export const ABSENT: StreamState = { status: "absent" };
 
 /** Statuses in which work is under way and holds one of the places the policy allows. */
 const IN_FLIGHT: ReadonlySet<StreamStatus> = new Set([
+  "planning",
   "running",
   "verifying",
   "sealing",

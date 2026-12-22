@@ -1,12 +1,12 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { PolicySchema, routeOf } from "../policy/policy.ts";
+import { type Policy, PolicySchema, plannerOf, routeOf } from "../policy/policy.ts";
 import { StreamIdSchema } from "../shared/ids.ts";
 import { plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
 import { apply, askOf, instantAt, lastState, walk } from "../testing/walk.ts";
 import { PlanSchema } from "../work/plan.ts";
 import { NO_USAGE } from "../work/run.ts";
-import { ABSENT, isInFlight } from "../work/state.ts";
+import { ABSENT, isInFlight, type StreamState } from "../work/state.ts";
 import { holdsOf, nextRelease, type StreamSnapshot, selectStartable } from "./schedule.ts";
 
 /** Streams in states that a real stream can reach, in the order they were created. */
@@ -25,6 +25,15 @@ const now = fc.nat({ max: 30 }).map(instantAt);
 const inFlight = (snapshots: readonly StreamSnapshot[]) =>
   snapshots.filter((s) => isInFlight(s.state)).length;
 
+/** Whether a stream waits for the scheduler: to plan it, or to start its next step. */
+const waitsForAStart = (state: StreamState) => state.status === "ready" || state.status === "queued";
+
+/** The runtime that the next work of a waiting stream goes to. */
+function runtimeOf(state: StreamState, limits: Policy): string {
+  if (state.status === "queued") return plannerOf(limits).runtime;
+  return routeOf(limits, state.status === "ready" && state.rescued).runtime;
+}
+
 describe("the scheduler", () => {
   it("never starts more streams than the policy leaves room for", async () => {
     await fc.assert(
@@ -39,7 +48,7 @@ describe("the scheduler", () => {
   it("starts only streams that are ready, in the order they were created and each one once", async () => {
     await fc.assert(
       fc.property(streams, policy, now, (snapshots, limits, at) => {
-        const ready = snapshots.filter((s) => s.state.status === "ready").map((s) => s.id);
+        const ready = snapshots.filter((s) => waitsForAStart(s.state)).map((s) => s.id);
         const started = selectStartable(snapshots, limits, at);
         expect(new Set(started).size).toBe(started.length);
         expect(ready.filter((id) => started.includes(id))).toEqual(started);
@@ -54,8 +63,8 @@ describe("the scheduler", () => {
         const room = Math.max(0, limits.maxConcurrentStreams - inFlight(snapshots));
         const holds = holdsOf(snapshots);
         for (const { id, state } of snapshots) {
-          if (state.status !== "ready" || started.includes(id)) continue;
-          const heldUntil = holds.get(routeOf(limits, state.rescued).runtime);
+          if (!waitsForAStart(state) || started.includes(id)) continue;
+          const heldUntil = holds.get(runtimeOf(state, limits));
           const onHold = heldUntil !== undefined && heldUntil > at;
           expect(onHold || started.length === room).toBe(true);
         }
@@ -69,9 +78,7 @@ describe("the scheduler", () => {
         const holds = holdsOf(snapshots);
         const byId = new Map(snapshots.map((snapshot) => [snapshot.id, snapshot.state]));
         for (const id of selectStartable(snapshots, limits, at)) {
-          const state = byId.get(id);
-          const rescued = state?.status === "ready" && state.rescued;
-          const heldUntil = holds.get(routeOf(limits, rescued).runtime);
+          const heldUntil = holds.get(runtimeOf(byId.get(id) ?? ABSENT, limits));
           expect(heldUntil === undefined || heldUntil <= at).toBe(true);
         }
       }),
@@ -120,7 +127,7 @@ describe("the scheduler", () => {
     const onePlan = PlanSchema.parse([{ title: "Add the file", instructions: "Write it." }]);
     const refusedUntil = (id: string, seconds: number): StreamSnapshot => {
       const planned = apply(ABSENT, { type: "PlanStream", intent: "a request", plan: onePlan }, TEST_POLICY);
-      const running = apply(planned.after, { type: "StartStep" }, TEST_POLICY).after;
+      const running = apply(planned.after, { type: "StartWork" }, TEST_POLICY).after;
       const outcome = { kind: "postponed", until: instantAt(seconds), why: "out of quota" } as const;
       const report = { type: "ReportRun", ask: askOf(running), outcome, usage: NO_USAGE } as const;
       return { id: StreamIdSchema.parse(id), state: apply(running, report, TEST_POLICY).after };

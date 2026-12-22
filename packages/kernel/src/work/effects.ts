@@ -25,6 +25,8 @@ const asked = { ask: AskSchema };
  * says what is needed, as data, and whoever carries it out answers with a report.
  */
 export const EffectSchema = z.discriminatedUnion("kind", [
+  /** Asks for the steps that carry out an intent. */
+  z.object({ kind: z.literal("PlanWork"), ...asked, intent: IntentSchema, route: RouteSchema }),
   z.object({
     kind: z.literal("ExecuteRun"),
     ...asked,
@@ -81,6 +83,11 @@ function continuationOf(state: Extract<StreamState, { status: "running" }>): Con
   };
 }
 
+function planningOf(after: StreamState): Wanted[] {
+  if (after.status !== "planning") return [];
+  return [{ kind: "PlanWork", intent: after.intent, route: after.route }];
+}
+
 function runOf(after: StreamState): Wanted[] {
   if (after.status !== "running") return [];
   const step = after.plan[after.step];
@@ -135,6 +142,8 @@ function integrate(after: StreamState): Wanted[] {
 
 function wantedAfter(after: StreamState, event: StreamEvent): Wanted[] {
   switch (event.type) {
+    case "PlanningStarted":
+      return planningOf(after);
     case "RunStarted":
       return runOf(after);
     case "RunSucceeded":

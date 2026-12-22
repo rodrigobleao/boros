@@ -29,9 +29,9 @@ export function costShown(microUsd: number): string {
   return `$${(microUsd / MICRO_USD_PER_USD).toFixed(CENT_DIGITS)}`;
 }
 
-/** What the runs of a stream consumed, in one phrase. */
-export function usageShown(runs: number, usage: RunUsage): string {
-  const counted = runs === 1 ? "1 run" : `${runs} runs`;
+/** What the sessions of a stream consumed, in one phrase: its plannings, its runs and its reviews. */
+export function usageShown(sessions: number, usage: RunUsage): string {
+  const counted = sessions === 1 ? "1 session" : `${sessions} sessions`;
   const tokens = `${tokensShown(totalTokens(usage))} tokens`;
   return [counted, tokens, costShown(usage.costMicroUsd), durationShown(usage.durationMs)].join(", ");
 }

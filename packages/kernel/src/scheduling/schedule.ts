@@ -1,4 +1,4 @@
-import { type Policy, routeOf } from "../policy/policy.ts";
+import { type Policy, plannerOf, routeOf } from "../policy/policy.ts";
 import type { StreamId } from "../shared/ids.ts";
 import type { Instant } from "../shared/instant.ts";
 import type { RuntimeName } from "../work/run.ts";
@@ -9,9 +9,16 @@ export type StreamSnapshot = {
   readonly state: StreamState;
 };
 
-/** The runtime a stream waits for: the one that refused its run, or its review. */
+/** The runtime a stream waits for: the one that refused its planning, its run or its review. */
 function holdOf(state: StreamState): Hold | undefined {
-  return state.status === "ready" || state.status === "reviewing" ? state.hold : undefined;
+  const waits = state.status === "queued" || state.status === "ready" || state.status === "reviewing";
+  return waits ? state.hold : undefined;
+}
+
+/** The runtime that the next work of a stream goes to. Nothing when the stream waits for no start. */
+function nextRuntimeOf(state: StreamState, policy: Policy): RuntimeName | undefined {
+  if (state.status === "queued") return plannerOf(policy).runtime;
+  return state.status === "ready" ? routeOf(policy, state.rescued).runtime : undefined;
 }
 
 /**
@@ -39,9 +46,10 @@ export function nextRelease(streams: readonly StreamSnapshot[], now: Instant): I
 }
 
 /**
- * Which streams start their next step now. Streams come in the order they were created, and the
- * oldest ready ones take the places that the streams in flight leave free. A stream whose runtime
- * is on hold keeps its turn and waits, and does not keep a stream on another runtime from starting.
+ * Which streams start now: the planning of one that has no plan, or the next step of one that has.
+ * Streams come in the order they were created, and the oldest that wait for a start take the places
+ * that the streams in flight leave free. A stream whose runtime is on hold keeps its turn and
+ * waits, and does not keep a stream on another runtime from starting.
  */
 export function selectStartable(
   streams: readonly StreamSnapshot[],
@@ -52,8 +60,9 @@ export function selectStartable(
   const free = Math.max(0, policy.maxConcurrentStreams - inFlight);
   const holds = holdsOf(streams);
   const takesWork = (state: StreamState) => {
-    if (state.status !== "ready") return false;
-    const releasedAt = holds.get(routeOf(policy, state.rescued).runtime);
+    const runtime = nextRuntimeOf(state, policy);
+    if (runtime === undefined) return false;
+    const releasedAt = holds.get(runtime);
     return releasedAt === undefined || releasedAt <= now;
   };
   return streams

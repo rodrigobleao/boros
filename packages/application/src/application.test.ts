@@ -84,7 +84,7 @@ describe("a command", () => {
     plan(app, stream, twoSteps);
     const intruder = fromOwner("command-2", ProjectIdSchema.parse("another-project"));
     const result = app.store.transaction((tx) =>
-      handleCommand(app, tx, intruder, stream, { type: "StartStep" }),
+      handleCommand(app, tx, intruder, stream, { type: "StartWork" }),
     );
 
     expect(result.kind).toBe("refused");
@@ -94,7 +94,7 @@ describe("a command", () => {
   it("is recorded even when the rules of the stream reject it", () => {
     const app = testApplication({});
     const result = app.store.transaction((tx) =>
-      handleCommand(app, tx, fromOwner("command-1"), stream, { type: "StartStep" }),
+      handleCommand(app, tx, fromOwner("command-1"), stream, { type: "StartWork" }),
     );
     expect(result).toEqual({
       kind: "rejected",

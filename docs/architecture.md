@@ -102,15 +102,20 @@ The API arrives in phase 4.
 
 ## The life of a request
 
+A request says what is wanted. It may bring the steps to carry it out. When it brings none, a planner
+reads the repository and writes them, together with what it took for granted where the request did not
+say. Nobody is asked: the assumptions are recorded with the plan.
+
 1. A command is recorded. In the same transaction, the rules of the stream decide which events happen,
    and each event that needs the outside world leaves an effect to carry out.
-2. The dispatcher takes the oldest pending effect of each stream and carries it out through a port: run
-   the step in a workspace, run the gates, commit, list what changed, have it reviewed, or move the
-   trunk.
+2. The dispatcher takes the oldest pending effect of each stream and carries it out through a port:
+   plan the work, run the step in a workspace, run the gates, commit, list what changed, have it
+   reviewed, or move the trunk.
 3. The answer comes back as a report, which is a command like any other. It names the ask it answers,
    and the report and the completion of the effect are recorded together.
-4. The scheduler starts the next step of the oldest ready streams, within what the policy allows and on
-   a runtime that takes work.
+4. The scheduler starts the oldest streams that wait for a start, within what the policy allows and on
+   a runtime that takes work: the planning of a stream that has no plan, or the next step of one that
+   has.
 
 ## Before the trunk
 

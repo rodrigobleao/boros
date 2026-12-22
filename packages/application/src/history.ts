@@ -20,17 +20,20 @@ export function originOf(history: readonly StoredEvent[]): Origin | undefined {
   return first ? { organization: first.meta.organization, project: first.meta.project } : undefined;
 }
 
-/** What the runs of a stream consumed, all of them: the ones that failed or were put off count too. */
+/** What the work of a stream consumed: its planning, its runs and its reviews, also the ones that failed. */
 export function usageOf(history: readonly StoredEvent[]): RunUsage {
   return history.reduce(
-    (total, { body }) => ("usage" in body ? addUsage(total, body.usage) : total),
+    (total, { body }) => ("usage" in body && body.usage ? addUsage(total, body.usage) : total),
     NO_USAGE,
   );
 }
 
-/** How many runs a stream started. */
-export function runsOf(history: readonly StoredEvent[]): number {
-  return history.filter((event) => event.body.type === "RunStarted").length;
+/**
+ * How many sessions of an agent the stream had that are over: plannings, runs and reviews. It is
+ * the number that the charter counts for each change that reaches the trunk.
+ */
+export function sessionsOf(history: readonly StoredEvent[]): number {
+  return history.filter(({ body }) => "usage" in body && body.usage !== undefined).length;
 }
 
 /** Who carried out the last run of a step, as the commit of the step will say: the runtime and its model. */

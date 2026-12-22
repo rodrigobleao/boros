@@ -1,12 +1,12 @@
 import { z } from "zod";
 
 /** A stream is one feature. A plan longer than this is several streams. */
-const MAX_STEPS = 20;
+export const MAX_STEPS = 20;
 
-const MAX_TITLE_CHARS = 120;
+export const MAX_TITLE_CHARS = 120;
 
 /** Room for a detailed step, and small enough to keep the first read of an agent cheap. */
-const MAX_INSTRUCTIONS_CHARS = 20_000;
+export const MAX_INSTRUCTIONS_CHARS = 20_000;
 
 /** An intent is one paragraph: the result wanted, why, and the constraints. */
 const MAX_INTENT_CHARS = 2_000;
@@ -36,6 +36,15 @@ export const PlanSchema = z.array(StepSchema).min(1).max(MAX_STEPS).readonly();
 export type Plan = z.infer<typeof PlanSchema>;
 
 export const IntentSchema = z.string().min(1).max(MAX_INTENT_CHARS);
+
+/** A plan that rests on more assumptions than this was made from an intent that says too little. */
+export const MAX_ASSUMPTIONS = 10;
+
+/**
+ * What whoever planned took for granted where the intent did not say. boros does not ask: it writes
+ * down how it understood the request, and goes on.
+ */
+export const AssumptionsSchema = z.array(z.string().min(1).max(MAX_SUMMARY_CHARS)).max(MAX_ASSUMPTIONS);
 
 export const StepIndexSchema = z.number().int().min(FIRST_STEP);
 
@@ -71,6 +80,7 @@ export const ParkReasonSchema = z.enum([
   "broken_after_rebase",
   "effect_failed",
   "budget_exhausted",
+  "planning_failed",
   "review_not_converging",
   "review_failed",
   "needs_authorization",
