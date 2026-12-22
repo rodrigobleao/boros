@@ -53,6 +53,5 @@ copy of the files and no history. And nothing made wrong changes on purpose.
   repository cannot hold.
 - The tool holds itself to the rule by samples: its own code is slow to try, since its tests run it.
 - `BOROS_PATCH` is a promise to the commands of every project. Changing its form breaks their gates.
-- What is not built: the reviewer is not told by the kernel which lines are excused, a gate that
-  refuses is asked again like any other, and the numbers of a round are in the evidence of the gate and
-  in no report.
+- What is not built: the reviewer is not told by the kernel which lines are excused, and the numbers of
+  a round are in the evidence of the gate and in no report.

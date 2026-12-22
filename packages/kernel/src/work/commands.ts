@@ -24,9 +24,20 @@ export type RunOutcome = z.infer<typeof RunOutcomeSchema>;
 
 const GateOutcomeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("passed") }),
-  z.object({ kind: z.literal("failed"), ...GateFailureSchema.shape }),
+  z.object({
+    kind: z.literal("failed"),
+    ...GateFailureSchema.shape,
+    /**
+     * Said of a gate that answers the same whenever it is asked about the same work. Its refusal
+     * counts at once: asking it again would only cost its time once more.
+     */
+    certain: z.boolean().optional(),
+  }),
 ]);
 export type GateOutcome = z.infer<typeof GateOutcomeSchema>;
+
+/** The gates refusing the work, as they report it. */
+export type GateRefusal = Extract<GateOutcome, { readonly kind: "failed" }>;
 
 const IntegrationOutcomeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("merged"), commit: CommitIdSchema }),

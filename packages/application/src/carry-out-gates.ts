@@ -1,7 +1,7 @@
 import type { Answer, GateOutcome } from "@boros/kernel";
 import { MAX_GATE_DETAIL_CHARS } from "@boros/kernel";
 import type { Application, PendingEffect } from "./ports.ts";
-import type { ProjectConfig } from "./project.ts";
+import type { GateSpec, ProjectConfig } from "./project.ts";
 
 /** What stands where the start of the output of a gate was cut, so nobody takes the rest for all of it. */
 const CUT_MARK = "[the start of the output is not shown]\n";
@@ -11,6 +11,13 @@ function withTail(outcome: GateOutcome): GateOutcome {
   if (outcome.kind === "passed" || outcome.detail.length <= MAX_GATE_DETAIL_CHARS) return outcome;
   const kept = outcome.detail.slice(CUT_MARK.length - MAX_GATE_DETAIL_CHARS);
   return { ...outcome, detail: `${CUT_MARK}${kept}` };
+}
+
+/** The refusal of a gate that the project says is certain is reported as one, so it is not asked again. */
+function withCertainty(outcome: GateOutcome, gates: readonly GateSpec[]): GateOutcome {
+  if (outcome.kind === "passed") return outcome;
+  const refusing = gates.find((gate) => gate.name === outcome.gate);
+  return refusing?.certain ? { ...outcome, certain: true } : outcome;
 }
 
 /**
@@ -36,11 +43,11 @@ export async function carryOutGates(
   if (!container) {
     const gates = [...project.setup, ...project.gates];
     const outcome = await app.gates.run({ ref, workspace, gates, environment, patch });
-    return { type: "ReportGates", outcome: withTail(outcome) };
+    return { type: "ReportGates", outcome: withTail(withCertainty(outcome, gates)) };
   }
   const tree = await app.workspaces.export(project, stream);
   const inContainer = { container, tree };
   const { gates } = project;
   const outcome = await app.gates.run({ ref, workspace, gates, environment, patch, inContainer });
-  return { type: "ReportGates", outcome: withTail(outcome) };
+  return { type: "ReportGates", outcome: withTail(withCertainty(outcome, gates)) };
 }

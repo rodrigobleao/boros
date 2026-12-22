@@ -87,7 +87,7 @@ const opening = reviewBriefOf({
   steps: ["Tidy the price"],
   tier: "T2",
   trunk: "main",
-  gates: [{ name: "tests", command: ["node", "price.test.mjs"], timeoutMs: GATE_TIMEOUT_MS }],
+  gates: [{ name: "tests", command: ["node", "price.test.mjs"], timeoutMs: GATE_TIMEOUT_MS, certain: false }],
   guidance: "Leave style to the linter.",
   judges: { checks: [], tests: ["price.test.mjs"] },
 });

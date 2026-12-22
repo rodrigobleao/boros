@@ -22,6 +22,9 @@ import {
 import { apply, askOf, commitNumber } from "../testing/walk.ts";
 
 const REFUSAL = { gate: "tests", detail: "1 failed" };
+
+/** The refusal of a gate that answers the same whenever it is asked about the same work. */
+const refusedForCertain = { ...refusedByGate, outcome: { ...refusedByGate.outcome, certain: true } };
 const believed = PolicySchema.parse({ ...TEST_POLICY, gates: { rerunsOnFailure: 0 } });
 const patient = PolicySchema.parse({ ...TEST_POLICY, gates: { rerunsOnFailure: 3 } });
 const oneAttempt = PolicySchema.parse({ ...TEST_POLICY, maxAttemptsPerStep: 1 });
@@ -77,6 +80,21 @@ describe("gates that refuse the work of a step", () => {
   it("count at once when the policy asks them no second time", () => {
     const turn = told(believed, verifying(believed), refusedByGate);
     expect(turn.events.map((event) => event.type)).toEqual(["GatesFailed", "StepRetryGranted"]);
+  });
+
+  it("count at once when the gate is certain of its answer, however patient the policy is", () => {
+    const turn = told(patient, verifying(patient), refusedForCertain);
+    const feedback = { kind: "gate_failed", ...REFUSAL };
+    expect(turn.events).toEqual([
+      { type: "GatesFailed", purpose: "step", ...REFUSAL },
+      { type: "StepRetryGranted", step: 0, attempt: 2, feedback, rescue: false },
+    ]);
+  });
+
+  it("are asked again when the gate says that it is not certain, as when it says nothing", () => {
+    const unsure = { ...refusedByGate, outcome: { ...refusedByGate.outcome, certain: false } };
+    const turn = told(TEST_POLICY, verifying(), unsure);
+    expect(turn.events).toEqual([{ type: "GatesAskedAgain", purpose: "step", ...REFUSAL }]);
   });
 
   it("are asked again as many times as the policy says, and no more", () => {
@@ -202,6 +220,14 @@ describe("gates that refuse a stream that was rebased", () => {
   it("park it at once when the policy asks them no second time", () => {
     const turn = told(believed, reverifying(believed), refusedByGate);
     expect(turn.after).toMatchObject({ status: "parked", reason: "broken_after_rebase" });
+  });
+
+  it("park it at once when the gate is certain of its answer", () => {
+    const turn = told(patient, reverifying(patient), refusedForCertain);
+    expect(turn.events).toEqual([
+      { type: "GatesFailed", purpose: "integration", ...REFUSAL },
+      { type: "StreamParked", reason: "broken_after_rebase", detail: "The gate tests failed." },
+    ]);
   });
 
   it("are doubted anew after each rebase", () => {
