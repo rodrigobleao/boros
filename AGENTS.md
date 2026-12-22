@@ -29,6 +29,7 @@ writes the list of what a build is made from. CI runs both in the workflow `depe
 | `packages/api`         | The HTTP API. Its document is made from its list of routes.                     |
 | `packages/cli`         | The command line, and the only place that wires adapters together.              |
 | `tools/verify`         | Checks that a linter cannot express.                                            |
+| `tools/container`      | The image that the gates of boros run in when boros works on itself.            |
 | `lint-rules`           | Custom lint rules and their fixtures.                                           |
 | `docs`                 | Charter, architecture map, glossary, decisions, measurements, threats, parity.  |
 

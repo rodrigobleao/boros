@@ -45,6 +45,53 @@ export const GateSpecSchema = z
   .readonly();
 export type GateSpec = z.infer<typeof GateSpecSchema>;
 
+/** The longest name of an image, with its registry, its tag and its digest. */
+const MAX_IMAGE_CHARS = 300;
+
+/** An image as a container runtime names it. It never starts with a dash, which would be read as an option. */
+const IMAGE_NAME = /^[A-Za-z0-9][A-Za-z0-9._/:@-]*$/;
+
+/** A user as a container runtime takes it: a name or a number, and a group if it has to be said. */
+const CONTAINER_USER = /^[A-Za-z0-9_][A-Za-z0-9_.-]*(?::[A-Za-z0-9_][A-Za-z0-9_.-]*)?$/;
+const MAX_USER_CHARS = 60;
+
+/** Less memory than this runs no check of a real project, and more is not a limit on one machine. */
+const MIN_CONTAINER_MEMORY_MB = 64;
+const MAX_CONTAINER_MEMORY_MB = 1_048_576;
+
+/** A fraction of a processor is a limit, and more processors than this no machine of today has. */
+const MIN_CONTAINER_CPUS = 0.1;
+const MAX_CONTAINER_CPUS = 1_024;
+
+const CommandSchema = z.array(z.string().min(1).max(MAX_COMMAND_PART_CHARS)).min(1).max(MAX_COMMAND_PARTS);
+
+/**
+ * The container that the gates of a project run in. Each gate gets a container of its own, with a
+ * copy of the files of the stream as sealing would commit them, no network, and nothing else of the
+ * machine. What a gate writes there is thrown away with the container.
+ */
+export const ContainerSchema = z
+  .strictObject({
+    /** The image. It has to be on the machine already: boros pulls nothing, so the owner decides what runs. */
+    image: z.string().regex(IMAGE_NAME).max(MAX_IMAGE_CHARS),
+    /**
+     * Who the commands run as inside the container. Left out, it is the user that runs boros, and
+     * never the administrator of the container.
+     */
+    user: z.string().regex(CONTAINER_USER).max(MAX_USER_CHARS).optional(),
+    /**
+     * Commands that make the copy ready before each gate, such as installing what the project
+     * depends on from what the image already holds. They run in the same container as the gate, and
+     * inside its time limit.
+     */
+    prepare: z.array(CommandSchema).max(MAX_GATES).default([]),
+    /** The most memory a gate may use, and the most processors. Left out, the machine decides. */
+    memoryMb: z.number().int().min(MIN_CONTAINER_MEMORY_MB).max(MAX_CONTAINER_MEMORY_MB).optional(),
+    cpus: z.number().min(MIN_CONTAINER_CPUS).max(MAX_CONTAINER_CPUS).optional(),
+  })
+  .readonly();
+export type Container = z.infer<typeof ContainerSchema>;
+
 /**
  * What boros needs to know about a project to work on it.
  * `repository` is the bare repository that boros owns. It never touches anyone's working copy.
@@ -62,6 +109,11 @@ export const ProjectConfigSchema = z
      * quick when there is nothing left to do.
      */
     setup: z.array(GateSpecSchema).max(MAX_GATES).default([]),
+    /**
+     * When present, the gates run in a container and not in the workspace. The commands of `setup`
+     * still make the workspace ready for the agent, and are no part of what the gates run.
+     */
+    container: ContainerSchema.optional(),
     /**
      * Variables that the commands of the project and the agent get, such as the folder where a
      * package manager keeps its cache. Never a secret: an agent reads them.

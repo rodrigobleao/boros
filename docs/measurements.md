@@ -183,6 +183,27 @@ The linter, the type check and the repository rules pass in both.
   a file, with no program. So boros verifies itself in a sandbox on Linux only, which is one more
   reason for the container of each run, and until that is built it cannot gate its own changes here.
 
+## After the phases: boros checks itself in a container
+
+Record 0019 has the rule. The same check as above, with the gate in a Linux container on the same Mac:
+the files of the working copy as sealing would commit them, the image of `tools/container`, no network.
+
+| Where the gate runs                | Tests that pass | Tests that fail | Tests skipped |
+| ---------------------------------- | --------------- | --------------- | ------------- |
+| The sandbox of macOS, ports opened | 501             | 97              | 18            |
+| A Linux container, with Docker     | 783             | 0               | 30            |
+
+- The whole of `pnpm verify` passes in the container in 100 seconds, of which nine make the copy ready
+  from the packages that the image holds. The tests that are skipped are the ones of the sandbox and of
+  containers, which need what a container is not given.
+- The first try failed, and not for a reason of boros: its package manager checks the lockfile against a
+  record that it keeps in the home of its user, and the container was given a home of its own. A gate
+  now keeps the home that the image gives its user.
+- With a real Docker: a container is gone half a second after the job that started it is killed, in
+  each of the three ways a job can be: its starter, the client of Docker, or both at once.
+- 44 deliberate wrong changes, to the way Docker is told to hold a container, to the round of gates and
+  to the export of the files, are all caught by the tests.
+
 ## After the phases: stopping a stream and taking it up again
 
 Record 0017 has the rules. What checking them showed:

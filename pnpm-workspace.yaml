@@ -7,6 +7,7 @@ overrides:
   "@anthropic-ai/sandbox-runtime>zod": "4.6.7"
 allowBuilds:
   "@embedded-postgres/darwin-arm64": true
+  "@embedded-postgres/linux-arm64": true
   "@embedded-postgres/linux-x64": true
 minimumReleaseAgeExclude:
   - "@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.354"

@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Application, ProjectConfig, UnderWay, Work } from "@boros/application";
+import { checkContainer, containerFor } from "@boros/container-docker";
 import { CommandGates } from "@boros/gates-command";
 import { nodeJob } from "@boros/jobs";
 import { InstantSchema } from "@boros/kernel";
@@ -65,7 +66,9 @@ export function compose({ dataDir, project, others, settings, database }: Instal
   // The gates run what an agent wrote, so they are held to the limits of a run.
   const held = isolation.gates === "sandboxed" ? { wrap: sandboxFor(isolation) } : {};
   const runtime = new ProcessRuntime(join(dataDir, RUNS_FOLDER), (dir) => nodeJob(RUNNER_MAIN, [dir]));
-  const gates = new CommandGates(join(dataDir, EVIDENCE_FOLDER), held);
+  // A project that names a container has its gates run in it, whatever holds the gates of the others.
+  const inContainer = { check: checkContainer, wrap: containerFor };
+  const gates = new CommandGates(join(dataDir, EVIDENCE_FOLDER), { ...held, inContainer });
   return {
     store:
       database === undefined ? new SqliteStore(join(dataDir, DATABASE_FILE)) : new PostgresStore(database),

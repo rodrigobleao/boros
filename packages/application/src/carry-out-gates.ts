@@ -1,0 +1,41 @@
+import type { Answer, GateOutcome } from "@boros/kernel";
+import { MAX_GATE_DETAIL_CHARS } from "@boros/kernel";
+import type { Application, PendingEffect } from "./ports.ts";
+import type { ProjectConfig } from "./project.ts";
+
+/** What stands where the start of the output of a gate was cut, so nobody takes the rest for all of it. */
+const CUT_MARK = "[the start of the output is not shown]\n";
+
+/** A failing check says what failed in its last lines, so the end of its output is what is kept. */
+function withTail(outcome: GateOutcome): GateOutcome {
+  if (outcome.kind === "passed" || outcome.detail.length <= MAX_GATE_DETAIL_CHARS) return outcome;
+  const kept = outcome.detail.slice(CUT_MARK.length - MAX_GATE_DETAIL_CHARS);
+  return { ...outcome, detail: `${CUT_MARK}${kept}` };
+}
+
+/**
+ * Runs the gates of a project on the work of a stream, and reports how they ended.
+ *
+ * In the workspace, the setup comes first: what the run changed may need installing before it can
+ * be checked. In a container the gates get a copy of what sealing would commit, and the container
+ * makes that copy ready by itself: the setup of the workspace is for the agent, and is no part of it.
+ */
+export async function carryOutGates(
+  app: Application,
+  project: ProjectConfig,
+  pending: PendingEffect,
+): Promise<Answer> {
+  const { stream } = pending;
+  const workspace = await app.workspaces.locate(project, stream);
+  const ref = { stream, id: pending.id };
+  const { environment, container } = project;
+  if (!container) {
+    const gates = [...project.setup, ...project.gates];
+    const outcome = await app.gates.run({ ref, workspace, gates, environment });
+    return { type: "ReportGates", outcome: withTail(outcome) };
+  }
+  const tree = await app.workspaces.export(project, stream);
+  const inContainer = { container, tree };
+  const outcome = await app.gates.run({ ref, workspace, gates: project.gates, environment, inContainer });
+  return { type: "ReportGates", outcome: withTail(outcome) };
+}

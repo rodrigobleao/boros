@@ -199,12 +199,18 @@ isolation. Each runtime turns it into its own sandbox, and the
 commands of the gates, which run what the agent wrote, are held in a sandbox built from the same
 description.
 
+A project may name a container, and then its gates run there and not in the workspace. Each gate gets
+a container of its own, with a copy of the files that sealing would commit, no network and nothing else
+of the machine. What it writes is gone with the container, and the container ends with the job that
+started it. boros pulls no image: the one that the project names has to be on the machine. The setup of
+the project still makes the workspace ready for the agent, and the container makes its own copy ready.
+
 Nothing found in a workspace may choose a program that boros runs. No settings or hooks are loaded from
 it, and git is told where the data of a workspace is instead of believing the `.git` file of the
 folder, and runs no hook and no watcher.
 
 `docs/adr/0013-fences-around-the-work-of-an-agent.md` has the reasons, and says what these fences are
-not.
+not. `docs/adr/0019-the-gates-of-a-project-may-run-in-a-container.md` has the ones of the container.
 
 ## Keeping the work
 

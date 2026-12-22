@@ -29,7 +29,10 @@ export type Bound = {
  * Git runs with no configuration of the machine or of the user: no signing, no aliases. The same
  * command gives the same result on every machine.
  */
-function environment(bound: Bound | undefined): Record<string, string> {
+function environment(
+  bound: Bound | undefined,
+  more: Readonly<Record<string, string>>,
+): Record<string, string> {
   return {
     PATH: process.env["PATH"] ?? "",
     GIT_CONFIG_GLOBAL: "/dev/null",
@@ -40,6 +43,7 @@ function environment(bound: Bound | undefined): Record<string, string> {
     GIT_COMMITTER_NAME: AUTHOR_NAME,
     GIT_COMMITTER_EMAIL: AUTHOR_EMAIL,
     ...(bound ? { GIT_DIR: bound.gitDir, GIT_WORK_TREE: bound.workTree } : {}),
+    ...more,
   };
 }
 
@@ -48,9 +52,18 @@ export type GitResult = {
   readonly output: string;
 };
 
-/** Runs git and answers whether it succeeded. For questions whose answer is the exit status. */
-export function git(cwd: string, args: readonly string[], bound?: Bound): Promise<GitResult> {
-  const options = { cwd, env: environment(bound), timeout: GIT_TIMEOUT_MS, maxBuffer: MAX_OUTPUT_BYTES };
+/**
+ * Runs git and answers whether it succeeded. For questions whose answer is the exit status. `more`
+ * are variables for this one call, such as an index other than the one of the checkout.
+ */
+export function git(
+  cwd: string,
+  args: readonly string[],
+  bound?: Bound,
+  more: Readonly<Record<string, string>> = {},
+): Promise<GitResult> {
+  const env = environment(bound, more);
+  const options = { cwd, env, timeout: GIT_TIMEOUT_MS, maxBuffer: MAX_OUTPUT_BYTES };
   return new Promise((resolve) => {
     execFile("git", [...NO_PROGRAMS, ...args], options, (error, stdout, stderr) => {
       resolve({ ok: !error, output: error ? `${stdout}${stderr}`.trim() : stdout.trim() });
@@ -59,8 +72,13 @@ export function git(cwd: string, args: readonly string[], bound?: Bound): Promis
 }
 
 /** Runs git and answers what it printed. Throws when git fails, with what it said. */
-export async function gitOutput(cwd: string, args: readonly string[], bound?: Bound): Promise<string> {
-  const result = await git(cwd, args, bound);
+export async function gitOutput(
+  cwd: string,
+  args: readonly string[],
+  bound?: Bound,
+  more: Readonly<Record<string, string>> = {},
+): Promise<string> {
+  const result = await git(cwd, args, bound, more);
   if (!result.ok) throw new Error(`git ${args.join(" ")} failed in ${cwd}: ${result.output}`);
   return result.output;
 }

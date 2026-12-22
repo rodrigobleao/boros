@@ -9,6 +9,7 @@ import {
   type StreamId,
 } from "@boros/kernel";
 import { checkoutAt, restoreLink } from "./checkout.ts";
+import { exportTree } from "./export.ts";
 import { type Bound, git, gitOutput } from "./git.ts";
 
 /** Every stream works on its own branch, under this prefix. */
@@ -25,6 +26,12 @@ const ENTRY_END = "\0";
 
 /** How git separates the lines added, the lines removed and the path of each file of a change. */
 const FIELD_SEPARATOR = "\t";
+
+/**
+ * The folder, beside the workspaces, that holds the files of each stream as sealing would commit
+ * them. No stream can have this name: the name of a stream starts with a letter or a digit.
+ */
+const EXPORTS_FOLDER = ".exports";
 
 /** Lock files that git creates in the data of a workspace while it writes. */
 const WORKSPACE_LOCKS = ["index.lock", "HEAD.lock"];
@@ -266,6 +273,13 @@ export class GitWorkspaces implements Workspaces {
       await outputInside(checkout, ["commit", "--quiet", "--message", messageOf(label, trailer)]);
     }
     return headOf(checkout);
+  }
+
+  async export(project: ProjectConfig, stream: StreamId): Promise<string> {
+    const checkout = await this.existing(project, stream);
+    const into = join(this.workspacesDir, EXPORTS_FOLDER, stream);
+    await exportTree(checkout, into);
+    return into;
   }
 
   async changes(project: ProjectConfig, _stream: StreamId, head: CommitId): Promise<Change> {

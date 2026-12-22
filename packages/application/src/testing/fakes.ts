@@ -142,6 +142,11 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
     return { stream, path: `memory://${stream}` };
   }
 
+  async export(_project: ProjectConfig, stream: StreamId): Promise<string> {
+    this.opened.push(`export ${stream}`);
+    return `memory://${stream}/tree`;
+  }
+
   async resume(run: EffectRef): Promise<RunReport | undefined> {
     return this.remembers ? this.reports.get(run.id) : undefined;
   }

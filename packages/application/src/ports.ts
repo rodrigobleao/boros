@@ -17,7 +17,7 @@ import type {
   StreamId,
 } from "@boros/kernel";
 import type { Notice } from "./notice.ts";
-import type { GateSpec, ProjectConfig } from "./project.ts";
+import type { Container, GateSpec, ProjectConfig } from "./project.ts";
 import type { EffectRef, Isolation, RunReport, RunRequest } from "./run-contract.ts";
 
 /** The clock, as a port: the application asks for the time and never reads it by itself. */
@@ -140,6 +140,12 @@ export interface Workspaces {
   /** The workspace as the last run left it. It has to exist. */
   locate(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef>;
   /**
+   * Writes the files of the stream as sealing the step would commit them into a folder of its own,
+   * and answers that folder: what the workspace holds now, without what the project ignores. The
+   * workspace and the branch are left as they are. Asked again, the folder is written again.
+   */
+  export(project: ProjectConfig, stream: StreamId): Promise<string>;
+  /**
    * Commits what the run changed, as one commit that boros makes, and answers the commit the branch
    * is at. A commit that the run made by itself is folded into it.
    */
@@ -183,6 +189,11 @@ export type GateRequest = {
   readonly gates: readonly GateSpec[];
   /** Variables of the project that every command gets. */
   readonly environment: Readonly<Record<string, string>>;
+  /**
+   * Present when the gates run in a container and not in the workspace: the container of the
+   * project, and the folder that holds the files of the stream as sealing would commit them.
+   */
+  readonly inContainer?: { readonly container: Container; readonly tree: string };
 };
 
 /** Runs the gates of a project on a workspace, and keeps what each one printed as evidence. */

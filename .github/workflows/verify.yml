@@ -25,4 +25,7 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # boros pulls no image, and neither do its tests: the ones of containers run in this one when it
+      # is here, named by its content.
+      - run: docker pull busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
       - run: pnpm verify

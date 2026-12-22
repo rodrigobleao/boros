@@ -1,1 +1,1 @@
-export { CommandGates } from "./command-gates.ts";
+export { CommandGates, type ContainerRunner, type GateOptions } from "./command-gates.ts";

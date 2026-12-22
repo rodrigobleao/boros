@@ -53,6 +53,7 @@ export function mortal(ports: Ports, death: Death): { ports: Ports; died: Promis
       prepare: (project, stream) => alive(() => ports.prepare(project, stream)),
       reopen: (project, stream) => alive(() => ports.reopen(project, stream)),
       locate: (project, stream) => alive(() => ports.locate(project, stream)),
+      export: (project, stream) => alive(() => ports.export(project, stream)),
       seal: (project, stream, label) => guarded(() => ports.seal(project, stream, label)),
       changes: (project, stream, head) => alive(() => ports.changes(project, stream, head)),
       integrate: (project, stream, verified) => guarded(() => ports.integrate(project, stream, verified)),

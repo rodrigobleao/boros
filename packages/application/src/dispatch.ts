@@ -3,13 +3,12 @@ import {
   type Change,
   CommandIdSchema,
   type CommandMeta,
-  type GateOutcome,
   MAX_CHANGED_PATH_CHARS,
   MAX_CHANGED_PATHS,
-  MAX_GATE_DETAIL_CHARS,
   MAX_SUMMARY_CHARS,
   type StreamCommand,
 } from "@boros/kernel";
+import { carryOutGates } from "./carry-out-gates.ts";
 import { carryOutPlanning } from "./carry-out-planning.ts";
 import { carryOutReview } from "./carry-out-review.ts";
 import { carryOutRun } from "./carry-out-run.ts";
@@ -28,16 +27,6 @@ const MAX_EFFECT_ATTEMPTS = 3;
 type Attempt =
   | { readonly kind: "done"; readonly answer: Answer | undefined }
   | { readonly kind: "failed"; readonly why: string };
-
-/** What stands where the start of the output of a gate was cut, so nobody takes the rest for all of it. */
-const CUT_MARK = "[the start of the output is not shown]\n";
-
-/** A failing check says what failed in its last lines, so the end of its output is what is kept. */
-function withTail(outcome: GateOutcome): GateOutcome {
-  if (outcome.kind === "passed" || outcome.detail.length <= MAX_GATE_DETAIL_CHARS) return outcome;
-  const kept = outcome.detail.slice(CUT_MARK.length - MAX_GATE_DETAIL_CHARS);
-  return { ...outcome, detail: `${CUT_MARK}${kept}` };
-}
 
 /**
  * What of a change fits in a report. A file that does not fit is counted, never dropped in silence
@@ -117,14 +106,8 @@ async function perform(app: Application, pending: PendingEffect): Promise<Answer
       return carryOutPlanning(app, project, pending, effect);
     case "ExecuteRun":
       return carryOutRun(app, project, pending, effect);
-    case "RunGates": {
-      const workspace = await app.workspaces.locate(project, stream);
-      const ref = { stream, id: pending.id };
-      // The setup comes first: what the run changed may need installing before it can be checked.
-      const gates = [...project.setup, ...project.gates];
-      const outcome = await app.gates.run({ ref, workspace, gates, environment: project.environment });
-      return { type: "ReportGates", outcome: withTail(outcome) };
-    }
+    case "RunGates":
+      return carryOutGates(app, project, pending);
     case "SealStep": {
       const { step, attempt, title } = effect;
       const by = await app.store.transaction(async (tx) => madeBy(await tx.eventsOf(stream), step));

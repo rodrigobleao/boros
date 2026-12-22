@@ -70,9 +70,19 @@ function folderNameOf(position: number, gate: GateSpec): string {
  * printed as evidence. Asked again under the same name, a round goes on from where it was: a gate
  * that ended is not run again, and one still running is waited for.
  */
+/** How the gates of a project that asks for a container are run in one. */
+export type ContainerRunner = {
+  /** Fails, saying why, when the container of the round cannot be run on this machine. */
+  check(request: GateRequest): Promise<void>;
+  /** How each command of the round is held in a container of its own. */
+  wrap(request: GateRequest): ExecWrapper;
+};
+
 export type GateOptions = {
   /** How each command is held in: a sandbox, for example. Run as it is when not given. */
   readonly wrap?: ExecWrapper;
+  /** The way to run a round in a container, for the projects that ask for one. */
+  readonly inContainer?: ContainerRunner;
   /** The longest that a round goes without looking at a command it waits for. */
   readonly slowestPollMs?: number;
 };
@@ -92,8 +102,22 @@ export class CommandGates implements GateRunner {
     return join(this.evidenceDir, ref.stream, ref.id);
   }
 
+  /**
+   * How the commands of a round are held in. A round that asks for a container gets one or does not
+   * run: it is never run with less than it asked for.
+   */
+  private async holdFor(request: GateRequest): Promise<ExecWrapper | undefined> {
+    if (!request.inContainer) return this.options.wrap;
+    const runner = this.options.inContainer;
+    if (!runner)
+      throw new Error("The project wants its gates in a container, and boros was given no way to run one.");
+    await runner.check(request);
+    return runner.wrap(request);
+  }
+
   async run(request: GateRequest): Promise<GateOutcome> {
     const folder = this.folderOf(request.ref);
+    const hold = await this.holdFor(request);
     for (const [index, gate] of request.gates.entries()) {
       const dir = join(folder, folderNameOf(index + 1, gate));
       const [program, ...args] = gate.command;
@@ -106,7 +130,7 @@ export class CommandGates implements GateRunner {
         env: { ...environment(), ...request.environment },
         timeoutMs: gate.timeoutMs,
       };
-      const held = this.options.wrap?.(spec, dir) ?? spec;
+      const held = hold?.(spec, dir) ?? spec;
       // Every gate of the round shares the mark of the round, so that stopping the round stops them all.
       const result = await runCommand(dir, held, this.options.slowestPollMs, stopMarkOf(folder));
       if (!result) throw new Error(`The gate ${gate.name} ended without saying how. Its folder is ${dir}.`);

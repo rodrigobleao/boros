@@ -2,7 +2,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type GateRequest, type GateSpec, GateSpecSchema } from "@boros/application";
+import { ContainerSchema, type GateRequest, type GateSpec, GateSpecSchema } from "@boros/application";
+import type { ExecSpec } from "@boros/jobs";
 import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { afterAll, describe, expect, it } from "vitest";
 import { CommandGates } from "./command-gates.ts";
@@ -155,5 +156,62 @@ describe("a round of gates that is told to stop", () => {
   it("leaves the other rounds as they were", async () => {
     await gates.stop(round([gate("tests", NOTHING)]).ref);
     expect(await gates.run(round([gate("tests", NOTHING)]))).toEqual({ kind: "passed" });
+  });
+});
+
+describe("a round of gates that asks for a container", () => {
+  const inContainer = {
+    container: ContainerSchema.parse({ image: "tools:1" }),
+    tree: join(folder, "tree"),
+  };
+  /** A stand-in for a container: it runs the command as it is, and leaves a note that it was asked. */
+  const noted: string[] = [];
+  const runner = {
+    check: async (request: GateRequest) => {
+      noted.push(`check ${request.inContainer?.container.image}`);
+      if (request.inContainer?.container.image === "missing:1")
+        throw new Error("The image missing:1 is not here.");
+    },
+    wrap: (request: GateRequest) => (spec: ExecSpec) => {
+      noted.push(`wrap ${request.inContainer?.tree}`);
+      return { ...spec, env: { ...spec.env, HELD_IN: "a container" } };
+    },
+  };
+  const held = new CommandGates(evidence, { slowestPollMs: 50, wrap: () => never(), inContainer: runner });
+  function never(): never {
+    throw new Error("The round was held by what holds the rounds that ask for no container.");
+  }
+
+  it("has each of its commands held by the container, after the container was checked once", async () => {
+    noted.length = 0;
+    const asksWhere = 'process.exit(process.env.HELD_IN === "a container" ? 0 : 1)';
+    const outcome = await held.run({
+      ...round([gate("one", asksWhere), gate("two", asksWhere)]),
+      inContainer,
+    });
+    expect(outcome).toEqual({ kind: "passed" });
+    expect(noted).toEqual(["check tools:1", `wrap ${inContainer.tree}`, `wrap ${inContainer.tree}`]);
+  });
+
+  it("does not start when the container cannot be run, and says why as its own failure", async () => {
+    const marker = join(folder, "container-missing.txt");
+    const missing = { ...inContainer, container: ContainerSchema.parse({ image: "missing:1" }) };
+    const asked = { ...round([gate("tests", countingIn(marker))]), inContainer: missing };
+    await expect(held.run(asked)).rejects.toThrow("The image missing:1 is not here.");
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it("is never run with less than it asked for: without a way to run a container it does not run", async () => {
+    const marker = join(folder, "container-none.txt");
+    const asked = { ...round([gate("tests", countingIn(marker))]), inContainer };
+    await expect(gates.run(asked)).rejects.toThrow("was given no way to run one");
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it("leaves a round that asks for none held as before", async () => {
+    const plain = new CommandGates(evidence, { slowestPollMs: 50, inContainer: runner });
+    noted.length = 0;
+    expect(await plain.run(round([gate("tests", NOTHING)]))).toEqual({ kind: "passed" });
+    expect(noted).toEqual([]);
   });
 });

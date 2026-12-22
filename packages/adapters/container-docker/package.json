@@ -1,0 +1,20 @@
+{
+  "name": "@boros/container-docker",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Runs each gate of a project in a container of its own, with Docker, on a copy of the files of the stream.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@boros/application": "workspace:*",
+    "@boros/jobs": "workspace:*",
+    "@boros/kernel": "workspace:*",
+    "zod": "4.6.7"
+  }
+}

@@ -1,0 +1,5 @@
+# The one image built from this folder needs three files. Nothing else is sent to Docker.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml

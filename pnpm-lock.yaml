@@ -204,6 +204,21 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(vite@8.4.4(@types/node@24.19.5)(yaml@2.9.1))
 
+  packages/adapters/container-docker:
+    dependencies:
+      '@boros/application':
+        specifier: workspace:*
+        version: link:../../application
+      '@boros/jobs':
+        specifier: workspace:*
+        version: link:../../jobs
+      '@boros/kernel':
+        specifier: workspace:*
+        version: link:../../kernel
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+
   packages/adapters/gates-command:
     dependencies:
       '@boros/application':
@@ -366,6 +381,9 @@ importers:
       '@boros/application':
         specifier: workspace:*
         version: link:../application
+      '@boros/container-docker':
+        specifier: workspace:*
+        version: link:../adapters/container-docker
       '@boros/gates-command':
         specifier: workspace:*
         version: link:../adapters/gates-command

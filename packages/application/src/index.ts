@@ -29,7 +29,14 @@ export type {
   Workspaces,
   WorkTransaction,
 } from "./ports.ts";
-export { type GateSpec, GateSpecSchema, type ProjectConfig, ProjectConfigSchema } from "./project.ts";
+export {
+  type Container,
+  ContainerSchema,
+  type GateSpec,
+  GateSpecSchema,
+  type ProjectConfig,
+  ProjectConfigSchema,
+} from "./project.ts";
 export type { QuotaReader, QuotaReading, QuotaWindow } from "./quota.ts";
 export { reportOf, type WorkReport, WorkReportSchema } from "./report.ts";
 export { type ReviewBriefInput, reviewBriefOf } from "./review-brief.ts";
