@@ -2,12 +2,14 @@ import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { ProjectConfig, SealLabel, WorkspaceRef, Workspaces } from "@boros/application";
 import type { Change, CommitId, IntegrationOutcome, StreamId } from "@boros/kernel";
+import { changeSince } from "./changes.ts";
 import { checkoutAt, headOf, restoreLink } from "./checkout.ts";
 import { exportTree } from "./export.ts";
 import { type Bound, git, gitOutput } from "./git.ts";
 import { integrateStream } from "./integrate.ts";
 import { writePatch } from "./patch.ts";
 import { REBASE_RETRIES, type Retries } from "./rebase.ts";
+import { followRemote, REMOTE_RETRIES, remoteOf } from "./remote.ts";
 
 /** Every stream works on its own branch, under this prefix. */
 const BRANCH_PREFIX = "boros/";
@@ -20,9 +22,6 @@ const MODEL_TRAILER = "Boros-Model";
 
 /** What ends each entry when git is asked for a list that a program reads. */
 const ENTRY_END = "\0";
-
-/** How git separates the lines added, the lines removed and the path of each file of a change. */
-const FIELD_SEPARATOR = "\t";
 
 /**
  * The folder, beside the workspaces, that holds the files of each stream as sealing would commit
@@ -59,57 +58,6 @@ function messageOf(label: SealLabel, trailer: string): string {
   return `${oneLine(label.title)}\n\n${trailer}${madeBy}`;
 }
 
-/** Git prints its counts in base ten. */
-const DECIMAL = 10;
-
-/** A count of lines as git prints it. A file that is not text has none. */
-function countOf(printed: string): number {
-  const count = Number.parseInt(printed, DECIMAL);
-  return Number.isFinite(count) ? count : 0;
-}
-
-/** What git prints in place of a count of lines for a file that is not text. */
-const NOT_TEXT = "-";
-
-/** The letter git gives a file that the change brought in. Any other file was there before. */
-const ADDED = "A";
-
-/**
- * Reads what `git diff --name-status -z` printed, and answers the files that were there before the
- * change: the ones it changed and the ones it took away.
- */
-function thereBefore(nameStatus: string): Set<string> {
-  const fields = nameStatus.split(ENTRY_END);
-  const before = new Set<string>();
-  for (let index = 0; index + 1 < fields.length; index += 2) {
-    const path = fields[index + 1];
-    if (path !== undefined && path.length > 0 && fields[index] !== ADDED) before.add(path);
-  }
-  return before;
-}
-
-/**
- * Reads what `git diff --numstat -z` printed: for each file the lines added, the lines removed and
- * the path, as it is. A rename is told as one file that went and one that came. A file lost
- * something when lines of it are gone. For a file that is not text git counts no lines, so one that
- * was there before is taken to have lost something: nothing says it did not.
- */
-function changeOf(numstat: string, before: ReadonlySet<string>): Change {
-  const paths: string[] = [];
-  const tookFrom: string[] = [];
-  let lines = 0;
-  for (const entry of numstat.split(ENTRY_END)) {
-    const [added, removed, ...rest] = entry.split(FIELD_SEPARATOR);
-    const path = rest.join(FIELD_SEPARATOR);
-    if (added === undefined || removed === undefined || path.length === 0) continue;
-    paths.push(path);
-    lines += countOf(added) + countOf(removed);
-    const lost = removed === NOT_TEXT ? before.has(path) : countOf(removed) > 0;
-    if (lost) tookFrom.push(path);
-  }
-  return { paths, lines, tookFrom };
-}
-
 /** Git in a workspace, told by boros where the data of the workspace is. */
 function inside(checkout: Bound, args: readonly string[]) {
   return git(checkout.workTree, args, checkout);
@@ -123,20 +71,30 @@ function outputInside(checkout: Bound, args: readonly string[]): Promise<string>
  * Workspaces as git worktrees of the bare repository that boros owns for the project. The trunk is
  * never checked out anywhere: it advances by moving its reference, and only if nobody moved it in
  * the meantime. Every operation may be repeated after a crash and leaves the same result.
+ *
+ * A project that is kept somewhere else has its trunk there, and the one here follows it: it is
+ * read before a stream starts and before one enters, and a stream enters there first.
  */
 export class GitWorkspaces implements Workspaces {
   private readonly workspacesDir: string;
   private readonly retries: Retries;
+  private readonly remoteRetries: Retries;
   /** The last operation on each repository that the others must not overlap. */
   private readonly turns = new Map<string, Promise<unknown>>();
 
   /**
    * `workspacesDir` is the folder that holds one workspace per stream. `retries` says how a rebase
-   * that git could not carry out is tried again.
+   * that git could not carry out is tried again, and `remoteRetries` how a remote that did not
+   * answer is asked again.
    */
-  constructor(workspacesDir: string, retries: Retries = REBASE_RETRIES) {
+  constructor(
+    workspacesDir: string,
+    retries: Retries = REBASE_RETRIES,
+    remoteRetries: Retries = REMOTE_RETRIES,
+  ) {
     this.workspacesDir = resolve(workspacesDir);
     this.retries = retries;
+    this.remoteRetries = remoteRetries;
   }
 
   private pathOf(stream: StreamId): string {
@@ -179,6 +137,9 @@ export class GitWorkspaces implements Workspaces {
     const hasBranch = (
       await git(project.repository, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])
     ).ok;
+    // A stream that starts now starts from what the remote holds now.
+    const remote = hasBranch ? undefined : remoteOf(project);
+    if (remote) await followRemote(project.repository, project.trunk, remote, this.remoteRetries);
     const add = hasBranch
       ? ["worktree", "add", "--quiet", path, branch]
       : ["worktree", "add", "--quiet", "-b", branch, path, project.trunk];
@@ -289,13 +250,8 @@ export class GitWorkspaces implements Workspaces {
     return this.patchOf(stream);
   }
 
-  async changes(project: ProjectConfig, _stream: StreamId, head: CommitId): Promise<Change> {
-    // Three dots: what the commit changed since its branch left the trunk, whatever the trunk did since.
-    const range = `${project.trunk}...${head}`;
-    const plain = ["-z", "--no-renames", "--no-ext-diff", "--no-textconv", range];
-    const counted = await gitOutput(project.repository, ["diff", "--numstat", ...plain]);
-    const named = await gitOutput(project.repository, ["diff", "--name-status", ...plain]);
-    return changeOf(counted, thereBefore(named));
+  changes(project: ProjectConfig, _stream: StreamId, head: CommitId): Promise<Change> {
+    return changeSince(project.repository, project.trunk, head);
   }
 
   integrate(project: ProjectConfig, stream: StreamId, verified: CommitId): Promise<IntegrationOutcome> {
@@ -316,8 +272,10 @@ export class GitWorkspaces implements Workspaces {
       branch: `${BRANCH_PREFIX}${stream}`,
     };
     const { repository, trunk } = project;
+    const { retries, remoteRetries } = this;
+    const remote = remoteOf(project);
     return integrateStream(
-      { repository, trunk, stream, checkout, leftovers, retries: this.retries },
+      { repository, trunk, stream, checkout, leftovers, retries, remote, remoteRetries },
       verified,
     );
   }

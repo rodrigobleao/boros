@@ -54,16 +54,18 @@ export type GitResult = {
 
 /**
  * Runs git and answers whether it succeeded. For questions whose answer is the exit status. `more`
- * are variables for this one call, such as an index other than the one of the checkout.
+ * are variables for this one call, such as an index other than the one of the checkout. `timeoutMs`
+ * is how long the call may take, for the few that work with another machine.
  */
 export function git(
   cwd: string,
   args: readonly string[],
   bound?: Bound,
   more: Readonly<Record<string, string>> = {},
+  timeoutMs: number = GIT_TIMEOUT_MS,
 ): Promise<GitResult> {
   const env = environment(bound, more);
-  const options = { cwd, env, timeout: GIT_TIMEOUT_MS, maxBuffer: MAX_OUTPUT_BYTES };
+  const options = { cwd, env, timeout: timeoutMs, maxBuffer: MAX_OUTPUT_BYTES };
   return new Promise((resolve) => {
     execFile("git", [...NO_PROGRAMS, ...args], options, (error, stdout, stderr) => {
       resolve({ ok: !error, output: error ? `${stdout}${stderr}`.trim() : stdout.trim() });
