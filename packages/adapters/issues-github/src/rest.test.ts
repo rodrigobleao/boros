@@ -1,0 +1,162 @@
+import { createServer } from "node:http";
+import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
+import { call, listOf, type Paging, type Reach } from "./rest.ts";
+import { REPOSITORY, type Stage, stages } from "./testing/shop.ts";
+
+const stage = stages();
+afterEach(() => stage.close());
+
+const ISSUES = `/repos/${REPOSITORY}/issues`;
+
+function reachOf({ github }: Stage, more: Partial<Reach & Paging> = {}): Reach & Paging {
+  return { api: github.url, token: github.token, timeoutMs: 5_000, pageSize: 100, maxPages: 10, ...more };
+}
+
+const NumbersSchema = z.array(z.object({ number: z.number() }));
+
+describe("a call to GitHub", () => {
+  it("carries the secret, the name of boros, and the form and the version of the answers it reads", async () => {
+    const opened = await stage.open();
+    await call(reachOf(opened), "GET", ISSUES);
+
+    expect(opened.github.asked()).toEqual([`GET ${ISSUES}`]);
+    expect(opened.github.calls[0]?.headers).toMatchObject({
+      authorization: `Bearer ${opened.github.token}`,
+      accept: "application/vnd.github+json",
+      "user-agent": "boros",
+      "x-github-api-version": "2022-11-28",
+    });
+  });
+
+  it("writes what it is given, and says that it is JSON", async () => {
+    const opened = await stage.open();
+    opened.github.open(REPOSITORY);
+    const written = JSON.stringify({ body: "A comment." });
+    const answered = await call(reachOf(opened), "POST", `${ISSUES}/1/comments`, written);
+
+    expect(answered).toEqual({ id: 1, body: "A comment." });
+    expect(opened.github.calls[0]).toMatchObject({ method: "POST", body: written });
+    expect(opened.github.calls[0]?.headers["content-type"]).toBe("application/json");
+    expect(opened.github.issuesOf(REPOSITORY)[0]?.comments).toEqual(["A comment."]);
+  });
+
+  it("answers what GitHub answered", async () => {
+    const opened = await stage.open();
+    opened.github.open(REPOSITORY, { title: "Sell books" });
+    expect(await call(reachOf(opened), "GET", ISSUES)).toMatchObject([{ number: 1, title: "Sell books" }]);
+  });
+
+  it("is an error that names the call and what GitHub said of it, on one line", async () => {
+    const opened = await stage.open();
+    opened.github.answer = () => ({ status: 403, body: { message: " API rate limit\n  exceeded. " } });
+    await expect(call(reachOf(opened), "GET", ISSUES)).rejects.toThrow(
+      new Error(`GitHub answered 403 to GET ${ISSUES}: API rate limit exceeded.`),
+    );
+  });
+
+  it("repeats a sentence of what GitHub said, and never a page", async () => {
+    const opened = await stage.open();
+    opened.github.answer = () => ({ status: 422, body: { message: "x".repeat(300) } });
+    await expect(call(reachOf(opened), "GET", ISSUES)).rejects.toThrow(
+      new Error(`GitHub answered 422 to GET ${ISSUES}: ${"x".repeat(200)}`),
+    );
+  });
+
+  it("is an error that names the call alone when GitHub said nothing that can be read", async () => {
+    const opened = await stage.open();
+    opened.github.answer = () => ({ status: 502, body: "<html>Bad gateway</html>" });
+    await expect(call(reachOf(opened), "GET", ISSUES)).rejects.toThrow(
+      new Error(`GitHub answered 502 to GET ${ISSUES}`),
+    );
+  });
+
+  it("never says the secret, also when the answer says it back", async () => {
+    const opened = await stage.open();
+    const { token } = opened.github;
+    opened.github.answer = () => ({ status: 401, body: { message: `Bad credentials: ${token} ${token}` } });
+    await expect(call(reachOf(opened), "GET", ISSUES)).rejects.toThrow(
+      new Error(`GitHub answered 401 to GET ${ISSUES}: Bad credentials: [the secret] [the secret]`),
+    );
+  });
+
+  it("does not follow GitHub to another address", async () => {
+    const opened = await stage.open();
+    opened.github.answer = (asked) =>
+      asked.path === ISSUES ? { status: 302, headers: { location: "/elsewhere" } } : undefined;
+    await expect(call(reachOf(opened), "GET", ISSUES)).rejects.toThrow(
+      new Error(`GitHub gave no answer to GET ${ISSUES}: unexpected redirect`),
+    );
+    expect(opened.github.asked()).toEqual([`GET ${ISSUES}`]);
+  });
+
+  it("is given up when GitHub does not answer in time", async () => {
+    const opened = await stage.open();
+    opened.github.answer = () => "silence";
+    await expect(call(reachOf(opened, { timeoutMs: 100 }), "GET", ISSUES)).rejects.toThrow(
+      new Error(`GitHub gave no answer to GET ${ISSUES}: The operation was aborted due to timeout`),
+    );
+  });
+
+  it("says what failed underneath when GitHub cannot be reached", async () => {
+    const gone = createServer();
+    await new Promise<void>((resolve) => gone.listen(0, "127.0.0.1", resolve));
+    const address = gone.address();
+    const port = typeof address === "object" && address !== null ? address.port : 0;
+    await new Promise((resolve) => gone.close(resolve));
+
+    const reach = { api: `http://127.0.0.1:${port}`, token: "a-secret", timeoutMs: 5_000 };
+    await expect(call(reach, "GET", ISSUES)).rejects.toThrow(
+      new Error(`GitHub gave no answer to GET ${ISSUES}: connect ECONNREFUSED 127.0.0.1:${port}`),
+    );
+  });
+
+  it("answers nothing when GitHub took the call and sent back no JSON", async () => {
+    const opened = await stage.open();
+    opened.github.answer = () => ({ status: 200, body: "done" });
+    expect(await call(reachOf(opened), "GET", ISSUES)).toBeUndefined();
+  });
+});
+
+describe("a list of GitHub", () => {
+  it("is asked for page by page, by the number of the page, until a page comes back short", async () => {
+    const opened = await stage.open();
+    for (let issue = 0; issue < 5; issue++) opened.github.open(REPOSITORY);
+    const filters = { state: "open", direction: "asc" };
+    const listed = await listOf(reachOf(opened, { pageSize: 2 }), ISSUES, filters, NumbersSchema);
+
+    expect(listed.map((issue) => issue.number)).toEqual([1, 2, 3, 4, 5]);
+    expect(opened.github.asked()).toEqual([
+      `GET ${ISSUES}?state=open&direction=asc&per_page=2&page=1`,
+      `GET ${ISSUES}?state=open&direction=asc&per_page=2&page=2`,
+      `GET ${ISSUES}?state=open&direction=asc&per_page=2&page=3`,
+    ]);
+  });
+
+  it("goes on after a page that is full, and ends at the first that is not, also when that one is empty", async () => {
+    const opened = await stage.open();
+    for (let issue = 0; issue < 4; issue++) opened.github.open(REPOSITORY);
+    const listed = await listOf(reachOf(opened, { pageSize: 2 }), ISSUES, {}, NumbersSchema);
+
+    expect(listed).toHaveLength(4);
+    expect(opened.github.calls).toHaveLength(3);
+  });
+
+  it("is read for as many pages as it may be, and no further", async () => {
+    const opened = await stage.open();
+    for (let issue = 0; issue < 7; issue++) opened.github.open(REPOSITORY);
+    const few = reachOf(opened, { pageSize: 2, maxPages: 2 });
+    const listed = await listOf(few, ISSUES, { direction: "asc" }, NumbersSchema);
+
+    expect(listed.map((issue) => issue.number)).toEqual([1, 2, 3, 4]);
+    expect(opened.github.calls).toHaveLength(2);
+  });
+
+  it("is an error when GitHub answers something that is not the list", async () => {
+    const opened = await stage.open();
+    opened.github.answer = () => ({ status: 200, body: { message: "Moved." } });
+    await expect(listOf(reachOf(opened), ISSUES, {}, NumbersSchema)).rejects.toThrow(
+      new Error(`GitHub answered GET ${ISSUES} with something that is not the list it was asked for.`),
+    );
+  });
+});

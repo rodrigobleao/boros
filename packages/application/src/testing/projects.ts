@@ -15,5 +15,5 @@ export const TEST_PROJECT: ProjectConfig = ProjectConfigSchema.parse({
 });
 
 export function directoryOf(...projects: ProjectConfig[]): ProjectDirectory {
-  return { find: (id) => projects.find((project) => project.id === id) };
+  return { find: (id) => projects.find((project) => project.id === id), all: () => projects };
 }

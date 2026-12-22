@@ -16,6 +16,7 @@
     "@boros/code-map-builtin": "workspace:*",
     "@boros/container-docker": "workspace:*",
     "@boros/gates-command": "workspace:*",
+    "@boros/issues-github": "workspace:*",
     "@boros/jobs": "workspace:*",
     "@boros/kernel": "workspace:*",
     "@boros/notices-webhook": "workspace:*",

@@ -1,0 +1,203 @@
+import { createServer, type IncomingHttpHeaders, type Server, type ServerResponse } from "node:http";
+
+/** An issue as the server of the tests keeps it. */
+export type FakeIssue = {
+  readonly number: number;
+  title: string;
+  body: string;
+  /** Who opened it. Nobody, for an account that is gone. */
+  user: string | null;
+  labels: string[];
+  state: "open" | "closed";
+  stateReason: string | null;
+  pullRequest: boolean;
+  /** The texts of its comments, in the order they were written. */
+  readonly comments: string[];
+};
+
+/** A call that the server received. */
+export type FakeCall = {
+  readonly method: string;
+  /** The path with what was asked after it, as it was sent. */
+  readonly path: string;
+  readonly headers: IncomingHttpHeaders;
+  readonly body: string;
+};
+
+/** What the server answers when a test tells it to fail. `silence` is no answer at all. */
+export type FakeAnswer =
+  | "silence"
+  | { readonly status: number; readonly body?: unknown; readonly headers?: Readonly<Record<string, string>> };
+
+const LISTED = /^\/repos\/([^/]+\/[^/]+)\/issues$/;
+const COMMENTS = /^\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/comments$/;
+const ONE = /^\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)$/;
+
+/** What GitHub gives of a list when the call does not say how much. */
+const DEFAULT_PAGE_SIZE = 30;
+
+const NOT_FOUND = { status: 404, body: { message: "Not Found" } };
+
+function paged<Item>(items: readonly Item[], asked: URLSearchParams): Item[] {
+  const size = Number(asked.get("per_page") ?? DEFAULT_PAGE_SIZE);
+  const page = Math.max(1, Number(asked.get("page") ?? 1));
+  return items.slice((page - 1) * size, page * size);
+}
+
+/**
+ * A server on this machine that plays the few calls of GitHub that boros makes: the list of the
+ * issues of a repository, the comments of an issue, a new comment, and closing an issue. It takes
+ * one secret, and writes down every call.
+ */
+export class FakeGitHub {
+  /** Every call that arrived, in order, also the ones that were refused. */
+  readonly calls: FakeCall[] = [];
+  /** The secret that the server takes. A call with another is refused. */
+  token = "the-secret-of-the-test";
+  /** What the server answers in place of doing what it is asked, when a test wants it to fail. */
+  answer: (call: FakeCall) => FakeAnswer | undefined = () => undefined;
+  /** Whether the server gives only the issues it is asked for. One that does not gives them all. */
+  filters = true;
+  private readonly repositories = new Map<string, FakeIssue[]>();
+  private readonly server: Server;
+  private address = "";
+
+  private constructor() {
+    this.server = createServer((request, response) => {
+      const chunks: Buffer[] = [];
+      request.on("data", (chunk: Buffer) => chunks.push(chunk));
+      request.on("end", () => {
+        const call = {
+          method: request.method ?? "",
+          path: request.url ?? "",
+          headers: request.headers,
+          body: Buffer.concat(chunks).toString("utf8"),
+        };
+        this.calls.push(call);
+        this.reply(response, this.answer(call) ?? this.play(call));
+      });
+    });
+  }
+
+  static async start(): Promise<FakeGitHub> {
+    const github = new FakeGitHub();
+    await new Promise<void>((resolve) => github.server.listen(0, "127.0.0.1", resolve));
+    const address = github.server.address();
+    if (address === null || typeof address === "string") throw new Error("The server has no port.");
+    github.address = `http://127.0.0.1:${address.port}`;
+    return github;
+  }
+
+  /** Where the server listens. */
+  get url(): string {
+    return this.address;
+  }
+
+  async close(): Promise<void> {
+    this.server.closeAllConnections();
+    await new Promise((resolve) => this.server.close(resolve));
+  }
+
+  /** Someone opens an issue in a repository. Answers the issue, which a test may go on changing. */
+  open(repository: string, parts: Partial<Omit<FakeIssue, "number" | "comments">> = {}): FakeIssue {
+    const issues = this.repositories.get(repository) ?? [];
+    const issue: FakeIssue = {
+      number: issues.length + 1,
+      title: "Sell books",
+      body: "",
+      user: "ana",
+      labels: ["boros"],
+      state: "open",
+      stateReason: null,
+      pullRequest: false,
+      ...parts,
+      comments: [],
+    };
+    this.repositories.set(repository, [...issues, issue]);
+    return issue;
+  }
+
+  /** The issues of a repository, the oldest first. */
+  issuesOf(repository: string): readonly FakeIssue[] {
+    return this.repositories.get(repository) ?? [];
+  }
+
+  /** The calls that arrived, each as its method and its path. */
+  asked(): string[] {
+    return this.calls.map((call) => `${call.method} ${call.path}`);
+  }
+
+  private reply(response: ServerResponse, answer: FakeAnswer): void {
+    if (answer === "silence") return;
+    response.writeHead(answer.status, { "content-type": "application/json", ...answer.headers });
+    response.end(typeof answer.body === "string" ? answer.body : JSON.stringify(answer.body ?? {}));
+  }
+
+  private play(call: FakeCall): FakeAnswer {
+    if (call.headers.authorization !== `Bearer ${this.token}`) {
+      return { status: 401, body: { message: "Bad credentials" } };
+    }
+    const url = new URL(call.path, this.address);
+    const listed = LISTED.exec(url.pathname);
+    if (listed && call.method === "GET") return this.list(listed[1] ?? "", url.searchParams);
+    const one = COMMENTS.exec(url.pathname) ?? ONE.exec(url.pathname);
+    const issue = this.issuesOf(one?.[1] ?? "").find((each) => each.number === Number(one?.[2]));
+    if (!issue) return NOT_FOUND;
+    if (COMMENTS.test(url.pathname)) return this.comments(issue, call, url.searchParams);
+    return call.method === "PATCH" ? this.change(issue, call) : NOT_FOUND;
+  }
+
+  private list(repository: string, asked: URLSearchParams): FakeAnswer {
+    const label = asked.get("labels")?.toLowerCase();
+    const state = asked.get("state") ?? "open";
+    const wanted = this.issuesOf(repository).filter((issue) => {
+      if (!this.filters) return true;
+      const carries = label === undefined || issue.labels.some((each) => each.toLowerCase() === label);
+      return carries && (state === "all" || issue.state === state);
+    });
+    const ordered = asked.get("direction") === "asc" ? wanted : [...wanted].reverse();
+    const body = paged(ordered, asked).map((issue) => ({
+      number: issue.number,
+      state: issue.state,
+      title: issue.title,
+      body: issue.body === "" ? null : issue.body,
+      user: issue.user === null ? null : { login: issue.user },
+      labels: issue.labels.map((name) => ({ name })),
+      comments: issue.comments.length,
+      ...(issue.pullRequest ? { pull_request: { url: "https://example.test/pull" } } : {}),
+    }));
+    return { status: 200, body };
+  }
+
+  private comments(issue: FakeIssue, call: FakeCall, asked: URLSearchParams): FakeAnswer {
+    if (call.method === "GET") {
+      return { status: 200, body: paged(issue.comments, asked).map((body, id) => ({ id, body })) };
+    }
+    if (call.method !== "POST") return NOT_FOUND;
+    const written = this.written(call);
+    if (typeof written?.["body"] !== "string") return { status: 422, body: { message: "Validation Failed" } };
+    issue.comments.push(written["body"]);
+    return { status: 201, body: { id: issue.comments.length, body: written["body"] } };
+  }
+
+  private change(issue: FakeIssue, call: FakeCall): FakeAnswer {
+    const written = this.written(call);
+    if (written?.["state"] !== "closed") return { status: 422, body: { message: "Validation Failed" } };
+    issue.state = "closed";
+    issue.stateReason = typeof written["state_reason"] === "string" ? written["state_reason"] : "completed";
+    return { status: 200, body: { number: issue.number, state: issue.state } };
+  }
+
+  /** What a call wrote, when it wrote JSON and said so. */
+  private written(call: FakeCall): Record<string, unknown> | undefined {
+    if (call.headers["content-type"] !== "application/json") return undefined;
+    try {
+      const parsed: unknown = JSON.parse(call.body);
+      return typeof parsed === "object" && parsed !== null
+        ? Object.fromEntries(Object.entries(parsed))
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+}

@@ -1,5 +1,5 @@
 export { handClock, sequentialIds, tickingClock } from "./clocks.ts";
-export { type Death, mortal } from "./deaths.ts";
+export { type Death, mortal, mortalInbox } from "./deaths.ts";
 export {
   directoryOf,
   type FakeEnding,
@@ -9,6 +9,8 @@ export {
   type TestApplication,
   testApplication,
 } from "./fakes.ts";
+export { FakeInbox, waitingRequest } from "./inbox.ts";
+export { describeInbox, type InboxUnderTest } from "./inbox-contract.ts";
 export { MemoryStore } from "./memory-store.ts";
 export {
   fromOwner,

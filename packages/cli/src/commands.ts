@@ -34,6 +34,7 @@ import { z } from "zod";
 import { OWNER, SHORT_COMMIT_CHARS } from "./constants.ts";
 import { costShown, durationShown, tokensShown, usageShown } from "./format.ts";
 import { acquireInstanceLock } from "./instance-lock.ts";
+import { Readings } from "./readings.ts";
 
 const MS_PER_DAY = 86_400_000;
 
@@ -123,6 +124,8 @@ export async function work(app: Application, dataDir: string, wait = false): Pro
   try {
     // What a boros that died left under way for a stream that no longer waits for it is ended first.
     await stopStrays(app);
+    // What was asked of the projects outside boros is taken in before the work starts.
+    await new Readings(app).read();
     for (;;) {
       await runUntilIdle(app);
       const wake = wait ? await nextWake(app) : undefined;

@@ -9,6 +9,7 @@ import {
   type RunUsage,
   type StreamId,
 } from "@boros/kernel";
+import type { Inbox } from "../inbox.ts";
 import type { Notice } from "../notice.ts";
 import type {
   AgentRuntime,
@@ -39,6 +40,7 @@ import {
 } from "../run-contract.ts";
 import { sequentialIds, tickingClock } from "./clocks.ts";
 import { APPROVED, endingOf, type FakeEnding, ONE_STEP } from "./endings.ts";
+import { FakeInbox } from "./inbox.ts";
 import { MemoryStore } from "./memory-store.ts";
 import { directoryOf, TEST_POLICY, TEST_PROJECT } from "./projects.ts";
 
@@ -274,6 +276,7 @@ export function testApplication(parts: {
   clock?: Clock;
   project?: ProjectConfig;
   ports?: AgentRuntime & Workspaces & GateRunner & CodeMap;
+  inbox?: Inbox;
 }): TestApplication {
   const world = parts.world ?? new FakeWorld();
   const ports = parts.ports ?? world;
@@ -289,6 +292,7 @@ export function testApplication(parts: {
     underWay: world,
     notifier: world,
     codeMap: ports,
+    inbox: parts.inbox ?? new FakeInbox(),
     skills: {
       plan: "Use as few steps as the work has.",
       implement: "Leave your changes uncommitted.",

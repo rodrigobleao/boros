@@ -1,0 +1,19 @@
+{
+  "name": "@boros/issues-github",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The issues of a repository of GitHub as the place where boros is asked for work, and told how it ended.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@boros/application": "workspace:*",
+    "@boros/kernel": "workspace:*",
+    "zod": "4.6.7"
+  }
+}

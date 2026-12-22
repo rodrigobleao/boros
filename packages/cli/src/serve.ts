@@ -6,6 +6,7 @@ import { InstantSchema, MS_PER_DAY } from "@boros/kernel";
 import { parse, stringify } from "yaml";
 import { VERSION } from "./constants.ts";
 import { acquireInstanceLock } from "./instance-lock.ts";
+import { READING_EVERY_MS, Readings } from "./readings.ts";
 
 /** Only the owner of the file reads and writes it: it says who may call the API. */
 const ACCESS_FILE_MODE = 0o600;
@@ -105,13 +106,15 @@ export type Serving = {
 
 /**
  * Serves the API and works, as the one boros of a data folder, until it is closed. The work that
- * was under way goes on in its own processes, and the next boros finds it again.
+ * was under way goes on in its own processes, and the next boros finds it again. What is asked of
+ * the projects outside boros is read when it starts and then every `readingEveryMs`.
  */
 export async function serve(
   app: Application,
   dataDir: string,
   access: AccessFile,
   listen: string,
+  readingEveryMs: number = READING_EVERY_MS,
 ): Promise<Serving> {
   const separator = listen.lastIndexOf(":");
   const host = listen.slice(0, separator);
@@ -136,9 +139,12 @@ export async function serve(
     await stopStrays(app);
     const url = await listening(server, host, port);
     worker.wake();
+    // What is asked of the projects outside boros is read now and then, and wakes the work.
+    const readings = new Readings(app).every(readingEveryMs, () => worker.wake());
     return {
       url,
       close: async () => {
+        readings.stop();
         worker.stop();
         server.closeAllConnections();
         await new Promise((resolve) => server.close(resolve));

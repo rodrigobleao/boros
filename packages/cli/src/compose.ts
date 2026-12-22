@@ -16,6 +16,7 @@ import { SqliteStore } from "@boros/store-sqlite";
 import { GitWorkspaces } from "@boros/workspace-git";
 import { sayingWhy } from "./code-map.ts";
 import { DATABASE_FILE, EVIDENCE_FOLDER, RUNS_FOLDER, WORKSPACES_FOLDER } from "./constants.ts";
+import { withIssues } from "./issues.ts";
 import {
   deniedOnThisMachine,
   isolationOn,
@@ -84,12 +85,12 @@ export function compose({ dataDir, project, others, settings }: Installation): A
     clock: CLOCK,
     ids: { next: () => randomUUID() },
     policy,
-    projects: { find: (id) => projects.find((each) => each.id === id) },
+    projects: { find: (id) => projects.find((each) => each.id === id), all: () => projects },
     runtime,
     workspaces,
     gates,
     underWay: underWayOf(runtime, gates),
-    notifier: new WebhookNotifier(),
+    ...withIssues(new WebhookNotifier()),
     codeMap: sayingWhy(codeMap),
     skills: { plan: skill("plan"), implement: skill("implement"), review: skill("review") },
     isolation,

@@ -16,6 +16,7 @@ import type {
   StreamEvent,
   StreamId,
 } from "@boros/kernel";
+import type { Inbox } from "./inbox.ts";
 import type { Notice } from "./notice.ts";
 import type { Container, GateSpec, ProjectConfig } from "./project.ts";
 import type { EffectRef, Isolation, RunReport, RunRequest } from "./run-contract.ts";
@@ -251,6 +252,8 @@ export interface CodeMap {
 
 export interface ProjectDirectory {
   find(id: ProjectId): ProjectConfig | undefined;
+  /** Every project that this boros works on. */
+  all(): readonly ProjectConfig[];
 }
 
 /** Everything the use cases need. The entry point builds it once, with real adapters. */
@@ -268,6 +271,8 @@ export type Application = {
   readonly notifier: Notifier;
   /** Makes the map of a project for whoever plans a request of it, when the project asks for one. */
   readonly codeMap: CodeMap;
+  /** The place outside boros where work is asked of the projects. */
+  readonly inbox: Inbox;
   readonly skills: Skills;
   /** What every run may touch besides its own workspace. */
   readonly isolation: Isolation;

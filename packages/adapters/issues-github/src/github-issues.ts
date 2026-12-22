@@ -1,0 +1,150 @@
+import type { Inbox, Notice, Notifier, ProjectConfig, WaitingRequest } from "@boros/application";
+import { ActorIdSchema } from "@boros/kernel";
+import { z } from "zod";
+import { markOf, overComment, TAKEN_MARK, takenComment } from "./comments.ts";
+import { CALL_TIMEOUT_MS, CREDENTIAL_TIMEOUT_MS, GITHUB_API, MAX_PAGES, PAGE_SIZE } from "./constants.ts";
+import { commandOf, issueOf, streamOf } from "./names.ts";
+import { call, listOf, type Paging, type Reach } from "./rest.ts";
+import { tokenFrom } from "./token.ts";
+
+/**
+ * An issue as GitHub lists it, down to what boros reads of it. A pull request is listed among the
+ * issues, and says that it is one.
+ */
+const IssueSchema = z.object({
+  number: z.number().int().positive(),
+  state: z.string(),
+  title: z.string(),
+  body: z.string().nullish(),
+  /** Nobody, for an account that is gone. */
+  user: z.object({ login: z.string() }).nullable(),
+  labels: z.array(z.object({ name: z.string() })),
+  pull_request: z.unknown().optional(),
+});
+type Issue = z.infer<typeof IssueSchema>;
+
+const IssuesSchema = z.array(IssueSchema);
+
+const CommentsSchema = z.array(z.object({ body: z.string().nullish() }));
+
+export type GitHubIssuesOptions = {
+  /** Where the API of GitHub is. A test names a server of its own. */
+  readonly api?: string;
+  /** How long GitHub may take to answer one call, and the credential program to hand over the secret. */
+  readonly timeoutMs?: number;
+  readonly credentialTimeoutMs?: number;
+  /** How many entries of a list are asked for at a time, and how many times at most. */
+  readonly pageSize?: number;
+  readonly maxPages?: number;
+  /** The variables of the machine, of which the credential program gets two. */
+  readonly machine?: Readonly<Record<string, string | undefined>>;
+};
+
+type Ways = Required<GitHubIssuesOptions>;
+
+/**
+ * Whether an issue asks for work: it is open, it is no pull request, and it carries the label of
+ * the project. GitHub is asked for such issues only, and its answer is not taken on trust.
+ */
+function asks(issue: Issue, label: string): boolean {
+  const carried = issue.labels.some((each) => each.name.toLowerCase() === label.toLowerCase());
+  return issue.state === "open" && issue.pull_request === undefined && carried;
+}
+
+/** Writes a comment in an issue, unless a comment with its mark is there already. */
+async function say(reach: Reach & Paging, place: string, mark: string, text: string): Promise<void> {
+  const comments = await listOf(reach, `${place}/comments`, {}, CommentsSchema);
+  if (comments.some((comment) => comment.body?.includes(mark))) return;
+  await call(reach, "POST", `${place}/comments`, JSON.stringify({ body: `${text}\n\n${mark}` }));
+}
+
+/**
+ * The issues of a repository of GitHub, as the place where work is asked of a project and as one
+ * more place where the end of a stream is told. The state of the work is never read from an issue:
+ * the label and who opened it say whether it is a request, and nothing else there says anything.
+ *
+ * boros writes in an issue only what it can tell twice without saying it twice: each comment
+ * carries a mark and is not written where its mark is, and closing an issue that is closed changes
+ * nothing.
+ */
+export class GitHubIssues implements Inbox, Notifier {
+  private readonly ways: Ways;
+  /** The issues that are known to say that they were taken. GitHub is not asked about them again. */
+  private readonly told = new Set<string>();
+
+  constructor({
+    api = GITHUB_API,
+    timeoutMs = CALL_TIMEOUT_MS,
+    credentialTimeoutMs = CREDENTIAL_TIMEOUT_MS,
+    pageSize = PAGE_SIZE,
+    maxPages = MAX_PAGES,
+    machine = process.env,
+  }: GitHubIssuesOptions = {}) {
+    this.ways = { api, timeoutMs, credentialTimeoutMs, pageSize, maxPages, machine };
+  }
+
+  /**
+   * What the calls for a project need. The secret is asked of the program of the project each time
+   * it is needed, and kept nowhere.
+   */
+  private async reach(project: ProjectConfig): Promise<Reach & Paging> {
+    const program = project.remote?.credentials;
+    if (program === undefined) {
+      throw new Error(`The project ${project.id} names no program that hands over the secret of github.com.`);
+    }
+    const { machine, credentialTimeoutMs, ...rest } = this.ways;
+    const token = await tokenFrom(program, { machine, timeoutMs: credentialTimeoutMs });
+    return { ...rest, token };
+  }
+
+  async waiting(project: ProjectConfig): Promise<WaitingRequest[]> {
+    const asked = project.issues;
+    if (asked === undefined) return [];
+    const { repository, label } = asked;
+    const reach = await this.reach(project);
+    // The newest first, so that a list too long to read whole leaves out what was read before.
+    const filters = { state: "open", labels: label, sort: "created", direction: "desc" };
+    const listed = await listOf(reach, `/repos/${repository}/issues`, filters, IssuesSchema);
+    const mayAsk = new Map(asked.authors.map((login) => [login.toLowerCase(), login]));
+    const requests = new Map<number, WaitingRequest>();
+    for (const issue of listed) {
+      const by = mayAsk.get(issue.user?.login.toLowerCase() ?? "");
+      if (by === undefined || !asks(issue, label) || issue.title.trim() === "") continue;
+      requests.set(issue.number, {
+        stream: streamOf(issue.number),
+        command: commandOf(repository, issue.number),
+        by: ActorIdSchema.parse(by),
+        title: issue.title,
+        body: issue.body ?? "",
+      });
+    }
+    return [...requests.entries()].sort(([one], [other]) => one - other).map(([, request]) => request);
+  }
+
+  async acknowledge(project: ProjectConfig, request: WaitingRequest): Promise<void> {
+    const asked = project.issues;
+    const issue = issueOf(request.stream);
+    if (asked === undefined || issue === undefined) return;
+    const place = `/repos/${asked.repository}/issues/${issue}`;
+    if (this.told.has(place)) return;
+    await say(await this.reach(project), place, TAKEN_MARK, takenComment(request.stream));
+    this.told.add(place);
+  }
+
+  /**
+   * Says in an issue how its stream ended, and closes the issue when the work is in the trunk. A
+   * stream is the one of an issue when the command that opened it is the command of that issue:
+   * one that only has the name of an issue is told nowhere.
+   */
+  async announce(project: ProjectConfig, notice: Notice): Promise<void> {
+    const asked = project.issues;
+    const issue = issueOf(notice.stream);
+    if (asked === undefined || issue === undefined) return;
+    if (notice.openedBy !== commandOf(asked.repository, issue)) return;
+    const place = `/repos/${asked.repository}/issues/${issue}`;
+    const reach = await this.reach(project);
+    await say(reach, place, markOf(notice), overComment(notice));
+    if (notice.ending !== "merged") return;
+    await call(reach, "PATCH", place, JSON.stringify({ state: "closed", state_reason: "completed" }));
+  }
+}

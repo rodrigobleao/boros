@@ -240,6 +240,18 @@ importers:
         specifier: workspace:*
         version: link:../../kernel
 
+  packages/adapters/issues-github:
+    dependencies:
+      '@boros/application':
+        specifier: workspace:*
+        version: link:../../application
+      '@boros/kernel':
+        specifier: workspace:*
+        version: link:../../kernel
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+
   packages/adapters/notices-webhook:
     dependencies:
       '@boros/application':
@@ -365,6 +377,9 @@ importers:
       '@boros/gates-command':
         specifier: workspace:*
         version: link:../adapters/gates-command
+      '@boros/issues-github':
+        specifier: workspace:*
+        version: link:../adapters/issues-github
       '@boros/jobs':
         specifier: workspace:*
         version: link:../jobs
