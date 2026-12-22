@@ -1,4 +1,4 @@
-import { WorkReportSchema } from "@boros/application";
+import { WorkReportSchema, WorkSummarySchema } from "@boros/application";
 import { TEST_PROJECT } from "@boros/application/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -171,6 +171,30 @@ describe("the report of a project", () => {
     expect(none).toMatchObject({ streams: 0, merged: 0 });
     expect((await served.call("vera", "GET", `${shop}/report?days=0`)).status).toBe(400);
     expect((await served.call("rui", "GET", `${shop}/report`)).status).toBe(404);
+  });
+});
+
+describe("the summary of a project", () => {
+  it("lists what happened, to anyone who may read the project", async () => {
+    await served.call("ana", "POST", `${shop}/requests`, { ...request, stream: "search" });
+    await served.work();
+
+    const summary = await read(served.call("vera", "GET", `${shop}/summary`), WorkSummarySchema);
+    expect(summary.merged).toHaveLength(1);
+    expect(summary.merged[0]).toMatchObject({ stream: "search" });
+    // The clock of the tests is younger than a day, so the window starts at zero.
+    expect(summary.window.since).toBe(Math.max(0, summary.window.until - 86_400_000));
+
+    const week = await read(served.call("vera", "GET", `${shop}/summary?days=7`), WorkSummarySchema);
+    expect(week.window.since).toBe(Math.max(0, week.window.until - 7 * 86_400_000));
+    expect((await served.call("vera", "GET", `${shop}/summary?days=0`)).status).toBe(400);
+    expect((await served.call("vera", "GET", `${shop}/summary?days=x`)).status).toBe(400);
+    expect((await served.call("vera", "GET", `${shop}/summary?other=1`)).status).toBe(400);
+  });
+
+  it("is refused to a caller who may not see the project", async () => {
+    expect((await served.call("rui", "GET", `${shop}/summary`)).status).toBe(404);
+    expect((await served.call(undefined, "GET", `${shop}/summary`)).status).toBe(401);
   });
 });
 

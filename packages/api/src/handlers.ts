@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { handleCommand, type ProjectConfig, reportOf } from "@boros/application";
+import { handleCommand, type ProjectConfig, reportOf, summaryOf } from "@boros/application";
 import {
   CommandIdSchema,
   InstantSchema,
@@ -137,16 +137,35 @@ export const ReportQuerySchema = z.strictObject({
   days: z.coerce.number().int().positive().max(MAX_REPORT_DAYS).optional(),
 });
 
-/** How the work of a project went, from its events. */
-export async function reportWork(call: Call): Promise<Reply> {
+/** The events of every stream of the project of the call, one history for each stream. */
+async function historiesOfProject(call: Call) {
   const { organization, id: project } = projectOf(call);
-  const { days } = ReportQuerySchema.parse(call.query);
-  const now = call.app.clock.now();
-  const since = days === undefined ? undefined : InstantSchema.parse(Math.max(0, now - days * MS_PER_DAY));
-  const histories = await call.app.store.transaction(async (tx) => {
+  return call.app.store.transaction(async (tx) => {
     const all = [];
     for (const stream of await tx.streamsOf({ organization, project })) all.push(await tx.eventsOf(stream));
     return all;
   });
-  return { status: OK, body: reportOf(histories, since) };
+}
+
+/** How the work of a project went, from its events. */
+export async function reportWork(call: Call): Promise<Reply> {
+  const { days } = ReportQuerySchema.parse(call.query);
+  const now = call.app.clock.now();
+  const since = days === undefined ? undefined : InstantSchema.parse(Math.max(0, now - days * MS_PER_DAY));
+  return { status: OK, body: reportOf(await historiesOfProject(call), since) };
+}
+
+const DEFAULT_SUMMARY_DAYS = 1;
+
+export const SummaryQuerySchema = z.strictObject({
+  /** How many of the last days to summarize. */
+  days: z.coerce.number().int().positive().max(MAX_REPORT_DAYS).default(DEFAULT_SUMMARY_DAYS),
+});
+
+/** What boros did over the last days, from its events, for a person to read. */
+export async function summarizeWork(call: Call): Promise<Reply> {
+  const { days } = SummaryQuerySchema.parse(call.query);
+  const now = InstantSchema.parse(call.app.clock.now());
+  const since = InstantSchema.parse(Math.max(0, now - days * MS_PER_DAY));
+  return { status: OK, body: summaryOf(await historiesOfProject(call), since, now) };
 }

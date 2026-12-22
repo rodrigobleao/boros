@@ -96,6 +96,7 @@ describe("the summary of what boros did over a window", () => {
     await runUntilIdle(app);
     const histories = await historiesOf(app, "held");
 
+    expect(summaryOf(histories, BEGINNING, FAR_AWAY).stopped).toEqual([]);
     const summary = summaryOf(histories, at(9_000), FAR_AWAY);
     expect(summary.stopped).toEqual([]);
     expect(summary.waiting).toHaveLength(1);
@@ -104,6 +105,24 @@ describe("the summary of what boros did over a window", () => {
     expect(waiting).toMatchObject({ stream: id("held"), intent: "Sell books", since: at(5_000) });
     expect(waiting?.head).toBe(head?.body.type === "ChangeAssessed" ? head.body.head : undefined);
     expect(waiting?.detail).not.toBe("");
+  });
+
+  it("names every check that refused before the same work passed, when the gates are asked more than once", async () => {
+    const policy = PolicySchema.parse({ ...TEST_POLICY, gates: { rerunsOnFailure: 2 } });
+    const app = testApplication({ policy, clock: handClock(5_000) });
+    const answers = ["tests", "lint"];
+    app.world.onGates = () => {
+      const gate = answers.shift();
+      return gate === undefined ? { kind: "passed" } : { kind: "failed", gate, detail: "flaky" };
+    };
+    await plan(app, id("flaky"), oneStep);
+    await runUntilIdle(app);
+
+    const summary = summaryOf(await historiesOf(app, "flaky"), BEGINNING, FAR_AWAY);
+    expect(summary.checksThatChangedTheirMind).toEqual([
+      { gate: "tests", times: 1, streams: [id("flaky")] },
+      { gate: "lint", times: 1, streams: [id("flaky")] },
+    ]);
   });
 
   it("gives the assumptions of a plan word for word", async () => {

@@ -1,4 +1,4 @@
-import { type StoredEvent, WorkReportSchema } from "@boros/application";
+import { type StoredEvent, WorkReportSchema, WorkSummarySchema } from "@boros/application";
 import { CommandMetaSchema, EventMetaSchema, StreamEventSchema, StreamIdSchema } from "@boros/kernel";
 import { z } from "zod";
 import { ACCEPTED, OK } from "./constants.ts";
@@ -11,8 +11,10 @@ import {
   ReportQuerySchema,
   reportWork,
   SubmittedSchema,
+  SummaryQuerySchema,
   showStream,
   submitWork,
+  summarizeWork,
   WorkRequestSchema,
 } from "./handlers.ts";
 import type { Route } from "./route.ts";
@@ -126,6 +128,18 @@ export const ROUTES: readonly Route[] = [
     status: OK,
     answers: WorkReportSchema,
     handle: reportWork,
+  },
+  {
+    method: "GET",
+    path: "/projects/{project}/summary",
+    id: "summarizeWork",
+    summary:
+      "Lists what boros did over the last days: what reached the trunk, what stopped and why, what waits to be let in, what the planners took for granted, the checks that changed their mind, and what it consumed.",
+    needs: "read",
+    query: SummaryQuerySchema,
+    status: OK,
+    answers: WorkSummarySchema,
+    handle: summarizeWork,
   },
   {
     method: "GET",

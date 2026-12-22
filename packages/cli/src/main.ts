@@ -16,6 +16,7 @@ import {
   ACCESS_FILE,
   DATABASE_VARIABLE,
   DEFAULT_DATA_DIR,
+  DEFAULT_SUMMARY_DAYS,
   EXIT_FAILED,
   EXIT_OK,
   EXIT_USAGE,
@@ -27,6 +28,7 @@ import { quotaLines } from "./quota.ts";
 import { addToken, DEFAULT_LISTEN, loadAccess, serve } from "./serve.ts";
 import { loadSettings } from "./settings.ts";
 import { stopAll } from "./stop.ts";
+import { summary, summaryLines } from "./summary.ts";
 
 function readJson(path: string): unknown {
   return JSON.parse(readFileSync(path, "utf8"));
@@ -200,6 +202,13 @@ const COMMANDS: Readonly<Record<string, (asked: Asked) => Promise<number>>> = {
     if (asked.days !== undefined && !(asked.days > 0)) return EXIT_USAGE;
     const found = await report(app, project, asked.days);
     for (const line of asked.json ? [JSON.stringify(found)] : reportLines(found)) say(line);
+    return EXIT_OK;
+  },
+  async summary({ asked, app, project }) {
+    const days = asked.days ?? DEFAULT_SUMMARY_DAYS;
+    if (!(days > 0)) return EXIT_USAGE;
+    const found = await summary(app, project, days);
+    for (const line of asked.json ? [JSON.stringify(found)] : summaryLines(found)) say(line);
     return EXIT_OK;
   },
   async history({ asked, app, project }) {

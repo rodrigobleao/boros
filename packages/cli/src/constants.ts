@@ -29,6 +29,9 @@ export const EXIT_OK = 0;
 export const EXIT_FAILED = 1;
 export const EXIT_USAGE = 2;
 
+/** How far back a summary looks when the command line does not say: what a person reads each morning. */
+export const DEFAULT_SUMMARY_DAYS = 1;
+
 /** The longest life a token may be given, a hundred years: far enough to mean "never" without overflowing an instant. */
 export const MAX_TOKEN_DAYS = 36_500;
 
@@ -45,6 +48,10 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
   report [--days <n>] [--json]
                           say how the work of the project went: what reached the trunk, in how
                           many sessions and at what cost, and how the reviews ended
+  summary [--days <n>] [--json]
+                          list what boros did over the last days (one by default): what reached
+                          the trunk, what stopped, what waits to be let in, what the planners
+                          took for granted, and what it consumed
   history <stream>        show what happened to one stream, event by event: runs, gates, tier,
                           reviews, why it was parked, and what each session consumed
   stop                    end the runs and the gates under way; the next run starts them again

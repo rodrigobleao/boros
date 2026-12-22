@@ -11,7 +11,7 @@ import {
   TierSchema,
 } from "@boros/kernel";
 import { z } from "zod";
-import { refusalsNotRepeated, stateOf } from "./history.ts";
+import { stateOf } from "./history.ts";
 import type { StoredEvent } from "./ports.ts";
 
 const count = z.number().int().nonnegative();
@@ -119,12 +119,29 @@ function parkedNow(history: readonly StoredEvent[], inWindow: Window) {
   return { waiting };
 }
 
+/**
+ * The refusals that were asked again and then passed on the same work. The policy allows more than
+ * one rerun, so every refusal of the unbroken run that ends in a pass counts, not only the last.
+ */
+function refusedThenPassed(history: readonly StoredEvent[]): StoredEvent[] {
+  const found: StoredEvent[] = [];
+  let pending: StoredEvent[] = [];
+  for (const event of history.filter(({ body }) => body.type.startsWith("Gates"))) {
+    if (event.body.type === "GatesAskedAgain") pending.push(event);
+    else {
+      if (event.body.type === "GatesPassed") found.push(...pending);
+      pending = [];
+    }
+  }
+  return found;
+}
+
 type Changed = Map<string, { times: number; streams: Set<Group>; first: number }>;
 
 function changedMinds(histories: readonly (readonly StoredEvent[])[], inWindow: Window) {
   const changed: Changed = new Map();
   for (const history of histories) {
-    for (const { body, meta } of refusalsNotRepeated(history).filter(inWindow)) {
+    for (const { body, meta } of refusedThenPassed(history).filter(inWindow)) {
       if (body.type !== "GatesAskedAgain") continue;
       const entry = changed.get(body.gate) ?? { times: 0, streams: new Set(), first: meta.occurredAt };
       entry.times += 1;

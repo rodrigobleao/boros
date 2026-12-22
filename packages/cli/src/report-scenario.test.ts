@@ -2,6 +2,7 @@ import { ProjectConfigSchema, reportOf } from "@boros/application";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { overview, report, reportLines, submit, work } from "./commands.ts";
 import { compose } from "./compose.ts";
+import { summary, summaryLines } from "./summary.ts";
 import { installTestProject, requestOf, type TestInstallation } from "./testing/installation.ts";
 
 /** These tests run real git, a real database and real commands. Each one may take a few seconds. */
@@ -41,6 +42,10 @@ describe("the report of a project, with real git and a real database", () => {
           "spent     0 tokens, $0.00",
         ]);
         expect((await report(app, project, 7)).streams).toBe(1);
+        const summarized = await summary(app, project, 1);
+        expect(summarized.merged).toEqual([expect.objectContaining({ stream: "books" })]);
+        const [merged] = summarized.merged;
+        expect(summaryLines(summarized)).toContain(`  books (${merged?.intent})  commit ${merged?.commit}`);
       } finally {
         await app.store.close();
       }
