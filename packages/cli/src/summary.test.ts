@@ -37,11 +37,11 @@ describe("a summary, as a person reads it", () => {
     expect(summaryLines(found)).toEqual([
       "summary of 2026-12-21T00:00:00.000Z to 2026-12-22T00:00:00.000Z",
       "reached the trunk:",
-      `  books (Add books)  commit ${COMMIT}`,
+      "  books (Add books)  commit aaaaaaaaaa",
       "stopped:",
       "  search  conflict: model.txt did not merge",
       "waiting to be let in:",
-      `  pay (Take payments)  head ${HEAD}, tier T3: touches money`,
+      "  pay (Take payments)  head bbbbbbbbbb, tier T3: touches money",
       "taken for granted by the planners:",
       "  books (Add books)",
       "    - one author per book",
@@ -50,6 +50,33 @@ describe("a summary, as a person reads it", () => {
       "  tests  2 times, in books, search",
       "consumed: 3.0k tokens, $2.50, in 3 sessions",
     ]);
+  });
+
+  it("shows of what was asked its first sentence, or as much of it as a line holds", () => {
+    const eighty = "A request of exactly eighty characters, written with no full stop to end it at!!";
+    const asked = (intent: string) =>
+      summaryLines(
+        WorkSummarySchema.parse({
+          window,
+          merged: [{ stream: "books", intent, commit: COMMIT, at: window.since + 1 }],
+          stopped: [],
+          waiting: [{ stream: "pay", detail: "touches money", since: 3 }],
+          assumptions: [],
+          checksThatChangedTheirMind: [],
+          consumed: { usage, sessions: 0 },
+        }),
+      );
+    expect(eighty).toHaveLength(80);
+    expect(asked("Sell books in the shop. A page lists them. Nothing else.")[2]).toBe(
+      "  books (Sell books in the shop.)  commit aaaaaaaaaa",
+    );
+    expect(asked(eighty)[2]).toBe(`  books (${eighty})  commit aaaaaaaaaa`);
+    expect(asked(`${eighty}x and more words after it`)[2]).toBe(`  books (${eighty}...)  commit aaaaaaaaaa`);
+    expect(asked("  Version 1.5 of the page, then the rest. More.  ")[2]).toBe(
+      "  books (Version 1.5 of the page, then the rest.)  commit aaaaaaaaaa",
+    );
+    // A change that waits and was never assessed has no commit and no tier to show.
+    expect(asked("Sell books.")).toContain("  pay  head none, tier none: touches money");
   });
 
   it("says in one line that a section has nothing in it", () => {

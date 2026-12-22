@@ -45,7 +45,9 @@ describe("the report of a project, with real git and a real database", () => {
         const summarized = await summary(app, project, 1);
         expect(summarized.merged).toEqual([expect.objectContaining({ stream: "books" })]);
         const [merged] = summarized.merged;
-        expect(summaryLines(summarized)).toContain(`  books (${merged?.intent})  commit ${merged?.commit}`);
+        expect(summaryLines(summarized)).toContain(
+          `  books (Sell books in the shop.)  commit ${merged?.commit.slice(0, 10)}`,
+        );
       } finally {
         await app.store.close();
       }

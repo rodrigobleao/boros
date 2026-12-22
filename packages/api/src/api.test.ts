@@ -192,6 +192,19 @@ describe("the summary of a project", () => {
     expect((await served.call("vera", "GET", `${shop}/summary?other=1`)).status).toBe(400);
   });
 
+  it("covers the last day when it is not told how many, on a boros that is older than that", async () => {
+    const dayMs = 86_400_000;
+    const old = await serve(3 * dayMs);
+    try {
+      const day = await read(old.call("vera", "GET", `${shop}/summary`), WorkSummarySchema);
+      expect(day.window.until - day.window.since).toBe(dayMs);
+      const two = await read(old.call("vera", "GET", `${shop}/summary?days=2`), WorkSummarySchema);
+      expect(two.window.until - two.window.since).toBe(2 * dayMs);
+    } finally {
+      await old.close();
+    }
+  });
+
   it("is refused to a caller who may not see the project", async () => {
     expect((await served.call("rui", "GET", `${shop}/summary`)).status).toBe(404);
     expect((await served.call(undefined, "GET", `${shop}/summary`)).status).toBe(401);

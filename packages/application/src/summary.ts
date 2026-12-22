@@ -11,7 +11,7 @@ import {
   TierSchema,
 } from "@boros/kernel";
 import { z } from "zod";
-import { stateOf } from "./history.ts";
+import { refusalsNotRepeated, stateOf } from "./history.ts";
 import type { StoredEvent } from "./ports.ts";
 
 const count = z.number().int().nonnegative();
@@ -107,33 +107,11 @@ function parkedNow(history: readonly StoredEvent[], inWindow: Window) {
       ? { stopped: { stream: id, intent, reason: state.reason, detail: state.detail, at } }
       : {};
   }
-  const holder = state.at;
-  const waiting = {
-    stream: id,
-    intent,
-    ...("head" in holder ? { head: holder.head } : {}),
-    ...("tier" in holder ? { tier: holder.tier } : {}),
-    detail: state.detail,
-    since: at,
-  };
-  return { waiting };
-}
-
-/**
- * The refusals that were asked again and then passed on the same work. The policy allows more than
- * one rerun, so every refusal of the unbroken run that ends in a pass counts, not only the last.
- */
-function refusedThenPassed(history: readonly StoredEvent[]): StoredEvent[] {
-  const found: StoredEvent[] = [];
-  let pending: StoredEvent[] = [];
-  for (const event of history.filter(({ body }) => body.type.startsWith("Gates"))) {
-    if (event.body.type === "GatesAskedAgain") pending.push(event);
-    else {
-      if (event.body.type === "GatesPassed") found.push(...pending);
-      pending = [];
-    }
-  }
-  return found;
+  // Where the stream stopped no longer says the tier of its change: the last time the change was
+  // assessed does, and the commit that was assessed is the one that waits.
+  const assessed = history.findLast((event) => event.body.type === "ChangeAssessed")?.body;
+  const change = assessed?.type === "ChangeAssessed" ? { head: assessed.head, tier: assessed.tier } : {};
+  return { waiting: { stream: id, intent, ...change, detail: state.detail, since: at } };
 }
 
 type Changed = Map<string, { times: number; streams: Set<Group>; first: number }>;
@@ -141,7 +119,7 @@ type Changed = Map<string, { times: number; streams: Set<Group>; first: number }
 function changedMinds(histories: readonly (readonly StoredEvent[])[], inWindow: Window) {
   const changed: Changed = new Map();
   for (const history of histories) {
-    for (const { body, meta } of refusedThenPassed(history).filter(inWindow)) {
+    for (const { body, meta } of refusalsNotRepeated(history).filter(inWindow)) {
       if (body.type !== "GatesAskedAgain") continue;
       const entry = changed.get(body.gate) ?? { times: 0, streams: new Set(), first: meta.occurredAt };
       entry.times += 1;

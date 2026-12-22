@@ -6,6 +6,7 @@ import {
   TEST_PROJECT,
   type TestApplication,
   testApplication,
+  tickingClock,
 } from "@boros/application/testing";
 import { EVERY_PROJECT, type Grant, type Instant, PrincipalSchema } from "@boros/kernel";
 import { type AccessFile, mintToken, TokenAccess } from "../access.ts";
@@ -68,9 +69,12 @@ export type Served = {
   close(): Promise<void>;
 };
 
-/** An API over an application in memory, listening on a port of this machine that the system chose. */
-export async function serve(): Promise<Served> {
-  const base = testApplication({});
+/**
+ * An API over an application in memory, listening on a port of this machine that the system chose.
+ * `startMs` is where the clock of the application starts, for what depends on how old the work is.
+ */
+export async function serve(startMs?: number): Promise<Served> {
+  const base = testApplication(startMs === undefined ? {} : { clock: tickingClock(startMs) });
   const app = { ...base, projects: directoryOf(TEST_PROJECT, SIBLING_PROJECT, RIVAL_PROJECT) };
   const mint = (name: Person) => mintToken(name, PEOPLE[name]);
   const minted = {

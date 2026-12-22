@@ -89,7 +89,7 @@ function stepsOf(history: readonly StoredEvent[]): { sealed: number; atFirstRun:
 
 /**
  * The refusals of the gates of a stream that were asked again, and how many of them did not repeat:
- * the next thing the gates said of the same work was that it passes.
+ * the same work passed in the end.
  */
 function doubtsOf(history: readonly StoredEvent[]): { askedAgain: number; notRepeated: number } {
   const askedAgain = history.filter(({ body }) => body.type === "GatesAskedAgain").length;

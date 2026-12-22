@@ -108,6 +108,21 @@ describe("the report of the work of a project", () => {
     });
   });
 
+  it("counts every refusal before the same work passed, when the gates are asked more than once", async () => {
+    const policy = PolicySchema.parse({ ...TEST_POLICY, gates: { rerunsOnFailure: 2 } });
+    const app = testApplication({ policy });
+    const answers = ["tests", "lint"];
+    app.world.onGates = () => {
+      const gate = answers.shift();
+      return gate === undefined ? { kind: "passed" } : { kind: "failed", gate, detail: "now and then" };
+    };
+    await plan(app, id("flaky"), oneStep);
+    await runUntilIdle(app);
+
+    const report = reportOf(await historiesOf(app, "flaky"));
+    expect(report).toMatchObject({ merged: 1, gatesAskedAgain: 2, gateRefusalsNotRepeated: 2 });
+  });
+
   it("leaves out the streams that began before the time it is asked about", async () => {
     const clock = handClock(1_000);
     const app = testApplication({ clock });

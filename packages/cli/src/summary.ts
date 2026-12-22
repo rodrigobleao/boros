@@ -1,6 +1,13 @@
 import { type Application, type ProjectConfig, summaryOf, type WorkSummary } from "@boros/application";
 import { InstantSchema, MS_PER_DAY, totalTokens } from "@boros/kernel";
+import { SHORT_COMMIT_CHARS } from "./constants.ts";
 import { costShown, tokensShown } from "./format.ts";
+
+/** How much of what a stream was asked for a line shows: a request may be a paragraph, and a line is not. */
+const INTENT_SHOWN_CHARS = 80;
+
+/** What stands where the rest of a request was. */
+const CUT_MARK = "...";
 
 /** The summary of the work of a project over the last days, read from its events. */
 export async function summary(app: Application, project: ProjectConfig, days: number): Promise<WorkSummary> {
@@ -22,19 +29,30 @@ function section(title: string, empty: string, lines: readonly string[]): string
   return lines.length === 0 ? [`${title}: ${empty}`] : [`${title}:`, ...lines.map((line) => `  ${line}`)];
 }
 
+/** The first sentence of what was asked, or as much of it as a line holds. */
+function about(intent: string): string {
+  const [sentence = ""] = intent.split(/(?<=\.)\s/, 1);
+  const shown = sentence.trim();
+  return shown.length <= INTENT_SHOWN_CHARS ? shown : `${shown.slice(0, INTENT_SHOWN_CHARS)}${CUT_MARK}`;
+}
+
 const named = (stream: string, intent: string | undefined) =>
-  intent === undefined ? stream : `${stream} (${intent})`;
+  intent === undefined ? stream : `${stream} (${about(intent)})`;
+
+const short = (commit: string | undefined) => commit?.slice(0, SHORT_COMMIT_CHARS) ?? "none";
 
 /** A summary as a person reads it, from top to bottom. */
 export function summaryLines(found: WorkSummary): string[] {
   const { since, until } = found.window;
-  const merged = found.merged.map((each) => `${named(each.stream, each.intent)}  commit ${each.commit}`);
+  const merged = found.merged.map(
+    (each) => `${named(each.stream, each.intent)}  commit ${short(each.commit)}`,
+  );
   const stopped = found.stopped.map(
     (each) => `${named(each.stream, each.intent)}  ${each.reason}: ${each.detail}`,
   );
   const waiting = found.waiting.map(
     (each) =>
-      `${named(each.stream, each.intent)}  head ${each.head ?? "none"}, tier ${each.tier ?? "none"}: ${each.detail}`,
+      `${named(each.stream, each.intent)}  head ${short(each.head)}, tier ${each.tier ?? "none"}: ${each.detail}`,
   );
   const assumed = found.assumptions.flatMap((each) => [
     named(each.stream, each.intent),

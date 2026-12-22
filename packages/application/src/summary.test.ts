@@ -102,9 +102,29 @@ describe("the summary of what boros did over a window", () => {
     expect(summary.waiting).toHaveLength(1);
     const [waiting] = summary.waiting;
     const head = histories[0]?.findLast((event) => event.body.type === "ChangeAssessed");
-    expect(waiting).toMatchObject({ stream: id("held"), intent: "Sell books", since: at(5_000) });
+    expect(waiting).toMatchObject({ stream: id("held"), intent: "Sell books", since: at(5_000), tier: "T3" });
     expect(waiting?.head).toBe(head?.body.type === "ChangeAssessed" ? head.body.head : undefined);
     expect(waiting?.detail).not.toBe("");
+  });
+
+  it("shows of a change that waits the commit and the tier of the last time it was assessed", async () => {
+    const app = testApplication({ policy: withReviewer, clock: handClock(5_000) });
+    app.world.onChange = () => ({ paths: [".env.production"], lines: 1 });
+    // The first reading sends the work back, so the change is assessed twice, at two commits.
+    let readings = 0;
+    const finding = { path: ".env.production", problem: "It holds a key.", evidence: "line 1" };
+    app.world.onReview = () =>
+      readings++ === 0 ? { verdict: "reject", findings: [finding] } : { verdict: "approve", findings: [] };
+    await plan(app, id("held"), oneStep);
+    await runUntilIdle(app);
+    const histories = await historiesOf(app, "held");
+
+    const assessed =
+      histories[0]?.flatMap(({ body }) => (body.type === "ChangeAssessed" ? [body] : [])) ?? [];
+    expect(assessed).toHaveLength(2);
+    expect(assessed[0]?.head).not.toBe(assessed[1]?.head);
+    const [waiting] = summaryOf(histories, BEGINNING, FAR_AWAY).waiting;
+    expect(waiting).toMatchObject({ head: assessed[1]?.head, tier: "T3" });
   });
 
   it("names every check that refused before the same work passed, when the gates are asked more than once", async () => {
@@ -181,6 +201,25 @@ describe("the summary of what boros did over a window", () => {
     expect(
       summaryOf(await historiesOf(repeated, "broken"), BEGINNING, FAR_AWAY).checksThatChangedTheirMind,
     ).toEqual([]);
+  });
+
+  it("does not take for a check that changed its mind one whose refusal counted, though the next work passed", async () => {
+    const refusal = { kind: "failed", gate: "tests", detail: "expected 2, got 3" } as const;
+    const app = testApplication({ clock: handClock(5_000) });
+    // The gates refuse the first work twice, so the refusal counts. They pass the work of the second run.
+    app.world.onGates = () => (app.world.rounds.length <= 2 ? refusal : { kind: "passed" });
+    await plan(app, id("fixed"), oneStep);
+    await runUntilIdle(app);
+
+    const kinds = (await historyOf(app, id("fixed"))).map((event) => event.body.type);
+    expect(kinds.filter((kind) => kind.startsWith("Gates"))).toEqual([
+      "GatesAskedAgain",
+      "GatesFailed",
+      "GatesPassed",
+    ]);
+    const summary = summaryOf(await historiesOf(app, "fixed"), BEGINNING, FAR_AWAY);
+    expect(summary.merged).toHaveLength(1);
+    expect(summary.checksThatChangedTheirMind).toEqual([]);
   });
 
   it("lists each part in time order", async () => {
