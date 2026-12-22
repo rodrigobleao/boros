@@ -104,14 +104,12 @@ describe("service install", () => {
   });
 
   it("writes PATH and no other variable of the environment", () => {
-    const before = { ...process.env };
-    process.env["BOROS_DATABASE_URL"] = "postgres://user:hunter2@host/db";
+    process.env["A_SECRET"] = "hunter2";
     process.env["OTHER_SECRET"] = "s3cret-value";
     try {
       run("install");
     } finally {
-      process.env["BOROS_DATABASE_URL"] = before["BOROS_DATABASE_URL"];
-      if (before["BOROS_DATABASE_URL"] === undefined) delete process.env["BOROS_DATABASE_URL"];
+      delete process.env["A_SECRET"];
       delete process.env["OTHER_SECRET"];
     }
     const list = readFileSync(AGENT(), "utf8");
@@ -171,17 +169,6 @@ describe("service install", () => {
       `boros: the project file ${join(bench.folder, "none.json")} names no repository`,
     );
     expect(bench.calls()).toEqual([]);
-  });
-
-  it("warns that the service does not get the database, and installs", () => {
-    expect(run("install", {}, {}, "darwin", "/bin", true)).toBe(EXIT_OK);
-    expect(bench.complained).toEqual([
-      "boros: BOROS_DATABASE_URL is set, but the service does not get it, so that no secret is written to its file: the service keeps its work in a file of the data folder",
-    ]);
-    expect(existsSync(AGENT())).toBe(true);
-    bench.complained = [];
-    run("install");
-    expect(bench.complained).toEqual([]);
   });
 
   it("answers the usage error without a project, and changes nothing", () => {

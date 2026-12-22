@@ -74,7 +74,6 @@ describe("this machine", () => {
       execPath: process.execPath,
       execArgv: process.execArgv,
       path: process.env["PATH"],
-      databaseSet: (process.env["BOROS_DATABASE_URL"] ?? "") !== "",
     });
   });
 

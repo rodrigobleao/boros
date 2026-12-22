@@ -23,7 +23,6 @@ export type ServiceBench = {
     answers?: Readonly<Record<string, Answer>>,
     platform?: string,
     path?: string | null,
-    databaseSet?: boolean,
   ): number;
   /** Writes a project file in the temporary folder and answers its path. */
   project(name: string, repository?: string): string;
@@ -45,14 +44,7 @@ export function serviceBench(): ServiceBench {
       writeFileSync(file, JSON.stringify({ repository }));
       return file;
     },
-    run(
-      action,
-      settings = {},
-      answers = {},
-      platform = "darwin",
-      path = "/usr/bin:/bin",
-      databaseSet = false,
-    ) {
+    run(action, settings = {}, answers = {}, platform = "darwin", path = "/usr/bin:/bin") {
       const cases = Object.entries(answers).map(
         ([verb, { code, out = "", err = "" }]) =>
           `  ${verb}) printf '%s' '${out}'; printf '%s' '${err}' >&2; exit ${code};;`,
@@ -81,7 +73,6 @@ export function serviceBench(): ServiceBench {
           execPath: "/opt/node/bin/node",
           execArgv: ["--disable-warning=ExperimentalWarning"],
           path: path ?? undefined,
-          databaseSet,
           say: (line) => bench.said.push(line),
           complain: (line) => bench.complained.push(line),
         },

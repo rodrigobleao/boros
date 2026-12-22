@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { DATABASE_VARIABLE, EXIT_FAILED, EXIT_OK, EXIT_USAGE } from "./constants.ts";
+import { EXIT_FAILED, EXIT_OK, EXIT_USAGE } from "./constants.ts";
 import { logFileOf, propertyList } from "./service-plist.ts";
 
 /** The program that talks to launchd. It is named here and nowhere else, so that a test can put another in its place. */
@@ -37,8 +37,6 @@ export type Machine = {
   readonly execPath: string;
   readonly execArgv: readonly string[];
   readonly path: string | undefined;
-  /** Whether the address of a PostgreSQL database is in the environment: the service does not get it. */
-  readonly databaseSet: boolean;
   readonly say: (line: string) => void;
   readonly complain: (line: string) => void;
 };
@@ -62,7 +60,6 @@ export function thisMachine(): Machine {
     execPath: process.execPath,
     execArgv: process.execArgv,
     path: process.env["PATH"],
-    databaseSet: (process.env[DATABASE_VARIABLE] ?? "") !== "",
     say: (line) => process.stdout.write(`${line}\n`),
     complain: (line) => process.stderr.write(`${line}\n`),
   };
@@ -151,11 +148,6 @@ function install(machine: Machine, settings: ServiceSettings): number {
   if (failedToUnload) return fail(machine, "could not unload the service", failedToUnload);
   const loaded = launchctl(machine, ["bootstrap", `gui/${machine.uid}`, file]);
   if (loaded.status !== 0) return fail(machine, "could not load the service", loaded);
-  if (machine.databaseSet) {
-    machine.complain(
-      `boros: ${DATABASE_VARIABLE} is set, but the service does not get it, so that no secret is written to its file: the service keeps its work in a file of the data folder`,
-    );
-  }
   machine.say(`the service is installed: ${file}`);
   return EXIT_OK;
 }
