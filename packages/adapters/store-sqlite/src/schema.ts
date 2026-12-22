@@ -1,14 +1,11 @@
-/** The version of the tables below. A database written by a newer version is refused. */
-export const SCHEMA_VERSION = 1;
-
 /** How long a statement waits for another connection to release the database. */
 export const BUSY_TIMEOUT_MS = 5_000;
 
 /**
- * Three tables: the commands received, the log of events and the effects to carry out.
+ * The first tables: the commands received, the log of events and the effects to carry out.
  * `strict` makes SQLite refuse a value of the wrong type instead of storing it.
  */
-export const CREATE_TABLES = `
+const FIRST_TABLES = `
 create table commands (
   id text primary key,
   stream text not null,
@@ -38,3 +35,52 @@ create table effects (
   last_failure text
 ) strict;
 `;
+
+/**
+ * The trail of who asked what, and a way to read one organization alone.
+ *
+ * A command now keeps who sent it and what kind of command it was, and has a place in the order of
+ * the store that never changes. The commands that an earlier version recorded have neither: they
+ * stay, so that a command is still never taken twice, and are left out of the trail.
+ *
+ * An event says its organization and its project in columns of their own, filled from its envelope,
+ * so that reading the work of one organization never touches a row of another.
+ */
+const WHO_ASKED_WHAT = `
+create table commands_with_trail (
+  position integer primary key autoincrement,
+  id text not null unique,
+  stream text not null,
+  organization text not null,
+  project text not null,
+  actor text,
+  type text,
+  disposition text not null,
+  issued_at integer not null
+) strict;
+
+insert into commands_with_trail (id, stream, organization, project, disposition, issued_at)
+  select id, stream, organization, project, disposition, issued_at from commands order by rowid;
+
+drop table commands;
+alter table commands_with_trail rename to commands;
+create index commands_of_organization on commands (organization, position);
+
+alter table events add column organization text not null default '';
+alter table events add column project text not null default '';
+update events set
+  organization = json_extract(meta, '$.organization'),
+  project = json_extract(meta, '$.project');
+create index events_of_organization on events (organization, position);
+create index events_of_project on events (organization, project, stream, position);
+`;
+
+/**
+ * Every change the tables went through, in order. A database is at the version that is the number
+ * of changes applied to it, and opening it applies the ones it lacks, each in a transaction with
+ * its new version. A change is never edited once it was released: a new one is added after it.
+ */
+export const MIGRATIONS: readonly string[] = [FIRST_TABLES, WHO_ASKED_WHAT];
+
+/** The version of the tables this program reads and writes. A database written by a newer one is refused. */
+export const SCHEMA_VERSION = MIGRATIONS.length;

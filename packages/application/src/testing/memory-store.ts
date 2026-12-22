@@ -1,10 +1,18 @@
-import type { CommandId, EffectId, StreamId } from "@boros/kernel";
-import type { CommandDisposition, PendingEffect, StoredEvent, WorkStore, WorkTransaction } from "../ports.ts";
+import type { CommandId, EffectId, OrganizationId, StreamId } from "@boros/kernel";
+import type {
+  Origin,
+  PendingEffect,
+  Recorded,
+  RecordedCommand,
+  StoredEvent,
+  WorkStore,
+  WorkTransaction,
+} from "../ports.ts";
 
 type EffectRow = { readonly pending: PendingEffect; done: boolean; failures: number };
 
 type Tables = {
-  commands: Map<CommandId, CommandDisposition>;
+  commands: Map<CommandId, RecordedCommand>;
   events: StoredEvent[];
   effects: EffectRow[];
 };
@@ -17,6 +25,28 @@ function copyOf(tables: Tables): Tables {
   };
 }
 
+/** What was recorded after a position, for one organization, with the place of each thing in the order. */
+function after<Value>(
+  all: readonly Value[],
+  organizationOf: (value: Value) => OrganizationId,
+  organization: OrganizationId,
+  position: number,
+  limit: number,
+): Recorded<Value>[] {
+  return all
+    .map((value, index) => ({ position: index + 1, value }))
+    .filter((row) => row.position > position && organizationOf(row.value) === organization)
+    .slice(0, limit);
+}
+
+function streamsIn(events: readonly StoredEvent[], origin?: Origin): StreamId[] {
+  const first = new Map<StreamId, StoredEvent>();
+  for (const event of events) if (!first.has(event.meta.stream)) first.set(event.meta.stream, event);
+  const belongs = ({ meta }: StoredEvent) =>
+    !origin || (meta.organization === origin.organization && meta.project === origin.project);
+  return [...first.values()].filter(belongs).map((event) => event.meta.stream);
+}
+
 function transactionOver(draft: Tables): WorkTransaction {
   const effect = (id: EffectId) => {
     const row = draft.effects.find((candidate) => candidate.pending.id === id);
@@ -25,8 +55,9 @@ function transactionOver(draft: Tables): WorkTransaction {
   };
   return {
     hasCommand: (id) => draft.commands.has(id),
-    recordCommand: (meta, _stream, disposition) => {
-      draft.commands.set(meta.id, disposition);
+    recordCommand: (command) => {
+      if (draft.commands.has(command.meta.id)) throw new Error(`The command ${command.meta.id} is recorded.`);
+      draft.commands.set(command.meta.id, command);
     },
     eventsOf: (stream) => draft.events.filter((event) => event.meta.stream === stream),
     append: (events) => {
@@ -49,7 +80,18 @@ function transactionOver(draft: Tables): WorkTransaction {
       row.failures += 1;
       return row.failures;
     },
-    streams: () => [...new Set(draft.events.map((event) => event.meta.stream))],
+    streams: () => streamsIn(draft.events),
+    streamsOf: (origin) => streamsIn(draft.events, origin),
+    eventsAfter: (organization, position, limit) =>
+      after(draft.events, (event) => event.meta.organization, organization, position, limit),
+    commandsAfter: (organization, position, limit) =>
+      after(
+        [...draft.commands.values()],
+        (command) => command.meta.organization,
+        organization,
+        position,
+        limit,
+      ),
   };
 }
 

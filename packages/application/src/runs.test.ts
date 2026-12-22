@@ -10,7 +10,7 @@ import {
   type TestApplication,
   testApplication,
 } from "./testing/fakes.ts";
-import { historyOf, oneStep, plan, statusOf, stream, twoSteps } from "./testing/requests.ts";
+import { historyOf, oneStep, open, plan, statusOf, stream, twoSteps } from "./testing/requests.ts";
 
 describe("a run", () => {
   it("is told the goal, the step, the checks and how to work, and is held to the limits of the policy", async () => {
@@ -62,6 +62,18 @@ describe("a run", () => {
     });
     expect(failed?.body).toMatchObject({ detail: expect.any(String) });
     expect(JSON.stringify(failed?.body).length).toBeLessThan(2_200);
+  });
+
+  it("may never write the repository of its project, whoever does the work: a step, a review or a plan", async () => {
+    const policy = PolicySchema.parse({ ...TEST_POLICY, review: { fromTier: "T0" } });
+    const app = testApplication({ policy });
+    open(app, stream);
+    await runUntilIdle(app);
+
+    expect(app.world.requests.map((request) => request.purpose)).toEqual(["plan", "implement", "review"]);
+    for (const request of app.world.requests) {
+      expect(request.isolation.protectedPaths).toEqual(["/repositories/shop.git"]);
+    }
   });
 
   it("is counted: the stream knows how many runs it had and what they consumed", async () => {

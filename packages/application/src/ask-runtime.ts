@@ -1,6 +1,7 @@
 import { type Instant, InstantSchema, MAX_SUMMARY_CHARS, MS_PER_MINUTE } from "@boros/kernel";
 import type { Application, PendingEffect } from "./ports.ts";
-import type { RunLimits, RunReport, RunRequest } from "./run-contract.ts";
+import type { ProjectConfig } from "./project.ts";
+import type { Isolation, RunLimits, RunReport, RunRequest } from "./run-contract.ts";
 
 /**
  * What the two kinds of work that an agent does have in common: a run of a step and a review of a
@@ -35,6 +36,16 @@ export function waitUntil(app: Pick<Application, "clock" | "policy">, told: Inst
   const now = app.clock.now();
   if (told === undefined) return InstantSchema.parse(now + app.policy.quota.retryMinutes * MS_PER_MINUTE);
   return told > now ? told : InstantSchema.parse(now + SHORTEST_POSTPONEMENT_MS);
+}
+
+/**
+ * What a run in a project may touch: what the installation allows, with the repository of the
+ * project kept out of reach. An agent reads the history through its workspace and never writes it:
+ * the commits of a stream are made by boros, and so is every move of the trunk.
+ */
+export function isolationFor(app: Pick<Application, "isolation">, project: ProjectConfig): Isolation {
+  const protectedPaths = [...new Set([...app.isolation.protectedPaths, project.repository])];
+  return { ...app.isolation, protectedPaths };
 }
 
 export function limitsOf(app: Pick<Application, "policy">): RunLimits {

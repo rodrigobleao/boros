@@ -1,6 +1,6 @@
 # 0013. Fences around the work of an agent, and none of them is trusted alone
 
-Status: accepted, phase 2.
+Status: accepted, phase 2. The fence around the repository was added in phase 3.
 
 ## Context
 
@@ -34,6 +34,13 @@ its workspace, paths it may never read, hosts it may reach. Each fence below is 
 - The commands of the gates run in the same sandbox engine, with the same isolation.
 - Git is told where the data of a workspace is and runs no hook and no watcher (see the architecture
   map).
+- The repository of a project is named in the isolation of every run as a place that nothing may write.
+  The sandbox of Claude Code lets git write the repository of the folder it works in, which is
+  outside the workspace. A real run showed it: an agent committed its work by itself. Whoever can
+  write there can also move the trunk, with no gate and no review.
+- The commits of a stream are made by boros. When a run commits all the same, sealing the step folds
+  that commit into the one that boros makes, so the history of a stream is the same whatever the
+  runtime allowed.
 - The machine adds to the isolation what no policy can remove: the keys and tokens of the home folder,
   private folders and the database of boros.
 

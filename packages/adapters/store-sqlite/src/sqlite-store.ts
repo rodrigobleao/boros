@@ -1,26 +1,32 @@
 import { DatabaseSync } from "node:sqlite";
 import type {
-  CommandDisposition,
+  Origin,
   PendingEffect,
+  Recorded,
+  RecordedCommand,
   StoredEvent,
   WorkStore,
   WorkTransaction,
 } from "@boros/application";
 import {
+  ActorSchema,
   type CommandId,
-  type CommandMeta,
+  CommandIdSchema,
   type EffectId,
   EffectIdSchema,
   EffectSchema,
   EventMetaSchema,
+  InstantSchema,
+  type OrganizationId,
   OrganizationIdSchema,
   ProjectIdSchema,
+  StreamCommandSchema,
   StreamEventSchema,
   type StreamId,
   StreamIdSchema,
 } from "@boros/kernel";
 import { z } from "zod";
-import { BUSY_TIMEOUT_MS, CREATE_TABLES, SCHEMA_VERSION } from "./schema.ts";
+import { BUSY_TIMEOUT_MS, MIGRATIONS, SCHEMA_VERSION } from "./schema.ts";
 
 const OriginSchema = z.object({ organization: OrganizationIdSchema, project: ProjectIdSchema });
 const EventRowSchema = z.object({ meta: z.string(), body: z.string() });
@@ -31,6 +37,21 @@ const EffectRowSchema = z.object({
   body: z.string(),
 });
 const StreamRowSchema = z.object({ stream: z.string() });
+const PlacedEventRowSchema = EventRowSchema.extend({ position: z.number() });
+const CommandRowSchema = z.object({
+  position: z.number(),
+  id: z.string(),
+  stream: z.string(),
+  organization: z.string(),
+  project: z.string(),
+  actor: z.string(),
+  type: z.string(),
+  disposition: z.enum(["accepted", "rejected", "refused"]),
+  issued_at: z.number(),
+});
+
+/** The kinds of command there are, to read the kind of one back from a row. */
+const CommandTypeSchema = z.enum(StreamCommandSchema.options.map((option) => option.shape.type.value));
 const CountRowSchema = z.object({ failures: z.number() });
 const VersionRowSchema = z.object({ user_version: z.number() });
 
@@ -38,6 +59,24 @@ const VersionRowSchema = z.object({ user_version: z.number() });
 function toStoredEvent(row: unknown): StoredEvent {
   const { meta, body } = EventRowSchema.parse(row);
   return { meta: EventMetaSchema.parse(JSON.parse(meta)), body: StreamEventSchema.parse(JSON.parse(body)) };
+}
+
+function toRecordedCommand(row: unknown): Recorded<RecordedCommand> {
+  const read = CommandRowSchema.parse(row);
+  const meta = {
+    id: CommandIdSchema.parse(read.id),
+    organization: OrganizationIdSchema.parse(read.organization),
+    project: ProjectIdSchema.parse(read.project),
+    actor: ActorSchema.parse(JSON.parse(read.actor)),
+    issuedAt: InstantSchema.parse(read.issued_at),
+  };
+  const value = {
+    meta,
+    stream: StreamIdSchema.parse(read.stream),
+    type: CommandTypeSchema.parse(read.type),
+    disposition: read.disposition,
+  };
+  return { position: read.position, value };
 }
 
 function toPendingEffect(row: unknown): PendingEffect {
@@ -61,12 +100,21 @@ class SqliteTransaction implements WorkTransaction {
     return this.db.prepare("select 1 from commands where id = ?").get(id) !== undefined;
   }
 
-  recordCommand(meta: CommandMeta, stream: StreamId, disposition: CommandDisposition): void {
+  recordCommand({ meta, stream, type, disposition }: RecordedCommand): void {
     this.db
       .prepare(
-        "insert into commands (id, stream, organization, project, disposition, issued_at) values (?, ?, ?, ?, ?, ?)",
+        "insert into commands (id, stream, organization, project, actor, type, disposition, issued_at) values (?, ?, ?, ?, ?, ?, ?, ?)",
       )
-      .run(meta.id, stream, meta.organization, meta.project, disposition, meta.issuedAt);
+      .run(
+        meta.id,
+        stream,
+        meta.organization,
+        meta.project,
+        JSON.stringify(meta.actor),
+        type,
+        disposition,
+        meta.issuedAt,
+      );
   }
 
   eventsOf(stream: StreamId): StoredEvent[] {
@@ -77,9 +125,12 @@ class SqliteTransaction implements WorkTransaction {
   }
 
   append(events: readonly StoredEvent[]): void {
-    const insert = this.db.prepare("insert into events (stream, sequence, meta, body) values (?, ?, ?, ?)");
+    const insert = this.db.prepare(
+      "insert into events (stream, sequence, organization, project, meta, body) values (?, ?, ?, ?, ?, ?)",
+    );
     for (const { meta, body } of events) {
-      insert.run(meta.stream, meta.sequence, JSON.stringify(meta), JSON.stringify(body));
+      const { stream, sequence, organization, project } = meta;
+      insert.run(stream, sequence, organization, project, JSON.stringify(meta), JSON.stringify(body));
     }
   }
 
@@ -113,6 +164,35 @@ class SqliteTransaction implements WorkTransaction {
       .all()
       .map((row) => StreamIdSchema.parse(StreamRowSchema.parse(row).stream));
   }
+
+  /** A stream belongs where its first event says, so only first events are looked at. */
+  streamsOf({ organization, project }: Origin): StreamId[] {
+    return this.db
+      .prepare(
+        "select stream from events where sequence = 1 and organization = ? and project = ? order by position",
+      )
+      .all(organization, project)
+      .map((row) => StreamIdSchema.parse(StreamRowSchema.parse(row).stream));
+  }
+
+  eventsAfter(organization: OrganizationId, after: number, limit: number): Recorded<StoredEvent>[] {
+    return this.db
+      .prepare(
+        "select position, meta, body from events where organization = ? and position > ? order by position limit ?",
+      )
+      .all(organization, after, limit)
+      .map((row) => ({ position: PlacedEventRowSchema.parse(row).position, value: toStoredEvent(row) }));
+  }
+
+  /** The commands that an earlier version recorded say neither who sent them nor what they were, and are left out. */
+  commandsAfter(organization: OrganizationId, after: number, limit: number): Recorded<RecordedCommand>[] {
+    return this.db
+      .prepare(
+        "select * from commands where organization = ? and position > ? and actor is not null and type is not null order by position limit ?",
+      )
+      .all(organization, after, limit)
+      .map(toRecordedCommand);
+  }
 }
 
 /**
@@ -127,16 +207,23 @@ export class SqliteStore implements WorkStore {
     this.db.exec(
       `pragma journal_mode = wal; pragma synchronous = full; pragma busy_timeout = ${BUSY_TIMEOUT_MS};`,
     );
-    this.createTablesOnce();
+    this.bringUpToDate();
   }
 
-  private createTablesOnce(): void {
+  /**
+   * Brings the tables to the version of this program, one change at a time. Each change and its
+   * new version are recorded together, so a process that dies in the middle leaves a database at
+   * a version it fully has, and the next one goes on from there.
+   */
+  private bringUpToDate(): void {
     const version = VersionRowSchema.parse(this.db.prepare("pragma user_version").get()).user_version;
     if (version > SCHEMA_VERSION) {
       throw new Error(`This database is at version ${version}, newer than this program (${SCHEMA_VERSION}).`);
     }
-    if (version === SCHEMA_VERSION) return;
-    this.transaction(() => this.db.exec(`${CREATE_TABLES} pragma user_version = ${SCHEMA_VERSION};`));
+    MIGRATIONS.slice(version).forEach((change, index) => {
+      const next = version + index + 1;
+      this.transaction(() => this.db.exec(`${change} pragma user_version = ${next};`));
+    });
   }
 
   transaction<Value>(work: (tx: WorkTransaction) => Value): Value {

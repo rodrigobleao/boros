@@ -13,6 +13,8 @@ export type {
   Origin,
   PendingEffect,
   ProjectDirectory,
+  Recorded,
+  RecordedCommand,
   SealLabel,
   Skills,
   StoredEvent,

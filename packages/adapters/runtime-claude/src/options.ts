@@ -57,15 +57,18 @@ function toolsFor(request: RunRequest): string[] {
 
 /**
  * Where the shell commands of a run may write. A run that changes its workspace writes there and
- * where the isolation adds, and never on the link to its repository. A run that only reads writes
- * nowhere: its commands still run, and what they would change in the workspace is refused.
+ * where the isolation adds, and never on the link to its repository nor in the repository itself.
+ * A run that only reads writes nowhere: its commands still run, and what they would change in the
+ * workspace is refused.
  */
 function writableFor(request: RunRequest): { allowWrite: string[]; denyWrite: string[] } {
   const workspace = request.workspace.path;
-  if (request.access === "read") return { allowWrite: [], denyWrite: [workspace] };
+  // Named again here, because Claude Code lets git write the repository of the folder it works in.
+  const never = request.isolation.protectedPaths;
+  if (request.access === "read") return { allowWrite: [], denyWrite: [workspace, ...never] };
   return {
     allowWrite: [workspace, ...request.isolation.writablePaths],
-    denyWrite: [join(workspace, WORKSPACE_LINK)],
+    denyWrite: [join(workspace, WORKSPACE_LINK), ...never],
   };
 }
 

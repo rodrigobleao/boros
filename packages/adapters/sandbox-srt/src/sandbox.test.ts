@@ -21,10 +21,15 @@ const workspace = join(root, "workspace");
 const outside = join(root, "outside");
 const denied = join(root, "denied");
 const cache = join(root, "cache");
-for (const folder of [workspace, outside, denied, cache]) mkdirSync(folder);
+for (const folder of [workspace, outside, denied, cache, join(cache, "project.git")]) mkdirSync(folder);
 writeFileSync(join(denied, "key.txt"), "a secret key");
 
-const isolation = IsolationSchema.parse({ deniedReadPaths: [denied], writablePaths: [cache] });
+const repository = join(cache, "project.git");
+const isolation = IsolationSchema.parse({
+  deniedReadPaths: [denied],
+  writablePaths: [cache],
+  protectedPaths: [repository],
+});
 const wrap = sandboxFor(isolation);
 
 let jobs = 0;
@@ -71,6 +76,12 @@ describe.skipIf(!available)("a command in the sandbox", () => {
     const { result } = await sandboxed(write(join(workspace, ".git")));
     expect(result?.exitCode).not.toBe(0);
     expect(existsSync(join(workspace, ".git"))).toBe(false);
+  });
+
+  it("cannot write what the isolation protects, also inside a folder that it may write", async () => {
+    const { result } = await sandboxed(write(join(repository, "HEAD")));
+    expect(result?.exitCode).not.toBe(0);
+    expect(existsSync(join(repository, "HEAD"))).toBe(false);
   });
 
   it("cannot read what the isolation denies", async () => {

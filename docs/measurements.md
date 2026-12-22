@@ -92,7 +92,60 @@ is taken again on code in phase 3, and the default changes if the result holds t
 
 ## Phase 3: streams and verification
 
-In progress. Measured so far:
+### What was run
+
+Five real requests on the same repository as in phase 2, each one given as an intent alone: three
+changes to the script that validates the repository, one to that script and to the manifest of the
+project, and one to its documentation. The plan was written by Claude Opus 5.5, the steps were carried
+out by Claude Sonnet 5.5, and every change of code was read by Claude Opus 5.5, because the policy of
+this run asked for a review from tier T1. All five reached the trunk with nobody stepping in. They cost
+2.41 dollars and 1.34 million tokens in total.
+
+| Request                         | Tier | Sessions | Tokens  | Cost  | Reviews           |
+| ------------------------------- | ---- | -------- | ------- | ----- | ----------------- |
+| A command, a script, the README | T2   | 7        | 520,000 | $1.33 | Rejected twice    |
+| A flag for that command         | T1   | 3        | 246,000 | $0.33 | Approved at once  |
+| A new rule of validation        | T1   | 3        | 264,000 | $0.33 | Approved at once  |
+| A section of documentation      | T0   | 2        | 119,000 | $0.16 | None, by its tier |
+| A summary line                  | T1   | 3        | 195,000 | $0.26 | Approved at once  |
+
+A session is a planning, a run or a review. The median request took 3 sessions and 246,000 tokens. Three
+of the four reviewed changes were approved at the first reading.
+
+### What the run showed
+
+- **The planner writes down what it assumes.** Every plan had one step, which is right for work of
+  this size, and three to five assumptions: the format of a line where the request named only its
+  fields, that no test was added because the repository has no test runner, which reading of "the
+  same question" was taken. None of them needed a person.
+- **The review found a real defect, with evidence.** The first change documented a command of the
+  package manager that is in fact one of its built-in commands, so the documented line did something
+  else. The reviewer showed it by running both in a scratch folder. No gate could have seen it.
+- **The run found two defects of boros.** Both are fixed, and each has a test that fails without the
+  fix.
+  - The fix that answered the review was not committed. A seal was named by its step and attempt,
+    and both start again after a review. The second review rightly refused a branch that did not have
+    the fix. A seal is now named by the ask it answers.
+  - The rescue then committed the fix by itself. The sandbox of Claude Code lets git write the
+    repository of the folder it works in. The repository is now named in the isolation of every run
+    as a place that nothing may write, and a check against the real service proves that an agent can
+    no longer commit, move the trunk or plant a file there. Record 0013 has the reasons.
+- Without the first defect, the first request would have taken 5 sessions instead of 7.
+
+### Against the targets
+
+| Indicator                      | 0.4         | Target      | 0.5, planned and reviewed    |
+| ------------------------------ | ----------- | ----------- | ---------------------------- |
+| Tokens per merged unit, median | 2.8 million | at most 0.3 | 0.25                         |
+| Agent sessions per merged unit | 6.5         | at most 2   | 3, with a plan and a review  |
+| Approved at the first pass     | 41%         | 80% or more | 75% (3 of 4), a small sample |
+
+The target of two sessions was set for work that needs neither a plan nor a review. A request that is
+planned and reviewed takes three when all goes well. The target is missed, and it is kept as it is:
+the way to meet it is to plan and to review only what needs it, which the tier already decides for the
+review and nothing decides yet for the plan.
+
+### Other measures
 
 - The rules of a stream are checked by properties over generated sequences of commands. A count over
   100 of them: 55 reach the assessment of the change, 47 the trunk, 37 end parked and 10 are reviewed.

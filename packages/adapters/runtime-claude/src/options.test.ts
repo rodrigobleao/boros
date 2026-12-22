@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { environmentFor, optionsFor } from "./options.ts";
 
 const isolation = IsolationSchema.parse({
+  protectedPaths: ["/data/repositories/books.git"],
   writablePaths: ["/caches/pnpm"],
   deniedReadPaths: ["/home/ana/.ssh", "/data/boros.db"],
   allowedDomains: ["registry.npmjs.org"],
@@ -54,7 +55,7 @@ describe("how Claude Code is started for a run", () => {
       allowUnsandboxedCommands: false,
       filesystem: {
         allowWrite: ["/data/workspaces/books", "/caches/pnpm"],
-        denyWrite: ["/data/workspaces/books/.git"],
+        denyWrite: ["/data/workspaces/books/.git", "/data/repositories/books.git"],
         denyRead: ["/home/ana/.ssh", "/data/boros.db"],
       },
       network: { allowedDomains: ["registry.npmjs.org"], strictAllowlist: true },
@@ -158,7 +159,7 @@ describe("how Claude Code is started for a run that only reads, such as a review
       allowUnsandboxedCommands: false,
       filesystem: {
         allowWrite: [],
-        denyWrite: ["/data/workspaces/books"],
+        denyWrite: ["/data/workspaces/books", "/data/repositories/books.git"],
         denyRead: ["/home/ana/.ssh", "/data/boros.db"],
       },
     });

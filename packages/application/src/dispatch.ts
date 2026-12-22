@@ -79,7 +79,7 @@ async function perform(app: Application, pending: PendingEffect): Promise<Answer
     case "SealStep": {
       const { step, attempt, title } = effect;
       const by = app.store.transaction((tx) => madeBy(tx.eventsOf(stream), step));
-      const label = { step, attempt, title, ...(by === undefined ? {} : { madeBy: by }) };
+      const label = { ask: effect.ask, step, attempt, title, ...(by === undefined ? {} : { madeBy: by }) };
       return { type: "ReportSeal", commit: await app.workspaces.seal(project, stream, label) };
     }
     case "AssessChange": {

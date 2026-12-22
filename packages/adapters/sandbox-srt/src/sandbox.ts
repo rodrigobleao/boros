@@ -64,7 +64,7 @@ export function sandboxFor(isolation: Isolation): ExecWrapper {
         filesystem: {
           denyRead: isolation.deniedReadPaths.flatMap(bothNames),
           allowWrite: writable,
-          denyWrite: bothNames(join(spec.cwd, WORKSPACE_LINK)),
+          denyWrite: [join(spec.cwd, WORKSPACE_LINK), ...isolation.protectedPaths].flatMap(bothNames),
         },
         network: { allowedDomains: [...isolation.allowedDomains], deniedDomains: [] },
       }),

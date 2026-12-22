@@ -44,6 +44,11 @@ export const IsolationSchema = z
     writablePaths: z.array(PathSchema).max(MAX_LISTED).default([]),
     /** Files and folders a run may never read: keys, tokens, the database of boros. */
     deniedReadPaths: z.array(PathSchema).max(MAX_LISTED).default([]),
+    /**
+     * Folders that nothing a run starts may write, whatever else it may: the repository that its
+     * workspace belongs to. Whoever can write there can move the trunk without a gate or a review.
+     */
+    protectedPaths: z.array(PathSchema).max(MAX_LISTED).default([]),
     /** Hosts a run may reach besides those its own runtime needs. */
     allowedDomains: z.array(z.string().min(1).max(MAX_DOMAIN_CHARS)).max(MAX_LISTED).default([]),
     /**

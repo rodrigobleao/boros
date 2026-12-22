@@ -73,8 +73,11 @@ export function directoryOf(...projects: ProjectConfig[]): ProjectDirectory {
   return { find: (id) => projects.find((project) => project.id === id) };
 }
 
-/** `dirty` means the last run left changes that no commit holds yet. Sealing twice commits once. */
-type Workspace = { head: CommitId; dirty: boolean };
+/**
+ * `dirty` means the last run left changes that no commit holds yet. `sealed` is the ask of the last
+ * seal: like the real adapter, sealing twice for the same ask commits once, whatever the workspace holds.
+ */
+type Workspace = { head: CommitId; dirty: boolean; sealed: number | undefined };
 
 /**
  * How a run of a step ends, in the words of a test. A run that succeeded is an agent that answered
@@ -141,7 +144,7 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner {
   private workspace(stream: StreamId): Workspace {
     const existing = this.workspaces.get(stream);
     if (existing) return existing;
-    const created = { head: this.trunk, dirty: false };
+    const created = { head: this.trunk, dirty: false, sealed: undefined };
     this.workspaces.set(stream, created);
     return created;
   }
@@ -213,9 +216,10 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner {
 
   async seal(_project: ProjectConfig, stream: StreamId, label: SealLabel): Promise<CommitId> {
     const workspace = this.workspace(stream);
-    if (workspace.dirty) {
+    if (workspace.dirty && workspace.sealed !== label.ask) {
       workspace.head = FakeWorld.commit(++this.commits);
       workspace.dirty = false;
+      workspace.sealed = label.ask;
       this.log.push(`commit ${stream} step ${label.step}`);
       this.madeBy.push(label.madeBy);
     }

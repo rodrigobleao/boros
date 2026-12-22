@@ -1,0 +1,160 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
+import { StreamIdSchema } from "@boros/kernel";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { gitOutput } from "./git.ts";
+import { GitWorkspaces } from "./git-workspaces.ts";
+import { commitAt, createRepository, fileAt, messageAt, subjectsOf } from "./testing/index.ts";
+
+const root = mkdtempSync(join(tmpdir(), "boros-git-seal-"));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+const first = StreamIdSchema.parse("stream-1");
+const label = { ask: 1, step: 0, attempt: 1, title: "Add the book model" };
+
+let cases = 0;
+let project: ProjectConfig;
+let workspaces: GitWorkspaces;
+
+beforeEach(async () => {
+  const folder = join(root, `case-${++cases}`);
+  const repository = await createRepository(folder, { "README.md": "A shop.\n", "prices.txt": "10\n" });
+  project = ProjectConfigSchema.parse({ id: "shop", organization: "acme", repository });
+  workspaces = new GitWorkspaces(join(folder, "workspaces"));
+});
+
+/** Prepares the workspace of a stream, writes a file in it and seals the step. */
+async function work(stream: typeof first, file: string, content: string, title = label.title) {
+  const { path } = await workspaces.prepare(project, stream);
+  writeFileSync(join(path, file), content);
+  return workspaces.seal(project, stream, { ...label, title });
+}
+
+describe("sealing a step", () => {
+  it("commits what the run changed, under the title of the step, and names the run", async () => {
+    const commit = await work(first, "model.txt", "a book");
+    const { path } = await workspaces.locate(project, first);
+    expect(await gitOutput(path, ["log", "-1", "--format=%B"])).toBe(
+      "Add the book model\n\nBoros-Run: stream-1 step 0 attempt 1 ask 1",
+    );
+    expect(await gitOutput(path, ["rev-parse", "HEAD"])).toBe(commit);
+  });
+
+  it("says who did the work, on a line of its own, when that is known", async () => {
+    const { path } = await workspaces.prepare(project, first);
+    writeFileSync(join(path, "model.txt"), "a book");
+    await workspaces.seal(project, first, {
+      ...label,
+      madeBy: "claude/claude-sonnet-5-5\nSigned-off-by: nobody",
+    });
+    expect(await gitOutput(path, ["log", "-1", "--format=%B"])).toBe(
+      "Add the book model\n\nBoros-Run: stream-1 step 0 attempt 1 ask 1\nBoros-Model: claude/claude-sonnet-5-5 Signed-off-by: nobody",
+    );
+    // Sealed again, as after a crash, it is still one commit.
+    await workspaces.seal(project, first, { ...label, madeBy: "claude/claude-sonnet-5-5" });
+    expect(await subjectsOf(project.repository, "boros/stream-1")).toHaveLength(2);
+  });
+
+  it("commits once when it is repeated", async () => {
+    const once = await work(first, "model.txt", "a book");
+    const again = await workspaces.seal(project, first, label);
+    expect(again).toBe(once);
+    expect(await subjectsOf(project.repository, "boros/stream-1")).toEqual([
+      "Add the book model",
+      "Start the project",
+    ]);
+  });
+
+  it("answers the commit the branch is at when the run changed nothing", async () => {
+    await workspaces.prepare(project, first);
+    const commit = await workspaces.seal(project, first, label);
+    expect(commit).toBe(await commitAt(project.repository, "main"));
+  });
+
+  it("commits again when the same step and attempt are sealed for another ask, as after a review", async () => {
+    const first_ = await work(first, "model.txt", "a book\n");
+    const { path } = await workspaces.locate(project, first);
+    writeFileSync(join(path, "model.txt"), "a book, fixed after the review\n");
+
+    const second_ = await workspaces.seal(project, first, { ...label, ask: 7 });
+    expect(second_).not.toBe(first_);
+    expect(await fileAt(project.repository, "boros/stream-1", "model.txt")).toBe(
+      "a book, fixed after the review",
+    );
+    expect(await gitOutput(path, ["status", "--porcelain"])).toBe("");
+    expect(await messageAt(project.repository, "boros/stream-1")).toContain("step 0 attempt 1 ask 7");
+  });
+});
+
+/** Commits everything in a workspace the way an agent would: with the git of the folder, under its own name. */
+async function commitLikeARun(path: string, message: string): Promise<void> {
+  await gitOutput(path, ["add", "--all"]);
+  await gitOutput(path, [
+    "-c",
+    "user.name=An agent",
+    "-c",
+    "user.email=agent@example.com",
+    "commit",
+    "--quiet",
+    "-m",
+    message,
+  ]);
+}
+
+describe("a run that committed its work by itself", () => {
+  it("has its commit folded into the one commit of the step, which boros makes", async () => {
+    const { path } = await workspaces.prepare(project, first);
+    writeFileSync(join(path, "model.txt"), "a book\n");
+    await commitLikeARun(path, "I committed this myself");
+    writeFileSync(join(path, "loose.txt"), "and left this uncommitted\n");
+
+    const sealed = await workspaces.seal(project, first, label);
+
+    expect(await subjectsOf(project.repository, "boros/stream-1")).toEqual([
+      "Add the book model",
+      "Start the project",
+    ]);
+    expect(await gitOutput(project.repository, ["log", "-1", "--format=%an", "boros/stream-1"])).toBe(
+      "boros",
+    );
+    expect(await messageAt(project.repository, "boros/stream-1")).toBe(
+      "Add the book model\n\nBoros-Run: stream-1 step 0 attempt 1 ask 1",
+    );
+    expect(await fileAt(project.repository, "boros/stream-1", "model.txt")).toBe("a book");
+    expect(await fileAt(project.repository, "boros/stream-1", "loose.txt")).toBe("and left this uncommitted");
+    expect(await workspaces.seal(project, first, label)).toBe(sealed);
+  });
+
+  it("keeps the steps that boros sealed before, and folds only what came after the last of them", async () => {
+    await work(first, "model.txt", "a book\n", "Add the model");
+    const { path } = await workspaces.locate(project, first);
+    writeFileSync(join(path, "endpoint.txt"), "GET /books\n");
+    await commitLikeARun(path, "first commit of the run");
+    writeFileSync(join(path, "endpoint.txt"), "GET /books\nGET /books/:id\n");
+    await commitLikeARun(path, "second commit of the run");
+
+    await workspaces.seal(project, first, { ask: 2, step: 1, attempt: 1, title: "Add the endpoint" });
+
+    expect(await subjectsOf(project.repository, "boros/stream-1")).toEqual([
+      "Add the endpoint",
+      "Add the model",
+      "Start the project",
+    ]);
+    expect(await fileAt(project.repository, "boros/stream-1", "endpoint.txt")).toBe(
+      "GET /books\nGET /books/:id",
+    );
+  });
+
+  it("is sealed and taken into the trunk like any other, as the one commit of boros", async () => {
+    const { path } = await workspaces.prepare(project, first);
+    writeFileSync(join(path, "model.txt"), "a book\n");
+    await commitLikeARun(path, "I committed this myself");
+
+    const sealed = await workspaces.seal(project, first, label);
+    expect(await workspaces.changes(project, first, sealed)).toEqual({ paths: ["model.txt"], lines: 1 });
+    expect(await workspaces.integrate(project, first, sealed)).toEqual({ kind: "merged", commit: sealed });
+    expect(await subjectsOf(project.repository, "main")).toEqual(["Add the book model", "Start the project"]);
+  });
+});

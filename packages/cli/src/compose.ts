@@ -36,7 +36,12 @@ export type Installation = {
 export function compose({ dataDir, project, settings }: Installation): Application {
   mkdirSync(dataDir, { recursive: true });
   const { policy, isolation: tuned } = settings ?? loadSettings(dataDir);
-  const isolation = isolationOn(tuned, deniedOnThisMachine(homedir(), dataDir));
+  const onThisMachine = isolationOn(tuned, deniedOnThisMachine(homedir(), dataDir));
+  // The gates run in a sandbox built once, so the repository is kept out of their reach here.
+  const isolation = {
+    ...onThisMachine,
+    protectedPaths: [...onThisMachine.protectedPaths, project.repository],
+  };
   // The gates run what an agent wrote, so they are held to the limits of a run.
   const held = isolation.gates === "sandboxed" ? { wrap: sandboxFor(isolation) } : {};
   return {

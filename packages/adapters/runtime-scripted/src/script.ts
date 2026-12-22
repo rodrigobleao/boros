@@ -21,6 +21,8 @@ const PathSchema = z.string().min(1).max(MAX_PATH_CHARS).refine(staysInside, {
 
 const ActionSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("write"), path: PathSchema, content: z.string().max(MAX_CONTENT_CHARS) }),
+  /** Adds to the end of a file, so that every run of the same script leaves the file different. */
+  z.object({ kind: z.literal("append"), path: PathSchema, content: z.string().max(MAX_CONTENT_CHARS) }),
   z.object({ kind: z.literal("remove"), path: PathSchema }),
   z.object({ kind: z.literal("wait"), ms: z.number().int().min(0).max(MAX_WAIT_MS) }),
   /**

@@ -12,7 +12,7 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const first = StreamIdSchema.parse("stream-1");
 const second = StreamIdSchema.parse("stream-2");
-const label = { step: 0, attempt: 1, title: "Add the book model" };
+const label = { ask: 1, step: 0, attempt: 1, title: "Add the book model" };
 
 let cases = 0;
 let project: ProjectConfig;

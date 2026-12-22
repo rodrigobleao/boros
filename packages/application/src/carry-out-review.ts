@@ -1,5 +1,5 @@
 import { type Answer, type Effect, type Finding, FindingsSchema, type ReviewOutcome } from "@boros/kernel";
-import { clip, clipTo, limitsOf, reportOf, waitUntil } from "./ask-runtime.ts";
+import { clip, clipTo, isolationFor, limitsOf, reportOf, waitUntil } from "./ask-runtime.ts";
 import { lastFindings } from "./history.ts";
 import type { Application, PendingEffect } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
@@ -84,7 +84,7 @@ async function requestOf(
     instructions: opening,
     brief: { opening },
     limits: limitsOf(app),
-    isolation: app.isolation,
+    isolation: isolationFor(app, project),
     environment: project.environment,
     access: "read",
     answer: REVIEW_VERDICT_JSON_SCHEMA,

@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { AgentRuntime, RunEnding, RunReport, RunRequest } from "@boros/application";
@@ -13,6 +13,10 @@ async function carryOut(action: Action, request: RunRequest): Promise<RunEnding 
     case "write":
       await mkdir(dirname(inWorkspace(action.path)), { recursive: true });
       await writeFile(inWorkspace(action.path), action.content);
+      return undefined;
+    case "append":
+      await mkdir(dirname(inWorkspace(action.path)), { recursive: true });
+      await appendFile(inWorkspace(action.path), action.content);
       return undefined;
     case "remove":
       await rm(inWorkspace(action.path), { force: true, recursive: true });

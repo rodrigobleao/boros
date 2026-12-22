@@ -72,7 +72,7 @@ describe("a change that the policy wants reviewed, with real git and a real data
       expect(lines).toEqual([expect.stringMatching(/^deps {2}merged at [0-9a-f]{10} /)]);
       expect(await fileAt(repository, "main", "package.json")).toBe('{ "name": "shop" }');
       expect(await messageAt(repository, "main")).toBe(
-        "Add the manifest\n\nBoros-Run: deps step 0 attempt 1\nBoros-Model: scripted",
+        "Add the manifest\n\nBoros-Run: deps step 0 attempt 1 ask 3\nBoros-Model: scripted",
       );
     },
     TIMEOUT_MS,
@@ -87,6 +87,37 @@ describe("a change that the policy wants reviewed, with real git and a real data
       expect(types.filter((type) => type === "RunStarted")).toHaveLength(2);
       // Two runs and two reviews.
       expect(lines).toEqual([expect.stringMatching(/^deps {2}merged at [0-9a-f]{10} {2}\(4 sessions, /)]);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "has the fix that answers a review committed, so that what is read again and merged is the fixed work",
+    async () => {
+      // Each run of this step adds a line, so the run that follows the review leaves the file different.
+      const growing = RequestSchema.parse({
+        stream: "grows",
+        intent: "Sell books in the shop.",
+        steps: [
+          {
+            title: "Add the manifest",
+            script: {
+              actions: [
+                { kind: "write", path: "package.json", content: "{}\n" },
+                { kind: "append", path: "runs.txt", content: "a run\n" },
+              ],
+            },
+          },
+        ],
+      });
+      const { events, types } = await deliver(growing, reviewedBy("reject-once"));
+      const { repository } = installed.project;
+
+      expect(types.filter((type) => type.startsWith("Review"))).toEqual(["ReviewRejected", "ReviewPassed"]);
+      const sealed = events.flatMap((event) => (event.type === "StepSealed" ? [event.commit] : []));
+      expect(new Set(sealed).size).toBe(2);
+      expect(await fileAt(repository, "main", "runs.txt")).toBe("a run\na run");
+      expect(await commitAt(repository, "main")).toBe(sealed.at(-1));
     },
     TIMEOUT_MS,
   );

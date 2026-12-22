@@ -29,8 +29,17 @@ const FIELD_SEPARATOR = "\t";
 /** Lock files that git creates in the data of a workspace while it writes. */
 const WORKSPACE_LOCKS = ["index.lock", "HEAD.lock"];
 
+/** The start of the line that boros writes in every commit it makes for a stream. */
+function ownMark(stream: StreamId): string {
+  return `${RUN_TRAILER}: ${stream} `;
+}
+
+/**
+ * The line that names the seal. The ask makes it different every time the stream asks for a seal,
+ * also when the same step and attempt are sealed again after a review sent the work back.
+ */
 function trailerOf(stream: StreamId, label: SealLabel): string {
-  return `${RUN_TRAILER}: ${stream} step ${label.step} attempt ${label.attempt}`;
+  return `${ownMark(stream)}step ${label.step} attempt ${label.attempt} ask ${label.ask}`;
 }
 
 function oneLine(text: string): string {
@@ -192,17 +201,39 @@ export class GitWorkspaces implements Workspaces {
     return { stream, path };
   }
 
+  /**
+   * The newest commit of the branch that boros made for this stream, or the commit where the branch
+   * left the trunk when there is none yet. Everything after it was not sealed by boros.
+   */
+  private async lastOwn(checkout: Bound, project: ProjectConfig, stream: StreamId): Promise<string> {
+    const fork = await outputInside(checkout, ["merge-base", "HEAD", project.trunk]);
+    // `%x00` asks git for the byte that ends an entry: an argument cannot hold that byte itself.
+    const listed = ["log", "--first-parent", "--format=%H%n%B%x00", `${fork}..HEAD`];
+    const commits = (await outputInside(checkout, listed)).split(ENTRY_END);
+    for (const commit of commits) {
+      const [id = "", ...message] = commit.trim().split("\n");
+      if (message.some((line) => line.startsWith(ownMark(stream)))) return id;
+    }
+    return fork;
+  }
+
   async seal(project: ProjectConfig, stream: StreamId, label: SealLabel): Promise<CommitId> {
     const checkout = await this.existing(project, stream);
     const trailer = trailerOf(stream, label);
     const lastMessage = await outputInside(checkout, ["log", "-1", "--format=%B"]);
-    const alreadySealed = lastMessage.split("\n").includes(trailer);
-    if (!alreadySealed) {
-      await outputInside(checkout, ["add", "--all"]);
-      const nothingToCommit = (await inside(checkout, ["diff", "--cached", "--quiet"])).ok;
-      if (!nothingToCommit) {
-        await outputInside(checkout, ["commit", "--quiet", "--message", messageOf(label, trailer)]);
-      }
+    if (lastMessage.split("\n").includes(trailer)) return headOf(checkout);
+    // A run is told to leave its work uncommitted. If it committed all the same, the branch goes
+    // back to the last commit that boros made, with the work kept, and boros makes the commit.
+    await outputInside(checkout, [
+      "reset",
+      "--soft",
+      "--quiet",
+      await this.lastOwn(checkout, project, stream),
+    ]);
+    await outputInside(checkout, ["add", "--all"]);
+    const nothingToCommit = (await inside(checkout, ["diff", "--cached", "--quiet"])).ok;
+    if (!nothingToCommit) {
+      await outputInside(checkout, ["commit", "--quiet", "--message", messageOf(label, trailer)]);
     }
     return headOf(checkout);
   }

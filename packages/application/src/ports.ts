@@ -12,6 +12,7 @@ import type {
   OrganizationId,
   Policy,
   ProjectId,
+  StreamCommand,
   StreamEvent,
   StreamId,
 } from "@boros/kernel";
@@ -49,10 +50,24 @@ export type PendingEffect = {
 
 export type CommandDisposition = "accepted" | "rejected" | "refused";
 
+/** A command as the store keeps it: who asked, of which stream, what kind of thing, and what came of it. */
+export type RecordedCommand = {
+  readonly meta: CommandMeta;
+  readonly stream: StreamId;
+  readonly type: StreamCommand["type"];
+  readonly disposition: CommandDisposition;
+};
+
+/** Something the store recorded, with its place in the order it was recorded in. */
+export type Recorded<Value> = {
+  readonly position: number;
+  readonly value: Value;
+};
+
 /** What the application may do to the store inside one transaction. */
 export interface WorkTransaction {
   hasCommand(id: CommandId): boolean;
-  recordCommand(meta: CommandMeta, stream: StreamId, disposition: CommandDisposition): void;
+  recordCommand(command: RecordedCommand): void;
   /** The events of a stream, in order. Empty when the stream does not exist. */
   eventsOf(stream: StreamId): StoredEvent[];
   /** Adds events at the end of their streams. Refuses a sequence number that is already taken. */
@@ -65,6 +80,15 @@ export interface WorkTransaction {
   countEffectFailure(id: EffectId, why: string): number;
   /** Every stream, in the order they were created. */
   streams(): StreamId[];
+  /** The streams of one project, in the order they were created. */
+  streamsOf(origin: Origin): StreamId[];
+  /**
+   * The events of one organization that were recorded after a position, the oldest first, at most
+   * `limit` of them. The first position is 1, so `after` 0 starts from the beginning.
+   */
+  eventsAfter(organization: OrganizationId, after: number, limit: number): Recorded<StoredEvent>[];
+  /** The commands that one organization sent after a position, the oldest first: also the ones refused. */
+  commandsAfter(organization: OrganizationId, after: number, limit: number): Recorded<RecordedCommand>[];
 }
 
 /**
@@ -83,6 +107,11 @@ export type WorkspaceRef = {
 };
 
 export type SealLabel = {
+  /**
+   * The ask of the stream that this seal answers. Asked again under the same number, as after a
+   * crash, the step is committed once. A later run of the same step and attempt has another number.
+   */
+  readonly ask: number;
   readonly step: number;
   readonly attempt: number;
   readonly title: string;
@@ -101,7 +130,10 @@ export interface Workspaces {
   reopen(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef>;
   /** The workspace as the last run left it. It has to exist. */
   locate(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef>;
-  /** Commits what the run changed, and answers the commit the branch is at. */
+  /**
+   * Commits what the run changed, as one commit that boros makes, and answers the commit the branch
+   * is at. A commit that the run made by itself is folded into it.
+   */
   seal(project: ProjectConfig, stream: StreamId, label: SealLabel): Promise<CommitId>;
   /** What the commit `head` of the stream changed since it left the trunk: the files, and how many lines. */
   changes(project: ProjectConfig, stream: StreamId, head: CommitId): Promise<Change>;

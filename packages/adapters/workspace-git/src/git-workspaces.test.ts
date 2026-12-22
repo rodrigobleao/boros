@@ -13,7 +13,7 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const first = StreamIdSchema.parse("stream-1");
 const second = StreamIdSchema.parse("stream-2");
-const label = { step: 0, attempt: 1, title: "Add the book model" };
+const label = { ask: 1, step: 0, attempt: 1, title: "Add the book model" };
 
 let cases = 0;
 let project: ProjectConfig;
@@ -79,48 +79,6 @@ describe("a workspace", () => {
 
   it("cannot be located before it was prepared", async () => {
     await expect(workspaces.locate(project, first)).rejects.toThrow("is missing");
-  });
-});
-
-describe("sealing a step", () => {
-  it("commits what the run changed, under the title of the step, and names the run", async () => {
-    const commit = await work(first, "model.txt", "a book");
-    const { path } = await workspaces.locate(project, first);
-    expect(await gitOutput(path, ["log", "-1", "--format=%B"])).toBe(
-      "Add the book model\n\nBoros-Run: stream-1 step 0 attempt 1",
-    );
-    expect(await gitOutput(path, ["rev-parse", "HEAD"])).toBe(commit);
-  });
-
-  it("says who did the work, on a line of its own, when that is known", async () => {
-    const { path } = await workspaces.prepare(project, first);
-    writeFileSync(join(path, "model.txt"), "a book");
-    await workspaces.seal(project, first, {
-      ...label,
-      madeBy: "claude/claude-sonnet-5-5\nSigned-off-by: nobody",
-    });
-    expect(await gitOutput(path, ["log", "-1", "--format=%B"])).toBe(
-      "Add the book model\n\nBoros-Run: stream-1 step 0 attempt 1\nBoros-Model: claude/claude-sonnet-5-5 Signed-off-by: nobody",
-    );
-    // Sealed again, as after a crash, it is still one commit.
-    await workspaces.seal(project, first, { ...label, madeBy: "claude/claude-sonnet-5-5" });
-    expect(await subjectsOf(project.repository, "boros/stream-1")).toHaveLength(2);
-  });
-
-  it("commits once when it is repeated", async () => {
-    const once = await work(first, "model.txt", "a book");
-    const again = await workspaces.seal(project, first, label);
-    expect(again).toBe(once);
-    expect(await subjectsOf(project.repository, "boros/stream-1")).toEqual([
-      "Add the book model",
-      "Start the project",
-    ]);
-  });
-
-  it("answers the commit the branch is at when the run changed nothing", async () => {
-    await workspaces.prepare(project, first);
-    const commit = await workspaces.seal(project, first, label);
-    expect(commit).toBe(await commitAt(project.repository, "main"));
   });
 });
 

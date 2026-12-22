@@ -21,6 +21,7 @@ describe("the settings", () => {
     expect(isolation).toEqual({
       writablePaths: [],
       deniedReadPaths: [],
+      protectedPaths: [],
       allowedDomains: [],
       gates: "sandboxed",
     });

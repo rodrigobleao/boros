@@ -16,6 +16,23 @@ import { SqliteStore } from "./sqlite-store.ts";
 const folder = mkdtempSync(join(tmpdir(), "boros-store-"));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
+/** The tables as the first version of boros 0.5 created them. */
+const FIRST_VERSION = `
+create table commands (
+  id text primary key, stream text not null, organization text not null, project text not null,
+  disposition text not null, issued_at integer not null
+) strict;
+create table events (
+  position integer primary key autoincrement, stream text not null, sequence integer not null,
+  meta text not null, body text not null, unique (stream, sequence)
+) strict;
+create table effects (
+  position integer primary key autoincrement, id text not null unique, stream text not null,
+  origin text not null, body text not null, done integer not null default 0,
+  failures integer not null default 0, last_failure text
+) strict;
+`;
+
 let files = 0;
 const newFile = () => join(folder, `store-${++files}.db`);
 
@@ -33,12 +50,56 @@ describe("the store on disk", () => {
       issuedAt: InstantSchema.parse(1),
     };
     const first = new SqliteStore(file);
-    first.transaction((tx) => tx.recordCommand(meta, stream, "accepted"));
+    first.transaction((tx) => tx.recordCommand({ meta, stream, type: "StartWork", disposition: "accepted" }));
     first.close();
 
     const second = new SqliteStore(file);
     expect(second.transaction((tx) => tx.hasCommand(meta.id))).toBe(true);
     second.close();
+  });
+
+  it("brings a database of the first version up to date, and loses nothing that was in it", () => {
+    const file = newFile();
+    const old = new DatabaseSync(file);
+    old.exec(FIRST_VERSION);
+    const meta = {
+      id: "event-1",
+      organization: "acme",
+      project: "shop",
+      actor: { kind: "person", id: "ana" },
+      stream: "stream-1",
+      sequence: 1,
+      causedBy: "command-1",
+      occurredAt: 5,
+    };
+    const body = { type: "StreamOpened", intent: "Sell books." };
+    old
+      .prepare("insert into events (stream, sequence, meta, body) values (?, ?, ?, ?)")
+      .run("stream-1", 1, JSON.stringify(meta), JSON.stringify(body));
+    old
+      .prepare(
+        "insert into commands (id, stream, organization, project, disposition, issued_at) values (?, ?, ?, ?, ?, ?)",
+      )
+      .run("command-1", "stream-1", "acme", "shop", "accepted", 5);
+    old.exec("pragma user_version = 1");
+    old.close();
+
+    const store = new SqliteStore(file);
+    const acme = OrganizationIdSchema.parse("acme");
+    const origin = { organization: acme, project: ProjectIdSchema.parse("shop") };
+    store.transaction((tx) => {
+      expect(tx.eventsOf(StreamIdSchema.parse("stream-1"))).toMatchObject([{ meta, body }]);
+      expect(tx.streamsOf(origin)).toEqual(["stream-1"]);
+      expect(tx.eventsAfter(acme, 0, 10)).toMatchObject([{ position: 1, value: { body } }]);
+      // The old command still counts, so it is not taken twice. Who sent it was never recorded.
+      expect(tx.hasCommand(CommandIdSchema.parse("command-1"))).toBe(true);
+      expect(tx.commandsAfter(acme, 0, 10)).toEqual([]);
+    });
+    store.close();
+
+    const reopened = new DatabaseSync(file);
+    expect(reopened.prepare("pragma user_version").get()).toEqual({ user_version: 2 });
+    reopened.close();
   });
 
   it("refuses a database written by a newer version", () => {

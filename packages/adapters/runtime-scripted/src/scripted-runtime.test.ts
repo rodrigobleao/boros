@@ -41,6 +41,13 @@ describe("the scripted runtime", () => {
     expect(existsSync(join(workspace, "old.txt"))).toBe(false);
   });
 
+  it("adds to the end of a file each time it runs, so two runs of one script differ", async () => {
+    const actions = [{ kind: "append", path: "log/runs.txt", content: "ran\n" }];
+    await endingOf(actions);
+    await endingOf(actions);
+    expect(readFileSync(join(workspace, "log/runs.txt"), "utf8")).toBe("ran\nran\n");
+  });
+
   it.each(["../escaped.txt", "/tmp/absolute.txt", "src/../../escaped.txt", ".git/config"])(
     "refuses to touch %s, which is outside the workspace",
     async (path) => {

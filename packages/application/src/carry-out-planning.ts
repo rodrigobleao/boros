@@ -10,7 +10,7 @@ import {
   type PlanningOutcome,
   PlanSchema,
 } from "@boros/kernel";
-import { clip, clipTo, limitsOf, reportOf, waitUntil } from "./ask-runtime.ts";
+import { clip, clipTo, isolationFor, limitsOf, reportOf, waitUntil } from "./ask-runtime.ts";
 import { planBriefOf } from "./plan-brief.ts";
 import type { Application, PendingEffect } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
@@ -77,7 +77,7 @@ async function requestOf(
     instructions: effect.intent,
     brief: { opening },
     limits: limitsOf(app),
-    isolation: app.isolation,
+    isolation: isolationFor(app, project),
     environment: project.environment,
     access: "read",
     answer: PLAN_JSON_SCHEMA,

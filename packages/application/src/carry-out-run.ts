@@ -1,5 +1,5 @@
 import { type Answer, type Effect, EffectIdSchema, type RunOutcome } from "@boros/kernel";
-import { clip, limitsOf, reportOf, waitUntil } from "./ask-runtime.ts";
+import { clip, isolationFor, limitsOf, reportOf, waitUntil } from "./ask-runtime.ts";
 import { briefOf } from "./brief.ts";
 import type { Application, PendingEffect, WorkspaceRef } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
@@ -92,7 +92,7 @@ async function requestOf(
     brief,
     ...(continues?.session === undefined ? {} : { session: continues.session }),
     limits: limitsOf(app),
-    isolation: app.isolation,
+    isolation: isolationFor(app, project),
     environment: project.environment,
     access: "write",
     answer: RUN_VERDICT_JSON_SCHEMA,
