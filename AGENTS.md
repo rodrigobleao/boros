@@ -14,9 +14,9 @@ how to fix it.
 | `pnpm typecheck` | Type check of every package.                                                   |
 | `pnpm rules`     | Repository rules: size of the glossary, of this file, the capability contract. |
 | `pnpm test`      | Unit and property tests.                                                       |
+| `pnpm mutation`  | Makes wrong changes to the lines of a change. Not part of `verify`: see Tests. |
 
-`pnpm run check:dependencies` fails on a package with a known flaw of high severity, and `pnpm run sbom`
-writes the list of what a build is made from. CI runs both in the workflow `dependencies`.
+CI also runs `pnpm run check:dependencies` and `pnpm run sbom`, in the workflow `dependencies`.
 
 ## Where things are
 
@@ -29,11 +29,10 @@ writes the list of what a build is made from. CI runs both in the workflow `depe
 | `packages/api`         | The HTTP API. Its document is made from its list of routes.                     |
 | `packages/cli`         | The command line, and the only place that wires adapters together.              |
 | `tools/verify`         | Checks that a linter cannot express.                                            |
+| `tools/mutation`       | The gate that tries a change wrong, line by line.                               |
 | `tools/container`      | The image that the gates of boros run in when boros works on itself.            |
 | `lint-rules`           | Custom lint rules and their fixtures.                                           |
 | `docs`                 | Charter, architecture map, glossary, decisions, measurements, threats, parity.  |
-
-Packages arrive in the order of the plan in `docs/charter.md`. Do not create one before its phase.
 
 ## Where each kind of rule lives
 
@@ -82,20 +81,21 @@ events. The linter refuses the rest.
 - A use case is tested with the process dying before and after every call to the outside world. See
   `mortal` in `@boros/application/testing`.
 - A runtime passes `describeAgentRuntime`, and a store passes `describeWorkStore`, from the same place.
-- A test that still passes when the line it covers is wrong proves nothing. Before you hand over,
-  break each behavior you added, once and by hand: a condition turned around, a field left out, a limit
-  moved by one, a value handed to the wrong place. See a test fail, and put the line back. Where none
-  fails, write the test that does. The line that wires a part into the real program counts too.
+- A test that still passes when the line it covers is wrong proves nothing. A gate, `pnpm mutation`,
+  makes a wrong change to each line you changed, one at a time (a condition turned around, a line or a
+  field left out, a limit moved by one, a text cut), and refuses the work unless a test of the package
+  fails for each. Only a line that no test can see go wrong may say so, right above it and with the
+  reason: `// unobservable: ...`. A reviewer reads every one. `--since newBoros` tries your own work.
 
 ## In a sandbox
 
 An agent that boros runs works in a sandbox where no program may listen on a port and, on macOS, none
 may list the processes of the machine. The tests that serve HTTP or follow processes cannot pass there,
-and some wait minutes before they fail: the ones of `packages/api`, `packages/jobs`, the scenarios of
-`packages/cli` and the adapters that start programs. So do not run `pnpm verify` or `pnpm test` there.
-Run `pnpm lint`, `pnpm typecheck` and the tests that concern your change, one file at a time, as in
-`pnpm exec vitest run packages/kernel/src/work/risk.test.ts`. The whole verification runs after you, in a
-container that has what those tests need, and what it finds comes back to you.
+and some wait minutes before they fail: the ones of `packages/api`, `packages/jobs`, `tools/mutation`,
+the scenarios of `packages/cli` and the adapters that start programs. So do not run `pnpm verify` or
+`pnpm test` there. Run `pnpm lint`, `pnpm typecheck` and the tests that concern your change, one file at
+a time, as in `pnpm exec vitest run packages/kernel/src/work/risk.test.ts`. The whole verification runs
+after you, in a container that has what those tests need, and what it finds comes back to you.
 
 ## Files
 

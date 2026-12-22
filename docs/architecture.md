@@ -100,6 +100,7 @@ unit in the name and one line saying why this value.
 | `packages/api`                       | Phase 4 | The HTTP API: requests in, streams and the trail of what happened    |
 | `packages/cli`                       | Phase 1 | The `boros` command, the process of a run, the wiring of adapters    |
 | `tools/verify`                       | Phase 0 | Repository rules                                                     |
+| `tools/mutation`                     | Later   | Wrong changes made on purpose to the lines of a change               |
 
 ## Who may ask
 
@@ -160,6 +161,27 @@ the change a risk tier, from the paths and the size, with the rules of the polic
 
 `docs/adr/0014-a-change-is-held-to-its-tier.md` and
 `docs/adr/0018-a-change-is-not-judged-by-what-it-rewrote.md` have the reasons.
+
+## A gate that judges the change
+
+Every gate of a stream is told what the stream changes. The variable `BOROS_PATCH` names a file that
+holds the change against where the stream left the trunk, as sealing would commit it at that moment: a
+patch, as `git diff` prints one. It is written again before each round of gates. A gate reads it and
+cannot write it, and in a container it is the one thing of the machine that a gate gets besides the
+files. So a gate may judge the lines that changed, and leave the rest of the project alone.
+
+This repository has such a gate, `pnpm mutation`. The gates before it show that the tests pass. This
+one shows that they would fail if the code were wrong. It makes a wrong change to each line that the
+stream changed, one at a time, in a copy: a condition taken as true or as false, a limit moved by one,
+a statement, an argument, a field or an entry left out, a text cut in half. Each wrong change meets the
+tests of its own package that run its function, and has to make one of them fail.
+
+The work is refused while one wrong change goes unnoticed, and the refusal names the lines and what
+was done to them. A line that no test can see go wrong says so in a comment right above it,
+`// unobservable:` and the reason. Such a line is not tried and is named in the result. A change may
+excuse one line in ten that way, and whoever reviews it checks the reasons.
+
+`docs/adr/0020-a-gate-is-told-what-the-stream-changes.md` has the reasons, and what is not built.
 
 ## Stopping a stream, and taking it up again
 

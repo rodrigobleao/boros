@@ -353,3 +353,82 @@ in seven days.
   reaches the trunk now gives back its workspace, the copy that its gates read and its branch, and the
   order to enter the trunk, given again after that, still answers that the stream is there. A stream
   that is parked keeps everything, since it may be taken up again.
+
+## After the phases: a gate that tries a change wrong
+
+The four requests above ended with one thing not built: nothing but a person measured whether the
+tests of a change would notice the change being wrong. It is built now, as a gate of this repository,
+and boros tells every gate what the stream changes so that a gate can do such a thing at all
+(record 0020). `pnpm mutation` makes one wrong change at a time to the lines that a stream changed and
+runs the tests of the package each one is in.
+
+### The four changes of boros, tried again
+
+Each of the four changes that boros made was given to the tool as it was when boros merged it, before
+anything was closed by hand.
+
+| The change                                    | Wrong changes made by hand that its tests noticed | Made by the tool | Noticed | Not noticed | The round took |
+| --------------------------------------------- | ------------------------------------------------- | ---------------- | ------- | ----------- | -------------- |
+| The history of one stream on the command line | 31 of 60                                          | 181              | 102     | 79          | 5 min 27 s     |
+| A token of the API that stops working         | 13 of 14                                          | 51               | 48      | 3           | 2 min 22 s     |
+| Notices in the form that chat tools take      | 15 of 21                                          | 43               | 26      | 17          | 29 s           |
+| A summary of what boros did                   | 25 of 31                                          | 270              | 191     | 79          | 3 min 36 s     |
+
+- The tool says what the hand said. By hand the tests of boros noticed 84 of 126 wrong changes, two in
+  three. The tool made 545 and they noticed 367, two in three.
+- It found by itself the two defects that reading had found. In the change of the token, one of its
+  three unnoticed changes is the clock not handed to the server: `app.clock` not handed to
+  `TokenAccess`. In the summary, five are on the line that never filled the tier of a change that
+  waits, and nine are in the entry of the new command, which no test of its package ran.
+- All four would have been refused. The first form of the rule would have let the token through: it
+  asked that four in five be noticed, and 48 of 51 is more than that. The one that escaped was the
+  defect. So the rule is that every wrong change is noticed, and a line that no test can see go wrong
+  says so where a reader finds it.
+
+### What it finds in code that was checked by hand
+
+Three changes that were written and checked by hand before the gate was there, each with wrong changes
+made by hand that its tests all caught, were given to the tool too.
+
+| The change                                   | Made by the tool | Noticed | Not noticed | The round took |
+| -------------------------------------------- | ---------------- | ------- | ----------- | -------------- |
+| The tests have a tier of their own (kernel)  | 29               | 26      | 3           | 18 s           |
+| A rebase that fails is not always a conflict | 73               | 65      | 8           | 3 min 51 s     |
+| Gates that refuse the work are asked again   | 146              | 126     | 20          | 3 min 19 s     |
+
+- Most of what it found there is real. The gits of a rebase could forget which repository they work
+  in and every test passed: a run that plants a repository of its own in its workspace was tested
+  against sealing and entering the trunk, and not against the rebase. That is closed now. A schema of
+  the kernel is read by no test of the kernel, only by the packages that use it.
+- Some of it does the same as the right code: a flag that only makes git quiet, a default that the
+  compiler asks for where a value is never missing. Those are what the comment `// unobservable:` is
+  for. In the change that brought the gate, 12 lines carry it, among them three that only decide in
+  which order tests are asked.
+- A wrong change is tried against the tests of its own package. What only a scenario of another
+  package holds counts as not noticed, and that is meant: a part is tested at its own edge.
+
+### The change that brought it, held to it
+
+- The part that tells the gates what a stream changes: 127 wrong changes at first, and 22 went
+  unnoticed. Three did the same as the right code, and the code was made simpler. The others were
+  tests that were missing: nothing held that the patch is worked out in an index of its own, by the
+  repository that boros knows, the same whatever a repository is set to do with a comparison. With
+  those written, 113 of 113 are noticed, in 3 minutes 54 seconds.
+- The tool itself: its own code is slow to try, since its tests run it. It was tried at 440 places
+  spread over its 1,700 lines, in two rounds of 21 and 24 minutes, and 42 went unnoticed. Each was
+  closed, and several by taking code away: a count of lines that the reader of patches kept and never
+  needed, a case of syntax that this repository cannot hold, a signal handler that did what the next
+  one did anyway. Its other lines are tried when they change.
+- One defect of the tool was found by thinking and not by running it. A test runner that cannot run
+  ends badly, as a failing test does. Taken for a notice, that would have passed every change on a
+  machine where the runner is broken. A change now counts as noticed only when the runner counted a
+  test file that failed, and a runner that counted none ends the round with no verdict.
+
+### Why not the tool that everybody uses
+
+Stryker was tried first, on a copy. It works here, with its plugin named and the files changed in
+place, and on two files it found two gaps that the hand had missed. It was not taken, for three
+reasons that were measured: it has no way to leave out a statement, an argument or a field, which is
+what escaped in the four changes, and takes no new kinds of mistakes; it took 7 minutes 51 seconds for
+50 wrong changes on those two files, where the tool of this repository takes 2 minutes 46 for 107 on
+the same change; and it brings 134 packages.
