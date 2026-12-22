@@ -35,7 +35,9 @@ to change one.
 - **The reviewer takes no guide from the change it reads.** It gets the way to review from boros, and
   reads the guide of the repository as it reads any other file of the change.
 - **An owner who wants more sets the tier of this rule to the highest.** Such a change then waits, read,
-  for someone to let it in.
+  for someone to let it in. The tests have a tier of their own. Honest work edits a test far more often
+  than a check, and a line of a test that was changed counts as taken away: the first change that boros
+  made to itself under one tier for both waited for someone over the line that brings a name in.
 
 ## Consequences
 

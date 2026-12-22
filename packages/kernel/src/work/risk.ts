@@ -172,8 +172,18 @@ const DEFAULT_TEST_PATHS = [
  * rewrite those in silence would be judging itself.
  */
 const JudgesRuleSchema = z.strictObject({
-  /** A change that touches its judges is at least of this tier, so that someone else reads it. */
+  /**
+   * A change to what decides how a change is checked, or to what tells an agent how to work, is at
+   * least of this tier, so that someone else reads it.
+   */
   tier: TierSchema.default("T2"),
+  /**
+   * A change that takes lines away from a test is at least of this tier. It is a tier of its own
+   * because honest work edits a test far more often than it edits a check: a line of a test that
+   * was changed counts as taken away, also when it is the line that brings in a new name. An owner
+   * may so have every such change read, and keep for a change to the checks the wait for someone.
+   */
+  testsTier: TierSchema.default("T2"),
   /** What decides how a change is checked, or tells an agent how to work. Any change to these counts. */
   paths: z.array(PathSchema).max(MAX_PATTERNS).default(DEFAULT_JUDGE_PATHS),
   /** The tests. Adding to them judges more, so only a change that takes something away from them counts. */
@@ -234,11 +244,20 @@ function judgesOf(change: Change, risk: Risk): Judges | undefined {
   return { checks: checks.slice(0, MAX_NAMED_JUDGES), tests: tests.slice(0, MAX_NAMED_JUDGES) };
 }
 
-/** Why a change that touches its judges needs someone else to read it, by the first of them. */
-function becauseOf(judges: Judges): string {
+/**
+ * The tier that touching its judges asks of a change, and why, by the first of the judges that ask
+ * the most. A check and a test ask each for the tier of its kind, and the higher of the two holds.
+ */
+function askedBy(judges: Judges, rule: Risk["judges"]): { tier: Tier; because: string } {
   const [check] = judges.checks;
-  if (check !== undefined) return `${check} decides how a change is judged.`;
-  return `${judges.tests[0] ?? "A test"} is a test, and the change takes lines away from it.`;
+  const [test] = judges.tests;
+  const forTests = {
+    tier: rule.testsTier,
+    because: `${test ?? "A test"} is a test, and the change takes lines away from it.`,
+  };
+  if (check === undefined) return forTests;
+  const forChecks = { tier: rule.tier, because: `${check} decides how a change is judged.` };
+  return test !== undefined && !isAtLeast(forChecks.tier, forTests.tier) ? forTests : forChecks;
 }
 
 /** How many files a change touches, named or not. */
@@ -248,7 +267,7 @@ export function filesOf(change: Change): number {
 
 /**
  * The tier of a change: that of its riskiest path, raised to T2 when the change is large, and to
- * the tier of the policy when it touches what judges it. A change that touches nothing is T0. A
+ * the tiers of the policy when it touches what judges it. A change that touches nothing is T0. A
  * change with files that are not named is of the highest tier: a file that nobody named cannot be
  * known to be safe.
  */
@@ -256,8 +275,9 @@ export function assess(change: Change, risk: Risk): Assessment {
   const byPaths = assessPaths(change, risk);
   const judges = (change.omitted ?? 0) > 0 ? undefined : judgesOf(change, risk);
   if (!judges) return byPaths;
-  if (isAtLeast(byPaths.tier, risk.judges.tier)) return { ...byPaths, judges };
-  return { tier: risk.judges.tier, because: becauseOf(judges), judges };
+  const asked = askedBy(judges, risk.judges);
+  if (isAtLeast(byPaths.tier, asked.tier)) return { ...byPaths, judges };
+  return { ...asked, judges };
 }
 
 function assessPaths(change: Change, risk: Risk): Assessment {

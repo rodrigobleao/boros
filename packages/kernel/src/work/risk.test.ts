@@ -163,11 +163,56 @@ describe("a change that touches what judges it", () => {
   });
 
   it("is kept out of the trunk until someone lets it in, when the owner says so", () => {
-    const strict = RiskSchema.parse({ judges: { tier: "T3" } });
+    const strict = RiskSchema.parse({ judges: { tier: "T3", testsTier: "T3" } });
     expect(assess({ paths: ["src/a.test.ts"], lines: 2, tookFrom: ["src/a.test.ts"] }, strict).tier).toBe(
       "T3",
     );
+    expect(assess({ paths: ["biome.json"], lines: 2 }, strict).tier).toBe("T3");
     expect(assess({ paths: ["src/a.test.ts"], lines: 2 }, strict).tier).toBe("T1");
+  });
+
+  it("holds a change to the checks to one tier and a change that takes from a test to another", () => {
+    const apart = RiskSchema.parse({ judges: { tier: "T3", testsTier: "T2" } });
+    const edited = { paths: ["src/a.test.ts"], lines: 2, tookFrom: ["src/a.test.ts"] };
+    expect(assess(edited, apart)).toMatchObject({
+      tier: "T2",
+      because: "src/a.test.ts is a test, and the change takes lines away from it.",
+    });
+    expect(assess({ paths: ["biome.json"], lines: 2 }, apart)).toMatchObject({
+      tier: "T3",
+      because: "biome.json decides how a change is judged.",
+    });
+    // The tier of the tests is not the one of the checks, in either direction.
+    expect(RiskSchema.parse({ judges: { tier: "T3" } }).judges.testsTier).toBe("T2");
+    expect(RiskSchema.parse({ judges: { testsTier: "T3" } }).judges.tier).toBe("T2");
+  });
+
+  it("is held to the higher of the two tiers when it touches both, and says which judge asked for it", () => {
+    const both = { paths: ["biome.json", "src/a.test.ts"], lines: 4, tookFrom: ["src/a.test.ts"] };
+    const checksHigher = RiskSchema.parse({
+      rules: [],
+      otherwise: "T0",
+      judges: { tier: "T3", testsTier: "T2" },
+    });
+    expect(assess(both, checksHigher)).toMatchObject({
+      tier: "T3",
+      because: "biome.json decides how a change is judged.",
+      judges: { checks: ["biome.json"], tests: ["src/a.test.ts"] },
+    });
+    const testsHigher = RiskSchema.parse({
+      rules: [],
+      otherwise: "T0",
+      judges: { tier: "T2", testsTier: "T3" },
+    });
+    expect(assess(both, testsHigher)).toMatchObject({
+      tier: "T3",
+      because: "src/a.test.ts is a test, and the change takes lines away from it.",
+    });
+    const level = RiskSchema.parse({ rules: [], otherwise: "T0", judges: { tier: "T2", testsTier: "T2" } });
+    expect(assess(both, level)).toMatchObject({
+      tier: "T2",
+      because: "biome.json decides how a change is judged.",
+    });
   });
 
   it("follows the lists of the owner in place of the usual ones", () => {
