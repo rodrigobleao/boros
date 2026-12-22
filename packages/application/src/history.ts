@@ -1,6 +1,7 @@
 import {
   ABSENT,
   addUsage,
+  type CommandId,
   evolve,
   type Finding,
   NO_USAGE,
@@ -18,6 +19,14 @@ export function stateOf(history: readonly StoredEvent[]): StreamState {
 export function originOf(history: readonly StoredEvent[]): Origin | undefined {
   const first = history[0];
   return first ? { organization: first.meta.organization, project: first.meta.project } : undefined;
+}
+
+/**
+ * The command that opened a stream: the one that caused its first event. Whoever asked for the work
+ * under an id of their own finds the stream again by it.
+ */
+export function openingOf(history: readonly StoredEvent[]): CommandId | undefined {
+  return history[0]?.meta.causedBy;
 }
 
 /** What the work of a stream consumed: its planning, its runs and its reviews, also the ones that failed. */

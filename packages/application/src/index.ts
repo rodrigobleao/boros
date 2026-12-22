@@ -1,7 +1,7 @@
 export { type BriefInput, briefOf } from "./brief.ts";
 export { dispatch, systemCommandMeta } from "./dispatch.ts";
 export { type CommandResult, handleCommand } from "./handle-command.ts";
-export { lastFindings, madeBy, originOf, sessionsOf, stateOf, usageOf } from "./history.ts";
+export { lastFindings, madeBy, openingOf, originOf, sessionsOf, stateOf, usageOf } from "./history.ts";
 export { type Notice, NoticeSchema, noticeOf } from "./notice.ts";
 export type {
   AgentRuntime,

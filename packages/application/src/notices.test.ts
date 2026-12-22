@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { NoticeSchema } from "./notice.ts";
 import { runUntilIdle } from "./run.ts";
 import { testApplication } from "./testing/fakes.ts";
-import { oneStep, open, plan, statusOf, stream } from "./testing/requests.ts";
+import { oneStep, open, plan, statusOf, stream, tell } from "./testing/requests.ts";
 
 describe("the end of a stream", () => {
   it("is told to the outside once, with what was asked, the commit and what the work consumed", async () => {
@@ -14,6 +15,7 @@ describe("the end of a stream", () => {
       organization: "acme",
       project: "shop",
       stream: "stream-1",
+      openedBy: "open-stream-1",
       ending: "merged",
       intent: "Let readers search the catalogue by author.",
       commit: app.world.trunk,
@@ -62,6 +64,28 @@ describe("the end of a stream", () => {
     expect(app.world.notices).toEqual([]);
     expect(await statusOf(app, stream)).toEqual({ status: "merged", commit: app.world.trunk });
     expect(await app.store.transaction((tx) => tx.pendingEffects())).toEqual([]);
+  });
+
+  it("is a document that its schema reads back whole, with the command that opened the stream", async () => {
+    const app = testApplication({});
+    await open(app, stream, "Let readers search the catalogue by author.");
+    await runUntilIdle(app);
+
+    const [notice] = app.world.notices;
+    const read = NoticeSchema.parse(JSON.parse(JSON.stringify(notice)));
+    expect(read).toEqual(notice);
+    expect(read.openedBy).toBe("open-stream-1");
+  });
+
+  it("names the command that opened the stream, whatever was told to the stream after it", async () => {
+    const app = testApplication({});
+    await plan(app, stream, oneStep, "the-request-of-ana");
+    await tell(app, stream, { type: "CancelStream", why: "Not now." });
+    await runUntilIdle(app);
+
+    expect(app.world.notices).toMatchObject([
+      { ending: "parked", reason: "cancelled", openedBy: "the-request-of-ana" },
+    ]);
   });
 
   it("is not told while the stream is still at work", async () => {

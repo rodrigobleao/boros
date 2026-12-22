@@ -1,4 +1,5 @@
 import {
+  CommandIdSchema,
   CommitIdSchema,
   EffectIdSchema,
   InstantSchema,
@@ -10,7 +11,7 @@ import {
   StreamIdSchema,
 } from "@boros/kernel";
 import { z } from "zod";
-import { sessionsOf, stateOf, usageOf } from "./history.ts";
+import { openingOf, sessionsOf, stateOf, usageOf } from "./history.ts";
 import type { PendingEffect, StoredEvent } from "./ports.ts";
 
 /**
@@ -23,6 +24,11 @@ export const NoticeSchema = z.object({
   organization: OrganizationIdSchema,
   project: ProjectIdSchema,
   stream: StreamIdSchema,
+  /**
+   * The command that opened the stream. A place where work is asked gives that command an id of
+   * its own, and tells by it that the stream is the one it asked for, whatever the stream is called.
+   */
+  openedBy: CommandIdSchema.optional(),
   ending: z.enum(["merged", "parked"]),
   intent: IntentSchema.optional(),
   /** The commit of the trunk that holds the work, when it got there. */
@@ -48,6 +54,7 @@ export function noticeOf(pending: PendingEffect, history: readonly StoredEvent[]
     organization: pending.origin.organization,
     project: pending.origin.project,
     stream: pending.stream,
+    openedBy: openingOf(history),
     ending: state.status,
     ...(intent === undefined ? {} : { intent }),
     ...(state.status === "merged"
