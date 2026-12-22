@@ -42,6 +42,33 @@ const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const MAX_VARIABLE_CHARS = 2_000;
 const MAX_VARIABLES = 50;
 
+/**
+ * A name as GitHub gives one to a person or an organization: letters, digits and single dashes,
+ * with no dash first or last. Nothing else is taken, so that a name stands in an address as it is.
+ */
+const GITHUB_LOGIN = /^[A-Za-z0-9](?:-?[A-Za-z0-9])*$/;
+const MAX_LOGIN_CHARS = 39;
+
+/**
+ * A repository of GitHub: who it belongs to, a slash, and its name, which holds letters, digits,
+ * dots, dashes and underscores. A name made of dots alone is a folder in an address, and is refused.
+ */
+const GITHUB_REPOSITORY = /^[A-Za-z0-9](?:-?[A-Za-z0-9])*\/(?!\.{1,2}$)[A-Za-z0-9._-]+$/;
+
+/** The longest owner, the slash, and the longest name that GitHub gives a repository. */
+const MAX_REPOSITORY_CHARS = 140;
+
+/**
+ * A label of an issue. GitHub takes almost any text for one. Here it is letters and digits, with
+ * spaces, dots, dashes, underscores and colons between them: a comma would name two labels where
+ * boros asks for one, and letters of one alphabet compare the same whatever their case.
+ */
+const ISSUE_LABEL = /^[A-Za-z0-9](?:[A-Za-z0-9 ._:-]*[A-Za-z0-9])?$/;
+const MAX_LABEL_CHARS = 50;
+
+/** More people than this asking for work through issues is a team, which needs more than a list. */
+const MAX_ISSUE_AUTHORS = 20;
+
 export const GateSpecSchema = z
   .object({
     name: GateNameSchema,
@@ -176,6 +203,25 @@ export const ProjectConfigSchema = z
      * tracks. Left out, the planner gets no map and is told what it was told before there was one.
      */
     codeMap: z.enum(["builtin"]).optional(),
+    /**
+     * The issues of a repository of GitHub as the place where work is asked of this project. An
+     * issue is a request only when it carries `label` and was opened by one of `authors`: anyone
+     * may write an issue, and only these people ask boros for work. boros reads the issues and
+     * answers in them with the secret that the program of `remote.credentials` hands over for
+     * github.com, so a project that names no such program cannot name issues.
+     */
+    issues: z
+      .strictObject({
+        repository: z.string().regex(GITHUB_REPOSITORY).max(MAX_REPOSITORY_CHARS),
+        label: z.string().regex(ISSUE_LABEL).max(MAX_LABEL_CHARS),
+        authors: z.array(z.string().regex(GITHUB_LOGIN).max(MAX_LOGIN_CHARS)).min(1).max(MAX_ISSUE_AUTHORS),
+      })
+      .optional(),
+  })
+  .refine((project) => project.issues === undefined || project.remote?.credentials !== undefined, {
+    message:
+      "A project that takes issues names the program that hands over its secret, in remote.credentials.",
+    path: ["issues"],
   })
   .readonly();
 export type ProjectConfig = z.infer<typeof ProjectConfigSchema>;
