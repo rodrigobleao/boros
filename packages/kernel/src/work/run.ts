@@ -108,13 +108,14 @@ export const GateFailureSchema = z.object({
 export type GateFailure = z.infer<typeof GateFailureSchema>;
 
 /**
- * Why a run that finished was not enough: it said so itself, a gate refused its work, or a review
- * found problems in it.
+ * Why a run that finished was not enough: it said so itself, a gate refused its work, a review
+ * found problems in it, or the trunk took other work first that changed the same lines.
  */
 export const FeedbackSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("run_failed"), why: SummarySchema }),
   z.object({ kind: z.literal("gate_failed"), ...GateFailureSchema.shape }),
   z.object({ kind: z.literal("review_rejected"), findings: FindingsSchema }),
+  z.object({ kind: z.literal("conflict") }),
 ]);
 export type Feedback = z.infer<typeof FeedbackSchema>;
 

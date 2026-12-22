@@ -57,7 +57,7 @@ export function decide(state: StreamState, command: StreamCommand, policy: Polic
     case "ReportReview":
       return onReviewReport(state, command, policy);
     case "ReportIntegration":
-      return onIntegrationReport(state, command);
+      return onIntegrationReport(state, command, policy);
     case "ReportEffectFailure":
       return accept([{ type: "StreamParked", reason: "effect_failed", detail: command.why }]);
     case "CancelStream":

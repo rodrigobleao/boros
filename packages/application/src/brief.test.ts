@@ -61,6 +61,23 @@ describe("the brief of a run", () => {
     expect(followUp).toContain("End with your report");
   });
 
+  it("tells an agent, word for word, what to do with work that the trunk refused for the same lines", async () => {
+    const settle = [
+      "The work is in this folder, put on top of the trunk as it is now. Where both changed the same lines, the file holds both versions, between lines that start with <<<<<<<, ======= and >>>>>>>.",
+      "Make each of those files right: keep what the trunk did and what this request asks for, and leave none of those lines behind. Then make the checks pass.",
+    ].join("\n");
+    const feedback = { kind: "conflict" } as const;
+    const { opening, followUp } = briefOf({ ...step, continues: { interrupted: false, feedback } });
+
+    expect(opening).toContain(
+      `The work of this request was done, checked and read, and then the trunk took other work that changed the same lines.\n${settle}\n`,
+    );
+    expect(
+      followUp?.startsWith(`The trunk took other work that changed the same lines as yours.\n${settle}\n\n`),
+    ).toBe(true);
+    expect(followUp).toContain("End with your report");
+  });
+
   it("passes on what a run that gave up said", async () => {
     const feedback = { kind: "run_failed", why: "The schema file is missing." } as const;
     const { opening, followUp } = briefOf({ ...step, continues: { interrupted: false, feedback } });

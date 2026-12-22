@@ -71,8 +71,8 @@ function afterChangeAssessed(state: StreamState, event: EventOf<"ChangeAssessed"
  */
 function afterReview(state: StreamState, event: ReviewEnded): StreamState {
   return from(state, "reviewing", event, (reviewing) => {
-    if (event.type === "ReviewPassed") return towardsTheTrunk(reviewing);
     const spentMicroUsd = reviewing.spentMicroUsd + event.usage.costMicroUsd;
+    if (event.type === "ReviewPassed") return towardsTheTrunk({ ...reviewing, spentMicroUsd });
     if (event.type === "ReviewRejected") {
       const feedback = { kind: "review_rejected", findings: event.findings } as const;
       return { ...reviewing, spentMicroUsd, feedback };
@@ -85,11 +85,14 @@ function afterReview(state: StreamState, event: ReviewEnded): StreamState {
   });
 }
 
-/** Another run of the step is granted: after a failed run, a failed gate or a review that found problems. */
+/**
+ * Another run of the step is granted: after a failed run, a failed gate, a review that found
+ * problems, or a trunk that took the same lines first. What comes of that last one is a change that
+ * nobody read yet, so it is read with all the rounds of the policy.
+ */
 function afterRetryGranted(state: StreamState, event: EventOf<"StepRetryGranted">): StreamState {
-  if (!isIn(state, "running") && !isIn(state, "verifying") && !isIn(state, "reviewing")) {
-    return inconsistent(state, event);
-  }
+  const worked = isIn(state, "running") || isIn(state, "verifying") || isIn(state, "reviewing");
+  if (!worked && !isIn(state, "integrating")) return inconsistent(state, event);
   return {
     ...progressOf(state),
     status: "ready",
@@ -98,6 +101,7 @@ function afterRetryGranted(state: StreamState, event: EventOf<"StepRetryGranted"
     feedback: event.feedback,
     interrupted: false,
     rescued: state.rescued || event.rescue,
+    reviewRound: event.feedback.kind === "conflict" ? 0 : state.reviewRound,
     hold: undefined,
   };
 }
@@ -211,11 +215,10 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
     case "ReviewPostponed":
       return afterReview(state, event);
     case "StreamRebased":
-      return from(state, "integrating", event, ({ plan, ask }) => ({
+      return from(state, "integrating", event, (integrating) => ({
+        ...progressOf(integrating),
         status: "reverifying",
-        plan,
         head: event.head,
-        ask,
         doubts: [],
       }));
     case "StreamMerged":

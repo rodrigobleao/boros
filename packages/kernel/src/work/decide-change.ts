@@ -1,6 +1,6 @@
 import { type Policy, reviewerOf } from "../policy/policy.ts";
 import { accept } from "../shared/result.ts";
-import { askedAgain, canBeRescued, failureOf } from "./decide-step.ts";
+import { askedAgain, canBeRescued, failureOf, retryOrPark } from "./decide-step.ts";
 import { type CommandOf, type Decision, parkedForBudget, reject, type StateIn } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
 import { FIRST_ATTEMPT } from "./plan.ts";
@@ -9,8 +9,6 @@ import type { Feedback } from "./run.ts";
 import type { StreamState } from "./state.ts";
 
 /** The rules of the change of a stream, from its last commit to the trunk. */
-
-const CONFLICT_DETAIL = "The stream changes the same lines as a commit that entered the trunk first.";
 
 /**
  * A change above what boros takes into the trunk by itself is finished work that waits: nobody is
@@ -136,7 +134,16 @@ export function onIntegrationGates(
   ]);
 }
 
-export function onIntegrationReport(state: StreamState, command: CommandOf<"ReportIntegration">): Decision {
+/**
+ * What the trunk answered. A stream that changes the same lines as work that got in first is not
+ * given up: it goes back to an agent, which gets it on top of the trunk as it is now, for as long
+ * as the step has attempts left and the stream something to spend. Nobody is asked.
+ */
+export function onIntegrationReport(
+  state: StreamState,
+  command: CommandOf<"ReportIntegration">,
+  policy: Policy,
+): Decision {
   if (state.status !== "integrating") return reject(state, "stale_report");
   switch (command.outcome.kind) {
     case "merged":
@@ -144,6 +151,6 @@ export function onIntegrationReport(state: StreamState, command: CommandOf<"Repo
     case "rebased":
       return accept([{ type: "StreamRebased", head: command.outcome.head }]);
     case "conflict":
-      return accept([{ type: "StreamParked", reason: "conflict", detail: CONFLICT_DETAIL }]);
+      return accept(retryOrPark(state, state.spentMicroUsd, policy, { kind: "conflict" }));
   }
 }

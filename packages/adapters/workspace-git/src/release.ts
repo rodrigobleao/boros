@@ -1,5 +1,6 @@
 import { rm } from "node:fs/promises";
 import { git } from "./git.ts";
+import { keptOf } from "./replant.ts";
 
 /** What a stream leaves on the machine besides its commits. */
 export type Leftovers = {
@@ -26,4 +27,5 @@ export async function release(repository: string, left: Leftovers): Promise<void
   // The repository forgets a workspace whose folder is gone.
   await git(repository, ["worktree", "prune"]);
   await git(repository, ["update-ref", "-d", `refs/heads/${left.branch}`]);
+  await git(repository, ["update-ref", "-d", keptOf(left.branch)]);
 }

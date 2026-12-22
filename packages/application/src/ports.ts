@@ -121,6 +121,13 @@ export interface Workspaces {
   prepare(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef>;
   /** The workspace for a run that goes on from the last one: created if missing, nothing discarded. */
   reopen(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef>;
+  /**
+   * The workspace with the work of the stream put on top of the trunk as it is now, as changes that
+   * no commit holds yet: for a stream that the trunk refused because other work changed the same
+   * lines first. Where both changed the same lines the file holds both versions, marked, for an
+   * agent to settle. Asked again, as after a crash, it is done again from the same work.
+   */
+  replant(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef>;
   /** The workspace as the last run left it. It has to exist. */
   locate(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef>;
   /**

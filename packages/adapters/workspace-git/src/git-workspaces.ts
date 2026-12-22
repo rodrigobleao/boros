@@ -10,6 +10,7 @@ import { integrateStream } from "./integrate.ts";
 import { writePatch } from "./patch.ts";
 import { REBASE_RETRIES, type Retries } from "./rebase.ts";
 import { followRemote, REMOTE_RETRIES, remoteOf } from "./remote.ts";
+import { replantOn } from "./replant.ts";
 import { trackedFiles } from "./tracked.ts";
 
 /** Every stream works on its own branch, under this prefix. */
@@ -186,6 +187,12 @@ export class GitWorkspaces implements Workspaces {
 
   async reopen(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef> {
     const checkout = await this.opened(project, stream);
+    return { stream, path: checkout.workTree };
+  }
+
+  async replant(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef> {
+    const checkout = await this.opened(project, stream);
+    await replantOn(checkout, project.repository, `${BRANCH_PREFIX}${stream}`, trunkOf(project));
     return { stream, path: checkout.workTree };
   }
 

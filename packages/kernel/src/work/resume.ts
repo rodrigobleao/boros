@@ -78,9 +78,11 @@ export function resumed({ at, reason }: Parked): Steady {
     case "reviewing":
       if (refused) return anew(at, false);
       return afresh ? { ...at, failures: 0, hold: undefined } : at;
+    case "integrating":
+      // The one judgement of a stream that the trunk was asked to take: it clashes with the trunk.
+      return refused ? anew({ ...at, feedback: { kind: "conflict" } }, false) : at;
     case "sealing":
     case "assessing":
-    case "integrating":
     case "reverifying":
       return at;
   }
@@ -91,7 +93,7 @@ export function startsASession(state: Steady): boolean {
   return STARTS_A_SESSION.has(state.status);
 }
 
-/** What a stream spent so far. A stream on its way into the trunk no longer says: it spends nothing more. */
+/** What a stream spent so far. A stream with no plan yet says what its plannings cost. */
 export function spentBy(state: Steady): number {
   return "spentMicroUsd" in state ? state.spentMicroUsd : 0;
 }

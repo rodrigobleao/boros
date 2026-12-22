@@ -61,6 +61,12 @@ export function listed(findings: readonly Finding[]): string {
 
 const FIX_EACH = "Fix each one, or say in your report why it is not a problem.";
 
+/** What an agent does with work that was put on top of a trunk that changed the same lines. */
+const SETTLE_EACH = [
+  "The work is in this folder, put on top of the trunk as it is now. Where both changed the same lines, the file holds both versions, between lines that start with <<<<<<<, ======= and >>>>>>>.",
+  "Make each of those files right: keep what the trunk did and what this request asks for, and leave none of those lines behind. Then make the checks pass.",
+].join("\n");
+
 /** What the last run got back, told to an agent that does not remember it. */
 function refusedHere(feedback: Feedback): string {
   switch (feedback.kind) {
@@ -78,6 +84,8 @@ function refusedHere(feedback: Feedback): string {
         listed(feedback.findings),
         FIX_EACH,
       ].join("\n");
+    case "conflict":
+      return `The work of this request was done, checked and read, and then the trunk took other work that changed the same lines.\n${SETTLE_EACH}`;
   }
 }
 
@@ -94,6 +102,8 @@ function refused(feedback: Feedback): string {
       ].join("\n");
     case "review_rejected":
       return ["A review of your work found these problems:", listed(feedback.findings), FIX_EACH].join("\n");
+    case "conflict":
+      return `The trunk took other work that changed the same lines as yours.\n${SETTLE_EACH}`;
   }
 }
 

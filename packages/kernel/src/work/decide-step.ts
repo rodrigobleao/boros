@@ -9,6 +9,8 @@ import type { Progress, StreamState } from "./state.ts";
 
 /** The rules of a step: its runs, its gates and its commit. */
 
+const CONFLICT = "The stream changes the same lines as a commit that entered the trunk first.";
+
 /** What was wrong, in one sentence, for whoever reads why a stream is parked. */
 export function failureOf(feedback: Feedback): string {
   switch (feedback.kind) {
@@ -18,6 +20,8 @@ export function failureOf(feedback: Feedback): string {
       return `The gate ${feedback.gate} failed.`;
     case "review_rejected":
       return `The review still finds problems. The first one: ${feedback.findings[0]?.problem ?? ""}`;
+    case "conflict":
+      return CONFLICT;
   }
 }
 
@@ -30,7 +34,7 @@ export function canBeRescued(progress: Progress, policy: Policy): boolean {
  * After a failure: one more attempt while the policy and the budget allow it. When the attempts are
  * over, the step is handed once to the rescue route, if there is one. Otherwise the stream is parked.
  */
-function retryOrPark(
+export function retryOrPark(
   progress: Progress,
   spentMicroUsd: number,
   policy: Policy,

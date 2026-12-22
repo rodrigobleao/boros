@@ -1,4 +1,4 @@
-import type { Answer, Effect, RunOutcome } from "@boros/kernel";
+import type { Answer, Continuation, Effect, RunOutcome, StreamId } from "@boros/kernel";
 import { clip, isolationFor, limitsOf, reportOf, waitUntil } from "./ask-runtime.ts";
 import { briefOf } from "./brief.ts";
 import type { Application, PendingEffect, WorkspaceRef } from "./ports.ts";
@@ -52,9 +52,23 @@ async function setUp(
 }
 
 /**
- * The request of a run. A run that goes on from an earlier one keeps what is in the workspace;
- * the first run of a step starts from a clean one.
+ * The workspace of a run. The first run of a step starts from a clean one, and a run that goes on
+ * from an earlier one keeps what is there. A run that answers a trunk that changed the same lines
+ * gets the work of the stream put on top of that trunk first. Not when that run was cut short and
+ * goes on: what it had settled by then is in the folder, and is kept.
  */
+function opened(
+  app: Application,
+  project: ProjectConfig,
+  stream: StreamId,
+  continues: Continuation | undefined,
+): Promise<WorkspaceRef> {
+  if (!continues) return app.workspaces.prepare(project, stream);
+  const clashed = continues.feedback?.kind === "conflict" && !continues.interrupted;
+  return clashed ? app.workspaces.replant(project, stream) : app.workspaces.reopen(project, stream);
+}
+
+/** The request of a run, in a workspace opened the way that run needs it. */
 async function requestOf(
   app: Application,
   project: ProjectConfig,
@@ -63,9 +77,7 @@ async function requestOf(
 ): Promise<RunRequest> {
   const { stream } = pending;
   const { step, attempt, title, instructions, intent, steps, route, continues } = effect;
-  const workspace = continues
-    ? await app.workspaces.reopen(project, stream)
-    : await app.workspaces.prepare(project, stream);
+  const workspace = await opened(app, project, stream, continues);
   await setUp(app, project, pending, workspace);
   const brief = briefOf({
     intent,

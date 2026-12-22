@@ -252,6 +252,13 @@ back. boros waits as long as the policy says, ten minutes unless told otherwise,
 before it leaves the stream to its owner. A stream that stopped for what its work was judged to be, or
 by a word of its owner, is never taken up that way: waiting changes neither.
 
+A stream that the trunk refuses because other work changed the same lines first is not stopped either.
+Its work is put on top of the trunk as it is now, as changes that no commit holds, and where both
+changed the same lines the file is left with both versions, marked. An agent settles them in the next
+attempt of the last step, told what happened. Then the stream goes its whole way again: its gates, its
+commit, which is now one commit for the whole stream, a reading with all its rounds, and the trunk. It
+stops only when that step has no attempt left.
+
 ## A run
 
 A run is asked for with everything it needs: the goal of the stream, the step, the checks that will

@@ -18,7 +18,6 @@ import {
   rejected,
   resume,
   reviewing,
-  SEALED,
   sealed,
   start,
   stoppedRun,
@@ -183,16 +182,13 @@ describe("a stream that is taken up again", () => {
     });
   });
 
-  it("tries the trunk again after a conflict, and the gates again after a rebase that broke them", () => {
+  it("tries the gates again after a rebase that broke them", () => {
     const integrating = told(TEST_POLICY, reviewing(), approved).after;
-    const conflict = { type: "ReportIntegration", ask: 0, outcome: { kind: "conflict" } };
     const rebased = {
       type: "ReportIntegration",
       ask: 0,
       outcome: { kind: "rebased", head: commitNumber(9) },
     };
-    const afterConflict = told(TEST_POLICY, integrating, conflict, resume);
-    expect(effectsOfTurn(afterConflict)).toMatchObject([{ kind: "Integrate", head: SEALED }]);
     const afterBreak = told(TEST_POLICY, integrating, rebased, ...refusedForGood, resume);
     expect(afterBreak.after).toMatchObject({ status: "reverifying", head: commitNumber(9) });
     expect(effectsOfTurn(afterBreak)).toMatchObject([{ kind: "RunGates", purpose: "integration" }]);

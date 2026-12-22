@@ -1,5 +1,5 @@
 import type { StreamEvent } from "./events.ts";
-import type { StreamState, StreamStatus } from "./state.ts";
+import { progressOf, type StreamState, type StreamStatus } from "./state.ts";
 
 /** What the rules that apply an event to a stream share. */
 
@@ -27,7 +27,10 @@ export function from<Status extends StreamStatus>(
   return isIn(state, status) ? next(state) : inconsistent(state, event);
 }
 
-/** What is left of a stream once its change may enter the trunk: the trunk needs nothing else of it. */
+/**
+ * A stream whose change may enter the trunk. It keeps where it was in its work: when the trunk
+ * changed the same lines first, the stream goes back to an agent with all of it.
+ */
 export function towardsTheTrunk(state: StateIn<"assessing" | "reviewing" | "reverifying">): StreamState {
-  return { status: "integrating", plan: state.plan, head: state.head, ask: state.ask };
+  return { ...progressOf(state), status: "integrating", head: state.head };
 }

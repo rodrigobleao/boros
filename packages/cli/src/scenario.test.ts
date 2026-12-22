@@ -121,20 +121,22 @@ describe("two requests at once", () => {
   );
 
   it(
-    "the first enters and the second is parked when they change the same lines",
+    "both enter when they change the same lines: the second is put on the first, and settled by its agent",
     async () => {
       const raise = requestOf("raise", { title: "Raise the price", path: "prices.txt", content: "12\n" });
       const lower = requestOf("lower", { title: "Lower the price", path: "prices.txt", content: "8\n" });
       const lines = await deliver(raise, lower);
+      const { repository } = installed.project;
 
-      // The two work at once from the same trunk, so either may get there first. The other is parked.
-      const merged = lines.filter((line) => line.includes("merged at"));
-      const parked = lines.filter((line) => line.includes("parked: conflict"));
-      expect([merged.length, parked.length]).toEqual([1, 1]);
-      const winner = merged[0]?.startsWith("raise") ? "12" : "8";
-      const loser = merged[0]?.startsWith("raise") ? "lower" : "raise";
-      expect(await fileAt(installed.project.repository, "main", "prices.txt")).toBe(winner);
-      expect(existsSync(join(installed.dataDir, "workspaces", loser))).toBe(true);
+      // The two work at once from the same trunk, so either may get there first. The other one finds
+      // its work on top of the first, with the line marked, and its agent writes the line again.
+      expect(lines.filter((line) => line.includes("merged at"))).toHaveLength(2);
+      const [last, before] = await subjectsOf(repository, "main");
+      expect([last, before].sort()).toEqual(["Lower the price", "Raise the price"]);
+      const settled = last === "Lower the price" ? "8" : "12";
+      expect(await fileAt(repository, "main", "prices.txt")).toBe(settled);
+      expect(existsSync(join(installed.dataDir, "workspaces", "raise"))).toBe(false);
+      expect(existsSync(join(installed.dataDir, "workspaces", "lower"))).toBe(false);
     },
     TIMEOUT_MS,
   );

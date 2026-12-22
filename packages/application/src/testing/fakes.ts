@@ -119,17 +119,17 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
     return created;
   }
 
-  async prepare(_project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef> {
-    this.workspace(stream).dirty = false;
-    this.opened.push(`prepare ${stream}`);
+  /** Opens the workspace of a stream one of the three ways, and writes down which. */
+  private open(how: "prepare" | "reopen" | "replant", stream: StreamId): WorkspaceRef {
+    const workspace = this.workspace(stream);
+    if (how === "prepare") workspace.dirty = false;
+    this.opened.push(`${how} ${stream}`);
     return { stream, path: `memory://${stream}` };
   }
 
-  async reopen(_project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef> {
-    this.workspace(stream);
-    this.opened.push(`reopen ${stream}`);
-    return { stream, path: `memory://${stream}` };
-  }
+  prepare = async (_project: ProjectConfig, stream: StreamId) => this.open("prepare", stream);
+  reopen = async (_project: ProjectConfig, stream: StreamId) => this.open("reopen", stream);
+  replant = async (_project: ProjectConfig, stream: StreamId) => this.open("replant", stream);
 
   async locate(_project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef> {
     return { stream, path: `memory://${stream}` };

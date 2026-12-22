@@ -88,8 +88,8 @@ export type Steady =
       /** Set when the reviewer could not take the work: the review is asked again after it. */
       readonly hold: Hold | undefined;
     } & Progress)
-  | ({ readonly status: "integrating"; readonly plan: Plan; readonly head: CommitId } & Asked)
-  | ({ readonly status: "reverifying"; readonly plan: Plan; readonly head: CommitId } & Doubted & Asked);
+  | ({ readonly status: "integrating"; readonly head: CommitId } & Progress)
+  | ({ readonly status: "reverifying"; readonly head: CommitId } & Doubted & Progress);
 
 /** A stream while an agent works for it: its planning, a run of a step or the review of its change. */
 export type AtWork = Extract<Steady, { readonly status: "planning" | "running" | "reviewing" }>;
