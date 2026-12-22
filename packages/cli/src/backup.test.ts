@@ -1,0 +1,193 @@
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { commitAt, fileAt } from "@boros/workspace-git/testing";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { backup, rehearse, restore } from "./backup.ts";
+import { overview, submit, work } from "./commands.ts";
+import { compose } from "./compose.ts";
+import { installTestProject, requestOf, type TestInstallation } from "./testing/installation.ts";
+
+/** These tests run real git, a real database and real commands. Each one may take a few seconds. */
+const TIMEOUT_MS = 60_000;
+
+let installed: TestInstallation;
+beforeEach(async () => {
+  installed = await installTestProject();
+});
+afterEach(() => installed.remove());
+
+const books = requestOf("books", { title: "Add the book model", path: "model.txt", content: "a book\n" });
+const broken = requestOf("broken", { title: "Write a broken file", path: "bad.txt", content: "BROKEN" });
+const trunks = { shop: "main" };
+
+/** Delivers one request and leaves another parked, then answers the overview. */
+async function workDone(): Promise<string[]> {
+  const app = compose(installed);
+  try {
+    await submit(app, installed.project, books);
+    await submit(app, installed.project, broken);
+    await work(app, installed.dataDir);
+    return await overview(app);
+  } finally {
+    await app.store.close();
+  }
+}
+
+const copyAt = () => join(installed.folder, "backup");
+
+describe("a backup", () => {
+  it(
+    "holds the database and the repository, and says what is in it",
+    async () => {
+      await workDone();
+      const manifest = await backup(installed.dataDir, [installed.project], copyAt());
+
+      expect(manifest).toMatchObject({
+        streams: 2,
+        repositories: [{ project: "shop", file: "shop.bundle" }],
+      });
+      expect(manifest.events).toBeGreaterThan(10);
+      expect(existsSync(join(copyAt(), "boros.db"))).toBe(true);
+      expect(JSON.parse(readFileSync(join(copyAt(), "backup.json"), "utf8"))).toEqual(manifest);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "passes its rehearsal: it is restored aside, read by this program, and its merged work is in the trunk",
+    async () => {
+      await workDone();
+      await backup(installed.dataDir, [installed.project], copyAt());
+      expect(await rehearse(copyAt(), trunks)).toMatchObject({ streams: 2, merged: 1, problems: [] });
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "is refused where a backup already is, and where there is nothing to back up",
+    async () => {
+      await workDone();
+      await backup(installed.dataDir, [installed.project], copyAt());
+      await expect(backup(installed.dataDir, [installed.project], copyAt())).rejects.toThrow("is not empty");
+      const empty = join(installed.folder, "no-data");
+      await expect(backup(empty, [installed.project], join(installed.folder, "other"))).rejects.toThrow(
+        "no database",
+      );
+    },
+    TIMEOUT_MS,
+  );
+});
+
+describe("the rehearsal of a backup", () => {
+  it(
+    "finds a file that was damaged after the backup",
+    async () => {
+      await workDone();
+      await backup(installed.dataDir, [installed.project], copyAt());
+      appendFileSync(join(copyAt(), "shop.bundle"), "noise");
+
+      const { problems } = await rehearse(copyAt(), trunks);
+      expect(problems).toEqual(["The file shop.bundle is missing or is not the one that was backed up."]);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "finds a repository that does not hold the work that the database says was merged",
+    async () => {
+      await workDone();
+      const manifest = await backup(installed.dataDir, [installed.project], copyAt());
+      // The backup of a repository from before the work, passed off as the one of this backup.
+      const stale = join(installed.folder, "stale");
+      const { repository } = installed.project;
+      const { execFileSync } = await import("node:child_process");
+      execFileSync("git", ["clone", "--quiet", "--bare", repository, stale]);
+      execFileSync("git", ["update-ref", "refs/heads/main", "refs/heads/main~1"], { cwd: stale });
+      execFileSync("git", ["bundle", "create", "--quiet", join(copyAt(), "shop.bundle"), "main"], {
+        cwd: stale,
+      });
+      const { createHash } = await import("node:crypto");
+      const sha256 = createHash("sha256")
+        .update(readFileSync(join(copyAt(), "shop.bundle")))
+        .digest("hex");
+      const forged = { ...manifest, repositories: [{ project: "shop", file: "shop.bundle", sha256 }] };
+      writeFileSync(join(copyAt(), "backup.json"), JSON.stringify(forged));
+
+      const { problems, merged } = await rehearse(copyAt(), trunks);
+      expect(merged).toBe(0);
+      expect(problems).toEqual([
+        expect.stringMatching(/^The stream books is merged at [0-9a-f]{40}, which is not in the trunk/),
+      ]);
+    },
+    TIMEOUT_MS,
+  );
+});
+
+describe("a restore", () => {
+  it(
+    "brings back the work and the repository after both were lost, and boros goes on from there",
+    async () => {
+      const before = await workDone();
+      const { repository } = installed.project;
+      const trunkBefore = await commitAt(repository, "main");
+      await backup(installed.dataDir, [installed.project], copyAt());
+
+      rmSync(installed.dataDir, { recursive: true, force: true });
+      rmSync(repository, { recursive: true, force: true });
+      const rehearsal = await restore(copyAt(), installed.dataDir, [installed.project]);
+      expect(rehearsal.problems).toEqual([]);
+
+      expect(await commitAt(repository, "main")).toBe(trunkBefore);
+      expect(await fileAt(repository, "main", "model.txt")).toBe("a book");
+      const app = compose(installed);
+      try {
+        expect(await overview(app)).toEqual(before);
+        const more = requestOf("more", {
+          title: "Add the endpoint",
+          path: "endpoint.txt",
+          content: "GET /books\n",
+        });
+        await submit(app, installed.project, more);
+        await work(app, installed.dataDir);
+        expect((await overview(app)).at(-1)).toMatch(/^more {2}merged at /);
+        expect(await fileAt(repository, "main", "endpoint.txt")).toBe("GET /books");
+      } finally {
+        await app.store.close();
+      }
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "overwrites nothing: not a database that is there, nor a repository",
+    async () => {
+      await workDone();
+      await backup(installed.dataDir, [installed.project], copyAt());
+      await expect(restore(copyAt(), installed.dataDir, [installed.project])).rejects.toThrow(
+        "already a database",
+      );
+      rmSync(installed.dataDir, { recursive: true, force: true });
+      await expect(restore(copyAt(), installed.dataDir, [installed.project])).rejects.toThrow(
+        "already something at",
+      );
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "is not made from a backup that does not pass its rehearsal",
+    async () => {
+      await workDone();
+      await backup(installed.dataDir, [installed.project], copyAt());
+      appendFileSync(join(copyAt(), "boros.db"), "noise");
+      rmSync(installed.dataDir, { recursive: true, force: true });
+      rmSync(installed.project.repository, { recursive: true, force: true });
+
+      const { problems } = await restore(copyAt(), installed.dataDir, [installed.project]);
+      expect(problems).toHaveLength(1);
+      expect(existsSync(join(installed.dataDir, "boros.db"))).toBe(false);
+      expect(existsSync(installed.project.repository)).toBe(false);
+    },
+    TIMEOUT_MS,
+  );
+});

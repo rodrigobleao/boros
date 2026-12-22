@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import {
   type Awaitable,
@@ -202,11 +203,13 @@ class SqliteTransaction implements WorkTransaction {
  * Writes wait for the disk (`synchronous = full`), because the log of events is the source of truth.
  */
 export class SqliteStore implements WorkStore {
+  private readonly path: string;
   private readonly db: DatabaseSync;
   /** One connection holds one transaction at a time, so each one waits for the one before. */
   private readonly turns = new Turns();
 
   constructor(path: string) {
+    this.path = path;
     this.db = new DatabaseSync(path);
     this.db.exec(
       `pragma journal_mode = wal; pragma synchronous = full; pragma busy_timeout = ${BUSY_TIMEOUT_MS};`,
@@ -224,9 +227,27 @@ export class SqliteStore implements WorkStore {
     if (version > SCHEMA_VERSION) {
       throw new Error(`This database is at version ${version}, newer than this program (${SCHEMA_VERSION}).`);
     }
+    // A database that holds work is copied before its tables change: the copy is the way back to
+    // the program that wrote it, should the new one have to be given up.
+    if (version > 0 && version < SCHEMA_VERSION)
+      this.copyOnce(`${this.path}.before-version-${SCHEMA_VERSION}`);
     MIGRATIONS.slice(version).forEach((change, index) => {
       const next = version + index + 1;
       this.atomically(() => this.db.exec(`${change} pragma user_version = ${next};`));
+    });
+  }
+
+  private copyOnce(to: string): void {
+    if (!existsSync(to)) this.db.prepare("vacuum into ?").run(to);
+  }
+
+  /**
+   * Writes a copy of the whole database to a new file, as it is at this instant, while boros goes
+   * on working. The copy is a database like any other, and a file must not be there already.
+   */
+  backupTo(path: string): Promise<void> {
+    return this.turns.take(() => {
+      this.db.prepare("vacuum into ?").run(path);
     });
   }
 

@@ -2,9 +2,18 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { type Application, type ProjectConfig, ProjectConfigSchema } from "@boros/application";
+import { backup, type Rehearsal, rehearse, restore } from "./backup.ts";
 import { overview, RequestSchema, submit, work } from "./commands.ts";
 import { compose } from "./compose.ts";
-import { ACCESS_FILE, DEFAULT_DATA_DIR, EXIT_FAILED, EXIT_OK, EXIT_USAGE, USAGE } from "./constants.ts";
+import {
+  ACCESS_FILE,
+  DATABASE_VARIABLE,
+  DEFAULT_DATA_DIR,
+  EXIT_FAILED,
+  EXIT_OK,
+  EXIT_USAGE,
+  USAGE,
+} from "./constants.ts";
 import { quotaLines } from "./quota.ts";
 import { addToken, DEFAULT_LISTEN, loadAccess, serve } from "./serve.ts";
 import { loadSettings } from "./settings.ts";
@@ -85,6 +94,16 @@ async function serveUntilTold(asked: Invocation, app: Application): Promise<numb
   return EXIT_OK;
 }
 
+/** Says what the rehearsal of a backup found, and fails when it found a problem. */
+function told(rehearsal: Rehearsal): number {
+  for (const problem of rehearsal.problems) say(`problem: ${problem}`);
+  if (rehearsal.problems.length > 0) return EXIT_FAILED;
+  say(
+    `the backup is good: ${rehearsal.streams} streams, ${rehearsal.events} events, ${rehearsal.merged} merged and found in the trunk`,
+  );
+  return EXIT_OK;
+}
+
 /** Makes a token. It needs no project: a token belongs to an organization. */
 function mint(asked: Invocation): number {
   const { name, organization, kind, grants } = asked.token;
@@ -95,34 +114,51 @@ function mint(asked: Invocation): number {
   return EXIT_OK;
 }
 
-async function carryOut(asked: Invocation, app: Application, project: ProjectConfig): Promise<number> {
-  switch (asked.command) {
-    case "submit": {
-      if (!asked.argument) return EXIT_USAGE;
-      const { stream, result } = await submit(app, project, RequestSchema.parse(readJson(asked.argument)));
-      say(`${stream}  ${result.kind}`);
-      return result.kind === "accepted" || result.kind === "duplicate" ? EXIT_OK : EXIT_FAILED;
-    }
-    case "run":
-      await work(app, asked.dataDir, asked.wait);
-      for (const line of await overview(app)) say(line);
-      return EXIT_OK;
-    case "status":
-      for (const line of await overview(app)) say(line);
-      return EXIT_OK;
-    case "stop": {
-      const { worker, jobs } = await stopAll(asked.dataDir);
-      say(`stopped ${jobs} under way${worker ? ", and the boros that was working" : ""}`);
-      return EXIT_OK;
-    }
-    case "quota":
-      for (const line of await quotaLines(app.policy.routes.implement.runtime)) say(line);
-      return EXIT_OK;
-    case "serve":
-      return serveUntilTold(asked, app);
-    default:
-      return EXIT_USAGE;
-  }
+type Asked = { readonly asked: Invocation; readonly app: Application; readonly project: ProjectConfig };
+
+async function sayOverview(app: Application): Promise<number> {
+  for (const line of await overview(app)) say(line);
+  return EXIT_OK;
+}
+
+/** What each command of the command line does. A command that needs a file answers a usage error without it. */
+const COMMANDS: Readonly<Record<string, (asked: Asked) => Promise<number>>> = {
+  async submit({ asked, app, project }) {
+    if (!asked.argument) return EXIT_USAGE;
+    const { stream, result } = await submit(app, project, RequestSchema.parse(readJson(asked.argument)));
+    say(`${stream}  ${result.kind}`);
+    return result.kind === "accepted" || result.kind === "duplicate" ? EXIT_OK : EXIT_FAILED;
+  },
+  async run({ asked, app }) {
+    await work(app, asked.dataDir, asked.wait);
+    return sayOverview(app);
+  },
+  status: ({ app }) => sayOverview(app),
+  async stop({ asked }) {
+    const { worker, jobs } = await stopAll(asked.dataDir);
+    say(`stopped ${jobs} under way${worker ? ", and the boros that was working" : ""}`);
+    return EXIT_OK;
+  },
+  async quota({ app }) {
+    for (const line of await quotaLines(app.policy.routes.implement.runtime)) say(line);
+    return EXIT_OK;
+  },
+  serve: ({ asked, app }) => serveUntilTold(asked, app),
+  async backup({ asked, project }) {
+    if (!asked.argument) return EXIT_USAGE;
+    const made = await backup(asked.dataDir, [project], resolve(asked.argument));
+    say(`backed up ${made.streams} streams and ${made.events} events to ${resolve(asked.argument)}`);
+    return EXIT_OK;
+  },
+  async rehearse({ asked, project }) {
+    if (!asked.argument) return EXIT_USAGE;
+    return told(await rehearse(resolve(asked.argument), { [project.id]: project.trunk }));
+  },
+};
+
+function carryOut(asked: Invocation, app: Application, project: ProjectConfig): Promise<number> {
+  const command = COMMANDS[asked.command ?? ""];
+  return command ? command({ asked, app, project }) : Promise.resolve(EXIT_USAGE);
 }
 
 /** A project as its file says it. Git runs inside the repository, so its path must not depend on where boros was started. */
@@ -135,10 +171,17 @@ async function main(): Promise<number> {
   const asked = invocation();
   if (asked.command === "token") return mint(asked);
   const [project, ...others] = asked.projectFiles.map(projectFrom);
+  // A restore runs before there is a database to open.
+  if (asked.command === "restore") {
+    if (!project || !asked.argument) return EXIT_USAGE;
+    return told(await restore(resolve(asked.argument), asked.dataDir, [project, ...others]));
+  }
   // Only the API speaks of more than one project: every other command is about the one it is given.
   if (!asked.command || !project || (others.length > 0 && asked.command !== "serve")) return EXIT_USAGE;
   const settings = loadSettings(asked.dataDir, asked.policyFile);
-  const app = compose({ dataDir: asked.dataDir, project, others, settings });
+  const database = process.env[DATABASE_VARIABLE];
+  const where = database === undefined || database === "" ? {} : { database };
+  const app = compose({ dataDir: asked.dataDir, project, others, settings, ...where });
   try {
     return await carryOut(asked, app, project);
   } finally {

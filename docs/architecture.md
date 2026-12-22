@@ -88,6 +88,7 @@ unit in the name and one line saying why this value.
 | `packages/application`               | Phase 1 | Handling a command, dispatching an effect, the loop, and the ports   |
 | `packages/jobs`                      | Phase 2 | Processes that outlive boros and leave their result in a folder      |
 | `packages/adapters/store-sqlite`     | Phase 1 | Commands, events and effects in one SQLite file                      |
+| `packages/adapters/store-postgres`   | Phase 5 | The same store in a PostgreSQL database                              |
 | `packages/adapters/workspace-git`    | Phase 1 | One worktree per stream, and the way into the trunk                  |
 | `packages/adapters/runtime-scripted` | Phase 1 | A runtime that follows a script, for tests and replays               |
 | `packages/adapters/runtime-process`  | Phase 2 | Each run of a runtime in a process of its own                        |
@@ -173,6 +174,17 @@ folder, and runs no hook and no watcher.
 
 `docs/adr/0013-fences-around-the-work-of-an-agent.md` has the reasons, and says what these fences are
 not.
+
+## Keeping the work
+
+The store is one port with two adapters, a file and a PostgreSQL database, held to one contract. Its
+tables have versions, and a file that holds work is copied before its tables change.
+
+`boros backup` copies the database and the repositories while boros works. `boros rehearse` restores
+that copy aside and checks it as a whole, down to every merged stream being in the restored trunk, and
+`boros restore` puts it in place where nothing is yet.
+
+`docs/adr/0016-the-store-may-be-on-another-machine.md` has the reasons, and what is not built.
 
 ## Dying at any moment
 

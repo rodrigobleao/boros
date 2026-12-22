@@ -9,6 +9,7 @@ import { nodeJob } from "@boros/jobs";
 import { InstantSchema } from "@boros/kernel";
 import { ProcessRuntime } from "@boros/runtime-process";
 import { sandboxFor } from "@boros/sandbox-srt";
+import { PostgresStore } from "@boros/store-postgres";
 import { SqliteStore } from "@boros/store-sqlite";
 import { GitWorkspaces } from "@boros/workspace-git";
 import { DATABASE_FILE, EVIDENCE_FOLDER, RUNS_FOLDER, WORKSPACES_FOLDER } from "./constants.ts";
@@ -29,13 +30,19 @@ export type Installation = {
   readonly others?: readonly ProjectConfig[];
   /** The settings to work under. Read from the data folder when not given. */
   readonly settings?: Settings;
+  /**
+   * The address of a PostgreSQL database to keep the work in, or its parts. Without it the work is
+   * kept in a file of the data folder. The runs, the workspaces and the evidence stay in the folder
+   * either way.
+   */
+  readonly database?: string | ConstructorParameters<typeof PostgresStore>[0];
 };
 
 /**
  * Builds the application with real adapters. This is the only place that knows which adapter
  * stands behind each port.
  */
-export function compose({ dataDir, project, others, settings }: Installation): Application {
+export function compose({ dataDir, project, others, settings, database }: Installation): Application {
   mkdirSync(dataDir, { recursive: true });
   const projects = [project, ...(others ?? [])];
   const { policy, isolation: tuned } = settings ?? loadSettings(dataDir);
@@ -46,7 +53,8 @@ export function compose({ dataDir, project, others, settings }: Installation): A
   // The gates run what an agent wrote, so they are held to the limits of a run.
   const held = isolation.gates === "sandboxed" ? { wrap: sandboxFor(isolation) } : {};
   return {
-    store: new SqliteStore(join(dataDir, DATABASE_FILE)),
+    store:
+      database === undefined ? new SqliteStore(join(dataDir, DATABASE_FILE)) : new PostgresStore(database),
     clock: { now: () => InstantSchema.parse(Date.now()) },
     ids: { next: () => randomUUID() },
     policy,

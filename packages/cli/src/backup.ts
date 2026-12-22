@@ -1,0 +1,217 @@
+import { createHash } from "node:crypto";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type ProjectConfig, stateOf } from "@boros/application";
+import { SqliteStore } from "@boros/store-sqlite";
+import { git, gitOutput } from "@boros/workspace-git";
+import { z } from "zod";
+import { DATABASE_FILE, VERSION } from "./constants.ts";
+
+/**
+ * A backup is a folder with a copy of the database, one bundle of git for each repository, and a
+ * list of what is there. It is made while boros works. What a run had not committed is not in it:
+ * a backup holds what was recorded and what was committed.
+ */
+
+const MANIFEST_FILE = "backup.json";
+const BUNDLE_SUFFIX = ".bundle";
+
+const FileSchema = z.object({ file: z.string().min(1), sha256: z.string().regex(/^[0-9a-f]{64}$/) });
+
+const ManifestSchema = z.object({
+  boros: z.string(),
+  madeAt: z.string(),
+  database: FileSchema,
+  repositories: z.array(FileSchema.extend({ project: z.string().min(1) })),
+  streams: z.number().int().nonnegative(),
+  events: z.number().int().nonnegative(),
+});
+export type Manifest = z.infer<typeof ManifestSchema>;
+
+function digestOf(path: string): string {
+  return createHash("sha256").update(readFileSync(path)).digest("hex");
+}
+
+/** How many streams and events a database holds, and whether every stream can still be read as a whole. */
+async function contentsOf(
+  database: string,
+): Promise<{ streams: number; events: number; unreadable: string[] }> {
+  const store = new SqliteStore(database);
+  try {
+    return await store.transaction(async (tx) => {
+      const streams = await tx.streams();
+      let events = 0;
+      const unreadable: string[] = [];
+      for (const stream of streams) {
+        const history = await tx.eventsOf(stream);
+        events += history.length;
+        if (stateOf(history).status === "inconsistent") unreadable.push(stream);
+      }
+      return { streams: streams.length, events, unreadable };
+    });
+  } finally {
+    store.close();
+  }
+}
+
+/** Makes a backup of the work of a data folder and of the repositories of its projects, in a new folder. */
+export async function backup(
+  dataDir: string,
+  projects: readonly ProjectConfig[],
+  to: string,
+): Promise<Manifest> {
+  if (existsSync(to) && readdirSync(to).length > 0) throw new Error(`The folder ${to} is not empty.`);
+  mkdirSync(to, { recursive: true });
+  const source = join(dataDir, DATABASE_FILE);
+  if (!existsSync(source)) throw new Error(`There is no database in ${dataDir}.`);
+  const live = new SqliteStore(source);
+  try {
+    await live.backupTo(join(to, DATABASE_FILE));
+  } finally {
+    live.close();
+  }
+  const repositories = [];
+  for (const project of projects) {
+    const file = `${project.id}${BUNDLE_SUFFIX}`;
+    await gitOutput(project.repository, ["bundle", "create", "--quiet", join(to, file), "--all"]);
+    repositories.push({ project: project.id, file, sha256: digestOf(join(to, file)) });
+  }
+  const { streams, events } = await contentsOf(join(to, DATABASE_FILE));
+  const manifest: Manifest = {
+    boros: VERSION,
+    madeAt: new Date().toISOString(),
+    database: { file: DATABASE_FILE, sha256: digestOf(join(to, DATABASE_FILE)) },
+    repositories,
+    streams,
+    events,
+  };
+  writeFileSync(join(to, MANIFEST_FILE), `${JSON.stringify(manifest, null, 2)}\n`);
+  return manifest;
+}
+
+export type Rehearsal = {
+  readonly streams: number;
+  readonly events: number;
+  /** How many streams the backup says reached the trunk, and were found there. */
+  readonly merged: number;
+  /** Everything that would make a restore of this backup wrong. Empty when the backup is good. */
+  readonly problems: readonly string[];
+};
+
+function manifestIn(from: string): Manifest {
+  return ManifestSchema.parse(JSON.parse(readFileSync(join(from, MANIFEST_FILE), "utf8")));
+}
+
+/** The files of a backup whose content is not what the list says. */
+function damaged(from: string, manifest: Manifest): string[] {
+  return [manifest.database, ...manifest.repositories]
+    .filter(({ file, sha256 }) => !existsSync(join(from, file)) || digestOf(join(from, file)) !== sha256)
+    .map(({ file }) => `The file ${file} is missing or is not the one that was backed up.`);
+}
+
+/** The streams of a database that reached the trunk, each with its project and the commit that holds it. */
+async function mergedIn(database: string): Promise<{ stream: string; project: string; commit: string }[]> {
+  const store = new SqliteStore(database);
+  try {
+    return await store.transaction(async (tx) => {
+      const merged = [];
+      for (const stream of await tx.streams()) {
+        const history = await tx.eventsOf(stream);
+        const state = stateOf(history);
+        const project = history[0]?.meta.project;
+        if (state.status === "merged" && project) merged.push({ stream, project, commit: state.commit });
+      }
+      return merged;
+    });
+  } finally {
+    store.close();
+  }
+}
+
+/**
+ * Restores a backup into a scratch folder and checks it as a whole: the files are the ones that
+ * were backed up, this program reads the database, every stream can be replayed, and every stream
+ * that the database says is in the trunk is in the trunk of the restored repository.
+ */
+export async function rehearse(from: string, trunks: Readonly<Record<string, string>>): Promise<Rehearsal> {
+  const manifest = manifestIn(from);
+  const problems = damaged(from, manifest);
+  if (problems.length > 0) return { streams: 0, events: 0, merged: 0, problems };
+  const scratch = mkdtempSync(join(tmpdir(), "boros-rehearsal-"));
+  try {
+    const database = join(scratch, DATABASE_FILE);
+    copyFileSync(join(from, DATABASE_FILE), database);
+    const { streams, events, unreadable } = await contentsOf(database);
+    problems.push(...unreadable.map((stream) => `The events of the stream ${stream} cannot be replayed.`));
+    if (streams !== manifest.streams || events !== manifest.events) {
+      problems.push(
+        `The database holds ${streams} streams and ${events} events, and the list says ${manifest.streams} and ${manifest.events}.`,
+      );
+    }
+    let found = 0;
+    const merged = await mergedIn(database);
+    for (const { project, file } of manifest.repositories) {
+      const repository = join(scratch, `${project}.git`);
+      const cloned = await git(scratch, ["clone", "--quiet", "--bare", join(from, file), repository]);
+      if (!cloned.ok) {
+        problems.push(`The repository of ${project} cannot be restored: ${cloned.output}`);
+        continue;
+      }
+      const trunk = trunks[project] ?? "main";
+      for (const { stream, commit } of merged.filter((each) => each.project === project)) {
+        const inTrunk = await git(repository, ["merge-base", "--is-ancestor", commit, trunk]);
+        if (inTrunk.ok) found += 1;
+        else
+          problems.push(
+            `The stream ${stream} is merged at ${commit}, which is not in the trunk of the restored repository.`,
+          );
+      }
+    }
+    return { streams, events, merged: found, problems };
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Puts a backup in place: the database in the data folder and each repository where its project
+ * says. Nothing is overwritten, and a backup that does not pass its rehearsal is not restored.
+ */
+export async function restore(
+  from: string,
+  dataDir: string,
+  projects: readonly ProjectConfig[],
+): Promise<Rehearsal> {
+  const manifest = manifestIn(from);
+  const database = join(dataDir, DATABASE_FILE);
+  if (existsSync(database)) throw new Error(`There is already a database in ${dataDir}.`);
+  for (const project of projects) {
+    if (existsSync(project.repository))
+      throw new Error(`There is already something at ${project.repository}.`);
+    if (!manifest.repositories.some((each) => each.project === project.id)) {
+      throw new Error(`The backup has no repository for the project ${project.id}.`);
+    }
+  }
+  const trunks = Object.fromEntries(projects.map((project) => [project.id, project.trunk]));
+  const rehearsal = await rehearse(from, trunks);
+  if (rehearsal.problems.length > 0) return rehearsal;
+  mkdirSync(dataDir, { recursive: true });
+  copyFileSync(join(from, DATABASE_FILE), database);
+  for (const project of projects) {
+    const bundle = join(from, `${project.id}${BUNDLE_SUFFIX}`);
+    await gitOutput(dataDir, ["clone", "--quiet", "--bare", bundle, project.repository]);
+    // The bundle was where the repository came from, not a place it should ever fetch from again.
+    await gitOutput(project.repository, ["remote", "remove", "origin"]);
+  }
+  return rehearsal;
+}

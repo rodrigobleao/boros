@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -102,6 +102,52 @@ describe("the store on disk", () => {
     const reopened = new DatabaseSync(file);
     expect(reopened.prepare("pragma user_version").get()).toEqual({ user_version: 2 });
     reopened.close();
+
+    // The database as it was is kept beside it, for the program that wrote it.
+    const kept = new DatabaseSync(`${file}.before-version-2`);
+    expect(kept.prepare("pragma user_version").get()).toEqual({ user_version: 1 });
+    expect(kept.prepare("select count(*) as events from events").get()).toEqual({ events: 1 });
+    kept.close();
+  });
+
+  it("keeps no copy when there is nothing to change, or nothing to lose", () => {
+    const file = newFile();
+    new SqliteStore(file).close();
+    new SqliteStore(file).close();
+    expect(existsSync(`${file}.before-version-2`)).toBe(false);
+  });
+
+  it("writes a copy of itself that is a whole database, while it stays open", async () => {
+    const file = newFile();
+    const copy = newFile();
+    const store = new SqliteStore(file);
+    const stream = StreamIdSchema.parse("stream-1");
+    const meta = {
+      id: CommandIdSchema.parse("command-1"),
+      organization: OrganizationIdSchema.parse("acme"),
+      project: ProjectIdSchema.parse("shop"),
+      actor: { kind: "system" as const },
+      issuedAt: InstantSchema.parse(1),
+    };
+    await store.transaction((tx) =>
+      tx.recordCommand({ meta, stream, type: "StartWork", disposition: "accepted" }),
+    );
+    await store.backupTo(copy);
+    await store.transaction((tx) =>
+      tx.recordCommand({
+        meta: { ...meta, id: CommandIdSchema.parse("command-2") },
+        stream,
+        type: "StartWork",
+        disposition: "accepted",
+      }),
+    );
+    store.close();
+
+    const restored = new SqliteStore(copy);
+    expect(await restored.transaction((tx) => tx.hasCommand(meta.id))).toBe(true);
+    expect(await restored.transaction((tx) => tx.hasCommand(CommandIdSchema.parse("command-2")))).toBe(false);
+    restored.close();
+    await expect(new SqliteStore(file).backupTo(copy)).rejects.toThrow();
   });
 
   it("refuses a database written by a newer version", async () => {

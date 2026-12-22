@@ -21,6 +21,7 @@
     "@boros/runtime-process": "workspace:*",
     "@boros/runtime-scripted": "workspace:*",
     "@boros/sandbox-srt": "workspace:*",
+    "@boros/store-postgres": "workspace:*",
     "@boros/store-sqlite": "workspace:*",
     "@boros/workspace-git": "workspace:*",
     "yaml": "2.9.1",
