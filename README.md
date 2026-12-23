@@ -1,120 +1,249 @@
 # boros
 
-A thin, deterministic control plane over coding agents.
+You write what you want in a paragraph. boros has coding agents plan it and write it, proves that the
+result works, and puts it in the main branch of your git repository. Nobody is asked anything on the way.
 
-You say what you want. boros plans the work when it is about to start, runs it in isolation, proves that it
-works and delivers it to the trunk, inside a budget and with an audit trail. It decides by itself and does
-not stop to ask.
+It is a thin, deterministic control plane over coding agents. The models propose. A small program, whose
+every decision can be replayed from a log, decides what becomes of what they propose.
+
+## What makes it different
+
+- **It decides and does not ask.** Where a request leaves something open, the plan says what it took for
+  granted and the work goes on. Work that gets stuck is tried again, handed once to the strongest model,
+  and then parked with its reason. Nothing waits for an answer.
+- **The shell is thin, and the models only propose.** The rules are pure functions over a log of events:
+  the kernel reads no clock, no file and no random number. What a model answers is held to a schema, and
+  code decides.
+- **A change is proven before it enters the trunk.** By the gates of the project: its own commands, held
+  in a sandbox, and the checks of its forge. By another model, from the risk tier that the policy
+  sets: it reads the change, may change nothing and sends work back only with evidence. And, for the code
+  of boros itself, by a gate that makes a wrong change to each line the work touched and refuses the work
+  unless a test fails for each.
+- **It may be killed at any call.** A run is a process of its own that goes on without boros, and the
+  tests kill boros before and after every call to the outside world.
+- **It works on its own repository, and its numbers are measured.** Requests about boros are carried out
+  by boros and published by its own push. What each one cost is read from the log, not claimed, and a
+  target that was missed says so.
+
+**Where the evidence is:** [what was run for real, and the numbers](docs/measurements.md);
+[why each choice that is hard to reverse was made](docs/adr); [what is protected, by which proof, and what
+is left open](docs/threat-model.md); [the scope, the targets and what is still owed](docs/charter.md).
 
 ## Status
 
-This branch, `newBoros`, is version 0.5: a rewrite of the prototype. A slice of every phase of its plan
-is built and verified, and no phase after the second is complete. [The charter](docs/charter.md) has a
-table that says what each phase has and what it still owes, and
-[the measurements](docs/measurements.md) say what was run for real and what it showed.
+This branch, `newBoros`, is version 0.5: a rewrite of the prototype, version 0.4, which the `main` branch
+still holds until 0.5 takes over. To get this version, clone this branch:
+`git clone --branch newBoros <the address of this repository> boros`. Version 1.0 is the release that the
+owner declares stable, by hand, and nothing here is named 1.0 before that.
 
-A request goes from a paragraph that says what is wanted to commits on the trunk. boros plans the
-stream, has an agent carry out each step in a sandbox, passes the gates of the project, has another
-model read the change when its risk asks for it, and merges. It survives being killed at any moment,
-and it has changed its own repository this way.
+## The life of a request
 
-The `main` branch holds version 0.4, the prototype this rewrite replaces. It stays there, frozen, until 0.5
-takes over.
-
-Version 1.0 is the release the owner declares stable, by hand. Nothing in this repository names a release
-1.0 before that.
-
-## What is here
-
-| Path                            | What it holds                                                                           |
-| ------------------------------- | --------------------------------------------------------------------------------------- |
-| `packages/kernel`               | The pure core: the state machine of a stream, its effects, the risk of a change, policy |
-| `packages/application`          | Use cases and the ports through which boros reaches the outside world                   |
-| `packages/jobs`                 | Processes that outlive boros: a run and a gate are jobs                                 |
-| `packages/adapters`             | One folder for each technology: stores, git, runtimes of agents, sandbox, containers    |
-| `packages/api`                  | The HTTP API: a token of the owner, requests in, and the streams that carry them out    |
-| `packages/cli`                  | The `boros` command, and the only place that wires adapters together                    |
-| `tools/verify`                  | Repository rules that a linter cannot express, checked by program                       |
-| `tools/mutation`                | The gate that tries a change wrong, here or elsewhere: [how](tools/mutation/README.md)  |
-| `tools/container`               | The image in which the gates of boros run when boros works on itself                    |
-| `lint-rules`                    | The project's own lint rules, each with fixtures that show what breaks it               |
-| `docs/charter.md`               | Scope, non-goals, principles, targets, and where the work stands                        |
-| `docs/architecture.md`          | The map: layers, the dependency rule, the life of a request                             |
-| `docs/measurements.md`          | What was run against the real services, and what the numbers were                       |
-| `docs/threat-model.md`          | What is protected, by which control and with which proof, and what is left open         |
-| `docs/glossary.md`              | The fifteen words of boros                                                              |
-| `docs/adr`                      | Why each hard-to-reverse decision was taken                                             |
-| `docs/parity/capabilities.yaml` | What 0.4 does, and what happens to each capability in 0.5                               |
-
-## Try it
-
-boros works on a bare repository of its own. A project file says where it is and which commands are its
-gates:
-
-```json
-{
-  "id": "shop",
-  "organization": "acme",
-  "repository": "shop.git",
-  "gates": [{ "name": "tests", "command": ["node", "check.mjs"] }]
-}
+```mermaid
+flowchart TD
+    ask["A request: a paragraph, by command line, API or issue"] --> stream["A stream: one branch, one workspace"]
+    stream --> plan["A planner writes the steps, and what it took for granted"]
+    plan --> run["An agent carries out the next step, in a sandbox"]
+    run --> gates{"The gates: on this machine, then at the forge"}
+    gates -- "pass" --> seal["The step is sealed as one commit"]
+    seal -- "more steps" --> run
+    seal -- "last step" --> tier{"The change gets a risk tier, T0 to T3"}
+    tier -- "below the tier that is read" --> trunk["It enters the trunk, with a pull request as its record when asked for"]
+    tier -- "from that tier on" --> review{"Another model reads the change"}
+    review -- "approved" --> trunk
+    review -- "approved, above the tier that boros lets in" --> owner["It waits on its branch for its owner"]
+    owner -- "authorize" --> trunk
+    gates -- "refuse" --> again["The step is tried again, then handed once to the strongest model"]
+    review -- "a finding with evidence" --> again
+    again --> run
+    again -- "nothing left to try" --> parked["Parked, with the reason"]
 ```
 
-With `"codeMap": "builtin"` in that file, whoever plans a request is given a map of the project to
-start from: its modules, their files and what they export, made by a program from what git tracks.
+- A request that brings its own steps is not planned. Gates that refuse are asked once more before it counts.
+- The tier comes from the policy: the paths touched and the size of the change. As it comes, a change is
+  read from T2 on, and only T3 waits for its owner.
+- When the trunk moved first, the stream is put on top of it and goes through its gates again. Where both
+  changed the same lines, an agent settles them.
+- Stuck work has three rungs today: the tries of a step, one rescue, parking. The boxes follow
+  [the statuses of a stream](packages/kernel/src/work/state.ts); [the map](docs/architecture.md) has the rest.
 
-A request says what is wanted. boros plans it, and records what the plan took for granted:
+## What it did, measured
 
-```json
-{
-  "stream": "books",
-  "intent": "Sell books in the shop: a model for a book, and a page that lists the books there are."
-}
-```
+Every number comes from the log of events. [The measurements](docs/measurements.md) say how each was taken.
+
+**On its own repository.** The report of the installation that works on this repository said, on
+2026-12-23: 14 streams, 14 merged, none parked. The median stream took 5.5 sessions, 1.9 million tokens,
+1.84 dollars at list price and 17 minutes to reach the trunk. The reviewer read all 14 changes and approved
+4 at the first reading. 16 steps were committed, 5 of them at their first run. 3 streams were handed to the
+rescue, and all 3 merged. (That report is of that day, and is not in the measurements yet.)
+
+| Measure                              | Version 0.4, the prototype | Version 0.5, on this repository |
+| ------------------------------------ | -------------------------- | ------------------------------- |
+| Tokens per merged change, median     | 2.8 million                | 1.9 million                     |
+| Agent sessions per merged change     | 6.5                        | 5.5, median                     |
+| Changes approved at the first review | 41%                        | 4 of 14                         |
+
+The two columns were not measured alike. The first is two weeks of the telemetry of the prototype, whose
+unit was a small card cut out of a larger task. The second is fourteen whole requests, each with its
+review. It is where things stand, not a gain: the charter asks for 2 sessions and four in five approved at
+once, and on its own code boros is not there.
+
+Seen that same day, once each and so no median: the last requests, with the stronger model writing the
+steps and the checks run at the forge, took 7 to 9 minutes and 3 sessions and were approved at their first
+reading; a request asked in an issue of the forge was taken, carried out and closed by boros; two requests
+that clashed in the same files were settled by an agent in under two minutes.
+
+**On another project.** 34 small real tasks: 33 delivered, all at the first run, in 17 to 24 seconds and
+77,000 to 134,000 tokens at the median. Five requests given as a paragraph alone, planned and reviewed: all
+five reached the trunk with nobody stepping in, in 3 sessions and 246,000 tokens at the median. The reviewer
+found a defect that no gate could have seen, and showed it by running it.
+
+**Its own tests, tried wrong.** The tests that boros wrote for its first four changes noticed two in three
+of 545 wrong changes made on purpose. That is why the gate that tries a change wrong was built, and it has
+refused work of boros since.
+
+## Try it in two minutes
+
+This needs Node 24, pnpm and git, and no account anywhere: the work is done by a runtime that follows a
+script. In the clone, run `pnpm install`. Then, beside the clone:
 
 ```sh
-packages/cli/bin/boros.mjs submit request.json --project project.json
-packages/cli/bin/boros.mjs run --project project.json
-packages/cli/bin/boros.mjs status --project project.json
-packages/cli/bin/boros.mjs history books --project project.json
+mkdir -p try/.boros && cd try
+boros() { ../boros/packages/cli/bin/boros.mjs "$@"; }
+# A project whose one gate refuses a file named BROKEN, and the bare repository of it that boros owns.
+git init -q -b main shop
+echo 'process.exit(require("node:fs").existsSync("BROKEN") ? 1 : 0)' > shop/check.cjs
+git -C shop add . && git -C shop commit -qm "Start the shop"
+git clone -q --bare shop shop.git
+cat > project.json <<'EOF'
+{ "id": "shop", "organization": "acme", "repository": "shop.git",
+  "gates": [{ "name": "check", "command": ["node", "check.cjs"] }] }
+EOF
+# The policy gives the work to the runtime that follows a script.
+echo 'routes: { implement: { runtime: scripted } }' > .boros/policy.yaml
+# Two requests that bring their steps, each step with its script. The gate will refuse the second.
+cat > books.json <<'EOF'
+{ "stream": "books",
+  "intent": "Sell books in the shop: a model for a book, and a page that lists them.",
+  "steps": [
+    { "title": "Add the book model",
+      "script": { "actions": [{ "kind": "write", "path": "model.txt", "content": "a book\n" }] } },
+    { "title": "Add the page of books",
+      "script": { "actions": [{ "kind": "write", "path": "page.txt", "content": "GET /books\n" }] } }
+  ] }
+EOF
+cat > broken.json <<'EOF'
+{ "stream": "broken", "intent": "Break the shop.",
+  "steps": [{ "title": "Break the shop",
+              "script": { "actions": [{ "kind": "write", "path": "BROKEN", "content": "x\n" }] } }] }
+EOF
+boros submit books.json --project project.json
+boros submit broken.json --project project.json
+boros run --project project.json
+git --git-dir shop.git log --oneline main
 ```
 
-`run` works until nothing is left to do. It can be killed at any moment and started again. The work is
-done by Claude Code unless a policy file names other routes, so it spends from the plan or the key of
-whoever runs it, inside the budgets of the policy. A request may also bring its steps, and a step may
-bring a script for the runtime that follows scripts, which is how the tests of boros run with no model.
+`run` works until nothing is left to do, and then says where each stream is. The ids will differ:
 
-`packages/cli/bin/boros.mjs` with no command lists the others: stopping a stream and taking it up
-again, letting in a change that boros holds back, the report, the API, backups.
-
-A project may also take its requests from the issues of its repository on GitHub. Its file then names
-the repository, a label and who may ask, beside a remote with the program that hands over the secret:
-
-```json
-{
-  "remote": { "url": "https://github.com/acme/shop.git", "credentials": ["gh", "auth", "git-credential"] },
-  "issues": { "repository": "acme/shop", "label": "boros", "authors": ["ana"] }
-}
+```
+books  accepted
+broken  accepted
+books  merged at 7b4cb69f9e  (2 sessions, 0 tokens, $0.00, 0s)
+broken  parked: attempts_exhausted. The gate check failed.  (2 sessions, 0 tokens, $0.00, 0s)
+7b4cb69 Add the page of books
+8149dfa Add the book model
+bdb9417 Start the shop
 ```
 
-An issue that carries the label and was opened by one of those people becomes the stream
-`issue-<number>` at the next `run`, or within a minute while boros serves. boros says in the issue that
-it took it and how the work ended, and closes it when the work is in the trunk. The secret that the
-program hands over for github.com has to open the issues of that repository, to read and to write.
+`boros history books --project project.json` tells the stream event by event: each run, each round of
+gates, each commit, the tier, the merge. For `broken` it shows the gate asked again, the second try and
+the parking. To see boros die, give a step `{ "kind": "wait", "ms": 20000 }` before its `write`, start
+`boros run`, and from another terminal end its `node` process with `kill -9` while the step waits. The run
+goes on alone, the next `boros run` finds it, and the stream reaches the trunk in one session.
 
-## Verify
+## Use it for real
 
-Requires Node 24 and pnpm.
+- **A project file.** JSON, as above. `repository` is a bare repository that boros owns, never a working
+  copy. `boros` with no command describes every key, [the schema](packages/application/src/project.ts)
+  is the whole description, and a key that boros does not know is refused.
+- **A remote.** `"remote": { "url": ..., "credentials": ["gh", "auth", "git-credential"] }` makes the
+  branch of the remote the trunk. boros reads it before a stream starts and enters by a push that forces
+  nothing. `credentials` is a program that hands git the secret, which is written nowhere. `boros init`
+  makes the empty repository of such a project.
+- **A policy file.** YAML, `policy.yaml` in the data folder (`.boros` where boros is started, or `--data`)
+  or named with `--policy`, read when boros starts. It says who plans, writes, reviews and rescues (a
+  runtime, a model, an effort), what a run and a stream may spend, how risk is read from paths, from which
+  tier a change is read and up to which boros lets one in, and what a run may write, read and reach.
+  [The policy](packages/kernel/src/policy/policy.ts) and
+  [the isolation](packages/application/src/run-contract.ts) declare every key.
+- **The Claude runtime.** With no routes in the policy the work is done by Claude Code, through its SDK,
+  so it spends from the plan or the key of whoever runs boros. Claude Code has to be signed in on the
+  machine, or its key be in the environment. `boros quota` says how much of the plan is used, and
+  `boros run --wait` waits when a window of the plan is spent.
+- **Checks at the forge.** `"checks": { "repository": "acme/shop" }` takes the workflows that GitHub runs
+  on a commit for gates: boros offers the work on a branch `boros/checks/<stream>` and waits for them,
+  as it waits for [the workflow of this repository](.github/workflows/verify.yml).
+- **Issues.** `"issues": { "repository": "acme/shop", "label": "boros", "authors": ["ana"] }`: an issue
+  with that label, opened by one of those people, becomes the stream `issue-<number>`. boros says there
+  that it took it and how it ended, and closes it when the work is in the trunk.
+- **Pull requests.** `"pullRequests": { "repository": "acme/shop" }` opens one for each stream, as the
+  record of what entered the trunk and why. Nobody approves it, and no stream waits for it.
+- **The API and the service.** `boros serve` works on what it is asked and serves the HTTP API on
+  `127.0.0.1:8787`, with its document at `/v1/openapi.json`. `boros token --name <who>` makes the token
+  a caller sends. On macOS, `boros service install` runs `serve` at sign-in, and again when it ends.
 
-```sh
-pnpm install
-pnpm verify
-```
+### What is not there
 
-`pnpm verify` runs the formatter and linter, the type checker, the repository rules and the tests. A change
-is ready when it passes.
+- **No screen.** The command line and the HTTP API are the ways in. A graphical front is planned, not built.
+- **One owner, one machine.** No roles, no sign-in, no second node. A token opens everything the API does.
+- **One vendor of models:** Claude. The forge, for issues, checks and pull requests, is GitHub alone.
+- **The service on macOS alone.** Elsewhere `boros serve` is started by whatever starts programs there.
+- **A sandbox only where the system offers one.** The gates and the shell of an agent are held by the
+  Anthropic Sandbox Runtime. It is proven here on macOS, which needs nothing installed. On Linux it needs
+  `bubblewrap`, `socat` and `ripgrep`, and its tests have not run there: they are skipped where it is
+  missing. Without it a run fails, and no gate passes unless the policy says `isolation: { gates: open }`.
+  It is a fence around an agent that errs, not a boundary between people:
+  [the threat model](docs/threat-model.md) says what is left open.
+- **The gates of the project decide what "works" means.** boros proves what they and the reviewer can see.
+  The gate that tries a change wrong runs on TypeScript whose tests vitest runs, and on nothing else.
 
-## Read next
+## How it is built
 
-Start with [the charter](docs/charter.md), then [the architecture map](docs/architecture.md). Agents working in
-this repository read [AGENTS.md](AGENTS.md).
+A request becomes a command, recorded before anything is done with it. In one transaction the rules of the
+stream decide which events happened, and each event that needs the outside world leaves an effect: plan,
+run a step, run the gates, commit, review, move the trunk. A dispatcher carries the effect out through a
+port, and the answer comes back as a command like any other. So the log of events is the whole truth and
+every view is derived from it. A process that dies loses nothing: an effect asked twice gives the same
+result, and only the commit that passed the gates may enter the trunk. Dependencies point inward, and the
+linter holds that: the kernel imports nothing but `zod`.
+
+| Path                   | What it holds                                                                           |
+| ---------------------- | --------------------------------------------------------------------------------------- |
+| `packages/kernel`      | The pure core: the state machine of a stream, its effects, the risk of a change, policy |
+| `packages/application` | Use cases and the ports through which boros reaches the outside world                   |
+| `packages/jobs`        | Processes that outlive boros: a run and a gate are jobs                                 |
+| `packages/adapters`    | One folder for each technology: the store, git, runtimes, sandbox, containers, GitHub   |
+| `packages/api`         | The HTTP API: a token of the owner, requests in, and the streams that carry them out    |
+| `packages/cli`         | The `boros` command, and the only place that wires adapters together                    |
+| `tools/verify`         | Repository rules that a linter cannot express, checked by program                       |
+| `tools/mutation`       | The gate that tries a change wrong, here or elsewhere: [how](tools/mutation/README.md)  |
+| `tools/container`      | An image to run the checks of this repository as gates, in a container with no network  |
+| `lint-rules`           | The project's own lint rules, each with fixtures that show what breaks it               |
+| `docs`                 | Charter, architecture map, measurements, threats, decisions, glossary, parity with 0.4  |
+
+## How it is held to its own rules
+
+- **`pnpm verify`** is the definition of ready: formatter, linter with
+  [the rules of this repository](lint-rules/README.md), type check, repository rules and tests. The forge
+  runs it on each push to this branch, with [a check of the dependencies](.github/workflows/dependencies.yml).
+- **Properties and contracts.** The rules of the kernel are tested over generated sequences of commands.
+  The store, the workspaces, the runtimes and the inbox each have one suite, which the adapter and the
+  fake of the tests both pass.
+- **The dying tests.** [`mortal`](packages/application/src/testing/deaths.ts) lets the process die before
+  and after every call of every port, and a new process go on over the same store. No call is listed by
+  hand: a call that is added is died at.
+- **The mutation gate.** `pnpm mutation` makes a wrong change to each line of a change, one at a time,
+  and refuses the work unless a test of its package fails for each. The forge runs it on every stream
+  that boros offers of this repository. [How it works, and how to run it elsewhere](tools/mutation/README.md).
+
+Agents that work here read [AGENTS.md](AGENTS.md). [The glossary](docs/glossary.md) holds the fifteen words
+of boros, and [the parity contract](docs/parity/capabilities.yaml) what becomes of each thing 0.4 did.

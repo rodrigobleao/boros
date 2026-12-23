@@ -60,7 +60,7 @@ See `packages/kernel/src/envelope`.
 | ---------------- | --------------------------------------------------------- | ----------------------------------- |
 | Kernel           | States, transitions, invariants, scheduling, budgets      | Pure TypeScript                     |
 | Executable rules | Boundaries, file size, named values, forbidden constructs | Lint rules and checks, with the fix |
-| Policy           | Risk by path, gates by risk, routing, budgets, autonomy   | Validated files, reloaded live      |
+| Policy           | Risk by path, gates by risk, routing, budgets, autonomy   | A validated file, read at the start |
 | Skills           | How to plan, implement, review and diagnose               | Short documents with typed output   |
 | Decision records | Why a hard-to-reverse choice was made                     | Markdown, at most 25                |
 
@@ -73,7 +73,7 @@ No value sits loose in the logic. Who changes the value decides where it lives.
 
 | Home             | Holds                                        | Changed by                    |
 | ---------------- | -------------------------------------------- | ----------------------------- |
-| Policy           | What the owner may tune without programming  | The owner, with boros running |
+| Policy           | What the owner may tune without programming  | The owner, with a restart     |
 | Module constants | Engineering decisions: timeouts, batch sizes | A programmer, by pull request |
 | Shared constants | Units, event names, error codes              | A programmer, rarely          |
 
