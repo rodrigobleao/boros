@@ -28,3 +28,5 @@ export { describeAgentRuntime, type RuntimeUnderTest, runRequest } from "./runti
 export { describeWorkStore } from "./store-contract.ts";
 export { RecordedTroubles } from "./troubles.ts";
 export { describeVendorRuntime } from "./vendor-runtime-contract.ts";
+export { describeWorkspaces } from "./workspaces-contract.ts";
+export type { WorkspacesUnderTest } from "./workspaces-under-test.ts";

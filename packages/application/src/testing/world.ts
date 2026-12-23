@@ -1,7 +1,6 @@
 import {
   type Change,
   type CommitId,
-  CommitIdSchema,
   type EffectId,
   type GateOutcome,
   type IntegrationOutcome,
@@ -21,7 +20,6 @@ import type {
   SealLabel,
   UnderWay,
   Work,
-  WorkspaceRef,
   Workspaces,
 } from "../ports.ts";
 import type { ProjectConfig } from "../project.ts";
@@ -35,17 +33,20 @@ import {
 } from "../run-contract.ts";
 import { FakeCandidates } from "./candidates.ts";
 import { APPROVED, endingOf, type FakeEnding, ONE_STEP } from "./endings.ts";
+import { MemoryRepository } from "./memory-repository.ts";
+import { MemoryWorkspaces } from "./memory-workspaces.ts";
 
-/**
- * `dirty` means the last run left changes that no commit holds yet. `sealed` is the ask of the last
- * seal: like the real adapter, sealing twice for the same ask commits once, whatever the workspace holds.
- */
-type Workspace = { head: CommitId; dirty: boolean; sealed: number | undefined };
+/** How many lines a run of this world writes: enough to be work, and too few to be a large change. */
+const LINES_OF_A_RUN = 10;
 
 /**
  * A world in memory behind the ports that carry out effects. Like the real adapters, every
  * operation may be repeated and gives the same answer. Tests can script what a run, a review, a
  * gate or the trunk answers, and read what was asked in `log`, `requests` and `opened`.
+ *
+ * Its workspaces are folders in memory over a repository in memory, `memory`, and pass the contract
+ * that the adapter of git passes. A run writes a file of its stream there, so every run leaves work
+ * to commit, and two streams clash only when a test makes them.
  */
 export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier, UnderWay, CodeMap {
   readonly log: string[] = [];
@@ -62,6 +63,8 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   readonly rounds: GateRequest[] = [];
   /** How each workspace was opened for a run: `prepare` discards loose work, `reopen` keeps it. */
   readonly opened: string[] = [];
+  /** The repository of this world and the folders of its streams: a test writes there what a run would. */
+  readonly memory = new MemoryWorkspaces();
   /** The candidates that the rounds of gates took, and where each one went. */
   readonly candidates = new FakeCandidates(this.log, this.opened);
   /** Who each commit says did its work. */
@@ -70,7 +73,6 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   readonly maps: CodeMapRequest[] = [];
   /** The map of a project: one line that names it, unless a test says otherwise or makes it fail. */
   onMap: (request: CodeMapRequest) => string = ({ project }) => `The project ${project.id} is one module.`;
-  trunk: CommitId = FakeWorld.commit(0);
   onRun: (request: RunRequest) => FakeEnding | Promise<FakeEnding> = () => ({
     kind: "succeeded",
     summary: "done",
@@ -82,18 +84,20 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   onPlan: (request: RunRequest) => unknown | Exclude<RunEnding, { kind: "answered" }> = () => ONE_STEP;
   /** What a reviewer answers when a test wants an answer of another shape than a verdict. */
   onAnswer: ((request: RunRequest) => unknown) | undefined = undefined;
-  /** What a stream changed. Ordinary code by default, which the usual policy does not send to review. */
-  onChange: (stream: StreamId) => Change = () => ({ paths: ["src/model.ts"], lines: 10 });
+  /**
+   * What a stream changed, when a test says so in place of the repository. Left alone, it is what
+   * its runs wrote: ordinary code, which the usual policy does not send to review.
+   */
+  onChange: ((stream: StreamId) => Change) | undefined = undefined;
   onGates: (request: GateRequest) => GateOutcome = () => ({ kind: "passed" });
+  /** What the trunk answers a stream, when a test says so in place of the repository. */
   onIntegrate: (stream: StreamId) => IntegrationOutcome | undefined = () => undefined;
-  /** The lines that still hold the marks of a clash in the files a replanting left marked: none by default. */
-  onMarksLeft: (stream: StreamId) => MarkLeft[] = () => [];
+  /** The marks of a clash that are left, when a test says so in place of the files of the workspace. */
+  onMarksLeft: ((stream: StreamId) => MarkLeft[]) | undefined = undefined;
   /** What every run consumes. */
   usage: RunUsage = { ...NO_USAGE, inputTokens: 1_000, outputTokens: 100, costMicroUsd: 10_000, turns: 3 };
   /** Whether a run that ended is found again, as with a runtime that keeps its reports on disk. */
   remembers = true;
-  private commits = 0;
-  private readonly workspaces = new Map<StreamId, Workspace>();
   private readonly reports = new Map<string, RunReport>();
   /** Whether a run that is told to stop says what it consumed first, as a runtime that listens does. */
   listens = true;
@@ -104,38 +108,41 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   >();
 
   static commit(n: number): CommitId {
-    return CommitIdSchema.parse(n.toString(16).padStart(40, "0"));
+    return MemoryRepository.idOf(n);
   }
 
-  private workspace(stream: StreamId): Workspace {
-    const existing = this.workspaces.get(stream);
-    if (existing) return existing;
-    const created = { head: this.trunk, dirty: false, sealed: undefined };
-    this.workspaces.set(stream, created);
-    return created;
+  /** The commit that the trunk is at. */
+  get trunk(): CommitId {
+    return this.memory.repository.trunk;
   }
 
-  /** Opens the workspace of a stream one of the three ways, and writes down which. */
-  private open(how: "prepare" | "reopen" | "replant", stream: StreamId): WorkspaceRef {
-    const workspace = this.workspace(stream);
-    if (how === "prepare") workspace.dirty = false;
-    this.opened.push(`${how} ${stream}`);
-    return { stream, path: `memory://${stream}` };
-  }
+  prepare = async (_project: ProjectConfig, stream: StreamId) => {
+    this.opened.push(`prepare ${stream}`);
+    return this.memory.prepare(stream);
+  };
+  reopen = async (_project: ProjectConfig, stream: StreamId) => {
+    this.opened.push(`reopen ${stream}`);
+    return this.memory.reopen(stream);
+  };
+  replant = async (_project: ProjectConfig, stream: StreamId) => {
+    this.opened.push(`replant ${stream}`);
+    return this.memory.replant(stream);
+  };
 
-  prepare = async (_project: ProjectConfig, stream: StreamId) => this.open("prepare", stream);
-  reopen = async (_project: ProjectConfig, stream: StreamId) => this.open("reopen", stream);
-  replant = async (_project: ProjectConfig, stream: StreamId) => this.open("replant", stream);
-
-  locate = async (_project: ProjectConfig, stream: StreamId) => ({ stream, path: `memory://${stream}` });
-  marksLeft = async (_project: ProjectConfig, stream: StreamId) => this.onMarksLeft(stream);
+  locate = async (_project: ProjectConfig, stream: StreamId) => this.memory.locate(stream);
+  marksLeft = async (_project: ProjectConfig, stream: StreamId) =>
+    this.onMarksLeft ? this.onMarksLeft(stream) : this.memory.marksLeft(stream);
 
   candidate = async (_project: ProjectConfig, stream: StreamId, round: EffectId) =>
-    this.candidates.take(stream, round);
-  export = async (_project: ProjectConfig, stream: StreamId, candidate: CommitId) =>
-    this.candidates.copy(stream, candidate);
-  offer = async (_project: ProjectConfig, stream: StreamId, candidate: CommitId) =>
-    this.candidates.offer(stream, candidate);
+    this.candidates.taking(stream, round, this.memory.candidate(stream, round));
+  export = async (_project: ProjectConfig, stream: StreamId, candidate: CommitId) => {
+    this.candidates.copied(stream, candidate);
+    return this.memory.export(stream, candidate);
+  };
+  offer = async (_project: ProjectConfig, stream: StreamId, candidate: CommitId) => {
+    this.candidates.offering(stream, candidate);
+    this.memory.offer(stream, candidate);
+  };
 
   resume = async (run: EffectRef) => (this.remembers ? this.reports.get(run.id) : undefined);
 
@@ -194,7 +201,9 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
 
   private async work(request: RunRequest): Promise<RunEnding> {
     this.log.push(`run ${request.workspace.stream} step ${request.step} attempt ${request.attempt}`);
-    this.workspace(request.workspace.stream).dirty = true;
+    const { stream, path } = request.workspace;
+    const wrote = (_: unknown, line: number) => `${request.run.id} wrote the line ${line}\n`;
+    this.memory.write(path, `src/${stream}.ts`, Array.from({ length: LINES_OF_A_RUN }, wrote).join(""));
     return endingOf(await this.onRun(request));
   }
 
@@ -216,8 +225,8 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
     this.notices.push(notice);
   }
 
-  async changes(_project: ProjectConfig, stream: StreamId, _head: CommitId): Promise<Change> {
-    return this.onChange(stream);
+  async changes(_project: ProjectConfig, stream: StreamId, head: CommitId): Promise<Change> {
+    return this.onChange ? this.onChange(stream) : this.memory.repository.changeSince(head);
   }
 
   async run(request: GateRequest): Promise<GateOutcome> {
@@ -227,16 +236,15 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
     return this.onGates(request);
   }
 
+  /** Like the real adapter, sealing twice for the same ask commits once, whatever the workspace holds. */
   async seal(_project: ProjectConfig, stream: StreamId, label: SealLabel): Promise<CommitId> {
-    const workspace = this.workspace(stream);
-    if (workspace.dirty && workspace.sealed !== label.ask) {
-      workspace.head = FakeWorld.commit(++this.commits);
-      workspace.dirty = false;
-      workspace.sealed = label.ask;
+    const before = this.memory.headOf(stream);
+    const commit = this.memory.seal(stream, label.ask);
+    if (commit !== before) {
       this.log.push(`commit ${stream} step ${label.step}`);
       this.madeBy.push(label.madeBy);
     }
-    return workspace.head;
+    return commit;
   }
 
   async integrate(
@@ -246,10 +254,9 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   ): Promise<IntegrationOutcome> {
     const scripted = this.onIntegrate(stream);
     if (scripted) return scripted;
-    const { head } = this.workspace(stream);
-    if (head !== verified) return { kind: "rebased", head };
-    if (this.trunk !== head) this.log.push(`merge ${stream}`);
-    this.trunk = head;
-    return { kind: "merged", commit: head };
+    const before = this.trunk;
+    const outcome = this.memory.integrate(stream, verified);
+    if (this.trunk !== before) this.log.push(`merge ${stream}`);
+    return outcome;
   }
 }

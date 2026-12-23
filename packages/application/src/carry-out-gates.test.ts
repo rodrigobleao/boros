@@ -54,6 +54,7 @@ describe("the gates of a step whose replanted files still hold conflict marks", 
   it("run as usual when another stream is the one with marks left", async () => {
     const app = leaving([{ path: "prices.txt", line: 1, text: "<<<<<<< HEAD" }]);
     const other = { ...gatesOf, stream: StreamIdSchema.parse("stream-2") };
+    await app.workspaces.prepare(TEST_PROJECT, other.stream);
 
     expect(await carryOutGates(app, TEST_PROJECT, other)).toEqual({
       type: "ReportGates",

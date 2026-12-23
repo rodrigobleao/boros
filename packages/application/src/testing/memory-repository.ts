@@ -1,0 +1,117 @@
+import { type Change, type CommitId, CommitIdSchema } from "@boros/kernel";
+
+/** What each file of a folder or of a commit says, by its path. */
+export type Files = ReadonlyMap<string, string>;
+
+/** A commit: its files, and the commits it grew from, the oldest first and itself last. */
+type Commit = { readonly files: Files; readonly line: readonly CommitId[] };
+
+/** The lines that git writes around the two versions of a file that clashed. */
+const BEFORE_OURS = "<<<<<<< the trunk\n";
+const BETWEEN = "=======\n";
+const AFTER_THEIRS = ">>>>>>> the stream\n";
+
+/** What a file says. One that is not there says nothing, like one that is empty. */
+export function said(files: Files, path: string): string {
+  return files.get(path) ?? "";
+}
+
+/** The lines of a text, each with what ends it. */
+function linesOf(text: string): string[] {
+  return text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+}
+
+/** How many lines of one text the other does not have. */
+function missing(text: string, other: string): number {
+  const there = new Set(linesOf(other));
+  return linesOf(text).filter((line) => !there.has(line)).length;
+}
+
+/** What one set of files changed compared with another: the files, the lines, and the files that lost any. */
+export function changeBetween(before: Files, after: Files): Change {
+  const all = [...new Set([...before.keys(), ...after.keys()])].sort();
+  const paths = all.filter((path) => said(before, path) !== said(after, path));
+  const removed = (path: string) => missing(said(before, path), said(after, path));
+  const added = (path: string) => missing(said(after, path), said(before, path));
+  const lines = paths.reduce((sum, path) => sum + removed(path) + added(path), 0);
+  return { paths, lines, tookFrom: paths.filter((path) => removed(path) > 0) };
+}
+
+/**
+ * A repository in memory: commits that hold files, and a trunk. It does what the application is
+ * owed by a real one and no more. Two things are simpler here than in git, and a test that needs
+ * the difference belongs with the real adapter: no file is ever removed, and two changes clash
+ * when they are to the same file, where git looks at the lines.
+ */
+export class MemoryRepository {
+  private readonly commits = new Map<CommitId, Commit>();
+  /** The commit that the trunk is at. The first one holds no file. */
+  trunk: CommitId = this.commit(new Map());
+
+  /** The name of the nth commit that a repository makes. */
+  static idOf(n: number): CommitId {
+    return CommitIdSchema.parse(n.toString(16).padStart(40, "0"));
+  }
+
+  private known(commit: CommitId): Commit {
+    const found = this.commits.get(commit);
+    if (!found) throw new Error(`The commit ${commit} is not in the repository.`);
+    return found;
+  }
+
+  /** Makes a commit that holds the given files, on top of another, or of nothing. */
+  commit(files: Files, parent?: CommitId): CommitId {
+    const id = MemoryRepository.idOf(this.commits.size);
+    const before = parent === undefined ? [] : this.known(parent).line;
+    this.commits.set(id, { files, line: [...before, id] });
+    return id;
+  }
+
+  filesOf(commit: CommitId): Files {
+    return this.known(commit).files;
+  }
+
+  /** Whether one commit has another among the commits it grew from, or is that commit. */
+  isAncestor(ancestor: CommitId, descendant: CommitId): boolean {
+    return this.known(descendant).line.includes(ancestor);
+  }
+
+  /** Where the line of a commit left the trunk: the newest commit that both grew from. */
+  private forkOf(commit: CommitId): CommitId {
+    const ofTrunk = this.known(this.trunk).line;
+    return this.known(commit).line.reduce((fork, each, at) => (ofTrunk[at] === each ? each : fork));
+  }
+
+  /** What a commit changed since its line left the trunk, whatever the trunk did since. */
+  changeSince(head: CommitId): Change {
+    return changeBetween(this.filesOf(this.forkOf(head)), this.filesOf(head));
+  }
+
+  /** Other work enters the trunk: a commit on top of it that changes one file. */
+  land(path: string, content: string): CommitId {
+    this.trunk = this.commit(new Map([...this.filesOf(this.trunk), [path, content]]), this.trunk);
+    return this.trunk;
+  }
+
+  /**
+   * The work of a commit put on top of the trunk as it is now: the files of the trunk, with what the
+   * commit changed since it left it. A file that the trunk changed too holds both versions, between
+   * the marks that git writes, and is named among the ones that clash.
+   */
+  onTop(work: CommitId): { files: Files; clashing: string[] } {
+    const base = this.filesOf(this.forkOf(work));
+    const ours = this.filesOf(this.trunk);
+    const files = new Map(ours);
+    const clashing: string[] = [];
+    for (const [path, theirs] of this.filesOf(work)) {
+      if (theirs === said(base, path)) continue;
+      const untouched = said(ours, path) === said(base, path);
+      if (!untouched) clashing.push(path);
+      files.set(
+        path,
+        untouched ? theirs : `${BEFORE_OURS}${said(ours, path)}${BETWEEN}${theirs}${AFTER_THEIRS}`,
+      );
+    }
+    return { files, clashing };
+  }
+}

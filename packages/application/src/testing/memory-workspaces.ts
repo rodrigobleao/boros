@@ -1,0 +1,186 @@
+import type { CommitId, EffectId, IntegrationOutcome, StreamId } from "@boros/kernel";
+import type { MarkLeft, WorkspaceRef } from "../ports.ts";
+import { changeBetween, type Files, MemoryRepository, said } from "./memory-repository.ts";
+
+/** The start of a line that git writes before or after the two versions of a clash. */
+const MARK_LINE = /^(<{7}|>{7}) /;
+
+/** What the repository knows of the workspace of a stream, besides the files in its folder. */
+type Workspace = {
+  /** The commit that the branch of the stream is at. */
+  head: CommitId;
+  /** The ask of the last seal: asked again under it, the step is not committed again. */
+  sealed?: number;
+  /** The candidate that is kept: the one of the newest round of gates, until a seal commits it. */
+  kept?: { readonly round: EffectId; readonly commit: CommitId } | undefined;
+  /** The commit that held the work of the stream when it was last replanted. */
+  replanted?: CommitId;
+  /** The files that the last replanting left marked. */
+  marked: readonly string[];
+};
+
+/**
+ * The workspaces of streams in memory, over a repository in memory: what stands behind the port
+ * `Workspaces` in the world of the tests. It passes the contract of that port, the same one that
+ * the adapter of git passes, so a use case that works here is not contradicted there. A test
+ * writes a file in the folder of a workspace as a run would, and moves the trunk as other work does.
+ */
+export class MemoryWorkspaces {
+  readonly repository = new MemoryRepository();
+  private readonly streams = new Map<StreamId, Workspace>();
+  private readonly folders = new Map<string, Files>();
+  private readonly offers = new Map<StreamId, CommitId>();
+
+  private static refOf(stream: StreamId): WorkspaceRef {
+    return { stream, path: `memory://${stream}` };
+  }
+
+  /** Writes a file in a folder, as a run does in its workspace. */
+  write(folder: string, path: string, content: string): void {
+    this.folders.set(folder, new Map([...this.heldIn(folder), [path, content]]));
+  }
+
+  /** What a file of a folder says, or nothing when it is not there. */
+  read(folder: string, path: string): string | undefined {
+    return this.heldIn(folder).get(path);
+  }
+
+  /** The candidate of a stream that the remote holds for its checks, or nothing. */
+  offered(stream: StreamId): CommitId | undefined {
+    return this.offers.get(stream);
+  }
+
+  /** The commit that the branch of a stream is at. */
+  headOf(stream: StreamId): CommitId {
+    return this.existing(stream).head;
+  }
+
+  private existing(stream: StreamId): Workspace {
+    const found = this.streams.get(stream);
+    if (!found) throw new Error(`The workspace of the stream ${stream} is missing.`);
+    return found;
+  }
+
+  /** The files that a folder holds now. One that nobody wrote in holds none. */
+  private heldIn(folder: string): Files {
+    return this.folders.get(folder) ?? new Map();
+  }
+
+  /** Leaves the folder of a stream holding the given files and nothing else. */
+  private hold(stream: StreamId, files: Files): void {
+    this.folders.set(MemoryWorkspaces.refOf(stream).path, files);
+  }
+
+  /** The workspace of a stream, created on the trunk as it is now when it is missing. */
+  private opened(stream: StreamId): Workspace {
+    const found = this.streams.get(stream);
+    if (found) return found;
+    const { trunk } = this.repository;
+    const created = { head: trunk, marked: [] };
+    this.streams.set(stream, created);
+    this.hold(stream, this.repository.filesOf(trunk));
+    return created;
+  }
+
+  prepare(stream: StreamId): WorkspaceRef {
+    const workspace = this.opened(stream);
+    this.hold(stream, this.repository.filesOf(workspace.head));
+    workspace.marked = [];
+    return MemoryWorkspaces.refOf(stream);
+  }
+
+  reopen(stream: StreamId): WorkspaceRef {
+    this.opened(stream);
+    return MemoryWorkspaces.refOf(stream);
+  }
+
+  /** A branch that the trunk already holds is one that this was started on before: its work was kept. */
+  replant(stream: StreamId): WorkspaceRef {
+    const workspace = this.opened(stream);
+    const { repository } = this;
+    if (!repository.isAncestor(workspace.head, repository.trunk)) workspace.replanted = workspace.head;
+    if (workspace.replanted === undefined) throw new Error(`The stream ${stream} has no work to replant.`);
+    const { files, clashing } = repository.onTop(workspace.replanted);
+    workspace.head = repository.trunk;
+    workspace.marked = clashing;
+    this.hold(stream, files);
+    return MemoryWorkspaces.refOf(stream);
+  }
+
+  marksLeft(stream: StreamId): MarkLeft[] {
+    const { marked } = this.existing(stream);
+    const held = this.heldIn(MemoryWorkspaces.refOf(stream).path);
+    return marked.flatMap((path) => {
+      const lines = said(held, path).split("\n");
+      return lines.flatMap((text, at) => (MARK_LINE.test(text) ? [{ path, line: at + 1, text }] : []));
+    });
+  }
+
+  locate(stream: StreamId): WorkspaceRef {
+    this.existing(stream);
+    return MemoryWorkspaces.refOf(stream);
+  }
+
+  /** Only the newest candidate of a stream is kept: the round that took it gets it again. */
+  candidate(stream: StreamId, round: EffectId): CommitId {
+    const workspace = this.existing(stream);
+    if (workspace.kept?.round !== round) {
+      const held = this.heldIn(MemoryWorkspaces.refOf(stream).path);
+      const commit = this.repository.commit(held, workspace.head);
+      workspace.kept = { round, commit };
+    }
+    return workspace.kept.commit;
+  }
+
+  export(stream: StreamId, candidate: CommitId): string {
+    const into = `${MemoryWorkspaces.refOf(stream).path}/tree`;
+    this.folders.set(into, this.repository.filesOf(candidate));
+    return into;
+  }
+
+  offer(stream: StreamId, candidate: CommitId): void {
+    this.offers.set(stream, candidate);
+  }
+
+  /** A step that changes nothing gets no commit: the branch stays where it was. */
+  seal(stream: StreamId, ask: number): CommitId {
+    const workspace = this.existing(stream);
+    const { repository } = this;
+    if (workspace.sealed !== ask) {
+      const held = this.heldIn(MemoryWorkspaces.refOf(stream).path);
+      const files = workspace.kept ? repository.filesOf(workspace.kept.commit) : held;
+      const changed = changeBetween(repository.filesOf(workspace.head), files).paths.length > 0;
+      if (changed) workspace.head = repository.commit(files, workspace.head);
+      workspace.sealed = ask;
+    }
+    workspace.kept = undefined;
+    this.hold(stream, repository.filesOf(workspace.head));
+    return workspace.head;
+  }
+
+  /** A stream that is in the trunk gives its workspace back, as with git: it never works again. */
+  private inTheTrunk(stream: StreamId, commit: CommitId): IntegrationOutcome {
+    this.streams.delete(stream);
+    this.folders.delete(MemoryWorkspaces.refOf(stream).path);
+    return { kind: "merged", commit };
+  }
+
+  integrate(stream: StreamId, verified: CommitId): IntegrationOutcome {
+    const { repository } = this;
+    const workspace = this.streams.get(stream);
+    if (!workspace) {
+      if (repository.isAncestor(verified, repository.trunk)) return { kind: "merged", commit: verified };
+      throw new Error(`The workspace of the stream ${stream} is missing.`);
+    }
+    if (workspace.head !== verified) return { kind: "rebased", head: workspace.head };
+    if (repository.isAncestor(repository.trunk, workspace.head)) {
+      repository.trunk = workspace.head;
+      return this.inTheTrunk(stream, workspace.head);
+    }
+    const { files, clashing } = repository.onTop(workspace.head);
+    if (clashing.length > 0) return { kind: "conflict" };
+    workspace.head = repository.commit(files, repository.trunk);
+    this.hold(stream, files);
+    return { kind: "rebased", head: workspace.head };
+  }
+}
