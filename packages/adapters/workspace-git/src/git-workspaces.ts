@@ -326,9 +326,6 @@ export class GitWorkspaces implements Workspaces {
     const { repository, trunk } = project;
     const { retries, remoteRetries } = this;
     const remote = remoteOf(project);
-    // The remote is read before the stream is judged against the trunk: what the owner or another
-    // boros put there is then where a stream that was left behind goes, in one move and not two.
-    if (remote) await followRemote(repository, trunk, remote, remoteRetries);
     return integrateStream(
       { repository, trunk, stream, checkout, leftovers, retries, remote, remoteRetries },
       verified,

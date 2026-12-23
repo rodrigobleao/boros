@@ -98,6 +98,9 @@ async function backToTheGates(at: Integration, checkout: Bound): Promise<Integra
  */
 export async function integrateStream(at: Integration, verified: CommitId): Promise<IntegrationOutcome> {
   const { repository, checkout } = at;
+  // The remote is read before the stream is judged against the trunk: what the owner or another
+  // boros put there is then where a stream that was left behind goes, in one move and not two.
+  if (at.remote) await followRemote(repository, at.trunk, at.remote, at.remoteRetries);
   const trunk = await gitOutput(repository, ["rev-parse", branchRef(at.trunk)]);
   if (!checkout) {
     if (await isAncestor(repository, verified, trunk)) return inTheTrunk(at, verified);
