@@ -6,6 +6,7 @@ import {
   CursorSchema,
   type Once,
   type ProjectConfig,
+  ReportDaysSchema,
   reportOn,
   type StreamReading,
   streamOf,
@@ -85,11 +86,9 @@ export async function listEvents(call: Call): Promise<Reply> {
   return { status: OK, body: { events: (await readingIn(call, streamIn(call))).history } };
 }
 
-const MAX_REPORT_DAYS = 3_650;
-
 export const ReportQuerySchema = z.strictObject({
   /** How many of the last days to report on. Left out, all the work of the project. */
-  days: z.coerce.number().int().positive().max(MAX_REPORT_DAYS).optional(),
+  days: ReportDaysSchema.optional(),
 });
 
 /** How the work of a project went, from its events. */
@@ -102,7 +101,7 @@ export const DEFAULT_SUMMARY_DAYS = 1;
 
 export const SummaryQuerySchema = z.strictObject({
   /** How many of the last days to summarize. */
-  days: z.coerce.number().int().positive().max(MAX_REPORT_DAYS).default(DEFAULT_SUMMARY_DAYS),
+  days: ReportDaysSchema.default(DEFAULT_SUMMARY_DAYS),
 });
 
 /** What boros did over the last days, from its events, for a person to read. */

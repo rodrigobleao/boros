@@ -30,6 +30,7 @@ import { doctor } from "./doctor.ts";
 import { historyLines } from "./history.ts";
 import { initialize } from "./init.ts";
 import { quotaLines } from "./quota.ts";
+import { overReportDays } from "./report-days.ts";
 import { addToken, DEFAULT_LISTEN, loadAccess, serve } from "./serve.ts";
 import { service, thisMachine } from "./service.ts";
 import { loadSettings } from "./settings.ts";
@@ -54,8 +55,8 @@ type Invocation = {
   /** Why a stream is stopped, and the commit that is let into the trunk, when the command line says. */
   readonly why: string | undefined;
   readonly commit: string | undefined;
-  /** A number of days: how far back a report looks, or for how long a token works. */
-  readonly days: number | undefined;
+  /** A number of days, as it was written: how far back a report looks, or for how long a token works. */
+  readonly days: string | undefined;
   readonly json: boolean;
   /** The file that says who may call the API. */
   readonly accessFile: string;
@@ -92,7 +93,7 @@ function invocation(): Invocation {
     wait: values.wait,
     why: values.why,
     commit: values.commit,
-    days: values.days === undefined ? undefined : Number(values.days),
+    days: values.days,
     json: values.json,
     accessFile: values.access ?? join(dataDir, ACCESS_FILE),
     listen: values.listen ?? DEFAULT_LISTEN,
@@ -126,11 +127,12 @@ function told(rehearsal: Rehearsal): number {
 function mint(asked: Invocation): number {
   const name = asked.tokenName;
   if (!name) return EXIT_USAGE;
-  if (asked.days !== undefined && !Number.isInteger(asked.days)) return EXIT_USAGE;
-  if (asked.days !== undefined && asked.days <= 0) return EXIT_USAGE;
-  if (asked.days !== undefined && asked.days > MAX_TOKEN_DAYS) return EXIT_USAGE;
+  const days = asked.days === undefined ? undefined : Number(asked.days);
+  if (days !== undefined && !Number.isInteger(days)) return EXIT_USAGE;
+  if (days !== undefined && days <= 0) return EXIT_USAGE;
+  if (days !== undefined && days > MAX_TOKEN_DAYS) return EXIT_USAGE;
   mkdirSync(asked.dataDir, { recursive: true });
-  const token = addToken(asked.accessFile, { name, days: asked.days }, CLOCK);
+  const token = addToken(asked.accessFile, { name, days }, CLOCK);
   say(token);
   return EXIT_OK;
 }
@@ -194,19 +196,18 @@ const COMMANDS: Readonly<Record<string, (asked: Asked) => Promise<number>>> = {
     return EXIT_OK;
   },
   serve: ({ asked, app }) => serveUntilTold(asked, app),
-  async report({ asked, app, project }) {
-    if (asked.days !== undefined && !(asked.days > 0)) return EXIT_USAGE;
-    const found = await reportOn(app, project, asked.days);
-    for (const line of asked.json ? [JSON.stringify(found)] : reportLines(found)) say(line);
-    return EXIT_OK;
-  },
-  async summary({ asked, app, project }) {
-    const days = asked.days ?? DEFAULT_SUMMARY_DAYS;
-    if (!(days > 0)) return EXIT_USAGE;
-    const found = await summaryOver(app, project, days);
-    for (const line of asked.json ? [JSON.stringify(found)] : summaryLines(found)) say(line);
-    return EXIT_OK;
-  },
+  report: ({ asked, app, project }) =>
+    overReportDays(asked.days, async (days) => {
+      const found = await reportOn(app, project, days);
+      for (const line of asked.json ? [JSON.stringify(found)] : reportLines(found)) say(line);
+      return EXIT_OK;
+    }),
+  summary: ({ asked, app, project }) =>
+    overReportDays(asked.days, async (days) => {
+      const found = await summaryOver(app, project, days ?? DEFAULT_SUMMARY_DAYS);
+      for (const line of asked.json ? [JSON.stringify(found)] : summaryLines(found)) say(line);
+      return EXIT_OK;
+    }),
   async history({ asked, app, project }) {
     const stream = StreamIdSchema.safeParse(asked.argument);
     if (!stream.success) return EXIT_USAGE;

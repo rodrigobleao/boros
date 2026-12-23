@@ -7,6 +7,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileAt } from "@boros/workspace-git/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
+import { MAX_TOKEN_DAYS } from "./constants.ts";
 import { installTestProject, TEST_POLICY_FILE, type TestInstallation } from "./testing/installation.ts";
 
 const TIMEOUT_MS = 60_000;
@@ -132,6 +133,8 @@ describe("the token command", () => {
       const kept = readFileSync(file, "utf8");
       expect(kept.match(/expiresAt/g)).toHaveLength(1);
       expect(kept).toContain("name: cai");
+      // The longest life a token may have is one it may be given.
+      expect(boros("token", "--data", "data", "--name", "dan", `--days=${MAX_TOKEN_DAYS}`).status).toBe(0);
     },
     TIMEOUT_MS,
   );

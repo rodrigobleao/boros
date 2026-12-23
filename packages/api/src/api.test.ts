@@ -1,4 +1,4 @@
-import { WorkReportSchema, WorkSummarySchema } from "@boros/application";
+import { REPORT_DAYS_RULE, WorkReportSchema, WorkSummarySchema } from "@boros/application";
 import { TEST_PROJECT } from "@boros/application/testing";
 import { InstantSchema } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -241,6 +241,11 @@ describe("the summary of a project", () => {
     expect(week.window.since).toBe(Math.max(0, week.window.until - 7 * 86_400_000));
     expect((await served.call("ana", "GET", `${shop}/summary?days=0`)).status).toBe(400);
     expect((await served.call("ana", "GET", `${shop}/summary?days=x`)).status).toBe(400);
+    // A fraction and a zero are refused in the words of the command line, by the report as by the summary.
+    for (const asked of ["summary?days=0.5", "summary?days=0", "report?days=0.5", "report?days=0"]) {
+      const wrong = await served.call("ana", "GET", `${shop}/${asked}`);
+      expect(await wrong.json(), asked).toMatchObject({ status: 400, detail: `days: ${REPORT_DAYS_RULE}` });
+    }
     expect((await served.call("ana", "GET", `${shop}/summary?other=1`)).status).toBe(400);
   });
 

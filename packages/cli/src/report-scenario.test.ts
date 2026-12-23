@@ -1,11 +1,12 @@
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { reportOf, reportOn, summaryOver, WorkReportSchema } from "@boros/application";
+import { REPORT_DAYS_RULE, reportOf, reportOn, summaryOver, WorkReportSchema } from "@boros/application";
 import { InstantSchema } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { overview, reportLines, submit, work } from "./commands.ts";
 import { compose } from "./compose.ts";
+import { EXIT_USAGE } from "./constants.ts";
 import { summaryLines } from "./summary.ts";
 import {
   installTestProject,
@@ -103,6 +104,22 @@ describe("the report of a project, asked of the command line", () => {
         WorkReportSchema.parse(JSON.parse(boros("--json", ...days).stdout)).streams;
       expect([streamsIn(), streamsIn("--days", "1"), streamsIn("--days", "7")]).toEqual([1, 0, 1]);
       expect(boros().stdout.split("\n")[0]).toBe("streams   1: 0 merged, 1 under way, 0 parked");
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "answers how it is used when the number of days is not whole, or not one at least",
+    () => {
+      const { folder, project } = installed;
+      writeFileSync(join(folder, "project.json"), JSON.stringify({ ...project, repository: "project.git" }));
+      writeFileSync(join(folder, "policy.yaml"), TEST_POLICY_FILE);
+      for (const days of ["0.5", "0"]) {
+        const wrong = boros(`--days=${days}`);
+        expect(wrong.status, days).toBe(EXIT_USAGE);
+        expect(wrong.stdout, days).toBe("");
+        expect(wrong.stderr.split("\n")[0], days).toBe(`boros: days: ${REPORT_DAYS_RULE}`);
+      }
     },
     TIMEOUT_MS,
   );
