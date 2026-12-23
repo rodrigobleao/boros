@@ -85,7 +85,7 @@ unit in the name and one line saying why this value.
 | Package                              | Since   | Holds                                                                |
 | ------------------------------------ | ------- | -------------------------------------------------------------------- |
 | `packages/kernel`                    | Phase 0 | Envelopes, the state machine of a stream, effects, scheduler, policy |
-| `packages/application`               | Phase 1 | Handling a command, dispatching an effect, the loop, and the ports   |
+| `packages/application`               | Phase 1 | The front for entry points, commands, effects, the loop, the ports   |
 | `packages/jobs`                      | Phase 2 | Processes that outlive boros and leave their result in a folder      |
 | `packages/adapters/store-sqlite`     | Phase 1 | Commands, events and effects in one SQLite file                      |
 | `packages/adapters/workspace-git`    | Phase 1 | One worktree per stream, and the way into the trunk                  |
@@ -114,6 +114,34 @@ token, and whoever holds one that works may do everything the API does.
 - No run holds a token or reaches the API: the sandbox gives a run no network but the hosts of the policy.
 
 `docs/adr/0022-boros-has-one-owner.md` has the reasons, and where the roles that were built are kept.
+
+## What an entry point does
+
+The command line, the API and the inbox do not write commands, read the store or order the work by
+themselves. They say who asks and of which project, and call the front of the application,
+`packages/application/src/front.ts`. It does four things, and each rule below is written there once.
+
+- **Ask for work.** A request is the same wherever it is asked: an intent, the steps when whoever asks
+  already knows them, and a name for the stream. It gets its envelope and becomes a command there. With
+  a key from whoever asks, the same request sent twice is one command to one stream. The API has such
+  a key, in a header, and the command line has none.
+- **Tell a stream.** Cancel, resume and authorize reach a stream of the project of whoever asks. A
+  stream of another project, or one that does not exist, is not found, and nothing is recorded.
+- **Read.** One stream of a project or all of them, each with its events, its state, its sessions and
+  what they consumed, and the report and the summary of a project. A number of days is counted back
+  from now in one place.
+- **Work until told to stop.** boros ends what a boros that died left under way, then the entry point
+  reads what is asked outside and opens its door, and then boros works until nothing is left to do
+  now, waits, and works again. The application has no timer: the entry point hands it the wait, and
+  the wait says when to stop. `boros run` stops the first time nothing is left to do, `boros run --wait`
+  sleeps until a runtime on hold takes work again, and `boros serve` waits for that or for something
+  new, until it is closed.
+
+Work that is asked while other work is under way does not wait for it. The boros that serves raises a
+signal after each command that its API took and after its inbox took a request in, and the work that
+is under way looks at once at what is new. The effects of one stream are still carried out one after
+the other, and those of different streams at the same time. `boros run` has no such signal: it looks
+again each time an effect ends.
 
 ## The life of a request
 
