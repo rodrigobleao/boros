@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ProjectConfigSchema, streamOf } from "@boros/application";
+import { ProjectConfigSchema, reportOf, streamOf } from "@boros/application";
 import {
   type FakeEnding,
   FakeInbox,
@@ -12,7 +12,7 @@ import {
 } from "@boros/application/testing";
 import { InstantSchema, PolicySchema, StreamIdSchema } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { overview, RequestSchema, submit, tell, work } from "./commands.ts";
+import { overview, RequestSchema, reportLines, submit, tell, work } from "./commands.ts";
 import { CLOCK } from "./compose.ts";
 
 const intent = "Sell books in the shop.";
@@ -129,6 +129,34 @@ describe("the overview of a stream whose step keeps failing", () => {
     expect(await overview(app)).toEqual([
       expect.stringContaining(`books  planning again from step 2 of 2, ${waits}  (3 sessions, `),
     ]);
+  });
+});
+
+describe("the report as a person reads it", () => {
+  it("has a line for each rung of the ladder, and one for each contender that a step reached", () => {
+    const ladder = {
+      attempts: { reached: 12, solved: 9 },
+      rescue: { reached: 3, solved: 1 },
+      contenders: [
+        { reached: 2, solved: 1 },
+        { reached: 1, solved: 0 },
+      ],
+      replan: { reached: 4, solved: 2 },
+    };
+    const lines = reportLines({ ...reportOf([]), ladder });
+    expect(lines.slice(4, 9)).toEqual([
+      "attempts  12 steps tried, 9 finished by the hands that started them",
+      "rescues   3 steps diagnosed or handed to the rescue, 1 finished by it",
+      "compete 1 2 steps handed over, 1 finished there",
+      "compete 2 1 steps handed over, 0 finished there",
+      "replans   4 new plans of what was left, 2 carried out to the last step",
+    ]);
+    // Without a contender that a step reached, the report has one line for each of the other rungs.
+    expect(
+      reportLines(reportOf([]))
+        .slice(4, 7)
+        .map((line) => line.split(" ")[0]),
+    ).toEqual(["attempts", "rescues", "replans"]);
   });
 });
 

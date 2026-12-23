@@ -76,8 +76,8 @@ describe("the report of the work of a project", () => {
       merged: 2,
       reviewed: 2,
       approvedAtFirstReading: 1,
-      rescued: 1,
-      rescuedAndMerged: 1,
+      // Both steps were committed by the hands that started them. The rescue then repaired the second.
+      ladder: { attempts: { reached: 2, solved: 1 }, rescue: { reached: 1, solved: 1 } },
       steps: 2,
       stepsAtFirstRun: 1,
     });

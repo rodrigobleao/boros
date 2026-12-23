@@ -10,6 +10,8 @@ import {
 } from "@boros/application/testing";
 import { InstantSchema, PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import { openApiOf } from "./openapi.ts";
+import { ROUTES } from "./routes.ts";
 import { StreamViewSchema, viewOf } from "./views.ts";
 
 const strongest = { runtime: "fake", model: "the-strongest" };
@@ -59,5 +61,15 @@ describe("the view of a stream whose step keeps failing", () => {
       waitingFor: { runtime: "fake", until, why: "Out of quota." },
       sessions: 2,
     });
+  });
+});
+
+describe("the document of the API", () => {
+  it("describes the report with the ladder that a failing step climbs, rung by rung", () => {
+    const document = JSON.stringify(openApiOf(ROUTES, "0.5.0-test"));
+    for (const name of ["ladder", "attempts", "rescue", "contenders", "replan", "reached", "solved"]) {
+      expect(document).toContain(`"${name}"`);
+    }
+    expect(document).not.toContain('"rescuedAndMerged"');
   });
 });

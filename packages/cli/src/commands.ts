@@ -167,6 +167,19 @@ export async function status(app: Application, project: ProjectConfig): Promise<
 const shown = (value: number | undefined, show: (value: number) => string) =>
   value === undefined ? "none yet" : show(value);
 
+/** The rungs of the ladder that a failing step climbs: how many steps reached each, and how many it finished. */
+function ladderLines({ attempts, rescue, contenders, replan }: WorkReport["ladder"]): string[] {
+  return [
+    `attempts  ${attempts.reached} steps tried, ${attempts.solved} finished by the hands that started them`,
+    `rescues   ${rescue.reached} steps diagnosed or handed to the rescue, ${rescue.solved} finished by it`,
+    ...contenders.map(
+      (each, place) =>
+        `compete ${place + 1} ${each.reached} steps handed over, ${each.solved} finished there`,
+    ),
+    `replans   ${replan.reached} new plans of what was left, ${replan.solved} carried out to the last step`,
+  ];
+}
+
 /** A report as a person reads it. */
 export function reportLines(found: WorkReport): string[] {
   const parked = Object.entries(found.parked).map(([reason, count]) => `${count} ${reason}`);
@@ -182,7 +195,7 @@ export function reportLines(found: WorkReport): string[] {
     `median    ${found.merged === 0 ? "no stream reached the trunk yet" : median.join(", ")}`,
     `reviews   ${found.reviewed} changes read, ${found.approvedAtFirstReading} approved at the first reading`,
     `steps     ${found.steps} committed, ${found.stepsAtFirstRun} at their first run`,
-    `rescues   ${found.rescued} streams handed to the rescue, ${found.rescuedAndMerged} of them merged`,
+    ...ladderLines(found.ladder),
     `plans     ${found.planned} streams planned by boros, ${found.planningsFailed} plannings that gave no plan`,
     `gates     ${found.gatesAskedAgain} refusals asked again, ${found.gateRefusalsNotRepeated} of them did not repeat`,
     `spent     ${tokensShown(totalTokens(found.usage))} tokens, ${costShown(found.usage.costMicroUsd)}`,

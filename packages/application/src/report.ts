@@ -10,6 +10,7 @@ import {
 import { z } from "zod";
 import { refusalsNotRepeated, stateOf, usageOf } from "./history.ts";
 import type { StoredEvent } from "./ports.ts";
+import { LadderReportSchema, ladderOf } from "./report-ladder.ts";
 
 const count = z.number().int().nonnegative();
 const middle = z.number().nonnegative().optional();
@@ -36,9 +37,8 @@ export const WorkReportSchema = z.object({
   /** The changes that a reviewer read, and how many of them were approved at the first reading. */
   reviewed: count,
   approvedAtFirstReading: count,
-  /** The streams that were handed to the rescue route, and how many of those reached the trunk. */
-  rescued: count,
-  rescuedAndMerged: count,
+  /** How far the steps had to climb the ladder that a failing step climbs, and where they were finished. */
+  ladder: LadderReportSchema,
   /** The steps that were committed, and how many of them without a run having to be repeated. */
   steps: count,
   stepsAtFirstRun: count,
@@ -119,9 +119,6 @@ export function reportOf(histories: readonly (readonly StoredEvent[])[], since?:
     else if (state.status === "parked") parked[state.reason] = (parked[state.reason] ?? 0) + 1;
     else open += 1;
   }
-  const rescued = inTime.filter((history) =>
-    history.some(({ body }) => body.type === "StepRetryGranted" && body.rescue),
-  );
   const verdicts = inTime.flatMap((history) => firstVerdict(history) ?? []);
   const steps = inTime.map(stepsOf);
   const doubts = inTime.map(doubtsOf);
@@ -140,8 +137,7 @@ export function reportOf(histories: readonly (readonly StoredEvent[])[], since?:
     usage: inTime.reduce((total, history) => addUsage(total, usageOf(history)), NO_USAGE),
     reviewed: verdicts.length,
     approvedAtFirstReading: verdicts.filter((verdict) => verdict === "approved").length,
-    rescued: rescued.length,
-    rescuedAndMerged: rescued.filter((history) => stateOf(history).status === "merged").length,
+    ladder: ladderOf(inTime),
     steps: sum(steps.map((each) => each.sealed)),
     stepsAtFirstRun: sum(steps.map((each) => each.atFirstRun)),
     planned: inTime.filter((history) => eventsOfType(history, "PlanningStarted") > 0).length,
