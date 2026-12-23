@@ -108,6 +108,7 @@ export {
   serviceOf,
   standingOf,
 } from "./service.ts";
+export { type Shelved, shelveParked } from "./shelve.ts";
 export type { Steering } from "./steer.ts";
 export { type WorkSummary, WorkSummarySchema } from "./summary.ts";
 export { saidBy, type Troubles } from "./troubles.ts";
