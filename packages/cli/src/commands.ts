@@ -115,6 +115,10 @@ function describeState(state: StreamState): string {
     case "verifying":
     case "sealing":
       return `${state.status}, step ${state.step + 1} of ${state.plan.length}, attempt ${state.attempt}`;
+    case "diagnosing":
+      return `diagnosing why step ${state.step + 1} of ${state.plan.length} keeps failing${waiting(state.hold)}`;
+    case "replanning":
+      return `planning again from step ${state.step + 1} of ${state.plan.length}${waiting(state.hold)}`;
     case "queued":
       return `waiting to be planned${waiting(state.hold)}`;
     case "planning":

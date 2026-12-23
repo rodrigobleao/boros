@@ -10,7 +10,13 @@ import {
   SummarySchema,
 } from "./plan.ts";
 import { ChangeSchema } from "./risk.ts";
-import { FindingsSchema, GateFailureSchema, RunUsageSchema, SessionRefSchema } from "./run.ts";
+import {
+  DiagnosisSchema,
+  FindingsSchema,
+  GateFailureSchema,
+  RunUsageSchema,
+  SessionRefSchema,
+} from "./run.ts";
 
 /**
  * How a run ended. `postponed` is not a failure: the runtime could not take the work now, as when
@@ -70,6 +76,17 @@ const PlanningOutcomeSchema = z.discriminatedUnion("kind", [
 ]);
 export type PlanningOutcome = z.infer<typeof PlanningOutcomeSchema>;
 
+/**
+ * What came of asking why a step keeps failing. A diagnosis that its runtime could not take is put
+ * off, and one that ended without the answer is `failed`: the step goes on without it.
+ */
+const DiagnosisOutcomeSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("diagnosed"), ...DiagnosisSchema.shape }),
+  z.object({ kind: z.literal("failed"), why: SummarySchema }),
+  z.object({ kind: z.literal("postponed"), until: InstantSchema, why: SummarySchema }),
+]);
+export type DiagnosisOutcome = z.infer<typeof DiagnosisOutcomeSchema>;
+
 /** What every report says first: which ask of the stream it answers. */
 const answering = { ask: AskSchema };
 
@@ -78,6 +95,7 @@ const answering = { ask: AskSchema };
  * the work, the first with an intent that boros plans and the second with the steps already
  * written. A request that boros makes for itself says what it measured that the request rests on.
  * `StartWork` comes from the scheduler, and the reports from whatever carried out an effect.
+ * `ReportPlan` answers the planning of a stream and also a new plan of what is left of one.
  *
  * The last three come from whoever answers for the work, at the moment they choose: boros never
  * waits for one of them. `CancelStream` stops a stream. `ResumeStream` takes a parked one up again.
@@ -100,6 +118,12 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
     outcome: RunOutcomeSchema,
     usage: RunUsageSchema,
     session: SessionRefSchema.optional(),
+  }),
+  z.object({
+    type: z.literal("ReportDiagnosis"),
+    ...answering,
+    outcome: DiagnosisOutcomeSchema,
+    usage: RunUsageSchema,
   }),
   z.object({ type: z.literal("ReportGates"), ...answering, outcome: GateOutcomeSchema }),
   z.object({ type: z.literal("ReportSeal"), ...answering, commit: CommitIdSchema }),

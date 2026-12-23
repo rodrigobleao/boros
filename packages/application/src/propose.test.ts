@@ -5,7 +5,7 @@ import { PROPOSALS_JSON_SCHEMA } from "./proposal.ts";
 import { propose } from "./propose.ts";
 import { runUntilIdle } from "./run.ts";
 import { RunRequestSchema } from "./run-contract.ts";
-import { TEST_POLICY, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
+import { NO_REPLAN_POLICY, TEST_POLICY, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
 import {
   COUNTED,
   DAY,
@@ -77,7 +77,7 @@ describe("a project that lets boros ask work of it", () => {
   it("asks the route that the policy names for proposals, with the variables of the project", async () => {
     const proposer = { runtime: "fake", model: "proposer" };
     const policy = PolicySchema.parse({
-      ...TEST_POLICY,
+      ...NO_REPLAN_POLICY,
       routes: { ...TEST_POLICY.routes, propose: proposer },
     });
     const { app, asked } = await measured({}, [], policy);

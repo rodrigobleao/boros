@@ -1,0 +1,63 @@
+import { type Answer, type Effect, FIRST_ATTEMPT } from "@boros/kernel";
+import { isolationFor, limitsOf, reportOf } from "./ask-runtime.ts";
+import { planningOutcomeOf } from "./carry-out-planning.ts";
+import type { Application, PendingEffect } from "./ports.ts";
+import type { ProjectConfig } from "./project.ts";
+import { replanBriefOf } from "./replan-brief.ts";
+import { PLAN_JSON_SCHEMA, type RunRequest } from "./run-contract.ts";
+
+type ReplanEffect = Extract<Effect, { kind: "ReplanWork" }>;
+
+/**
+ * The request of a new plan of what is left. The planner reads the workspace as the last run left
+ * it, with the failed work in it, and its runtime gives it no tool that writes.
+ */
+async function requestOf(
+  app: Application,
+  project: ProjectConfig,
+  pending: PendingEffect,
+  effect: ReplanEffect,
+): Promise<RunRequest> {
+  const { stream } = pending;
+  const { intent, plan, step, feedback, diagnosis } = effect;
+  const workspace = await app.workspaces.locate(project, stream);
+  const opening = replanBriefOf({
+    intent,
+    plan,
+    step,
+    gates: project.gates,
+    guidance: app.skills.plan,
+    feedback,
+    diagnosis,
+  });
+  return {
+    run: { stream, id: pending.id },
+    purpose: "replan",
+    workspace,
+    step,
+    attempt: FIRST_ATTEMPT,
+    route: effect.route,
+    instructions: intent,
+    brief: { opening },
+    limits: limitsOf(app),
+    isolation: isolationFor(app, project),
+    environment: project.environment,
+    access: "read",
+    answer: PLAN_JSON_SCHEMA,
+  };
+}
+
+/**
+ * Has what is left of a stream planned again, unless that already happened, and reports the new
+ * steps as a plan is reported. The workspace is left as it is: the first of the new steps starts
+ * from a clean one, and a stream that stops here is taken up again from the work that failed.
+ */
+export async function carryOutReplanning(
+  app: Application,
+  project: ProjectConfig,
+  pending: PendingEffect,
+  effect: ReplanEffect,
+): Promise<Answer> {
+  const report = await reportOf(app, pending, () => requestOf(app, project, pending, effect));
+  return { type: "ReportPlan", outcome: planningOutcomeOf(app, report.ending), usage: report.usage };
+}

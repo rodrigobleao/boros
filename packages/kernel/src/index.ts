@@ -38,6 +38,7 @@ export {
 } from "./shared/units.ts";
 export type {
   Answer,
+  DiagnosisOutcome,
   GateOutcome,
   IntegrationOutcome,
   PlanningOutcome,
@@ -81,10 +82,14 @@ export {
 export {
   addUsage,
   type Continuation,
+  type Diagnosis,
   type Feedback,
   type Finding,
   FindingsSchema,
   type GateFailure,
+  MAX_DIAGNOSIS_ADVICE_CHARS,
+  MAX_DIAGNOSIS_CAUSE_CHARS,
+  MAX_DIAGNOSIS_EVIDENCE_CHARS,
   MAX_FINDING_CHARS,
   MAX_FINDING_PATH_CHARS,
   MAX_FINDINGS,

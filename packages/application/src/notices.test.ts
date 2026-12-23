@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { NoticeSchema } from "./notice.ts";
 import { runUntilIdle } from "./run.ts";
-import { testApplication } from "./testing/fakes.ts";
+import { NO_REPLAN_POLICY, testApplication } from "./testing/fakes.ts";
 import { oneStep, open, plan, statusOf, stream, tell } from "./testing/requests.ts";
 import { RecordedTroubles } from "./testing/troubles.ts";
 
@@ -27,7 +27,7 @@ describe("the end of a stream", () => {
   });
 
   it("says why, when the stream stopped without reaching the trunk", async () => {
-    const app = testApplication({});
+    const app = testApplication({ policy: NO_REPLAN_POLICY });
     app.world.onGates = () => ({ kind: "failed", gate: "tests", detail: "expected 2, got 3" });
     await plan(app, stream, oneStep);
     await runUntilIdle(app);

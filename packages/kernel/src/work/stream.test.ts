@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
-import { plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
+import { NO_REPLAN_POLICY, plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
 import { answers, apply, askOf, lastState, walk } from "../testing/walk.ts";
 import type { StreamCommand } from "./commands.ts";
 import { decide } from "./decide.ts";
@@ -27,10 +27,11 @@ describe("a stream, whatever is asked of it and in whatever order", () => {
     );
   });
 
-  it("never makes more attempts at a step than the policy allows, plus one by the rescue when there is one", async () => {
+  it("never makes more attempts at a step than the policy allows, plus one by the rescue and one by each contender when there are any", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
-        const most = limits.maxAttemptsPerStep + (limits.routes.rescue ? 1 : 0);
+        const { rescue, compete } = limits.routes;
+        const most = limits.maxAttemptsPerStep + (rescue ? 1 : 0) + compete.length;
         for (const { after } of walk(steps, limits, picks, true)) {
           if ("attempt" in after) expect(after.attempt).toBeLessThanOrEqual(most);
         }
@@ -205,20 +206,20 @@ describe("a failing step", () => {
     apply(
       state,
       { type: "ReportRun", ask: askOf(state), outcome: { kind: "failed", why: "no" }, usage: NO_USAGE },
-      TEST_POLICY,
+      NO_REPLAN_POLICY,
     );
 
   it("gets a second attempt, and parks the stream when that one fails too", () => {
     const planned = apply(
       ABSENT,
       { type: "PlanStream", intent: "a request", plan: onePlan },
-      TEST_POLICY,
+      NO_REPLAN_POLICY,
     ).after;
-    const first = failRun(apply(planned, { type: "StartWork" }, TEST_POLICY).after);
+    const first = failRun(apply(planned, { type: "StartWork" }, NO_REPLAN_POLICY).after);
     expect(first.events.map((event) => event.type)).toEqual(["RunFailed", "StepRetryGranted"]);
     expect(first.after).toMatchObject({ status: "ready", step: 0, attempt: 2 });
 
-    const second = failRun(apply(first.after, { type: "StartWork" }, TEST_POLICY).after);
+    const second = failRun(apply(first.after, { type: "StartWork" }, NO_REPLAN_POLICY).after);
     expect(second.events.map((event) => event.type)).toEqual(["RunFailed", "StreamParked"]);
     expect(second.after).toMatchObject({
       status: "parked",

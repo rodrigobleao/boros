@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PolicySchema } from "../policy/policy.ts";
-import { TEST_POLICY } from "../testing/arbitraries.ts";
+import { NO_REPLAN_POLICY, TEST_POLICY } from "../testing/arbitraries.ts";
 import { apply, askOf, CHANGES, commitNumber, FINDING, instantAt, usageAt } from "../testing/walk.ts";
 import type { ReviewOutcome } from "./commands.ts";
 import { effectsOf } from "./effects.ts";
@@ -237,7 +237,7 @@ describe("a change, step by step", () => {
 describe("a step that keeps failing, when the policy names a rescue", () => {
   const rescue = { runtime: "claude", model: "the-strongest" };
   const limits = PolicySchema.parse({
-    ...TEST_POLICY,
+    ...NO_REPLAN_POLICY,
     routes: { ...TEST_POLICY.routes, rescue },
     maxAttemptsPerStep: 1,
   });

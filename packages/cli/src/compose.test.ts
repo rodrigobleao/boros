@@ -132,3 +132,18 @@ describe("a project that asks for no map, with real git", () => {
     TIMEOUT_MS,
   );
 });
+
+describe("how to work, as the command line gives it to the application", () => {
+  it("has a text of its own for a diagnosis, which asks for a cause that is shown and for no code", async () => {
+    const app = compose(installed);
+    try {
+      expect(app.skills.diagnose).toMatch(/^Find out why this step keeps failing/);
+      expect(app.skills.diagnose).toContain(
+        "Do not write the code, and do not propose to rewrite the request",
+      );
+      expect(app.skills.diagnose).not.toBe(app.skills.review);
+    } finally {
+      await app.store.close();
+    }
+  });
+});

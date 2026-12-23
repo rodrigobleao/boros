@@ -5,7 +5,12 @@ import { commitAt } from "@boros/workspace-git/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { submit, work } from "./commands.ts";
 import { compose } from "./compose.ts";
-import { installTestProject, requestOf, type TestInstallation } from "./testing/installation.ts";
+import {
+  installTestProject,
+  requestOf,
+  type TestInstallation,
+  withoutReplan,
+} from "./testing/installation.ts";
 
 /** These tests run real git, a real database, real commands and a real receiver of notices. */
 const TIMEOUT_MS = 30_000;
@@ -53,7 +58,7 @@ describe("a project that names where to be told", () => {
         ...installed.project,
         notices: { url, secretVariable: SECRET_VARIABLE },
       });
-      const app = compose({ ...installed, project });
+      const app = compose({ ...withoutReplan(installed), project });
       try {
         await submit(
           app,

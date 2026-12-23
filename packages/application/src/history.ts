@@ -3,8 +3,10 @@ import {
   addUsage,
   type CommandId,
   evolve,
+  type Feedback,
   type Finding,
   NO_USAGE,
+  type Route,
   type RunUsage,
   type Stopped,
   type StreamState,
@@ -37,8 +39,8 @@ export function ownOpening(history: readonly StoredEvent[]): StoredEvent | undef
  * Only the event of a request that brought no steps says so, and any other is read as saying nothing.
  */
 export function restingOn(opened: StoredEvent): readonly string[] {
-  const said: { readonly type: string; readonly evidence?: readonly string[] | undefined } = opened.body;
-  return said.evidence ?? [];
+  // The evidence of a diagnosis is another thing, so the event is asked what it is first.
+  return opened.body.type === "StreamOpened" ? (opened.body.evidence ?? []) : [];
 }
 
 /**
@@ -65,12 +67,44 @@ export function sessionsOf(history: readonly StoredEvent[]): number {
   return history.filter(({ body }) => "usage" in body && body.usage !== undefined).length;
 }
 
+/** Who carries out a run, as a commit says it: the runtime and its model. */
+function nameOf({ runtime, model }: Route): string {
+  return model === undefined ? runtime : `${runtime}/${model}`;
+}
+
 /** Who carried out the last run of a step, as the commit of the step will say: the runtime and its model. */
 export function madeBy(history: readonly StoredEvent[], step: number): string | undefined {
   const started = history.findLast((event) => event.body.type === "RunStarted" && event.body.step === step);
-  if (started?.body.type !== "RunStarted") return undefined;
-  const { runtime, model } = started.body.route;
-  return model === undefined ? runtime : `${runtime}/${model}`;
+  return started?.body.type === "RunStarted" ? nameOf(started.body.route) : undefined;
+}
+
+/** An attempt at a step that was not enough: which one, who made it, and what stopped it. */
+export type FailedAttempt = {
+  readonly attempt: number;
+  readonly by: string;
+  readonly failure: Feedback;
+};
+
+/**
+ * The attempts at a step that failed, in order, since the stream was last planned: a run that gave
+ * up, or work that the gates refused. A new plan of what is left starts the list over, because the
+ * step at that place is another one from then on.
+ */
+export function failedAttempts(history: readonly StoredEvent[], step: number): FailedAttempt[] {
+  let failed: FailedAttempt[] = [];
+  let run: Pick<FailedAttempt, "attempt" | "by"> | undefined;
+  for (const { body } of history) {
+    if (body.type === "StreamReplanned") failed = [];
+    if (body.type === "RunStarted") {
+      run = body.step === step ? { attempt: body.attempt, by: nameOf(body.route) } : undefined;
+    }
+    if (!run) continue;
+    if (body.type === "RunFailed") failed.push({ ...run, failure: { kind: "run_failed", why: body.why } });
+    if (body.type === "GatesFailed") {
+      failed.push({ ...run, failure: { kind: "gate_failed", gate: body.gate, detail: body.detail } });
+    }
+  }
+  return failed;
 }
 
 /** What the last review that sent the change back found. Nothing when no review did. */

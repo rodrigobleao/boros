@@ -63,7 +63,7 @@ describe("a scripted request, with real git, a real database and a real gate", (
   );
 
   it(
-    "is parked when its gate keeps failing, with the trunk untouched and the evidence kept",
+    "is parked when its gate keeps failing and no new plan of it comes, with the trunk untouched and the evidence kept",
     async () => {
       const trunkBefore = await commitAt(installed.project.repository, "main");
       const broken = requestOf("broken", {
@@ -73,9 +73,10 @@ describe("a scripted request, with real git, a real database and a real gate", (
       });
       const lines = await deliver(broken);
 
+      // By default what is left is planned again, and the runtime of these tests has no new plan to give.
       expect(lines).toEqual([
         expect.stringMatching(
-          /^broken {2}parked: attempts_exhausted\. The gate check failed\. {2}\(2 sessions, /,
+          /^broken {2}parked: attempts_exhausted\. A new plan of what was left was asked for, and none came\. The gate check failed\. {2}\(3 sessions, /,
         ),
       ]);
       expect(await commitAt(installed.project.repository, "main")).toBe(trunkBefore);
@@ -260,7 +261,7 @@ rmSync(scratch, { recursive: true, force: true });
 describe.skipIf(!canSandbox)(
   "the gates of a project, held in a sandbox as the policy says by default",
   () => {
-    const sandboxed = settingsFrom({ routes: { implement: { runtime: "scripted" } } });
+    const sandboxed = settingsFrom({ routes: { implement: { runtime: "scripted" } }, replan: { times: 0 } });
 
     it(
       "pass when the work is good, and cannot write outside the workspace of the stream",

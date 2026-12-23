@@ -1,11 +1,10 @@
 import { type Policy, reviewerOf } from "../policy/policy.ts";
 import { accept } from "../shared/result.ts";
-import { askedAgain, canBeRescued, failureOf, retryOrPark } from "./decide-step.ts";
-import { type CommandOf, type Decision, parkedForBudget, reject, type StateIn } from "./decision.ts";
+import { askedAgain } from "./decide-step.ts";
+import { type CommandOf, type Decision, reject, type StateIn } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
-import { FIRST_ATTEMPT } from "./plan.ts";
+import { climb } from "./ladder.ts";
 import { assess, filesOf, isAtLeast, type Tier } from "./risk.ts";
-import type { Feedback } from "./run.ts";
 import type { StreamState } from "./state.ts";
 
 /** The rules of the change of a stream, from its last commit to the trunk. */
@@ -47,28 +46,6 @@ export function onChangeReport(
 }
 
 /**
- * A review that finds problems sends the work back with them, a limited number of times. After
- * that the stream is handed once to the rescue route, with everything the reviews found. If that is
- * not enough either, more of the same will not converge, and the stream is parked.
- */
-function afterRejection(
-  state: StateIn<"reviewing">,
-  spentMicroUsd: number,
-  policy: Policy,
-  feedback: Feedback,
-): StreamEvent[] {
-  const roundsLeft = state.reviewRound < policy.review.maxRounds;
-  if (!roundsLeft && !canBeRescued(state, policy)) {
-    return [{ type: "StreamParked", reason: "review_not_converging", detail: failureOf(feedback) }];
-  }
-  const broke = parkedForBudget(spentMicroUsd, policy);
-  if (broke.length > 0) return broke;
-  return [
-    { type: "StepRetryGranted", step: state.step, attempt: FIRST_ATTEMPT, feedback, rescue: !roundsLeft },
-  ];
-}
-
-/**
  * A review that ended without a verdict says nothing about the change, so it is asked again, as
  * many times as a step is attempted. After that the stream is parked: a change that could not be
  * reviewed does not enter the trunk as if it had been.
@@ -94,11 +71,14 @@ export function onReviewReport(
         { type: "ReviewPassed", round, usage },
         ...heldForAuthorization(state.tier, state.because, policy),
       ]);
+    // A review that finds problems sends the work back with them, a limited number of times. After
+    // that the ladder hands the stream once to the rescue, with everything the reviews found. If
+    // that is not enough either, more of the same will not converge, and the stream is parked.
     case "rejected": {
       const { findings } = outcome;
       return accept([
         { type: "ReviewRejected", round, findings, usage },
-        ...afterRejection(state, spent, policy, { kind: "review_rejected", findings }),
+        ...climb(state, spent, policy, { kind: "review_rejected", findings }),
       ]);
     }
     case "failed":
@@ -151,6 +131,6 @@ export function onIntegrationReport(
     case "rebased":
       return accept([{ type: "StreamRebased", head: command.outcome.head }]);
     case "conflict":
-      return accept(retryOrPark(state, state.spentMicroUsd, policy, { kind: "conflict" }));
+      return accept(climb(state, state.spentMicroUsd, policy, { kind: "conflict" }));
   }
 }

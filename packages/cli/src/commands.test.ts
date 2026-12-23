@@ -5,11 +5,12 @@ import { ProjectConfigSchema, streamOf } from "@boros/application";
 import {
   type FakeEnding,
   FakeInbox,
+  TEST_POLICY,
   TEST_PROJECT,
   testApplication,
   waitingRequest,
 } from "@boros/application/testing";
-import { InstantSchema, StreamIdSchema } from "@boros/kernel";
+import { InstantSchema, PolicySchema, StreamIdSchema } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { overview, RequestSchema, submit, tell, work } from "./commands.ts";
 import { CLOCK } from "./compose.ts";
@@ -87,6 +88,46 @@ describe("the overview", () => {
     expect(await overview(app)).toEqual([
       expect.stringMatching(/^books {2}merged at [0-9a-f]{10} {2}\(1 session, /),
       expect.stringMatching(/^maps {2}merged at [0-9a-f]{10} {2}\(2 sessions, /),
+    ]);
+  });
+});
+
+describe("the overview of a stream whose step keeps failing", () => {
+  const strongest = { runtime: "fake", model: "the-strongest" };
+  const oneAttempt = PolicySchema.parse({ ...TEST_POLICY, maxAttemptsPerStep: 1 });
+  const diagnosed = PolicySchema.parse({
+    ...oneAttempt,
+    routes: { ...TEST_POLICY.routes, diagnose: strongest },
+  });
+  const twoSteps = [...steps, { title: "Add the endpoint", instructions: "Expose the books." }];
+
+  it("says that it waits to hear why, at which step, and for which runtime when that one is on hold", async () => {
+    const app = testApplication({ policy: diagnosed, clock: CLOCK });
+    const until = InstantSchema.parse(Date.now() + 60_000);
+    app.world.onRun = ({ step }) =>
+      step === 0 ? { kind: "succeeded", summary: "done" } : { kind: "failed", why: "It does not build." };
+    app.world.onDiagnose = () => ({ kind: "postponed", until, why: "Out of quota." });
+    await submit(app, TEST_PROJECT, RequestSchema.parse({ intent, stream: "books", steps: twoSteps }));
+
+    await work(app, dataDir);
+    const waits = `waiting for fake until ${new Date(until).toISOString()}: Out of quota.`;
+    expect(await overview(app)).toEqual([
+      expect.stringContaining(`books  diagnosing why step 2 of 2 keeps failing, ${waits}  (3 sessions, `),
+    ]);
+  });
+
+  it("says that it waits for a new plan of what is left, from which step, and for which runtime", async () => {
+    const app = testApplication({ policy: oneAttempt, clock: CLOCK });
+    const until = InstantSchema.parse(Date.now() + 60_000);
+    app.world.onRun = ({ step }) =>
+      step === 0 ? { kind: "succeeded", summary: "done" } : { kind: "failed", why: "It does not build." };
+    app.world.onReplan = () => ({ kind: "postponed", until, why: "Out of quota." });
+    await submit(app, TEST_PROJECT, RequestSchema.parse({ intent, stream: "books", steps: twoSteps }));
+
+    await work(app, dataDir);
+    const waits = `waiting for fake until ${new Date(until).toISOString()}: Out of quota.`;
+    expect(await overview(app)).toEqual([
+      expect.stringContaining(`books  planning again from step 2 of 2, ${waits}  (3 sessions, `),
     ]);
   });
 });

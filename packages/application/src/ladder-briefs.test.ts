@@ -1,0 +1,223 @@
+import { type Feedback, PlanSchema } from "@boros/kernel";
+import { describe, expect, it } from "vitest";
+import { type BriefInput, briefOf } from "./brief.ts";
+import { type DiagnoseBriefInput, diagnoseBriefOf } from "./diagnose-brief.ts";
+import type { FailedAttempt } from "./history.ts";
+import { GateSpecSchema } from "./project.ts";
+import { type ReplanBriefInput, replanBriefOf } from "./replan-brief.ts";
+
+const gates = [GateSpecSchema.parse({ name: "tests", command: ["pnpm", "test"] })];
+const step: BriefInput = {
+  intent: "Let readers search the catalogue by author.",
+  step: 0,
+  steps: 1,
+  title: "Add the search endpoint",
+  instructions: "Expose GET /books?author= and cover it with a test.",
+  gates,
+  guidance: "Leave your changes uncommitted.\n",
+};
+
+const PUT_ASIDE =
+  "That work was put aside. This folder is as it was before the step, and you start the step again.";
+const REPORT = "End with your report: whether the step is done or you are blocked";
+const finding = { path: "src/a.ts", line: 3, problem: "It rounds too early.", evidence: "f(1.5) gives 1." };
+const diagnosis = {
+  cause: "The step asks for cents and the model keeps dollars.",
+  evidence: "src/model.ts:12 multiplies by 100.",
+  advice: "Keep cents from the first line.",
+};
+
+const STOPPED: [string, Feedback, string][] = [
+  [
+    "a run that gave up",
+    { kind: "run_failed", why: "The schema file is missing." },
+    "The last attempt at this step stopped and said: The schema file is missing.",
+  ],
+  [
+    "work that a check refused",
+    { kind: "gate_failed", gate: "tests", detail: "expected 2, got 3" },
+    "The check tests refused the work of the last attempt at this step. The end of what it printed:\nexpected 2, got 3",
+  ],
+  [
+    "work that a review sent back",
+    { kind: "review_rejected", findings: [finding] },
+    "A review of the work of this step found these problems:\n1. src/a.ts:3: It rounds too early.\n   What shows it: f(1.5) gives 1.",
+  ],
+  [
+    "work that the trunk refused",
+    { kind: "conflict" },
+    "The work of this step was done, and then the trunk took other work that changed the same lines.",
+  ],
+];
+
+describe("the brief of a run that starts a step again", () => {
+  it.each(STOPPED)("says what stopped %s, and that the work was put aside", (_what, feedback, told) => {
+    const { opening, followUp } = briefOf({
+      ...step,
+      continues: { interrupted: false, feedback, clean: true },
+    });
+    expect(opening).toContain(`Leave your changes uncommitted.\n\n${told}\n${PUT_ASIDE}\n\n${REPORT}`);
+    expect(opening).not.toContain("is in this folder");
+    expect(followUp).toBeUndefined();
+  });
+
+  it("tells the same hands what came back, as before, when the work was not put aside", () => {
+    const feedback = { kind: "run_failed", why: "The schema file is missing." } as const;
+    const { opening, followUp } = briefOf({
+      ...step,
+      continues: { interrupted: false, feedback, clean: false },
+    });
+    expect(opening).toContain("An earlier run of this step stopped and said: The schema file is missing.");
+    expect(opening).not.toContain("put aside");
+    expect(followUp).toContain("Your last run stopped and said");
+  });
+
+  it("goes on in its own session when it was cut short after it had started again", () => {
+    const feedback = { kind: "run_failed", why: "The schema file is missing." } as const;
+    const { opening, followUp } = briefOf({
+      ...step,
+      continues: { interrupted: true, feedback, clean: true },
+    });
+    expect(opening).toContain(`${PUT_ASIDE}\n\nAn earlier run of this step was cut short.`);
+    expect(followUp).toMatch(/^You were cut short\. Go on with the step from where you stopped\./);
+  });
+
+  it("tells the diagnosis in a part of its own, after what stopped the last attempt", () => {
+    const feedback = { kind: "run_failed", why: "The schema file is missing." } as const;
+    const { opening } = briefOf({
+      ...step,
+      diagnosis,
+      continues: { interrupted: false, feedback, clean: true },
+    });
+    expect(opening).toContain(
+      [
+        PUT_ASIDE,
+        "",
+        "This step was tried before and did not pass. Someone who read that work, and wrote none, says why:",
+        "The cause: The step asks for cents and the model keeps dollars.",
+        "What shows it: src/model.ts:12 multiplies by 100.",
+        "The advice: Keep cents from the first line.",
+        "",
+        REPORT,
+      ].join("\n"),
+    );
+    expect(briefOf(step).opening).not.toContain("says why");
+  });
+});
+
+const failing: DiagnoseBriefInput = {
+  intent: step.intent,
+  step: 1,
+  steps: 3,
+  title: step.title,
+  instructions: step.instructions,
+  gates,
+  guidance: "Say the cause, and show it.\n",
+  feedback: { kind: "run_failed", why: "The schema file is missing." },
+  attempts: [],
+};
+
+describe("the brief of a diagnosis", () => {
+  it("says the step in its place, the last failure and where the failed work is", () => {
+    const told = diagnoseBriefOf(failing);
+    expect(told).toContain("\n\nStep 2 of 3: Add the search endpoint\nExpose GET /books?author=");
+    expect(told).toContain(
+      "these checks run on its work, and every one has to pass:\n- tests: `pnpm test`\n\n",
+    );
+    expect(told).toContain(
+      "\n\nThe last attempt at this step stopped and said: The schema file is missing.\nThe work of the last attempt is in this folder, not committed: `git status` and `git diff` show it.\n\nSay the cause, and show it.\n\nAnswer with the cause",
+    );
+    expect(told).not.toContain("What was tried");
+  });
+
+  it("says so when the project has no check", () => {
+    const told = diagnoseBriefOf({ ...failing, gates: [] });
+    expect(told).toContain("\n\nNo automatic check runs on this step.\n\n");
+    expect(told).not.toContain("these checks run");
+  });
+
+  it("says in one line how each attempt ended, whatever stopped it", () => {
+    const attempts: FailedAttempt[] = [
+      { attempt: 1, by: "fake", failure: { kind: "run_failed", why: "no schema" } },
+      { attempt: 2, by: "fake/strong", failure: { kind: "gate_failed", gate: "lint", detail: "x" } },
+      { attempt: 3, by: "fake", failure: { kind: "review_rejected", findings: [finding] } },
+      { attempt: 4, by: "fake", failure: { kind: "conflict" } },
+    ];
+    expect(diagnoseBriefOf({ ...failing, attempts })).toContain(
+      [
+        "",
+        "What was tried:",
+        "- Attempt 1, by fake: it stopped and said: no schema",
+        "- Attempt 2, by fake/strong: the check lint refused its work",
+        "- Attempt 3, by fake: a review found problems in its work",
+        "- Attempt 4, by fake: the trunk took other work that changed the same lines",
+        "",
+        "The last attempt at this step stopped",
+      ].join("\n"),
+    );
+  });
+});
+
+const plan = PlanSchema.parse([
+  { title: "Add the model", instructions: "Create the book model." },
+  { title: "Add the endpoint", instructions: "Expose the books." },
+  { title: "Add the page", instructions: "Show the books." },
+]);
+const left: ReplanBriefInput = {
+  intent: step.intent,
+  plan,
+  step: 1,
+  gates,
+  guidance: "Use as few steps as the work has.\n",
+  feedback: { kind: "gate_failed", gate: "tests", detail: "expected 2, got 3" },
+};
+
+describe("the brief of a new plan of what is left", () => {
+  it("says what became of each step, and shows the steps that are planned again as they were asked", () => {
+    const told = replanBriefOf(left);
+    expect(told).toContain(
+      "\n\nThe plan as it was:\n1. Add the model (done and committed)\n2. Add the endpoint (failed)\n3. Add the page (not started)\nThe steps that are done stay as they are, and are not planned again.\n\n",
+    );
+    expect(told).toContain(
+      "\n\nThe step that failed was asked like this:\nAdd the endpoint\nExpose the books.\n\n",
+    );
+    expect(told).toContain(
+      "\n\nThe steps after it, which were asked like this and are planned again too:\n\nAdd the page\nShow the books.\n\nThe check tests refused the work of the last attempt at this step. The end of what it printed:\nexpected 2, got 3\nThe work of the last attempt is in this folder",
+    );
+    expect(told).toContain("before the first of the new steps starts.\n\nWhen a step is done, these checks");
+    expect(told).toContain(
+      "- tests: `pnpm test`\n\nUse as few steps as the work has.\n\nAnswer with the steps",
+    );
+    expect(told.endsWith("\nThe stream has room for 19 more steps at most.")).toBe(true);
+  });
+
+  it("says that nothing is done when the first step is the one that failed, and names no step after the last", () => {
+    const told = replanBriefOf({ ...left, plan: plan.slice(0, 1), step: 0 });
+    expect(told).toContain("The plan as it was:\n1. Add the model (failed)\nNone of its steps is done.\n\n");
+    expect(told).not.toContain("The steps after it");
+    expect(told.endsWith("\nThe stream has room for 20 more steps at most.")).toBe(true);
+  });
+
+  it("tells the diagnosis after the failure, and says so when the project has no check", () => {
+    const told = replanBriefOf({ ...left, gates: [], diagnosis: { cause: "c", evidence: "e", advice: "a" } });
+    expect(told).toContain(
+      "new steps starts.\n\nThis step was tried before and did not pass. Someone who read that work, and wrote none, says why:\nThe cause: c\nWhat shows it: e\nThe advice: a\n\nNo automatic check runs on the steps of this project.\n\nUse as few",
+    );
+  });
+
+  it("shows the step that failed whole up to a size, and each step after it in short", () => {
+    const sized = (failed: number, later: number) =>
+      replanBriefOf({
+        ...left,
+        plan: PlanSchema.parse([
+          plan[0],
+          { title: "Add the endpoint", instructions: "f".repeat(failed) },
+          { title: "Add the page", instructions: "l".repeat(later) },
+        ]),
+      });
+    expect(sized(12_000, 600)).toContain(`\nAdd the endpoint\n${"f".repeat(12_000)}\n\n`);
+    expect(sized(12_000, 600)).toContain(`\nAdd the page\n${"l".repeat(600)}\n\n`);
+    expect(sized(12_001, 601)).toContain(`\nAdd the endpoint\n${"f".repeat(11_994)} [cut]\n\n`);
+    expect(sized(12_001, 601)).toContain(`\nAdd the page\n${"l".repeat(594)} [cut]\n\n`);
+  });
+});

@@ -173,6 +173,56 @@ describe("the scripted runtime", () => {
     expect(PROPOSALS_VARIABLE).toBe("BOROS_SCRIPTED_PROPOSALS");
   });
 
+  it("answers a diagnosis with the diagnoser that its route names, and touches nothing", async () => {
+    const asked = async (model: string | undefined) => {
+      const route = { runtime: "scripted", ...(model === undefined ? {} : { model }) };
+      const request = runRequest({ path: workspace, purpose: "diagnose", access: "read", route });
+      return (await runtime.start(request)).ending;
+    };
+    const found = {
+      cause: "The scripted diagnoser was told to find a cause.",
+      evidence: "The route of the diagnosis names a diagnoser that finds one.",
+      advice: "Follow the script of the step.",
+    };
+
+    expect(await asked(undefined)).toEqual({ kind: "answered", answer: found });
+    expect(await asked("finds")).toEqual({ kind: "answered", answer: found });
+    expect(await asked("finds-nothing")).toEqual({
+      kind: "answered",
+      answer: { opinion: "The step is hard." },
+    });
+    expect(await asked("toString")).toEqual({
+      kind: "failed",
+      why: "The scripted runtime has no diagnoser named toString.",
+    });
+    expect(existsSync(join(workspace, "one.txt"))).toBe(false);
+  });
+
+  it("plans again what is left with the plan that the intent holds for that, and with no other", async () => {
+    const again = { steps: [{ title: "Add the route", instructions: "{}" }], assumptions: [] };
+    const asked = async (intent: string) => {
+      const request = runRequest({
+        path: workspace,
+        purpose: "replan",
+        access: "read",
+        instructions: intent,
+      });
+      return (await runtime.start(request)).ending;
+    };
+    const noNewPlan = {
+      kind: "failed",
+      why: "The scripted runtime plans again only an intent that is written in JSON and holds, under `replan`, the plan to answer.",
+    };
+
+    expect(await asked(JSON.stringify({ steps: [], replan: again }))).toEqual({
+      kind: "answered",
+      answer: again,
+    });
+    expect(await asked(JSON.stringify(again))).toEqual(noNewPlan);
+    expect(await asked(JSON.stringify({ replan: "smaller steps" }))).toEqual(noNewPlan);
+    expect(await asked("Sell books in the shop.")).toEqual(noNewPlan);
+  });
+
   it("says how long it took and that it cost nothing", async () => {
     const report = await runtime.start(request([{ kind: "wait", ms: 30 }]));
     expect(report.usage.durationMs).toBeGreaterThanOrEqual(25);

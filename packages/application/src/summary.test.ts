@@ -167,6 +167,32 @@ describe("the summary of what boros did over a window", () => {
     expect(summaryOf(histories, at(5_001), FAR_AWAY).assumptions).toEqual([]);
   });
 
+  it("gives the assumptions of a new plan of what was left, as it gives the ones of the first plan", async () => {
+    const policy = PolicySchema.parse({ ...TEST_POLICY, maxAttemptsPerStep: 1 });
+    const app = testApplication({ policy, clock: handClock(5_000) });
+    app.world.onRun = (request) =>
+      request.instructions === "Create the book model."
+        ? { kind: "failed", why: "it does not build" }
+        : { kind: "succeeded", summary: "done" };
+    app.world.onReplan = () => ({
+      steps: [{ title: "Add the table", instructions: "Create the table." }],
+      assumptions: ["The table comes before the model."],
+    });
+    await plan(app, id("planned-again"), oneStep);
+    await runUntilIdle(app);
+
+    const [history] = await historiesOf(app, "planned-again");
+    const replanned = history?.find((event) => event.body.type === "StreamReplanned");
+    expect(summaryOf([history ?? []], BEGINNING, FAR_AWAY).assumptions).toEqual([
+      {
+        stream: id("planned-again"),
+        intent: "Sell books",
+        assumptions: ["The table comes before the model."],
+        at: replanned?.meta.occurredAt,
+      },
+    ]);
+  });
+
   it("gives nothing for a plan that took nothing for granted", async () => {
     const app = testApplication({ clock: handClock(5_000) });
     app.world.onPlan = () => ({

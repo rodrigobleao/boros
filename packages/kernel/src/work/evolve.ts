@@ -1,6 +1,7 @@
 import type { StreamEvent } from "./events.ts";
 import { type EventOf, from, inconsistent, isIn, towardsTheTrunk } from "./evolution.ts";
 import { afterGatesAskedAgain, afterGatesFailed, afterGatesPassed } from "./evolve-gates.ts";
+import { afterRung } from "./evolve-ladder.ts";
 import {
   afterAuthorized,
   afterParked,
@@ -30,7 +31,9 @@ function afterRun(progress: Progress, event: RunEnded): Progress {
 function afterStepSealed(state: StreamState, event: EventOf<"StepSealed">): StreamState {
   return from(state, "sealing", event, (sealing) => {
     const isLastStep = sealing.step === sealing.plan.length - 1;
-    if (isLastStep) return { ...progressOf(sealing), status: "assessing", head: event.commit };
+    if (isLastStep) {
+      return { ...progressOf(sealing), status: "assessing", head: event.commit, allSealed: true };
+    }
     return {
       ...progressOf(sealing),
       status: "ready",
@@ -39,6 +42,8 @@ function afterStepSealed(state: StreamState, event: EventOf<"StepSealed">): Stre
       session: undefined,
       feedback: undefined,
       interrupted: false,
+      diagnosis: undefined,
+      startsClean: false,
       hold: undefined,
     };
   });
@@ -88,19 +93,24 @@ function afterReview(state: StreamState, event: ReviewEnded): StreamState {
 /**
  * Another run of the step is granted: after a failed run, a failed gate, a review that found
  * problems, or a trunk that took the same lines first. What comes of that last one is a change that
- * nobody read yet, so it is read with all the rounds of the policy.
+ * nobody read yet, so it is read with all the rounds of the policy. A run that starts clean picks up
+ * no session, and a contender is not even told what was wrong: its attempt is its own.
  */
 function afterRetryGranted(state: StreamState, event: EventOf<"StepRetryGranted">): StreamState {
   const worked = isIn(state, "running") || isIn(state, "verifying") || isIn(state, "reviewing");
-  if (!worked && !isIn(state, "integrating")) return inconsistent(state, event);
+  const judged = worked || isIn(state, "diagnosing");
+  if (!judged && !isIn(state, "integrating")) return inconsistent(state, event);
   return {
     ...progressOf(state),
     status: "ready",
     step: event.step,
     attempt: event.attempt,
-    feedback: event.feedback,
+    session: event.clean ? undefined : state.session,
+    feedback: event.contender === undefined ? event.feedback : undefined,
     interrupted: false,
     rescued: state.rescued || event.rescue,
+    contender: event.contender ?? state.contender,
+    startsClean: event.clean,
     reviewRound: event.feedback.kind === "conflict" ? 0 : state.reviewRound,
     hold: undefined,
   };
@@ -123,6 +133,11 @@ function afterPlanned(state: StreamState, event: EventOf<"StreamPlanned">): Stre
     rescued: false,
     reviewRound: 0,
     flaked: undefined,
+    diagnosis: undefined,
+    contender: undefined,
+    startsClean: false,
+    replans: 0,
+    allSealed: false,
     ask: planned.ask,
     hold: undefined,
   };
@@ -205,6 +220,15 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
       return afterGatesAskedAgain(state, event);
     case "StepRetryGranted":
       return afterRetryGranted(state, event);
+    case "DiagnosisStarted":
+    case "StepDiagnosed":
+    case "DiagnosisFailed":
+    case "DiagnosisPostponed":
+    case "ReplanningStarted":
+    case "StreamReplanned":
+    case "ReplanningFailed":
+    case "ReplanningPostponed":
+      return afterRung(state, event);
     case "StepSealed":
       return afterStepSealed(state, event);
     case "ChangeAssessed":
@@ -246,6 +270,10 @@ const ASKS: ReadonlySet<StreamEvent["type"]> = new Set([
   "RunSucceeded",
   "GatesPassed",
   "GatesAskedAgain",
+  "DiagnosisStarted",
+  "DiagnosisPostponed",
+  "ReplanningStarted",
+  "ReplanningPostponed",
   "StepSealed",
   "ChangeAssessed",
   "ReviewFailed",

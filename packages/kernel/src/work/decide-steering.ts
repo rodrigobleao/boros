@@ -27,7 +27,13 @@ export function onCancel(state: StreamState, command: CommandOf<"CancelStream">)
 }
 
 /** The report that each kind of work ends with. */
-const LAST_WORD = { planning: "ReportPlan", running: "ReportRun", reviewing: "ReportReview" } as const;
+const LAST_WORD = {
+  planning: "ReportPlan",
+  running: "ReportRun",
+  diagnosing: "ReportDiagnosis",
+  replanning: "ReportPlan",
+  reviewing: "ReportReview",
+} as const;
 
 /**
  * The last word of work that was told to stop. Whatever it says of the work, the stream is parked:

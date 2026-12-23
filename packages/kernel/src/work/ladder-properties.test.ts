@@ -1,0 +1,260 @@
+import * as fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { type Policy, PolicySchema } from "../policy/policy.ts";
+import { plan, policy } from "../testing/arbitraries.ts";
+import { answers, apply, askOf, lastState, type Turn, walk } from "../testing/walk.ts";
+import type { StreamCommand } from "./commands.ts";
+import { parkedForBudget } from "./decision.ts";
+import type { StreamEvent } from "./events.ts";
+import { failureOf } from "./ladder.ts";
+import { FIRST_ATTEMPT, type Plan } from "./plan.ts";
+import type { Feedback } from "./run.ts";
+import { isOver, type Progress, type StreamState } from "./state.ts";
+
+const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
+
+/** The same policy with money to spare, for properties that are not about the budget. */
+const generous = (limits: Policy) => PolicySchema.parse({ ...limits, budget: { streamUsd: 1_000 } });
+
+/** How the rung of a contender is named below, before its place in the policy. */
+const CONTENDER = "contender";
+
+/** The sessions that the ladder gives a step: its runs, its diagnosis and a new plan of what is left. */
+const SESSIONS: readonly StreamEvent["type"][] = ["RunStarted", "DiagnosisStarted", "ReplanningStarted"];
+
+/**
+ * The most sessions that a step which never passes can have: every rung that the policy names,
+ * once, and all of them once more for each new plan.
+ */
+function mostSessions(limits: Policy): number {
+  const { diagnose, rescue, compete } = limits.routes;
+  const perPlan = limits.maxAttemptsPerStep + (diagnose ? 1 : 0) + (rescue ? 1 : 0) + compete.length;
+  return (limits.replan.times + 1) * perPlan + limits.replan.times;
+}
+
+/** A refusal that counts at once, so that a round of gates is one turn. */
+const REFUSAL = { kind: "failed", gate: "tests", detail: "1 failed", certain: true } as const;
+
+/**
+ * What a stream is told when nothing ever works: its runs give up or their work is refused, its
+ * reviews find problems and the trunk took the same lines first. `luck` chooses among the ways to
+ * fail, and whether a diagnosis and a new plan come at all. Nothing when the stream waits for nothing.
+ */
+function failing(state: StreamState, steps: Plan, luck: number): StreamCommand | undefined {
+  const ask = askOf(state);
+  const [first, second] = answers(state, 0, steps);
+  switch (state.status) {
+    case "running":
+    case "diagnosing":
+    case "replanning":
+      return luck % 2 === 0 ? first : second;
+    case "verifying":
+    case "reverifying":
+      return { type: "ReportGates", ask, outcome: REFUSAL };
+    case "reviewing":
+      return second;
+    case "integrating":
+      return { type: "ReportIntegration", ask, outcome: { kind: "conflict" } };
+    default:
+      return first;
+  }
+}
+
+/** More turns than any stream of these walks needs to end. A ladder that goes in circles stops here, and fails. */
+const MOST_TURNS = 500;
+
+/** How many sessions a stream has from a state on, when nothing works, and where that leaves it. */
+function untilOver(from: StreamState, steps: Plan, limits: Policy, lucks: readonly number[]) {
+  let state = from;
+  let sessions = 0;
+  for (let turn = 0; !isOver(state) && turn < MOST_TURNS; turn += 1) {
+    const command = failing(state, steps, lucks[turn] ?? 0);
+    if (!command) break;
+    const next = apply(state, command, limits);
+    sessions += next.events.filter((event) => SESSIONS.includes(event.type)).length;
+    state = next.after;
+  }
+  return { sessions, state };
+}
+
+/**
+ * The rungs that were taken, span by span: a span ends where the stream is planned again or taken
+ * up again, and from there on it has every rung once more.
+ */
+function rungsBySpan(events: readonly StreamEvent[]): string[][] {
+  const spans: string[][] = [[]];
+  for (const event of events) {
+    if (event.type === "StreamResumed" || event.type === "StreamReplanned") spans.push([]);
+    const rung = rungOf(event);
+    if (rung !== undefined) spans.at(-1)?.push(rung);
+  }
+  return spans;
+}
+
+/** How many new plans of what is left were asked for, each time the stream was taken up. */
+function replansByTakingUp(events: readonly StreamEvent[]): number[] {
+  const counts = [0];
+  for (const event of events) {
+    if (event.type === "StreamResumed") counts.push(0);
+    if (event.type === "ReplanningStarted") counts.push((counts.pop() ?? 0) + 1);
+  }
+  return counts;
+}
+
+describe("the ladder, whatever state a stream is in", () => {
+  it("ends within the sessions that the policy allows when nothing works from there on", async () => {
+    await fc.assert(
+      fc.property(plan, policy, choices, choices, (steps, limits, picks, lucks) => {
+        const roomy = generous(limits);
+        const reached = lastState(walk(steps, roomy, picks, true));
+        const { sessions, state } = untilOver(reached, steps, roomy, lucks);
+        expect(isOver(state)).toBe(true);
+        expect(sessions).toBeLessThanOrEqual(mostSessions(roomy));
+      }),
+    );
+  });
+
+  it("takes no rung twice for a step until the stream is planned again or taken up again", async () => {
+    await fc.assert(
+      fc.property(plan, policy, choices, (steps, limits, picks) => {
+        const events = walk(steps, limits, picks, true).flatMap((turn) => turn.events);
+        for (const span of rungsBySpan(events)) {
+          expect(new Set(span).size).toBe(span.length);
+          const contenders = span.filter((rung) => rung.startsWith(CONTENDER));
+          expect(contenders).toEqual(contenders.map((_, at) => `${CONTENDER} ${at}`));
+        }
+      }),
+    );
+  });
+
+  it("plans again what is left at most as many times as the policy says each time the stream is taken up", async () => {
+    await fc.assert(
+      fc.property(plan, policy, choices, (steps, limits, picks) => {
+        const turns = walk(steps, limits, picks, true);
+        for (const count of replansByTakingUp(turns.flatMap((turn) => turn.events))) {
+          expect(count).toBeLessThanOrEqual(limits.replan.times);
+        }
+      }),
+    );
+  });
+});
+
+/**
+ * The rung that an event takes, named so that two of the same are told: the diagnosis of a step,
+ * the rescue of the stream, or one contender. Nothing for an event that takes none, or that gives
+ * the same hands another try.
+ */
+function rungOf(event: StreamEvent): string | undefined {
+  if (event.type === "DiagnosisStarted") return `diagnose step ${event.step}`;
+  if (event.type !== "StepRetryGranted") return undefined;
+  if (event.rescue) return "rescue";
+  return event.contender === undefined ? undefined : `${CONTENDER} ${event.contender}`;
+}
+
+/** The policy with none of the rungs that were added to the ladder: only the attempts and the rescue. */
+function asBefore(limits: Policy): Policy {
+  const { implement, plan: planner, review, rescue } = limits.routes;
+  return PolicySchema.parse({
+    ...limits,
+    routes: { implement, plan: planner, review, rescue },
+    replan: { times: 0 },
+  });
+}
+
+/**
+ * The rule that boros had before the ladder, kept here as it was written: another try while there
+ * is one, then the rescue once, then the stream is parked. `tries` says whether the same hands try
+ * again, and `attempt` which attempt the next run is.
+ */
+function before(
+  progress: Progress,
+  spentMicroUsd: number,
+  limits: Policy,
+  feedback: Feedback,
+  tries: {
+    readonly left: boolean;
+    readonly attempt: number;
+    readonly reason: "attempts_exhausted" | "review_not_converging";
+  },
+): StreamEvent[] {
+  const canBeRescued = limits.routes.rescue !== undefined && !progress.rescued;
+  if (!tries.left && !canBeRescued) {
+    return [{ type: "StreamParked", reason: tries.reason, detail: failureOf(feedback) }];
+  }
+  const broke = parkedForBudget(spentMicroUsd, limits);
+  if (broke.length > 0) return broke;
+  const { step } = progress;
+  return [
+    { type: "StepRetryGranted", step, attempt: tries.attempt, feedback, rescue: !tries.left, clean: false },
+  ];
+}
+
+/** What the rule of before would have decided after the failure that a turn reports. Nothing when the turn reports none. */
+function decidedBefore({ before: state, command, events }: Turn, limits: Policy): StreamEvent[] | undefined {
+  if (!("attempt" in state) || events.length === 0) return undefined;
+  const attempts = {
+    left: state.attempt < limits.maxAttemptsPerStep,
+    attempt: state.attempt + 1,
+    reason: "attempts_exhausted",
+  } as const;
+  if (command.type === "ReportRun" && command.outcome.kind === "failed" && state.status === "running") {
+    const spent = state.spentMicroUsd + command.usage.costMicroUsd;
+    return before(state, spent, limits, { kind: "run_failed", why: command.outcome.why }, attempts);
+  }
+  if (command.type === "ReportGates" && command.outcome.kind === "failed" && state.status === "verifying") {
+    const { gate, detail } = command.outcome;
+    if (events[0]?.type !== "GatesFailed") return undefined;
+    return before(state, state.spentMicroUsd, limits, { kind: "gate_failed", gate, detail }, attempts);
+  }
+  if (command.type === "ReportIntegration" && command.outcome.kind === "conflict") {
+    return before(state, state.spentMicroUsd, limits, { kind: "conflict" }, attempts);
+  }
+  if (
+    command.type === "ReportReview" &&
+    command.outcome.kind === "rejected" &&
+    state.status === "reviewing"
+  ) {
+    const spent = state.spentMicroUsd + command.usage.costMicroUsd;
+    const { findings } = command.outcome;
+    const rounds = {
+      left: state.reviewRound < limits.review.maxRounds,
+      attempt: FIRST_ATTEMPT,
+      reason: "review_not_converging",
+    } as const;
+    return before(state, spent, limits, { kind: "review_rejected", findings }, rounds);
+  }
+  return undefined;
+}
+
+describe("the ladder, under a policy that names nothing new and plans nothing again", () => {
+  it("decides after every failure what boros decided before it had one, but for where the rescue starts", async () => {
+    await fc.assert(
+      fc.property(plan, policy, choices, (steps, limits, picks) => {
+        const old = asBefore(limits);
+        for (const turn of walk(steps, old, picks, true)) {
+          const expected = decidedBefore(turn, old);
+          if (expected === undefined) continue;
+          const decided = turn.events.slice(-expected.length);
+          expect(decided.map((event) => ("clean" in event ? { ...event, clean: false } : event))).toEqual(
+            expected,
+          );
+          expect(turn.events.length - expected.length).toBeLessThanOrEqual(1);
+        }
+      }),
+    );
+  });
+
+  it("starts the rescue clean for a step that was never sealed, and from the commit for a change that was", async () => {
+    await fc.assert(
+      fc.property(plan, policy, choices, (steps, limits, picks) => {
+        const old = asBefore(limits);
+        for (const turn of walk(steps, old, picks, true)) {
+          for (const event of turn.events) {
+            if (event.type !== "StepRetryGranted" || !("allSealed" in turn.before)) continue;
+            expect(event.clean).toBe(event.rescue && !turn.before.allSealed);
+          }
+        }
+      }),
+    );
+  });
+});

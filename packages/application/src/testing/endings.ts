@@ -1,3 +1,4 @@
+import type { DiagnosisAnswer } from "../diagnosis-answer.ts";
 import type { PlanAnswer, ReviewVerdict, RunEnding } from "../run-contract.ts";
 
 /**
@@ -17,4 +18,10 @@ export const APPROVED: ReviewVerdict = { verdict: "approve", findings: [] };
 export const ONE_STEP: PlanAnswer = {
   steps: [{ title: "Do the work", instructions: "Do what was asked." }],
   assumptions: [],
+};
+
+export const DIAGNOSED: DiagnosisAnswer = {
+  cause: "The step asks for prices in cents and the model keeps them in dollars.",
+  evidence: "src/model.ts:12 multiplies by 100, and the test at src/model.test.ts:30 expects 5.02.",
+  advice: "Keep the price in cents from the first line, and convert only where it is shown.",
 };

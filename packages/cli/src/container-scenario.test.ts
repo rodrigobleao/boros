@@ -17,6 +17,7 @@ import {
   requestOf,
   TEST_POLICY_FILE,
   type TestInstallation,
+  withoutReplan,
 } from "./testing/installation.ts";
 
 /** These tests run real git, a real database and real containers. Each one takes a few seconds. */
@@ -38,9 +39,12 @@ function contained(gates: unknown[], image = TEST_IMAGE): ProjectConfig {
   return ProjectConfigSchema.parse({ ...installed.project, gates, container: { image } });
 }
 
-/** Delivers a request, and answers the overview and the kinds of the events of its stream. */
+/**
+ * Delivers a request, and answers the overview and the kinds of the events of its stream. Nothing
+ * is planned again here: a stream that its gate refuses is parked for that refusal.
+ */
 async function deliver(request: ReturnType<typeof requestOf>, of = project) {
-  const app = compose({ ...installed, project: of });
+  const app = compose({ ...withoutReplan(installed), project: of });
   try {
     const { stream } = await submit(app, of, request);
     await work(app, installed.dataDir);

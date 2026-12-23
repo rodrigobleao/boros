@@ -6,7 +6,7 @@ import type { Change } from "../work/risk.ts";
 import { NO_USAGE } from "../work/run.ts";
 import { ABSENT, type StreamState } from "../work/state.ts";
 import { TEST_POLICY } from "./arbitraries.ts";
-import { apply, askOf, CHANGES, commitNumber, FINDING, type Turn, usageAt } from "./walk.ts";
+import { apply, askOf, CHANGES, commitNumber, DIAGNOSIS, FINDING, type Turn, usageAt } from "./walk.ts";
 
 /**
  * What a stream is told in a test that goes step by step, as short words: each report below leaves
@@ -64,13 +64,45 @@ export const noVerdict = {
   usage: usageAt(1),
 };
 export const changed = (change: Change | undefined = MANIFEST) => ({ type: "ReportChange", ask: 0, change });
+export const diagnosed = {
+  type: "ReportDiagnosis",
+  ask: 0,
+  outcome: { kind: "diagnosed", ...DIAGNOSIS },
+  usage: usageAt(1),
+};
+export const noDiagnosis = {
+  type: "ReportDiagnosis",
+  ask: 0,
+  outcome: { kind: "failed", why: "nothing" },
+  usage: usageAt(1),
+};
+/** A plan as its planner reports it: the first plan of a stream, or a new one of what is left. */
+export const plannedAs = (plan: Plan, assumptions: string[] = []) => ({
+  type: "ReportPlan",
+  ask: 0,
+  outcome: { kind: "planned", plan, assumptions },
+  usage: usageAt(1),
+});
+export const noPlan = {
+  type: "ReportPlan",
+  ask: 0,
+  outcome: { kind: "failed", why: "nothing" },
+  usage: usageAt(1),
+};
 
 /** The last word of work that was told to stop: it failed, and says what it consumed. */
 const stoppedWork = { outcome: { kind: "failed", why: "The run was stopped." }, usage: usageAt(2) };
 export const stoppedRun = { type: "ReportRun", ask: 0, ...stoppedWork, session: "stopped-session" };
 export const stoppedReview = { type: "ReportReview", ask: 0, ...stoppedWork };
 export const stoppedPlan = { type: "ReportPlan", ask: 0, ...stoppedWork };
-const LAST_WORDS = { planning: stoppedPlan, running: stoppedRun, reviewing: stoppedReview };
+export const stoppedDiagnosis = { type: "ReportDiagnosis", ask: 0, ...stoppedWork };
+const LAST_WORDS = {
+  planning: stoppedPlan,
+  running: stoppedRun,
+  diagnosing: stoppedDiagnosis,
+  replanning: stoppedPlan,
+  reviewing: stoppedReview,
+};
 
 /** A report as the stream would take it now: addressed to the ask it waits on. */
 export function addressed(state: StreamState, command: object): StreamCommand {

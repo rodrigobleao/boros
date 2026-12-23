@@ -207,6 +207,7 @@ export type Skills = {
   readonly review: string;
   /** How to propose what boros improves by itself, from what it measured. */
   readonly propose: string;
+  readonly diagnose: string;
 };
 
 /**

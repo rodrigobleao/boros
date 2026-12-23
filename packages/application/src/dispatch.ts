@@ -8,8 +8,10 @@ import {
   MAX_SUMMARY_CHARS,
   type StreamCommand,
 } from "@boros/kernel";
+import { carryOutDiagnosis } from "./carry-out-diagnosis.ts";
 import { carryOutGates } from "./carry-out-gates.ts";
 import { carryOutPlanning } from "./carry-out-planning.ts";
+import { carryOutReplanning } from "./carry-out-replanning.ts";
 import { carryOutReview } from "./carry-out-review.ts";
 import { carryOutRun } from "./carry-out-run.ts";
 import { recordChange } from "./change-record.ts";
@@ -108,6 +110,10 @@ async function perform(app: Application, pending: PendingEffect): Promise<Answer
       return carryOutPlanning(app, project, pending, effect);
     case "ExecuteRun":
       return carryOutRun(app, project, pending, effect);
+    case "DiagnoseStep":
+      return carryOutDiagnosis(app, project, pending, effect);
+    case "ReplanWork":
+      return carryOutReplanning(app, project, pending, effect);
     case "RunGates":
       return carryOutGates(app, project, pending);
     case "SealStep": {

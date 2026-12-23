@@ -14,6 +14,7 @@ import {
 } from "./plan.ts";
 import { JudgesSchema, TierSchema } from "./risk.ts";
 import {
+  DiagnosisSchema,
   FeedbackSchema,
   FindingsSchema,
   GateFailureSchema,
@@ -89,6 +90,61 @@ export const StreamEventSchema = z.discriminatedUnion("type", [
     feedback: FeedbackSchema,
     /** Whether the step is handed to the rescue route from here on. */
     rescue: z.boolean().default(false),
+    /** The contender that the step is handed to from here on, counted from zero in the policy. */
+    contender: z.number().int().nonnegative().optional(),
+    /** Whether the next run starts again from the last commit that passed, in a clean workspace. */
+    clean: z.boolean().default(false),
+  }),
+  /** The attempts at a step are over, and someone is asked why before anyone else tries it. */
+  z.object({
+    type: z.literal("DiagnosisStarted"),
+    step: StepIndexSchema,
+    feedback: FeedbackSchema,
+    route: RouteSchema,
+  }),
+  z.object({
+    type: z.literal("StepDiagnosed"),
+    step: StepIndexSchema,
+    ...DiagnosisSchema.shape,
+    usage: RunUsageSchema,
+  }),
+  /** The diagnosis ended without one. The step goes on up the ladder all the same. */
+  z.object({
+    type: z.literal("DiagnosisFailed"),
+    step: StepIndexSchema,
+    why: SummarySchema,
+    usage: RunUsageSchema,
+  }),
+  z.object({
+    type: z.literal("DiagnosisPostponed"),
+    step: StepIndexSchema,
+    runtime: RuntimeNameSchema,
+    until: InstantSchema,
+    why: SummarySchema,
+    usage: RunUsageSchema,
+  }),
+  /** Nothing finished the step, and a new plan is asked for it and for every step after it. */
+  z.object({
+    type: z.literal("ReplanningStarted"),
+    step: StepIndexSchema,
+    feedback: FeedbackSchema,
+    route: RouteSchema,
+  }),
+  /** The step that failed and every step after it are replaced by these. The sealed ones stay. */
+  z.object({
+    type: z.literal("StreamReplanned"),
+    step: StepIndexSchema,
+    steps: PlanSchema,
+    assumptions: AssumptionsSchema,
+    usage: RunUsageSchema,
+  }),
+  z.object({ type: z.literal("ReplanningFailed"), why: SummarySchema, usage: RunUsageSchema }),
+  z.object({
+    type: z.literal("ReplanningPostponed"),
+    runtime: RuntimeNameSchema,
+    until: InstantSchema,
+    why: SummarySchema,
+    usage: RunUsageSchema,
   }),
   z.object({ type: z.literal("StepSealed"), step: StepIndexSchema, commit: CommitIdSchema }),
   z.object({

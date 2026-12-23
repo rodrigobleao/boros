@@ -100,12 +100,16 @@ function mergedIn(history: readonly StoredEvent[], inWindow: Window): WorkSummar
     );
 }
 
+/**
+ * What was taken for granted each time the stream was planned: at first, and when what was left of
+ * it was planned again. The events of a plan are the ones that carry assumptions.
+ */
 function assumedIn(history: readonly StoredEvent[], inWindow: Window): WorkSummary["assumptions"] {
   const intent = intentOf(history);
   return history
     .filter(inWindow)
     .flatMap(({ body, meta }) =>
-      body.type === "StreamPlanned" && body.assumptions && body.assumptions.length > 0
+      "assumptions" in body && body.assumptions && body.assumptions.length > 0
         ? [{ stream: meta.stream, intent, assumptions: body.assumptions, at: meta.occurredAt }]
         : [],
     );

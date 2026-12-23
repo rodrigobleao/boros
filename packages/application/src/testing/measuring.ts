@@ -13,6 +13,8 @@ export const RESCUING = PolicySchema.parse({
     review: { runtime: "other-family", model: "reader" },
     rescue: { runtime: "fake", model: "strongest" },
   },
+  // What is measured here is a stream that is parked after its attempts and its rescue.
+  replan: { times: 0 },
 });
 
 export const finding = (path: string, problem: string) => ({

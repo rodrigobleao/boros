@@ -1,4 +1,4 @@
-import type { Continuation, Feedback, Finding } from "@boros/kernel";
+import type { Continuation, Diagnosis, Feedback, Finding } from "@boros/kernel";
 import type { GateSpec } from "./project.ts";
 import type { Brief } from "./run-contract.ts";
 
@@ -14,6 +14,8 @@ export type BriefInput = {
   /** How to work on a step here: the text of the `implement` skill. */
   readonly guidance: string;
   readonly continues?: Continuation | undefined;
+  /** Why the step kept failing, when that was asked and answered before this run. */
+  readonly diagnosis?: Diagnosis | undefined;
 };
 
 const FRAME = "You are carrying out one step of a larger piece of work in this repository.";
@@ -67,6 +69,42 @@ const SETTLE_EACH = [
   "Make each of those files right: keep what the trunk did and what this request asks for, and leave none of those lines behind. Then make the checks pass.",
 ].join("\n");
 
+/** What stopped the last attempt at a step, told to someone who does not go on from its work. */
+export function failureTold(feedback: Feedback): string {
+  switch (feedback.kind) {
+    case "run_failed":
+      return `The last attempt at this step stopped and said: ${feedback.why}`;
+    case "gate_failed":
+      return [
+        `The check ${feedback.gate} refused the work of the last attempt at this step. The end of what it printed:`,
+        feedback.detail,
+      ].join("\n");
+    case "review_rejected":
+      return ["A review of the work of this step found these problems:", listed(feedback.findings)].join(
+        "\n",
+      );
+    case "conflict":
+      return "The work of this step was done, and then the trunk took other work that changed the same lines.";
+  }
+}
+
+const PUT_ASIDE =
+  "That work was put aside. This folder is as it was before the step, and you start the step again.";
+
+const DIAGNOSED =
+  "This step was tried before and did not pass. Someone who read that work, and wrote none, says why:";
+
+/** A diagnosis as whoever tries the step next, or plans it again, is told it: in a part of its own. */
+export function diagnosisTold(diagnosis: Diagnosis | undefined): string {
+  if (!diagnosis) return "";
+  return [
+    DIAGNOSED,
+    `The cause: ${diagnosis.cause}`,
+    `What shows it: ${diagnosis.evidence}`,
+    `The advice: ${diagnosis.advice}`,
+  ].join("\n");
+}
+
 /** What the last run got back, told to an agent that does not remember it. */
 function refusedHere(feedback: Feedback): string {
   switch (feedback.kind) {
@@ -107,17 +145,26 @@ function refused(feedback: Feedback): string {
   }
 }
 
+/** The feedback on the last run, in the words that fit where its work is: in this folder, or put aside. */
+function lastRun(feedback: Feedback, clean: boolean | undefined): string {
+  return clean ? `${failureTold(feedback)}\n${PUT_ASIDE}` : refusedHere(feedback);
+}
+
 function earlierRun(continues: Continuation): string {
   const parts = [
-    ...(continues.feedback ? [refusedHere(continues.feedback)] : []),
+    ...(continues.feedback ? [lastRun(continues.feedback, continues.clean)] : []),
     ...(continues.interrupted ? [CUT_SHORT_HERE] : []),
   ];
   return parts.join("\n\n");
 }
 
-/** An agent that was cut short already heard the feedback, so it only needs to go on. */
+/**
+ * An agent that was cut short already heard the feedback, so it only needs to go on. One that
+ * starts clean has no session to go on in: it did not do the work that the feedback speaks of.
+ */
 function followUpOf(continues: Continuation): string | undefined {
   if (continues.interrupted) return `${CUT_SHORT}\n\n${REPORT}`;
+  if (continues.clean) return undefined;
   return continues.feedback ? `${refused(continues.feedback)}\n\n${REPORT}` : undefined;
 }
 
@@ -126,7 +173,7 @@ function followUpOf(continues: Continuation): string | undefined {
  * and leaves the how to the agent. Everything else the agent needs, it reads in the repository.
  */
 export function briefOf(input: BriefInput): Brief {
-  const { intent, step, steps, title, instructions, gates, setup, guidance, continues } = input;
+  const { intent, step, steps, title, instructions, gates, setup, guidance, continues, diagnosis } = input;
   const opening = [
     FRAME,
     `The goal of the whole work:\n${intent}`,
@@ -135,6 +182,7 @@ export function briefOf(input: BriefInput): Brief {
     setupOf(setup ?? []),
     guidance.trim(),
     ...(continues ? [earlierRun(continues)] : []),
+    diagnosisTold(diagnosis),
     REPORT,
   ]
     .filter((part) => part.length > 0)

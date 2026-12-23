@@ -9,16 +9,18 @@ export type StreamSnapshot = {
   readonly state: StreamState;
 };
 
-/** The runtime a stream waits for: the one that refused its planning, its run or its review. */
+/**
+ * The runtime a stream waits for: the one that refused its planning, its run, its diagnosis, its new
+ * plan or its review.
+ */
 function holdOf(state: StreamState): Hold | undefined {
-  const waits = state.status === "queued" || state.status === "ready" || state.status === "reviewing";
-  return waits ? state.hold : undefined;
+  return "hold" in state ? state.hold : undefined;
 }
 
 /** The runtime that the next work of a stream goes to. Nothing when the stream waits for no start. */
 function nextRuntimeOf(state: StreamState, policy: Policy): RuntimeName | undefined {
   if (state.status === "queued") return plannerOf(policy).runtime;
-  return state.status === "ready" ? routeOf(policy, state.rescued).runtime : undefined;
+  return state.status === "ready" ? routeOf(policy, state).runtime : undefined;
 }
 
 /**

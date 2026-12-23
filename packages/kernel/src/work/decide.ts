@@ -2,6 +2,7 @@ import { type Policy, plannerOf, routeOf } from "../policy/policy.ts";
 import { accept } from "../shared/result.ts";
 import type { StreamCommand } from "./commands.ts";
 import { onChangeReport, onIntegrationGates, onIntegrationReport, onReviewReport } from "./decide-change.ts";
+import { onDiagnosisReport, onReplanReport } from "./decide-ladder.ts";
 import { onPlanReport } from "./decide-planning.ts";
 import { onAuthorize, onCancel, onLastWord, onResume } from "./decide-steering.ts";
 import { onRunReport, onSealReport, onStepGates } from "./decide-step.ts";
@@ -27,8 +28,8 @@ function evidenceOf({ evidence }: CommandOf<"OpenStream">): { evidence?: string[
 function onStart(state: StreamState, policy: Policy): Decision {
   if (state.status === "queued") return accept([{ type: "PlanningStarted", route: plannerOf(policy) }]);
   if (state.status !== "ready") return reject(state, "unexpected_command");
-  const { step, attempt, rescued } = state;
-  return accept([{ type: "RunStarted", step, attempt, route: routeOf(policy, rescued) }]);
+  const { step, attempt } = state;
+  return accept([{ type: "RunStarted", step, attempt, route: routeOf(policy, state) }]);
 }
 
 /**
@@ -48,7 +49,11 @@ export function decide(state: StreamState, command: StreamCommand, policy: Polic
     case "StartWork":
       return onStart(state, policy);
     case "ReportPlan":
-      return onPlanReport(state, command, policy);
+      return state.status === "replanning"
+        ? onReplanReport(state, command, policy)
+        : onPlanReport(state, command, policy);
+    case "ReportDiagnosis":
+      return onDiagnosisReport(state, command, policy);
     case "ReportRun":
       return onRunReport(state, command, policy);
     case "ReportGates":

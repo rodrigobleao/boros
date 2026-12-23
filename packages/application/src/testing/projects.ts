@@ -7,6 +7,12 @@ import { type ProjectConfig, ProjectConfigSchema } from "../project.ts";
 /** The defaults of the policy, with a runtime that exists only in tests. */
 export const TEST_POLICY: Policy = PolicySchema.parse({ routes: { implement: { runtime: "fake" } } });
 
+/**
+ * The same policy without a new plan of what is left: a stream whose step nothing finished is
+ * parked there. For the tests of what a parked stream is, and of what is done with it afterwards.
+ */
+export const NO_REPLAN_POLICY: Policy = PolicySchema.parse({ ...TEST_POLICY, replan: { times: 0 } });
+
 export const TEST_PROJECT: ProjectConfig = ProjectConfigSchema.parse({
   id: "shop",
   organization: "acme",

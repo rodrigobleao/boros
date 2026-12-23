@@ -61,6 +61,12 @@ export const plan = fc.array(step, { minLength: 1, maxLength: 4 }).map((steps) =
 /** A policy with the defaults, and a runtime that exists only in tests. */
 export const TEST_POLICY = PolicySchema.parse({ routes: { implement: { runtime: "scripted" } } });
 
+/**
+ * The same policy without a new plan of what is left: a stream that tried everything else is parked
+ * there. For the tests of what a parked stream is, and of what is done with it afterwards.
+ */
+export const NO_REPLAN_POLICY = PolicySchema.parse({ ...TEST_POLICY, replan: { times: 0 } });
+
 export const route = fc.record({
   runtime: fc.constantFrom("scripted", "claude"),
   model: fc.constantFrom("small", "large"),
@@ -69,9 +75,19 @@ export const route = fc.record({
 /** Budgets small enough for a walk to reach them: the runs of a walk cost up to a few dollars each. */
 const tier = fc.constantFrom("T0", "T1", "T2", "T3");
 
-/** Routes with and without a planner, a reviewer and a rescue of their own, as an owner may or may not name them. */
+/**
+ * Routes with and without a planner, a reviewer and the rungs of the ladder of their own, as an
+ * owner may or may not name them.
+ */
 const routes = fc.record(
-  { implement: route, plan: route, review: route, rescue: route },
+  {
+    implement: route,
+    plan: route,
+    review: route,
+    rescue: route,
+    diagnose: route,
+    compete: fc.array(route, { maxLength: 3 }),
+  },
   { requiredKeys: ["implement"] },
 );
 
@@ -84,5 +100,6 @@ export const policy = fc
     risk: fc.record({ autonomy: tier }),
     gates: fc.record({ rerunsOnFailure: fc.integer({ min: 0, max: 3 }) }),
     review: fc.record({ fromTier: tier, maxRounds: fc.integer({ min: 1, max: 4 }) }),
+    replan: fc.record({ times: fc.integer({ min: 0, max: 1 }) }),
   })
   .map((raw) => PolicySchema.parse(raw));

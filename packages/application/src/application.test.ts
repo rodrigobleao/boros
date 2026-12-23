@@ -57,12 +57,22 @@ describe("a planned stream", () => {
     expect((await statusOf(app, stream)).status).toBe("merged");
   });
 
-  it("is parked, with the trunk untouched, when a step keeps failing its gates", async () => {
+  it("is parked, with the trunk untouched, when a step keeps failing its gates, once what is left was planned again", async () => {
     const app = testApplication({});
     const trunkBefore = app.world.trunk;
     app.world.onGates = () => ({ kind: "failed", gate: "tests", detail: "1 test failed" });
     await plan(app, stream, twoSteps);
     await runUntilIdle(app);
+
+    // The default policy: two attempts, a new plan of what is left, and two attempts at its first step.
+    const sessions = app.world.log.filter((line) => !line.startsWith("gates"));
+    expect(sessions).toEqual([
+      "run stream-1 step 0 attempt 1",
+      "run stream-1 step 0 attempt 2",
+      "replan stream-1",
+      "run stream-1 step 0 attempt 1",
+      "run stream-1 step 0 attempt 2",
+    ]);
 
     expect(await statusOf(app, stream)).toMatchObject({
       status: "parked",

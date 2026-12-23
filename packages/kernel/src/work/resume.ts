@@ -21,11 +21,18 @@ const REFUSED: ReadonlySet<ParkReason> = new Set([
 const OUT_OF_TRIES: ReadonlySet<ParkReason> = new Set([...REFUSED, "planning_failed", "review_failed"]);
 
 /** The statuses whose next move is a session of an agent, which costs money. */
-const STARTS_A_SESSION: ReadonlySet<Steady["status"]> = new Set(["queued", "ready", "reviewing"]);
+const STARTS_A_SESSION: ReadonlySet<Steady["status"]> = new Set([
+  "queued",
+  "ready",
+  "diagnosing",
+  "replanning",
+  "reviewing",
+]);
 
 /**
- * The step done again with everything the policy allows: its attempts, its one rescue and its
- * rounds of review. What the last run left stays: its work, its session and what was found wrong.
+ * The step done again with everything the policy allows: its attempts, its rounds of review and
+ * every rung of the ladder, from the diagnosis to a new plan. What the last run left stays: its
+ * work, its session and what was found wrong.
  */
 function anew(progress: Progress, interrupted: boolean): Steady {
   return {
@@ -34,6 +41,10 @@ function anew(progress: Progress, interrupted: boolean): Steady {
     attempt: FIRST_ATTEMPT,
     rescued: false,
     reviewRound: 0,
+    diagnosis: undefined,
+    contender: undefined,
+    startsClean: false,
+    replans: 0,
     interrupted,
     hold: undefined,
   };
@@ -74,6 +85,11 @@ export function resumed({ at, reason }: Parked): Steady {
         ? anew(at, false)
         : { ...progressOf(at), status: "ready", interrupted: true, hold: undefined };
     case "verifying":
+      return refused ? anew(at, false) : at;
+    case "diagnosing":
+    case "replanning":
+      // Stopped on a rung that only asks: with nothing left to try the step is done again, and
+      // otherwise the same is asked again.
       return refused ? anew(at, false) : at;
     case "reviewing":
       if (refused) return anew(at, false);

@@ -35,7 +35,7 @@ function oneLine(text: string): string {
  * What the planner answered, read as a plan and fitted to the limits of one. A plan of more steps
  * than a stream holds is not cut: the steps that would be left out are work that was asked for.
  */
-function planOf(answer: unknown): PlanningOutcome {
+export function planOf(answer: unknown): PlanningOutcome {
   const read = PlanAnswerSchema.safeParse(answer);
   if (!read.success) return { kind: "failed", why: NO_PLAN };
   const { steps, assumptions } = read.data;
@@ -53,7 +53,10 @@ function planOf(answer: unknown): PlanningOutcome {
   return { kind: "planned", plan: plan.data, assumptions: assumptions.slice(0, MAX_ASSUMPTIONS).map(clip) };
 }
 
-function outcomeOf(app: Pick<Application, "clock" | "policy">, ending: RunEnding): PlanningOutcome {
+export function planningOutcomeOf(
+  app: Pick<Application, "clock" | "policy">,
+  ending: RunEnding,
+): PlanningOutcome {
   switch (ending.kind) {
     case "answered":
       return planOf(ending.answer);
@@ -135,5 +138,5 @@ export async function carryOutPlanning(
 ): Promise<Answer> {
   const report = await reportOf(app, pending, () => requestOf(app, project, pending, effect));
   await app.workspaces.prepare(project, pending.stream);
-  return { type: "ReportPlan", outcome: outcomeOf(app, report.ending), usage: report.usage };
+  return { type: "ReportPlan", outcome: planningOutcomeOf(app, report.ending), usage: report.usage };
 }

@@ -74,8 +74,26 @@ export function askOf(state: StreamState): number {
   return "ask" in state ? state.ask : NOTHING_ASKED;
 }
 
+/** What whoever is asked why a step keeps failing answers in a walk. */
+export const DIAGNOSIS = {
+  cause: "The step asks for a price in cents and the model keeps it in dollars.",
+  evidence: "src/model.ts:12 multiplies by 100 and the test at src/model.test.ts:30 expects 5.02.",
+  advice: "Keep the price in cents from the first line, and convert only where it is shown.",
+};
+
 /** The plan that a planner of a walk gives when the test did not say one. */
 const SOME_PLAN: Plan = [{ title: "Do the work", instructions: "Do it." }];
+
+/** What a planner could send back, for the first plan of a stream or for a new plan of what is left. */
+function plannings(ask: number, turn: number, plan: Plan): StreamCommand[] {
+  const told = { type: "ReportPlan", ask, usage: usageAt(turn) } as const;
+  const until = instantAt(turn + 3);
+  return [
+    { ...told, outcome: { kind: "planned", plan, assumptions: ["The price is in cents."] } },
+    { ...told, outcome: { kind: "failed", why: "the planner gave no plan" } },
+    { ...told, outcome: { kind: "postponed", until, why: "out of quota" } },
+  ];
+}
 
 /** The reports that whatever the stream is waiting for could send back. `plan` is what a planner answers. */
 export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN): StreamCommand[] {
@@ -84,15 +102,9 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
     case "queued":
     case "ready":
       return [{ type: "StartWork" }];
-    case "planning": {
-      const told = { type: "ReportPlan", ask, usage: usageAt(turn) } as const;
-      const until = instantAt(turn + 3);
-      return [
-        { ...told, outcome: { kind: "planned", plan, assumptions: ["The price is in cents."] } },
-        { ...told, outcome: { kind: "failed", why: "the planner gave no plan" } },
-        { ...told, outcome: { kind: "postponed", until, why: "out of quota" } },
-      ];
-    }
+    case "planning":
+    case "replanning":
+      return plannings(ask, turn, plan);
     case "running": {
       const ran = { type: "ReportRun", ask, usage: usageAt(turn) } as const;
       const until = instantAt(turn + 3);
@@ -100,6 +112,15 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
         { ...ran, outcome: { kind: "succeeded", summary: "done" }, session: `session-${turn}` },
         { ...ran, outcome: { kind: "failed", why: "the agent gave up" } },
         { ...ran, outcome: { kind: "postponed", until, why: "out of quota" }, session: `session-${turn}` },
+      ];
+    }
+    case "diagnosing": {
+      const told = { type: "ReportDiagnosis", ask, usage: usageAt(turn) } as const;
+      const until = instantAt(turn + 3);
+      return [
+        { ...told, outcome: { kind: "diagnosed", ...DIAGNOSIS } },
+        { ...told, outcome: { kind: "failed", why: "the diagnosis gave no cause" } },
+        { ...told, outcome: { kind: "postponed", until, why: "out of quota" } },
       ];
     }
     case "verifying":
@@ -174,6 +195,7 @@ function noise(state: StreamState, plan: Plan, turn: number): StreamCommand[] {
     { type: "ReportSeal", ask, commit: commitNumber(turn) },
     { type: "ReportChange", ask, change: { paths: ["README.md"], lines: 1 } },
     { type: "ReportReview", ask, outcome: { kind: "approved" }, usage },
+    { type: "ReportDiagnosis", ask, outcome: { kind: "diagnosed", ...DIAGNOSIS }, usage },
     { type: "ReportRun", ask, outcome: { kind: "succeeded", summary: "out of place" }, usage },
     { type: "ReportGates", ask, outcome: { kind: "passed" } },
     ...lateAnswers(state, turn, plan),

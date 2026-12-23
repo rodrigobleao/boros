@@ -118,6 +118,26 @@ export const FeedbackSchema = z.discriminatedUnion("kind", [
 ]);
 export type Feedback = z.infer<typeof FeedbackSchema>;
 
+/** The cause of a failure is a sentence or two. */
+export const MAX_DIAGNOSIS_CAUSE_CHARS = 600;
+
+/** Room to quote the lines, or the end of what a command printed, that show the cause. */
+export const MAX_DIAGNOSIS_EVIDENCE_CHARS = 2_000;
+
+/** What to do differently is a few sentences. More than that is a plan, and a diagnosis writes none. */
+export const MAX_DIAGNOSIS_ADVICE_CHARS = 1_000;
+
+/**
+ * Why a step keeps failing, as someone who read the work and wrote nothing tells it: the cause,
+ * what shows it, and the advice for whoever tries the step next.
+ */
+export const DiagnosisSchema = z.object({
+  cause: z.string().min(1).max(MAX_DIAGNOSIS_CAUSE_CHARS),
+  evidence: z.string().min(1).max(MAX_DIAGNOSIS_EVIDENCE_CHARS),
+  advice: z.string().min(1).max(MAX_DIAGNOSIS_ADVICE_CHARS),
+});
+export type Diagnosis = z.infer<typeof DiagnosisSchema>;
+
 /**
  * What a run goes on from, when it is not the first run of its step: the feedback on the last one,
  * whether that one was cut short, and its session when the runtime can pick it up again.
@@ -126,5 +146,7 @@ export const ContinuationSchema = z.object({
   feedback: FeedbackSchema.optional(),
   interrupted: z.boolean(),
   session: SessionRefSchema.optional(),
+  /** Set when the work that the feedback speaks of was put aside: this run starts in a clean workspace. */
+  clean: z.boolean().optional(),
 });
 export type Continuation = z.infer<typeof ContinuationSchema>;

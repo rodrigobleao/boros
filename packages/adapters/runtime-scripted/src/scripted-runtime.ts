@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { RunEnding, RunReport, RunRequest, VendorRuntime } from "@boros/application";
 import { InstantSchema, NO_USAGE } from "@boros/kernel";
+import { z } from "zod";
 import { type Action, parseScript } from "./script.ts";
 
 const TOLD_TO_STOP = "The script was told to stop.";
@@ -133,18 +134,74 @@ function proposing(request: RunRequest): RunEnding {
   }
 }
 
+const DIAGNOSIS = {
+  cause: "The scripted diagnoser was told to find a cause.",
+  evidence: "The route of the diagnosis names a diagnoser that finds one.",
+  advice: "Follow the script of the step.",
+};
+
+/**
+ * The diagnosers that this runtime has in place of models, by the name the route gives: one that
+ * finds a cause, and one that answers nothing of the kind.
+ */
+const DIAGNOSERS: ReadonlyMap<string, unknown> = new Map<string, unknown>([
+  ["finds", DIAGNOSIS],
+  ["finds-nothing", { opinion: "The step is hard." }],
+]);
+
+const DEFAULT_DIAGNOSER = "finds";
+
+/** A diagnosis has no script either: its diagnoser answers, and touches nothing. */
+function diagnosis(request: RunRequest): RunEnding {
+  const name = request.route.model ?? DEFAULT_DIAGNOSER;
+  if (!DIAGNOSERS.has(name)) {
+    return { kind: "failed", why: `The scripted runtime has no diagnoser named ${name}.` };
+  }
+  return { kind: "answered", answer: DIAGNOSERS.get(name) };
+}
+
+/** An intent that holds the new plan to answer. What the plan holds is for whoever asked to read. */
+const WithNewPlanSchema = z.object({ replan: z.record(z.string(), z.unknown()) });
+
+const NO_NEW_PLAN =
+  "The scripted runtime plans again only an intent that is written in JSON and holds, under `replan`, the plan to answer.";
+
+/**
+ * A new plan of what is left is in the intent too, beside the plan that the intent may be: under
+ * `replan`, written in JSON, and answered as it is.
+ */
+function replanning(request: RunRequest): RunEnding {
+  try {
+    const { replan } = WithNewPlanSchema.parse(JSON.parse(request.instructions));
+    return { kind: "answered", answer: replan };
+  } catch {
+    return { kind: "failed", why: NO_NEW_PLAN };
+  }
+}
+
 /** How a request ends, by what it is for. */
 function endingOf(request: RunRequest, stop: AbortSignal | undefined): RunEnding | Promise<RunEnding> {
-  if (request.purpose === "plan") return planning(request);
-  if (request.purpose === "propose") return proposing(request);
-  return request.purpose === "review" ? review(request) : follow(request, stop);
+  switch (request.purpose) {
+    case "plan":
+      return planning(request);
+    case "replan":
+      return replanning(request);
+    case "propose":
+      return proposing(request);
+    case "diagnose":
+      return diagnosis(request);
+    case "review":
+      return review(request);
+    case "implement":
+      return follow(request, stop);
+  }
 }
 
 /**
  * A runtime with no model behind it: the instructions of the step are a script, and it follows the
- * script. A review is answered by a reviewer that always says the same, a planning by the plan
- * that the intent already is, and a proposal by what the project wrote for it. It makes the whole path from an intent to the trunk testable,
- * repeatable and free.
+ * script. A review is answered by a reviewer that always says the same, a diagnosis by a diagnoser
+ * that does, a planning by the plan that the intent already is, and a proposal by what the project
+ * wrote for it. It makes the whole path from an intent to the trunk testable, repeatable and free.
  * It remembers nothing: a run that is asked for again is followed again, which costs nothing.
  */
 export class ScriptedRuntime implements VendorRuntime {

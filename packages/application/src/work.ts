@@ -34,6 +34,8 @@ export function workOf(pending: PendingEffect): Work[] {
       ];
     case "PlanWork":
     case "ReviewChange":
+    case "DiagnoseStep":
+    case "ReplanWork":
       return [{ kind: "run", ref }];
     case "RunGates":
       return [{ kind: "gates", ref }];

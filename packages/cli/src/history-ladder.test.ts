@@ -1,0 +1,134 @@
+import { describe, expect, it } from "vitest";
+import { historyLines } from "./history.ts";
+import { CONSUMED, listed, USAGE } from "./testing/stored-events.ts";
+
+const WHEN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z {2}/;
+const UNTIL_MS = 1_700_003_600_000;
+const UNTIL = "2023-11-14T23:13:20.000Z";
+const ESCAPE = "\u001b";
+
+const OPUS = { runtime: "claude", model: "opus", effort: "high" };
+const SONNET = { runtime: "claude", model: "sonnet", effort: "medium", variant: "fast" };
+
+/** What one event says, without when it happened. */
+function saidBy(body: unknown): string {
+  const [line] = historyLines(listed([body]));
+  return (line ?? "").replace(WHEN, "");
+}
+
+const DIAGNOSIS = {
+  cause: "The price is kept\nin dollars.",
+  evidence: "src/model.ts:12\tmultiplies by 100.",
+  advice: `Keep ${ESCAPE}[31mcents${ESCAPE}[39m from the first line.`,
+};
+
+describe("what each event of the ladder says in the history of a stream", () => {
+  it.each([
+    [
+      "the attempt that the rescue starts again from the last commit that passed",
+      {
+        type: "StepRetryGranted",
+        step: 0,
+        attempt: 3,
+        feedback: { kind: "run_failed", why: "gave up" },
+        rescue: true,
+        clean: true,
+      },
+      "retry granted, step 1, attempt 3, after run_failed, handed to the rescue, from the last commit that passed",
+    ],
+    [
+      "the attempt that goes to a contender, counted as a person counts",
+      {
+        type: "StepRetryGranted",
+        step: 1,
+        attempt: 5,
+        feedback: { kind: "gate_failed", gate: "test", detail: "x" },
+        contender: 1,
+        clean: true,
+      },
+      "retry granted, step 2, attempt 5, after gate_failed, handed to contender 2, from the last commit that passed",
+    ],
+    [
+      "a diagnosis that starts, after what and by whom",
+      { type: "DiagnosisStarted", step: 1, feedback: { kind: "run_failed", why: "gave up" }, route: OPUS },
+      "diagnosis started, step 2, after run_failed, by claude opus high",
+    ],
+    [
+      "a diagnosis, by its cause",
+      { type: "StepDiagnosed", step: 0, ...DIAGNOSIS, usage: USAGE },
+      `step 1 diagnosed: The price is kept in dollars.${CONSUMED}`,
+    ],
+    [
+      "a diagnosis that found nothing, and why",
+      { type: "DiagnosisFailed", step: 0, why: "no answer\ncame out", usage: USAGE },
+      `diagnosis failed, step 1: no answer came out${CONSUMED}`,
+    ],
+    [
+      "a diagnosis that was put off, and until when",
+      {
+        type: "DiagnosisPostponed",
+        step: 2,
+        runtime: "claude",
+        until: UNTIL_MS,
+        why: "no\nquota",
+        usage: USAGE,
+      },
+      `diagnosis postponed, step 3, claude until ${UNTIL}: no quota${CONSUMED}`,
+    ],
+    [
+      "a new plan of what is left that is asked for, from which step and by whom",
+      {
+        type: "ReplanningStarted",
+        step: 1,
+        feedback: { kind: "gate_failed", gate: "test", detail: "x" },
+        route: SONNET,
+      },
+      "planning again from step 2, after gate_failed, by claude sonnet medium fast",
+    ],
+    [
+      "a new plan of one step",
+      {
+        type: "StreamReplanned",
+        step: 0,
+        steps: [{ title: "Add the\nroute", instructions: "do it" }],
+        assumptions: [],
+        usage: USAGE,
+      },
+      `stream planned again from step 1 in 1 step: Add the route${CONSUMED}`,
+    ],
+    [
+      "a new plan of several steps, by their titles",
+      {
+        type: "StreamReplanned",
+        step: 2,
+        steps: [
+          { title: "Add the route", instructions: "do it" },
+          { title: "Add the handler", instructions: "do it" },
+        ],
+        assumptions: ["x"],
+        usage: USAGE,
+      },
+      `stream planned again from step 3 in 2 steps: Add the route; Add the handler${CONSUMED}`,
+    ],
+    [
+      "a new plan that did not come, and why",
+      { type: "ReplanningFailed", why: "no plan\ncame out", usage: USAGE },
+      `planning again failed: no plan came out${CONSUMED}`,
+    ],
+    [
+      "a new plan that was put off, and until when",
+      { type: "ReplanningPostponed", runtime: "claude", until: UNTIL_MS, why: "no\nquota", usage: USAGE },
+      `planning again postponed, claude until ${UNTIL}: no quota${CONSUMED}`,
+    ],
+  ])("%s", (_what, body, line) => {
+    expect(saidBy(body)).toBe(line);
+  });
+
+  it("is, for a diagnosis, what shows the cause and what is advised, each on a line that only shows", () => {
+    const lines = historyLines(listed([{ type: "StepDiagnosed", step: 0, ...DIAGNOSIS, usage: USAGE }]));
+    expect(lines.slice(1)).toEqual([
+      "  what shows it: src/model.ts:12 multiplies by 100.",
+      "  advice: Keep cents from the first line.",
+    ]);
+  });
+});

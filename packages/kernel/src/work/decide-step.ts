@@ -3,52 +3,14 @@ import { accept } from "../shared/result.ts";
 import type { GateRefusal } from "./commands.ts";
 import { type CommandOf, type Decision, parkedForBudget, reject, type StateIn } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
+import { climb } from "./ladder.ts";
 import type { GatePurpose } from "./plan.ts";
-import type { Feedback } from "./run.ts";
-import type { Progress, StreamState } from "./state.ts";
-
-/** The rules of a step: its runs, its gates and its commit. */
-
-const CONFLICT = "The stream changes the same lines as a commit that entered the trunk first.";
-
-/** What was wrong, in one sentence, for whoever reads why a stream is parked. */
-export function failureOf(feedback: Feedback): string {
-  switch (feedback.kind) {
-    case "run_failed":
-      return feedback.why;
-    case "gate_failed":
-      return `The gate ${feedback.gate} failed.`;
-    case "review_rejected":
-      return `The review still finds problems. The first one: ${feedback.findings[0]?.problem ?? ""}`;
-    case "conflict":
-      return CONFLICT;
-  }
-}
-
-/** Whether the stream can still be handed to the rescue route: there is one, and it was not used yet. */
-export function canBeRescued(progress: Progress, policy: Policy): boolean {
-  return policy.routes.rescue !== undefined && !progress.rescued;
-}
+import type { StreamState } from "./state.ts";
 
 /**
- * After a failure: one more attempt while the policy and the budget allow it. When the attempts are
- * over, the step is handed once to the rescue route, if there is one. Otherwise the stream is parked.
+ * The rules of a step: its runs, its gates and its commit. What a step that failed gets next is
+ * said by the ladder.
  */
-export function retryOrPark(
-  progress: Progress,
-  spentMicroUsd: number,
-  policy: Policy,
-  feedback: Feedback,
-): StreamEvent[] {
-  const attemptsLeft = progress.attempt < policy.maxAttemptsPerStep;
-  if (!attemptsLeft && !canBeRescued(progress, policy)) {
-    return [{ type: "StreamParked", reason: "attempts_exhausted", detail: failureOf(feedback) }];
-  }
-  const broke = parkedForBudget(spentMicroUsd, policy);
-  if (broke.length > 0) return broke;
-  const { step } = progress;
-  return [{ type: "StepRetryGranted", step, attempt: progress.attempt + 1, feedback, rescue: !attemptsLeft }];
-}
 
 export function onRunReport(state: StreamState, command: CommandOf<"ReportRun">, policy: Policy): Decision {
   if (state.status !== "running") return reject(state, "stale_report");
@@ -67,7 +29,7 @@ export function onRunReport(state: StreamState, command: CommandOf<"ReportRun">,
     case "failed":
       return accept([
         { type: "RunFailed", ...ran, why: outcome.why },
-        ...retryOrPark(state, spent, policy, { kind: "run_failed", why: outcome.why }),
+        ...climb(state, spent, policy, { kind: "run_failed", why: outcome.why }),
       ]);
     case "postponed": {
       const { until, why } = outcome;
@@ -104,7 +66,7 @@ export function onStepGates(state: StreamState, command: CommandOf<"ReportGates"
   if (again.length > 0) return accept(again);
   return accept([
     { type: "GatesFailed", purpose: "step", gate, detail },
-    ...retryOrPark(state, state.spentMicroUsd, policy, { kind: "gate_failed", gate, detail }),
+    ...climb(state, state.spentMicroUsd, policy, { kind: "gate_failed", gate, detail }),
   ]);
 }
 

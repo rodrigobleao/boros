@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PolicySchema } from "../policy/policy.ts";
-import { TEST_POLICY } from "../testing/arbitraries.ts";
+import { NO_REPLAN_POLICY, TEST_POLICY } from "../testing/arbitraries.ts";
 import {
   addressed,
   approved,
@@ -29,7 +29,7 @@ import { NO_USAGE } from "./run.ts";
 import { ABSENT } from "./state.ts";
 
 describe("a stream that is taken up again", () => {
-  const once = PolicySchema.parse({ ...TEST_POLICY, maxAttemptsPerStep: 1 });
+  const once = PolicySchema.parse({ ...NO_REPLAN_POLICY, maxAttemptsPerStep: 1 });
 
   it("goes on from the work of a run that was stopped midway, with the attempts it had left", () => {
     const second = told(TEST_POLICY, planned(), start, gaveUp, start).after;
@@ -51,9 +51,9 @@ describe("a stream that is taken up again", () => {
   });
 
   it("does again a step whose runs all gave up, with every attempt anew and what the last one said", () => {
-    const parked = told(TEST_POLICY, planned(), start, gaveUp, start, gaveUp).after;
+    const parked = told(NO_REPLAN_POLICY, planned(), start, gaveUp, start, gaveUp).after;
     expect(parked).toMatchObject({ status: "parked", reason: "attempts_exhausted", at: { attempt: 2 } });
-    const turn = apply(parked, resume, TEST_POLICY);
+    const turn = apply(parked, resume, NO_REPLAN_POLICY);
     expect(turn.after).toMatchObject({
       status: "ready",
       step: 0,

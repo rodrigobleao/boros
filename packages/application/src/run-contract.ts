@@ -111,7 +111,7 @@ export const RunLimitsSchema = z
 export type RunLimits = z.infer<typeof RunLimitsSchema>;
 
 /** What a run is for. A runtime with a model needs only the brief; logs and stand-ins read this. */
-export const RunPurposeSchema = z.enum(["plan", "implement", "review", "propose"]);
+export const RunPurposeSchema = z.enum(["plan", "implement", "review", "propose", "diagnose", "replan"]);
 
 export const RunRequestSchema = z
   .object({

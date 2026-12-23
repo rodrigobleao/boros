@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
+import { PolicySchema } from "@boros/kernel";
 import { createRepository } from "@boros/workspace-git/testing";
 import { type Request, RequestSchema } from "../commands.ts";
 import { type Settings, settingsFrom } from "../settings.ts";
@@ -28,6 +29,15 @@ const broken = texts.some((name) => readFileSync(name, "utf8").includes("BROKEN"
 const clash = existsSync("left.txt") && existsSync("right.txt");
 process.exit(broken || clash ? 1 : 0);
 `;
+
+/**
+ * The same installation under a policy that plans nothing again: a stream whose step nothing
+ * finished is parked there, as the tests of a parked stream want it.
+ */
+export function withoutReplan(installed: TestInstallation): TestInstallation {
+  const policy = PolicySchema.parse({ ...installed.settings.policy, replan: { times: 0 } });
+  return { ...installed, settings: { ...installed.settings, policy } };
+}
 
 export type TestInstallation = {
   readonly folder: string;

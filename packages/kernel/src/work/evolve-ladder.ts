@@ -1,0 +1,112 @@
+import { type EventOf, inconsistent, isIn } from "./evolution.ts";
+import { FIRST_ATTEMPT } from "./plan.ts";
+import { type Diagnosed, progressOf, type StreamState } from "./state.ts";
+
+/** What becomes of a stream on each rung of the ladder that its step climbs when it keeps failing. */
+
+type DiagnosisEnded = EventOf<"StepDiagnosed" | "DiagnosisFailed" | "DiagnosisPostponed">;
+type ReplanningEnded = EventOf<"StreamReplanned" | "ReplanningFailed" | "ReplanningPostponed">;
+
+/** The events of the two rungs that only ask: a diagnosis, and a new plan of what is left. */
+export type RungEvent = EventOf<"DiagnosisStarted" | "ReplanningStarted"> | DiagnosisEnded | ReplanningEnded;
+
+/**
+ * The step waits for whoever says why it keeps failing, with the failure it could not get past.
+ * From here on the step was asked about: its diagnosis is missing until one is found, and the
+ * ladder does not come back to this rung.
+ */
+function afterDiagnosisStarted(state: StreamState, event: EventOf<"DiagnosisStarted">): StreamState {
+  if (!isIn(state, "running") && !isIn(state, "verifying")) return inconsistent(state, event);
+  return {
+    ...progressOf(state),
+    status: "diagnosing",
+    route: event.route,
+    failure: event.feedback,
+    diagnosis: { kind: "missing" },
+    hold: undefined,
+  };
+}
+
+/** The diagnosis of a step once its diagnosis ended: the one that was found, or still none. */
+function diagnosedBy(event: DiagnosisEnded, before: Diagnosed | undefined): Diagnosed | undefined {
+  if (event.type !== "StepDiagnosed") return before;
+  const { cause, evidence, advice } = event;
+  return { kind: "found", cause, evidence, advice };
+}
+
+/**
+ * A diagnosis costs like a run does. One that was put off is asked again, not before the instant
+ * its runtime gave. One that was found is kept, and the next event says which rung comes.
+ */
+function afterDiagnosis(state: StreamState, event: DiagnosisEnded): StreamState {
+  if (!isIn(state, "diagnosing")) return inconsistent(state, event);
+  const spentMicroUsd = state.spentMicroUsd + event.usage.costMicroUsd;
+  const hold =
+    event.type === "DiagnosisPostponed"
+      ? { runtime: event.runtime, until: event.until, why: event.why }
+      : undefined;
+  return { ...state, spentMicroUsd, diagnosis: diagnosedBy(event, state.diagnosis), hold };
+}
+
+/** The stream waits for a new plan of what is left, with the failure that nothing got past. */
+function afterReplanningStarted(state: StreamState, event: EventOf<"ReplanningStarted">): StreamState {
+  const failed = isIn(state, "running") || isIn(state, "verifying") || isIn(state, "diagnosing");
+  if (!failed) return inconsistent(state, event);
+  return {
+    ...progressOf(state),
+    status: "replanning",
+    route: event.route,
+    failure: event.feedback,
+    hold: undefined,
+  };
+}
+
+/**
+ * A planning again costs like a run does. With a new plan the stream goes on at the same step,
+ * which is now the first of the new ones, and that step starts as a first step does: nothing of the
+ * ladder it climbed is carried into it, except that the stream was planned again. Without one the
+ * stream stays where it is: it waits for the planner, or the next event parks it.
+ */
+function afterReplanning(state: StreamState, event: ReplanningEnded): StreamState {
+  if (!isIn(state, "replanning")) return inconsistent(state, event);
+  const spentMicroUsd = state.spentMicroUsd + event.usage.costMicroUsd;
+  if (event.type === "ReplanningFailed") return { ...state, spentMicroUsd, hold: undefined };
+  if (event.type === "ReplanningPostponed") {
+    const hold = { runtime: event.runtime, until: event.until, why: event.why };
+    return { ...state, spentMicroUsd, hold };
+  }
+  return {
+    ...progressOf(state),
+    status: "ready",
+    plan: [...state.plan.slice(0, event.step), ...event.steps],
+    attempt: FIRST_ATTEMPT,
+    spentMicroUsd,
+    session: undefined,
+    feedback: undefined,
+    interrupted: false,
+    rescued: false,
+    diagnosis: undefined,
+    contender: undefined,
+    startsClean: false,
+    replans: state.replans + 1,
+    hold: undefined,
+  };
+}
+
+/** What an event of one of those two rungs makes of the state. */
+export function afterRung(state: StreamState, event: RungEvent): StreamState {
+  switch (event.type) {
+    case "DiagnosisStarted":
+      return afterDiagnosisStarted(state, event);
+    case "ReplanningStarted":
+      return afterReplanningStarted(state, event);
+    case "StepDiagnosed":
+    case "DiagnosisFailed":
+    case "DiagnosisPostponed":
+      return afterDiagnosis(state, event);
+    case "StreamReplanned":
+    case "ReplanningFailed":
+    case "ReplanningPostponed":
+      return afterReplanning(state, event);
+  }
+}

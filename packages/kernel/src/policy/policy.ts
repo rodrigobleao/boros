@@ -82,6 +82,17 @@ const DEFAULT_GATE_RERUNS = 1;
 /** Work that fails this many rounds in a row is wrong, or its checks say nothing. */
 const MAX_GATE_RERUNS = 3;
 
+/** A step that three other models could not finish either is not short of hands. */
+const MAX_CONTENDERS = 3;
+
+const MIN_REPLANS = 0;
+
+/** One new plan tells a step that was cut wrong from work that will not be done this way. */
+const DEFAULT_REPLANS = 1;
+
+/** A second new plan would be a third reading of the same request, and that is for whoever asked. */
+const MAX_REPLANS = 1;
+
 const GatesSchema = z
   .strictObject({
     /** How many times gates that refuse the work are asked again, on the same work, before that counts. */
@@ -100,7 +111,8 @@ const ReviewSchema = z
 
 /**
  * Who does each kind of work. Only the one that implements is required. A plan and a review fall to
- * it when no other is named, and without a rescue a step that keeps failing is parked.
+ * it when no other is named. The last three are rungs of the ladder that a step climbs when it
+ * keeps failing, and a rung that is not named is skipped.
  */
 const RoutesSchema = z
   .strictObject({
@@ -113,6 +125,20 @@ const RoutesSchema = z
     rescue: RouteSchema.optional(),
     /** Who reads what boros measured in its own work and proposes what to improve. Whoever plans, when not named. */
     propose: RouteSchema.optional(),
+    /** Who says why a step keeps failing, before anyone else tries it. It reads the work and writes nothing. */
+    diagnose: RouteSchema.optional(),
+    /** Who tries the step after the rescue, one after the other and each once: other models, in this order. */
+    compete: z.array(RouteSchema).max(MAX_CONTENDERS).default([]),
+  })
+  .readonly();
+
+const ReplanSchema = z
+  .strictObject({
+    /**
+     * How many times a stream gets a new plan of what is left, once nothing else finished a step.
+     * Zero parks the stream there.
+     */
+    times: z.number().int().min(MIN_REPLANS).max(MAX_REPLANS).default(DEFAULT_REPLANS),
   })
   .readonly();
 
@@ -184,13 +210,22 @@ export const PolicySchema = z
     risk: RiskSchema.default(RiskSchema.parse({})),
     gates: GatesSchema.default(GatesSchema.parse({})),
     review: ReviewSchema.default(ReviewSchema.parse({})),
+    replan: ReplanSchema.default(ReplanSchema.parse({})),
   })
   .readonly();
 export type Policy = z.infer<typeof PolicySchema>;
 
-/** Who carries out a run of a step: the usual route, or the rescue once the stream was handed to it. */
-export function routeOf(policy: Policy, rescued = false): Route {
-  return rescued ? (policy.routes.rescue ?? policy.routes.implement) : policy.routes.implement;
+/** Whose hands a stream is in: the ones it was handed to when its usual route could not finish a step. */
+export type Hands = { readonly rescued: boolean; readonly contender: number | undefined };
+
+/**
+ * Who carries out a run of a step: the usual route, the rescue once the stream was handed to it, or
+ * the contender that took it after the rescue.
+ */
+export function routeOf(policy: Policy, hands: Hands): Route {
+  const { implement, rescue, compete } = policy.routes;
+  const contender = hands.contender === undefined ? undefined : compete[hands.contender];
+  return contender ?? (hands.rescued ? (rescue ?? implement) : implement);
 }
 
 /** Who plans a stream: the route named for it, or the one that implements when there is no other. */

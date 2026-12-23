@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PolicySchema } from "../policy/policy.ts";
-import { TEST_POLICY } from "../testing/arbitraries.ts";
+import { NO_REPLAN_POLICY, TEST_POLICY } from "../testing/arbitraries.ts";
 import {
   addressed,
   approved,
@@ -27,7 +27,7 @@ const REFUSAL = { gate: "tests", detail: "1 failed" };
 const refusedForCertain = { ...refusedByGate, outcome: { ...refusedByGate.outcome, certain: true } };
 const believed = PolicySchema.parse({ ...TEST_POLICY, gates: { rerunsOnFailure: 0 } });
 const patient = PolicySchema.parse({ ...TEST_POLICY, gates: { rerunsOnFailure: 3 } });
-const oneAttempt = PolicySchema.parse({ ...TEST_POLICY, maxAttemptsPerStep: 1 });
+const oneAttempt = PolicySchema.parse({ ...NO_REPLAN_POLICY, maxAttemptsPerStep: 1 });
 
 /** A stream whose first run ended well and that waits for its gates. */
 const verifying = (limits = TEST_POLICY, plan = ONE_STEP) =>
@@ -72,7 +72,7 @@ describe("gates that refuse the work of a step", () => {
     const feedback = { kind: "gate_failed", ...REFUSAL };
     expect(turn.events).toEqual([
       { type: "GatesFailed", purpose: "step", ...REFUSAL },
-      { type: "StepRetryGranted", step: 0, attempt: 2, feedback, rescue: false },
+      { type: "StepRetryGranted", step: 0, attempt: 2, feedback, rescue: false, clean: false },
     ]);
     expect(turn.after).toMatchObject({ status: "ready", attempt: 2, feedback, flaked: undefined });
   });
@@ -87,7 +87,7 @@ describe("gates that refuse the work of a step", () => {
     const feedback = { kind: "gate_failed", ...REFUSAL };
     expect(turn.events).toEqual([
       { type: "GatesFailed", purpose: "step", ...REFUSAL },
-      { type: "StepRetryGranted", step: 0, attempt: 2, feedback, rescue: false },
+      { type: "StepRetryGranted", step: 0, attempt: 2, feedback, rescue: false, clean: false },
     ]);
   });
 

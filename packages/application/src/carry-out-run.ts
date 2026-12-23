@@ -52,10 +52,11 @@ async function setUp(
 }
 
 /**
- * The workspace of a run. The first run of a step starts from a clean one, and a run that goes on
- * from an earlier one keeps what is there. A run that answers a trunk that changed the same lines
- * gets the work of the stream put on top of that trunk first. Not when that run was cut short and
- * goes on: what it had settled by then is in the folder, and is kept.
+ * The workspace of a run. The first run of a step starts from a clean one, and so does a run that
+ * starts the step again after others failed it: at the last commit that passed, with their work put
+ * aside. A run that goes on from an earlier one keeps what is there. A run that answers a trunk
+ * that changed the same lines gets the work of the stream put on top of that trunk first. Not when
+ * a run was cut short and goes on: what it had settled by then is in the folder, and is kept.
  */
 function opened(
   app: Application,
@@ -63,7 +64,8 @@ function opened(
   stream: StreamId,
   continues: Continuation | undefined,
 ): Promise<WorkspaceRef> {
-  if (!continues) return app.workspaces.prepare(project, stream);
+  const startsAgain = continues?.clean === true && !continues.interrupted;
+  if (!continues || startsAgain) return app.workspaces.prepare(project, stream);
   const clashed = continues.feedback?.kind === "conflict" && !continues.interrupted;
   return clashed ? app.workspaces.replant(project, stream) : app.workspaces.reopen(project, stream);
 }
@@ -76,7 +78,7 @@ async function requestOf(
   effect: RunEffect,
 ): Promise<RunRequest> {
   const { stream } = pending;
-  const { step, attempt, title, instructions, intent, steps, route, continues } = effect;
+  const { step, attempt, title, instructions, intent, steps, route, continues, diagnosis } = effect;
   const workspace = await opened(app, project, stream, continues);
   await setUp(app, project, pending, workspace);
   const brief = briefOf({
@@ -89,6 +91,7 @@ async function requestOf(
     setup: project.setup,
     guidance: app.skills.implement,
     continues,
+    diagnosis,
   });
   return {
     run: { stream, id: pending.id },

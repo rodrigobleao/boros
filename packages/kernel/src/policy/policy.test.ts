@@ -3,18 +3,23 @@ import { PolicySchema, proposerOf, reviewerOf, routeOf, streamBudgetMicroUsd } f
 
 const routes = { implement: { runtime: "scripted" } };
 
+/** A stream in the hands of its usual route, and one that was handed to the rescue. */
+const USUAL = { rescued: false, contender: undefined };
+const RESCUED = { rescued: true, contender: undefined };
+
 describe("the policy", () => {
   it("has a default for every value except who does the work", () => {
     expect(PolicySchema.parse({ routes })).toEqual({
       maxAttemptsPerStep: 2,
       maxConcurrentStreams: 2,
-      routes,
+      routes: { ...routes, compete: [] },
       budget: { runUsd: 10, streamUsd: 50, runMinutes: 30 },
       quota: { retryMinutes: 10 },
       revisit: { times: 2, afterMinutes: 10 },
       risk: expect.objectContaining({ otherwise: "T1", largeChangeLines: 400, autonomy: "T2" }),
       gates: { rerunsOnFailure: 1 },
       review: { fromTier: "T2", maxRounds: 2 },
+      replan: { times: 1 },
     });
     expect(PolicySchema.safeParse({}).success).toBe(false);
   });
@@ -33,6 +38,15 @@ describe("the policy", () => {
     refuses({ gates: { rerunsOnFailure: 4 } });
     refuses({ gates: { rerunsOnFailure: 0.5 } });
     refuses({ gates: { reruns: 1 } });
+    refuses({ replan: { times: -1 } });
+    refuses({ replan: { times: 2 } });
+    refuses({ replan: { times: 0.5 } });
+    refuses({
+      routes: {
+        ...routes,
+        compete: [routes.implement, routes.implement, routes.implement, routes.implement],
+      },
+    });
     refuses({ routes: { implement: { runtime: "Not A Name" } } });
     refuses({ routes: { implement: { runtime: "claude", effort: "extreme" } } });
   });
@@ -44,23 +58,26 @@ describe("the policy", () => {
     accepts({ budget: { runUsd: 0.05, streamUsd: 1_000, runMinutes: 240 } });
     accepts({ gates: { rerunsOnFailure: 0 } });
     accepts({ gates: { rerunsOnFailure: 3 } });
+    accepts({ replan: { times: 0 } });
+    accepts({ replan: { times: 1 } });
+    accepts({ routes: { ...routes, compete: [routes.implement, routes.implement, routes.implement] } });
     accepts({ routes: { implement: { runtime: "claude", model: "claude-sonnet-5-5", effort: "medium" } } });
   });
 
   it("gives the route of a run and the budget of a stream in the units the rules use", () => {
     const policy = PolicySchema.parse({ routes, budget: { streamUsd: 1.5 } });
-    expect(routeOf(policy)).toEqual({ runtime: "scripted" });
+    expect(routeOf(policy, USUAL)).toEqual({ runtime: "scripted" });
     expect(streamBudgetMicroUsd(policy)).toBe(1_500_000);
   });
 
   it("sends a review and a rescue to the usual route when no other is named for them", () => {
     const one = PolicySchema.parse({ routes });
-    expect([reviewerOf(one), routeOf(one, true)]).toEqual([routes.implement, routes.implement]);
+    expect([reviewerOf(one), routeOf(one, RESCUED)]).toEqual([routes.implement, routes.implement]);
 
     const strong = { runtime: "claude", model: "the-strongest" };
     const other = { runtime: "scripted" };
     const three = PolicySchema.parse({ routes: { ...routes, review: other, rescue: strong } });
-    expect([reviewerOf(three), routeOf(three, true), routeOf(three)]).toEqual([
+    expect([reviewerOf(three), routeOf(three, RESCUED), routeOf(three, USUAL)]).toEqual([
       other,
       strong,
       routes.implement,
@@ -74,6 +91,24 @@ describe("the policy", () => {
     expect(proposerOf(PolicySchema.parse({ routes: { ...routes, plan: planner } }))).toEqual(planner);
     const named = PolicySchema.parse({ routes: { ...routes, plan: planner, propose: proposer } });
     expect(proposerOf(named)).toEqual(proposer);
+  });
+
+  it("sends a run to the contender that the stream was handed to, whether it was rescued before or not", () => {
+    const [first, second] = [
+      { runtime: "claude", model: "another" },
+      { runtime: "scripted", model: "a-third" },
+    ];
+    const strong = { runtime: "claude", model: "the-strongest" };
+    const policy = PolicySchema.parse({ routes: { ...routes, rescue: strong, compete: [first, second] } });
+    expect(routeOf(policy, { rescued: false, contender: 0 })).toEqual(first);
+    expect(routeOf(policy, { rescued: true, contender: 1 })).toEqual(second);
+  });
+
+  it("sends a run back to whoever had the stream when the policy no longer names its contender", () => {
+    const strong = { runtime: "claude", model: "the-strongest" };
+    const policy = PolicySchema.parse({ routes: { ...routes, rescue: strong } });
+    expect(routeOf(policy, { rescued: true, contender: 0 })).toEqual(strong);
+    expect(routeOf(policy, { rescued: false, contender: 0 })).toEqual(routes.implement);
   });
 
   it("refuses a review with no round, and a tier that does not exist", () => {

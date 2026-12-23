@@ -52,6 +52,7 @@ export function testApplication(parts: {
       implement: "Leave your changes uncommitted.",
       review: "Leave style to the linter.",
       propose: "Propose the smallest change.",
+      diagnose: "Say the cause, and show it.",
     },
     isolation: IsolationSchema.parse({}),
     world,
@@ -59,5 +60,5 @@ export function testApplication(parts: {
 }
 
 export type { FakeEnding } from "./endings.ts";
-export { directoryOf, TEST_POLICY, TEST_PROJECT } from "./projects.ts";
+export { directoryOf, NO_REPLAN_POLICY, TEST_POLICY, TEST_PROJECT } from "./projects.ts";
 export { FakeWorld } from "./world.ts";

@@ -47,7 +47,10 @@ function gateOutput(detail: string): string[] {
   );
 }
 
-/** The lines that follow an event: what a refusing gate printed, and what a request of boros itself rests on. */
+/**
+ * The lines that follow an event: what a refusing gate printed, what a request of boros itself rests
+ * on, or what shows a diagnosis and what it advises.
+ */
 function outputOf(event: StoredEvent["body"]): string[] {
   switch (event.type) {
     case "GatesFailed":
@@ -55,6 +58,10 @@ function outputOf(event: StoredEvent["body"]): string[] {
       return gateOutput(event.detail);
     case "StreamOpened":
       return (event.evidence ?? []).map((fact) => `${OUTPUT_INDENT}rests on: ${harmless(oneLine(fact))}`);
+    case "StepDiagnosed":
+      return [`what shows it: ${event.evidence}`, `advice: ${event.advice}`].map(
+        (line) => `${OUTPUT_INDENT}${harmless(oneLine(line))}`,
+      );
     default:
       return [];
   }
@@ -64,6 +71,22 @@ function outputOf(event: StoredEvent["body"]): string[] {
 function whoOf(actor: Actor): string {
   return actor.kind === "system" ? "boros itself" : actor.id;
 }
+
+/** The events of the two rungs of the ladder that only ask: a diagnosis, and a new plan of what is left. */
+type RungEvent = Extract<
+  StoredEvent["body"],
+  {
+    type:
+      | "DiagnosisStarted"
+      | "StepDiagnosed"
+      | "DiagnosisFailed"
+      | "DiagnosisPostponed"
+      | "ReplanningStarted"
+      | "StreamReplanned"
+      | "ReplanningFailed"
+      | "ReplanningPostponed";
+  }
+>;
 
 /** A count with what it counts, which is one thing or several. */
 function counted(count: number, thing: string): string {
@@ -103,6 +126,41 @@ function until(instant: number): string {
   return new Date(instant).toISOString();
 }
 
+type Granted = Extract<StoredEvent["body"], { type: "StepRetryGranted" }>;
+
+/** Whose hands a retry puts the step in, when they are not the ones it was in, and where they start from. */
+function handedTo(event: Granted): string {
+  const rescue = event.rescue ? ", handed to the rescue" : "";
+  const contender =
+    event.contender === undefined
+      ? ""
+      : `, handed to contender ${event.contender + FIRST_STEP_NUMBER_OFFSET}`;
+  return `${rescue}${contender}${event.clean ? ", from the last commit that passed" : ""}`;
+}
+
+/** What an event of a diagnosis or of a new plan of what is left says. */
+function saidOfRung(event: RungEvent): string {
+  const step = "step" in event ? `step ${event.step + FIRST_STEP_NUMBER_OFFSET}` : "";
+  switch (event.type) {
+    case "DiagnosisStarted":
+      return `diagnosis started, ${step}, after ${event.feedback.kind}, by ${routeShown(event.route)}`;
+    case "StepDiagnosed":
+      return `${step} diagnosed: ${oneLine(event.cause)}`;
+    case "DiagnosisFailed":
+      return `diagnosis failed, ${step}: ${oneLine(event.why)}`;
+    case "DiagnosisPostponed":
+      return `diagnosis postponed, ${step}, ${event.runtime} until ${until(event.until)}: ${oneLine(event.why)}`;
+    case "ReplanningStarted":
+      return `planning again from ${step}, after ${event.feedback.kind}, by ${routeShown(event.route)}`;
+    case "StreamReplanned":
+      return `stream planned again from ${step} in ${counted(event.steps.length, "step")}: ${event.steps.map(({ title }) => oneLine(title)).join("; ")}`;
+    case "ReplanningFailed":
+      return `planning again failed: ${oneLine(event.why)}`;
+    case "ReplanningPostponed":
+      return `planning again postponed, ${event.runtime} until ${until(event.until)}: ${oneLine(event.why)}`;
+  }
+}
+
 /**
  * What an event says, in words, without when it happened and without what its session consumed. The
  * event that opens a stream says who asked for it.
@@ -135,7 +193,16 @@ function said(event: StoredEvent["body"], actor: Actor): string {
     case "GatesAskedAgain":
       return `gates failed (${event.purpose}), gate ${event.gate}, asked again`;
     case "StepRetryGranted":
-      return `retry granted, ${stepShown(event.step, event.attempt)}, after ${event.feedback.kind}${event.rescue ? ", handed to the rescue" : ""}`;
+      return `retry granted, ${stepShown(event.step, event.attempt)}, after ${event.feedback.kind}${handedTo(event)}`;
+    case "DiagnosisStarted":
+    case "StepDiagnosed":
+    case "DiagnosisFailed":
+    case "DiagnosisPostponed":
+    case "ReplanningStarted":
+    case "StreamReplanned":
+    case "ReplanningFailed":
+    case "ReplanningPostponed":
+      return saidOfRung(event);
     case "StepSealed":
       return `step ${event.step + FIRST_STEP_NUMBER_OFFSET} sealed at ${short(event.commit)}`;
     case "ChangeAssessed": {
@@ -178,6 +245,12 @@ function usageOf(event: StoredEvent["body"]): RunUsage | undefined {
     case "RunSucceeded":
     case "RunFailed":
     case "RunPostponed":
+    case "StepDiagnosed":
+    case "DiagnosisFailed":
+    case "DiagnosisPostponed":
+    case "StreamReplanned":
+    case "ReplanningFailed":
+    case "ReplanningPostponed":
     case "ReviewPassed":
     case "ReviewRejected":
     case "ReviewFailed":

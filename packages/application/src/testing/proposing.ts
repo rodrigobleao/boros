@@ -2,7 +2,7 @@ import { MS_PER_DAY, StreamIdSchema } from "@boros/kernel";
 import { ProjectConfigSchema } from "../project.ts";
 import { runUntilIdle } from "../run.ts";
 import { handClock } from "./clocks.ts";
-import { TEST_POLICY, TEST_PROJECT, testApplication } from "./fakes.ts";
+import { NO_REPLAN_POLICY, TEST_PROJECT, testApplication } from "./fakes.ts";
 import { oneStep, plan } from "./requests.ts";
 
 /** A project that lets boros ask work of it, a log that tells of something gone wrong, and a proposer, for the tests of proposing. */
@@ -45,8 +45,11 @@ export const proposal = (name: string, evidence: string[], intent = "Make the te
 export const opened = (...streams: string[]) => ({ opened: streams.map(id), problems: [] });
 export const NOTHING = opened();
 
-/** An application whose log holds a stream that its gate parked, and whose proposer answers what is given. */
-export async function measured(improve: object = {}, proposals: unknown[] = [], policy = TEST_POLICY) {
+/**
+ * An application whose log holds a stream that its gate parked, and whose proposer answers what is
+ * given. Nothing is planned again here, so the stream is parked right after its attempts.
+ */
+export async function measured(improve: object = {}, proposals: unknown[] = [], policy = NO_REPLAN_POLICY) {
   const project = improving(improve);
   const clock = handClock(START_MS);
   const app = testApplication({ project, clock, policy });

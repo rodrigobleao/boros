@@ -31,7 +31,7 @@ const waitsForAStart = (state: StreamState) => state.status === "ready" || state
 /** The runtime that the next work of a waiting stream goes to. */
 function runtimeOf(state: StreamState, limits: Policy): string {
   if (state.status === "queued") return plannerOf(limits).runtime;
-  return routeOf(limits, state.status === "ready" && state.rescued).runtime;
+  return routeOf(limits, state.status === "ready" ? state : { rescued: false, contender: undefined }).runtime;
 }
 
 describe("the scheduler", () => {

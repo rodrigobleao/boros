@@ -19,7 +19,7 @@ import { z } from "zod";
  */
 export const StreamViewSchema = z.object({
   id: StreamIdSchema,
-  /** Where the stream is: queued, planning, ready, running, verifying, sealing, assessing, reviewing, integrating, reverifying, stopping, merged, parked. */
+  /** Where the stream is: queued, planning, ready, running, verifying, diagnosing, replanning, sealing, assessing, reviewing, integrating, reverifying, stopping, merged, parked. */
   status: z.string(),
   intent: IntentSchema.optional(),
   /** The step the stream is at, counted from one, of how many, and the attempt at it. */

@@ -32,7 +32,7 @@ import {
   type RunRequest,
 } from "../run-contract.ts";
 import { FakeCandidates } from "./candidates.ts";
-import { APPROVED, endingOf, type FakeEnding, ONE_STEP } from "./endings.ts";
+import { APPROVED, DIAGNOSED, endingOf, type FakeEnding, ONE_STEP } from "./endings.ts";
 import { MemoryRepository } from "./memory-repository.ts";
 import { MemoryWorkspaces } from "./memory-workspaces.ts";
 
@@ -84,6 +84,10 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   onPlan: (request: RunRequest) => unknown | Exclude<RunEnding, { kind: "answered" }> = () => ONE_STEP;
   /** What a proposer answers, or how its run ends when it does not answer: no proposal, unless a test says otherwise. */
   onPropose: (request: RunRequest) => unknown = () => ({ proposals: [] });
+  /** What whoever diagnoses a step answers, or how its run ends when it does not answer. */
+  onDiagnose: (request: RunRequest) => unknown | Exclude<RunEnding, { kind: "answered" }> = () => DIAGNOSED;
+  /** What a planner answers when it plans again what is left of a stream: one step, unless a test says otherwise. */
+  onReplan: (request: RunRequest) => unknown | Exclude<RunEnding, { kind: "answered" }> = () => ONE_STEP;
   /** What a reviewer answers when a test wants an answer of another shape than a verdict. */
   onAnswer: ((request: RunRequest) => unknown) | undefined = undefined;
   /**
@@ -190,6 +194,7 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   private endingOf(request: RunRequest): RunEnding | Promise<RunEnding> {
     if (request.purpose === "plan") return this.planning(request);
     if (request.purpose === "propose") return this.proposing(request);
+    if (request.purpose === "diagnose" || request.purpose === "replan") return this.answering(request);
     return request.purpose === "review" ? this.review(request) : this.work(request);
   }
 
@@ -202,7 +207,13 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
     return this.asked(`propose ${request.run.id}`, await this.onPropose(request));
   }
 
-  /** What a test said of a planning or of a proposing: the answer of the agent, or how its run ended without one. */
+  /** Whoever diagnoses a step, or plans again what is left, may take its time too. */
+  private async answering(request: RunRequest): Promise<RunEnding> {
+    const answer = request.purpose === "diagnose" ? this.onDiagnose : this.onReplan;
+    return this.asked(`${request.purpose} ${request.workspace.stream}`, await answer(request));
+  }
+
+  /** What a test said of a run that only answers: the answer of the agent, or how its run ended without one. */
   private asked(logged: string, answered: unknown): RunEnding {
     this.log.push(logged);
     const ended = RunEndingSchema.safeParse(answered);

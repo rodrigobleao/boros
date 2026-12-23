@@ -27,9 +27,12 @@ function stillHeld(held: boolean, events: Turn["events"], limits: Policy): boole
   }, held);
 }
 
-/** How many times the stream was handed to the rescue since it was last taken up again. */
+/** The events after which a stream has everything the policy allows once more: taken up again, or planned again. */
+const ANEW = ["StreamResumed", "StreamReplanned"];
+
+/** How many times the stream was handed to the rescue since it was last taken up or planned again. */
 function rescuesSinceTakenUp(events: readonly Turn["events"][number][]): number {
-  const since = events.findLastIndex((event) => event.type === "StreamResumed") + 1;
+  const since = events.findLastIndex((event) => ANEW.includes(event.type)) + 1;
   return events.slice(since).filter((event) => event.type === "StepRetryGranted" && event.rescue).length;
 }
 
@@ -99,7 +102,7 @@ describe("the change of a stream, whatever is asked of it and in whatever order"
     );
   });
 
-  it("is handed to the rescue at most once each time it is taken up, and only when the policy names one", async () => {
+  it("is handed to the rescue at most once each time it is taken up or planned again, and only when the policy names one", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         const events: Turn["events"][number][] = [];

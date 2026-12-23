@@ -98,6 +98,7 @@ export function compose({ dataDir, project, others, settings }: Installation): A
       implement: skill("implement"),
       review: skill("review"),
       propose: skill("propose"),
+      diagnose: skill("diagnose"),
     },
     isolation,
   };

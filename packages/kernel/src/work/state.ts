@@ -2,7 +2,14 @@ import type { Instant } from "../shared/instant.ts";
 import type { StreamEvent } from "./events.ts";
 import type { CommitId, ParkReason, Plan } from "./plan.ts";
 import type { Judges, Tier } from "./risk.ts";
-import type { Feedback, GateFailure, Route, RuntimeName } from "./run.ts";
+import type { Diagnosis, Feedback, GateFailure, Route, RuntimeName } from "./run.ts";
+
+/**
+ * What came of asking why a step keeps failing: the diagnosis, or none, while whoever was asked has
+ * not answered and when it failed or ended without one. Either way the step was asked about, and is
+ * not asked about again.
+ */
+export type Diagnosed = ({ readonly kind: "found" } & Diagnosis) | { readonly kind: "missing" };
 
 /** Where a stream is in its plan, and what its runs left behind so far. */
 export type Progress = {
@@ -24,6 +31,20 @@ export type Progress = {
   readonly reviewRound: number;
   /** A refusal of the gates of this stream that did not repeat when they were asked again on the same work. */
   readonly flaked: GateFailure | undefined;
+  /** What came of the diagnosis of this step. Nothing when none was asked since the step was planned. */
+  readonly diagnosis: Diagnosed | undefined;
+  /** The contender of the policy that the stream was handed to, counted from zero. Like the rescue, it keeps the stream. */
+  readonly contender: number | undefined;
+  /** Whether the work that `feedback` speaks of was put aside: the next run starts again from the last commit that passed. */
+  readonly startsClean: boolean;
+  /** How many times the stream got a new plan of what was left. */
+  readonly replans: number;
+  /**
+   * Whether every step was sealed once. From then on a run repairs a change that is committed, for
+   * a review that found problems or a trunk that took the same lines first, and its step is not
+   * started again.
+   */
+  readonly allSealed: boolean;
 } & Asked;
 
 /** The number of the last thing the stream asked of the outside world. A report must name it to count. */
@@ -53,6 +74,16 @@ export type Unplanned = {
 } & Asked;
 
 /**
+ * What a stream keeps while the strongest rungs of the ladder are asked for: who was asked, the
+ * failure that the step could not get past, and the hold when the one asked could not take the work.
+ */
+type Climbing = {
+  readonly route: Route;
+  readonly failure: Feedback;
+  readonly hold: Hold | undefined;
+} & Progress;
+
+/**
  * A stream that has work ahead of it and that nobody told to stop. Each status says what the stream
  * is waiting for:
  * - `queued`: the scheduler, to start its planning. With a `hold`, not before its runtime takes work again.
@@ -60,6 +91,8 @@ export type Unplanned = {
  * - `ready`: the scheduler, to start the step. With a `hold`, not before its runtime takes work again.
  * - `running`: an agent, to finish the run
  * - `verifying`: the gates of the step. With `doubts`, once more: they refused the work and are asked again.
+ * - `diagnosing`: an agent, to say why the step keeps failing. With a `hold`, not before its runtime takes work again.
+ * - `replanning`: an agent, to plan again what is left. With a `hold`, not before its runtime takes work again.
  * - `sealing`: the commit of the step
  * - `assessing`: the list of what the stream changed, to know how much proof it needs
  * - `reviewing`: another model, to read the change. With a `hold`, not before its runtime takes work again.
@@ -72,6 +105,8 @@ export type Steady =
   | ({ readonly status: "ready"; readonly hold: Hold | undefined } & Progress)
   | ({ readonly status: "running"; readonly route: Route } & Progress)
   | ({ readonly status: "verifying" } & Doubted & Progress)
+  | ({ readonly status: "diagnosing" } & Climbing)
+  | ({ readonly status: "replanning" } & Climbing)
   | ({ readonly status: "sealing" } & Progress)
   | ({ readonly status: "assessing"; readonly head: CommitId } & Progress)
   | ({
@@ -91,8 +126,14 @@ export type Steady =
   | ({ readonly status: "integrating"; readonly head: CommitId } & Progress)
   | ({ readonly status: "reverifying"; readonly head: CommitId } & Doubted & Progress);
 
-/** A stream while an agent works for it: its planning, a run of a step or the review of its change. */
-export type AtWork = Extract<Steady, { readonly status: "planning" | "running" | "reviewing" }>;
+/**
+ * A stream while an agent works for it: its planning, a run of a step, the diagnosis of a step, a
+ * new plan of what is left or the review of its change.
+ */
+export type AtWork = Extract<
+  Steady,
+  { readonly status: "planning" | "running" | "diagnosing" | "replanning" | "reviewing" }
+>;
 
 /**
  * A stream that was told to stop while an agent worked for it. It waits for the last word of that
@@ -142,6 +183,8 @@ const IN_FLIGHT: ReadonlySet<StreamStatus> = new Set([
   "planning",
   "running",
   "verifying",
+  "diagnosing",
+  "replanning",
   "sealing",
   "assessing",
   "reviewing",
@@ -151,7 +194,13 @@ const IN_FLIGHT: ReadonlySet<StreamStatus> = new Set([
 ]);
 
 /** Statuses in which an agent works for the stream. */
-const AT_WORK: ReadonlySet<StreamStatus> = new Set(["planning", "running", "reviewing"]);
+const AT_WORK: ReadonlySet<StreamStatus> = new Set([
+  "planning",
+  "running",
+  "diagnosing",
+  "replanning",
+  "reviewing",
+]);
 
 /**
  * Statuses in which a stream waits for no work and holds no place. A merged stream never moves
@@ -181,7 +230,7 @@ export function isAtWork(state: StreamState): state is AtWork {
 /** The progress of a stream, without what belongs to one status only. */
 export function progressOf(state: Progress): Progress {
   const { intent, plan, step, attempt, spentMicroUsd, session, feedback, interrupted } = state;
-  const { rescued, reviewRound, flaked, ask } = state;
+  const { rescued, reviewRound, flaked, diagnosis, contender, startsClean, replans, allSealed, ask } = state;
   return {
     intent,
     plan,
@@ -194,6 +243,11 @@ export function progressOf(state: Progress): Progress {
     rescued,
     reviewRound,
     flaked,
+    diagnosis,
+    contender,
+    startsClean,
+    replans,
+    allSealed,
     ask,
   };
 }

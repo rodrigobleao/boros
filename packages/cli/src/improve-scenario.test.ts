@@ -9,7 +9,12 @@ import { overview, submit, work } from "./commands.ts";
 import { compose } from "./compose.ts";
 import { historyLines } from "./history.ts";
 import { summaryLines } from "./summary.ts";
-import { installTestProject, requestOf, type TestInstallation } from "./testing/installation.ts";
+import {
+  installTestProject,
+  requestOf,
+  type TestInstallation,
+  withoutReplan,
+} from "./testing/installation.ts";
 
 /** This test runs real git, a real database, real commands and the process of each run. */
 const TIMEOUT_MS = 120_000;
@@ -42,9 +47,12 @@ beforeEach(async () => {
 });
 afterEach(() => installed.remove());
 
-/** Works on the project as it is given, until nothing is left to do, and answers the overview. */
+/**
+ * Works on the project as it is given, until nothing is left to do, and answers the overview.
+ * Nothing is planned again here: the stream that the gate refuses is parked for that refusal.
+ */
 async function worked(project: ProjectConfig, ask?: ReturnType<typeof requestOf>): Promise<string[]> {
-  const app = compose({ ...installed, project });
+  const app = compose({ ...withoutReplan(installed), project });
   try {
     if (ask) await submit(app, project, ask);
     await work(app, installed.dataDir);
