@@ -172,13 +172,31 @@ the change a risk tier, from the paths and the size, with the rules of the polic
 `docs/adr/0014-a-change-is-held-to-its-tier.md` and
 `docs/adr/0018-a-change-is-not-judged-by-what-it-rewrote.md` have the reasons.
 
+## What a round of gates judges
+
+A round of gates judges one candidate. Before anything of the round runs, boros takes what the
+workspace of the stream holds, with what is new and without what is gone or ignored, as a commit on top
+of the last commit of the stream. That commit is part of no branch: the repository keeps it under a
+name of boros's own, one for each stream, and a new one takes the place of the one before.
+
+Everything that the round reads comes from that commit: the patch that the gates are told of, the copy
+of the files for a container, and the commit that goes to the checks at the remote. Sealing the step
+commits that same candidate, and the branch goes to the new commit in one move. So what a gate or a
+setup command writes in the workspace while the round runs is in no commit behind the back of the
+gates. It stays in the workspace, uncommitted, and a later round that finds it there takes it and
+judges it.
+
+A round that is asked again after a crash gets the candidate it took before, whatever was written in
+the workspace since: the candidate names its round. A new round takes a new one. The candidate is
+forgotten once its step is sealed, and a stream that reaches the trunk leaves none behind.
+
 ## A gate that judges the change
 
 Every gate of a stream is told what the stream changes. The variable `BOROS_PATCH` names a file that
-holds the change against where the stream left the trunk, as sealing would commit it at that moment: a
-patch, as `git diff` prints one. It is written again before each round of gates. A gate reads it and
-cannot write it, and in a container it is the one thing of the machine that a gate gets besides the
-files. So a gate may judge the lines that changed, and leave the rest of the project alone.
+holds what the candidate of the round changes against where the stream left the trunk: a patch, as
+`git diff` prints one. It is written again for each round of gates. A gate reads it and cannot write
+it, and in a container it is the one thing of the machine that a gate gets besides the files. So a gate
+may judge the lines that changed, and leave the rest of the project alone.
 
 This repository has such a gate, `pnpm mutation`. The gates before it show that the tests pass. This
 one shows that they would fail if the code were wrong. It makes a wrong change to each line that the
@@ -200,9 +218,8 @@ The refusal of such a gate counts at once. This one is certain, and takes minute
 ## Checks that run where the remote is
 
 A project may name checks at its remote: the workflows that its forge runs on every commit it is sent.
-When the gates of this machine passed, which are the cheap ones, boros makes the commit that sealing
-would make, without touching the workspace, and takes it to a branch of its own at the remote,
-`boros/checks/` and the name of the stream. Then it waits for the checks of that commit and takes them
+When the gates of this machine passed, which are the cheap ones, boros takes the candidate of the
+round to a branch of its own at the remote, `boros/checks/` and the name of the stream. Then it waits for the checks of that commit and takes them
 for gates: a check that refuses the work is reported by its name, with where to see it and the end of
 what it printed, and the agent answers it like any gate. A project says which of them are certain.
 The machine that boros runs on is free meanwhile, so streams that work at once do not wait for each
@@ -309,8 +326,8 @@ commands of the gates, which run what the agent wrote, are held in a sandbox bui
 description.
 
 A project may name a container, and then its gates run there and not in the workspace. Each gate gets
-a container of its own, with a copy of the files that sealing would commit, no network and nothing else
-of the machine. What it writes is gone with the container, and the container ends with the job that
+a container of its own, with a copy of the files of the candidate of the round, no network and nothing
+else of the machine. What it writes is gone with the container, and the container ends with the job that
 started it. boros pulls no image: the one that the project names has to be on the machine. The setup of
 the project still makes the workspace ready for the agent, and the container makes its own copy ready.
 
