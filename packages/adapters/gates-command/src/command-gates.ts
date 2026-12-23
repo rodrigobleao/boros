@@ -1,4 +1,13 @@
-import { closeSync, fstatSync, openSync, readSync } from "node:fs";
+import {
+  closeSync,
+  fstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import {
   type EffectRef,
@@ -79,11 +88,48 @@ function folderNameOf(position: number, gate: GateSpec): string {
   return `${position}-${gate.name.replaceAll(/[^A-Za-z0-9_-]/g, "-")}`;
 }
 
+/** The file in the folder of a gate that says what was asked of it. By it a round knows its own gates. */
+const ASKED_FILE = "asked.json";
+
+/** What that file holds once nobody asks for the gate. No request says the same. */
+const ASKED_BY_NO_ONE = "";
+
+/**
+ * What a round asks of a gate, as a text that is the same whenever the same is asked: the command,
+ * its time limit, the variables of the project and the container. The position and the name are in
+ * the name of the folder.
+ */
+function askedOf(gate: GateSpec, request: GateRequest): string {
+  return JSON.stringify([gate.command, gate.timeoutMs, request.environment, request.inContainer?.container]);
+}
+
+/** What a file says. Nothing when it is not there. */
+function textOf(path: string): string | undefined {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Ends the job of a gate that the round no longer asks for, with everything it started. The folder
+ * forgets what was asked of it first: its job is stopped for good, so it must never be taken for
+ * a gate again, also when this is cut short. Only the mark of this folder is left, never the one
+ * of the round, which would stop the gates that are asked for too.
+ */
+async function endForGood(dir: string): Promise<void> {
+  writeFileSync(join(dir, ASKED_FILE), ASKED_BY_NO_ONE);
+  await stopJob(dir);
+}
+
 /**
  * Gates that are commands of the project. They run in order in the workspace, and the first one
  * that fails ends the round. Each command runs as a job in a folder of its own, which keeps what it
  * printed as evidence. Asked again under the same name, a round goes on from where it was: a gate
- * that ended is not run again, and one still running is waited for.
+ * that ended is not run again, and one still running is waited for. That holds for a gate that is asked the same as before. When the
+ * gates of the project changed in between, the job of a gate that the round no longer has is ended,
+ * and a gate that is now asked something else starts anew.
  */
 /** How the gates of a project that asks for a container are run in one. */
 export type ContainerRunner = {
@@ -130,11 +176,37 @@ export class CommandGates implements GateRunner {
     return runner.wrap(request);
   }
 
+  /**
+   * A boros started again after the gates of the project changed asks for the same round with other
+   * gates. What the earlier boros left is taken for a gate of this request only when its folder
+   * says that the same was asked of it. A job still under way in a folder that this request does
+   * not go through is waited for by no one, and is ended: one that ended there stays as evidence.
+   * A folder that this request goes through and that was asked something else, or does not say
+   * what, is emptied after its job ended, since its answer would be the answer to another question.
+   */
+  private async forgetWhatIsNotAsked(folder: string, asked: ReadonlyMap<string, string>): Promise<void> {
+    for (const name of foldersIn(folder)) {
+      const dir = join(folder, name);
+      const now = asked.get(name);
+      if (now === undefined) {
+        if (await isUnderWay(dir)) await endForGood(dir);
+      } else if (textOf(join(dir, ASKED_FILE)) !== now) {
+        await endForGood(dir);
+        rmSync(dir, { recursive: true });
+      }
+    }
+  }
+
   async run(request: GateRequest): Promise<GateOutcome> {
     const folder = this.folderOf(request.ref);
     const hold = await this.holdFor(request);
-    for (const [index, gate] of request.gates.entries()) {
-      const dir = join(folder, folderNameOf(index + 1, gate));
+    const named = request.gates.map((gate, index) => ({ gate, name: folderNameOf(index + 1, gate) }));
+    await this.forgetWhatIsNotAsked(
+      folder,
+      new Map(named.map(({ gate, name }) => [name, askedOf(gate, request)])),
+    );
+    for (const { gate, name } of named) {
+      const dir = join(folder, name);
       const [program, ...args] = gate.command;
       if (program === undefined)
         return { kind: "failed", gate: gate.name, detail: "The gate has no command." };
@@ -145,6 +217,8 @@ export class CommandGates implements GateRunner {
         env: { ...environment(), ...request.environment, ...changeOf(request) },
         timeoutMs: gate.timeoutMs,
       };
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, ASKED_FILE), askedOf(gate, request));
       const held = hold?.(spec, dir) ?? spec;
       // Every gate of the round shares the mark of the round, so that stopping the round stops them all.
       const result = await runCommand(dir, held, this.options.slowestPollMs, stopMarkOf(folder));
