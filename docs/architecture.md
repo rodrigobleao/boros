@@ -322,7 +322,8 @@ the policy names has a line, also one that no step reached.
 
 Some things go wrong and stop no work: a notice that nobody received after three tries, a map that
 could not be made, a place where work is asked that could not be read, a pull request that could not
-be opened, a failure of the work of a boros that serves. No stream waits for them and no event tells
+be opened, a stream whose log holds an event that cannot be read, a failure of the work of a boros
+that serves. No stream waits for them and no event tells
 of them, so the application says them through
 a port of their own, `Troubles`. It tells everything that is wrong with one thing at that moment, at
 every pass, and nothing when all is well with it again. One adapter stands behind it, in the command
@@ -675,6 +676,21 @@ ended, until nothing else got an answer. So the application says whether a strea
 transaction that appends its events, by a rule of the kernel, `isOpen`, and the work reads the open
 streams only. The store reads no event to tell. It is a projection: nothing is in it that the log
 does not say, and a stream that it wrongly takes for open is read once more and changes nothing.
+
+The store writes an event as it is given and parses it each time it reads it, so nothing may be
+written that could not be read again. The rules of the kernel fit every text in the field of its
+event, and a property test holds them to it with commands as long as their fields allow. Under that,
+the application parses each event and each effect of a command before the first write of the
+command: one that its schema refuses fails the command, and nothing of it is recorded. When the
+command is the report of an effect, the effect has failed, and after three failures the stream is
+parked and says what the log could not hold.
+
+A log may still hold a row that this program cannot read, as one that an earlier program wrote. Such
+a row stops its stream and no other. The store answers the reading of that stream with which event it
+is and why, and the application reads the stream as inconsistent, the state of a log that makes no
+sense: it takes no command and waits for nothing. The work, the listings and a backup go on with every
+other stream, the feed leaves that event out, and the stream is told as a trouble. Nothing in the log
+is changed: the row is there for a person to look at.
 
 `boros backup` copies the database and the repositories while boros works. `boros rehearse` restores
 that copy aside and checks it as a whole, down to every merged stream being in the restored trunk, and
