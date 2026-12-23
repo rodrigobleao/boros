@@ -17,6 +17,13 @@ const TEMP_PREFIX = "boros-mutation-index-";
  */
 const PLAIN = ["--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", "--relative"];
 
+/**
+ * Every file is compared line by line. Git says only that a file differs when it takes it for no
+ * text, and it does when a `.gitattributes` of the folder says so, or for one byte in the file:
+ * either way a change would choose which of its lines are never tried.
+ */
+const LINE_BY_LINE = "--text";
+
 function git(root: string, args: readonly string[], env: NodeJS.ProcessEnv = process.env): string {
   return execFileSync("git", [...args], { cwd: root, env, encoding: "utf8", maxBuffer: GIT_OUTPUT_BYTES });
 }
@@ -33,7 +40,7 @@ export function patchSince(root: string, since: string): string {
     const fork = git(root, ["merge-base", "HEAD", since]).trim();
     git(root, ["read-tree", "HEAD"], env);
     git(root, ["add", "--all"], env);
-    return git(root, ["diff", "--cached", ...PLAIN, fork], env);
+    return git(root, ["diff", "--cached", ...PLAIN, LINE_BY_LINE, fork], env);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

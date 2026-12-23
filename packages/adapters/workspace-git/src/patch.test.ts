@@ -165,6 +165,26 @@ describe("what a stream changes, written as a patch", () => {
     expect(existsSync(marker)).toBe(false);
   });
 
+  it("holds every line of a file that the workspace tells git not to compare, or that git takes for no text", async () => {
+    const { path } = await workspaces.prepare(project, stream);
+    writeFileSync(join(path, ".gitattributes"), "prices.txt -diff\n");
+    writeFileSync(join(path, "prices.txt"), "12\n");
+    writeFileSync(join(path, "note.txt"), "a byte that no text holds: \0\n");
+
+    expect(told(await patchOf(stream))).toEqual([
+      "--- /dev/null",
+      "+++ b/.gitattributes",
+      "+prices.txt -diff",
+      "--- /dev/null",
+      "+++ b/note.txt",
+      "+a byte that no text holds: \0",
+      "--- a/prices.txt",
+      "+++ b/prices.txt",
+      "-10",
+      "+12",
+    ]);
+  });
+
   it("starts from the last commit: a file that the project ignores and still tracks is in it as the commit would have it", async () => {
     const { path } = await workspaces.prepare(project, stream);
     writeFileSync(join(path, "kept.log"), "tracked all the same\n");

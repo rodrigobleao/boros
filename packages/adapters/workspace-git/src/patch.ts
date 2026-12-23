@@ -13,8 +13,12 @@ const PLAIN = ["--no-color", "--no-ext-diff", "--no-textconv", "--find-renames"]
  * Nothing that changed is left out of it. Every git of boros is told to ask no repository inside a
  * workspace what changed in it, and git then leaves a link to one out of what it compares. Here it
  * is told not to: two commits are compared, and nothing is asked of any folder.
+ *
+ * And every file is compared line by line. Git says only that a file differs when it takes it for
+ * no text, and it does when a `.gitattributes` of the workspace says so, or for one byte in the
+ * file: either way a run would choose which of its lines the gates that read the patch never see.
  */
-const WHOLE = ["--ignore-submodules=none"];
+const WHOLE = ["--ignore-submodules=none", "--text"];
 
 /** Paths with letters of any alphabet are written as they are, and not as numbers between quotes. */
 const AS_THEY_ARE = ["-c", "core.quotepath=off"];

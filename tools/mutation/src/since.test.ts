@@ -93,6 +93,18 @@ describe("the change of a folder since it left a commit", () => {
     }
   });
 
+  it("holds every line of a file that the folder tells git not to compare, or that git takes for no text", () => {
+    const written = [".gitattributes", "hidden.ts", "odd.ts"].map((name) => join(root, name));
+    writeFileSync(join(root, ".gitattributes"), "hidden.ts -diff\n");
+    writeFileSync(join(root, "hidden.ts"), "export const one = 1;\nexport const two = 2;\n");
+    writeFileSync(join(root, "odd.ts"), "export const odd = '\0';\n");
+    try {
+      expect(read(patchSince(root, "HEAD"))).toMatchObject({ "hidden.ts": [1, 2], "odd.ts": [1] });
+    } finally {
+      for (const file of written) rmSync(file);
+    }
+  });
+
   it("takes a change of more than a megabyte", () => {
     const large = join(root, "large.ts");
     writeFileSync(large, `${"export const filler = 1;\n".repeat(60_000)}`);
