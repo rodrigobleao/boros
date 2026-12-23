@@ -3,15 +3,22 @@ import {
   API_VERSION,
   BAD_REQUEST,
   CONFLICT,
+  EVENT_STREAM_TYPE,
   JSON_TYPE,
   NOT_FOUND,
   PROBLEM_TYPE,
+  SERVICE_UNAVAILABLE,
   UNAUTHORIZED,
 } from "./constants.ts";
 import type { Route } from "./route.ts";
 
-/** The problem that every failed request is answered with. */
-const ProblemSchema = z.object({ title: z.string(), status: z.number().int(), detail: z.string() });
+/** The problem that every failed request is answered with. Its `type` names the kind of problem, the same every time. */
+const ProblemSchema = z.object({
+  type: z.string(),
+  title: z.string(),
+  status: z.number().int(),
+  detail: z.string(),
+});
 
 const PROBLEMS: readonly (readonly [number, string])[] = [
   [BAD_REQUEST, "The request cannot be read."],
@@ -19,6 +26,12 @@ const PROBLEMS: readonly (readonly [number, string])[] = [
   [NOT_FOUND, "There is no such thing here."],
   [CONFLICT, "The request conflicts with what exists."],
 ];
+
+/** What a feed answers besides, when as many clients as it serves follow already. */
+const FEED_PROBLEM = [SERVICE_UNAVAILABLE, "As many clients as boros serves follow already."] as const;
+
+const MESSAGE =
+  "One message of the feed. On the line it is `id: <cursor>`, then `data: <the event as one line of JSON>`, then an empty line. A line that starts with a colon is a comment that carries nothing: it says the line is alive.";
 
 function schemaOf(schema: z.ZodType, io: "input" | "output"): unknown {
   return z.toJSONSchema(schema, { io, unrepresentable: "any" });
@@ -40,9 +53,22 @@ function parametersOf(route: Route): unknown[] {
   return [...inPath, ...inQuery];
 }
 
+/** What a route answers when all goes well: one JSON value, or the messages of a feed. */
+function contentOf(route: Route): unknown {
+  const answer = schemaOf(route.answers, "output");
+  if (!route.feed) return { [JSON_TYPE]: { schema: answer } };
+  const message = {
+    type: "object",
+    description: MESSAGE,
+    required: ["id", "data"],
+    properties: { id: { type: "string", pattern: "^[0-9]+$" }, data: answer },
+  };
+  return { [EVENT_STREAM_TYPE]: { schema: message } };
+}
+
 function operationOf(route: Route): unknown {
-  const answer = { schema: schemaOf(route.answers, "output") };
-  const problems = PROBLEMS.map(([status, description]) => [
+  const told = route.feed ? [...PROBLEMS, FEED_PROBLEM] : PROBLEMS;
+  const problems = told.map(([status, description]) => [
     String(status),
     { description, content: { [PROBLEM_TYPE]: { schema: { $ref: "#/components/schemas/Problem" } } } },
   ]);
@@ -59,7 +85,7 @@ function operationOf(route: Route): unknown {
         }
       : {}),
     responses: {
-      [String(route.status)]: { description: "The answer.", content: { [JSON_TYPE]: answer } },
+      [String(route.status)]: { description: "The answer.", content: contentOf(route) },
       ...Object.fromEntries(problems),
     },
   };

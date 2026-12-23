@@ -4,6 +4,7 @@ import { type AccessFile, AccessFileSchema, createApi, mintToken, TokenAccess } 
 import { type Application, type Clock, saidBy, workUntilTold } from "@boros/application";
 import { InstantSchema, MS_PER_DAY } from "@boros/kernel";
 import { parse, stringify } from "yaml";
+import { commitOf } from "./commit.ts";
 import { VERSION } from "./constants.ts";
 import { acquireInstanceLock } from "./instance-lock.ts";
 import { PROPOSING_EVERY_MS, Proposals } from "./proposals.ts";
@@ -91,6 +92,8 @@ export async function serve(
     app,
     access: new TokenAccess(access, app.clock),
     version: VERSION,
+    commit: commitOf(),
+    since: app.clock.now(),
     onWork: () => wakes.wake(),
     // Whoever asked is told nothing of why, so each request that failed is said: its trouble is
     // over as soon as it is answered, and the next one is another.

@@ -1,8 +1,16 @@
-import { type StoredEvent, WorkReportSchema, WorkRequestSchema, WorkSummarySchema } from "@boros/application";
+import {
+  ServiceSchema,
+  type StoredEvent,
+  WorkReportSchema,
+  WorkRequestSchema,
+  WorkSummarySchema,
+} from "@boros/application";
 import { EventMetaSchema, StreamEventSchema } from "@boros/kernel";
 import { z } from "zod";
 import { ACCEPTED, OK } from "./constants.ts";
+import { FeedQuerySchema, followProject } from "./feed.ts";
 import {
+  BoardSchema,
   listEvents,
   listStreams,
   ReportQuerySchema,
@@ -13,15 +21,49 @@ import {
   submitWork,
   summarizeWork,
 } from "./handlers.ts";
+import { describeService, listProjects, ProjectsSchema, QuotaSchema, readQuota } from "./reads.ts";
 import type { Route } from "./route.ts";
 import { AuthorizeSchema, authorizeStream, CancelSchema, cancelStream, resumeStream } from "./steering.ts";
 import { StreamViewSchema } from "./views.ts";
 
 /** An event as it is recorded: its envelope, which says who caused it and when, and what happened. */
-const EventSchema: z.ZodType<StoredEvent> = z.object({ meta: EventMetaSchema, body: StreamEventSchema });
+export const EventSchema: z.ZodType<StoredEvent> = z.object({
+  meta: EventMetaSchema,
+  body: StreamEventSchema,
+});
 
 /** Every operation of the API. */
 export const ROUTES: readonly Route[] = [
+  {
+    method: "GET",
+    path: "/service",
+    id: "describeService",
+    summary:
+      "Says what this boros is: the version of its code, since when it serves, how many streams are under way and how many reached the trunk in the last day, and the bounds of its policy.",
+    status: OK,
+    answers: ServiceSchema,
+    handle: describeService,
+  },
+  {
+    method: "GET",
+    path: "/quota",
+    id: "readQuota",
+    summary:
+      "Says how much of the plan of each runtime is used, without spending any of it. A runtime with no quota that boros can read says so.",
+    status: OK,
+    answers: QuotaSchema,
+    handle: readQuota,
+  },
+  {
+    method: "GET",
+    path: "/projects",
+    id: "listProjects",
+    summary:
+      "Lists the projects that this boros works on, each with what a screen draws with and nothing of the machine.",
+    status: OK,
+    answers: ProjectsSchema,
+    handle: listProjects,
+  },
   {
     method: "POST",
     path: "/projects/{project}/requests",
@@ -37,10 +79,23 @@ export const ROUTES: readonly Route[] = [
     method: "GET",
     path: "/projects/{project}/streams",
     id: "listStreams",
-    summary: "Lists the streams of a project, in the order they were created.",
+    summary:
+      "Lists the streams of a project, in the order they were created, each with what a card shows, and the cursor to follow them from on the feed.",
     status: OK,
-    answers: z.object({ streams: z.array(StreamViewSchema) }),
+    answers: BoardSchema,
     handle: listStreams,
+  },
+  {
+    method: "GET",
+    path: "/projects/{project}/feed",
+    id: "followProject",
+    summary:
+      "Follows the work of a project on a line that stays open: every event of the project, in the order it was recorded, as one message of text/event-stream whose id is the cursor to come back with. A line that starts with a colon carries nothing and says the line is alive.",
+    query: FeedQuerySchema,
+    status: OK,
+    answers: EventSchema,
+    feed: true,
+    handle: followProject,
   },
   {
     method: "GET",

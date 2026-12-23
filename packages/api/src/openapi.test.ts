@@ -1,0 +1,141 @@
+import { describe, expect, it } from "vitest";
+import { openApiOf } from "./openapi.ts";
+import { ROUTES } from "./routes.ts";
+
+const document = openApiOf(ROUTES, "0.5.0-test");
+
+/** The operation of the document at a path, as the document says it. */
+const at = (path: string, method = "get") => ({ paths: { [path]: { [method]: expect.anything() } } });
+
+describe("the document of the API", () => {
+  it("describes the feed: its media type, the shape of a message, where to go on from and when it is refused", () => {
+    expect(document).toMatchObject(at("/v1/projects/{project}/feed"));
+    expect(document).toMatchObject({
+      paths: {
+        "/v1/projects/{project}/feed": {
+          get: {
+            operationId: "followProject",
+            parameters: [
+              { name: "project", in: "path", required: true, schema: { type: "string" } },
+              {
+                name: "after",
+                in: "query",
+                required: false,
+                schema: { type: "string", pattern: "^[0-9]{1,15}$" },
+              },
+            ],
+            responses: {
+              "200": {
+                description: "The answer.",
+                content: {
+                  "text/event-stream": {
+                    schema: {
+                      type: "object",
+                      description:
+                        "One message of the feed. On the line it is `id: <cursor>`, then `data: <the event as one line of JSON>`, then an empty line. A line that starts with a colon is a comment that carries nothing: it says the line is alive.",
+                      required: ["id", "data"],
+                      properties: {
+                        id: { type: "string", pattern: "^[0-9]+$" },
+                        data: { type: "object", required: ["meta", "body"] },
+                      },
+                    },
+                  },
+                },
+              },
+              "503": {
+                description: "As many clients as boros serves follow already.",
+                content: { "application/problem+json": { schema: { $ref: "#/components/schemas/Problem" } } },
+              },
+            },
+          },
+        },
+      },
+    });
+  });
+
+  it("answers JSON, and no 503, on every route that is not a feed", () => {
+    const feeds = ROUTES.filter((route) => route.feed).map((route) => route.id);
+    expect(feeds).toEqual(["followProject"]);
+    for (const route of ROUTES.filter((each) => !each.feed)) {
+      expect(document).toMatchObject({
+        paths: {
+          [`/v1${route.path}`]: {
+            [route.method.toLowerCase()]: {
+              responses: { [String(route.status)]: { content: { "application/json": expect.anything() } } },
+            },
+          },
+        },
+      });
+      expect(document).not.toMatchObject({
+        paths: { [`/v1${route.path}`]: { [route.method.toLowerCase()]: { responses: { "503": {} } } } },
+      });
+    }
+    expect(document).not.toMatchObject({
+      paths: {
+        "/v1/projects/{project}/feed": {
+          get: { responses: { "200": { content: { "application/json": {} } } } },
+        },
+      },
+    });
+  });
+
+  it("describes a problem with the type that names its kind", () => {
+    expect(document).toMatchObject({
+      components: {
+        schemas: {
+          Problem: {
+            type: "object",
+            required: ["type", "title", "status", "detail"],
+            properties: { type: { type: "string" }, title: { type: "string" }, detail: { type: "string" } },
+          },
+        },
+      },
+    });
+  });
+
+  it("says what each route for reading this boros and for following its work does", () => {
+    const summaries = Object.fromEntries(ROUTES.map((route) => [route.id, route.summary]));
+    expect(summaries).toMatchObject({
+      describeService:
+        "Says what this boros is: the version of its code, since when it serves, how many streams are under way and how many reached the trunk in the last day, and the bounds of its policy.",
+      readQuota:
+        "Says how much of the plan of each runtime is used, without spending any of it. A runtime with no quota that boros can read says so.",
+      listProjects:
+        "Lists the projects that this boros works on, each with what a screen draws with and nothing of the machine.",
+      listStreams:
+        "Lists the streams of a project, in the order they were created, each with what a card shows, and the cursor to follow them from on the feed.",
+      followProject:
+        "Follows the work of a project on a line that stays open: every event of the project, in the order it was recorded, as one message of text/event-stream whose id is the cursor to come back with. A line that starts with a colon carries nothing and says the line is alive.",
+    });
+    expect(document).toMatchObject({
+      paths: {
+        "/v1/service": { get: { operationId: "describeService", summary: summaries["describeService"] } },
+      },
+    });
+  });
+
+  it("describes what each of those routes answers", () => {
+    const answered = (path: string, required: string[]) => ({
+      paths: {
+        [path]: {
+          get: { responses: { "200": { content: { "application/json": { schema: { required } } } } } },
+        },
+      },
+    });
+    expect(document).toMatchObject(answered("/v1/projects", ["projects"]));
+    expect(document).toMatchObject(answered("/v1/quota", ["runtimes"]));
+    expect(document).toMatchObject(answered("/v1/projects/{project}/streams", ["cursor", "streams"]));
+    expect(document).toMatchObject(
+      answered("/v1/service", [
+        "version",
+        "servingSince",
+        "at",
+        "projects",
+        "underWay",
+        "merged",
+        "mergedOverHours",
+        "policy",
+      ]),
+    );
+  });
+});

@@ -246,7 +246,7 @@ describe("the summary of a project", () => {
 
   it("covers the last day when it is not told how many, on a boros that is older than that", async () => {
     const dayMs = 86_400_000;
-    const old = await serve(3 * dayMs);
+    const old = await serve({ startMs: 3 * dayMs });
     try {
       const day = await read(old.call("ana", "GET", `${shop}/summary`), WorkSummarySchema);
       expect(day.window.until - day.window.since).toBe(dayMs);

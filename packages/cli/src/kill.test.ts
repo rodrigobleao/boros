@@ -79,6 +79,16 @@ function startBoros(...args: string[]): ChildProcess {
 
 describe("the boros command", () => {
   it(
+    "says the quota of the runtimes of its policy: the scripted one has none to read",
+    () => {
+      const said = boros("quota", ...withProject);
+      expect(said.stdout).toBe("scripted  has no quota that boros can read\n");
+      expect(said.status).toBe(0);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     "delivers a request from files, through the real entry point",
     async () => {
       expect(boros("submit", "request.json", ...withProject).stdout).toBe("books  accepted\n");

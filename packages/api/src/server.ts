@@ -1,11 +1,12 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { Application } from "@boros/application";
+import type { Instant } from "@boros/kernel";
 import { z } from "zod";
 import type { Access, Caller } from "./access.ts";
 import {
   API_VERSION,
   HEADERS_TIMEOUT_MS,
-  INTERNAL_ERROR,
   JSON_TYPE,
   MAX_BODY_BYTES,
   MAX_IDEMPOTENCY_KEY_CHARS,
@@ -13,16 +14,32 @@ import {
   PROBLEM_TYPE,
   REQUEST_TIMEOUT_MS,
 } from "./constants.ts";
+import { Feeds } from "./feed.ts";
 import { openApiOf } from "./openapi.ts";
-import { notFound, notJson, Problem, tooLarge, unknownCaller, unreadable, wrongMethod } from "./problem.ts";
+import {
+  failed,
+  notFound,
+  notJson,
+  Problem,
+  tooLarge,
+  unknownCaller,
+  unreadable,
+  wrongMethod,
+} from "./problem.ts";
 import type { Call, Reply, Route } from "./route.ts";
 import { ROUTES } from "./routes.ts";
 
 export type ApiParts = {
   readonly app: Application;
   readonly access: Access;
-  /** The version of boros, for the document that describes the API. */
+  /** The version of boros, for the document that describes the API and for what boros says of itself. */
   readonly version: string;
+  /** The commit of the code that runs, when the entry point could tell it as it started. */
+  readonly commit?: string | undefined;
+  /** When this boros began to serve. */
+  readonly since: Instant;
+  /** The wait between two readings of the store by a feed. A timer, unless a test hands in its own. */
+  readonly pause?: (ms: number) => Promise<unknown>;
   /** Called when a request left something to do. */
   readonly onWork?: () => void;
   /** Where a failure that is not the fault of the caller is written. */
@@ -46,9 +63,14 @@ function match(method: string, path: string): Matched {
   throw pathExists ? wrongMethod() : notFound("such path");
 }
 
-function callerOf(access: Access, request: IncomingMessage): Caller {
+/** Who the token of a request stands for, at this moment: nobody, once the token stopped working. */
+function knownBy(access: Access, request: IncomingMessage): Caller | undefined {
   const [, token] = BEARER.exec(request.headers.authorization ?? "") ?? [];
-  const caller = token === undefined ? undefined : access.callerOf(token);
+  return token === undefined ? undefined : access.callerOf(token);
+}
+
+function callerOf(access: Access, request: IncomingMessage): Caller {
+  const caller = knownBy(access, request);
   if (!caller) throw unknownCaller();
   return caller;
 }
@@ -80,6 +102,12 @@ function keyOf(request: IncomingMessage): string | undefined {
   return key;
 }
 
+/** The cursor that a client sends when it comes back to a feed, as browsers do: one text, or nothing. */
+function lastEventIdOf(request: IncomingMessage): string | undefined {
+  const id = request.headers["last-event-id"];
+  return typeof id === "string" ? id : undefined;
+}
+
 /**
  * Serves one request of the API: who is asking, the project that the path names, and then the
  * operation. Whoever holds a token that works may do everything here: boros has one owner.
@@ -98,6 +126,8 @@ async function serve(parts: ApiParts, request: IncomingMessage, url: URL): Promi
     query: Object.fromEntries(url.searchParams),
     body: route.body ? await bodyOf(request) : undefined,
     idempotencyKey: keyOf(request),
+    lastEventId: lastEventIdOf(request),
+    running: { version: parts.version, commit: parts.commit, since: parts.since },
     onWork: parts.onWork ?? (() => {}),
   };
   return route.handle(call);
@@ -119,11 +149,7 @@ function problemOf(parts: ApiParts, error: unknown): Problem {
     return unreadable(where.join("; "));
   }
   parts.onFailure?.(error);
-  return new Problem(
-    INTERNAL_ERROR,
-    "boros failed",
-    "The request could not be served. Nothing was recorded.",
-  );
+  return failed();
 }
 
 function send(response: ServerResponse, status: number, type: string, text: string): void {
@@ -135,16 +161,26 @@ function send(response: ServerResponse, status: number, type: string, text: stri
   response.end(text);
 }
 
-function answer(response: ServerResponse, reply: Reply): void {
-  send(response, reply.status, JSON_TYPE, JSON.stringify(reply.body));
-}
+/** A wait that keeps no process alive: a feed that still waits when boros ends does not hold it back. */
+const unheldPause = (ms: number) => sleep(ms, undefined, { ref: false });
 
-/** The HTTP server of the API. The caller chooses where it listens and when it closes. */
+/**
+ * The HTTP server of the API. The caller chooses where it listens and when it closes. Closing it
+ * ends every feed first: a line that stays open would keep the server from ever closing.
+ */
 export function createApi(parts: ApiParts): Server {
+  const feeds = new Feeds({
+    app: parts.app,
+    pause: parts.pause ?? unheldPause,
+    onFailure: (error) => parts.onFailure?.(error),
+  });
   const server = createServer(async (request, response) => {
     try {
       const url = new URL(request.url ?? "/", "http://boros");
-      answer(response, open(parts, request, url) ?? (await serve(parts, request, url)));
+      const reply = open(parts, request, url) ?? (await serve(parts, request, url));
+      if ("body" in reply) return send(response, reply.status, JSON_TYPE, JSON.stringify(reply.body));
+      // A feed goes on only for as long as the token that opened it works.
+      feeds.open(response, reply.follow, () => knownBy(parts.access, request) !== undefined);
     } catch (error) {
       const problem = problemOf(parts, error);
       const headers = problem.status === unknownCaller().status ? { "www-authenticate": "Bearer" } : {};
@@ -158,5 +194,10 @@ export function createApi(parts: ApiParts): Server {
   });
   server.headersTimeout = HEADERS_TIMEOUT_MS;
   server.requestTimeout = REQUEST_TIMEOUT_MS;
+  const close = server.close.bind(server);
+  server.close = (done) => {
+    feeds.end();
+    return close(done);
+  };
   return server;
 }

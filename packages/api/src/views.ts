@@ -1,5 +1,6 @@
-import type { StoredEvent, StreamReading } from "@boros/application";
+import { labelOf, type StoredEvent, type StreamReading } from "@boros/application";
 import {
+  ActorSchema,
   AssumptionsSchema,
   CommitIdSchema,
   InstantSchema,
@@ -19,7 +20,16 @@ import { z } from "zod";
  */
 export const StreamViewSchema = z.object({
   id: StreamIdSchema,
-  /** Where the stream is: queued, planning, ready, running, verifying, diagnosing, replanning, sealing, assessing, reviewing, integrating, reverifying, stopping, merged, parked. */
+  /** A line that names the stream in a list: the first line of what was asked. */
+  title: z.string(),
+  /** Who asked for its work: a person, by the name of their token or of the place where they asked, or the system, which is boros itself. */
+  askedBy: ActorSchema.optional(),
+  /**
+   * Where the stream is: queued, planning, ready, running, verifying, diagnosing, replanning,
+   * sealing, assessing, reviewing, integrating, reverifying, stopping, merged, parked. boros may
+   * come to say others: a client shows one it does not know as it is, and tells the end of a stream
+   * by `commit` and `reason`.
+   */
   status: z.string(),
   intent: IntentSchema.optional(),
   /** The step the stream is at, counted from one, of how many, and the attempt at it. */
@@ -93,6 +103,7 @@ export function viewOf(reading: StreamReading): StreamView {
   const { id, history, state, sessions, usage, createdAt, updatedAt } = reading;
   return {
     id,
+    ...labelOf(reading),
     status: state.status,
     ...askedOf(history),
     ...progressOf(state),

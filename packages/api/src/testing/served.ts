@@ -1,5 +1,5 @@
 import type { Server } from "node:http";
-import { ProjectConfigSchema, runUntilIdle } from "@boros/application";
+import { ProjectConfigSchema, type Quotas, runUntilIdle } from "@boros/application";
 import {
   directoryOf,
   handClock,
@@ -11,12 +11,23 @@ import {
 import type { Instant } from "@boros/kernel";
 import { type AccessFile, mintToken, TokenAccess } from "../access.ts";
 import { createApi } from "../server.ts";
+import { follow, type Line } from "./following.ts";
 
-/** Another project that the same boros works on. */
+/**
+ * Another project that the same boros works on. It names everything a project may name, with a
+ * folder, a program or a secret in each place where one fits, so that a test sees none of them leave.
+ */
 export const SIBLING_PROJECT = ProjectConfigSchema.parse({
   id: "blog",
   organization: "acme",
   repository: "/repositories/blog.git",
+  remote: { url: "https://forge.example/acme/blog.git", credentials: ["/opt/secrets/hand-over"] },
+  notices: { url: "https://chat.example/hooks/T0PS3CR3T", secretVariable: "NOTICE_KEY" },
+  environment: { CACHE: "/var/cache/acme" },
+  issues: { repository: "acme/blog", label: "boros", authors: ["ana-writes"] },
+  checks: { repository: "acme/blog" },
+  pullRequests: { repository: "acme/blog" },
+  improve: {},
 });
 
 /** The names of the two tokens of these tests. Both are keys of the same owner, told apart by name. */
@@ -39,6 +50,12 @@ export type Served = {
     body?: unknown,
     headers?: Record<string, string>,
   ): Promise<Response>;
+  /** Opens the feed at a path as a person, or with the token given, and reads it as it comes. */
+  follow(
+    as: Person | { readonly token: string },
+    path: string,
+    headers?: Record<string, string>,
+  ): Promise<Line>;
   /** The clock that the API reads to tell whether a token has expired. A test moves it by hand. */
   readonly clock: ReturnType<typeof handClock>;
   /** Makes one more token, that stops working at the instant given, and answers it. */
@@ -48,12 +65,22 @@ export type Served = {
   close(): Promise<void>;
 };
 
-/**
- * An API over an application in memory, listening on a port of this machine that the system chose.
- * `startMs` is where the clock of the application starts, for what depends on how old the work is.
- */
-export async function serve(startMs?: number): Promise<Served> {
-  const base = testApplication(startMs === undefined ? {} : { clock: tickingClock(startMs) });
+export type Setting = {
+  /** Where the clock of the application starts, for what depends on how old the work is. */
+  readonly startMs?: number;
+  /** The wait of the feeds, when a test holds it. */
+  readonly pause?: (ms: number) => Promise<unknown>;
+  readonly quotas?: Quotas;
+  /** The commit that this boros says it runs. */
+  readonly commit?: string;
+};
+
+/** An API over an application in memory, listening on a port of this machine that the system chose. */
+export async function serve({ startMs, pause, quotas, commit }: Setting = {}): Promise<Served> {
+  const base = testApplication({
+    ...(startMs === undefined ? {} : { clock: tickingClock(startMs) }),
+    ...(quotas ? { quotas } : {}),
+  });
   const app = { ...base, projects: directoryOf(TEST_PROJECT, SIBLING_PROJECT) };
   const minted = { ana: mintToken("ana"), aldo: mintToken("aldo") };
   const file: AccessFile = { tokens: NAMES.map((name) => minted[name].entry) };
@@ -65,6 +92,9 @@ export async function serve(startMs?: number): Promise<Served> {
     app,
     access: new TokenAccess(file, clock),
     version: "0.5.0-test",
+    since: app.clock.now(),
+    ...(commit === undefined ? {} : { commit }),
+    ...(pause ? { pause } : {}),
     onWork: () => {
       woken += 1;
     },
@@ -95,6 +125,11 @@ export async function serve(startMs?: number): Promise<Served> {
           ...headers,
         },
         ...(body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }),
+      }),
+    follow: (as, path, headers = {}) =>
+      follow(`${url}${path}`, {
+        authorization: `Bearer ${typeof as === "string" ? tokens[as] : as.token}`,
+        ...headers,
       }),
     work: () => runUntilIdle(app),
     close: () => new Promise((resolve) => server.close(() => resolve())),

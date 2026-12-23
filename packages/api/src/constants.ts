@@ -11,6 +11,7 @@ export const CONFLICT = 409;
 export const PAYLOAD_TOO_LARGE = 413;
 export const UNSUPPORTED_MEDIA_TYPE = 415;
 export const INTERNAL_ERROR = 500;
+export const SERVICE_UNAVAILABLE = 503;
 
 /** A request with its steps written out is well under this. Anything larger is not a request for work. */
 export const MAX_BODY_BYTES = 1_048_576;
@@ -33,6 +34,26 @@ export const TOKEN_BYTES = 32;
 
 export const JSON_TYPE = "application/json";
 export const PROBLEM_TYPE = "application/problem+json";
+export const EVENT_STREAM_TYPE = "text/event-stream";
+
+/** What the `type` of every problem starts with. It is a name to tell the kinds of problem apart by, not an address. */
+export const PROBLEM_KIND_PREFIX = "urn:boros:problem:";
+
+/**
+ * How long a feed waits before it asks the store again when nothing is new. The store may be
+ * written by another process, so asking it is the truth, and half a second is soon enough for
+ * whoever watches.
+ */
+export const FEED_POLL_MS = 500;
+
+/** How long a feed stays silent before a comment is sent on it: a proxy cuts a line that says nothing for half a minute or so. */
+export const FEED_HEARTBEAT_MS = 15 * MS_PER_SECOND;
+
+/** The most events a feed sends from one reading of the store: a client that comes back from far behind is served in turns. */
+export const MAX_FEED_BATCH_EVENTS = 200;
+
+/** The most clients that follow at once. boros has one owner and a few screens, and each client asks the store twice a second. */
+export const MAX_FEED_CLIENTS = 16;
 
 /** The version of the API, which is the first part of every path. */
 export const API_VERSION = "v1";

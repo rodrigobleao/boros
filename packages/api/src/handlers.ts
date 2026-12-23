@@ -2,12 +2,13 @@ import { createHash } from "node:crypto";
 import {
   type Asker,
   askForWork,
+  boardOf,
+  CursorSchema,
   type Once,
   type ProjectConfig,
   reportOn,
   type StreamReading,
   streamOf,
-  streamsOf,
   summaryOver,
   WorkRequestSchema,
 } from "@boros/application";
@@ -16,7 +17,7 @@ import { z } from "zod";
 import { ACCEPTED, DERIVED_ID_CHARS, OK } from "./constants.ts";
 import { conflict, notFound } from "./problem.ts";
 import type { Call, Reply } from "./route.ts";
-import { viewOf } from "./views.ts";
+import { StreamViewSchema, viewOf } from "./views.ts";
 
 export const SubmittedSchema = z.object({
   stream: StreamIdSchema,
@@ -55,9 +56,12 @@ export async function submitWork(call: Call): Promise<Reply> {
   return { status: result.kind === "accepted" ? ACCEPTED : OK, body: { stream, result: result.kind } };
 }
 
+/** The streams of a project, each with what a card shows, and the cursor to follow them from on its feed. */
+export const BoardSchema = z.object({ cursor: CursorSchema, streams: z.array(StreamViewSchema) });
+
 export async function listStreams(call: Call): Promise<Reply> {
-  const streams = await streamsOf(call.app, projectOf(call));
-  return { status: OK, body: { streams: streams.map(viewOf) } };
+  const { cursor, streams } = await boardOf(call.app, projectOf(call));
+  return { status: OK, body: { cursor, streams: streams.map(viewOf) } };
 }
 
 /** A stream of the project of the call. A stream of another project is not found. */
@@ -94,7 +98,7 @@ export async function reportWork(call: Call): Promise<Reply> {
   return { status: OK, body: await reportOn(call.app, projectOf(call), days) };
 }
 
-const DEFAULT_SUMMARY_DAYS = 1;
+export const DEFAULT_SUMMARY_DAYS = 1;
 
 export const SummaryQuerySchema = z.strictObject({
   /** How many of the last days to summarize. */

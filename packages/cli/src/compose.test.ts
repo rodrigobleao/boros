@@ -133,6 +133,18 @@ describe("a project that asks for no map, with real git", () => {
   );
 });
 
+describe("the quota of the runtimes, once the adapters are put together", () => {
+  it("is read from the runtimes of boros, on the clock of the machine: the scripted one has none", async () => {
+    const app = compose(installed);
+    try {
+      expect(await app.quotas.read("scripted")).toBeUndefined();
+      expect(await app.quotas.read("no-such-runtime")).toBeUndefined();
+    } finally {
+      await app.store.close();
+    }
+  });
+});
+
 describe("how to work, as the command line gives it to the application", () => {
   it("has a text of its own for a diagnosis, which asks for a cause that is shown and for no code", async () => {
     const app = compose(installed);

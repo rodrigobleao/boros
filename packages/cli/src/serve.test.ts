@@ -209,6 +209,33 @@ describe("the serve command", () => {
   );
 
   it(
+    "carries on the feed of a project what `boros submit` records from a terminal while it serves",
+    async () => {
+      const token = tokenFor("ana");
+      const url = await startServing();
+      const feed = await fetch(`${url}/v1/projects/shop/feed`, {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(feed.status).toBe(200);
+      const reader = feed.body?.getReader();
+      const decoder = new TextDecoder();
+      let read = "";
+      const until = async (text: string) => {
+        while (!read.includes(text)) read += decoder.decode((await reader?.read())?.value, { stream: true });
+      };
+      await until(":\n\n");
+
+      // Another process writes to the store: the one that serves is told nothing, and finds it by asking.
+      writeFileSync(join(installed.folder, "request.json"), JSON.stringify({ ...scripted, stream: "maps" }));
+      expect(boros("submit", "request.json", ...withProject).stdout).toBe("maps  accepted\n");
+      await until('"type":"StreamPlanned"');
+      expect(read).toMatch(/\nid: 1\ndata: \{"meta":\{[^\n]*"stream":"maps"[^\n]*\n\n/);
+      await reader?.cancel();
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     "serves every project it is given, each under its own name",
     async () => {
       const blog = { ...installed.project, id: "blog", repository: "project.git" };
@@ -219,7 +246,9 @@ describe("the serve command", () => {
 
       const theirs = await fetch(`${url}/v1/projects/blog/streams`, { headers });
       expect(theirs.status).toBe(200);
-      expect(await theirs.json()).toEqual({ streams: [] });
+      expect(await theirs.json()).toEqual({ cursor: 0, streams: [] });
+      const listed = await fetch(`${url}/v1/projects`, { headers });
+      expect(await listed.json()).toMatchObject({ projects: [{ id: "shop" }, { id: "blog" }] });
       expect((await fetch(`${url}/v1/projects/shop/streams`, { headers })).status).toBe(200);
       expect((await fetch(`${url}/v1/projects/site/streams`, { headers })).status).toBe(404);
     },
