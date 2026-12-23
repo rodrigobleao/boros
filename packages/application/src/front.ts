@@ -245,6 +245,13 @@ export type Shift = {
    * again. `false` is being told to stop.
    */
   readonly wait: (ms: number | undefined) => Awaitable<boolean>;
+  /**
+   * Answers a promise that settles the next time something is asked from outside: the entry point
+   * raises it after a command that it took, and after its inbox took a request in. Work that is
+   * under way then looks at once at what is new, and what was asked of one stream does not wait
+   * for the work of another to end. Without it, what is asked meanwhile waits for an effect to end.
+   */
+  readonly asked?: () => Promise<unknown>;
   /** Told of a failure of the work, which then goes on to the next wait. Without it, a failure ends the work. */
   readonly onFailure?: (failure: unknown) => void;
 };
@@ -262,7 +269,7 @@ export async function workUntilTold(app: Application, shift: Shift): Promise<voi
     shift.onFailure(failure);
   };
   for (;;) {
-    await runUntilIdle(app).catch(told);
+    await runUntilIdle(app, shift.asked).catch(told);
     const wake = await nextWake(app).catch(told);
     const ms = wake === undefined ? undefined : Math.max(0, wake - app.clock.now());
     if (!(await shift.wait(ms))) return;

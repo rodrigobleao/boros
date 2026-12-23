@@ -101,6 +101,21 @@ describe("a boros that serves", () => {
     await until(() => merged(app, "asked-1"));
   });
 
+  it("carries out what its API is asked while the run of another stream goes on", async () => {
+    const app = testApplication({ clock: CLOCK });
+    const run = Promise.withResolvers<FakeEnding>();
+    app.world.onRun = (request) => (request.workspace.stream === "slow" ? run.promise : done);
+    serving = await serve(app, dataDir, access, "127.0.0.1:0");
+    await ask("slow");
+    await until(() => app.world.log.includes("run slow step 0 attempt 1"));
+
+    await ask("quick");
+    await until(() => merged(app, "quick"));
+    expect(merged(app, "slow")).toBe(false);
+    run.resolve(done);
+    await until(() => merged(app, "slow"));
+  });
+
   it("says on its error output that its work failed, and goes on when it is asked again", async () => {
     const store = new MemoryStore();
     const state = { broken: false };

@@ -1,13 +1,13 @@
-import { ActorIdSchema, EffectIdSchema, InstantSchema, StreamIdSchema } from "@boros/kernel";
+import { ActorIdSchema, EffectIdSchema, InstantSchema, PolicySchema, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { type Asker, askForWork, streamOf, WorkRequestSchema, workUntilTold } from "./front.ts";
+import { type Asker, askForWork, streamOf, tellStream, WorkRequestSchema, workUntilTold } from "./front.ts";
 import { takeIn } from "./inbox.ts";
 import type { Application, Work, WorkStore } from "./ports.ts";
 import { handClock } from "./testing/clocks.ts";
-import { type FakeEnding, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
+import { type FakeEnding, TEST_POLICY, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
 import { FakeInbox, waitingRequest } from "./testing/inbox.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
-import { oneStep } from "./testing/requests.ts";
+import { oneStep, until } from "./testing/requests.ts";
 
 const ana: Asker = { project: TEST_PROJECT, actor: { kind: "person", id: ActorIdSchema.parse("ana") } };
 
@@ -167,5 +167,99 @@ describe("a failure of the work", () => {
     expect(failures).toEqual([new Error("The store is gone."), new Error("The store is gone.")]);
     expect(waits).toEqual([undefined, undefined]);
     expect(await statusOf(app)).toBe("merged");
+  });
+});
+
+/** A signal as an entry point hands one: what it answered settles each time it is raised. */
+function signal() {
+  let next = Promise.withResolvers<void>();
+  return {
+    asked: () => next.promise,
+    raise: () => {
+      next.resolve();
+      next = Promise.withResolvers();
+    },
+  };
+}
+
+/** Lets everything go on that needs nothing from outside, for so long that what has not happened will not. */
+async function settled(): Promise<void> {
+  for (let turn = 0; turn < 2_000; turn++) await Promise.resolve();
+}
+
+const slow = StreamIdSchema.parse("slow");
+const withReviewer = PolicySchema.parse({
+  ...TEST_POLICY,
+  routes: { ...TEST_POLICY.routes, review: { runtime: "other-family", model: "reader" } },
+});
+
+/**
+ * A boros at work on the run of one stream, which goes on until the test ends it, while another
+ * stream waits for someone to let its change into the trunk.
+ */
+async function withARunUnderWay() {
+  const app = testApplication({ policy: withReviewer });
+  app.world.onChange = (stream) =>
+    stream === books ? { paths: [".env.production"], lines: 1 } : { paths: ["src/model.ts"], lines: 10 };
+  await askForWork(app, ana, requestFor(books));
+  await workUntilTold(app, { before: nothing, wait: () => false });
+  expect(await streamOf(app, TEST_PROJECT, books)).toMatchObject({
+    state: { status: "parked", reason: "needs_authorization" },
+  });
+
+  const run = Promise.withResolvers<FakeEnding>();
+  app.world.onRun = (request) => (request.workspace.stream === slow ? run.promise : done);
+  await askForWork(app, ana, requestFor(slow));
+  const news = signal();
+  const working = workUntilTold(app, { before: nothing, wait: () => false, asked: news.asked });
+  await until(() => app.world.log.includes("run slow step 0 attempt 1"));
+  const finish = async () => {
+    run.resolve(done);
+    await working;
+  };
+  return { app, news, finish };
+}
+
+describe("what is asked while the work of another stream is under way", () => {
+  it("is carried out at once when the signal is raised, and the other work goes on", async () => {
+    const { app, news, finish } = await withARunUnderWay();
+    expect(await tellStream(app, ana, books, { type: "AuthorizeStream" })).toMatchObject({
+      kind: "accepted",
+    });
+    await askForWork(app, ana, requestFor(maps));
+    news.raise();
+
+    await until(async () => (await statusOf(app)) === "merged" && (await statusOf(app, maps)) === "merged");
+    expect(await statusOf(app, slow)).toBe("running");
+    await finish();
+    expect(await statusOf(app, slow)).toBe("merged");
+  });
+
+  it("waits for an effect to end when the signal is not raised", async () => {
+    const { app, finish } = await withARunUnderWay();
+    await tellStream(app, ana, books, { type: "AuthorizeStream" });
+    await settled();
+
+    expect(await statusOf(app)).toBe("integrating");
+    await finish();
+    expect(await statusOf(app)).toBe("merged");
+  });
+
+  it("starts nothing twice when the signal is raised twice, nor anything when nothing is pending", async () => {
+    const { app, news, finish } = await withARunUnderWay();
+    news.raise();
+    await settled();
+    expect(app.world.log.filter((line) => line.includes("slow"))).toEqual(["run slow step 0 attempt 1"]);
+
+    await tellStream(app, ana, books, { type: "AuthorizeStream" });
+    news.raise();
+    news.raise();
+    await until(async () => (await statusOf(app)) === "merged");
+    news.raise();
+    await settled();
+    await finish();
+
+    expect(app.world.log.filter((line) => line === "merge books")).toHaveLength(1);
+    expect(app.world.requests.filter((request) => request.workspace.stream === slow)).toHaveLength(1);
   });
 });

@@ -110,6 +110,7 @@ export async function serve(
       });
     },
     wait: (ms) => wakes.wait(ms),
+    asked: () => wakes.asked(),
     onFailure: report,
   });
   working.catch(door.reject);

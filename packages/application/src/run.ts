@@ -97,6 +97,9 @@ export function revisitStopped(app: Application): Promise<void> {
   });
 }
 
+/** What is asked from outside when nobody says: nothing, ever. A new promise each time, so none gathers waiters. */
+const never = () => new Promise<never>(() => {});
+
 /**
  * Works until nothing is left to do now: no stream to start and no effect to carry out.
  * Effects of different streams are carried out at the same time, and the effects of one stream one
@@ -105,12 +108,19 @@ export function revisitStopped(app: Application): Promise<void> {
  *
  * Everything it knows is in the store, so it may be stopped at any moment and started again.
  * Streams that wait for a runtime on hold are left waiting: `nextWake` says until when.
+ *
+ * `asked` answers a promise that settles the next time something is asked from outside: a request,
+ * or a word to a stream. Then the store is looked at again at once, so what was asked of one
+ * stream does not wait for the work of another to end. Without it, the store is looked at each
+ * time an effect ends.
  */
-export async function runUntilIdle(app: Application): Promise<void> {
+export async function runUntilIdle(app: Application, asked: () => Promise<unknown> = never): Promise<void> {
   await releaseStranded(app);
   await revisitStopped(app);
   const underWay = new Map<StreamId, Promise<void>>();
   for (;;) {
+    // Taken before the store is read: what is asked while it is read is then not missed.
+    const news = asked();
     await startReadyStreams(app);
     const now = app.clock.now();
     for (const pending of await app.store.transaction((tx) => tx.pendingEffects())) {
@@ -119,7 +129,7 @@ export async function runUntilIdle(app: Application): Promise<void> {
       underWay.set(pending.stream, carried);
     }
     if (underWay.size === 0) return;
-    await Promise.race(underWay.values());
+    await Promise.race([...underWay.values(), news]);
   }
 }
 

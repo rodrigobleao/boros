@@ -81,3 +81,37 @@ describe("the wait of a boros that serves", () => {
     expect(await wakes.wait(500)).toBe(false);
   });
 });
+
+describe("the word that something was asked, for work that is under way", () => {
+  it("settles the next time there is something to do, and not before", async () => {
+    const wakes = new Wakes();
+    let settled = 0;
+    void wakes.asked().then(() => {
+      settled += 1;
+    });
+    await after(0);
+    expect(settled).toBe(0);
+
+    wakes.wake();
+    await after(0);
+    expect(settled).toBe(1);
+  });
+
+  it("is a new word after each one: what was said before does not count again", async () => {
+    const wakes = new Wakes();
+    const first = wakes.asked();
+    expect(wakes.asked()).toBe(first);
+    wakes.wake();
+    await first;
+
+    let again = false;
+    void wakes.asked().then(() => {
+      again = true;
+    });
+    await after(0);
+    expect(again).toBe(false);
+    wakes.wake();
+    await after(0);
+    expect(again).toBe(true);
+  });
+});

@@ -8,10 +8,13 @@ export class Wakes {
   private closed = false;
   private timer: NodeJS.Timeout | undefined;
   private answer: ((again: boolean) => void) | undefined;
+  private news = Promise.withResolvers<void>();
 
   /** Says that there is something to do. */
   wake(): void {
     this.woken = true;
+    this.news.resolve();
+    this.news = Promise.withResolvers();
     this.settle();
   }
 
@@ -19,6 +22,14 @@ export class Wakes {
   close(): void {
     this.closed = true;
     this.settle();
+  }
+
+  /**
+   * Settles the next time there is something to do. Work that is under way looks at it, so that
+   * what is asked of one stream does not wait for the work of another to end.
+   */
+  asked(): Promise<void> {
+    return this.news.promise;
   }
 
   /**
