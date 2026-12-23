@@ -17,6 +17,15 @@ export function inconsistent(state: StreamState, event: StreamEvent): StreamStat
   return { status: "inconsistent", event: event.type, previous: state.status };
 }
 
+/**
+ * The log holds, after the events that gave this state, one that cannot be read. The stream stops
+ * there, as it does at an event that cannot follow: whatever comes after an event that nobody read
+ * means nothing, and a stream in this state takes no command.
+ */
+export function unreadable(state: StreamState): StreamState {
+  return { status: "inconsistent", event: undefined, previous: state.status };
+}
+
 /** Applies `next` when the stream is in the status the event expects. Otherwise the log is inconsistent. */
 export function from<Status extends StreamStatus>(
   state: StreamState,

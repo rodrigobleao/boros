@@ -161,7 +161,8 @@ export type Unfinished = Steady | Stopping;
  * - `merged`: nothing. Its change is in the trunk.
  * - `parked`: nothing. It is over, unless whoever answers for it takes it up again or lets its
  *   change in. Nothing is asked on its behalf, and nobody is asked.
- * - `inconsistent`: nothing. Its log holds an event that could not follow the previous ones.
+ * - `inconsistent`: nothing. Its log holds an event that could not follow the previous ones, or
+ *   one that could not be read at all.
  */
 type Doing =
   | { readonly status: "absent" }
@@ -176,7 +177,8 @@ type Doing =
     }
   | {
       readonly status: "inconsistent";
-      readonly event: StreamEvent["type"];
+      /** The event that could not follow. Nothing when it could not be read: nobody knows what it was. */
+      readonly event: StreamEvent["type"] | undefined;
       readonly previous: StreamStatus;
     };
 
