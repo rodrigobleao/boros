@@ -29,6 +29,14 @@ const FULL = ProjectConfigSchema.parse({
   improve: { perDay: 2, open: 3 },
 });
 
+/** A project that names only what a project must, and one gate. */
+const BARE = ProjectConfigSchema.parse({
+  id: "shop",
+  organization: "acme",
+  repository: "/repositories/shop.git",
+  gates: [{ name: "tests", command: ["run-the-tests"] }],
+});
+
 describe("the outline of a project", () => {
   it("says what a screen draws with, part by part", () => {
     expect(outlineOf(FULL)).toEqual({
@@ -65,7 +73,7 @@ describe("the outline of a project", () => {
   });
 
   it("leaves out what a project does not name, and says that it follows no remote and tells nobody", () => {
-    expect(outlineOf(TEST_PROJECT)).toStrictEqual({
+    expect(outlineOf(BARE)).toStrictEqual({
       id: "shop",
       organization: "acme",
       trunk: "main",

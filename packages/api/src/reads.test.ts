@@ -39,7 +39,7 @@ describe("the projects of this boros", () => {
         trunk: "main",
         followsRemote: false,
         gates: ["tests"],
-        notices: false,
+        notices: true,
       },
       {
         id: "blog",

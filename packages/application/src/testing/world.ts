@@ -56,7 +56,10 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   /** Every piece of work that was told to stop, and what a boros that died left under way outside. */
   readonly stopped: Work[] = [];
   left: Work[] = [];
-  /** Every notice that was delivered, in order. A notice delivered twice is here twice. */
+  /**
+   * Every notice that was delivered, in order, to a project that wants notices. A notice delivered
+   * twice is here twice; one announced for a project with no notices is not here at all.
+   */
   readonly notices: Notice[] = [];
   /** What delivering a notice does besides being recorded: nothing, unless a test makes it fail. */
   onNotice: (notice: Notice) => void = () => {};
@@ -250,7 +253,8 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
     return this.onMap(request);
   }
 
-  async announce(_project: ProjectConfig, notice: Notice): Promise<void> {
+  async announce(project: ProjectConfig, notice: Notice): Promise<void> {
+    if (!project.notices) return;
     this.onNotice(notice);
     this.notices.push(notice);
   }
