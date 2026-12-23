@@ -70,7 +70,9 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
                           let into the trunk, afterwards, a change that ended above what its
                           request lets in; with --commit, only if that is the commit that the
                           stream keeps; boros never waits for this
-  quota                   say how much of the plan of the runtime is used, without spending any
+  quota                   say how much of its plan each runtime that the routes of the policy
+                          send work to has used, without spending any, and name each runtime
+                          whose quota boros cannot read
   doctor [--json]         look at this machine and this installation, and say of each part whether
                           boros has what it needs there and what to do about what is wrong; it
                           changes nothing, spends nothing, and ends with 0 when nothing is wrong;

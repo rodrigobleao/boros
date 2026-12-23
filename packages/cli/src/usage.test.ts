@@ -8,6 +8,9 @@ const KEYS_HEADING = "  A project file is a JSON document that may name:";
 /** Where the meaning of a command, or of a key, starts on its line. */
 const MEANING_COLUMN = 26;
 
+/** The longest line of the entries of the commands from submit to doctor, which a new one keeps within. */
+const COMMAND_WIDTH_CHARS = 96;
+
 const LINES = USAGE.split("\n");
 
 /** The lines of the usage text from the heading of the keys of a project file to the end. */
@@ -31,6 +34,25 @@ describe("the usage text", () => {
     expect(USAGE).toContain("what ended above what its request lets into");
     expect(USAGE).toContain("stream keeps; boros never waits for this");
     expect(USAGE).not.toMatch(/waits to be let in|commit that waits/);
+  });
+
+  it("says that quota tells of every runtime the routes of the policy send work to, in the layout of the commands", () => {
+    const start = LINES.findIndex((line) => line.startsWith("  quota "));
+    expect(start).toBeGreaterThan(0);
+    const end = LINES.findIndex(
+      (line, index) => index > start && !line.startsWith(" ".repeat(MEANING_COLUMN)),
+    );
+    const entry = LINES.slice(start, end);
+    expect(entry.length).toBeGreaterThan(1);
+    expect(entry.join(" ").replace(/\s+/g, " ")).toContain(
+      "quota say how much of its plan each runtime that the routes of the policy send work to has used, without spending any, and name each runtime whose quota boros cannot read",
+    );
+    expect(USAGE).not.toContain("the plan of the runtime is used");
+    for (const line of entry) {
+      expect(line.charAt(MEANING_COLUMN - 1)).toBe(" ");
+      expect(line.charAt(MEANING_COLUMN)).not.toBe(" ");
+      expect(line.length).toBeLessThanOrEqual(COMMAND_WIDTH_CHARS);
+    }
   });
 
   it("starts with how boros is called", () => {
