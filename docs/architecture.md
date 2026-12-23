@@ -6,9 +6,10 @@ This is the map. It says where things live and which way dependencies point. The
 ## Layers
 
 ```
-  CLI, issues, API clients ──commands──▶  API  ──events──▶ clients
-                                          │
-                            ┌─────────────▼─────────────┐
+  HTTP clients ─────commands─────────────────▶  API  ──events──▶ HTTP clients
+                                                 │
+  CLI, issues ──────commands───────┐             │
+                            ┌──────▼─────────────▼──────┐
                             │        Application        │  use cases, processes,
                             │     ┌───────────────┐     │  definition of the ports
                             │     │    Kernel     │     │

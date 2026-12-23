@@ -16,7 +16,7 @@ plan. A request that brings its steps has none written for it.
 
 ## Stream
 
-The unit of execution: one branch, one workspace, one line of sessions, one writer at a time.
+The work of one request from its plan to the trunk, side by side with others: one workspace and one branch.
 
 ## Step
 
