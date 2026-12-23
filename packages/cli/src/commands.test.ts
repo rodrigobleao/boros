@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ProjectConfigSchema, reportOf, streamOf } from "@boros/application";
+import { ProjectConfigSchema, reportOf, runUntilIdle, streamOf } from "@boros/application";
 import {
   type FakeEnding,
   FakeInbox,
@@ -108,6 +108,24 @@ describe("the overview", () => {
   });
 });
 
+describe("the overview of a stream that reached the trunk", () => {
+  it("says that the request already held when its change changed no file, and only the commit otherwise", async () => {
+    const app = testApplication({});
+    app.world.onChange = (stream) =>
+      stream === books ? { paths: [], lines: 0 } : { paths: ["src/maps.ts"], lines: 4 };
+    await submit(app, TEST_PROJECT, RequestSchema.parse({ intent, stream: "books", steps }));
+    await submit(app, TEST_PROJECT, RequestSchema.parse({ intent, stream: "maps", steps }));
+    await runUntilIdle(app);
+
+    expect(await overview(app)).toEqual([
+      expect.stringMatching(
+        /^books {2}merged at [0-9a-f]{10}: the request already held, nothing was changed {2}\(2 sessions, /,
+      ),
+      expect.stringMatching(/^maps {2}merged at [0-9a-f]{10} {2}\(1 session, /),
+    ]);
+  });
+});
+
 describe("the overview of a stream whose step keeps failing", () => {
   const strongest = { runtime: "fake", model: "the-strongest" };
   const oneAttempt = PolicySchema.parse({ ...TEST_POLICY, maxAttemptsPerStep: 1 });
@@ -205,6 +223,14 @@ describe("the report as a person reads it", () => {
       "contender 1  0 steps handed over, 0 finished there",
       "contender 2  0 steps handed over, 0 finished there",
     ]);
+  });
+
+  it("says how many of the streams that merged changed nothing, and nothing of it when none did", () => {
+    const merged = { ...reportOf([]), streams: 3, merged: 3 };
+    expect(reportLines({ ...merged, mergedChangedNothing: 1 })[0]).toBe(
+      "streams   3: 3 merged (1 of them changed nothing: the request already held), 0 under way, 0 parked",
+    );
+    expect(reportLines(merged)[0]).toBe("streams   3: 3 merged, 0 under way, 0 parked");
   });
 
   it("says of a parked stream why in a few words, cut with a mark when a run said much more", async () => {

@@ -1,3 +1,4 @@
+import { StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { NoticeSchema } from "./notice.ts";
 import { runUntilIdle } from "./run.ts";
@@ -111,6 +112,22 @@ describe("the end of a stream", () => {
     expect(app.world.notices).toMatchObject([
       { ending: "parked", reason: "cancelled", openedBy: "the-request-of-ana" },
     ]);
+  });
+
+  it("says of work that changed no file that it changed nothing, and of work that changed files nothing of it", async () => {
+    const app = testApplication({});
+    app.world.onChange = (changed) =>
+      changed === "empty" ? { paths: [], lines: 0 } : { paths: ["src/search.ts"], lines: 4 };
+    await plan(app, StreamIdSchema.parse("empty"), oneStep);
+    await plan(app, StreamIdSchema.parse("full"), oneStep);
+    await runUntilIdle(app);
+
+    const empty = app.world.notices.find((notice) => notice.stream === "empty");
+    const full = app.world.notices.find((notice) => notice.stream === "full");
+    expect(empty).toMatchObject({ ending: "merged", changedNothing: true });
+    expect(full).toMatchObject({ ending: "merged" });
+    expect(full).not.toHaveProperty("changedNothing");
+    expect(NoticeSchema.parse(JSON.parse(JSON.stringify(empty)))).toEqual(empty);
   });
 
   it("is not told while the stream is still at work", async () => {

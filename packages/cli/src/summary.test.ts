@@ -69,6 +69,26 @@ describe("a summary, as a person reads it", () => {
     ]);
   });
 
+  it("says of a stream that reached the trunk and changed nothing that the request already held", () => {
+    const found = WorkSummarySchema.parse({
+      window,
+      merged: [
+        { stream: "books", intent: "Add books", commit: COMMIT, changedNothing: true, at: window.since + 1 },
+        { stream: "maps", commit: COMMIT, at: window.since + 2 },
+      ],
+      stopped: [],
+      aboveAutonomy: [],
+      assumptions: [],
+      checksThatChangedTheirMind: [],
+      consumed: { usage, sessions: 0 },
+    });
+    expect(summaryLines(found).slice(1, 4)).toEqual([
+      "reached the trunk:",
+      "  books (Add books)  commit aaaaaaaaaa: the request already held, nothing was changed",
+      "  maps  commit aaaaaaaaaa",
+    ]);
+  });
+
   it("shows of what was asked its first sentence, or as much of it as a line holds", () => {
     const eighty = "A request of exactly eighty characters, written with no full stop to end it at!!";
     const asked = (intent: string) =>

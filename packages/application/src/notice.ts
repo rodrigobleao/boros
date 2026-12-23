@@ -11,7 +11,7 @@ import {
   StreamIdSchema,
 } from "@boros/kernel";
 import { z } from "zod";
-import { openingOf, sessionsOf, stateOf, usageOf } from "./history.ts";
+import { changedNothing, openingOf, sessionsOf, stateOf, usageOf } from "./history.ts";
 import type { PendingEffect, StoredEvent } from "./ports.ts";
 
 /**
@@ -33,6 +33,11 @@ export const NoticeSchema = z.object({
   intent: IntentSchema.optional(),
   /** The commit of the trunk that holds the work, when it got there. */
   commit: CommitIdSchema.optional(),
+  /**
+   * Present on work that reached the trunk with a change that changes no file: the request already
+   * held, and nothing was changed. Whoever is told only that the work merged would think it was done.
+   */
+  changedNothing: z.literal(true).optional(),
   /** Why the stream stopped, when it did. */
   reason: ParkReasonSchema.optional(),
   detail: z.string().optional(),
@@ -58,7 +63,7 @@ export function noticeOf(pending: PendingEffect, history: readonly StoredEvent[]
     ending: state.status,
     ...(intent === undefined ? {} : { intent }),
     ...(state.status === "merged"
-      ? { commit: state.commit }
+      ? { commit: state.commit, ...(changedNothing(history) ? { changedNothing: true } : {}) }
       : { reason: state.reason, detail: state.detail }),
     sessions: sessionsOf(history),
     usage: usageOf(history),

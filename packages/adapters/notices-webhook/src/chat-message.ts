@@ -27,14 +27,16 @@ function escaped(text: string): string {
 
 /**
  * The notice as the text of a chat message: one line that says which stream and how it ended, and
- * for work that stopped, a second with why.
+ * for work that stopped, a second with why. Work in the trunk that changed nothing says so: the
+ * request already held.
  */
 export function chatMessageOf(notice: Notice): string {
   const stream = escaped(`${notice.project}/${notice.stream}`);
   const cost = costShown(notice.usage.costMicroUsd);
   if (notice.ending === "merged") {
     const commit = notice.commit === undefined ? "" : ` as ${notice.commit.slice(0, COMMIT_SHOWN_CHARS)}`;
-    return `Stream ${stream} is in the trunk${commit}. Cost: ${cost}.`;
+    const held = notice.changedNothing ? ": the request already held, nothing was changed" : "";
+    return `Stream ${stream} is in the trunk${commit}${held}. Cost: ${cost}.`;
   }
   const detail =
     notice.detail === undefined || firstLine(notice.detail) === ""

@@ -56,12 +56,16 @@ function afterwards(notice: Notice): string {
     : `This issue stays open. \`boros resume ${notice.stream}\` takes the stream up again.`;
 }
 
-/** What boros says in an issue when the stream of the issue is over. */
+/**
+ * What boros says in an issue when the stream of the issue is over. A stream that changed nothing
+ * says so, because the request already held: the issue is closed all the same.
+ */
 export function overComment(notice: Notice): string {
   const stream = `\`${notice.stream}\``;
   if (notice.ending === "merged") {
     const commit = notice.commit === undefined ? "" : `, as the commit ${notice.commit}`;
-    return `The work of the stream ${stream} is in the trunk${commit}.`;
+    const held = notice.changedNothing ? " The request already held, and nothing was changed." : "";
+    return `The work of the stream ${stream} is in the trunk${commit}.${held}`;
   }
   const detail = notice.detail?.trim() ?? "";
   return [

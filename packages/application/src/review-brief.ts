@@ -88,7 +88,35 @@ function flakedCheck(flaked: GateFailure | undefined): string {
  * with nothing done. The reviewer is asked to check the claim against the code, part by part.
  */
 const CHANGED_NOTHING =
-  "This stream changed no file, so the diff is empty. Its author says that the trunk already does what was asked. The one question of this review is whether the trunk already does all of what the request asks. Answer approve only when every part of the request is already done in the code. Otherwise answer reject, with one finding for each part that is not done, each naming the place in the code, its path and its line when there is one, that does that part or where it is missing.";
+  "This stream changed no file, so the diff is empty. Its author says that the trunk already does what was asked. The one question of this review is whether the trunk already does all of what the request asks.";
+
+/**
+ * The answer to that one question. It takes the place of the answer of any other review, whose
+ * rules are about what a diff did and would let an empty change through on the absence of problems.
+ */
+const CHANGED_NOTHING_ANSWER =
+  "Answer approve only when every part of the request is already done in the code. Otherwise answer reject, with one finding for each part that is not done, each naming the place in the code, its path and its line when there is one, that does that part or where it is missing.";
+
+/** An empty change that comes back was not changed to answer the findings: it still claims it all. */
+const CHANGED_NOTHING_AGAIN_FRAME =
+  "You are reviewing a change for another time before it enters the trunk of this repository. An earlier review found problems in it, and it comes back changing no file. You may read and run anything here, and change nothing.";
+
+/**
+ * A second reading of other work keeps to what the first one found. An empty change claims the
+ * whole request each time, so the whole request is read each time.
+ */
+const CHANGED_NOTHING_AGAIN =
+  "Look first at the problems of the earlier review. A part of the request that it did not raise, and that is not done, is a reason to reject all the same: the question is the whole request.";
+
+/** The first and the last words of the brief: who reads what, and how to answer. */
+function frameOf(again: boolean, changedNothing: boolean): { frame: string; answer: string } {
+  if (changedNothing) {
+    return again
+      ? { frame: CHANGED_NOTHING_AGAIN_FRAME, answer: `${CHANGED_NOTHING_AGAIN} ${CHANGED_NOTHING_ANSWER}` }
+      : { frame: FRAME, answer: CHANGED_NOTHING_ANSWER };
+  }
+  return again ? { frame: AGAIN_FRAME, answer: AGAIN_ANSWER } : { frame: FRAME, answer: ANSWER };
+}
 
 function checked(gates: readonly GateSpec[]): string {
   if (gates.length === 0) return "No automatic check ran on this change.";
@@ -104,19 +132,21 @@ export function reviewBriefOf(input: ReviewBriefInput): string {
   const { intent, steps, tier, trunk, gates, guidance } = input;
   const earlier = input.earlier ?? [];
   const again = earlier.length > 0;
+  const changedNothing = input.changedNothing === true;
+  const { frame, answer } = frameOf(again, changedNothing);
   const numbered = steps.map((title, index) => `${index + 1}. ${title}`).join("\n");
   return [
-    again ? AGAIN_FRAME : FRAME,
+    frame,
     `What the change is for:\n${intent}`,
     `The steps it was meant to carry out:\n${numbered}`,
     `See the whole change with: git diff ${trunk}...HEAD\nIts risk tier is ${tier}.`,
-    input.changedNothing ? CHANGED_NOTHING : "",
+    changedNothing ? CHANGED_NOTHING : "",
     checked(gates),
     flakedCheck(input.flaked),
     ownJudges(input.judges),
     guidance.trim(),
     again ? `The earlier review found these problems:\n${listed(earlier)}` : "",
-    again ? AGAIN_ANSWER : ANSWER,
+    answer,
   ]
     .filter((part) => part.length > 0)
     .join("\n\n");

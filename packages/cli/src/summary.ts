@@ -39,7 +39,8 @@ const letIn = (stream: string, head: string | undefined) =>
 export function summaryLines(found: WorkSummary): string[] {
   const { since, until } = found.window;
   const merged = found.merged.map(
-    (each) => `${named(each.stream, each.intent)}  commit ${short(each.commit)}`,
+    (each) =>
+      `${named(each.stream, each.intent)}  commit ${short(each.commit)}${each.changedNothing ? ": the request already held, nothing was changed" : ""}`,
   );
   const stopped = found.stopped.map(
     (each) => `${named(each.stream, each.intent)}  ${each.reason}: ${each.detail}`,

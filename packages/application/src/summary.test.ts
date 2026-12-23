@@ -1,7 +1,7 @@
 import { CommitIdSchema, InstantSchema, PolicySchema, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { runUntilIdle } from "./run.ts";
-import { summaryOf } from "./summary.ts";
+import { summaryOf, WorkSummarySchema } from "./summary.ts";
 import { handClock } from "./testing/clocks.ts";
 import { TEST_POLICY, type TestApplication, testApplication } from "./testing/fakes.ts";
 import { historyOf, oneStep, open, plan } from "./testing/requests.ts";
@@ -40,6 +40,24 @@ describe("the summary of what boros did over a window", () => {
       { stream: id("good"), intent: "Sell books", commit: app.world.trunk, at: at(5_000) },
     ]);
     expect(summary.stopped).toEqual([]);
+  });
+
+  it("says of a stream that reached the trunk with a change of no file that it changed nothing, and of others nothing", async () => {
+    const app = testApplication({ clock: handClock(5_000) });
+    app.world.onChange = (stream) =>
+      stream === id("empty") ? { paths: [], lines: 0 } : { paths: ["src/books.ts"], lines: 4 };
+    await plan(app, id("empty"), oneStep);
+    await plan(app, id("full"), oneStep);
+    await runUntilIdle(app);
+
+    const summary = summaryOf(await historiesOf(app, "empty", "full"), BEGINNING, FAR_AWAY);
+    const commit = expect.any(String);
+    expect(summary.merged).toEqual([
+      { stream: id("empty"), intent: "Sell books", commit, changedNothing: true, at: at(5_000) },
+      { stream: id("full"), intent: "Sell books", commit, at: at(5_000) },
+    ]);
+    // The summary is a document that the API answers: its schema reads back all of what it says.
+    expect(WorkSummarySchema.parse(JSON.parse(JSON.stringify(summary))).merged).toEqual(summary.merged);
   });
 
   it("leaves out a stream that reached the trunk before the window, and counts only what is inside", async () => {

@@ -8,7 +8,7 @@ import {
   totalTokens,
 } from "@boros/kernel";
 import { z } from "zod";
-import { refusalsNotRepeated, stateOf, usageOf } from "./history.ts";
+import { changedNothing, refusalsNotRepeated, stateOf, usageOf } from "./history.ts";
 import type { StoredEvent } from "./ports.ts";
 import { climbsOf, LadderReportSchema, ladderOf } from "./report-ladder.ts";
 
@@ -23,6 +23,8 @@ const middle = z.number().nonnegative().optional();
 export const WorkReportSchema = z.object({
   streams: count,
   merged: count,
+  /** Of the streams that reached the trunk, the ones whose change changes no file: the request already held. */
+  mergedChangedNothing: count,
   /** The streams that are still under way, or wait for something. */
   open: count,
   /** How many streams stopped without reaching the trunk, by the reason they gave. */
@@ -133,6 +135,7 @@ export function reportOf(
   return {
     streams: inTime.length,
     merged: merged.length,
+    mergedChangedNothing: merged.filter(changedNothing).length,
     open,
     parked,
     sessionsPerMerged: median(merged.map(sessionsIn)),

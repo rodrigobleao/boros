@@ -24,7 +24,14 @@ async function historiesOf(app: TestApplication, ...names: string[]) {
 
 describe("the report of the work of a project", () => {
   it("is all zeros, and no median, when there was no work", () => {
-    expect(reportOf([])).toMatchObject({ streams: 0, merged: 0, open: 0, parked: {}, reviewed: 0 });
+    expect(reportOf([])).toMatchObject({
+      streams: 0,
+      merged: 0,
+      mergedChangedNothing: 0,
+      open: 0,
+      parked: {},
+    });
+    expect(reportOf([]).reviewed).toBe(0);
     expect(reportOf([]).sessionsPerMerged).toBeUndefined();
   });
 
@@ -42,6 +49,29 @@ describe("the report of the work of a project", () => {
     const report = reportOf(await historiesOf(app, "good", "broken", "waiting"));
     expect(report).toMatchObject({ streams: 3, merged: 1, open: 1, parked: { attempts_exhausted: 1 } });
     expect(report).toMatchObject({ steps: 1, stepsAtFirstRun: 1, planned: 0 });
+  });
+
+  it("counts the streams that reached the trunk with a change that changed no file, by their last change", async () => {
+    const app = testApplication({});
+    const assessed = new Map<string, number>();
+    app.world.onChange = (stream) => {
+      const times = (assessed.get(stream) ?? 0) + 1;
+      assessed.set(stream, times);
+      const empty = stream === id("empty") || (stream === id("filled") && times === 1);
+      return empty ? { paths: [], lines: 0 } : { paths: ["src/search.ts"], lines: 4 };
+    };
+    let reviews = 0;
+    app.world.onReview = ({ workspace }) =>
+      workspace.stream === id("filled") && ++reviews === 1
+        ? { verdict: "reject", findings: [finding] }
+        : { verdict: "approve", findings: [] };
+    await plan(app, id("empty"), oneStep);
+    await plan(app, id("full"), oneStep);
+    await plan(app, id("filled"), oneStep);
+    await runUntilIdle(app);
+
+    const report = reportOf(await historiesOf(app, "empty", "full", "filled"));
+    expect(report).toMatchObject({ merged: 3, mergedChangedNothing: 1 });
   });
 
   it("gives the median of the streams that reached the trunk: sessions, tokens, cost and time", async () => {

@@ -11,7 +11,7 @@ import {
   TierSchema,
 } from "@boros/kernel";
 import { z } from "zod";
-import { ownOpening, refusalsNotRepeated, restingOn, stateOf } from "./history.ts";
+import { changedNothing, ownOpening, refusalsNotRepeated, restingOn, stateOf } from "./history.ts";
 import type { StoredEvent } from "./ports.ts";
 
 const count = z.number().int().nonnegative();
@@ -24,8 +24,19 @@ const intent = z.string().optional();
  */
 export const WorkSummarySchema = z.object({
   window: z.object({ since: InstantSchema, until: InstantSchema }),
-  /** The streams that reached the trunk inside the window, and at which commit. */
-  merged: z.array(z.object({ stream, intent, commit: CommitIdSchema, at: InstantSchema })),
+  /**
+   * The streams that reached the trunk inside the window, and at which commit. `changedNothing` is
+   * on the ones whose change changes no file: the request already held, and nothing was changed.
+   */
+  merged: z.array(
+    z.object({
+      stream,
+      intent,
+      commit: CommitIdSchema,
+      changedNothing: z.literal(true).optional(),
+      at: InstantSchema,
+    }),
+  ),
   /** The streams that are parked now and stopped inside the window, but for the ones of the next list. */
   stopped: z.array(
     z.object({ stream, intent, reason: ParkReasonSchema, detail: z.string(), at: InstantSchema }),
@@ -95,13 +106,21 @@ function consumedIn(history: readonly StoredEvent[], inWindow: Window): WorkSumm
 
 function mergedIn(history: readonly StoredEvent[], inWindow: Window): WorkSummary["merged"] {
   const intent = intentOf(history);
-  return history
-    .filter(inWindow)
-    .flatMap((event) =>
-      event.body.type === "StreamMerged"
-        ? [{ stream: event.meta.stream, intent, commit: event.body.commit, at: event.meta.occurredAt }]
-        : [],
-    );
+  // A stream merges once and its events end there, so its last assessment is of the merged change.
+  const nothing = changedNothing(history) ? { changedNothing: true as const } : {};
+  return history.filter(inWindow).flatMap((event) =>
+    event.body.type === "StreamMerged"
+      ? [
+          {
+            stream: event.meta.stream,
+            intent,
+            commit: event.body.commit,
+            ...nothing,
+            at: event.meta.occurredAt,
+          },
+        ]
+      : [],
+  );
 }
 
 /**

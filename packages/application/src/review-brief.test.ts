@@ -20,6 +20,10 @@ const ONE_QUESTION =
   "The one question of this review is whether the trunk already does all of what the request asks.";
 const EACH_PART =
   "Answer approve only when every part of the request is already done in the code. Otherwise answer reject, with one finding for each part that is not done, each naming the place in the code, its path and its line when there is one, that does that part or where it is missing.";
+const AGAIN_EMPTY_FRAME =
+  "You are reviewing a change for another time before it enters the trunk of this repository. An earlier review found problems in it, and it comes back changing no file. You may read and run anything here, and change nothing.";
+const WHOLE_REQUEST =
+  "Look first at the problems of the earlier review. A part of the request that it did not raise, and that is not done, is a reason to reject all the same: the question is the whole request.";
 
 const reviewer = { runtime: "other-family", model: "reader" };
 const withReviewer = PolicySchema.parse({
@@ -38,9 +42,35 @@ const finding = {
 describe("the brief of a review", () => {
   it("of a change that changes no file says the diff is empty and asks whether the trunk already does it all", async () => {
     const opening = reviewBriefOf({ ...change, changedNothing: true });
-    expect(opening).toContain(
-      `git diff main...HEAD\nIts risk tier is T0.\n\n${EMPTY_DIFF} Its author says that the trunk already does what was asked. ${ONE_QUESTION} ${EACH_PART}\n\nThese checks`,
+    expect(opening).toMatch(
+      /^You are reviewing a change before it enters the trunk of this repository\. Someone/,
     );
+    expect(opening).toContain(
+      `git diff main...HEAD\nIts risk tier is T0.\n\n${EMPTY_DIFF} Its author says that the trunk already does what was asked. ${ONE_QUESTION}\n\nThese checks`,
+    );
+    // The answer to the one question is the last word, and no other answer is asked for.
+    expect(opening).toMatch(new RegExp(`\\n\\n${EACH_PART.replaceAll(".", "\\.")}$`));
+    expect(opening).not.toContain("Answer approve when you found no problem");
+  });
+
+  it("of a change that comes back still changing no file asks again about the whole request, and only that", async () => {
+    const opening = reviewBriefOf({ ...change, changedNothing: true, earlier: [finding] });
+    expect(opening.startsWith(`${AGAIN_EMPTY_FRAME}\n\n`)).toBe(true);
+    expect(opening).toContain(`${ONE_QUESTION}\n\nThese checks`);
+    expect(opening).toContain(
+      "The earlier review found these problems:\n1. src/search.ts:3: Nothing filters the books by author.",
+    );
+    expect(opening.endsWith(`\n\n${WHOLE_REQUEST} ${EACH_PART}`)).toBe(true);
+    expect(opening).not.toContain("changed the work to answer them");
+    expect(opening).not.toContain("is not a reason to reject now");
+  });
+
+  it("of a change of files that comes back keeps to what the earlier review found", async () => {
+    const opening = reviewBriefOf({ ...change, earlier: [finding] });
+    expect(opening).toContain("its author changed the work to answer them");
+    expect(opening).toMatch(/is not a reason to reject now\.$/);
+    expect(opening).not.toContain(WHOLE_REQUEST);
+    expect(opening).not.toContain(AGAIN_EMPTY_FRAME);
   });
 
   it("of a change that changes files says nothing of an empty diff", async () => {
@@ -82,6 +112,21 @@ describe("the reviewer of a change that changes no file", () => {
     const [first, second] = app.world.requests.filter((request) => request.purpose === "review");
     expect(first?.brief.opening).toContain(EMPTY_DIFF);
     expect(second?.brief.opening).not.toContain(EMPTY_DIFF);
+    expect((await statusOf(app, stream)).status).toBe("merged");
+  });
+
+  it("is asked again about the whole request when the change comes back still changing no file", async () => {
+    const app = testApplication({ policy: withReviewer });
+    app.world.onChange = nothing;
+    let reviews = 0;
+    app.world.onReview = () =>
+      ++reviews === 1 ? { verdict: "reject", findings: [finding] } : { verdict: "approve", findings: [] };
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    const [, second] = app.world.requests.filter((request) => request.purpose === "review");
+    expect(second?.brief.opening.startsWith(AGAIN_EMPTY_FRAME)).toBe(true);
+    expect(second?.brief.opening.endsWith(`${WHOLE_REQUEST} ${EACH_PART}`)).toBe(true);
     expect((await statusOf(app, stream)).status).toBe("merged");
   });
 

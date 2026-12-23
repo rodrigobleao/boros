@@ -37,6 +37,19 @@ describe("the chat message of a notice, word for word", () => {
     expect(chatMessageOf(merged)).toBe("Stream shop/books is in the trunk as abcdef01ab. Cost: $1.23.");
   });
 
+  it("says of work in the trunk that changed nothing that the request already held, on the same line", () => {
+    const held = NoticeSchema.parse({
+      ...base,
+      ending: "merged",
+      commit: "abcdef01".repeat(5),
+      changedNothing: true,
+    });
+    expect(chatMessageOf(held)).toBe(
+      "Stream shop/books is in the trunk as abcdef01ab: the request already held, nothing was changed. Cost: $1.23.",
+    );
+    expect(chatMessageOf(merged)).not.toContain("already held");
+  });
+
   it("is two lines for parked work: the stream and the cost, then the reason and the first line of the detail", () => {
     expect(chatMessageOf(parked)).toBe(
       "Stream shop/books is parked. Cost: $1.23.\nReason: needs_authorization: The plan touches billing.",

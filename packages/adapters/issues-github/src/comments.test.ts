@@ -25,6 +25,12 @@ describe("what boros writes in an issue, word for word", () => {
     );
   });
 
+  it("says of work in the trunk that changed nothing that the request already held", () => {
+    expect(overComment(noticeOf({ stream, ending: "merged", commit: COMMIT, changedNothing: true }))).toBe(
+      `The work of the stream \`issue-12\` is in the trunk, as the commit ${COMMIT}. The request already held, and nothing was changed.`,
+    );
+  });
+
   it("says that the work is in the trunk when the notice names no commit", () => {
     expect(overComment(noticeOf({ stream, ending: "merged" }))).toBe(
       "The work of the stream `issue-12` is in the trunk.",

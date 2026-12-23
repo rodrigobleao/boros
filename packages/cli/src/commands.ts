@@ -5,6 +5,7 @@ import {
   type Asker,
   askForWork,
   type CommandResult,
+  changedNothing,
   type ProjectConfig,
   type Steering,
   standingOf,
@@ -103,10 +104,13 @@ function waiting(hold: Hold | undefined): string {
   return `, waiting for ${hold.runtime} until ${new Date(hold.until).toISOString()}: ${hold.why}`;
 }
 
-function describeState(state: StreamState): string {
+/** What a merged stream whose change changes no file did: nothing, because the request already held. */
+const HELD_ALREADY = "the request already held, nothing was changed";
+
+function describeState(state: StreamState, nothingChanged: boolean): string {
   switch (state.status) {
     case "merged":
-      return `merged at ${state.commit.slice(0, SHORT_COMMIT_CHARS)}`;
+      return `merged at ${state.commit.slice(0, SHORT_COMMIT_CHARS)}${nothingChanged ? `: ${HELD_ALREADY}` : ""}`;
     case "parked":
       return `parked: ${state.reason}. ${shortened(state.detail, MAX_STATUS_DETAIL_CHARS)}`;
     case "ready":
@@ -139,9 +143,9 @@ function describeState(state: StreamState): string {
 export async function overview(app: Application): Promise<string[]> {
   const lines: string[] = [];
   for (const project of app.projects.all()) {
-    for (const { id, state, sessions, usage } of await streamsOf(app, project)) {
+    for (const { id, state, history, sessions, usage } of await streamsOf(app, project)) {
       const consumed = sessions === 0 ? "" : `  (${usageShown(sessions, usage)})`;
-      lines.push(`${id}  ${describeState(state)}${consumed}`);
+      lines.push(`${id}  ${describeState(state, changedNothing(history))}${consumed}`);
     }
   }
   return lines;
@@ -179,6 +183,10 @@ function ladderLines({ attempts, diagnosis, rescue, contenders, replan }: WorkRe
 export function reportLines(found: WorkReport): string[] {
   const parked = Object.entries(found.parked).map(([reason, count]) => `${count} ${reason}`);
   const stopped = parked.length === 0 ? "0 parked" : `parked: ${parked.join(", ")}`;
+  const held =
+    found.mergedChangedNothing === 0
+      ? ""
+      : ` (${found.mergedChangedNothing} of them changed nothing: the request already held)`;
   const median = [
     shown(found.sessionsPerMerged, (value) => counted(value, "session")),
     shown(found.tokensPerMerged, (value) => `${tokensShown(value)} tokens`),
@@ -186,7 +194,7 @@ export function reportLines(found: WorkReport): string[] {
     shown(found.msToMerge, (value) => `${durationShown(value)} to the trunk`),
   ];
   return [
-    `streams   ${found.streams}: ${found.merged} merged, ${found.open} under way, ${stopped}`,
+    `streams   ${found.streams}: ${found.merged} merged${held}, ${found.open} under way, ${stopped}`,
     `median    ${found.merged === 0 ? "no stream reached the trunk yet" : median.join(", ")}`,
     `reviews   ${counted(found.reviewed, "change")} read, ${found.approvedAtFirstReading} approved at the first reading`,
     `steps     ${found.steps} committed, ${found.stepsAtFirstRun} at their first run`,
