@@ -56,13 +56,16 @@ export function refusalOf(opening: string, error: z.ZodError): string {
 }
 
 /**
- * Until when to wait for a runtime: the instant it gave when it is still to come, and otherwise a
- * pause, which is the interval of the policy when the runtime said nothing at all.
+ * Until when to wait for a runtime: the instant it gave when it is still to come, but never later
+ * than the longest hold of the policy from now, since a limit may be lifted before the instant a
+ * runtime named. Otherwise a pause, which is the interval of the policy when the runtime said
+ * nothing at all.
  */
 export function waitUntil(app: Pick<Application, "clock" | "policy">, told: Instant | undefined): Instant {
   const now = app.clock.now();
   if (told === undefined) return InstantSchema.parse(now + app.policy.quota.retryMinutes * MS_PER_MINUTE);
-  return told > now ? told : InstantSchema.parse(now + SHORTEST_POSTPONEMENT_MS);
+  const longest = now + app.policy.quota.longestHoldMinutes * MS_PER_MINUTE;
+  return InstantSchema.parse(told > now ? Math.min(told, longest) : now + SHORTEST_POSTPONEMENT_MS);
 }
 
 /**

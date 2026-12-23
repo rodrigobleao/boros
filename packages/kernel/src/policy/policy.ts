@@ -61,6 +61,15 @@ const MIN_QUOTA_RETRY_MINUTES = 1;
 const DEFAULT_QUOTA_RETRY_MINUTES = 10;
 const MAX_QUOTA_RETRY_MINUTES = 240;
 
+/** A minute, the shortest pause after any refusal: a shorter hold would ask a refusing runtime in a loop. */
+const MIN_LONGEST_HOLD_MINUTES = 1;
+
+/** An hour of idling at most before a runtime on hold is asked again, in case its limit was lifted early. */
+const DEFAULT_LONGEST_HOLD_MINUTES = 60;
+
+/** A day, the longest wait before a stopped stream is taken up again: no hold outlasts that either. */
+const MAX_LONGEST_HOLD_MINUTES = 1_440;
+
 const MIN_REVIEW_ROUNDS = 1;
 
 /**
@@ -180,6 +189,17 @@ const QuotaSchema = z
       .min(MIN_QUOTA_RETRY_MINUTES)
       .max(MAX_QUOTA_RETRY_MINUTES)
       .default(DEFAULT_QUOTA_RETRY_MINUTES),
+    /**
+     * The longest that a runtime is held, counted from its refusal. A runtime that names a later
+     * instant, as a weekly limit does, is asked again after this long, since its limit may be lifted
+     * before that instant.
+     */
+    longestHoldMinutes: z
+      .number()
+      .int()
+      .min(MIN_LONGEST_HOLD_MINUTES)
+      .max(MAX_LONGEST_HOLD_MINUTES)
+      .default(DEFAULT_LONGEST_HOLD_MINUTES),
   })
   .readonly();
 

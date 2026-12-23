@@ -111,7 +111,8 @@ describe("a runtime that cannot take work", () => {
     const clock = handClock();
     const oneAtATime = PolicySchema.parse({ ...TEST_POLICY, maxConcurrentStreams: 1 });
     const app = testApplication({ clock, policy: oneAtATime });
-    const resetsAt = clock.now() + 90 * MS_PER_MINUTE;
+    // Sooner than the longest hold of the policy, so the instant is waited for exactly.
+    const resetsAt = clock.now() + 30 * MS_PER_MINUTE;
     refuseOnce(app, resetsAt);
     const other = StreamIdSchema.parse("stream-2");
     await plan(app, stream, oneStep);
@@ -127,7 +128,7 @@ describe("a runtime that cannot take work", () => {
     expect(app.world.log).toEqual(["run stream-1 step 0 attempt 1"]);
     expect(await nextWake(app)).toBe(resetsAt);
 
-    clock.advance(90 * MS_PER_MINUTE);
+    clock.advance(30 * MS_PER_MINUTE);
     await runUntilIdle(app);
 
     expect(await nextWake(app)).toBeUndefined();
@@ -137,6 +138,58 @@ describe("a runtime that cannot take work", () => {
       "merged",
       "merged",
     ]);
+  });
+
+  it("is asked again after the longest hold of the policy when it names an instant days away", async () => {
+    const clock = handClock();
+    const app = testApplication({ clock });
+    const weekFromNow = clock.now() + 7 * 24 * 60 * MS_PER_MINUTE;
+    let refusals = 2;
+    app.world.onRun = () =>
+      refusals-- > 0
+        ? { kind: "postponed", why: "weekly limit", until: InstantSchema.parse(weekFromNow) }
+        : { kind: "succeeded", summary: "done" };
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    const firstHold = clock.now() + 60 * MS_PER_MINUTE;
+    expect(await statusOf(app, stream)).toMatchObject({
+      status: "ready",
+      attempt: 1,
+      hold: { until: firstHold },
+    });
+    expect(await nextWake(app)).toBe(firstHold);
+    expect(app.world.log).toEqual(["run stream-1 step 0 attempt 1"]);
+
+    clock.advance(60 * MS_PER_MINUTE);
+    await runUntilIdle(app);
+
+    const secondHold = clock.now() + 60 * MS_PER_MINUTE;
+    expect(app.world.log).toEqual(["run stream-1 step 0 attempt 1", "run stream-1 step 0 attempt 1"]);
+    expect(await statusOf(app, stream)).toMatchObject({
+      status: "ready",
+      attempt: 1,
+      hold: { until: secondHold },
+    });
+    expect(await nextWake(app)).toBe(secondHold);
+
+    clock.advance(60 * MS_PER_MINUTE);
+    await runUntilIdle(app);
+
+    expect(app.world.requests).toHaveLength(3);
+    expect(await nextWake(app)).toBeUndefined();
+    expect((await statusOf(app, stream)).status).toBe("merged");
+  });
+
+  it("is held no longer than the longest hold that the policy sets", async () => {
+    const clock = handClock();
+    const policy = PolicySchema.parse({ ...TEST_POLICY, quota: { longestHoldMinutes: 45 } });
+    const app = testApplication({ clock, policy });
+    refuseOnce(app, clock.now() + 46 * MS_PER_MINUTE);
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    expect(await nextWake(app)).toBe(clock.now() + 45 * MS_PER_MINUTE);
   });
 
   it("is asked again after the interval of the policy when it did not say until when", async () => {

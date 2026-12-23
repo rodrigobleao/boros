@@ -14,7 +14,7 @@ describe("the policy", () => {
       maxConcurrentStreams: 2,
       routes: { ...routes, compete: [] },
       budget: { runUsd: 10, streamUsd: 50, runMinutes: 30 },
-      quota: { retryMinutes: 10 },
+      quota: { retryMinutes: 10, longestHoldMinutes: 60 },
       revisit: { times: 2, afterMinutes: 10 },
       risk: expect.objectContaining({ otherwise: "T1", largeChangeLines: 400, autonomy: "T2" }),
       gates: { rerunsOnFailure: 1 },
@@ -34,6 +34,9 @@ describe("the policy", () => {
     refuses({ budget: { streamUsd: 1_001 } });
     refuses({ budget: { runMinutes: 0 } });
     refuses({ quota: { retryMinutes: 0 } });
+    refuses({ quota: { longestHoldMinutes: 0 } });
+    refuses({ quota: { longestHoldMinutes: 1_441 } });
+    refuses({ quota: { longestHoldMinutes: 1.5 } });
     refuses({ gates: { rerunsOnFailure: -1 } });
     refuses({ gates: { rerunsOnFailure: 4 } });
     refuses({ gates: { rerunsOnFailure: 0.5 } });
@@ -56,6 +59,8 @@ describe("the policy", () => {
     accepts({ maxAttemptsPerStep: 1, maxConcurrentStreams: 16 });
     accepts({ maxAttemptsPerStep: 5, maxConcurrentStreams: 1 });
     accepts({ budget: { runUsd: 0.05, streamUsd: 1_000, runMinutes: 240 } });
+    accepts({ quota: { longestHoldMinutes: 1 } });
+    accepts({ quota: { longestHoldMinutes: 1_440 } });
     accepts({ gates: { rerunsOnFailure: 0 } });
     accepts({ gates: { rerunsOnFailure: 3 } });
     accepts({ replan: { times: 0 } });
