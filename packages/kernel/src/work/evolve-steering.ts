@@ -1,14 +1,26 @@
 import { type EventOf, from, inconsistent } from "./evolution.ts";
 import { resumed } from "./resume.ts";
-import { isAtWork, isUnfinished, type StreamState } from "./state.ts";
+import { isAtWork, isUnfinished, needsAuthorization, type StreamState, stoppedFor } from "./state.ts";
 
 /** What becomes of a stream that stops, is told to stop, is taken up again or is let in. */
 
 /**
  * A stream with work ahead of it may be parked at any moment: while work is under way, or when it
- * would need a run it cannot pay for. It keeps where it stopped.
+ * would need a run it cannot pay for. It keeps where it stopped. A parked stream that is cancelled
+ * stays where it is, with the words of whoever cancelled it, and keeps why it had stopped: going on
+ * means the same, and a change that was waiting for an authorization still needs one.
  */
 export function afterParked(state: StreamState, event: EventOf<"StreamParked">): StreamState {
+  if (state.status === "parked" && event.reason === "cancelled") {
+    const { at } = state;
+    return {
+      status: "parked",
+      reason: event.reason,
+      detail: event.detail,
+      at,
+      cancelledFrom: stoppedFor(state),
+    };
+  }
   if (!isUnfinished(state)) return inconsistent(state, event);
   const at = state.status === "stopping" ? state.at : state;
   return { status: "parked", reason: event.reason, detail: event.detail, at };
@@ -39,7 +51,7 @@ export function afterWorkStopped(state: StreamState, event: EventOf<"WorkStopped
  */
 export function afterResumed(state: StreamState, event: EventOf<"StreamResumed">): StreamState {
   return from(state, "parked", event, (parked) =>
-    parked.reason === "needs_authorization" ? inconsistent(parked, event) : resumed(parked),
+    needsAuthorization(parked) ? inconsistent(parked, event) : resumed(parked),
   );
 }
 

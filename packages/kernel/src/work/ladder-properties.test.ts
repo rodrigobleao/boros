@@ -9,7 +9,7 @@ import type { StreamEvent } from "./events.ts";
 import { failureOf } from "./ladder.ts";
 import { FIRST_ATTEMPT, type ParkReason, type Plan } from "./plan.ts";
 import type { Feedback } from "./run.ts";
-import { isOver, type Progress, type StreamState } from "./state.ts";
+import { isOver, type Progress, type StreamState, stoppedFor } from "./state.ts";
 
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 
@@ -85,11 +85,15 @@ function untilOver(from: StreamState, steps: Plan, limits: Policy, lucks: readon
  */
 const USED_UP: readonly ParkReason[] = ["attempts_exhausted", "budget_exhausted", "review_not_converging"];
 
-/** Whether an event of a turn gives the stream every rung anew: a new plan, or being taken up after it used them up. */
+/**
+ * Whether an event of a turn gives the stream every rung anew: a new plan, or being taken up after
+ * it used them up. A stream that its owner cancelled once it was parked is taken up as it would
+ * have been without the cancel.
+ */
 function givesAnew(turn: Turn, event: StreamEvent): boolean {
   if (event.type === "StreamReplanned") return true;
   const { before } = turn;
-  return event.type === "StreamResumed" && before.status === "parked" && USED_UP.includes(before.reason);
+  return event.type === "StreamResumed" && before.status === "parked" && USED_UP.includes(stoppedFor(before));
 }
 
 /** The rungs that were taken, span by span: a span ends where the stream is given every rung anew. */

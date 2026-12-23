@@ -25,7 +25,9 @@ started a moment after. And whoever lets a risky change in has to know which com
   new number, and a report of the old one answers nothing.
 - **Cancelling parks the stream and gives up what it waited for in one transaction**, so nothing carries
   that out later. Then the work under way is ended. A stream that is entering the trunk is not cancelled:
-  the trunk may already hold it.
+  the trunk may already hold it. A parked stream may be cancelled: it stays where it is, is never taken
+  up again by boros, and a cancelled one that needed authorization still needs it. The cancel gave
+  that change up, so authorize refuses it too, and only a new request brings it again.
 - **A stream that an agent works for is told to stop first, and parked by the last word of that work.**
   The run is told, says what it consumed and ends, and is ended if it does not. Its report parks the
   stream whatever it says of the work. So what a stopped session consumed counts against the budget of

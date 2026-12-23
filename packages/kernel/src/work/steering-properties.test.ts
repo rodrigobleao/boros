@@ -5,17 +5,19 @@ import { plan, policy } from "../testing/arbitraries.ts";
 import { answers, apply, askOf, type Turn, walk } from "../testing/walk.ts";
 import type { StreamCommand } from "./commands.ts";
 import { spentBy, startsASession } from "./resume.ts";
-import { isAtWork, isUnfinished, type Steady } from "./state.ts";
+import { isAtWork, isUnfinished, needsAuthorization, type Steady } from "./state.ts";
 
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 
 describe("a stream that is told to stop, whatever it is doing", () => {
-  it("stops exactly when it has work ahead of it, is not entering the trunk and was not told already", async () => {
+  it("stops exactly when it has work ahead of it or is parked, is not entering the trunk and was not told already", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         for (const { before, command, events } of walk(steps, limits, picks, true)) {
           if (command.type !== "CancelStream") continue;
-          const stops = isUnfinished(before) && !["integrating", "stopping"].includes(before.status);
+          const parked = before.status === "parked";
+          const told = (parked && before.reason === "cancelled") || before.status === "stopping";
+          const stops = (isUnfinished(before) || parked) && before.status !== "integrating" && !told;
           expect(events.length > 0).toBe(stops);
         }
       }),
@@ -26,7 +28,8 @@ describe("a stream that is told to stop, whatever it is doing", () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         for (const { before, command, events, after } of walk(steps, limits, picks, true)) {
-          if (command.type !== "CancelStream" || events.length === 0) continue;
+          // A stream that was parked already stays where it was: see the properties of a cancel.
+          if (command.type !== "CancelStream" || events.length === 0 || before.status === "parked") continue;
           // Where the record of its change is seen is no part of where it was: the stream keeps that beside it.
           const { record, ...doing } = before;
           const expected = isAtWork(before)
@@ -128,7 +131,7 @@ describe("a stream that is taken up again, whatever stopped it", () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         for (const { before, command, events } of walk(steps, limits, picks, true)) {
-          const waits = before.status === "parked" && before.reason === "needs_authorization";
+          const waits = before.status === "parked" && needsAuthorization(before);
           if (waits && command.type === "ResumeStream") expect(events).toEqual([]);
         }
       }),

@@ -80,6 +80,11 @@ describe("a stream, whatever is asked of it and in whatever order", () => {
         for (const turn of walk(steps, limits, picks, true)) {
           if (!isOver(turn.before) || turn.events.length === 0) continue;
           expect(turn.before.status).toBe("parked");
+          // A cancel leaves a parked stream where it is: only its reason changes.
+          if (turn.command.type === "CancelStream") {
+            expect(turn.after).toMatchObject({ status: "parked", reason: "cancelled" });
+            continue;
+          }
           expect(["ResumeStream", "AuthorizeStream"]).toContain(turn.command.type);
         }
       }),

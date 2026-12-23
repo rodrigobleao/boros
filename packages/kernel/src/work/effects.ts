@@ -24,7 +24,7 @@ import {
   GateFailureSchema,
   RouteSchema,
 } from "./run.ts";
-import type { StreamState } from "./state.ts";
+import { isOver, type StreamState } from "./state.ts";
 
 /** What every effect says first: which ask of the stream it is, for the report to name. */
 const asked = { ask: AskSchema };
@@ -287,14 +287,14 @@ export function effectsOf(after: StreamState, event: StreamEvent): Effect[] {
 /**
  * What a decision calls for. A decision is one or more events that happen together, and only its
  * last event calls for anything, in the state the decision ends in: an event that is followed by
- * another was overtaken by it. A change that is assessed and parked in the same decision is parked,
- * and nothing is asked of the outside world on its behalf.
+ * another was overtaken by it. A change assessed and parked at once is parked, and asks nothing.
+ * The end of a stream is announced once: a parked stream that is cancelled was told already.
  */
 export function effectsAfter(
   before: StreamState,
   events: readonly StreamEvent[],
 ): { readonly state: StreamState; readonly effects: Effect[] } {
   const state = events.reduce(evolve, before);
-  const last = events.at(-1);
+  const last = isOver(before) && isOver(state) ? undefined : events.at(-1);
   return { state, effects: last ? effectsOf(state, last) : [] };
 }

@@ -39,6 +39,23 @@ describe("the end of a stream", () => {
     expect(app.world.notices[0]).not.toHaveProperty("commit");
   });
 
+  it("is told once for a stream that was parked and then cancelled, as it was when it stopped", async () => {
+    const app = testApplication({});
+    app.world.onIntegrate = () => {
+      throw new Error("The remote did not answer.");
+    };
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+    expect(await tell(app, stream, { type: "CancelStream", why: "Dropped." })).toMatchObject({
+      kind: "accepted",
+    });
+    await runUntilIdle(app);
+
+    expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "cancelled" });
+    expect(app.world.notices).toMatchObject([{ ending: "parked", reason: "effect_failed" }]);
+    expect(await app.store.transaction((tx) => tx.pendingEffects())).toEqual([]);
+  });
+
   it("is told again when the telling fails, under the same id, until it gets through: no trouble is told", async () => {
     const troubles = new RecordedTroubles();
     const app = testApplication({ troubles });

@@ -48,6 +48,38 @@ describe("what the summary says of a stream that is parked", () => {
     expect(summaryOf(histories, BEGINNING, at(4_999)).aboveAutonomy).toEqual([]);
   });
 
+  it("tells a parked stream that was cancelled later in the window it stopped in, and in no later one", async () => {
+    const clock = handClock(5_000);
+    const app = testApplication({ policy: withReviewer, clock });
+    app.world.onChange = () => ({ paths: [".env.production"], lines: 1 });
+    await plan(app, id("held"), oneStep);
+    await runUntilIdle(app);
+    clock.advance(1_000);
+    await tell(app, id("held"), { type: "CancelStream", why: "Kept elsewhere." });
+    const histories = await historiesOf(app, "held");
+
+    // It no longer waits for anyone to let it in: it is among the stopped, as cancelled.
+    expect(summaryOf(histories, at(5_000), at(5_000))).toMatchObject({
+      stopped: [{ stream: id("held"), reason: "cancelled", detail: "Kept elsewhere.", at: at(5_000) }],
+      aboveAutonomy: [],
+    });
+    expect(summaryOf(histories, at(5_001), FAR_AWAY)).toMatchObject({ stopped: [], aboveAutonomy: [] });
+  });
+
+  it("tells a stream in the window it was parked in, not in the one it was asked in", async () => {
+    const clock = handClock(5_000);
+    const app = testApplication({ clock });
+    await plan(app, id("late"), oneStep);
+    clock.advance(1_000);
+    await tell(app, id("late"), { type: "CancelStream", why: "Not now." });
+    const histories = await historiesOf(app, "late");
+
+    expect(summaryOf(histories, at(5_000), at(5_000)).stopped).toEqual([]);
+    expect(summaryOf(histories, at(6_000), at(6_000)).stopped).toMatchObject([
+      { stream: id("late"), reason: "cancelled", detail: "Not now.", at: at(6_000) },
+    ]);
+  });
+
   it("does not tell as stopped a stream that was stopped and then taken up again, and reached the trunk", async () => {
     const app = testApplication({ clock: handClock(5_000) });
     await plan(app, id("again"), oneStep);

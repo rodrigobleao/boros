@@ -23,7 +23,7 @@ const REFUSALS: Readonly<Record<Rejection["reason"], string>> = {
   stale_report: "The stream is not waiting for this.",
   too_late: "The stream is entering the trunk, and may already be there.",
   needs_authorization:
-    "The change of the stream is above what its request lets into the trunk by itself. Taking the stream up again does not let it in: authorize does.",
+    "The change of the stream is above what its request lets into the trunk by itself. Taking the stream up again does not let it in: authorize does, unless the stream was cancelled, and then only a new request does.",
   budget_exhausted: "The stream spent what it may. Give it more in the policy before taking it up again.",
   another_commit: "The commit that was named is not the one that the stream keeps.",
 };

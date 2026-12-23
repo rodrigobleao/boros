@@ -74,6 +74,11 @@ describe("the change of a stream, whatever is asked of it and in whatever order"
         for (const turn of walk(steps, limits, picks, true)) {
           const waits = turn.before.status === "parked" && turn.before.reason === "needs_authorization";
           if (!waits || turn.events.length === 0) continue;
+          // A cancel gives the change up: it stays parked, and lets nothing in.
+          if (turn.command.type === "CancelStream") {
+            expect(turn.after).toMatchObject({ status: "parked", reason: "cancelled" });
+            continue;
+          }
           expect(turn.command.type).toBe("AuthorizeStream");
           expect(turn.after).toMatchObject({ status: "integrating", head: headOf(turn.before) });
         }

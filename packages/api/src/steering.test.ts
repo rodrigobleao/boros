@@ -65,9 +65,12 @@ describe("stopping a stream through the API", () => {
 
     expect([first.status, second.status]).toEqual([200, 200]);
     expect(await viewIn(second)).toMatchObject({ status: "parked", reason: "cancelled" });
+    // Without the key it is another order, and a stream that is cancelled already takes it with no change.
     const again = await served.call("ana", "POST", `${search}/cancel`, {});
-    expect(again.status).toBe(409);
-    expect((await problemIn(again)).detail).toBe("The stream is not waiting for this. It is parked.");
+    expect(again.status).toBe(200);
+    expect(await viewIn(again)).toMatchObject({ status: "parked", reason: "cancelled" });
+    const history = HistorySchema.parse(await (await served.call("ana", "GET", `${search}/events`)).json());
+    expect(history.events.filter(({ body }) => body.type === "StreamParked")).toHaveLength(1);
   });
 
   it("is another order when the same key comes with another word", async () => {
@@ -123,7 +126,7 @@ describe("taking a stream up again through the API", () => {
     const refused = await served.call("ana", "POST", `${search}/resume`);
     expect(refused.status).toBe(409);
     expect((await problemIn(refused)).detail).toBe(
-      "The change of the stream is above what its request lets into the trunk by itself. Taking the stream up again does not let it in: authorize does. It is parked.",
+      "The change of the stream is above what its request lets into the trunk by itself. Taking the stream up again does not let it in: authorize does, unless the stream was cancelled, and then only a new request does. It is parked.",
     );
   });
 });

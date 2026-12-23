@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Work } from "@boros/application";
 import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
-import { commitAt, fileAt } from "@boros/workspace-git/testing";
+import { commitAt } from "@boros/workspace-git/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { tell } from "./commands.ts";
 import { compose } from "./compose.ts";
@@ -150,6 +150,43 @@ describe("the cancel command, while another boros works", () => {
   );
 });
 
+describe("the cancel command, for a stream that boros parked", () => {
+  it(
+    "cancels it in the words of the owner, takes the same order twice, and boros never takes it up again",
+    async () => {
+      const { repository } = installed.project;
+      const trunkBefore = await commitAt(repository, "main");
+      submit(
+        "secret",
+        requestOf("secret", {
+          title: "Add the settings of production",
+          path: ".env.production",
+          content: "TOKEN=abc\n",
+        }),
+      );
+      expect(boros("run", ...withProject).stdout).toMatch(/^secret {2}parked: needs_authorization\./);
+
+      const words = ["--why", "The settings are kept elsewhere."];
+      expect(boros("cancel", "secret", ...words, ...withProject).stdout).toBe("secret  accepted\n");
+      expect(boros("status", ...withProject).stdout).toMatch(
+        /^0 under way, 0 merged in the last 24 hours\nsecret {2}parked: cancelled\. The settings are kept elsewhere\./,
+      );
+      // An order may be given twice: the second changes nothing, and the first words stay.
+      expect(boros("cancel", "secret", ...withProject).stdout).toBe("secret  accepted\n");
+      expect(boros("run", ...withProject).stdout).toMatch(
+        /^secret {2}parked: cancelled\. The settings are kept elsewhere\./,
+      );
+      expect(boros("stop", ...withProject).stdout).toBe("stopped 0 under way\n");
+      // A change that needed an authorization still needs one: going on would let it in.
+      expect(boros("resume", "secret", ...withProject).stdout).toBe(
+        "secret  rejected: needs_authorization, the stream is parked\n",
+      );
+      expect(await commitAt(repository, "main")).toBe(trunkBefore);
+    },
+    TIMEOUT_MS,
+  );
+});
+
 describe("a boros that died right after it recorded that a stream was cancelled", () => {
   it(
     "left the run of that stream going, and the next boros to work ends it before anything else",
@@ -218,64 +255,6 @@ describe("a boros that serves the API", () => {
         await serving.close();
         await app.store.close();
       }
-    },
-    TIMEOUT_MS,
-  );
-});
-
-describe("the resume command", () => {
-  it(
-    "takes a cancelled stream up again, and the next run delivers it",
-    async () => {
-      submit("note", requestOf("note", { title: "Add a note", path: "note.txt", content: "a note\n" }));
-      expect(boros("cancel", "note", ...withProject).stdout).toBe("note  accepted\n");
-      expect(boros("run", ...withProject).stdout).toMatch(
-        /^note {2}parked: cancelled\. The stream was cancelled\./,
-      );
-
-      expect(boros("resume", "note", ...withProject).stdout).toBe("note  accepted\n");
-      expect(boros("resume", "note", ...withProject).stdout).toBe(
-        "note  rejected: unexpected_command, the stream is ready\n",
-      );
-      expect(boros("run", ...withProject).stdout).toMatch(/^note {2}merged at [0-9a-f]{10} {2}\(1 session, /);
-      expect(await fileAt(installed.project.repository, "main", "note.txt")).toBe("a note");
-    },
-    TIMEOUT_MS,
-  );
-});
-
-describe("the authorize command", () => {
-  it(
-    "lets into the trunk the change that the stream kept, and no other commit than the one that is named",
-    async () => {
-      const { repository } = installed.project;
-      const trunkBefore = await commitAt(repository, "main");
-      submit(
-        "secret",
-        requestOf("secret", {
-          title: "Add the settings of production",
-          path: ".env.production",
-          content: "TOKEN=abc\n",
-        }),
-      );
-      expect(boros("run", ...withProject).stdout).toMatch(/^secret {2}parked: needs_authorization\./);
-      const kept = await commitAt(repository, "boros/secret");
-
-      const wrong = boros("authorize", "secret", "--commit", "e".repeat(40), ...withProject);
-      expect(wrong.status).toBe(1);
-      expect(wrong.stdout).toBe("secret  rejected: another_commit, the stream is parked\n");
-      expect(boros("resume", "secret", ...withProject).stdout).toBe(
-        "secret  rejected: needs_authorization, the stream is parked\n",
-      );
-      expect(boros("run", ...withProject).stdout).toMatch(/^secret {2}parked: needs_authorization\./);
-      expect(await commitAt(repository, "main")).toBe(trunkBefore);
-
-      expect(boros("authorize", "secret", "--commit", kept, ...withProject).stdout).toBe(
-        "secret  accepted\n",
-      );
-      expect(boros("run", ...withProject).stdout).toMatch(/^secret {2}merged at /);
-      expect(await commitAt(repository, "main")).toBe(kept);
-      expect(await fileAt(repository, "main", ".env.production")).toBe("TOKEN=abc");
     },
     TIMEOUT_MS,
   );

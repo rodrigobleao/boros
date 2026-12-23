@@ -168,6 +168,12 @@ type Doing =
       readonly detail: string;
       /** Where the stream was when it stopped, which is where it goes on from if it is taken up again. */
       readonly at: Steady;
+      /**
+       * Set when the stream was parked already when it was cancelled: why it had stopped then. Going
+       * on means what it meant before the cancel, and a change that waited for an authorization
+       * still waits for one.
+       */
+      readonly cancelledFrom?: ParkReason;
     }
   | {
       readonly status: "inconsistent";
@@ -238,6 +244,18 @@ export function isUnfinished(state: StreamState): state is Unfinished {
 
 export function isAtWork(state: StreamState): state is AtWork {
   return AT_WORK.has(state.status);
+}
+
+type Parked = Extract<StreamState, { status: "parked" }>;
+
+/** Why a parked stream stopped first. A cancel that came after does not change what going on means. */
+export function stoppedFor(state: Parked): ParkReason {
+  return state.cancelledFrom ?? state.reason;
+}
+
+/** Whether the change of a parked stream would enter the trunk without an authorization if it went on. */
+export function needsAuthorization(state: Parked): boolean {
+  return stoppedFor(state) === "needs_authorization";
 }
 
 /** The progress of a stream, without what belongs to one status only. */

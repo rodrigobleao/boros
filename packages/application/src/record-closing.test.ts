@@ -80,6 +80,17 @@ describe("the record of a stream that is over without being in the trunk", () =>
     expect(app.world.notices).toMatchObject([{ ending: "parked", reason: "cancelled" }]);
   });
 
+  it("is closed once for a stream that was parked and then cancelled: its end was told already", async () => {
+    const { app, records } = await parkedByClash();
+    expect(records.closings).toHaveLength(1);
+    await tell(app, stream, { type: "CancelStream", why: "Not now." });
+    await runUntilIdle(app);
+
+    expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "cancelled" });
+    expect(records.closings).toHaveLength(1);
+    expect(app.world.notices).toMatchObject([{ ending: "parked", reason: "attempts_exhausted" }]);
+  });
+
   it("is never asked to close for a stream parked before the trunk was asked to take it", async () => {
     const records = new FakeRecords();
     const app = testApplication({ project: recorded, records });

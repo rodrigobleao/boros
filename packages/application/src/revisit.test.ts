@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { nextWake, revisitStopped, runUntilIdle } from "./run.ts";
 import { handClock } from "./testing/clocks.ts";
 import { TEST_POLICY, testApplication } from "./testing/fakes.ts";
-import { historyOf, oneStep, plan, statusOf, stream } from "./testing/requests.ts";
+import { historyOf, oneStep, plan, statusOf, stream, tell } from "./testing/requests.ts";
 
 const WAIT_MS = 10 * MS_PER_MINUTE;
 
@@ -76,6 +76,20 @@ describe("a stream that stopped for a reason outside its work", () => {
   it("is never taken up by itself when the policy leaves every stopped stream to its owner", async () => {
     const never = PolicySchema.parse({ ...TEST_POLICY, revisit: { times: 0 } });
     const { app, clock } = await stoppedOutside(never);
+    clock.advance(100 * WAIT_MS);
+    await runUntilIdle(app);
+    expect(await resumes(app)).toEqual([]);
+    expect(await nextWake(app)).toBeUndefined();
+  });
+});
+
+describe("a stream that stopped for a reason outside its work and that its owner cancelled", () => {
+  it("is never taken up again by boros, and says it was cancelled", async () => {
+    const { app, clock } = await stoppedOutside();
+    const cancel = { type: "CancelStream", why: "The feature was dropped." } as const;
+    expect(await tell(app, stream, cancel)).toMatchObject({ kind: "accepted" });
+    expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "cancelled" });
+
     clock.advance(100 * WAIT_MS);
     await runUntilIdle(app);
     expect(await resumes(app)).toEqual([]);

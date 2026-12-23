@@ -1,14 +1,19 @@
 import { describe, expect, it } from "vitest";
+import { revisitAt } from "../scheduling/revisit.ts";
+import { InstantSchema } from "../shared/instant.ts";
 import { TEST_POLICY } from "../testing/arbitraries.ts";
 import {
   addressed,
   approved,
+  authorize,
   cancel,
   effectsOfTurn,
+  noVerdict,
   ONE_STEP,
   passed,
   planned,
   ran,
+  resume,
   reviewing,
   SEALED,
   sealed,
@@ -18,8 +23,9 @@ import {
   stoppedRun,
   told,
 } from "../testing/telling.ts";
-import { apply, askOf } from "../testing/walk.ts";
+import { apply, askOf, CHANGES } from "../testing/walk.ts";
 import { decide } from "./decide.ts";
+import { evolve } from "./evolve.ts";
 import { ABSENT } from "./state.ts";
 
 describe("a stream that is cancelled", () => {
@@ -124,8 +130,7 @@ describe("a stream that is cancelled", () => {
     });
   });
 
-  it("is not stopped twice, and a stream that is over or was never asked for is not stopped at all", () => {
-    const parked = apply(planned(), cancel, TEST_POLICY).after;
+  it("is not stopped twice, and a stream that ended or was never asked for is not stopped at all", () => {
     const stopping = apply(told(TEST_POLICY, planned(), start).after, cancel, TEST_POLICY).after;
     const merged = told(TEST_POLICY, reviewing(), approved, {
       type: "ReportIntegration",
@@ -133,11 +138,93 @@ describe("a stream that is cancelled", () => {
       outcome: { kind: "merged", commit: SEALED },
     }).after;
     expect(merged.status).toBe("merged");
-    for (const state of [parked, stopping, merged, ABSENT]) {
+    for (const state of [stopping, merged, ABSENT]) {
       expect(decide(state, cancel, TEST_POLICY)).toMatchObject({
         ok: false,
         refusal: { reason: "unexpected_command" },
       });
     }
+  });
+});
+
+describe("a parked stream that is cancelled", () => {
+  const dropped = { type: "CancelStream", why: "The feature was dropped." } as const;
+  const failure = { type: "ReportEffectFailure", ask: 0, why: "the adapter failed" } as const;
+  const failed = told(TEST_POLICY, planned(), start, failure).after;
+  const [, , , secret] = CHANGES;
+  const waiting = told(TEST_POLICY, reviewing(TEST_POLICY, secret), approved).after;
+
+  it("stays where it was, cancelled, and boros never takes it up again by itself", () => {
+    expect(failed).toMatchObject({ status: "parked", reason: "effect_failed", at: { status: "running" } });
+    const turn = apply(failed, dropped, TEST_POLICY);
+    expect(turn.events).toEqual([
+      { type: "StreamParked", reason: "cancelled", detail: "The feature was dropped." },
+    ]);
+    if (failed.status !== "parked") throw new Error("The stream is not parked.");
+    expect(turn.after).toEqual({
+      status: "parked",
+      reason: "cancelled",
+      detail: "The feature was dropped.",
+      at: failed.at,
+      cancelledFrom: "effect_failed",
+    });
+    // Its end was announced when it was parked, and is not announced again.
+    expect(effectsOfTurn(turn)).toEqual([]);
+    const stopped = { reason: "cancelled", at: InstantSchema.parse(0), revisits: 0 } as const;
+    expect(revisitAt({ ...stopped, reason: "effect_failed" }, TEST_POLICY)).toBeDefined();
+    expect(revisitAt(stopped, TEST_POLICY)).toBeUndefined();
+  });
+
+  it("is taken up again by its owner from where it was, as one cancelled while at work", () => {
+    const turn = apply(apply(failed, dropped, TEST_POLICY).after, resume, TEST_POLICY);
+    expect(turn.events).toEqual([{ type: "StreamResumed" }]);
+    expect(turn.after).toMatchObject({ status: "ready", step: 0, interrupted: true });
+  });
+
+  it("is taken up again as it would have been without the cancel, with every try anew", () => {
+    let refused = reviewing();
+    while (refused.status === "reviewing") refused = told(TEST_POLICY, refused, noVerdict).after;
+    expect(refused).toMatchObject({ status: "parked", reason: "review_failed" });
+    const given = apply(refused, dropped, TEST_POLICY).after;
+    const direct = apply(refused, resume, TEST_POLICY).after;
+    expect(apply(given, resume, TEST_POLICY).after).toStrictEqual(direct);
+    expect(direct).toMatchObject({ status: "reviewing", failures: 0 });
+  });
+
+  it("is read from a log as inconsistent when it is parked again for any reason but a cancel", () => {
+    expect(evolve(failed, { type: "StreamParked", reason: "effect_failed", detail: "again" })).toEqual({
+      status: "inconsistent",
+      event: "StreamParked",
+      previous: "parked",
+    });
+  });
+
+  it("is cancelled again with nothing changed and nothing announced, and keeps the first words", () => {
+    const cancelledOnce = apply(failed, dropped, TEST_POLICY).after;
+    for (const again of [cancel, dropped]) {
+      const turn = apply(cancelledOnce, again, TEST_POLICY);
+      expect(decide(cancelledOnce, again, TEST_POLICY)).toEqual({ ok: true, value: [] });
+      expect(turn.after).toStrictEqual(cancelledOnce);
+      expect(effectsOfTurn(turn)).toEqual([]);
+    }
+  });
+
+  it("still needs an authorization when it waited for one: resume does not let it in, and nothing authorizes it", () => {
+    expect(waiting).toMatchObject({ status: "parked", reason: "needs_authorization" });
+    const given = apply(waiting, cancel, TEST_POLICY).after;
+    expect(given).toMatchObject({
+      status: "parked",
+      reason: "cancelled",
+      detail: "The stream was cancelled.",
+    });
+    expect(decide(given, resume, TEST_POLICY)).toEqual({
+      ok: false,
+      refusal: { reason: "needs_authorization", status: "parked" },
+    });
+    expect(decide(given, authorize, TEST_POLICY)).toEqual({
+      ok: false,
+      refusal: { reason: "unexpected_command", status: "parked" },
+    });
+    expect(evolve(given, { type: "StreamResumed" })).toMatchObject({ status: "inconsistent" });
   });
 });
