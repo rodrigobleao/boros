@@ -430,8 +430,15 @@ stream waits for it. The trunk still moves by the push of boros, as it does with
   shows the one in the other. boros still says in the issue how the stream ended and closes it:
   closing an issue that GitHub closed first changes nothing.
 - A forge that refuses the pull request, or is away, stops nothing. It is told as a trouble, and the
-  stream enters the trunk without it. A stream that is parked after its pull request was opened
-  leaves it open, and it is brought up to date if the stream is taken up again.
+  stream enters the trunk without it.
+- A stream that is parked after its pull request was opened, for any reason and cancelled too, has
+  it closed, with a sentence after its text that says in plain words why the change will not enter.
+  The sentence is made by code from the reason, and never holds the detail of the stream. A forge
+  that refuses the closing, or is away, stops nothing either: it is told as a trouble, the stream
+  stays parked and its notice goes out.
+- A stream that is taken up again and enters the trunk has that pull request opened again. When
+  GitHub refuses, because the branch of the stream was written again when the work was put on top
+  of the trunk, the stream gets a new pull request, and the first one stays closed as it was.
 - Where the pull request is seen is kept by the forge and not by the log, so `boros history` does not
   show it. It is the pull request of the branch of the stream, and the issue of the stream links it.
 

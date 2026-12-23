@@ -14,7 +14,7 @@ import { carryOutPlanning } from "./carry-out-planning.ts";
 import { carryOutReplanning } from "./carry-out-replanning.ts";
 import { carryOutReview } from "./carry-out-review.ts";
 import { carryOutRun } from "./carry-out-run.ts";
-import { recordChange } from "./change-record.ts";
+import { closeRecord, recordChange } from "./change-record.ts";
 import { handleCommand } from "./handle-command.ts";
 import { madeBy } from "./history.ts";
 import { noticeOf } from "./notice.ts";
@@ -86,13 +86,17 @@ export function systemCommandMeta(app: Pick<Application, "clock" | "ids">, origi
   };
 }
 
-/** Tells the outside that a stream is over. Nothing comes back of it. */
+/**
+ * Tells the outside that a stream is over. Nothing comes back of it. A stream that is over without
+ * being in the trunk has its record at the forge closed first, which stops nothing.
+ */
 async function announce(
   app: Application,
   project: ProjectConfig,
   pending: PendingEffect,
 ): Promise<undefined> {
   const history = await app.store.transaction((tx) => tx.eventsOf(pending.stream));
+  await closeRecord(app, project, pending.stream, history);
   const notice = noticeOf(pending, history);
   if (notice) await app.notifier.announce(project, notice);
   return undefined;

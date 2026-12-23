@@ -126,7 +126,9 @@ Each of these is a decision to take before boros works for people who do not tru
   `pullRequests` has the first lines of each request, and the titles of its steps, written there. In
   a public repository that is everyone, also for a request that was asked on the command line or
   through the API and not in an issue. Nothing looks into those words for what should not be said. A
-  pull request stays open at the forge when its stream is parked, and nothing of boros closes it.
+  stream that is parked has its pull request closed, with a sentence that boros chose. When the forge
+  refuses that closing, or is away, the pull request stays open: it is told once as a trouble, and
+  boros does not try again until the stream ends once more.
 - **An agent that was led astray writes what it was led to write.** The gates and the review are what
   stands between that and the trunk. A change of the lowest tiers is not reviewed.
 - **The model sees the code.** That is what it is for. Which vendor sees which project is a choice of
