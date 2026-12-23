@@ -1,4 +1,4 @@
-import { labelOf, openedAs, type StoredEvent, type StreamReading } from "@boros/application";
+import { labelOf, openedAs, placesOf, type StoredEvent, type StreamReading } from "@boros/application";
 import {
   ActorSchema,
   AssumptionsSchema,
@@ -6,6 +6,7 @@ import {
   InstantSchema,
   IntentSchema,
   ParkReasonSchema,
+  PlaceSchema,
   RuntimeNameSchema,
   RunUsageSchema,
   StreamIdSchema,
@@ -53,6 +54,13 @@ export const StreamViewSchema = z.object({
   commit: CommitIdSchema.optional(),
   /** What boros took for granted when it planned the stream. */
   assumptions: AssumptionsSchema.optional(),
+  /**
+   * Where the record of its change is seen, where the project is read: its pull request, by the
+   * address of its page as the forge gave it and its number there. Missing until one was opened.
+   */
+  record: PlaceSchema.optional(),
+  /** Where its work was asked, when that was a place outside boros: its issue, by the same two. */
+  askedIn: PlaceSchema.optional(),
   /** How many sessions of an agent it had: plannings, runs and reviews. */
   sessions: z.number().int().nonnegative(),
   usage: RunUsageSchema,
@@ -115,6 +123,7 @@ export function viewOf(reading: StreamReading): StreamView {
     ...waitOf(state),
     ...endOf(state),
     ...headOf(state),
+    ...placesOf(reading),
     sessions,
     usage,
     createdAt,

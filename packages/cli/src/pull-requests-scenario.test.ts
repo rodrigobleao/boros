@@ -16,6 +16,7 @@ import { compose } from "./compose.ts";
 import { LOCK_FILE } from "./constants.ts";
 import { GITHUB_API_VARIABLE } from "./issues.ts";
 import { installTestProject, requestOf, type TestInstallation } from "./testing/installation.ts";
+import { seenOf } from "./testing/seen.ts";
 
 /** These tests run real git, a real database, real commands and a server that plays GitHub. */
 const TIMEOUT_MS = 60_000;
@@ -147,6 +148,10 @@ describe("a project that asks for a pull request for each stream", () => {
       ]);
       // The branch that the pull request came from is gone, now that the stream is in.
       expect(await branchesOf(remote, "boros/checks/*")).toBe("");
+      // The log holds where the pull request is, as GitHub said it, and the history names it.
+      const record = { address: "https://github.com/acme/shop/pull/1", number: 1 };
+      const seen = { said: [`change recorded at ${record.address}`], places: { record } };
+      expect(await seenOf(installed, project, "books")).toStrictEqual(seen);
     },
     TIMEOUT_MS,
   );
@@ -167,6 +172,7 @@ describe("a project that asks for a pull request for each stream", () => {
         `boros: The change of the stream books goes on to the trunk, and its record at the forge could not be opened or brought up to date. GitHub answered 403 to POST ${PULLS}: Resource not accessible\n`,
       ]);
       expect(await branchesOf(remote, "boros/checks/*")).toBe("");
+      expect(await seenOf(installed, project, "books")).toStrictEqual({ said: [], places: {} });
     },
     TIMEOUT_MS,
   );
@@ -200,6 +206,11 @@ describe("a project that asks for a pull request for each stream", () => {
         expect.stringContaining("The work of the stream `issue-1` is in the trunk"),
       ]);
       expect(asked).toMatchObject({ state: "closed", stateReason: "completed" });
+      // The stream says where both are, each as GitHub named its page.
+      expect((await seenOf(installed, project, "issue-1")).places).toStrictEqual({
+        record: { address: "https://github.com/acme/shop/pull/2", number: 2 },
+        askedIn: { address: "https://github.com/acme/shop/issues/1", number: 1 },
+      });
     },
     TIMEOUT_MS,
   );
@@ -278,6 +289,9 @@ describe("with real git and a server that plays GitHub, the process dying around
         { number: 1, head: "boros/checks/books", base: "main", sha: entered, state: "closed", merged: true },
       ]);
       expect(await branchesOf(remote, "boros/checks/*")).toBe("");
+      // Told once or twice, where the pull request is seen is in the log once.
+      const { said } = await seenOf(installed, project, "books");
+      expect(said).toEqual(["change recorded at https://github.com/acme/shop/pull/1"]);
     },
     TIMEOUT_MS,
   );
