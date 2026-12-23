@@ -735,3 +735,45 @@ So most of what is sent back is one sentence of the step that was not read twice
 whoever carries out a step is given now end by asking for that reading, sentence by sentence, and
 for a look at the documents that the change made untrue. Whether it moves the share that is
 approved at the first reading is not known yet: it is counted again after the next twenty streams.
+
+## After the phases: the ladder climbed again, after the corrections
+
+On 2026-12-23 the scenarios that had shown each finding of the first climb were run again, each
+twice, on the code that corrected what the models are told and what the report counts: commit
+`dd6d885e`, the same project, gates, policies and requests. One scenario was added, with a third
+hidden rule that the gate tells only after the second. In all: 16 streams, 84 sessions, 8.56 dollars
+at list price. All 16 reached the trunk; of the same seven scenarios, 2 had reached it before.
+
+| What the first climb found                                                     | Before       | After         |
+| ------------------------------------------------------------------------------ | ------------ | ------------- |
+| A writer stops as blocked on a check it cannot run, no guide in the repository | 4 of 4 tries | 0 of 6        |
+| The same, with a guide                                                         | 3 of 6       | 0 of 8        |
+| A rescue or a contender stops as blocked on such a check                       | 2 of 24      | 0 of 26       |
+| A plan writes the command of a gate into a step                                | 2 of 4 plans | 0 of 10       |
+| A diagnosis advises keeping the work that is in the folder                     | 12 of 13     | 0 of 16       |
+| A step too large for one commit: the diagnosis advises small commits           | 1 of 1       | 0 of 2        |
+| A contender is refused by the rule that had just refused the rescue            | 7 of 7       | 0 of 6        |
+| A contender passes where the rescue failed for a reason in the work            | never seen   | 4 of 4        |
+| The steps that passed at their first run, counted after a new plan             | wrong, twice | right, 4 of 4 |
+
+- **The contender, told what the gates answered.** The try was refused for one hidden rule, the
+  rescue met it and was refused for a second, and the contender was told both refusals, each once,
+  and nothing of what the try or the rescue wrote. It passed, four times of four.
+- **Where a third rule waited.** The contender met the two rules it was told and was refused by the
+  third. The new plan was then told all three, and the weakest model passed the new step at its
+  first run, both times.
+- **The step too large for one commit.** Both diagnoses said that no run can make it pass as asked
+  and that it needs a new plan of four steps. The new plan made them, and all four passed at their
+  first run.
+- **The workspace.** In all 16 diagnoses and 4 new plans its fingerprint was the same from the first
+  sample to the last. Every rescue, every contender and the first step of every new plan started on
+  the fingerprint of the last commit.
+
+What is left, none of it a defect of the rules:
+
+- A diagnosis can still guess past its evidence: one of sixteen advised a line that no gate had
+  asked for, in a form the gate refuses. It cost one rung, where it used to cost the stream.
+- The order is fixed, also when the diagnosis says that no run can pass: the rescue and the
+  contender are still run, and say blocked in ten to sixteen seconds. That is 18 cents a stream.
+- Not seen in this run: a stream that ends parked, a review that sends a change back in the middle
+  of a climb, and a second contender that runs.
