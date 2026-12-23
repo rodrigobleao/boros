@@ -471,3 +471,31 @@ The sections above speak of a cap on what a project may spend in seven days. It 
 at list price and not a bill, and wants speed and quality before a limit on what is spent. A run and a
 stream keep their limits, as a net under work that goes in circles, and boros still waits when the
 vendor says that a window of the plan is spent.
+
+## After the phases: boros publishes by itself, and works on two streams at once
+
+On 2026-12-22 the installation that works on this repository was given its remote, a gate that
+refuses a change that names its owner, and room for two streams.
+
+- **The remote.** The request that asked for boros as a service was the first that boros published by
+  itself: the branch of the remote took its commit, and the checks of the forge ran on it and passed.
+  Two requests later, the second of two streams was put on top of the first by boros, went through
+  its gates again and was published too. Nobody pushed anything by hand.
+- **Two at once.** Two requests were given together and both reached the trunk, in 89 and 99 minutes.
+  The agents of the two worked at the same time. Their gates shared the four processors that the
+  machine gives Docker, with the checks of whoever was working beside them, and the whole
+  verification, which passes alone in three minutes, failed for time four times of eight and was
+  asked again. The machine, and not the agents, is what limits how many streams work at once here.
+- **What the eight requests cost so far.** Eight streams, eight in the trunk, none stopped. The median
+  is 7 sessions, 1.9 million tokens, 1.92 dollars at list price and 18 minutes of the stream's own
+  time. No change was approved at its first reading: the reviewer found something in every one, and
+  what it found was real each time it was looked at. Three streams went to the rescue and all three
+  got in. Against the targets of the charter this is where version 0.4 was, not where 0.5 has to be:
+  7 sessions for a target of 2, and none approved at once for a target of four in five.
+- **What that says.** The steps are written by the cheaper model at medium effort and read by the
+  stronger one at high effort, and every round between them costs gates that take minutes. The
+  installation now gives the steps to the stronger model too. Whether that pays is the next thing to
+  measure.
+- **The gate that tries a change wrong** refused the first answer of each of the last three requests,
+  for 38, 13 and 6 lines that no test held. It is told to be certain now, so its refusal is not asked
+  again, which had cost one request twenty minutes.
