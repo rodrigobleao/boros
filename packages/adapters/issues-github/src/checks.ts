@@ -1,6 +1,12 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import type { ProjectConfig, RemoteChecks } from "@boros/application";
-import { type CommitId, type GateOutcome, MS_PER_MINUTE, MS_PER_SECOND } from "@boros/kernel";
+import { clipTo, type ProjectConfig, type RemoteChecks } from "@boros/application";
+import {
+  type CommitId,
+  type GateOutcome,
+  MAX_GATE_NAME_CHARS,
+  MS_PER_MINUTE,
+  MS_PER_SECOND,
+} from "@boros/kernel";
 import { z } from "zod";
 import { CALL_TIMEOUT_MS, CREDENTIAL_TIMEOUT_MS, GITHUB_API } from "./constants.ts";
 import { attempt, call, headersOf, type Reach } from "./rest.ts";
@@ -118,6 +124,15 @@ function whereOf(run: Run): string {
 }
 
 /**
+ * The name that a check has as a gate: its own when a gate name holds it, and otherwise its start,
+ * with a mark where it was cut. A job of a matrix has a name longer than that, and a name that the
+ * log of a stream does not hold could never be read again. The detail says the name whole.
+ */
+function gateOf(run: Run): string {
+  return clipTo(run.name, MAX_GATE_NAME_CHARS);
+}
+
+/**
  * The refusal of a check, with the end of what it printed up to its failure. The others are named
  * last, where the end of a long detail is kept, so that whoever mends the work knows of them before
  * the next round: the ones that refused it too, then the ones that the forge ended, of which
@@ -132,7 +147,7 @@ function refusalOf(run: Run, log: string, others: readonly Run[], dropped: reado
   const beside = rest === "" ? "" : `\nThese checks did not end well either: ${rest}.`;
   return {
     kind: "failed",
-    gate: run.name,
+    gate: gateOf(run),
     detail: `The check ${run.name} at the remote ended as ${run.conclusion}.${whereOf(run)}${said}${also}${beside}`,
   };
 }
@@ -250,7 +265,7 @@ export class GitHubChecks implements RemoteChecks {
     const slow = runs.find((run) => run.status !== "completed" || look.rerun.has(run.id));
     if (slow && waitedMs >= patienceMs) {
       const detail = `The check ${slow.name} at the remote did not end in ${timeoutMinutes} minutes.`;
-      return { kind: "failed", gate: slow.name, detail };
+      return { kind: "failed", gate: gateOf(slow), detail };
     }
     if (slow || runs.length === 0) return undefined;
     return this.settle(look, every, dropped);
