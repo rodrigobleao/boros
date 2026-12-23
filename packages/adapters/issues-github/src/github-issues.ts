@@ -66,12 +66,10 @@ function asks(issue: Issue, label: string): boolean {
  * one that lets in less.
  */
 function autonomyOf(issue: Issue): Tier | undefined {
-  const named = issue.labels.flatMap(({ name }) => {
-    const label = name.trim().toLowerCase();
-    if (!label.startsWith(AUTONOMY_LABEL)) return [];
-    const tier = TierSchema.safeParse(label.slice(AUTONOMY_LABEL.length).trim().toUpperCase());
-    return tier.success ? [tier.data] : [];
-  });
+  const named = issue.labels
+    .map(({ name }) => name.trim().toLowerCase())
+    .filter((label) => label.startsWith(AUTONOMY_LABEL))
+    .map((label) => label.slice(AUTONOMY_LABEL.length).trim().toUpperCase());
   return TierSchema.options.find((tier) => named.includes(tier));
 }
 

@@ -40,6 +40,13 @@ describe("a request that says up to which tier its change enters the trunk by it
     ]);
   });
 
+  it("is read whole as a command, with its steps or without: nothing that it says is left out", () => {
+    const brought = { type: "PlanStream", intent: "Sell books.", plan: steps, autonomy: "T1" };
+    expect(StreamCommandSchema.parse(brought)).toStrictEqual(brought);
+    const asked = { type: "OpenStream", intent: "Sell books.", evidence: ["a fact"], autonomy: "T1" };
+    expect(StreamCommandSchema.parse(asked)).toStrictEqual(asked);
+  });
+
   it("names a tier that there is, in the command and in the event, or is refused", () => {
     for (const type of ["OpenStream", "PlanStream"]) {
       const asked = (autonomy: unknown) =>

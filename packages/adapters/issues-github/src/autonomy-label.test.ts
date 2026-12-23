@@ -41,6 +41,7 @@ describe("the label by which an issue names a tier", () => {
     ["a label that names no tier", ["autonomy:"]],
     ["a label without what starts it", ["autonomy", "T3", "autonomyT3"]],
     ["a label that only ends like it", ["no-autonomy:T3"]],
+    ["a label of another word as long, with a tier after it", ["priority:T3"]],
     ["a label with more after the tier", ["autonomy:T3x"]],
   ])("name no tier, and are requests all the same, with %s", async (_what, labels) => {
     const { github, project } = await stage.open();

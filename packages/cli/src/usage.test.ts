@@ -26,6 +26,13 @@ function keyOf(line: string): string | undefined {
 }
 
 describe("the usage text", () => {
+  it("says that a request may name up to which tier its change enters the trunk, and never that boros waits to let one in", () => {
+    expect(USAGE).toContain("autonomy (T0 to T3), the request says up to which tier its change");
+    expect(USAGE).toContain("what ended above what its request lets into");
+    expect(USAGE).toContain("stream keeps; boros never waits for this");
+    expect(USAGE).not.toMatch(/waits to be let in|commit that waits/);
+  });
+
   it("starts with how boros is called", () => {
     expect(LINES[0]).toMatch(/^usage: boros <command> --project <project\.json>/);
   });

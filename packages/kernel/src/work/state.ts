@@ -153,7 +153,8 @@ export type Unfinished = Steady | Stopping;
  * The state of a stream. Besides the statuses of a stream with work ahead of it:
  * - `absent`: nothing. It has no event yet.
  * - `merged`: nothing. Its change is in the trunk.
- * - `parked`: someone, to take it up again. Nothing is asked on its behalf, and nobody is asked.
+ * - `parked`: nothing. It is over, unless whoever answers for it takes it up again or lets its
+ *   change in. Nothing is asked on its behalf, and nobody is asked.
  * - `inconsistent`: nothing. Its log holds an event that could not follow the previous ones.
  */
 export type StreamState =
@@ -204,7 +205,8 @@ const AT_WORK: ReadonlySet<StreamStatus> = new Set([
 
 /**
  * Statuses in which a stream waits for no work and holds no place. A merged stream never moves
- * again. A parked one moves only when someone who answers for it takes it up again.
+ * again. A parked one moves only when someone who answers for it takes it up again or lets its
+ * change in.
  */
 const OVER: ReadonlySet<StreamStatus> = new Set(["merged", "parked", "inconsistent"]);
 
