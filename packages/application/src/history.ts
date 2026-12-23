@@ -145,10 +145,17 @@ export function refusalsOf(attempts: readonly FailedAttempt[]): GateFailure[] {
   return refusals;
 }
 
-/** What the last review that sent the change back found. Nothing when no review did. */
+/**
+ * What the last review that sent the change back found, for the review that is asked about it.
+ * Nothing when no review did, or when a review approved the change after it: what it found was
+ * settled then, and the next review reads the change whole. A review that failed or was put off
+ * settles nothing, so it leaves the findings as they were.
+ */
 export function lastFindings(history: readonly StoredEvent[]): readonly Finding[] {
-  const rejected = history.findLast((event) => event.body.type === "ReviewRejected");
-  return rejected?.body.type === "ReviewRejected" ? rejected.body.findings : [];
+  const verdict = history.findLast(
+    ({ body }) => body.type === "ReviewRejected" || body.type === "ReviewPassed",
+  );
+  return verdict?.body.type === "ReviewRejected" ? verdict.body.findings : [];
 }
 
 /**

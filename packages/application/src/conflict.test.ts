@@ -57,6 +57,41 @@ describe("a stream that the trunk refused because other work changed the same li
   });
 });
 
+const withReviewer = PolicySchema.parse({
+  ...TEST_POLICY,
+  routes: { ...TEST_POLICY.routes, review: { runtime: "other-family", model: "reader" } },
+});
+
+const finding = {
+  path: "src/model.ts",
+  line: 12,
+  problem: "The price is rounded before the discount is applied.",
+  evidence: "priceOf(10.05, 0.5) gives 5.03 and the test expects 5.02.",
+};
+
+describe("a reviewed change that the trunk refused after a review approved it", () => {
+  it("is read whole after the clash is settled, not against the findings that the approval settled", async () => {
+    const app = testApplication({ policy: withReviewer });
+    // A change to what the project depends on, which the usual policy sends to a review.
+    app.world.onChange = () => ({ paths: ["src/model.ts", "package.json"], lines: 12 });
+    let reviews = 0;
+    app.world.onReview = () =>
+      ++reviews === 1 ? { verdict: "reject", findings: [finding] } : { verdict: "approve", findings: [] };
+    clashOnce(app.world);
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    const read = app.world.requests.filter((request) => request.purpose === "review");
+    expect(read).toHaveLength(3);
+    const [, afterRejection, afterClash] = read.map((request) => request.brief.opening);
+    expect(afterRejection).toContain("The earlier review found these problems:\n1. src/model.ts:12");
+    expect(afterClash).not.toContain("The earlier review found these problems");
+    expect(afterClash).toContain("You are reviewing a change before it enters the trunk");
+    expect(afterClash).toContain("Answer approve when you found no problem that has evidence.");
+    expect((await statusOf(app, stream)).status).toBe("merged");
+  });
+});
+
 /** What a replanted file holds when the agent left the marks of the clash in it. */
 const LEFT: MarkLeft[] = [
   { path: "src/prices.ts", line: 3, text: "<<<<<<< HEAD" },

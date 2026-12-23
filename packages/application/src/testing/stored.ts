@@ -73,6 +73,7 @@ export const rejected = (path: string) => ({
   usage: NO_USAGE,
   findings: [{ path, problem: "It is wrong.", evidence: "The test fails." }],
 });
+export const passed = { type: "ReviewPassed", round: 1, usage: NO_USAGE };
 export const rescued = {
   type: "StepRetryGranted",
   step: 0,
