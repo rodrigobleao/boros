@@ -1,4 +1,5 @@
 import { createServer, type IncomingHttpHeaders, type Server, type ServerResponse } from "node:http";
+import { FakePulls } from "./fake-pulls.ts";
 
 /** An issue as the server of the tests keeps it. */
 export type FakeIssue = {
@@ -46,8 +47,8 @@ function paged<Item>(items: readonly Item[], asked: URLSearchParams): Item[] {
 
 /**
  * A server on this machine that plays the few calls of GitHub that boros makes: the list of the
- * issues of a repository, the comments of an issue, a new comment, and closing an issue. It takes
- * one secret, and writes down every call.
+ * issues of a repository, the comments of an issue, a new comment, closing an issue, and the pull
+ * requests of a repository, which `pulls` holds. It takes one secret, and writes down every call.
  */
 export class FakeGitHub {
   /** Every call that arrived, in order, also the ones that were refused. */
@@ -58,6 +59,8 @@ export class FakeGitHub {
   answer: (call: FakeCall) => FakeAnswer | undefined = () => undefined;
   /** Whether the server gives only the issues it is asked for. One that does not gives them all. */
   filters = true;
+  /** The pull requests of the repositories, and what a test says of the branches they come from. */
+  readonly pulls = new FakePulls();
   private readonly repositories = new Map<string, FakeIssue[]>();
   private readonly server: Server;
   private address = "";
@@ -102,7 +105,8 @@ export class FakeGitHub {
   open(repository: string, parts: Partial<Omit<FakeIssue, "number" | "comments">> = {}): FakeIssue {
     const issues = this.repositories.get(repository) ?? [];
     const issue: FakeIssue = {
-      number: issues.length + 1,
+      // GitHub numbers the issues and the pull requests of a repository together.
+      number: issues.length + this.pulls.of(repository).length + 1,
       title: "Sell books",
       body: "",
       user: "ana",
@@ -138,6 +142,9 @@ export class FakeGitHub {
       return { status: 401, body: { message: "Bad credentials" } };
     }
     const url = new URL(call.path, this.address);
+    const issuesOf = (repository: string) => this.issuesOf(repository).length;
+    const pulls = this.pulls.play(url, { method: call.method, written: this.written(call) }, issuesOf);
+    if (pulls) return pulls;
     const listed = LISTED.exec(url.pathname);
     if (listed && call.method === "GET") return this.list(listed[1] ?? "", url.searchParams);
     const one = COMMENTS.exec(url.pathname) ?? ONE.exec(url.pathname);

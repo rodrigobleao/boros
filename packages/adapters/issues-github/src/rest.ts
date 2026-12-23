@@ -28,18 +28,36 @@ export type Paging = {
 
 export type Method = "GET" | "POST" | "PATCH";
 
-const RefusalSchema = z.object({ message: z.string() });
+/** What GitHub says of a call that it refuses, and of each thing it found wrong with what it was sent. */
+const RefusalSchema = z.object({ message: z.string(), errors: z.array(z.unknown()).optional() });
+const DetailSchema = z.object({ message: z.string() });
+
+/**
+ * What GitHub made of a call that it answered: what it sent back, or the status of its refusal and
+ * the error that says it, for whoever has to tell one refusal from another.
+ */
+export type Outcome =
+  | { readonly kind: "answered"; readonly body: unknown }
+  | { readonly kind: "refused"; readonly status: number; readonly failure: Error };
 
 /** An error that says what went wrong and never the secret, whatever the text it is made from holds. */
 function failure(reach: Reach, text: string): Error {
   return new Error(text.replaceAll(reach.token, HIDDEN));
 }
 
-/** What GitHub said of a call that it refused, on one line, when it said anything that can be read. */
+/**
+ * What GitHub said of a call that it refused, on one line, when it said anything that can be read:
+ * its message, and what it found wrong with what it was sent when it says that in words.
+ */
 async function saidBy(response: Response): Promise<string> {
   const refusal = RefusalSchema.safeParse(await response.json().catch(() => undefined));
   if (!refusal.success) return "";
-  return `: ${refusal.data.message.replaceAll(/\s+/g, " ").trim().slice(0, MAX_SAID_CHARS)}`;
+  const found = (refusal.data.errors ?? []).flatMap((each) => {
+    const detail = DetailSchema.safeParse(each);
+    return detail.success ? [detail.data.message] : [];
+  });
+  const said = [refusal.data.message, ...found].join(": ");
+  return `: ${said.replaceAll(/\s+/g, " ").trim().slice(0, MAX_SAID_CHARS)}`;
 }
 
 /** Why a call got no answer, in the words of what failed underneath when it left any. */
@@ -60,11 +78,12 @@ export function headersOf(reach: Reach): Record<string, string> {
 }
 
 /**
- * One call to the REST API of GitHub, and what it answered. The secret goes in a header, to the
- * address that was given and to no address that an answer points to. A call that gets no good
- * answer is an error that says which call it was, and what GitHub said of it.
+ * One call to the REST API of GitHub, and what GitHub made of it. The secret goes in a header, to
+ * the address that was given and to no address that an answer points to. A call that GitHub does
+ * not answer at all is an error that says which call it was. One that it refuses is answered as
+ * a refusal, with the error that says which call it was and what GitHub said of it.
  */
-export async function call(reach: Reach, method: Method, path: string, body?: string): Promise<unknown> {
+export async function attempt(reach: Reach, method: Method, path: string, body?: string): Promise<Outcome> {
   const asked = `${method} ${path}`;
   const response = await fetch(`${reach.api}${path}`, {
     method,
@@ -76,9 +95,17 @@ export async function call(reach: Reach, method: Method, path: string, body?: st
     throw failure(reach, `GitHub gave no answer to ${asked}: ${reasonOf(thrown)}`);
   });
   if (!response.ok) {
-    throw failure(reach, `GitHub answered ${response.status} to ${asked}${await saidBy(response)}`);
+    const said = failure(reach, `GitHub answered ${response.status} to ${asked}${await saidBy(response)}`);
+    return { kind: "refused", status: response.status, failure: said };
   }
-  return response.json().catch(() => undefined);
+  return { kind: "answered", body: await response.json().catch(() => undefined) };
+}
+
+/** One call to the REST API of GitHub, and what it answered. A call that gets no good answer is an error. */
+export async function call(reach: Reach, method: Method, path: string, body?: string): Promise<unknown> {
+  const outcome = await attempt(reach, method, path, body);
+  if (outcome.kind === "refused") throw outcome.failure;
+  return outcome.body;
 }
 
 /**

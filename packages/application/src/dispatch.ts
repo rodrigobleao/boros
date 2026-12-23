@@ -12,6 +12,7 @@ import { carryOutGates } from "./carry-out-gates.ts";
 import { carryOutPlanning } from "./carry-out-planning.ts";
 import { carryOutReview } from "./carry-out-review.ts";
 import { carryOutRun } from "./carry-out-run.ts";
+import { recordChange } from "./change-record.ts";
 import { handleCommand } from "./handle-command.ts";
 import { madeBy } from "./history.ts";
 import { noticeOf } from "./notice.ts";
@@ -122,6 +123,7 @@ async function perform(app: Application, pending: PendingEffect): Promise<Answer
     case "ReviewChange":
       return carryOutReview(app, project, pending, effect);
     case "Integrate":
+      await recordChange(app, project, stream, effect.head);
       return {
         type: "ReportIntegration",
         outcome: await app.workspaces.integrate(project, stream, effect.head),

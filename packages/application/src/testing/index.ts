@@ -13,6 +13,7 @@ export {
 export { FakeInbox, waitingRequest } from "./inbox.ts";
 export { describeInbox, type InboxUnderTest } from "./inbox-contract.ts";
 export { MemoryStore } from "./memory-store.ts";
+export { FakeRecords } from "./records.ts";
 export {
   fromOwner,
   historyOf,

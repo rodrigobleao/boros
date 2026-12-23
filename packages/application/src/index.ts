@@ -1,4 +1,5 @@
 export type { Candidate } from "./candidate.ts";
+export type { ChangeRecord, ChangeRecords } from "./change-record.ts";
 export {
   type Asked,
   type Asker,

@@ -1,4 +1,5 @@
 import type { Policy } from "@boros/kernel";
+import type { ChangeRecords } from "../change-record.ts";
 import type { Inbox } from "../inbox.ts";
 import type { Application, Clock, IdSource, WorkStore } from "../ports.ts";
 import type { ProjectConfig } from "../project.ts";
@@ -10,6 +11,7 @@ import { sequentialIds, tickingClock } from "./clocks.ts";
 import { FakeInbox } from "./inbox.ts";
 import { MemoryStore } from "./memory-store.ts";
 import { directoryOf, TEST_POLICY, TEST_PROJECT } from "./projects.ts";
+import { FakeRecords } from "./records.ts";
 import { RecordedTroubles } from "./troubles.ts";
 import { FakeWorld } from "./world.ts";
 
@@ -25,6 +27,7 @@ export function testApplication(parts: {
   project?: ProjectConfig;
   inbox?: Inbox;
   checks?: RemoteChecks;
+  records?: ChangeRecords;
   troubles?: Troubles;
 }): TestApplication {
   const world = parts.world ?? new FakeWorld();
@@ -42,6 +45,7 @@ export function testApplication(parts: {
     codeMap: world,
     inbox: parts.inbox ?? new FakeInbox(),
     checks: parts.checks ?? new FakeChecks(),
+    records: parts.records ?? new FakeRecords(),
     troubles: parts.troubles ?? new RecordedTroubles(),
     skills: {
       plan: "Use as few steps as the work has.",

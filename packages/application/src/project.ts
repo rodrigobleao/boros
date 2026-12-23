@@ -244,6 +244,16 @@ export const ProjectConfigSchema = z
         certain: z.array(GateNameSchema).max(MAX_GATES).default([]),
       })
       .optional(),
+    /**
+     * Asks for a pull request for each stream, in a repository of GitHub: a record, where the
+     * project is read, of what entered the trunk and why. It is no gate and nobody approves it: the
+     * gates, the checks and the review judged the change before, and no stream waits for it. What
+     * it says is read by whoever reads that repository. Like the issues, it needs the program of
+     * `remote.credentials`.
+     */
+    pullRequests: z
+      .strictObject({ repository: z.string().regex(GITHUB_REPOSITORY).max(MAX_REPOSITORY_CHARS) })
+      .optional(),
   })
   .refine((project) => project.checks === undefined || project.remote?.credentials !== undefined, {
     message:
@@ -254,6 +264,11 @@ export const ProjectConfigSchema = z
     message:
       "A project that takes issues names the program that hands over its secret, in remote.credentials.",
     path: ["issues"],
+  })
+  .refine((project) => project.pullRequests === undefined || project.remote?.credentials !== undefined, {
+    message:
+      "A project that records its changes in pull requests names the program that hands over its secret, in remote.credentials.",
+    path: ["pullRequests"],
   })
   .readonly();
 export type ProjectConfig = z.infer<typeof ProjectConfigSchema>;

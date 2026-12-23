@@ -97,6 +97,8 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
   issues                  the GitHub issues where work is asked, by label and by author
   checks                  the checks that the workflows of a GitHub repository run, which
                           a stream must pass there too
+  pullRequests            a GitHub pull request for each stream, as the record of what
+                          entered the trunk and why; nobody approves it
 
   The whole description is the schema of the project file, ProjectConfigSchema in
   packages/application/src/project.ts.

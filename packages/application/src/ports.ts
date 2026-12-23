@@ -17,6 +17,7 @@ import type {
   StreamId,
 } from "@boros/kernel";
 import type { Candidate } from "./candidate.ts";
+import type { ChangeRecords } from "./change-record.ts";
 import type { Inbox } from "./inbox.ts";
 import type { Notice } from "./notice.ts";
 import type { Container, GateSpec, ProjectConfig } from "./project.ts";
@@ -159,8 +160,9 @@ export interface Workspaces {
    */
   export(project: ProjectConfig, stream: StreamId, candidate: CommitId): Promise<string>;
   /**
-   * Takes a candidate of the stream to the remote of the project, on a branch of its own there
-   * that is no part of the trunk: for the checks that run where the remote is. It may be repeated.
+   * Takes a commit of the stream to the remote of the project, on a branch of its own there that is
+   * no part of the trunk: for the checks that run there, and for the record of a change that is
+   * about to enter. A later one takes the place of the one before, and it may be repeated.
    */
   offer(project: ProjectConfig, stream: StreamId, candidate: CommitId): Promise<void>;
   /**
@@ -305,6 +307,8 @@ export type Application = {
   readonly inbox: Inbox;
   /** The checks of a project that run where its remote is. */
   readonly checks: RemoteChecks;
+  /** The record, at the forge of a project, of each change that enters its trunk. */
+  readonly records: ChangeRecords;
   /** Where boros says what went wrong and stopped no work. */
   readonly troubles: Troubles;
   readonly skills: Skills;

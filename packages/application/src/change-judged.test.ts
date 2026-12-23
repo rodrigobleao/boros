@@ -1,0 +1,123 @@
+import type { StreamEvent } from "@boros/kernel";
+import { describe, expect, it } from "vitest";
+import { recordTextOf } from "./change-text.ts";
+import { runUntilIdle } from "./run.ts";
+import { testApplication } from "./testing/fakes.ts";
+import {
+  FINDING,
+  followedBy,
+  plainLog,
+  RECORDED_PROJECT,
+  REVIEWED_POLICY,
+  riskyChange,
+} from "./testing/record-logs.ts";
+import { historyOf, oneStep, plan, stream, tell } from "./testing/requests.ts";
+
+describe("what a record says of the gates that were asked again", () => {
+  const refusal = (gate: string): StreamEvent => ({
+    type: "GatesAskedAgain",
+    purpose: "step",
+    gate,
+    detail: "1 failed",
+  });
+  const passed: StreamEvent = { type: "GatesPassed", purpose: "step" };
+
+  it("names each gate that refused and then passed on the same work, once, in the order they refused", async () => {
+    const history = followedBy(
+      await plainLog(),
+      refusal("tests"),
+      refusal("lint `all`"),
+      refusal("tests"),
+      passed,
+    );
+
+    expect(recordTextOf(RECORDED_PROJECT, stream, history).body).toContain(
+      "- The gates of the project: passed.\n- Asked again after a refusal that did not repeat: `tests`, `lint 'all'`.\n- Risk tier: T1.",
+    );
+  });
+
+  it("does not name a gate whose refusal repeated: that work was sent back", async () => {
+    const failed: StreamEvent = { type: "GatesFailed", purpose: "step", gate: "tests", detail: "1 failed" };
+    const history = followedBy(await plainLog(), refusal("tests"), failed);
+
+    expect(recordTextOf(RECORDED_PROJECT, stream, history).body).not.toContain("Asked again");
+  });
+
+  it("names ten of them at most, and counts the others", async () => {
+    const plain = await plainLog();
+    const names = Array.from({ length: 11 }, (_, index) => `gate-${index + 1}`);
+    const ten = followedBy(plain, ...names.slice(0, 10).map(refusal), passed);
+    const eleven = followedBy(plain, ...names.map(refusal), passed);
+
+    expect(recordTextOf(RECORDED_PROJECT, stream, ten).body).toContain("`gate-9`, `gate-10`.\n");
+    expect(recordTextOf(RECORDED_PROJECT, stream, eleven).body).toContain(
+      "`gate-9`, `gate-10`, and 1 more.\n",
+    );
+  });
+});
+
+describe("what a record says of the tier of a change and of its review", () => {
+  it("says at which round the reviewer approved it, and nothing of findings when there were none", async () => {
+    const app = testApplication({ policy: REVIEWED_POLICY });
+    app.world.onChange = riskyChange;
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+    const { body } = recordTextOf(RECORDED_PROJECT, stream, await historyOf(app, stream));
+
+    expect(body).toContain(
+      "- Risk tier: T2. `package.json is T2.`\n- Review by another model: approved at round 1.\n\nWhat it cost:",
+    );
+  });
+
+  it("counts the findings of the rounds that sent the work back, and repeats none", async () => {
+    const app = testApplication({ policy: REVIEWED_POLICY });
+    app.world.onChange = riskyChange;
+    let reviews = 0;
+    app.world.onReview = () =>
+      ++reviews === 1
+        ? { verdict: "reject", findings: [FINDING, { ...FINDING, path: "src/price.ts" }] }
+        : { verdict: "approve", findings: [] };
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+    const { body } = recordTextOf(RECORDED_PROJECT, stream, await historyOf(app, stream));
+
+    expect(body).toContain(
+      "- Review by another model: approved at round 2.\n- Findings of earlier rounds, answered before the approval: 2.\n\nWhat it cost:\n\n- Sessions of an agent: 4\n- Tokens: 4400",
+    );
+  });
+
+  it("says that someone let it in, when its tier is above what boros takes into the trunk by itself", async () => {
+    const app = testApplication({ policy: REVIEWED_POLICY });
+    app.world.onChange = () => ({ paths: [".env.production"], lines: 1 });
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+    await tell(app, stream, { type: "AuthorizeStream" });
+    const { body } = recordTextOf(RECORDED_PROJECT, stream, await historyOf(app, stream));
+
+    expect(body).toContain(
+      "- Review by another model: approved at round 1.\n- Let into the trunk by whoever answers for the project: its tier is above what boros takes there by itself.\n\nWhat it cost:",
+    );
+  });
+
+  it("speaks of the change as it was last assessed: what was said of an earlier one does not count", async () => {
+    const app = testApplication({ policy: REVIEWED_POLICY });
+    app.world.onChange = () => ({ paths: [".env.production"], lines: 1 });
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+    await tell(app, stream, { type: "AuthorizeStream" });
+    const earlier = await historyOf(app, stream);
+    const assessedAgain: StreamEvent = {
+      type: "ChangeAssessed",
+      head: app.world.trunk,
+      tier: "T1",
+      because: "README.md is `T1`.",
+      files: 1,
+      lines: 2,
+    };
+    const { body } = recordTextOf(RECORDED_PROJECT, stream, followedBy(earlier, assessedAgain));
+
+    expect(body).toContain(
+      "- Risk tier: T1. `README.md is 'T1'.`\n- Review by another model: none, at this tier.\n\nWhat it cost:",
+    );
+  });
+});

@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { call, listOf, type Paging, type Reach } from "./rest.ts";
+import { attempt, call, listOf, type Paging, type Reach } from "./rest.ts";
 import { REPOSITORY, type Stage, stages } from "./testing/shop.ts";
 
 const stage = stages();
@@ -52,6 +52,22 @@ describe("a call to GitHub", () => {
     opened.github.answer = () => ({ status: 403, body: { message: " API rate limit\n  exceeded. " } });
     await expect(call(reachOf(opened), "GET", ISSUES)).rejects.toThrow(
       new Error(`GitHub answered 403 to GET ${ISSUES}: API rate limit exceeded.`),
+    );
+  });
+
+  it("says what GitHub found wrong with what it was sent, when GitHub says that in words", async () => {
+    const opened = await stage.open();
+    const errors = [
+      { resource: "PullRequest", code: "invalid" },
+      { code: "custom", message: "No commits between\n main and books" },
+      "head",
+      { message: "Try another branch." },
+    ];
+    opened.github.answer = () => ({ status: 422, body: { message: "Validation Failed", errors } });
+    await expect(call(reachOf(opened), "POST", ISSUES, "{}")).rejects.toThrow(
+      new Error(
+        `GitHub answered 422 to POST ${ISSUES}: Validation Failed: No commits between main and books: Try another branch.`,
+      ),
     );
   });
 
@@ -115,6 +131,38 @@ describe("a call to GitHub", () => {
     const opened = await stage.open();
     opened.github.answer = () => ({ status: 200, body: "done" });
     expect(await call(reachOf(opened), "GET", ISSUES)).toBeUndefined();
+  });
+});
+
+describe("a call to GitHub that may be refused", () => {
+  it("answers what GitHub answered, as a call does", async () => {
+    const opened = await stage.open();
+    opened.github.open(REPOSITORY, { title: "Sell books" });
+
+    expect(await attempt(reachOf(opened), "GET", ISSUES)).toMatchObject({
+      kind: "answered",
+      body: [{ number: 1, title: "Sell books" }],
+    });
+  });
+
+  it("answers a refusal with its status and the error that a call would be", async () => {
+    const opened = await stage.open();
+    const { token } = opened.github;
+    opened.github.answer = () => ({ status: 422, body: { message: `Validation Failed for ${token}` } });
+
+    expect(await attempt(reachOf(opened), "POST", ISSUES, "{}")).toEqual({
+      kind: "refused",
+      status: 422,
+      failure: new Error(`GitHub answered 422 to POST ${ISSUES}: Validation Failed for [the secret]`),
+    });
+  });
+
+  it("is an error, like a call, when GitHub does not answer at all", async () => {
+    const opened = await stage.open();
+    opened.github.answer = () => "silence";
+    await expect(attempt(reachOf(opened, { timeoutMs: 100 }), "GET", ISSUES)).rejects.toThrow(
+      new Error(`GitHub gave no answer to GET ${ISSUES}: The operation was aborted due to timeout`),
+    );
   });
 });
 
