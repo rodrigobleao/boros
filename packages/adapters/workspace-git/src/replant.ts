@@ -1,5 +1,5 @@
 import { headOf, isAncestor } from "./checkout.ts";
-import { type Bound, git, gitOutput } from "./git.ts";
+import { type Bound, gitOutput, inside, outputInside } from "./git.ts";
 
 /**
  * Where boros keeps the commits of a stream while their work is put on top of the trunk. Outside
@@ -10,11 +10,6 @@ const KEPT_PREFIX = "refs/boros/replanted/";
 /** The name under which the commits of a branch are kept. */
 export function keptOf(branch: string): string {
   return `${KEPT_PREFIX}${branch}`;
-}
-
-function inside(checkout: Bound, args: readonly string[]): Promise<string> {
-  // unobservable: the link of the folder was put back just before, so git finds the same data either way
-  return gitOutput(checkout.workTree, args, checkout);
 }
 
 /**
@@ -40,15 +35,14 @@ export async function replantOn(
   // A branch that the trunk already holds is one that this was started on before: its work is kept.
   if (!(await isAncestor(repository, head, trunk))) await gitOutput(repository, ["update-ref", kept, head]);
   const work = await gitOutput(repository, ["rev-parse", kept]);
-  await inside(checkout, ["reset", "--hard", trunk]);
+  await outputInside(checkout, ["reset", "--hard", trunk]);
   // Twice forced: a repository that a run created inside the workspace goes too.
-  await inside(checkout, ["clean", "-ffd"]);
+  await outputInside(checkout, ["clean", "-ffd"]);
   // Squashed: the branch stays at the trunk also when the trunk did not move, and no commit is made.
-  // unobservable: the link of the folder was put back just before, so git finds the same data either way
-  const applied = await git(checkout.workTree, ["merge", "--squash", work], checkout);
-  const clashing = await inside(checkout, ["ls-files", "--unmerged"]);
+  const applied = await inside(checkout, ["merge", "--squash", work]);
+  const clashing = await outputInside(checkout, ["ls-files", "--unmerged"]);
   if (!applied.ok && clashing === "") {
     throw new Error(`The work of ${branch} could not be put on top of ${trunk}. Git said: ${applied.output}`);
   }
-  await inside(checkout, ["reset"]);
+  await outputInside(checkout, ["reset"]);
 }

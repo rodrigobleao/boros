@@ -92,3 +92,16 @@ export async function gitOutput(
   if (!result.ok) throw new Error(`git ${args.join(" ")} failed in ${cwd}: ${result.output}`);
   return result.output;
 }
+
+/**
+ * Git in a checkout, told by boros where the data of the checkout is, and what it answered. The
+ * folder is where an agent writes, so git is never left to believe what it finds there.
+ */
+export function inside(checkout: Bound, args: readonly string[]): Promise<GitResult> {
+  return git(checkout.workTree, args, checkout);
+}
+
+/** The same, for what git printed. Throws when git fails, with what it said. */
+export function outputInside(checkout: Bound, args: readonly string[]): Promise<string> {
+  return gitOutput(checkout.workTree, args, checkout);
+}

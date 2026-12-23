@@ -5,7 +5,7 @@ import type { Change, CommitId, IntegrationOutcome, StreamId } from "@boros/kern
 import { changeSince } from "./changes.ts";
 import { checkoutAt, headOf, restoreLink } from "./checkout.ts";
 import { exportTree } from "./export.ts";
-import { type Bound, branchRef, git, gitOutput } from "./git.ts";
+import { type Bound, branchRef, git, gitOutput, inside, outputInside } from "./git.ts";
 import { integrateStream } from "./integrate.ts";
 import { writePatch } from "./patch.ts";
 import { REBASE_RETRIES, type Retries } from "./rebase.ts";
@@ -63,15 +63,6 @@ function messageOf(label: SealLabel, trailer: string): string {
 /** The trunk of a project by its whole name, so that no tag of the same name is taken for it. */
 function trunkOf(project: ProjectConfig): string {
   return branchRef(project.trunk);
-}
-
-/** Git in a workspace, told by boros where the data of the workspace is. */
-function inside(checkout: Bound, args: readonly string[]) {
-  return git(checkout.workTree, args, checkout);
-}
-
-function outputInside(checkout: Bound, args: readonly string[]): Promise<string> {
-  return gitOutput(checkout.workTree, args, checkout);
 }
 
 /**

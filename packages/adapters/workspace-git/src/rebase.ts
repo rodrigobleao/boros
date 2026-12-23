@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { type Bound, branchRef, git, gitOutput } from "./git.ts";
+import { type Bound, branchRef, gitOutput, inside } from "./git.ts";
 
 /**
  * How a rebase that git could not carry out is tried again: how long to wait before each new try,
@@ -15,10 +15,6 @@ export type Retries = {
  * tell that from a folder that will not work at all.
  */
 export const REBASE_RETRIES: Retries = { pausesMs: [200, 500, 1_000], pause: (ms) => sleep(ms) };
-
-function inside(checkout: Bound, args: readonly string[]) {
-  return git(checkout.workTree, args, checkout);
-}
 
 /** Whether git stopped on files that the stream and the trunk both changed, which it leaves marked. */
 async function leftUnmerged(checkout: Bound): Promise<boolean> {
