@@ -1,6 +1,6 @@
 import { type StreamId, totalTokens } from "@boros/kernel";
 import { clipTo } from "./ask-runtime.ts";
-import { ownOpening, refusalsNotRepeated, restingOn, sessionsOf, usageOf } from "./history.ts";
+import { autonomyNamed, ownOpening, refusalsNotRepeated, restingOn, sessionsOf, usageOf } from "./history.ts";
 import type { StoredEvent } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 
@@ -64,7 +64,8 @@ function askedAgain(history: readonly StoredEvent[]): string[] {
  * What the tier of the change is and what its review said, from the last time the change was
  * assessed on: a stream that clashed with the trunk goes its whole way again, and what counts is
  * what was said of the change that enters. The findings of the rounds before are counted, never
- * repeated: an agent wrote them, and they may quote anything.
+ * repeated: an agent wrote them, and they may quote anything. How the tier came to enter is said
+ * too: the request named up to which tier its change enters by itself, or someone let it in afterwards.
  */
 function tierAndReview(history: readonly StoredEvent[]): string[] {
   const at = history.findLastIndex(({ body }) => body.type === "ChangeAssessed");
@@ -76,15 +77,19 @@ function tierAndReview(history: readonly StoredEvent[]): string[] {
     approved?.type === "ReviewPassed" ? `approved at round ${approved.round}` : "none, at this tier";
   const findings = history.flatMap(({ body }) => (body.type === "ReviewRejected" ? body.findings : []));
   const authorized = since.some((body) => body.type === "StreamAuthorized");
+  const named = autonomyNamed(history);
   return [
     `- Risk tier: ${assessed.tier}. ${shown(assessed.because)}`,
+    ...(named === undefined
+      ? []
+      : [`- The request lets a change of up to ${named} into the trunk by itself.`]),
     `- Review by another model: ${round}.`,
     ...(findings.length > 0
       ? [`- Findings of earlier rounds, answered before the approval: ${findings.length}.`]
       : []),
     ...(authorized
       ? [
-          "- Let into the trunk by whoever answers for the project: its tier is above what boros takes there by itself.",
+          "- Let into the trunk afterwards by whoever answers for the project: its tier is above what its request lets in by itself.",
         ]
       : []),
   ];

@@ -89,7 +89,7 @@ function writing(path: string, content: string): string {
 
 const taken = (stream: string) =>
   [
-    `boros took this issue as the stream \`${stream}\`. It read the title and the text as they were then, and reads nothing that is written here later. How the work ends is said here.`,
+    `boros took this issue as the stream \`${stream}\`. It read the title, the text and the labels as they were then, and reads nothing that is written here later. How the work ends is said here.`,
     "",
     "<!-- boros:taken -->",
   ].join("\n");

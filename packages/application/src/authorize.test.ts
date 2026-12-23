@@ -16,7 +16,7 @@ const finding = {
   evidence: "Line 1 holds a value that starts with sk_live.",
 };
 
-/** A stream whose change holds a secret, which no policy lets into the trunk without someone saying so. */
+/** A stream whose change holds a secret, which the default policy does not let into the trunk by itself. */
 async function held() {
   const app = testApplication({ policy: withReviewer });
   app.world.onChange = () => ({ paths: [".env.production"], lines: 1 });
@@ -25,7 +25,7 @@ async function held() {
   return app;
 }
 
-describe("a change above what boros takes into the trunk by itself", () => {
+describe("a change above what its request lets into the trunk by itself", () => {
   it("is read by the reviewer, kept on its branch and parked: nobody is asked", async () => {
     const app = testApplication({ policy: withReviewer });
     const trunkBefore = app.world.trunk;
@@ -48,7 +48,7 @@ describe("a change above what boros takes into the trunk by itself", () => {
     expect(app.world.notices).toMatchObject([{ ending: "parked", reason: "needs_authorization" }]);
   });
 
-  it("goes back to work when the reviewer finds a problem, and waits only once it was approved", async () => {
+  it("goes back to work when the reviewer finds a problem, and ends parked only once it was approved", async () => {
     const app = testApplication({ policy: withReviewer });
     app.world.onChange = () => ({ paths: [".env.production"], lines: 1 });
     let readings = 0;
@@ -65,8 +65,8 @@ describe("a change above what boros takes into the trunk by itself", () => {
 
   it("enters the trunk once someone who may lets it in, and that is told to the outside", async () => {
     const app = await held();
-    const waiting = await statusOf(app, stream);
-    const head = waiting.status === "parked" && "head" in waiting.at ? waiting.at.head : undefined;
+    const kept = await statusOf(app, stream);
+    const head = kept.status === "parked" && "head" in kept.at ? kept.at.head : undefined;
 
     expect(await tell(app, stream, { type: "AuthorizeStream" })).toMatchObject({ kind: "accepted" });
     await runUntilIdle(app);
@@ -78,7 +78,7 @@ describe("a change above what boros takes into the trunk by itself", () => {
     expect(authorized).toMatchObject({ body: { head }, meta: { actor: { kind: "person", id: "ana" } } });
   });
 
-  it("stays out when the commit that is named is not the one that waits", async () => {
+  it("stays out when the commit that is named is not the one that the stream keeps", async () => {
     const app = await held();
     const trunkBefore = app.world.trunk;
     const another = CommitIdSchema.parse("e".repeat(40));

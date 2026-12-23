@@ -27,8 +27,8 @@ async function problemIn(response: Response | Promise<Response>) {
   return ProblemSchema.parse(await (await response).json());
 }
 
-/** A stream whose change holds a secret: done, read by a reviewer, and waiting to be let in. */
-async function heldForAuthorization(): Promise<string> {
+/** A stream whose change holds a secret: done, read by a reviewer, and parked above what its request lets in. */
+async function endedAboveAutonomy(): Promise<string> {
   served.app.world.onChange = () => ({ paths: [".env.production"], lines: 1 });
   await served.call("ana", "POST", `${shop}/requests`, request);
   await served.work();
@@ -118,25 +118,25 @@ describe("taking a stream up again through the API", () => {
     expect((await viewIn(served.call("ana", "GET", search))).status).toBe("merged");
   });
 
-  it("is refused for a stream that is not parked, and for one that waits for an authorization", async () => {
-    await heldForAuthorization();
+  it("is refused for a stream that is not parked, and for one whose change is above what its request lets in", async () => {
+    await endedAboveAutonomy();
     const refused = await served.call("ana", "POST", `${search}/resume`);
     expect(refused.status).toBe(409);
     expect((await problemIn(refused)).detail).toBe(
-      "The stream waits for an authorization, and taking it up again is not one. It is parked.",
+      "The change of the stream is above what its request lets into the trunk by itself. Taking the stream up again does not let it in: authorize does. It is parked.",
     );
   });
 });
 
-describe("letting a held change into the trunk through the API", () => {
+describe("letting into the trunk, through the API, a change that ended above what its request lets in", () => {
   it("takes a token: a caller with none lets nothing in", async () => {
-    await heldForAuthorization();
+    await endedAboveAutonomy();
     expect((await served.call(undefined, "POST", `${search}/authorize`, {})).status).toBe(401);
     expect((await viewIn(served.call("ana", "GET", search))).status).toBe("parked");
   });
 
-  it("sends the commit that waited to the trunk, and the record says who let it in", async () => {
-    const head = await heldForAuthorization();
+  it("sends the commit that the stream kept to the trunk, and the record says who let it in", async () => {
+    const head = await endedAboveAutonomy();
     const let_in = await served.call("aldo", "POST", `${search}/authorize`, { commit: head });
     expect(let_in.status).toBe(200);
     expect(await viewIn(let_in)).toMatchObject({ status: "integrating", head });
@@ -151,13 +151,13 @@ describe("letting a held change into the trunk through the API", () => {
     expect(authorized?.meta.actor).toEqual({ kind: "person", id: "aldo" });
   });
 
-  it("is refused when the commit that is named is not the one that waits", async () => {
-    await heldForAuthorization();
+  it("is refused when the commit that is named is not the one that the stream keeps", async () => {
+    await endedAboveAutonomy();
     const another = "e".repeat(40);
     const refused = await served.call("aldo", "POST", `${search}/authorize`, { commit: another });
     expect(refused.status).toBe(409);
     expect((await problemIn(refused)).detail).toBe(
-      "The commit that was named is not the one that waits. It is parked.",
+      "The commit that was named is not the one that the stream keeps. It is parked.",
     );
     expect(
       (await served.call("aldo", "POST", `${search}/authorize`, { commit: "not a commit" })).status,

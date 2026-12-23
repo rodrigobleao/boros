@@ -16,11 +16,11 @@ import { evolve } from "./evolve.ts";
 
 const [, , , secret] = CHANGES;
 
-describe("a change that waits for an authorization", () => {
+describe("a change that ended above what its request lets into the trunk", () => {
   const waiting = told(TEST_POLICY, reviewing(TEST_POLICY, secret), approved).after;
   const head = SEALED;
 
-  it("enters the trunk as the commit that waited, once someone who may lets it in", () => {
+  it("enters the trunk as the commit that the stream kept, once whoever answers for the work lets it in", () => {
     expect(waiting).toMatchObject({ status: "parked", reason: "needs_authorization" });
     const turn = apply(waiting, authorize, TEST_POLICY);
     expect(turn.events).toEqual([{ type: "StreamAuthorized", head }]);

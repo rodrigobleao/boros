@@ -14,9 +14,10 @@ import type { StreamState, StreamStatus } from "./state.ts";
  * - `stale_report`: a report about something the stream already moved past, such as a second
  *   delivery of the same result. Refusing it is what makes a repeated report harmless.
  * - `too_late`: the stream is entering the trunk, and may already be there.
- * - `needs_authorization`: the stream waits for an authorization, and going on is not one.
+ * - `needs_authorization`: the change of the stream is above what its request lets into the trunk,
+ *   and taking the stream up again does not let it in.
  * - `budget_exhausted`: the stream spent what it may, and going on would spend more.
- * - `another_commit`: the commit that was named is not the one that waits.
+ * - `another_commit`: the commit that was named is not the one that the stream keeps.
  */
 export type Rejection = {
   readonly reason:

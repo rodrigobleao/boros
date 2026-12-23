@@ -9,7 +9,7 @@ import {
   PlanSchema,
   SummarySchema,
 } from "./plan.ts";
-import { ChangeSchema } from "./risk.ts";
+import { ChangeSchema, TierSchema } from "./risk.ts";
 import {
   DiagnosisSchema,
   FindingsSchema,
@@ -94,17 +94,30 @@ const answering = { ask: AskSchema };
  * Everything that can be asked of a stream. `OpenStream` and `PlanStream` come from whoever wants
  * the work, the first with an intent that boros plans and the second with the steps already
  * written. A request that boros makes for itself says what it measured that the request rests on.
+ * Either may say up to which tier its change enters the trunk by itself: what the owner says of
+ * that one task, when asking. Left out, the policy says it.
  * `StartWork` comes from the scheduler, and the reports from whatever carried out an effect.
  * `ReportPlan` answers the planning of a stream and also a new plan of what is left of one.
  *
  * The last three come from whoever answers for the work, at the moment they choose: boros never
  * waits for one of them. `CancelStream` stops a stream. `ResumeStream` takes a parked one up again.
- * `AuthorizeStream` lets into the trunk a change that boros does not take there by itself. It may
- * name the commit that was looked at, and then counts only if that is the commit that waits.
+ * `AuthorizeStream` lets into the trunk, afterwards, a change that ended above what its request
+ * lets in. It may name the commit that was looked at, and then counts only if that is the commit
+ * that the stream keeps.
  */
 export const StreamCommandSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("OpenStream"), intent: IntentSchema, evidence: EvidenceSchema.optional() }),
-  z.object({ type: z.literal("PlanStream"), intent: IntentSchema, plan: PlanSchema }),
+  z.object({
+    type: z.literal("OpenStream"),
+    intent: IntentSchema,
+    evidence: EvidenceSchema.optional(),
+    autonomy: TierSchema.optional(),
+  }),
+  z.object({
+    type: z.literal("PlanStream"),
+    intent: IntentSchema,
+    plan: PlanSchema,
+    autonomy: TierSchema.optional(),
+  }),
   z.object({ type: z.literal("StartWork") }),
   z.object({
     type: z.literal("ReportPlan"),

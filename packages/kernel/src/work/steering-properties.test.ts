@@ -121,7 +121,7 @@ describe("a stream that is taken up again, whatever stopped it", () => {
     );
   });
 
-  it("is never one that waits for an authorization", async () => {
+  it("is never one whose change is above what its request lets into the trunk", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         for (const { before, command, events } of walk(steps, limits, picks, true)) {

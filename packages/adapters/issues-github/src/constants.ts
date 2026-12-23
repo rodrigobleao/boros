@@ -6,6 +6,12 @@ export const GITHUB_API = "https://api.github.com";
 /** The host whose secret the credential program of a project is asked for, as git would ask it. */
 export const GITHUB_HOST = "github.com";
 
+/**
+ * What starts the label by which an issue says up to which tier its change enters the trunk by
+ * itself. The tier follows it: \`autonomy:T3\`. It is the word that the policy and a request use.
+ */
+export const AUTONOMY_LABEL = "autonomy:";
+
 /** GitHub is given this long to answer one call. What the call was for is tried again later. */
 export const CALL_TIMEOUT_MS = 10 * MS_PER_SECOND;
 

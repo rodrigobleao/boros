@@ -4,25 +4,36 @@ import { askedAgain } from "./decide-step.ts";
 import { type CommandOf, type Decision, reject, type StateIn } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
 import { climb } from "./ladder.ts";
+import { MAX_SUMMARY_CHARS } from "./plan.ts";
 import { assess, filesOf, isAtLeast, type Tier } from "./risk.ts";
 import type { StreamState } from "./state.ts";
 
 /** The rules of the change of a stream, from its last commit to the trunk. */
 
+/** What stands where the rest of a text was, when not all of it fits. */
+const CUT_MARK = "...";
+
 /**
- * A change above what boros takes into the trunk by itself is finished work that waits: nobody is
- * asked, and the branch holds it until someone who may lets it in.
+ * A change above what its request lets into the trunk by itself ends its stream: the stream is
+ * parked, the work is kept on its branch, and nothing waits for it. What may enter was said when
+ * the work was asked, by the request or else by the policy, so nobody is asked now. Whoever answers
+ * for the work may still let that commit in afterwards. The reason keeps the name it has in the
+ * logs that exist. What set the tier is cut when it would make the detail longer than an event holds.
  */
-function heldForAuthorization(tier: Tier, because: string, policy: Policy): StreamEvent[] {
-  if (isAtLeast(policy.risk.autonomy, tier)) return [];
-  const detail = `The change is ${tier}, above the ${policy.risk.autonomy} that enters the trunk without authorization. ${because}`;
-  return [{ type: "StreamParked", reason: "needs_authorization", detail }];
+function endedAbove(tier: Tier, because: string, policy: Policy): StreamEvent[] {
+  const { autonomy } = policy.risk;
+  if (isAtLeast(autonomy, tier)) return [];
+  const said = (why: string) =>
+    `The change is ${tier}, above the ${autonomy} that this request lets into the trunk by itself. ${why} Ask again with \`autonomy\` ${tier} to let it in, or let this one in with \`boros authorize\`.`;
+  const room = MAX_SUMMARY_CHARS - said("").length;
+  const why = because.length > room ? `${because.slice(0, room - CUT_MARK.length)}${CUT_MARK}` : because;
+  return [{ type: "StreamParked", reason: "needs_authorization", detail: said(why) }];
 }
 
 /**
  * What the stream changed decides what happens to it. A tier that the policy wants reviewed goes to
- * a reviewer first, whatever else it needs: whoever is asked to let a change in is shown one that
- * was read. A tier that needs no review goes to the trunk, or waits for an authorization.
+ * a reviewer first, whatever else becomes of it: whoever lets a change in afterwards is shown one
+ * that was read. A tier that needs no review goes to the trunk, or ends above what its request lets in.
  */
 export function onChangeReport(
   state: StreamState,
@@ -42,7 +53,7 @@ export function onChangeReport(
     ...(needsReview ? { reviewer: reviewerOf(policy) } : {}),
     ...(judges ? { judges } : {}),
   };
-  return accept([assessed, ...(needsReview ? [] : heldForAuthorization(tier, because, policy))]);
+  return accept([assessed, ...(needsReview ? [] : endedAbove(tier, because, policy))]);
 }
 
 /**
@@ -69,7 +80,7 @@ export function onReviewReport(
     case "approved":
       return accept([
         { type: "ReviewPassed", round, usage },
-        ...heldForAuthorization(state.tier, state.because, policy),
+        ...endedAbove(state.tier, state.because, policy),
       ]);
     // A review that finds problems sends the work back with them, a limited number of times. After
     // that the ladder hands the stream once to the rescue, with everything the reviews found. If

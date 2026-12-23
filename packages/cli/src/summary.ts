@@ -31,6 +31,10 @@ const named = (stream: string, intent: string | undefined) =>
 
 const short = (commit: string | undefined) => commit?.slice(0, SHORT_COMMIT_CHARS) ?? "none";
 
+/** The command that lets into the trunk the commit that a stream keeps, and no other commit. */
+const letIn = (stream: string, head: string | undefined) =>
+  head === undefined ? `boros authorize ${stream}` : `boros authorize ${stream} --commit ${head}`;
+
 /** A summary as a person reads it, from top to bottom. */
 export function summaryLines(found: WorkSummary): string[] {
   const { since, until } = found.window;
@@ -40,10 +44,10 @@ export function summaryLines(found: WorkSummary): string[] {
   const stopped = found.stopped.map(
     (each) => `${named(each.stream, each.intent)}  ${each.reason}: ${each.detail}`,
   );
-  const waiting = found.waiting.map(
-    (each) =>
-      `${named(each.stream, each.intent)}  head ${short(each.head)}, tier ${each.tier ?? "none"}: ${each.detail}`,
-  );
+  const above = found.aboveAutonomy.flatMap((each) => [
+    `${named(each.stream, each.intent)}  head ${short(each.head)}, tier ${each.tier ?? "none"}: ${each.detail}`,
+    `  to let it in: ${letIn(each.stream, each.head)}`,
+  ]);
   const assumed = found.assumptions.flatMap((each) => [
     named(each.stream, each.intent),
     ...each.assumptions.map((assumption) => `  - ${assumption}`),
@@ -60,7 +64,7 @@ export function summaryLines(found: WorkSummary): string[] {
     `summary of ${instant(since)} to ${instant(until)}`,
     ...section("reached the trunk", "nothing", merged),
     ...section("stopped", "nothing", stopped),
-    ...section("waiting to be let in", "nothing", waiting),
+    ...section("ended above what its request lets into the trunk", "nothing", above),
     ...section("taken for granted by the planners", "nothing", assumed),
     ...section("asked by boros itself, and what each request rests on", "nothing", proposed),
     ...section("checks that refused and then passed when asked again", "none", changed),

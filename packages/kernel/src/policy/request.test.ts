@@ -1,0 +1,155 @@
+import * as fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
+import { approved, reviewing, told } from "../testing/telling.ts";
+import { CHANGES, walk } from "../testing/walk.ts";
+import type { StreamEvent } from "../work/events.ts";
+import { assess, type Change, isAtLeast, type Tier, TierSchema } from "../work/risk.ts";
+import type { StreamState } from "../work/state.ts";
+import { policyOfOwnWork } from "./own-work.ts";
+import { type Policy, PolicySchema } from "./policy.ts";
+import { policyOfStream } from "./request.ts";
+
+const tier = fc.constantFrom(...TierSchema.options);
+const named = fc.option(tier, { nil: undefined });
+const change = fc.constantFrom(...CHANGES);
+const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
+
+const [, , manifest, secret, , , fewerTests, guide] = CHANGES;
+
+/** A policy of the owner in which what judges a change asks for tiers of its own. */
+const withJudges = fc
+  .tuple(policy, tier, tier)
+  .map(([owner, checks, tests]) =>
+    PolicySchema.parse({ ...owner, risk: { ...owner.risk, judges: { tier: checks, testsTier: tests } } }),
+  );
+
+/** Where the change of a stream of one step ends once it is committed and, when it is read, approved. */
+function ending(limits: Policy, changed: Change | undefined): StreamState {
+  const assessed = reviewing(limits, changed);
+  return assessed.status === "reviewing" ? told(limits, assessed, approved).after : assessed;
+}
+
+/** The highest tier that work boros asked of itself enters the trunk on, by the decision that holds it tighter. */
+const CAP_OF_OWN_WORK: Tier = "T2";
+
+const TOWARDS_THE_TRUNK = ["integrating", "reverifying", "merged"];
+
+/** Whether the change is above the cap, and nobody let it in, after an event. */
+function aboveTheCap(held: boolean, event: StreamEvent): boolean {
+  if (event.type === "ChangeAssessed") return !isAtLeast(CAP_OF_OWN_WORK, event.tier);
+  return event.type === "StreamAuthorized" ? false : held;
+}
+
+describe("the policy that one stream is held to", () => {
+  it("is the policy of the owner with the tier that the request names, lower or higher, and nothing else changed", () => {
+    for (const autonomy of TierSchema.options) {
+      expect(policyOfStream(TEST_POLICY, { own: false, autonomy })).toStrictEqual({
+        ...TEST_POLICY,
+        risk: { ...TEST_POLICY.risk, autonomy },
+      });
+    }
+  });
+
+  it("is the policy of the owner as it is when the request names no tier", async () => {
+    await fc.assert(
+      fc.property(policy, (owner) => {
+        expect(policyOfStream(owner, { own: false, autonomy: undefined })).toStrictEqual(owner);
+      }),
+    );
+  });
+
+  it("is the policy of work that boros asked of itself for such work, whatever tier is named", async () => {
+    await fc.assert(
+      fc.property(policy, named, (owner, autonomy) => {
+        expect(policyOfStream(owner, { own: true, autonomy })).toStrictEqual(policyOfOwnWork(owner));
+      }),
+    );
+  });
+});
+
+describe("the change of a request that names up to which tier it enters the trunk by itself", () => {
+  it("enters by itself exactly when its tier is at most the one named, whatever the policy says", async () => {
+    await fc.assert(
+      fc.property(withJudges, tier, change, (owner, autonomy, changed) => {
+        const assessed = assess(changed, owner.risk).tier;
+        const end = ending(policyOfStream(owner, { own: false, autonomy }), changed);
+        if (isAtLeast(autonomy, assessed)) expect(end.status).toBe("integrating");
+        else expect(end).toMatchObject({ status: "parked", reason: "needs_authorization" });
+      }),
+    );
+  });
+
+  it("enters by itself exactly when its tier is at most the one of the policy, when the request names none", async () => {
+    await fc.assert(
+      fc.property(withJudges, change, (owner, changed) => {
+        const assessed = assess(changed, owner.risk).tier;
+        const end = ending(policyOfStream(owner, { own: false, autonomy: undefined }), changed);
+        if (isAtLeast(owner.risk.autonomy, assessed)) expect(end.status).toBe("integrating");
+        else expect(end).toMatchObject({ status: "parked", reason: "needs_authorization" });
+      }),
+    );
+  });
+
+  it("is read from the tier that the policy says, whatever tier the request names", async () => {
+    await fc.assert(
+      fc.property(withJudges, named, change, (owner, autonomy, changed) => {
+        const assessed = assess(changed, owner.risk).tier;
+        const first = reviewing(policyOfStream(owner, { own: false, autonomy }), changed);
+        expect(first.status === "reviewing").toBe(isAtLeast(assessed, owner.review.fromTier));
+      }),
+    );
+  });
+
+  it("is raised to the tier of what judges it before it is compared with the tier named", async () => {
+    await fc.assert(
+      fc.property(
+        withJudges,
+        tier,
+        fc.constantFrom(manifest, fewerTests, guide),
+        (owner, autonomy, touched) => {
+          const { judges } = owner.risk;
+          const asked = touched === fewerTests ? judges.testsTier : judges.tier;
+          const end = ending(policyOfStream(owner, { own: false, autonomy }), touched);
+          if (!isAtLeast(autonomy, asked)) expect(end.status).toBe("parked");
+        },
+      ),
+    );
+  });
+
+  it("lets a secret in when the request names the highest tier, and holds text that nobody runs to the lowest", () => {
+    const all = policyOfStream(TEST_POLICY, { own: false, autonomy: "T3" });
+    expect(ending(all, secret).status).toBe("integrating");
+    const none = policyOfStream(TEST_POLICY, { own: false, autonomy: "T0" });
+    expect(ending(none, manifest)).toMatchObject({ status: "parked", reason: "needs_authorization" });
+    expect(ending(TEST_POLICY, secret).status).toBe("parked");
+    expect(ending(TEST_POLICY, manifest).status).toBe("integrating");
+  });
+});
+
+describe("the change of a stream that boros opened for itself, whatever tier its request names", () => {
+  it("never enters by itself above the cap of such work, nor above what the owner allows the rest", async () => {
+    await fc.assert(
+      fc.property(withJudges, named, change, (owner, autonomy, changed) => {
+        const own = policyOfStream(owner, { own: true, autonomy });
+        const assessed = assess(changed, own.risk).tier;
+        const allowed = isAtLeast(CAP_OF_OWN_WORK, assessed) && isAtLeast(owner.risk.autonomy, assessed);
+        const end = ending(own, changed);
+        if (allowed) expect(end.status).toBe("integrating");
+        else expect(end).toMatchObject({ status: "parked", reason: "needs_authorization" });
+      }),
+    );
+  });
+
+  it("never goes towards the trunk above that cap, whatever is asked of it and in whatever order, unless someone let that commit in", async () => {
+    await fc.assert(
+      fc.property(plan, policy, named, choices, (steps, owner, autonomy, picks) => {
+        let held = false;
+        for (const turn of walk(steps, policyOfStream(owner, { own: true, autonomy }), picks, true)) {
+          held = turn.events.reduce(aboveTheCap, held);
+          if (held) expect(TOWARDS_THE_TRUNK).not.toContain(turn.after.status);
+        }
+      }),
+    );
+  });
+});

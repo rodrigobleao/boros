@@ -84,7 +84,7 @@ describe("a change that touches what judges it", () => {
     expect(told[1]?.instructions).toContain("It takes lines away from tests:\n- src/price.test.ts");
   });
 
-  it("waits for someone to let it in, read, when the owner holds such changes to the highest tier", async () => {
+  it("ends parked, read, when the owner holds such changes to the highest tier", async () => {
     const strict = PolicySchema.parse({ ...withReviewer, risk: { judges: { tier: "T3" } } });
     const { app, told } = await delivered({ paths: ["vitest.config.ts"], lines: 2 }, strict);
     expect(told).toHaveLength(1);
@@ -92,7 +92,7 @@ describe("a change that touches what judges it", () => {
       status: "parked",
       reason: "needs_authorization",
       detail:
-        "The change is T3, above the T2 that enters the trunk without authorization. vitest.config.ts decides how a change is judged.",
+        "The change is T3, above the T2 that this request lets into the trunk by itself. vitest.config.ts decides how a change is judged. Ask again with `autonomy` T3 to let it in, or let this one in with `boros authorize`.",
     });
   });
 });

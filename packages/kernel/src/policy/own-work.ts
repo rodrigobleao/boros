@@ -8,7 +8,7 @@ const EVERY_TIER: Tier = "T0";
 /** The highest tier that work boros asked of itself may enter the trunk on, whatever the owner allows the rest. */
 const MOST_AUTONOMY: Tier = "T2";
 
-/** The tier of a change that touches what judges it, in work that boros asked of itself: one that waits for its owner. */
+/** The tier of a change that touches what judges it, in work that boros asked of itself: one that only its owner lets in. */
 const TIER_OF_JUDGES: Tier = "T3";
 
 /**
@@ -17,8 +17,8 @@ const TIER_OF_JUDGES: Tier = "T3";
  * proposes may be the one to say how it is judged.
  * - Every change is read by the reviewer before the trunk, whatever its tier.
  * - A change that touches what decides how a change is checked, or what tells an agent how to
- *   work, is of the tier that waits for an authorization, and that tier is never one that boros
- *   takes into the trunk by itself.
+ *   work, is of the highest tier, and that tier is never one that boros takes into the trunk by
+ *   itself: the stream ends parked, and only the owner lets its change in.
  */
 export function policyOfOwnWork(policy: Policy): Policy {
   const { risk } = policy;

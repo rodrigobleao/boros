@@ -1,9 +1,56 @@
-import { IntentSchema } from "@boros/kernel";
+import { IntentSchema, type StreamCommand } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import { handleCommand } from "./handle-command.ts";
+import { openedAs } from "./history.ts";
 import { propose } from "./propose.ts";
+import { runUntilIdle } from "./run.ts";
 import { openOwn } from "./testing/own.ts";
 import { COUNTED, id, measured, opened, PARKED, proposal, REFUSED } from "./testing/proposing.ts";
-import { historyOf, oneStep, plan } from "./testing/requests.ts";
+import { fromOwner, historyOf, oneStep, plan, statusOf } from "./testing/requests.ts";
+
+describe("a proposal that tries to say up to which tier its change enters the trunk by itself", () => {
+  it("opens a stream that names none, and is held to what boros may let in of its own work", async () => {
+    const eager = { ...proposal("eager", [PARKED]), autonomy: "T3" };
+    const { app, project } = await measured({ perDay: 6, open: 4 }, [eager]);
+    app.world.onChange = () => ({ paths: [".env.production"], lines: 1 });
+
+    expect(await propose(app, project)).toEqual(opened("improve-eager"));
+    const history = await historyOf(app, id("improve-eager"));
+    expect(history[0]?.body).toStrictEqual({
+      type: "StreamOpened",
+      intent: "Make the tests pass.",
+      evidence: [PARKED],
+    });
+    expect(openedAs(history)).toStrictEqual({ own: true, autonomy: undefined });
+
+    await runUntilIdle(app);
+    expect(await statusOf(app, id("improve-eager"))).toMatchObject({
+      status: "parked",
+      reason: "needs_authorization",
+    });
+  });
+
+  it("is held to that also if the log of its stream said a tier: who opened the stream decides, not what it names", async () => {
+    const { app } = await measured();
+    app.world.onChange = () => ({ paths: [".env.production"], lines: 1 });
+    const meta = { ...fromOwner("own-eager"), actor: { kind: "system" } as const };
+    const said: StreamCommand = {
+      type: "OpenStream",
+      intent: "Make the tests pass.",
+      evidence: [PARKED],
+      autonomy: "T3",
+    };
+    await app.store.transaction((tx) => handleCommand(app, tx, meta, id("improve-eager"), said));
+    const history = await historyOf(app, id("improve-eager"));
+    expect(openedAs(history)).toStrictEqual({ own: true, autonomy: "T3" });
+
+    await runUntilIdle(app);
+    expect(await statusOf(app, id("improve-eager"))).toMatchObject({
+      status: "parked",
+      reason: "needs_authorization",
+    });
+  });
+});
 
 describe("a proposal that does not become a stream", () => {
   const dropped = async (proposals: unknown[]) => {

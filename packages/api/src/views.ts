@@ -35,7 +35,7 @@ export const StreamViewSchema = z.object({
   detail: z.string().optional(),
   /** Where a parked stream was when it stopped, which is where it goes on from if it is taken up again. */
   stoppedAt: z.string().optional(),
-  /** The commit of the stream that its change is judged by: the one under review, or the one that waits to be let in. */
+  /** The commit of the stream that its change is judged by: the one under review, or the one that a parked stream keeps. */
   head: CommitIdSchema.optional(),
   /** The commit of the trunk that holds the work, once it is there. */
   commit: CommitIdSchema.optional(),

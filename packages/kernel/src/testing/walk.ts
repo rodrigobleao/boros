@@ -167,7 +167,7 @@ const ANOTHER_COMMIT = CommitIdSchema.parse("f".repeat(40));
 
 /**
  * What whoever answers for the work may tell a stream at any moment: stop, go on, enter the trunk,
- * or enter the trunk with the commit that they looked at, which is not the one that waits.
+ * or enter the trunk with the commit that they looked at, which is not the one that the stream keeps.
  */
 export function steering(): StreamCommand[] {
   return [

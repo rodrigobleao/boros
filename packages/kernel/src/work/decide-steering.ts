@@ -57,9 +57,9 @@ export function onLastWord(state: StateIn<"stopping">, command: Report): Decisio
 }
 
 /**
- * A parked stream goes on from where it stopped. Not one that waits for an authorization, which
- * this is not. And not one that would start a session with nothing left to spend: the budget is
- * raised in the policy first.
+ * A parked stream goes on from where it stopped. Not one whose change is above what its request
+ * lets into the trunk: going on would let it in, and only an authorization does that. And not one
+ * that would start a session with nothing left to spend: the budget is raised in the policy first.
  */
 export function onResume(state: StreamState, policy: Policy): Decision {
   if (state.status !== "parked") return reject(state, "unexpected_command");
@@ -72,8 +72,9 @@ export function onResume(state: StreamState, policy: Policy): Decision {
 }
 
 /**
- * The commit that waits for an authorization may enter the trunk. When the command names a commit,
- * it has to be that one: nobody lets in a change other than the one they looked at.
+ * The commit of a stream that ended above what its request lets in may enter the trunk, once
+ * whoever answers for the work says so. When the command names a commit, it has to be that one:
+ * nobody lets in a change other than the one they looked at.
  */
 export function onAuthorize(state: StreamState, command: CommandOf<"AuthorizeStream">): Decision {
   if (state.status !== "parked" || state.reason !== "needs_authorization" || !("head" in state.at)) {

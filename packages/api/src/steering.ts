@@ -12,7 +12,7 @@ export const CancelSchema = z.strictObject({ why: SummarySchema.min(1).optional(
 
 /**
  * The commit that was looked at. When it is given, the change is let in only if that is still the
- * commit that waits. Left out, whatever waits is let in.
+ * commit that the stream keeps. Left out, whatever the stream keeps is let in.
  */
 export const AuthorizeSchema = z.strictObject({ commit: CommitIdSchema.optional() });
 
@@ -22,9 +22,10 @@ const REFUSALS: Readonly<Record<Rejection["reason"], string>> = {
   unexpected_command: "The stream is not waiting for this.",
   stale_report: "The stream is not waiting for this.",
   too_late: "The stream is entering the trunk, and may already be there.",
-  needs_authorization: "The stream waits for an authorization, and taking it up again is not one.",
+  needs_authorization:
+    "The change of the stream is above what its request lets into the trunk by itself. Taking the stream up again does not let it in: authorize does.",
   budget_exhausted: "The stream spent what it may. Give it more in the policy before taking it up again.",
-  another_commit: "The commit that was named is not the one that waits.",
+  another_commit: "The commit that was named is not the one that the stream keeps.",
 };
 
 /**

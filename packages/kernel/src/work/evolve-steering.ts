@@ -34,8 +34,8 @@ export function afterWorkStopped(state: StreamState, event: EventOf<"WorkStopped
 }
 
 /**
- * A parked stream goes on from where it stopped. Not one that waits for an authorization: no log
- * may let a change in by taking its stream up again.
+ * A parked stream goes on from where it stopped. Not one whose change is above what its request
+ * lets in: no log may let a change in by taking its stream up again.
  */
 export function afterResumed(state: StreamState, event: EventOf<"StreamResumed">): StreamState {
   return from(state, "parked", event, (parked) =>
@@ -43,10 +43,10 @@ export function afterResumed(state: StreamState, event: EventOf<"StreamResumed">
   );
 }
 
-/** The commit that waited for an authorization goes on to where it was going: nothing else was missing. */
+/** The commit that was let in goes on to where it was going: nothing else was missing. */
 export function afterAuthorized(state: StreamState, event: EventOf<"StreamAuthorized">): StreamState {
   return from(state, "parked", event, (parked) => {
-    const waited = parked.reason === "needs_authorization" && "head" in parked.at;
-    return waited && parked.at.head === event.head ? parked.at : inconsistent(parked, event);
+    const kept = parked.reason === "needs_authorization" && "head" in parked.at;
+    return kept && parked.at.head === event.head ? parked.at : inconsistent(parked, event);
   });
 }

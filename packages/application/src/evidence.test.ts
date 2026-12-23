@@ -85,7 +85,6 @@ describe("what boros measured in the work of a project", () => {
 
     const facts = [
       "parked: improve-tests, cancelled, 1 time. The last time: The stream was cancelled.",
-      "parked: held, needs_authorization, 1 time. The last time: The change is T3, above the T2 that enters the trunk without authorization. .env.production is T3.",
       "parked: broken-a, attempts_exhausted, 1 time. The last time: The gate tests failed.",
       "parked: broken-z, attempts_exhausted, 1 time. The last time: The gate tests failed.",
       "gate: tests refused work 6 times in 2 streams. The last time: 1 failed",
@@ -108,7 +107,7 @@ describe("what boros measured in the work of a project", () => {
     ];
     expect(evidence.facts).toEqual(facts);
     expect(evidence.text).toBe([HEADING, ...facts.map((fact) => `- ${fact}`)].join("\n"));
-    expect(evidence.signals).toBe(13);
+    expect(evidence.signals).toBe(12);
   });
 
   it("is the same text whenever it is read on one day, and loses what is older than seven whole days", async () => {

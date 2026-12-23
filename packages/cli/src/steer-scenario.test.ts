@@ -246,7 +246,7 @@ describe("the resume command", () => {
 
 describe("the authorize command", () => {
   it(
-    "lets into the trunk the change that waited, and no other commit than the one that is named",
+    "lets into the trunk the change that the stream kept, and no other commit than the one that is named",
     async () => {
       const { repository } = installed.project;
       const trunkBefore = await commitAt(repository, "main");
@@ -259,7 +259,7 @@ describe("the authorize command", () => {
         }),
       );
       expect(boros("run", ...withProject).stdout).toMatch(/^secret {2}parked: needs_authorization\./);
-      const waiting = await commitAt(repository, "boros/secret");
+      const kept = await commitAt(repository, "boros/secret");
 
       const wrong = boros("authorize", "secret", "--commit", "e".repeat(40), ...withProject);
       expect(wrong.status).toBe(1);
@@ -270,11 +270,11 @@ describe("the authorize command", () => {
       expect(boros("run", ...withProject).stdout).toMatch(/^secret {2}parked: needs_authorization\./);
       expect(await commitAt(repository, "main")).toBe(trunkBefore);
 
-      expect(boros("authorize", "secret", "--commit", waiting, ...withProject).stdout).toBe(
+      expect(boros("authorize", "secret", "--commit", kept, ...withProject).stdout).toBe(
         "secret  accepted\n",
       );
       expect(boros("run", ...withProject).stdout).toMatch(/^secret {2}merged at /);
-      expect(await commitAt(repository, "main")).toBe(waiting);
+      expect(await commitAt(repository, "main")).toBe(kept);
       expect(await fileAt(repository, "main", ".env.production")).toBe("TOKEN=abc");
     },
     TIMEOUT_MS,

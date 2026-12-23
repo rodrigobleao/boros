@@ -5,10 +5,12 @@ import {
   evolve,
   type Finding,
   NO_USAGE,
+  type Opening,
   type Route,
   type RunUsage,
   type Stopped,
   type StreamState,
+  type Tier,
 } from "@boros/kernel";
 import type { Origin, StoredEvent } from "./ports.ts";
 
@@ -40,6 +42,20 @@ export function ownOpening(history: readonly StoredEvent[]): StoredEvent | undef
 export function restingOn(opened: StoredEvent): readonly string[] {
   // The evidence of a diagnosis is another thing, so the event is asked what it is first.
   return opened.body.type === "StreamOpened" ? (opened.body.evidence ?? []) : [];
+}
+
+/**
+ * Up to which tier the request of a stream lets its change into the trunk by itself, as the event
+ * that opened the stream says it. Nothing when the request named none: the policy says it then.
+ */
+export function autonomyNamed(history: readonly StoredEvent[]): Tier | undefined {
+  const said: { readonly type: string; readonly autonomy?: Tier | undefined } | undefined = history[0]?.body;
+  return said?.autonomy;
+}
+
+/** How a stream was opened, as far as what it is held to goes: its first event says all of it. */
+export function openedAs(history: readonly StoredEvent[]): Opening {
+  return { own: ownOpening(history) !== undefined, autonomy: autonomyNamed(history) };
 }
 
 /**

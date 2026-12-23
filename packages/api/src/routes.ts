@@ -27,7 +27,7 @@ export const ROUTES: readonly Route[] = [
     path: "/projects/{project}/requests",
     id: "submitWork",
     summary:
-      "Asks for work in a project. With an Idempotency-Key header, the same request sent twice is taken once.",
+      "Asks for work in a project. With `autonomy`, the request says up to which tier its change enters the trunk by itself, and the policy says it when left out. With an Idempotency-Key header, the same request sent twice is taken once.",
     body: WorkRequestSchema,
     status: ACCEPTED,
     answers: SubmittedSchema,
@@ -76,7 +76,7 @@ export const ROUTES: readonly Route[] = [
     path: "/projects/{project}/streams/{stream}/resume",
     id: "resumeStream",
     summary:
-      "Takes a parked stream up again from where it stopped. Not one that waits for an authorization, and not one with nothing left to spend.",
+      "Takes a parked stream up again from where it stopped. Not one whose change is above what its request lets into the trunk, which authorize lets in, and not one with nothing left to spend.",
     status: OK,
     answers: StreamViewSchema,
     handle: resumeStream,
@@ -86,7 +86,7 @@ export const ROUTES: readonly Route[] = [
     path: "/projects/{project}/streams/{stream}/authorize",
     id: "authorizeStream",
     summary:
-      "Lets into the trunk a change that boros does not take there by itself. When a commit is named, only if it is the one that waits.",
+      "Lets into the trunk, afterwards, a change that ended above what its request lets in. When a commit is named, only if it is the one that the stream keeps. boros never waits for this.",
     body: AuthorizeSchema,
     status: OK,
     answers: StreamViewSchema,
@@ -108,7 +108,7 @@ export const ROUTES: readonly Route[] = [
     path: "/projects/{project}/summary",
     id: "summarizeWork",
     summary:
-      "Lists what boros did over the last days: what reached the trunk, what stopped and why, what waits to be let in, what the planners took for granted, the checks that changed their mind, and what it consumed.",
+      "Lists what boros did over the last days: what reached the trunk, what stopped and why, what ended above what its request lets into the trunk, what the planners took for granted, the checks that changed their mind, and what it consumed.",
     query: SummaryQuerySchema,
     status: OK,
     answers: WorkSummarySchema,

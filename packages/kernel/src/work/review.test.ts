@@ -73,7 +73,7 @@ describe("a change, step by step", () => {
     expect(changed(sealedUnder(limits), manifest, limits).after).toMatchObject({ reviewer });
   });
 
-  it("is read first, and then waits, done and parked, when its tier is above what boros takes into the trunk by itself", () => {
+  it("is read first, and then ends parked, done, when its tier is above what its request lets into the trunk by itself", () => {
     const assessed = changed(sealedUnder(), secret);
     expect(assessed.events.map((event) => event.type)).toEqual(["ChangeAssessed"]);
     expect(assessed.after).toMatchObject({ status: "reviewing", tier: "T3" });
@@ -84,12 +84,12 @@ describe("a change, step by step", () => {
       status: "parked",
       reason: "needs_authorization",
       detail:
-        "The change is T3, above the T2 that enters the trunk without authorization. .env.production is T3.",
+        "The change is T3, above the T2 that this request lets into the trunk by itself. .env.production is T3. Ask again with `autonomy` T3 to let it in, or let this one in with `boros authorize`.",
       at: { status: "integrating", head: headOf(assessed.after) },
     });
   });
 
-  it("waits at once when its tier is above what boros takes there by itself and the policy wants no review of it", () => {
+  it("ends parked at once when its tier is above what its request lets in and the policy wants no review of it", () => {
     const limits = PolicySchema.parse({
       ...TEST_POLICY,
       risk: { autonomy: "T1" },
@@ -101,7 +101,7 @@ describe("a change, step by step", () => {
       status: "parked",
       reason: "needs_authorization",
       detail:
-        "The change is T2, above the T1 that enters the trunk without authorization. package.json is T2.",
+        "The change is T2, above the T1 that this request lets into the trunk by itself. package.json is T2. Ask again with `autonomy` T2 to let it in, or let this one in with `boros authorize`.",
       at: { status: "integrating" },
     });
   });

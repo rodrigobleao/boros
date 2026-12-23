@@ -17,7 +17,7 @@ const ISSUES = `/repos/${REPOSITORY}/issues`;
 const LIST = `GET ${ISSUES}?state=open&labels=boros&sort=created&direction=desc`;
 
 const TAKEN = [
-  "boros took this issue as the stream `issue-1`. It read the title and the text as they were then, and reads nothing that is written here later. How the work ends is said here.",
+  "boros took this issue as the stream `issue-1`. It read the title, the text and the labels as they were then, and reads nothing that is written here later. How the work ends is said here.",
   "",
   "<!-- boros:taken -->",
 ].join("\n");

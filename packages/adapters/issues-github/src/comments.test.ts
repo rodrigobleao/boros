@@ -9,7 +9,13 @@ const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 describe("what boros writes in an issue, word for word", () => {
   it("says that it took the issue, as which stream, and that it reads nothing written later", () => {
     expect(takenComment(StreamIdSchema.parse(stream))).toBe(
-      "boros took this issue as the stream `issue-12`. It read the title and the text as they were then, and reads nothing that is written here later. How the work ends is said here.",
+      "boros took this issue as the stream `issue-12`. It read the title, the text and the labels as they were then, and reads nothing that is written here later. How the work ends is said here.",
+    );
+  });
+
+  it("says up to which tier the change enters the trunk by itself, when a label of the issue named one", () => {
+    expect(takenComment(StreamIdSchema.parse(stream), "T0")).toBe(
+      "boros took this issue as the stream `issue-12`. It read the title, the text and the labels as they were then, and reads nothing that is written here later. The label `autonomy:T0` lets a change of up to T0 into the trunk by itself. How the work ends is said here.",
     );
   });
 
@@ -38,6 +44,21 @@ describe("what boros writes in an issue, word for word", () => {
         "    @ana see <!-- boros:taken --> ![x](http://example.test/x.png)",
         "",
         "This issue stays open. `boros resume issue-12` takes the stream up again.",
+      ].join("\n"),
+    );
+  });
+
+  it("says of a change that ended above what the request lets in that nothing waits for it, and the two ways to let it in", () => {
+    const detail =
+      "The change is T3, above the T2 that this request lets into the trunk by itself. .env is T3. Ask again with `autonomy` T3 to let it in, or let this one in with `boros authorize`.";
+    const above = noticeOf({ stream, ending: "parked", reason: "needs_authorization", detail });
+    expect(overComment(above)).toBe(
+      [
+        "The stream `issue-12` stopped before the trunk, and is parked: `needs_authorization`.",
+        "",
+        `    ${detail}`,
+        "",
+        "This issue stays open, and nothing waits for it. `boros authorize issue-12` lets this change into the trunk as it is. A new issue that also carries a label such as `autonomy:T3` asks again, and says what may enter.",
       ].join("\n"),
     );
   });

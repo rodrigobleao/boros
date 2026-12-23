@@ -104,7 +104,9 @@ function seenIn(events: History) {
     const seen = (what: string, words = ""): Seen => ({ what, stream, said: words, at });
     switch (body.type) {
       case "StreamParked":
-        parked.push(seen(`${stream}, ${body.reason}`, body.detail));
+        // A change that ended above what its request lets into the trunk went as it was asked: nothing went wrong.
+        if (body.reason !== "needs_authorization")
+          parked.push(seen(`${stream}, ${body.reason}`, body.detail));
         break;
       case "GatesFailed":
         refused.push(seen(body.gate, body.detail));
@@ -200,7 +202,8 @@ function windowBefore(now: Instant): Instant {
 
 /**
  * What boros measured in the work of a project over the last days, from the events of its streams.
- * The facts come kind by kind, what tells the most first: the streams that were parked, the gates
+ * The facts come kind by kind, what tells the most first: the streams that were parked, but for the
+ * ones whose change ended above what their request lets into the trunk, the gates
  * that refused work, by name, what reviews found, by file, the streams handed to the rescue, the
  * ones that took the most sessions, the work that was done again for a reason that names no gate
  * and no file, what boros asked for itself, the numbers

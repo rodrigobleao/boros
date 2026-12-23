@@ -1,6 +1,7 @@
-import { type ActorId, type CommandId, IntentSchema, type StreamId } from "@boros/kernel";
+import { type ActorId, type CommandId, IntentSchema, type StreamId, type Tier } from "@boros/kernel";
 import { clipTo } from "./ask-runtime.ts";
 import { type Asker, recordRequest } from "./front.ts";
+import { autonomyNamed } from "./history.ts";
 import type { Application, WorkTransaction } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 import { saidBy } from "./troubles.ts";
@@ -22,6 +23,11 @@ export type WaitingRequest = {
   /** What was asked: a title, which is never blank, and the rest, which may be empty. */
   readonly title: string;
   readonly body: string;
+  /**
+   * Up to which tier the change of the request enters the trunk by itself, when the place says so
+   * in its own way, as a label of an issue does. Left out, the policy says it.
+   */
+  readonly autonomy?: Tier | undefined;
 };
 
 /**
@@ -37,8 +43,9 @@ export interface Inbox {
    */
   waiting(project: ProjectConfig): Promise<WaitingRequest[]>;
   /**
-   * Says, where the request was asked, that boros took it and as which stream. It may be asked any
-   * number of times, as after a crash, and is written there once.
+   * Says, where the request was asked, that boros took it, as which stream, and up to which tier
+   * its change enters the trunk by itself when the request named one. It may be asked any number of
+   * times, as after a crash, and is written there once.
    */
   acknowledge(project: ProjectConfig, request: WaitingRequest): Promise<void>;
 }
@@ -74,8 +81,15 @@ export function intentOf(request: Pick<WaitingRequest, "title" | "body">): strin
   return IntentSchema.parse(clipTo(whole, MAX_INTENT_CHARS));
 }
 
-/** What became of a request: whether its stream is the one it opened, and whether it opened it just now. */
-type Standing = { readonly isItsStream: boolean; readonly opened: boolean };
+/**
+ * What became of a request: whether its stream is the one it opened, whether it opened it just now,
+ * and what that stream lets into the trunk by itself, as its log says and not as the place says now.
+ */
+type Standing = {
+  readonly isItsStream: boolean;
+  readonly opened: boolean;
+  readonly autonomy?: Tier | undefined;
+};
 
 /**
  * Opens the stream of a request, unless the request was taken already. Whether it was is read from
@@ -90,14 +104,15 @@ async function open(
   request: WaitingRequest,
 ): Promise<Standing> {
   const asker: Asker = { project, actor: { kind: "person", id: request.by } };
-  const asked = { intent: intentOf(request), stream: request.stream };
+  const asked = { intent: intentOf(request), stream: request.stream, autonomy: request.autonomy };
   const result = await recordRequest(app, tx, asker, request.command, asked);
-  const first = (await tx.eventsOf(request.stream))[0]?.meta;
+  const history = await tx.eventsOf(request.stream);
+  const first = history[0]?.meta;
   const isItsStream =
     first?.causedBy === request.command &&
     first.organization === project.organization &&
     first.project === project.id;
-  return { isItsStream, opened: result.kind === "accepted" };
+  return { isItsStream, opened: result.kind === "accepted", autonomy: autonomyNamed(history) };
 }
 
 /**
@@ -129,7 +144,8 @@ export async function takeIn(
     }
     if (standing.opened) opened.push(request.stream);
     try {
-      await app.inbox.acknowledge(project, request);
+      // What is said there is what the stream holds: a request that was read again may say otherwise by now.
+      await app.inbox.acknowledge(project, { ...request, autonomy: standing.autonomy });
     } catch (failure) {
       problems.push(
         `The request ${request.stream} was taken, and that could not be said where it was asked. ${saidBy(failure)}`,

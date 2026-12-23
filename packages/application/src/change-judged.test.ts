@@ -1,6 +1,7 @@
-import type { StreamEvent } from "@boros/kernel";
+import type { StreamCommand, StreamEvent } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { recordTextOf } from "./change-text.ts";
+import { handleCommand } from "./handle-command.ts";
 import { runUntilIdle } from "./run.ts";
 import { testApplication } from "./testing/fakes.ts";
 import {
@@ -11,7 +12,7 @@ import {
   REVIEWED_POLICY,
   riskyChange,
 } from "./testing/record-logs.ts";
-import { historyOf, oneStep, plan, stream, tell } from "./testing/requests.ts";
+import { fromOwner, historyOf, oneStep, plan, stream, tell } from "./testing/requests.ts";
 
 describe("what a record says of the gates that were asked again", () => {
   const refusal = (gate: string): StreamEvent => ({
@@ -86,7 +87,7 @@ describe("what a record says of the tier of a change and of its review", () => {
     );
   });
 
-  it("says that someone let it in, when its tier is above what boros takes into the trunk by itself", async () => {
+  it("says that someone let it in afterwards, when its tier is above what its request lets into the trunk by itself", async () => {
     const app = testApplication({ policy: REVIEWED_POLICY });
     app.world.onChange = () => ({ paths: [".env.production"], lines: 1 });
     await plan(app, stream, oneStep);
@@ -95,7 +96,20 @@ describe("what a record says of the tier of a change and of its review", () => {
     const { body } = recordTextOf(RECORDED_PROJECT, stream, await historyOf(app, stream));
 
     expect(body).toContain(
-      "- Review by another model: approved at round 1.\n- Let into the trunk by whoever answers for the project: its tier is above what boros takes there by itself.\n\nWhat it cost:",
+      "- Risk tier: T3. `.env.production is T3.`\n- Review by another model: approved at round 1.\n- Let into the trunk afterwards by whoever answers for the project: its tier is above what its request lets in by itself.\n\nWhat it cost:",
+    );
+  });
+
+  it("says up to which tier the request lets its change in by itself, when the request named one", async () => {
+    const app = testApplication({ policy: REVIEWED_POLICY });
+    app.world.onChange = () => ({ paths: [".env.production"], lines: 1 });
+    const asked: StreamCommand = { type: "PlanStream", intent: "Sell books", plan: oneStep, autonomy: "T3" };
+    await app.store.transaction((tx) => handleCommand(app, tx, fromOwner("asked"), stream, asked));
+    await runUntilIdle(app);
+    const { body } = recordTextOf(RECORDED_PROJECT, stream, await historyOf(app, stream));
+
+    expect(body).toContain(
+      "- Risk tier: T3. `.env.production is T3.`\n- The request lets a change of up to T3 into the trunk by itself.\n- Review by another model: approved at round 1.\n\nWhat it cost:",
     );
   });
 

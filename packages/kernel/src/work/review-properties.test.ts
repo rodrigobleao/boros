@@ -68,7 +68,7 @@ describe("the change of a stream, whatever is asked of it and in whatever order"
     );
   });
 
-  it("is let in only as the commit that waited, and by nothing but an authorization", async () => {
+  it("is let in only as the commit that the stream kept, and by nothing but an authorization", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         for (const turn of walk(steps, limits, picks, true)) {

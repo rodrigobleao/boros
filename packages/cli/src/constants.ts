@@ -35,7 +35,9 @@ export const SHORT_COMMIT_CHARS = 10;
 export const USAGE = `usage: boros <command> --project <project.json> [--data <folder>] [--policy <policy.yaml>]
 
   submit <request.json>   record a request: an intent, and the steps to carry it out when the
-                          request brings them; boros plans a request that brings none
+                          request brings them; boros plans a request that brings none; with
+                          autonomy (T0 to T3), the request says up to which tier its change
+                          enters the trunk by itself, and the policy says it when left out
   run [--wait]            work until nothing is left to do now; with --wait, also wait for a
                           runtime that is out of quota and go on when it takes work again
   status                  say how many streams of the project are under way and how many
@@ -46,8 +48,9 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
                           many sessions and at what cost, and how the reviews ended
   summary [--days <n>] [--json]
                           list what boros did over the last days (one by default): what reached
-                          the trunk, what stopped, what waits to be let in, what the planners
-                          took for granted, what boros asked for by itself, and what it consumed
+                          the trunk, what stopped, what ended above what its request lets into
+                          the trunk, what the planners took for granted, what boros asked for by
+                          itself, and what it consumed
   history <stream>        show what happened to one stream, event by event: who asked for it,
                           runs, gates, tier, reviews, why it was parked, and what each session
                           consumed
@@ -57,8 +60,9 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
   resume <stream>         take a parked stream up again from where it stopped; the next run
                           goes on with it
   authorize <stream> [--commit <id>]
-                          let into the trunk a change that boros does not take there by
-                          itself; with --commit, only if that is the commit that waits
+                          let into the trunk, afterwards, a change that ended above what its
+                          request lets in; with --commit, only if that is the commit that the
+                          stream keeps; boros never waits for this
   quota                   say how much of the plan of the runtime is used, without spending any
   serve                   serve the API and work on what it is asked, until it is told to end
                             [--listen <host:port>] [--access <access.yaml>]

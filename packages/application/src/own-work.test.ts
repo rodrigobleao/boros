@@ -46,7 +46,7 @@ describe("a stream that boros opened for itself", () => {
     expect((await statusOf(app, asked)).status).toBe("merged");
   });
 
-  it("waits for an authorization, read, when it changes what judges it, where the same change asked by the owner goes in", async () => {
+  it("ends parked, read, when it changes what judges it, where the same change asked by the owner goes in", async () => {
     const { app, reviewed } = await both(["src/model.ts", "package.json"]);
     expect(reviewed).toEqual(["review improve-tests round 1"]);
     expect((await statusOf(app, asked)).status).toBe("merged");
@@ -54,7 +54,7 @@ describe("a stream that boros opened for itself", () => {
       status: "parked",
       reason: "needs_authorization",
       detail:
-        "The change is T3, above the T2 that enters the trunk without authorization. package.json decides how a change is judged.",
+        "The change is T3, above the T2 that this request lets into the trunk by itself. package.json decides how a change is judged. Ask again with `autonomy` T3 to let it in, or let this one in with `boros authorize`.",
     });
 
     expect((await tell(app, own, { type: "AuthorizeStream" })).kind).toBe("accepted");

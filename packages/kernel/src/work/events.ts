@@ -42,6 +42,8 @@ export const StreamEventSchema = z.discriminatedUnion("type", [
     intent: IntentSchema,
     /** What boros measured that the request rests on, when boros made the request for itself. */
     evidence: EvidenceSchema.optional(),
+    /** Up to which tier the request lets its change into the trunk by itself, when it says. */
+    autonomy: TierSchema.optional(),
   }),
   z.object({ type: z.literal("PlanningStarted"), route: RouteSchema }),
   z.object({ type: z.literal("PlanningFailed"), why: SummarySchema, usage: RunUsageSchema }),
@@ -60,6 +62,8 @@ export const StreamEventSchema = z.discriminatedUnion("type", [
     assumptions: AssumptionsSchema.optional(),
     /** What the planning consumed, when boros planned the stream. */
     usage: RunUsageSchema.optional(),
+    /** Up to which tier the request lets its change into the trunk by itself, when it brought its steps and says. */
+    autonomy: TierSchema.optional(),
   }),
   z.object({
     type: z.literal("RunStarted"),
@@ -193,7 +197,7 @@ export const StreamEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("StreamParked"), reason: ParkReasonSchema, detail: SummarySchema }),
   /** A parked stream was taken up again, from where it stopped. */
   z.object({ type: z.literal("StreamResumed") }),
-  /** Someone who may let this commit into the trunk did, though its tier is above what boros takes there by itself. */
+  /** Whoever answers for the work let this commit into the trunk afterwards: its tier is above what its request lets in. */
   z.object({ type: z.literal("StreamAuthorized"), head: CommitIdSchema }),
 ]);
 export type StreamEvent = z.infer<typeof StreamEventSchema>;

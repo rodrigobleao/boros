@@ -26,19 +26,23 @@ export const WorkSummarySchema = z.object({
   window: z.object({ since: InstantSchema, until: InstantSchema }),
   /** The streams that reached the trunk inside the window, and at which commit. */
   merged: z.array(z.object({ stream, intent, commit: CommitIdSchema, at: InstantSchema })),
-  /** The streams that are parked now for a reason other than needing authorization, and stopped inside the window. */
+  /** The streams that are parked now and stopped inside the window, but for the ones of the next list. */
   stopped: z.array(
     z.object({ stream, intent, reason: ParkReasonSchema, detail: z.string(), at: InstantSchema }),
   ),
-  /** The changes that wait for someone to let them in, however long ago they parked. */
-  waiting: z.array(
+  /**
+   * The streams that ended inside the window with a change above what their request lets into the
+   * trunk by itself, and are parked so now: the commit that each one keeps, and its tier. Nothing
+   * waits for them. Whoever answers for the work lets one in afterwards, or leaves it.
+   */
+  aboveAutonomy: z.array(
     z.object({
       stream,
       intent,
       head: CommitIdSchema.optional(),
       tier: TierSchema.optional(),
       detail: z.string(),
-      since: InstantSchema,
+      at: InstantSchema,
     }),
   ),
   /** What each planner took for granted, word for word, in the plans written inside the window. */
@@ -115,23 +119,25 @@ function assumedIn(history: readonly StoredEvent[], inWindow: Window): WorkSumma
     );
 }
 
-/** The streams that are parked now: stopped when the reason is not authorization, waiting when it is. */
+/**
+ * A stream that is parked now and stopped inside the window: among the stopped, or apart when its
+ * change is above what its request lets into the trunk. Such a stream is over like any other parked
+ * one, so it is told in the window it ended in and not again: a summary reminds nobody of it.
+ */
 function parkedNow(history: readonly StoredEvent[], inWindow: Window) {
   const state = stateOf(history);
   const parked = history.findLast((event) => event.body.type === "StreamParked");
-  if (state.status !== "parked" || parked === undefined) return {};
+  if (state.status !== "parked" || parked === undefined || !inWindow(parked)) return {};
   const { stream: id, occurredAt: at } = parked.meta;
   const intent = intentOf(history);
   if (state.reason !== "needs_authorization") {
-    return inWindow(parked)
-      ? { stopped: { stream: id, intent, reason: state.reason, detail: state.detail, at } }
-      : {};
+    return { stopped: { stream: id, intent, reason: state.reason, detail: state.detail, at } };
   }
   // Where the stream stopped no longer says the tier of its change: the last time the change was
-  // assessed does, and the commit that was assessed is the one that waits.
+  // assessed does, and the commit that was assessed is the one that the stream keeps.
   const assessed = history.findLast((event) => event.body.type === "ChangeAssessed")?.body;
   const change = assessed?.type === "ChangeAssessed" ? { head: assessed.head, tier: assessed.tier } : {};
-  return { waiting: { stream: id, intent, ...change, detail: state.detail, since: at } };
+  return { aboveAutonomy: { stream: id, intent, ...change, detail: state.detail, at } };
 }
 
 /** A stream that boros opened for itself inside the window, with what it rests on and what became of it. */
@@ -179,7 +185,7 @@ export function summaryOf(
     window: { since, until },
     merged: histories.flatMap((history) => mergedIn(history, inWindow)).sort(byTime),
     stopped: parked.flatMap(({ stopped }) => stopped ?? []).sort(byTime),
-    waiting: parked.flatMap(({ waiting }) => waiting ?? []).sort((a, b) => a.since - b.since),
+    aboveAutonomy: parked.flatMap(({ aboveAutonomy }) => aboveAutonomy ?? []).sort(byTime),
     assumptions: histories.flatMap((history) => assumedIn(history, inWindow)).sort(byTime),
     proposed: histories.flatMap((history) => proposedIn(history, inWindow)).sort(byTime),
     checksThatChangedTheirMind: changedMinds(histories, inWindow),

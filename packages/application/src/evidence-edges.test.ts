@@ -90,8 +90,8 @@ describe("a fact of what boros measured", () => {
   it("counts the parks of a stream for one reason, says the last one, and puts the stream parked last first", () => {
     const twice = historyOfBodies("held", [
       [SINCE, opened],
-      [SINCE + 10, parked("It is T3.", "needs_authorization")],
-      [SINCE + 30, parked("It is still T3.", "needs_authorization")],
+      [SINCE + 10, parked("It clashed.", "conflict")],
+      [SINCE + 30, parked("It still clashes.", "conflict")],
     ]);
     const once = (stream: string, when: number) =>
       historyOfBodies(stream, [
@@ -103,10 +103,26 @@ describe("a fact of what boros measured", () => {
       ofKind("parked", once("b", SINCE + 20), twice, once("a", SINCE + 20), once("z", SINCE + 40)),
     ).toEqual([
       "parked: z, attempts_exhausted, 1 time. The last time: No.",
-      "parked: held, needs_authorization, 2 times. The last time: It is still T3.",
+      "parked: held, conflict, 2 times. The last time: It still clashes.",
       "parked: a, attempts_exhausted, 1 time. The last time: No.",
       "parked: b, attempts_exhausted, 1 time. The last time: No.",
     ]);
+  });
+
+  it("says nothing of a stream whose change ended above what its request lets into the trunk: nothing went wrong in it", () => {
+    const above = historyOfBodies("held", [
+      [SINCE, planned(["Prices are in cents."])],
+      [SINCE + 10, parked("The change is T3.", "needs_authorization")],
+    ]);
+    const { facts, signals } = evidenceOf(TEST_PROJECT.id, [above], NOW);
+    expect(facts.filter((fact) => !fact.startsWith("numbers: "))).toEqual([]);
+    expect(signals).toBe(0);
+    const stopped = historyOfBodies("held", [
+      [SINCE, planned(["Prices are in cents."])],
+      [SINCE + 10, parked("No.")],
+    ]);
+    expect(ofKind("parked", stopped)).toHaveLength(1);
+    expect(ofKind("assumed", stopped)).toEqual(["assumed: held: Prices are in cents."]);
   });
 
   it("names the gate that refused the most first, then by name, with what it said the last time, whatever the order of the streams", () => {

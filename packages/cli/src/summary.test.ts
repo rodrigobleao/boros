@@ -25,8 +25,8 @@ describe("a summary, as a person reads it", () => {
       stopped: [
         { stream: "search", reason: "conflict", detail: "model.txt did not merge", at: window.since + 2 },
       ],
-      waiting: [
-        { stream: "pay", intent: "Take payments", head: HEAD, tier: "T3", detail: "touches money", since: 3 },
+      aboveAutonomy: [
+        { stream: "pay", intent: "Take payments", head: HEAD, tier: "T3", detail: "touches money", at: 3 },
       ],
       assumptions: [
         { stream: "books", intent: "Add books", assumptions: ["one author per book", "no ISBN"], at: 4 },
@@ -51,8 +51,9 @@ describe("a summary, as a person reads it", () => {
       "  books (Add books)  commit aaaaaaaaaa",
       "stopped:",
       "  search  conflict: model.txt did not merge",
-      "waiting to be let in:",
+      "ended above what its request lets into the trunk:",
       "  pay (Take payments)  head bbbbbbbbbb, tier T3: touches money",
+      `    to let it in: boros authorize pay --commit ${HEAD}`,
       "taken for granted by the planners:",
       "  books (Add books)",
       "    - one author per book",
@@ -76,7 +77,7 @@ describe("a summary, as a person reads it", () => {
           window,
           merged: [{ stream: "books", intent, commit: COMMIT, at: window.since + 1 }],
           stopped: [],
-          waiting: [{ stream: "pay", detail: "touches money", since: 3 }],
+          aboveAutonomy: [{ stream: "pay", detail: "touches money", at: 3 }],
           assumptions: [],
           checksThatChangedTheirMind: [],
           consumed: { usage, sessions: 0 },
@@ -96,8 +97,9 @@ describe("a summary, as a person reads it", () => {
       "  books (Sell books)  commit aaaaaaaaaa",
     );
     expect(asked("\nSell books\r\nA model for a book.")[2]).toBe("  books (Sell books)  commit aaaaaaaaaa");
-    // A change that waits and was never assessed has no commit and no tier to show.
+    // A change that was never assessed has no commit and no tier to show, and is let in as whatever its stream keeps.
     expect(asked("Sell books.")).toContain("  pay  head none, tier none: touches money");
+    expect(asked("Sell books.")).toContain("    to let it in: boros authorize pay");
   });
 
   it("says in one line that a section has nothing in it", () => {
@@ -105,7 +107,7 @@ describe("a summary, as a person reads it", () => {
       window,
       merged: [],
       stopped: [],
-      waiting: [],
+      aboveAutonomy: [],
       assumptions: [],
       checksThatChangedTheirMind: [],
       consumed: {
@@ -124,7 +126,7 @@ describe("a summary, as a person reads it", () => {
       "summary of 2026-12-21T00:00:00.000Z to 2026-12-22T00:00:00.000Z",
       "reached the trunk: nothing",
       "stopped: nothing",
-      "waiting to be let in: nothing",
+      "ended above what its request lets into the trunk: nothing",
       "taken for granted by the planners: nothing",
       "asked by boros itself, and what each request rests on: nothing",
       "checks that refused and then passed when asked again: none",

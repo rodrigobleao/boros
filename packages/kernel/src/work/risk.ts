@@ -181,7 +181,7 @@ const JudgesRuleSchema = z.strictObject({
    * A change that takes lines away from a test is at least of this tier. It is a tier of its own
    * because honest work edits a test far more often than it edits a check: a line of a test that
    * was changed counts as taken away, also when it is the line that brings in a new name. An owner
-   * may so have every such change read, and keep for a change to the checks the wait for someone.
+   * may so have every such change read, and keep a change to the checks out of the trunk until let in.
    */
   testsTier: TierSchema.default("T2"),
   /** What decides how a change is checked, or tells an agent how to work. Any change to these counts. */
@@ -203,7 +203,10 @@ export const RiskSchema = z
       .min(MIN_LARGE_CHANGE_LINES)
       .max(MAX_LARGE_CHANGE_LINES)
       .default(DEFAULT_LARGE_CHANGE_LINES),
-    /** The highest tier that boros takes into the trunk by itself. Above it, the work is done and waits. */
+    /**
+     * The highest tier that boros takes into the trunk by itself, for a request that names none.
+     * Above it the stream ends parked, with its work kept on its branch.
+     */
     autonomy: TierSchema.default("T2"),
     judges: JudgesRuleSchema.default(JudgesRuleSchema.parse({})),
   })

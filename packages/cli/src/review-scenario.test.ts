@@ -159,7 +159,7 @@ describe("a change above what boros takes into the trunk by itself", () => {
       expect(types.slice(-3)).toEqual(["ChangeAssessed", "ReviewPassed", "StreamParked"]);
       expect(lines).toEqual([
         expect.stringMatching(
-          /^secret {2}parked: needs_authorization\. The change is T3, above the T2 that enters the trunk without authorization\. \.env\.production is T3\./,
+          /^secret {2}parked: needs_authorization\. The change is T3, above the T2 that this request lets into the trunk by itself\. \.env\.production is T3\. Ask again with `autonomy` T3 to let it in, or let this one in with `boros authorize`\./,
         ),
       ]);
       expect(await commitAt(repository, "main")).toBe(trunkBefore);

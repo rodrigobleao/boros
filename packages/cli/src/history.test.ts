@@ -163,6 +163,21 @@ describe("the history of a stream as lines", () => {
     );
   });
 
+  it("says up to which tier a request lets its change into the trunk by itself, when the request named one", () => {
+    const steps = [{ title: "a", instructions: "b" }];
+    const said = (body: object) => historyLines(listed([body]))[0];
+
+    expect(said({ type: "StreamOpened", intent: "Add books", autonomy: "T3" })).toMatch(
+      / {2}stream opened by ana, autonomy T3: Add books$/,
+    );
+    expect(said({ type: "StreamPlanned", intent: "Add books", plan: steps, autonomy: "T0" })).toMatch(
+      / {2}stream planned in 1 step by ana, autonomy T0: Add books$/,
+    );
+    expect(said({ type: "StreamOpened", intent: "Add books" })).toMatch(
+      / {2}stream opened by ana: Add books$/,
+    );
+  });
+
   it("lists under a request of boros itself each fact that it rests on, as text that only shows", () => {
     const esc = "\u001b";
     const evidence = ["gate: tests refused work 2 times,\n in broken", `parked: ${esc}[31mbroken`];

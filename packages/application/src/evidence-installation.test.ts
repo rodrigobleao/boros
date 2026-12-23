@@ -20,7 +20,8 @@ const taken = (stream: string) =>
 /**
  * A week of work shaped like the one of a real installation: thirteen streams that boros planned,
  * each with what its planner took for granted, a few gates that refused, reviews that found
- * problems in two files, a run that passed its time, a rescue, and two parks.
+ * problems in two files, a run that passed its time, a rescue, a park, and a change that ended
+ * above what its request lets into the trunk, which is no fact: nothing went wrong in it.
  */
 async function anInstallation() {
   const clock = handClock(DAY_30 + 5_000);
@@ -80,9 +81,8 @@ describe("what boros measured in a week of work like the one of a real installat
   it("names each park, each gate that refused and each file of a finding before anything else", async () => {
     const { facts } = await anInstallation();
 
-    expect(facts.slice(0, 6)).toEqual([
+    expect(facts.slice(0, 5)).toEqual([
       "parked: s09, attempts_exhausted, 1 time. The last time: The gate mutation failed.",
-      "parked: s05, needs_authorization, 1 time. The last time: The change is T3, above the T2 that enters the trunk without authorization. .env.production is T3.",
       "gate: mutation refused work 6 times in 4 streams. The last time: s09: 1 wrong change went unnoticed",
       "gate: verify refused work 3 times in 2 streams. The last time: s10: 1 wrong change went unnoticed",
       "review: 2 findings in packages/a.ts, in 2 streams. The last one: s08 forgets the empty list.",
@@ -118,11 +118,13 @@ describe("what boros measured in a week of work like the one of a real installat
       "long: s09 took 4 sessions and 60 minutes for 1 step, and is parked",
       "long: s10 took 4 sessions and 66 minutes for 1 step, and is merged",
     ]);
-    // The first thing that the planner of each troubled stream took for granted, and then the second of the first.
+    // The first thing that the planner of each troubled stream took for granted, and then the second of the first two.
     expect(facts.slice(-6)).toEqual([
-      ...["s05", "s07", "s08", "s09", "s10"].map((stream) => `assumed: ${stream}: ${taken(stream)[0]}`),
-      `assumed: s05: ${taken("s05")[1]}`,
+      ...["s07", "s08", "s09", "s10"].map((stream) => `assumed: ${stream}: ${taken(stream)[0]}`),
+      `assumed: s07: ${taken("s07")[1]}`,
+      `assumed: s08: ${taken("s08")[1]}`,
     ]);
+    expect(facts.join("\n")).not.toContain("s05");
     expect(signals).toBe(facts.length - 6 - 4);
   });
 

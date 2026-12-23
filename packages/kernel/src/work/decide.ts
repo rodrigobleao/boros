@@ -7,6 +7,7 @@ import { onPlanReport } from "./decide-planning.ts";
 import { onAuthorize, onCancel, onLastWord, onResume } from "./decide-steering.ts";
 import { onRunReport, onSealReport, onStepGates } from "./decide-step.ts";
 import { type CommandOf, type Decision, reject } from "./decision.ts";
+import type { Tier } from "./risk.ts";
 import { isInFlight, type StreamState } from "./state.ts";
 
 export type { Rejection } from "./decision.ts";
@@ -22,6 +23,11 @@ function isAwaited(state: StreamState, ask: number): boolean {
 /** What a request rests on, when it says so: only a request that boros made for itself does. */
 function evidenceOf({ evidence }: CommandOf<"OpenStream">): { evidence?: string[] } {
   return evidence === undefined ? {} : { evidence };
+}
+
+/** Up to which tier a request lets its change into the trunk by itself, when it says so. */
+function autonomyOf({ autonomy }: CommandOf<"OpenStream" | "PlanStream">): { autonomy?: Tier } {
+  return autonomy === undefined ? {} : { autonomy };
 }
 
 /** The scheduler says go: a stream with no plan starts its planning, and one with a plan its next step. */
@@ -42,10 +48,14 @@ export function decide(state: StreamState, command: StreamCommand, policy: Polic
   switch (command.type) {
     case "OpenStream":
       if (state.status !== "absent") return reject(state, "already_planned");
-      return accept([{ type: "StreamOpened", intent: command.intent, ...evidenceOf(command) }]);
+      return accept([
+        { type: "StreamOpened", intent: command.intent, ...evidenceOf(command), ...autonomyOf(command) },
+      ]);
     case "PlanStream":
       if (state.status !== "absent") return reject(state, "already_planned");
-      return accept([{ type: "StreamPlanned", intent: command.intent, plan: command.plan }]);
+      return accept([
+        { type: "StreamPlanned", intent: command.intent, plan: command.plan, ...autonomyOf(command) },
+      ]);
     case "StartWork":
       return onStart(state, policy);
     case "ReportPlan":

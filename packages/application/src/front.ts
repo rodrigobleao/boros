@@ -9,10 +9,10 @@ import {
   MS_PER_DAY,
   PlanSchema,
   type RunUsage,
-  type StreamCommand,
   type StreamId,
   StreamIdSchema,
   type StreamState,
+  TierSchema,
 } from "@boros/kernel";
 import { z } from "zod";
 import { type CommandResult, handleCommand } from "./handle-command.ts";
@@ -20,6 +20,7 @@ import { originOf, sessionsOf, stateOf, usageOf } from "./history.ts";
 import type { Application, Awaitable, StoredEvent, WorkTransaction } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 import { reportOf, type WorkReport } from "./report.ts";
+import { commandOf, type Resting } from "./request.ts";
 import { nextWake, runUntilIdle } from "./run.ts";
 import { type Steering, steer } from "./steer.ts";
 import { summaryOf, type WorkSummary } from "./summary.ts";
@@ -43,6 +44,8 @@ export const WorkRequestSchema = z.strictObject({
   steps: PlanSchema.optional(),
   /** A name for the stream, chosen by whoever asks. Left out, boros names it. */
   stream: StreamIdSchema.optional(),
+  /** Up to which tier, T0 to T3, the change enters the trunk by itself. Left out, the policy says. */
+  autonomy: TierSchema.optional(),
 });
 export type WorkRequest = z.infer<typeof WorkRequestSchema>;
 
@@ -52,8 +55,6 @@ export type Asker = {
   readonly actor: Exclude<Actor, { readonly kind: "system" }>;
 };
 type Requester = { readonly project: ProjectConfig; readonly actor: Actor };
-/** What a request rests on. Only boros says it, of what it asks of itself. */
-type Resting = { readonly evidence?: string[] | undefined };
 
 /**
  * What makes asking twice the same as asking once: a key that whoever asks chose, and the way to
@@ -93,11 +94,6 @@ function envelopeOf(app: Recorder, asker: Requester, id: CommandId): CommandMeta
   };
 }
 
-/** What a request asks of its stream: to carry out the steps it brings, or to plan them first. */
-function commandOf({ intent, steps, evidence }: WorkRequest & Resting): StreamCommand {
-  return steps ? { type: "PlanStream", intent, plan: steps } : { type: "OpenStream", intent, evidence };
-}
-
 /**
  * Takes a request to the stream it names, inside a transaction, as the command of the id given.
  * Whoever brings a request records it here, so a request becomes a command in one place.
@@ -109,7 +105,8 @@ export function recordRequest(
   command: CommandId,
   request: WorkRequest & Resting & { readonly stream: StreamId },
 ): Promise<CommandResult> {
-  return handleCommand(app, tx, envelopeOf(app, asker, command), request.stream, commandOf(request));
+  const asked = commandOf(request, asker.actor);
+  return handleCommand(app, tx, envelopeOf(app, asker, command), request.stream, asked);
 }
 
 /** What became of a request: the stream it is, by the name it brought or the one boros gave it. */

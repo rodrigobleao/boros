@@ -1,8 +1,15 @@
 import type { Inbox, Notice, Notifier, ProjectConfig, WaitingRequest } from "@boros/application";
-import { ActorIdSchema } from "@boros/kernel";
+import { ActorIdSchema, type Tier, TierSchema } from "@boros/kernel";
 import { z } from "zod";
 import { markOf, overComment, TAKEN_MARK, takenComment } from "./comments.ts";
-import { CALL_TIMEOUT_MS, CREDENTIAL_TIMEOUT_MS, GITHUB_API, MAX_PAGES, PAGE_SIZE } from "./constants.ts";
+import {
+  AUTONOMY_LABEL,
+  CALL_TIMEOUT_MS,
+  CREDENTIAL_TIMEOUT_MS,
+  GITHUB_API,
+  MAX_PAGES,
+  PAGE_SIZE,
+} from "./constants.ts";
 import { commandOf, issueOf, streamOf } from "./names.ts";
 import { call, listOf, type Paging, type Reach } from "./rest.ts";
 import { tokenFrom } from "./token.ts";
@@ -49,6 +56,23 @@ type Ways = Required<GitHubIssuesOptions>;
 function asks(issue: Issue, label: string): boolean {
   const carried = issue.labels.some((each) => each.name.toLowerCase() === label.toLowerCase());
   return issue.state === "open" && issue.pull_request === undefined && carried;
+}
+
+/**
+ * Up to which tier an issue lets its change into the trunk by itself: what a second label says,
+ * beside the one that makes the issue a request, in letters of any case. A label of that form that
+ * names no tier says nothing, and an issue with no such label names none: the policy says it then.
+ * When several name a tier the lowest holds, which the tiers are listed from: of two words, the
+ * one that lets in less.
+ */
+function autonomyOf(issue: Issue): Tier | undefined {
+  const named = issue.labels.flatMap(({ name }) => {
+    const label = name.trim().toLowerCase();
+    if (!label.startsWith(AUTONOMY_LABEL)) return [];
+    const tier = TierSchema.safeParse(label.slice(AUTONOMY_LABEL.length).trim().toUpperCase());
+    return tier.success ? [tier.data] : [];
+  });
+  return TierSchema.options.find((tier) => named.includes(tier));
 }
 
 /** Writes a comment in an issue, unless a comment with its mark is there already. */
@@ -116,6 +140,7 @@ export class GitHubIssues implements Inbox, Notifier {
         by: ActorIdSchema.parse(by),
         title: issue.title,
         body: issue.body ?? "",
+        autonomy: autonomyOf(issue),
       });
     }
     return [...requests.entries()].sort(([one], [other]) => one - other).map(([, request]) => request);
@@ -127,7 +152,7 @@ export class GitHubIssues implements Inbox, Notifier {
     if (asked === undefined || issue === undefined) return;
     const place = `/repos/${asked.repository}/issues/${issue}`;
     if (this.told.has(place)) return;
-    await say(await this.reach(project), place, TAKEN_MARK, takenComment(request.stream));
+    await say(await this.reach(project), place, TAKEN_MARK, takenComment(request.stream, request.autonomy));
     this.told.add(place);
   }
 

@@ -1,5 +1,13 @@
 import type { StoredEvent } from "@boros/application";
-import { type Actor, type Finding, type Judges, type Route, type RunUsage, totalTokens } from "@boros/kernel";
+import {
+  type Actor,
+  type Finding,
+  type Judges,
+  type Route,
+  type RunUsage,
+  type Tier,
+  totalTokens,
+} from "@boros/kernel";
 import { SHORT_COMMIT_CHARS } from "./constants.ts";
 import { costShown, durationShown, tokensShown } from "./format.ts";
 
@@ -88,6 +96,11 @@ type RungEvent = Extract<
   }
 >;
 
+/** Up to which tier a request lets its change into the trunk by itself, when it said so, in the word of the request. */
+function autonomyShown(autonomy: Tier | undefined): string {
+  return autonomy === undefined ? "" : `, autonomy ${autonomy}`;
+}
+
 /** A count with what it counts, which is one thing or several. */
 function counted(count: number, thing: string): string {
   return `${count} ${thing}${count === 1 ? "" : "s"}`;
@@ -172,7 +185,7 @@ function saidOfRung(event: RungEvent): string {
 function said(event: StoredEvent["body"], actor: Actor): string {
   switch (event.type) {
     case "StreamOpened":
-      return `stream opened by ${whoOf(actor)}: ${oneLine(event.intent)}`;
+      return `stream opened by ${whoOf(actor)}${autonomyShown(event.autonomy)}: ${oneLine(event.intent)}`;
     case "PlanningStarted":
       return `planning started by ${routeShown(event.route)}`;
     case "PlanningFailed":
@@ -181,7 +194,7 @@ function said(event: StoredEvent["body"], actor: Actor): string {
       return `planning postponed, ${event.runtime} until ${until(event.until)}: ${oneLine(event.why)}`;
     case "StreamPlanned":
       // A stream that brought its steps is opened by this event, and one that boros planned was opened before it.
-      return `stream planned in ${counted(event.plan.length, "step")}${event.usage ? "" : ` by ${whoOf(actor)}`}: ${oneLine(event.intent)}`;
+      return `stream planned in ${counted(event.plan.length, "step")}${event.usage ? "" : ` by ${whoOf(actor)}`}${autonomyShown(event.autonomy)}: ${oneLine(event.intent)}`;
     case "RunStarted":
       return `run started, ${stepShown(event.step, event.attempt)}, by ${routeShown(event.route)}`;
     case "RunSucceeded":

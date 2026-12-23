@@ -34,6 +34,21 @@ describe("a request as it is written in a file", () => {
     expect(RequestSchema.parse({ intent })).toEqual({ intent });
   });
 
+  it("says up to which tier its change enters the trunk by itself, when it names one that there is", () => {
+    const written = { intent, steps, autonomy: "T3" };
+    expect(RequestSchema.parse(written)).toEqual(written);
+    expect(RequestSchema.safeParse({ intent, autonomy: "T4" }).success).toBe(false);
+  });
+
+  it("is recorded with the tier it names, as the request of the owner", async () => {
+    const app = testApplication({});
+    await submit(app, TEST_PROJECT, RequestSchema.parse({ intent, stream: "books", autonomy: "T0" }));
+    const reading = await streamOf(app, TEST_PROJECT, books);
+    expect(reading?.history.map((event) => [event.body, event.meta.actor])).toEqual([
+      [{ type: "StreamOpened", intent, autonomy: "T0" }, owner],
+    ]);
+  });
+
   it("brings a script as the instructions of its step", () => {
     const script = { actions: [{ kind: "write", path: "model.txt", content: "a book\n" }] };
     const request = RequestSchema.parse({ intent, steps: [{ title: "Add the model", script }] });

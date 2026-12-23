@@ -1,5 +1,6 @@
 import type { Notice } from "@boros/application";
-import type { StreamId } from "@boros/kernel";
+import type { StreamId, Tier } from "@boros/kernel";
+import { AUTONOMY_LABEL } from "./constants.ts";
 
 /**
  * The mark of the comment that says an issue was taken. Whoever reads the issue does not see it.
@@ -15,11 +16,19 @@ export function markOf(notice: Notice): string {
   return `<!-- boros:${notice.ending} ${notice.id} -->`;
 }
 
-/** What boros says in an issue when it takes it. */
-export function takenComment(stream: StreamId): string {
+/**
+ * What boros says in an issue when it takes it. When a label named up to which tier the change
+ * enters the trunk by itself, it says what it understood, so that whoever asked sees it before the work.
+ */
+export function takenComment(stream: StreamId, autonomy?: Tier): string {
   return [
     `boros took this issue as the stream \`${stream}\`.`,
-    "It read the title and the text as they were then, and reads nothing that is written here later.",
+    "It read the title, the text and the labels as they were then, and reads nothing that is written here later.",
+    ...(autonomy === undefined
+      ? []
+      : [
+          `The label \`${AUTONOMY_LABEL}${autonomy}\` lets a change of up to ${autonomy} into the trunk by itself.`,
+        ]),
     "How the work ends is said here.",
   ].join(" ");
 }
@@ -36,6 +45,17 @@ function verbatim(text: string): string {
   return lines.map((line) => `${VERBATIM}${line}`).join("\n");
 }
 
+/**
+ * What may be done with a parked stream, by why it is parked. It is said for whoever wants to do
+ * it: the stream is over either way, and nothing waits for it. A change above what the request lets
+ * into the trunk is let in as it is, and taking its stream up again would not do that.
+ */
+function afterwards(notice: Notice): string {
+  return notice.reason === "needs_authorization"
+    ? `This issue stays open, and nothing waits for it. \`boros authorize ${notice.stream}\` lets this change into the trunk as it is. A new issue that also carries a label such as \`${AUTONOMY_LABEL}T3\` asks again, and says what may enter.`
+    : `This issue stays open. \`boros resume ${notice.stream}\` takes the stream up again.`;
+}
+
 /** What boros says in an issue when the stream of the issue is over. */
 export function overComment(notice: Notice): string {
   const stream = `\`${notice.stream}\``;
@@ -47,6 +67,6 @@ export function overComment(notice: Notice): string {
   return [
     `The stream ${stream} stopped before the trunk, and is parked: \`${notice.reason ?? "unknown"}\`.`,
     ...(detail === "" ? [] : [verbatim(detail)]),
-    `This issue stays open. \`boros resume ${notice.stream}\` takes the stream up again.`,
+    afterwards(notice),
   ].join("\n\n");
 }
