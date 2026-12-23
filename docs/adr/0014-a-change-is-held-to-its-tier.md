@@ -2,7 +2,8 @@
 
 Status: accepted, phase 3. It makes concrete the review of record 0005 and the first rungs of the
 ladder of record 0006. Record 0017 changed its last point: such a change is now read before it waits,
-and there is an order that lets it in.
+and there is an order that lets it in. Since 2026-12-23 it does not wait either: the end of record 0017
+says what became of it.
 
 ## Context
 

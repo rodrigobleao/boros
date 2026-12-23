@@ -75,7 +75,7 @@ capabilities:
   - id: merge-by-pull-request
     capability: Every change merges through a pull request and remote CI.
     status: reshaped
-    becomes: Every change enters the trunk by the push of boros after its gates, its tier and its review. A T3 change waits for the authorization of the owner. A pull request is an optional record, for every tier.
+    becomes: Every change enters the trunk by the push of boros after its gates, its tier and its review. A request says up to which tier its change enters by itself, and the policy says it otherwise. A change above that ends parked on its branch, and the owner may let it in afterwards. A pull request is an optional record, for every tier.
 
   - id: settings
     capability: 254 settings in one file.

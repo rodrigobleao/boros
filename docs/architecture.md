@@ -122,7 +122,9 @@ themselves. They say who asks and of which project, and call the front of the ap
 `packages/application/src/front.ts`. It does four things, and each rule below is written there once.
 
 - **Ask for work.** A request is the same wherever it is asked: an intent, the steps when whoever asks
-  already knows them, and a name for the stream. It gets its envelope and becomes a command there. With
+  already knows them, a name for the stream, and up to which tier its change enters the trunk by
+  itself, `autonomy`, which the policy says when the request does not. It gets its envelope and
+  becomes a command there. With
   a key from whoever asks, the same request sent twice is one command to one stream. The API has such
   a key, in a header, and the command line has none.
 - **Tell a stream.** Cancel, resume and authorize reach a stream of the project of whoever asks. A
@@ -237,13 +239,19 @@ the change a risk tier, from the paths and the size, with the rules of the polic
 - From that tier on, another model reads it first. The reviewer may change nothing, and only a finding
   with evidence sends the work back. The fix is read again against those findings. After the rounds of
   the policy the work goes once to the strongest model, and then the stream is parked.
-- Above the tier that boros takes into the trunk by itself, the work is done, read by the reviewer when
-  its tier asks for one, kept on its branch and parked. Nobody is asked.
+- What enters the trunk by itself is said before the work, never during it: a request may name the
+  tier with `autonomy`, lower or higher than the policy, and `risk.autonomy` of the policy says it for
+  a request that names none. A change above that is done, read by the reviewer when its tier asks for
+  one, and kept on its branch, and its stream ends parked. Nobody is asked and nothing waits for it:
+  it holds no place, boros never takes it up, what boros measures leaves it out, and a summary tells it
+  for the days it ended in, with the command that lets it in. The owner may let that commit in
+  afterwards, or ask again with a request that names the tier.
 - A change that touches what judges it is at least of the tier that is reviewed: one that changes what
   decides the checks or the guide for agents, or that takes lines away from a test. The reviewer is told
   which files those are, and takes no guide from the change it reads.
 
-`docs/adr/0014-a-change-is-held-to-its-tier.md` and
+`docs/adr/0014-a-change-is-held-to-its-tier.md`,
+`docs/adr/0017-a-stream-can-be-stopped-taken-up-again-and-let-in.md` and
 `docs/adr/0018-a-change-is-not-judged-by-what-it-rewrote.md` have the reasons.
 
 ## What a round of gates judges
@@ -356,6 +364,11 @@ the intent, and says so in the issue. Any other issue is ignored, and nothing is
 - The issue is a way to ask and to follow, and holds no state. Whether an issue was taken is read
   from the log of boros, by the command that opened the stream, and nothing that is written in the
   issue after it was taken is read.
+- A second label on the issue, from `autonomy:T0` to `autonomy:T3`, says up to which tier its change
+  enters the trunk by itself, as `autonomy` does in a request. It is read with the issue, once, and
+  the comment that says the issue was taken repeats what was understood. Without it the policy says.
+  When several labels name a tier the lowest holds, and a label of that form that names no tier says
+  nothing.
 - When the stream reaches the trunk, the issue gets a comment with the commit and is closed. When the
   stream is parked, the issue gets a comment with the reason and stays open. A comment carries a mark
   and is written once, and a stream that is taken up again says each of its ends.
@@ -398,14 +411,15 @@ anything.
   trouble.
 - **The bounds are counts.** `perDay` is the most streams that boros opens for itself in any 24
   hours, and `open` is how many of them may have work ahead at once: neither in the trunk nor
-  parked. A parked one holds no place, whatever it was parked for, since it may wait for its owner
-  and boros waits for nobody. A look is named after its day and the number of streams boros opened
+  parked. A parked one holds no place, whatever it was parked for: a parked stream is over, and
+  boros waits for nobody. A look is named after its day and the number of streams boros opened
   so far, and its run is found again by that name: one that opened nothing is not taken again that
   day. A run that ended without an answer is followed by one more, and never by a third.
 - **The fences.** A stream that boros opened for itself is read by the reviewer before the trunk,
   whatever its tier. A change of it that touches what decides how a change is checked, or what
-  tells an agent how to work, waits for an authorization. Both hold whatever the policy says
-  of other work.
+  tells an agent how to work, is of the highest tier, and its stream ends parked: only the owner
+  lets it in. Both hold whatever the policy says of other work, and a request of boros's own never
+  names an `autonomy`: a proposal that tries has none.
 
 `boros summary` lists what boros asked for itself, with the facts each request rests on and what
 became of it, and `boros history` says who asked for a stream. In a project that asks for pull
@@ -427,7 +441,8 @@ orders, on the command line and in the API.
 - **Resume** takes a parked stream up again. It keeps where it stopped: work that was refused is done
   again with what was found, a run that was stopped midway goes on from its work, and anything else is
   asked for again as it was. It spends nothing while the budget of the stream is spent.
-- **Authorize** lets into the trunk the commit that waits for it. It may name that commit.
+- **Authorize** lets into the trunk, afterwards, the commit of a stream that ended above what its
+  request lets in. It may name that commit. boros never waits for it.
 
 A job that is stopped gets a mark in its folder that is never taken away, so it does not run later
 either. A boros that starts ends whatever no pending effect waits for.

@@ -50,8 +50,8 @@ flowchart TD
     tier -- "below the tier that is read" --> trunk["It enters the trunk, with a pull request as its record when asked for"]
     tier -- "from that tier on" --> review{"Another model reads the change"}
     review -- "approved" --> trunk
-    review -- "approved, above the tier that boros lets in" --> owner["It waits on its branch for its owner"]
-    owner -- "authorize" --> trunk
+    review -- "approved, above what its request lets in" --> kept["Parked, with its work kept on its branch"]
+    kept -- "authorize, afterwards" --> trunk
     gates -- "refuse" --> again["The step is tried again, then handed once to the strongest model"]
     review -- "a finding with evidence" --> again
     again --> run
@@ -60,7 +60,10 @@ flowchart TD
 
 - A request that brings its own steps is not planned. Gates that refuse are asked once more before it counts.
 - The tier comes from the policy: the paths touched and the size of the change. As it comes, a change is
-  read from T2 on, and only T3 waits for its owner.
+  read from T2 on, and only T3 does not enter by itself.
+- A request says up to which tier its change enters by itself, with `"autonomy": "T3"` in its file or in
+  the API, or the label `autonomy:T3` on its issue. Left out, the policy says it. A change above that
+  ends parked on its branch, and nothing waits for it: `boros authorize` lets it in afterwards.
 - When the trunk moved first, the stream is put on top of it and goes through its gates again. Where both
   changed the same lines, an agent settles them.
 - Stuck work has three rungs today: the tries of a step, one rescue, parking. The boxes follow

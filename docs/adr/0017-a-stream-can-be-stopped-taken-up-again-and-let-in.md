@@ -1,6 +1,7 @@
 # 0017. A stream can be stopped, taken up again and let in
 
-Status: accepted, after the phases. It changes the last point of record 0014.
+Status: accepted, after the phases. It changes the last point of record 0014. Amended on 2026-12-23:
+a change above what its request lets in no longer waits. The last section says how.
 
 ## Context
 
@@ -56,3 +57,14 @@ started a moment after. And whoever lets a risky change in has to know which com
   a stream up tries the same thing again, which helps only when something else changed.
 - Whoever may ask for work may stop any stream and take any up again, and let a held change in: boros has
   one owner.
+
+## Amended on 2026-12-23
+
+The owner decided that nothing depends on an answer of theirs: everything is said when the work is
+asked. So a request may name up to which tier its change enters the trunk by itself, `autonomy`, lower
+or higher than the policy, and the policy says it for a request that names none. A request of boros
+itself names none, and stays under the cap of record 0025. A change above what its request lets in is
+still read first, and then its stream ends: parked, with the work kept on its branch. Nothing waits
+for it, it holds no place, and it is told like any other stream that is over. `authorize` remains, as
+the control of the owner afterwards that record 0006 keeps, and boros never waits for it. The log
+still writes the reason as `needs_authorization`, so that the logs that exist read as before.
