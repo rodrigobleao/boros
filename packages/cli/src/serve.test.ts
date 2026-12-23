@@ -164,7 +164,9 @@ describe("the serve command", () => {
       expect(await fileAt(installed.project.repository, "main", "model.txt")).toBe("a book");
 
       // The same boros answers the command line too, while it serves.
-      expect(boros("status", ...withProject).stdout).toMatch(/^books {2}merged at /);
+      expect(boros("status", ...withProject).stdout).toMatch(
+        /^0 under way, 1 merged in the last 24 hours\nbooks {2}merged at /,
+      );
 
       serving?.kill("SIGTERM");
       const [code] = await once(serving ?? process, "exit");

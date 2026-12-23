@@ -96,7 +96,7 @@ describe("the cancel command, while another boros works", () => {
       expect(exitCode).toBe(0);
       // The run was told to stop and said its last word, which is on record as a session of the stream.
       expect(boros("status", ...withProject).stdout).toMatch(
-        /^slow {2}parked: cancelled\. The feature was dropped\. {2}\(1 session, /,
+        /^0 under way, 0 merged in the last 24 hours\nslow {2}parked: cancelled\. The feature was dropped\. {2}\(1 session, /,
       );
       // Nothing of the stream is left running, and nothing of it reached its workspace or the trunk.
       expect(boros("stop", ...withProject).stdout).toBe("stopped 0 under way\n");
@@ -127,7 +127,9 @@ describe("the cancel command, while another boros works", () => {
       const [exitCode] = await finished;
 
       expect(exitCode).toBe(0);
-      expect(boros("status", ...withProject).stdout).toMatch(/^note {2}parked: cancelled\./);
+      expect(boros("status", ...withProject).stdout).toMatch(
+        /^0 under way, 0 merged in the last 24 hours\nnote {2}parked: cancelled\./,
+      );
       expect(boros("stop", ...withProject).stdout).toBe("stopped 0 under way\n");
     },
     TIMEOUT_MS,
@@ -180,7 +182,9 @@ describe("a boros that died right after it recorded that a stream was cancelled"
       await finished;
 
       // The stream was told to stop and the run went on. The next boros stops it, and takes its last word.
-      expect(boros("status", ...withProject).stdout).toMatch(/^slow {2}stopping/);
+      expect(boros("status", ...withProject).stdout).toMatch(
+        /^1 under way, 0 merged in the last 24 hours\nslow {2}stopping/,
+      );
       expect(boros("run", ...withProject).stdout).toMatch(
         /^slow {2}parked: cancelled\. The stream was cancelled\. {2}\(1 session, /,
       );

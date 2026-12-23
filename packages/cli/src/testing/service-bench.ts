@@ -15,6 +15,9 @@ export type Answers = Readonly<Record<string, Answer | readonly Answer[]>>;
 /** What the fake says to `print` when a test gives no answer: launchd does not know the agent, so a plain install does not wait. */
 const UNKNOWN_TO_LAUNCHD: Answer = { code: 113 };
 
+/** What the fake ps says when a test gives no answer: a process that has run for a few minutes, right-aligned as ps prints it. */
+export const RUNNING_PROCESS: Answer = { code: 0, out: "      05:07\n" };
+
 function reply({ code, out = "", err = "" }: Answer): string {
   return `printf '%s' '${out}'; printf '%s' '${err}' >&2; exit ${code}`;
 }
@@ -44,6 +47,10 @@ export type ServiceBench = {
   /** Every pause the command asked the machine for, in milliseconds. */
   paused: number[];
   calls(): string[];
+  /** What the fake ps answers in the next runs. */
+  ps: Answer;
+  /** The arguments of every call of the fake ps. */
+  psCalls(): string[];
   agent(): string;
   run(
     action: string | undefined,
@@ -56,6 +63,10 @@ export type ServiceBench = {
   project(name: string, repository?: string): string;
 };
 
+function linesOf(file: string): string[] {
+  return existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : [];
+}
+
 export function serviceBench(): ServiceBench {
   const bench: ServiceBench = {
     folder: "",
@@ -63,10 +74,9 @@ export function serviceBench(): ServiceBench {
     said: [],
     complained: [],
     paused: [],
-    calls() {
-      const log = join(bench.folder, "calls.log");
-      return existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : [];
-    },
+    calls: () => linesOf(join(bench.folder, "calls.log")),
+    ps: RUNNING_PROCESS,
+    psCalls: () => linesOf(join(bench.folder, "ps.log")),
     agent: () => join(bench.home, "Library", "LaunchAgents", `${SERVICE_LABEL}.plist`),
     project(name, repository = join(bench.folder, "repository.git")) {
       const file = join(bench.folder, name);
@@ -85,6 +95,9 @@ export function serviceBench(): ServiceBench {
         `#!/bin/sh\necho "$*" >> "${log}"\ncase "$1" in\n${cases.join("\n")}\nesac\nexit 0\n`,
       );
       chmodSync(program, 0o755);
+      const ps = join(bench.folder, "fake-ps");
+      writeFileSync(ps, `#!/bin/sh\necho "$*" >> "${join(bench.folder, "ps.log")}"\n${reply(bench.ps)}\n`);
+      chmodSync(ps, 0o755);
       return service(
         action,
         {
@@ -99,6 +112,7 @@ export function serviceBench(): ServiceBench {
           home: bench.home,
           uid: UID,
           program,
+          ps,
           execPath: "/opt/node/bin/node",
           execArgv: ["--disable-warning=ExperimentalWarning"],
           path: path ?? undefined,
@@ -116,6 +130,7 @@ export function serviceBench(): ServiceBench {
     bench.said = [];
     bench.complained = [];
     bench.paused = [];
+    bench.ps = RUNNING_PROCESS;
     bench.project("project.json");
   });
   afterEach(() => rmSync(bench.folder, { recursive: true, force: true }));

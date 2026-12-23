@@ -13,7 +13,7 @@ import {
 } from "@boros/application";
 import { CommitIdSchema, StreamIdSchema } from "@boros/kernel";
 import { backup, type Rehearsal, rehearse, restore } from "./backup.ts";
-import { overview, RequestSchema, reportLines, submit, tell, work } from "./commands.ts";
+import { overview, RequestSchema, reportLines, status, submit, tell, work } from "./commands.ts";
 import { CLOCK, compose } from "./compose.ts";
 import {
   ACCESS_FILE,
@@ -178,7 +178,10 @@ const COMMANDS: Readonly<Record<string, (asked: Asked) => Promise<number>>> = {
     await work(app, asked.dataDir, asked.wait);
     return sayOverview(app);
   },
-  status: ({ app }) => sayOverview(app),
+  async status({ app, project }) {
+    for (const line of await status(app, project)) say(line);
+    return EXIT_OK;
+  },
   async stop({ asked }) {
     const { worker, jobs } = await stopAll(asked.dataDir);
     say(`stopped ${jobs} under way${worker ? ", and the boros that was working" : ""}`);

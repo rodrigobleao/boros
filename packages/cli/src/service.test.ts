@@ -220,7 +220,7 @@ describe("service status", () => {
     expect(readdirSync(bench.home)).toEqual([]);
   });
 
-  it("says installed and running, with the pid and the log", () => {
+  it("says installed and running, with the pid, for how long and the log", () => {
     run("install");
     bench.said = [];
     const out = "gui/501/dev.boros.serve = {\n\tstate = running\n\tpid = 4242\n}";
@@ -229,6 +229,7 @@ describe("service status", () => {
     expect(bench.said).toEqual([
       "the service is installed and running",
       "pid: 4242",
+      "running for 5 minutes",
       `log: ${join(bench.folder, "data", SERVICE_LOG_FILE)}`,
     ]);
   });

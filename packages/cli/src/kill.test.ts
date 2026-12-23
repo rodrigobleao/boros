@@ -86,7 +86,9 @@ describe("the boros command", () => {
 
       expect(run.status).toBe(0);
       expect(run.stdout).toMatch(/^books {2}merged at [0-9a-f]{10} {2}\(2 sessions, .+\)\n$/);
-      expect(boros("status", ...withProject).stdout).toBe(run.stdout);
+      expect(boros("status", ...withProject).stdout).toBe(
+        `0 under way, 1 merged in the last 24 hours\n${run.stdout}`,
+      );
     },
     TIMEOUT_MS,
   );
@@ -109,7 +111,7 @@ describe("the boros command", () => {
       const result = boros("submit", "bad.json", ...withProject);
       expect(result.status).toBe(1);
       expect(result.stderr).toContain("boros:");
-      expect(boros("status", ...withProject).stdout).toBe("");
+      expect(boros("status", ...withProject).stdout).toBe("0 under way, 0 merged in the last 24 hours\n");
     },
     TIMEOUT_MS,
   );
@@ -133,7 +135,9 @@ describe("the boros command", () => {
       expect(second.status).toBe(1);
       expect(second.stderr).toContain("Another boros is working in this folder");
       // The first one was not disturbed: it is still at its step, and is ended here, not waited for.
-      expect(boros("status", ...withProject).stdout).toMatch(/^slow {2}running, /);
+      expect(boros("status", ...withProject).stdout).toMatch(
+        /^1 under way, 0 merged in the last 24 hours\nslow {2}running, /,
+      );
       boros("stop", ...withProject);
       await finished;
     },
@@ -161,7 +165,9 @@ describe("the stop command", () => {
         "stopped 1 under way, and the boros that was working\n",
       );
       await finished;
-      expect(boros("status", ...withProject).stdout).toMatch(/^slow {2}running, step 1 of 1, attempt 1/);
+      expect(boros("status", ...withProject).stdout).toMatch(
+        /^1 under way, 0 merged in the last 24 hours\nslow {2}running, step 1 of 1, attempt 1/,
+      );
       expect(boros("stop", ...withProject).stdout).toBe("stopped 0 under way\n");
 
       const again = boros("run", ...withProject);

@@ -8,6 +8,7 @@ import {
   type ProjectConfig,
   type Steering,
   streamsOf,
+  summaryOver,
   tellStream,
   type WorkReport,
   WorkRequestSchema,
@@ -15,6 +16,7 @@ import {
 } from "@boros/application";
 import {
   ActorIdSchema,
+  HOURS_PER_DAY,
   type Hold,
   PlanSchema,
   type StreamId,
@@ -23,7 +25,7 @@ import {
 } from "@boros/kernel";
 import { ScriptSchema } from "@boros/runtime-scripted";
 import { z } from "zod";
-import { OWNER, SHORT_COMMIT_CHARS } from "./constants.ts";
+import { DEFAULT_SUMMARY_DAYS, OWNER, SHORT_COMMIT_CHARS } from "./constants.ts";
 import { costShown, durationShown, tokensShown, usageShown } from "./format.ts";
 import { acquireInstanceLock } from "./instance-lock.ts";
 import { Readings } from "./readings.ts";
@@ -134,6 +136,23 @@ export async function overview(app: Application): Promise<string[]> {
     }
   }
   return lines;
+}
+
+/**
+ * What `boros status` prints: how many streams of the project are under way, neither merged nor parked,
+ * and how many reached the trunk in the days that `boros summary` reads by default; then the overview.
+ * The merged ones are counted by the summary itself, so that the two commands never disagree.
+ */
+export async function status(app: Application, project: ProjectConfig): Promise<string[]> {
+  const underWay = (await streamsOf(app, project)).filter(
+    ({ state }) => state.status !== "merged" && state.status !== "parked",
+  ).length;
+  const { merged } = await summaryOver(app, project, DEFAULT_SUMMARY_DAYS);
+  const hours = DEFAULT_SUMMARY_DAYS * HOURS_PER_DAY;
+  return [
+    `${underWay} under way, ${merged.length} merged in the last ${hours} hours`,
+    ...(await overview(app)),
+  ];
 }
 
 const shown = (value: number | undefined, show: (value: number) => string) =>

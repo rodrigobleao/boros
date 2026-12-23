@@ -27,7 +27,9 @@ export {
 } from "./shared/ids.ts";
 export { type Instant, InstantSchema } from "./shared/instant.ts";
 export {
+  HOURS_PER_DAY,
   MICRO_USD_PER_USD,
+  MINUTES_PER_HOUR,
   MS_PER_DAY,
   MS_PER_MINUTE,
   MS_PER_SECOND,

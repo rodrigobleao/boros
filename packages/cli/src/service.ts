@@ -6,9 +6,13 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { EXIT_FAILED, EXIT_OK, EXIT_USAGE } from "./constants.ts";
 import { logFileOf, propertyList } from "./service-plist.ts";
+import { uptimeLine } from "./service-uptime.ts";
 
 /** The program that talks to launchd. It is named here and nowhere else, so that a test can put another in its place. */
 export const LAUNCHCTL = "/bin/launchctl";
+
+/** The program that says how long a process has run, as the system that started it counts. Named here for the same reason. */
+export const PS = "/bin/ps";
 
 /** The one service of boros: its name for launchd, and the name of its file. */
 export const SERVICE_LABEL = "dev.boros.serve";
@@ -43,6 +47,8 @@ export type Machine = {
   readonly home: string;
   readonly uid: number;
   readonly program: string;
+  /** The program that answers for how long a process has run. */
+  readonly ps: string;
   readonly execPath: string;
   readonly execArgv: readonly string[];
   readonly path: string | undefined;
@@ -68,6 +74,7 @@ export function thisMachine(): Machine {
     // unobservable: only a system without user ids (Windows) lacks getuid, and the platform check refuses it before the id is read.
     uid: process.getuid?.() ?? -1,
     program: LAUNCHCTL,
+    ps: PS,
     execPath: process.execPath,
     execArgv: process.execArgv,
     path: process.env["PATH"],
@@ -215,7 +222,11 @@ function status(machine: Machine): number {
   }
   machine.say("the service is installed and running");
   const pid = /\bpid = (\d+)/.exec(printed.output)?.[1];
-  if (pid !== undefined) machine.say(`pid: ${pid}`);
+  if (pid !== undefined) {
+    machine.say(`pid: ${pid}`);
+    const uptime = uptimeLine(machine.ps, pid);
+    if (uptime !== undefined) machine.say(uptime);
+  }
   // unobservable: a Buffer is turned into the same text when the pattern reads it, so "utf8" changes nothing here.
   const log = logFileOf(readFileSync(file, "utf8"));
   if (log !== undefined) machine.say(`log: ${log}`);

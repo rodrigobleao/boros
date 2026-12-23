@@ -1,0 +1,86 @@
+import { type Application, ProjectConfigSchema, runUntilIdle, summaryOver } from "@boros/application";
+import {
+  directoryOf,
+  handClock,
+  oneStep,
+  plan,
+  TEST_PROJECT,
+  tell,
+  testApplication,
+} from "@boros/application/testing";
+import { StreamIdSchema } from "@boros/kernel";
+import { describe, expect, it } from "vitest";
+import { overview, RequestSchema, status, submit } from "./commands.ts";
+import { DEFAULT_SUMMARY_DAYS } from "./constants.ts";
+
+const id = (name: string) => StreamIdSchema.parse(name);
+const DAY_MS = 86_400_000;
+const START_MS = 1_000;
+const BLOG = ProjectConfigSchema.parse({ ...TEST_PROJECT, id: "blog" });
+
+/** Asks for a stream of the blog, which shares the store of the shop, with its one step. */
+function planOfBlog(app: Application, name: string) {
+  return submit(app, BLOG, RequestSchema.parse({ intent: "Write posts", stream: name, steps: oneStep }));
+}
+
+/** Streams in every state that the counts tell apart, merged before, at and inside the last day. */
+async function workOfTwoDays() {
+  const clock = handClock(START_MS);
+  const app = testApplication({ clock });
+  await plan(app, id("old"), oneStep);
+  await runUntilIdle(app);
+  clock.advance(1);
+  await plan(app, id("edge"), oneStep);
+  await runUntilIdle(app);
+  clock.advance(DAY_MS / 2);
+  await plan(app, id("recent"), oneStep);
+  await runUntilIdle(app);
+  clock.advance(DAY_MS / 2);
+  await plan(app, id("cancelled"), oneStep);
+  await tell(app, id("cancelled"), { type: "CancelStream" });
+  await plan(app, id("waiting"), oneStep);
+  return app;
+}
+
+describe("boros status", () => {
+  it("opens with the streams under way and those merged in the last day, then lists the streams", async () => {
+    const app = await workOfTwoDays();
+    const lines = await status(app, TEST_PROJECT);
+    expect(lines[0]).toBe("1 under way, 2 merged in the last 24 hours");
+    expect(lines.slice(1)).toEqual(await overview(app));
+    expect(lines).toHaveLength(6);
+  });
+
+  it("counts as merged in the last day what the summary of the last day says reached the trunk", async () => {
+    const app = await workOfTwoDays();
+    const found = await summaryOver(app, TEST_PROJECT, DEFAULT_SUMMARY_DAYS);
+    expect(found.merged.map((each) => each.stream)).toEqual([id("edge"), id("recent")]);
+    expect((await status(app, TEST_PROJECT))[0]).toBe(
+      `1 under way, ${found.merged.length} merged in the last 24 hours`,
+    );
+  });
+
+  it("says zero of both, and lists nothing, when there is no stream", async () => {
+    const app = testApplication({ clock: handClock(START_MS) });
+    expect(await status(app, TEST_PROJECT)).toEqual(["0 under way, 0 merged in the last 24 hours"]);
+  });
+
+  it("counts the streams of its project alone, as the summary does, and lists every stream", async () => {
+    const app = {
+      ...testApplication({ clock: handClock(START_MS) }),
+      projects: directoryOf(TEST_PROJECT, BLOG),
+    };
+    await plan(app, id("books"), oneStep);
+    await planOfBlog(app, "post");
+    await runUntilIdle(app);
+    await planOfBlog(app, "draft");
+
+    const ofShop = await status(app, TEST_PROJECT);
+    const ofBlog = await status(app, BLOG);
+    expect(ofShop[0]).toBe("0 under way, 1 merged in the last 24 hours");
+    expect(ofBlog[0]).toBe("1 under way, 1 merged in the last 24 hours");
+    expect((await summaryOver(app, BLOG, DEFAULT_SUMMARY_DAYS)).merged).toHaveLength(1);
+    expect(ofShop.slice(1)).toEqual(await overview(app));
+    expect(ofBlog.slice(1)).toHaveLength(3);
+  });
+});
