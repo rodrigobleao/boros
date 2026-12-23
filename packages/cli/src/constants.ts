@@ -33,10 +33,11 @@ export const MAX_TOKEN_DAYS = 36_500;
 export const SHORT_COMMIT_CHARS = 10;
 
 /**
- * The most that the status says of why a stream is parked: two lines of a terminal. A run that
- * stopped may have said much more, and all of it is in the history of the stream.
+ * The most that the status says of why a stream is parked: a few lines of a terminal, and room for
+ * the whole of what a park says about letting a change in. A run that stopped may have said much
+ * more, and all of it is in the history of the stream.
  */
-export const MAX_STATUS_DETAIL_CHARS = 160;
+export const MAX_STATUS_DETAIL_CHARS = 300;
 
 export const USAGE = `usage: boros <command> --project <project.json> [--data <folder>] [--policy <policy.yaml>]
 

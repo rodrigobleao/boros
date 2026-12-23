@@ -215,7 +215,7 @@ describe("the report as a person reads it", () => {
     await submit(app, TEST_PROJECT, RequestSchema.parse({ intent, stream: "books", steps }));
     await work(app, dataDir);
     expect(await overview(app)).toEqual([
-      expect.stringContaining(`books  parked: attempts_exhausted. ${"w".repeat(154)} [cut]  (1 session, `),
+      expect.stringContaining(`books  parked: attempts_exhausted. ${"w".repeat(294)} [cut]  (1 session, `),
     ]);
     expect(shortened("w".repeat(160), 160)).toBe("w".repeat(160));
     expect(shortened("w".repeat(161), 160)).toBe(`${"w".repeat(154)} [cut]`);
