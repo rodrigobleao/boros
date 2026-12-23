@@ -97,7 +97,7 @@ unit in the name and one line saying why this value.
 | `packages/adapters/container-docker` | Phase 2 | The container that the gates of a project may run in                 |
 | `packages/adapters/notices-webhook`  | Phase 6 | The notice that a stream is over, sent to an address and signed      |
 | `packages/adapters/code-map-builtin` | Phase 3 | The map of a project that boros makes by itself, for its planner     |
-| `packages/adapters/issues-github`    | Later   | The issues of a repository of GitHub, where work is asked and told   |
+| `packages/adapters/issues-github`    | Later   | The issues, the checks and the pull requests of a GitHub repository  |
 | `packages/api`                       | Phase 4 | The HTTP API: requests in, and the streams that carry them out       |
 | `packages/cli`                       | Phase 1 | The `boros` command, the process of a run, the wiring of adapters    |
 | `tools/verify`                       | Phase 0 | Repository rules                                                     |
@@ -185,8 +185,9 @@ report, and is shown to whoever reviews the change, who judges whether the chang
 ## What goes wrong and stops no work
 
 Some things go wrong and stop no work: a notice that nobody received after three tries, a map that
-could not be made, a place where work is asked that could not be read, a failure of the work of a boros
-that serves. No stream waits for them and no event tells of them, so the application says them through
+could not be made, a place where work is asked that could not be read, a pull request that could not
+be opened, a failure of the work of a boros that serves. No stream waits for them and no event tells
+of them, so the application says them through
 a port of their own, `Troubles`. It tells everything that is wrong with one thing at that moment, at
 every pass, and nothing when all is well with it again. One adapter stands behind it, in the command
 line: it writes each trouble on the error output of boros once for as long as it lasts, and again when
@@ -264,6 +265,38 @@ for gates: a check that refuses the work is reported by its name, with where to 
 what it printed, and the agent answers it like any gate. A project says which of them are certain.
 The machine that boros runs on is free meanwhile, so streams that work at once do not wait for each
 other's checks.
+
+## A pull request as the record of a change
+
+A project may ask for a pull request for each stream, with `pullRequests` in its file and the
+repository of GitHub that holds them. It is a record, where the project is read, of what entered the
+trunk and why. It is no gate: nobody approves it, since boros has one owner and its own review, and no
+stream waits for it. The trunk still moves by the push of boros, as it does without one.
+
+- Right before boros asks the trunk to take a verified commit, it takes that commit to the branch of
+  the stream at the remote, `boros/checks/` and the name of the stream, and opens the pull request
+  from there onto the trunk of the remote. The workflows that run on that branch run once more, on
+  the commit that enters, and nobody waits for them.
+- When the trunk of the remote takes the commit, GitHub sees by itself that the pull request is in,
+  and shows it as merged. The branch is taken away from the remote after that, as it is without a
+  pull request. GitHub is sent the two one after the other: should it notice the second first, it
+  shows the pull request as closed, and the change is in the trunk all the same.
+- One stream has one pull request. When the trunk left the stream behind, its commit changes, and the
+  pull request is found and brought up to date the next time round. Asked again after a crash, for a
+  change that is already in, it is left as it is.
+- The title is the first line of what was asked. The text is made by code from the log of the stream,
+  and the same log gives the same text: what was asked, the steps, what the gates, the checks and the
+  review said, the tier, and the sessions and tokens that the work consumed. It is read by whoever
+  reads the repository. It never holds what a gate printed, what a reviewer wrote, who asked or a
+  folder of the machine, and every word that boros did not choose is shown letter by letter.
+- For a stream that an issue opened, the text ends with a line that closes that issue, so GitHub
+  shows the one in the other. boros still says in the issue how the stream ended and closes it:
+  closing an issue that GitHub closed first changes nothing.
+- A forge that refuses the pull request, or is away, stops nothing. It is told as a trouble, and the
+  stream enters the trunk without it. A stream that is parked after its pull request was opened
+  leaves it open, and it is brought up to date if the stream is taken up again.
+- Where the pull request is seen is kept by the forge and not by the log, so `boros history` does not
+  show it. It is the pull request of the branch of the stream, and the issue of the stream links it.
 
 ## A project that is kept somewhere else
 
@@ -421,7 +454,7 @@ The store, the workspaces, what starts a run, what carries one out and the inbox
 contract suite, which the adapter and the fake of the tests both pass: `describeWorkStore`,
 `describeWorkspaces`, `describeAgentRuntime`, `describeVendorRuntime` and `describeInbox`. So a use
 case that works against the world in memory is not contradicted by git or by the database.
-`GateRunner`, `Notifier`, `CodeMap`, `UnderWay` and `RemoteChecks` have one adapter and a double
-each, and no contract suite yet: nothing holds those doubles to what the adapter does.
+`GateRunner`, `Notifier`, `CodeMap`, `UnderWay`, `RemoteChecks` and `ChangeRecords` have one adapter
+and a double each, and no contract suite yet: nothing holds those doubles to what the adapter does.
 
 `docs/adr/0009-effects-run-at-least-once.md` has the reasons and the case that led to the last rule.

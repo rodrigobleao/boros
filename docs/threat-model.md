@@ -60,6 +60,7 @@ Someone who already has the user account that boros runs under is not kept out b
 | 30  | The secret that opens GitHub is written, shown, or sent to another address                                                    | It is asked of the credential program of the project each time, which gets two variables of the machine, and is kept nowhere; nothing the program printed is repeated; an error has the secret taken out of it; calls follow no redirection, and the variable that names another address takes this machine only              | `token.test.ts`, `rest.test.ts`; `issues.test.ts` of the command line                                                                              |
 | 31  | boros writes in an issue that asked for nothing, closes it, or shows there what an agent wrote as more than text              | The end of a stream is told in an issue only when the command that opened the stream is the command of that issue, in the repository the project names; what a parked stream says of itself is shown letter by letter                                                                                                         | `announce.test.ts`, `comments.test.ts`                                                                                                             |
 | 32  | A check at the remote is taken for passed when nothing judged the work, or its log leads boros to send the secret somewhere   | A commit that no check was started for is refused, and so is one whose check did not end in the time of the project; the last run of each check counts; the address of a log is read without the secret, and only when it is reached the way the API is                                                                       | `checks.test.ts`, against a server that plays the forge, and `offer.test.ts` with real repositories                                                |
+| 33  | A pull request of boros says what should stay on the machine, or its words call a person or close another issue               | Its text is made by code from the log: what was asked, cut, the titles of the steps, the names of gates, the tier and counts; never what a gate printed, what a reviewer wrote, who asked or a folder of the machine; words that boros did not choose show letter by letter; an issue is closed only by the stream it opened  | `change-text.test.ts`, `change-judged.test.ts`; `closing.test.ts` of the adapter                                                                   |
 
 ## What is left open
 
@@ -112,6 +113,11 @@ Each of these is a decision to take before boros works for people who do not tru
   is, and then given up: an issue may stay open and silent about work that is over. boros asks GitHub
   again a minute after GitHub refused it, also when GitHub said to wait longer. Two projects of one
   boros cannot both take the issue of the same number.
+- **A pull request says what was asked to whoever reads the repository.** A project that names
+  `pullRequests` has the first lines of each request, and the titles of its steps, written there. In
+  a public repository that is everyone, also for a request that was asked on the command line or
+  through the API and not in an issue. Nothing looks into those words for what should not be said. A
+  pull request stays open at the forge when its stream is parked, and nothing of boros closes it.
 - **An agent that was led astray writes what it was led to write.** The gates and the review are what
   stands between that and the trunk. A change of the lowest tiers is not reviewed.
 - **The model sees the code.** That is what it is for. Which vendor sees which project is a choice of
