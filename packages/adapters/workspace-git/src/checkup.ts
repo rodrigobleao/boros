@@ -93,7 +93,16 @@ function howToMake(project: ProjectConfig): string {
     : "Run `boros init` with this project file: it makes the empty repository, and the trunk comes from the remote when the first stream starts.";
 }
 
-/** Whether the bare repository of a project is there, with its trunk. */
+/**
+ * The settings by which a repository names a program for git to run on files: one that changes a
+ * file on its way in or out, one that compares two versions of a file, one that merges them. Which
+ * files go through such a program is said by a `.gitattributes`, and an agent writes that file in
+ * its workspace.
+ */
+const PROGRAMS_ON_FILES =
+  "^(filter\\..+\\.(clean|smudge|process)|diff\\..+\\.(textconv|command)|diff\\.external|merge\\..+\\.driver)$";
+
+/** Whether the bare repository of a project is there, with its trunk, and names no program to run on files. */
 async function repositoryOf(run: GitLook, project: ProjectConfig): Promise<Finding> {
   const about = { name: "repository", project: project.id, where: project.repository };
   if (!existsSync(project.repository)) {
@@ -109,6 +118,18 @@ async function repositoryOf(run: GitLook, project: ProjectConfig): Promise<Findi
       said: bare.output,
       advice:
         "Name in `repository` a bare repository that boros owns, never the folder or the data of a working copy.",
+    };
+  }
+  const named = ["config", "--name-only", "--get-regexp", PROGRAMS_ON_FILES];
+  const programs = await inRepository(run, project, named);
+  if (programs.output !== "") {
+    return {
+      ...about,
+      status: "wrong",
+      seen: "The configuration of the repository names a program that git runs on the files of a workspace.",
+      said: programs.output,
+      advice:
+        "Take those settings out of the `config` of the repository. A file of the workspace says which files go through such a program, an agent writes that file, and boros runs git outside every sandbox.",
     };
   }
   if ((await trunkOf(run, project)) !== undefined) {

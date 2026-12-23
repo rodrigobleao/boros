@@ -141,6 +141,26 @@ describe("a look at git, on this machine", () => {
     expect(working?.seen).toContain("no bare repository");
   });
 
+  it("is wrong for a repository whose configuration names a program for git to run on files, and says which settings", async () => {
+    await gitOutput(repository, ["config", "filter.planted.clean", "a-program"]);
+    await gitOutput(repository, ["config", "diff.reader.textconv", "another"]);
+    await gitOutput(repository, ["config", "merge.ours.name", "names no program"]);
+
+    expect(await lookAt(shop())).toEqual([
+      {
+        name: "repository",
+        project: SHOP,
+        where: repository,
+        status: "wrong",
+        seen: "The configuration of the repository names a program that git runs on the files of a workspace.",
+        said: "filter.planted.clean\ndiff.reader.textconv",
+        advice:
+          "Take those settings out of the `config` of the repository. A file of the workspace says which files go through such a program, an agent writes that file, and boros runs git outside every sandbox.",
+      },
+      NO_REMOTE,
+    ]);
+  });
+
   it("takes an empty repository when the trunk comes from a remote, and not when it has none", async () => {
     const empty = join(folder, "empty.git");
     await gitOutput(folder, ["init", "--bare", "--quiet", "--initial-branch=main", empty]);

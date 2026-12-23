@@ -96,6 +96,8 @@ describe("a look at git, with a git that a test plays", () => {
       if (args.includes("--version")) return { output: "git version 2.50.0" };
       if (args.includes("ls-remote")) return { output: `${theirs}\trefs/heads/live` };
       if (args.includes("--is-bare-repository")) return { output: "true" };
+      // As git answers when the repository names no program to run on files.
+      if (args.includes("config")) return { ok: false };
       return { output: theirs };
     });
     const url = "https://example.test/acme/shop.git";
