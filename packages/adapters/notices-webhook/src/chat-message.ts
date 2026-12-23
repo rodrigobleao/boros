@@ -25,22 +25,30 @@ function escaped(text: string): string {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
+/** A line that ends a sentence ends with a period, so that the reference to the notice reads apart from it. */
+function sentence(text: string): string {
+  return text.endsWith(".") ? text : `${text}.`;
+}
+
 /**
  * The notice as the text of a chat message: one line that says which stream and how it ended, and
  * for work that stopped, a second with why. Work in the trunk that changed nothing says so: the
- * request already held.
+ * request already held. The message ends with the id of the notice, so that whoever receives it
+ * twice can tell a repeat from a new one.
  */
 export function chatMessageOf(notice: Notice): string {
   const stream = escaped(`${notice.project}/${notice.stream}`);
   const cost = costShown(notice.usage.costMicroUsd);
+  const reference = ` Notice ${escaped(notice.id)}.`;
   if (notice.ending === "merged") {
     const commit = notice.commit === undefined ? "" : ` as ${notice.commit.slice(0, COMMIT_SHOWN_CHARS)}`;
     const held = notice.changedNothing ? ": the request already held, nothing was changed" : "";
-    return `Stream ${stream} is in the trunk${commit}${held}. Cost: ${cost}.`;
+    return `Stream ${stream} is in the trunk${commit}${held}. Cost: ${cost}.${reference}`;
   }
   const detail =
     notice.detail === undefined || firstLine(notice.detail) === ""
       ? ""
       : `: ${escaped(firstLine(notice.detail))}`;
-  return `Stream ${stream} is parked. Cost: ${cost}.\nReason: ${notice.reason ?? "unknown"}${detail}`;
+  const why = sentence(`Reason: ${notice.reason ?? "unknown"}${detail}`);
+  return `Stream ${stream} is parked. Cost: ${cost}.\n${why}${reference}`;
 }

@@ -67,10 +67,9 @@ describeNotifier("a webhook on loopback", async () => {
 });
 
 describe("a webhook on loopback, for a project that takes its notices as chat messages", () => {
-  // Finding: the port says that a notice carries an id so that whoever receives it twice can tell.
-  // A chat message is only `{ text }`, and its text does not hold the id, so a receiver cannot tell
-  // a notice delivered again from a new one. The adapter is left as it is until that is decided.
-  it.skip("FINDING: a chat message does not carry the id of its notice, so a repeat cannot be told", async () => {
+  // The port says that a notice carries an id so that whoever receives it twice can tell. A chat
+  // message is only `{ text }`, so the id is at the end of its text.
+  it("posts a chat message that carries the id of its notice, so a repeat can be told", async () => {
     const { url, taken } = await receiver();
     const notice = NoticeSchema.parse({
       id: "effect-1",

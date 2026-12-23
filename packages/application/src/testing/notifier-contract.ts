@@ -6,8 +6,8 @@ import type { ProjectConfig } from "../project.ts";
 export type NotifierUnderTest = {
   readonly notifier: Notifier;
   /**
-   * A project that wants its notices, in the document of boros and unsigned. Not as chat messages:
-   * the webhook sends those without the id of the notice, a finding that its own tests name.
+   * A project that wants its notices, in the document of boros and unsigned: the suite reads back
+   * whole notices, and a chat message holds only text.
    */
   readonly project: ProjectConfig;
   /** A project that wants no notices. */

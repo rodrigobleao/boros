@@ -198,9 +198,9 @@ export const ProjectConfigSchema = z
     /**
      * Where to tell that a stream of the project is over. `format` says what the address takes:
      * `boros`, the default, is the notice as a JSON document; `chat` is a message of one field of
-     * text, as the incoming webhooks of chat tools take. `secretVariable` names a variable of the
-     * environment of boros whose value signs each notice, whatever its form. The secret itself is
-     * never written here.
+     * text, as the incoming webhooks of chat tools take, that ends with the id of the notice.
+     * `secretVariable` names a variable of the environment of boros whose value signs each notice,
+     * whatever its form. The secret itself is never written here.
      */
     notices: z
       .strictObject({
