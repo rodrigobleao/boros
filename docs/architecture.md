@@ -720,6 +720,13 @@ A stream keeps its workspace and its branch while it has work ahead of it, and w
 since it may be taken up again. Once it is in the trunk it gives both back, with the copy that its
 gates read: what is left of it is its events, the evidence of its gates and the reports of its runs.
 
+A stream that has been parked for more than `workspaces.shelveAfterDays` of the policy, three unless
+told otherwise and never when it says zero, has its workspace shelved by a boros that serves, while
+no effect is carried out: what its folder holds that a seal would commit is kept as a commit beside
+its branch and the folder is removed, without what the project ignores, which its setup makes again,
+and whatever needs the folder next brings it back as it was, with what no commit holds still loose.
+A workspace where something is at work or half done is not shelved, and boros says why as a trouble.
+
 `docs/adr/0016-the-store-may-be-on-another-machine.md` has the reasons, and what is not built.
 
 ## Looking at an installation
