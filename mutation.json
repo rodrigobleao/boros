@@ -1,3 +1,4 @@
 {
-  "notTried": ["**/testing/**", "**/fixtures/**", "**/smoke*.ts"]
+  "notTried": ["**/testing/**", "**/fixtures/**", "**/smoke*.ts"],
+  "notCopied": [".claude"]
 }
