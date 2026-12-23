@@ -5,6 +5,7 @@ import { TEST_PROJECT, type TestApplication, testApplication } from "./fakes.ts"
 import { waitingRequest } from "./inbox.ts";
 import { stream } from "./requests.ts";
 import { runRequest } from "./runtime-contract.ts";
+import { RecordedTroubles } from "./troubles.ts";
 
 /**
  * Whether a call came back. The world of these tests answers without waiting for anything outside,
@@ -138,6 +139,18 @@ describe("a process that dies at a call to the outside world", () => {
     expect(app.world.opened).toEqual([]);
     expect(app.world.requests).toEqual([]);
     expect(app.world.maps).toEqual([]);
+  });
+
+  it("tells a trouble at once while it lives, which is no moment of death, and tells none once it is dead", async () => {
+    const troubles = new RecordedTroubles();
+    const dying = mortal(testApplication({ troubles }), AT_THE_FIRST_CALL);
+    expect(dying.app.troubles.tell("the work", ["The map could not be made."])).toBeUndefined();
+    expect(troubles.told).toEqual([{ about: "the work", wrong: ["The map could not be made."] }]);
+
+    void dying.app.workspaces.seal(TEST_PROJECT, stream, label);
+    await dying.died;
+    dying.app.troubles.tell("the work", []);
+    expect(troubles.told).toHaveLength(1);
   });
 
   it("still reads its clock, its ids and its projects, which answer at once from its own memory", async () => {

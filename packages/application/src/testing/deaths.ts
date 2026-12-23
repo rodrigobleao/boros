@@ -43,6 +43,8 @@ const NOT_COUNTED: ReadonlySet<string> = new Set<Call>([
   "underWay.list",
   // Lists what is asked. Saying there that a request was taken is another call, and is counted.
   "inbox.waiting",
+  // Says a line on the error output of the process, at once. A later process finds nothing changed by it.
+  "troubles.tell",
 ]);
 
 /**
@@ -64,8 +66,11 @@ function lifeUntil(death: Death | undefined) {
   });
   const never = new Promise<never>(() => {});
 
-  /** A call that is no moment of death: it happens while the process lives. */
-  function alive<Value>(real: () => Promise<Value>): Promise<Value> {
+  /**
+   * A call that is no moment of death: it happens while the process lives, and answers as the port
+   * does, at once when the port answers at once.
+   */
+  function alive<Value>(real: () => Value): Value | Promise<never> {
     return dead ? never : real();
   }
 
