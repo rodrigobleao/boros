@@ -97,7 +97,7 @@ describe("what boros measured in a week of work like the one of a real installat
       "parked",
       "gate",
       "review",
-      "rescue",
+      "ladder",
       "long",
       "again",
       "numbers",
@@ -105,9 +105,9 @@ describe("what boros measured in a week of work like the one of a real installat
     ]);
     expect(text.length).toBeLessThanOrEqual(MAX_EVIDENCE_CHARS);
     expect(text).not.toContain("did not fit");
-    expect(facts.filter((fact) => fact.startsWith("rescue: "))).toEqual([
-      "rescue: s09 was handed to the rescue",
-      "rescue: s10 was handed to the rescue",
+    expect(facts.filter((fact) => fact.startsWith("ladder: "))).toEqual([
+      "ladder: s09 was handed to the rescue, and is parked, attempts_exhausted",
+      "ladder: s10 was handed to the rescue, and is merged",
     ]);
     expect(facts).toContain(
       "again: 1 time in 1 stream, a run ended without its work: The run passed its time limit of 30 minutes.",

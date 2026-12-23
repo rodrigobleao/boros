@@ -1,6 +1,6 @@
 import { type Instant, InstantSchema, MS_PER_DAY, MS_PER_MINUTE, type ProjectId } from "@boros/kernel";
-import { clipTo } from "./ask-runtime.ts";
-import { FACT_MARK, fitted, SHARE_PERCENT } from "./evidence-room.ts";
+import { climbedIn, whereIs } from "./evidence-ladder.ts";
+import { FACT_MARK, fact, fitted, SHARE_PERCENT, said } from "./evidence-room.ts";
 import { ownOpening, sessionsOf, stateOf } from "./history.ts";
 import type { StoredEvent } from "./ports.ts";
 import { reportOf } from "./report.ts";
@@ -17,12 +17,6 @@ export const MAX_EVIDENCE_CHARS = 6_000;
  * and little enough that what it tells of is still how the project works.
  */
 export const EVIDENCE_DAYS = 7;
-
-/** A fact is one line, and short enough for a stream to keep it as what its request rests on. */
-const MAX_FACT_CHARS = 300;
-
-/** How much a fact repeats of what a gate printed, a reviewer found or a run said: its first words. */
-const MAX_SAID_CHARS = 160;
 
 /** What a planner took for granted is a lead and no more: a few of them are enough. */
 const MAX_ASSUMED = 6;
@@ -47,16 +41,6 @@ type History = readonly StoredEvent[];
 
 /** The facts of one kind, each with what ranks it among them: the greater comes first. */
 type Ranked = ReadonlyMap<string, number>;
-
-/** A whole fact, on one line and no longer than a fact may be. */
-function fact(text: string): string {
-  return clipTo(text.replaceAll(/\s+/g, " ").trim(), MAX_FACT_CHARS);
-}
-
-/** The first words of what somebody or something said, on one line. */
-function said(text: string): string {
-  return clipTo(text.replaceAll(/\s+/g, " ").trim(), MAX_SAID_CHARS);
-}
 
 /** A count with what it counts, which is one thing or several. */
 function some(count: number, thing: string): string {
@@ -93,12 +77,11 @@ function counted(seen: readonly Seen[]): Counted[] {
  * reason. A run that was repeated is no fact by itself: it is told with the gate that refused its
  * work or the file a review found a problem in, and counted over all streams when it names neither.
  */
-function seenIn(events: History) {
+function seenIn(events: History, climbed: ReadonlyMap<string, string>) {
   const parked: Seen[] = [];
   const refused: Seen[] = [];
   const found: Seen[] = [];
   const repeated: Seen[] = [];
-  const rescued = new Set<string>();
   for (const { body, meta } of events) {
     const { stream, occurredAt: at } = meta;
     const seen = (what: string, words = ""): Seen => ({ what, stream, said: words, at });
@@ -119,14 +102,13 @@ function seenIn(events: History) {
         break;
       case "StepRetryGranted":
         if (body.feedback.kind === "conflict") repeated.push(seen(CLASH));
-        if (body.rescue) rescued.add(stream);
         break;
       default:
     }
   }
   // The streams in which something went wrong after their plan: what their planners took for granted is a lead.
-  const troubled = new Set([...[...parked, ...found].map((each) => each.stream), ...rescued]);
-  return { parked, refused, found, repeated, rescued, troubled };
+  const troubled = new Set([...[...parked, ...found].map((each) => each.stream), ...climbed.keys()]);
+  return { parked, refused, found, repeated, troubled };
 }
 
 /** The facts of the things that were counted, ranked by how many times each happened. */
@@ -160,9 +142,7 @@ function ownIn(histories: readonly History[], since: Instant): Ranked {
     histories.flatMap((history): [string, number][] => {
       const opened = ownOpening(history);
       if (opened === undefined || opened.meta.occurredAt < since) return [];
-      const state = stateOf(history);
-      const where = state.status === "parked" ? `parked, ${state.reason}` : state.status;
-      const told = `own: boros asked for ${opened.meta.stream} by itself, and it is ${where}`;
+      const told = `own: boros asked for ${opened.meta.stream} by itself, and it is ${whereIs(history)}`;
       return [[fact(told), opened.meta.occurredAt]];
     }),
   );
@@ -203,13 +183,13 @@ function windowBefore(now: Instant): Instant {
 /**
  * What boros measured in the work of a project over the last days, from the events of its streams.
  * The facts come kind by kind, what tells the most first: the streams that were parked, but for the
- * ones whose change ended above what their request lets into the trunk, the gates
- * that refused work, by name, what reviews found, by file, the streams handed to the rescue, the
- * ones that took the most sessions, the work that was done again for a reason that names no gate
- * and no file, what boros asked for itself, the numbers
- * of the report, and last what planners took for granted in streams where something then went
- * wrong. Each kind has its share of the room. The same events on the same day give the same text:
- * the facts of a kind are ranked and then sorted, and nothing says when the text was made. Each
+ * ones whose change ended above what their request lets into the trunk, the gates that refused
+ * work, by name, what reviews found, by file, how far each stream climbed the ladder and how it
+ * ended, the streams that took the most sessions, the work that was done again for a reason that
+ * names no gate and no file, what boros asked for itself, the numbers of the report, and last what
+ * planners took for granted in streams where something then went wrong or that climbed the ladder.
+ * Each kind has its share of the room. The same events on the same day give the same text: the
+ * facts of a kind are ranked and then sorted, and nothing says when the text was made. Each
  * history is the events of one stream, in order.
  *
  * A stream that boros opens for itself keeps the facts it rests on word for word, and a request
@@ -221,11 +201,13 @@ export function evidenceOf(project: ProjectId, histories: readonly History[], no
   const since = windowBefore(now);
   const summary = summaryOf(histories, since, now);
   const inTime = (one: StoredEvent, other: StoredEvent) => one.meta.occurredAt - other.meta.occurredAt;
+  const climbed = climbedIn(histories, since);
   const seen = seenIn(
     histories
       .flat()
       .filter(({ meta }) => meta.occurredAt >= since)
       .sort(inTime),
+    climbed,
   );
   const parked = counted(seen.parked).map((each): [string, number] => [
     fact(`parked: ${each.what}, ${some(each.times, "time")}. The last time: ${said(each.said)}`),
@@ -247,7 +229,6 @@ export function evidenceOf(project: ProjectId, histories: readonly History[], no
     (each) =>
       `review: ${some(each.times, "finding")} in ${each.what}, in ${some(each.streams.size, "stream")}. The last one: ${said(each.said)}`,
   );
-  const rescued = [...seen.rescued].map((stream) => `rescue: ${stream} was handed to the rescue`);
   const repeated = byTimes(
     seen.repeated,
     (each) => `again: ${some(each.times, "time")} in ${some(each.streams.size, "stream")}, ${each.what}`,
@@ -265,7 +246,7 @@ export function evidenceOf(project: ProjectId, histories: readonly History[], no
     { facts: inOrder(new Map(parked)), percent: SHARE_PERCENT.parked },
     { facts: inOrder(new Map([...gates, ...flaky])), percent: SHARE_PERCENT.gates },
     { facts: inOrder(new Map(reviews)), percent: SHARE_PERCENT.reviews },
-    { facts: rescued.sort(), percent: SHARE_PERCENT.rescued },
+    { facts: [...climbed.values()].sort(), percent: SHARE_PERCENT.rescued },
     { facts: inOrder(longIn(histories, since)), percent: SHARE_PERCENT.long },
     { facts: inOrder(new Map(repeated)), percent: SHARE_PERCENT.repeated },
   ];

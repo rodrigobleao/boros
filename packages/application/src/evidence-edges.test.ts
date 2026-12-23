@@ -145,7 +145,7 @@ describe("a fact of what boros measured", () => {
     expect(ofKind("gate", early, late)).toEqual(ofKind("gate", late, early));
   });
 
-  it("takes what a planner took for granted for a lead after a park, after a review that sent the work back and after a rescue, and after nothing else", () => {
+  it("takes what a planner took for granted for a lead after a park, after a review that sent the work back and after a climb of the ladder, and after nothing else", () => {
     const after = (stream: string, then: unknown) =>
       historyOfBodies(stream, [
         [SINCE, planned([`${stream} is small.`])],
@@ -159,8 +159,15 @@ describe("a fact of what boros measured", () => {
         after("stopped", parked("No.")),
         after("read", rejected("a.ts")),
         after("saved", rescued),
+        after("asked", {
+          type: "DiagnosisStarted",
+          step: 0,
+          feedback: { kind: "run_failed", why: "It gave up." },
+          route: { runtime: "fake" },
+        }),
       ),
     ).toEqual([
+      "assumed: asked: asked is small.",
       "assumed: read: read is small.",
       "assumed: saved: saved is small.",
       "assumed: stopped: stopped is small.",

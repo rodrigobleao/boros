@@ -72,7 +72,7 @@ describe("the shares of the kinds of fact", () => {
     expect(text.length).toBeLessThanOrEqual(MAX_EVIDENCE_CHARS);
     expect(
       Object.fromEntries(
-        ["parked", "gate", "review", "rescue", "long", "again", "own", "numbers", "assumed"].map((kind) => [
+        ["parked", "gate", "review", "ladder", "long", "again", "own", "numbers", "assumed"].map((kind) => [
           kind,
           count(kind),
         ]),
@@ -81,10 +81,10 @@ describe("the shares of the kinds of fact", () => {
       parked: 5,
       gate: 8,
       review: 8,
-      rescue: 10,
+      ladder: 6,
       long: 6,
-      again: 6,
-      own: 7,
+      again: 7,
+      own: 6,
       numbers: 3,
       assumed: 2,
     });
@@ -141,7 +141,7 @@ describe("the size of what boros measured", () => {
     const { facts, text } = crowded(20, others);
     const kinds = [...new Set(facts.map((fact) => fact.slice(0, fact.indexOf(":"))))];
 
-    expect(kinds).toEqual(["parked", "gate", "review", "rescue", "own", "numbers", "assumed"]);
+    expect(kinds).toEqual(["parked", "gate", "review", "ladder", "own", "numbers", "assumed"]);
     expect(text.length).toBeLessThanOrEqual(MAX_EVIDENCE_CHARS);
     expect(text.split("\n").at(-1)).toMatch(/^\(\d+ more facts did not fit\)$/);
     expect(facts[0]).toBe(`parked: p95, attempts_exhausted, 1 time. The last time: ${"d".repeat(20)}`);

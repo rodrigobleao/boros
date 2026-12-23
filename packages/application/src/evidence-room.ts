@@ -1,3 +1,5 @@
+import { clipTo } from "./ask-runtime.ts";
+
 /**
  * The room of the text of what boros measured, and how its kinds of fact share it. Left to itself,
  * the kind with the most facts fills the text and the others are never read.
@@ -20,6 +22,22 @@ export const SHARE_PERCENT = {
   assumed: 8,
 } as const;
 const PERCENT = 100;
+
+/** A fact is one line, and short enough for a stream to keep it as what its request rests on. */
+export const MAX_FACT_CHARS = 300;
+
+/** How much a fact repeats of what a gate printed, a reviewer found or a run said: its first words. */
+const MAX_SAID_CHARS = 160;
+
+/** A whole fact, on one line and no longer than a fact may be. */
+export function fact(text: string): string {
+  return clipTo(text.replaceAll(/\s+/g, " ").trim(), MAX_FACT_CHARS);
+}
+
+/** The first words of what somebody or something said, on one line, and fewer when a fact has less room. */
+export function said(text: string, room = MAX_SAID_CHARS): string {
+  return clipTo(text.replaceAll(/\s+/g, " ").trim(), Math.min(room, MAX_SAID_CHARS));
+}
 
 /** What starts each fact in the text, so that a proposer copies a fact and not the mark before it. */
 export const FACT_MARK = "- ";
