@@ -412,10 +412,10 @@ Everything boros knows is in the store, so the process may be killed and started
 
 The tests hold boros to this, with nothing kept in step by hand. `mortal`, in the testing support of
 the application, lets the process die before and after every call of every port, and a new process go
-on over the same store and the same world. No call is named there: a method that a port gets is died
-at from then on, and the only calls that are listed are the ones that read, as the exception, each
-with its reason. A test that dies at every call says how many calls its work makes, so that a call
-that is added is not left out.
+on over the same store and the same world, once what the dead one had asked for has ended. No call is
+named there: a method that a port gets is died at from then on, and the only calls that are listed
+are the ones that read, as the exception, each with its reason. A test that dies at every call says
+how many calls its work makes, so that a call that is added is not left out.
 
 The store, the workspaces, what starts a run, what carries one out and the inbox each have one
 contract suite, which the adapter and the fake of the tests both pass: `describeWorkStore`,

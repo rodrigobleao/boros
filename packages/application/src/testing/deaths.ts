@@ -54,8 +54,9 @@ const NOT_COUNTED: ReadonlySet<string> = new Set<Call>([
 const WITHIN: ReadonlySet<string> = new Set<keyof Application>(["clock", "ids", "projects"]);
 
 /**
- * The life of a process: what its calls go through, how many of them counted, and the moment it
- * died. With no death, it lives through everything.
+ * The life of a process: what its calls go through, how many of them counted, the moment it died,
+ * and the calls it had made that were still to end by then. With no death, it lives through
+ * everything.
  */
 function lifeUntil(death: Death | undefined) {
   let calls = 0;
@@ -65,26 +66,41 @@ function lifeUntil(death: Death | undefined) {
     announce = resolve;
   });
   const never = new Promise<never>(() => {});
+  /** Every call that was really made, as something that ends when the call does, well or not. */
+  const made: Promise<unknown>[] = [];
+
+  /** Makes a call for real, and keeps it among the ones that were made. */
+  function make<Value>(real: () => Value): Value {
+    const answer = real();
+    const noMatterHow = () => {};
+    made.push(Promise.resolve(answer).then(noMatterHow, noMatterHow));
+    return answer;
+  }
 
   /**
    * A call that is no moment of death: it happens while the process lives, and answers as the port
    * does, at once when the port answers at once.
    */
   function alive<Value>(real: () => Value): Value | Promise<never> {
-    return dead ? never : real();
+    return dead ? never : make(real);
   }
 
   async function guarded<Value>(real: () => Promise<Value>): Promise<Value> {
     if (dead) return never;
     calls += 1;
-    if (calls !== death?.atCall) return real();
-    if (death.moment === "after") await real();
+    if (calls !== death?.atCall) return make(real);
+    if (death.moment === "after") await make(real);
     dead = true;
     announce();
     return never;
   }
 
-  return { alive, guarded, died, counted: () => calls };
+  /** Answers when every call that was made so far has ended. A dead process makes no more. */
+  async function atRest(): Promise<void> {
+    await Promise.all(made);
+  }
+
+  return { alive, guarded, died, atRest, counted: () => calls };
 }
 
 type Life = ReturnType<typeof lifeUntil>;
@@ -120,12 +136,23 @@ function livedBy<App extends Application>(app: App, life: Life): App {
  *
  * A dead process calls nothing more, counted or not, and records nothing more. Streams work at the
  * same time, and without this the dead instance would go on with the work of another stream, side
- * by side with the process that took its place. What it had already asked for when it died may
- * still finish, as a program that it started would.
+ * by side with the process that took its place.
+ *
+ * What it had already asked for when it died is another matter. The instance is not really dead,
+ * and a call of another stream that was under way goes on to its end here, with every step that
+ * the adapter takes for it. A process that is killed takes no step more: at most the one program it
+ * had started ends by itself. So the moment that is simulated is the one where those calls took
+ * effect and nobody was told, which exists, and not the one where they stopped halfway. `atRest`
+ * answers when they have all ended, and a test waits for it before it starts the next process.
+ * Without the wait the two would work in the same workspace at once, step by step, which no kill
+ * leads to: the rest of a rebase of the dead instance, side by side with the rebase of the next.
  */
-export function mortal<App extends Application>(app: App, death: Death): { app: App; died: Promise<void> } {
+export function mortal<App extends Application>(
+  app: App,
+  death: Death,
+): { app: App; died: Promise<void>; atRest: () => Promise<void> } {
   const life = lifeUntil(death);
-  return { app: livedBy(app, life), died: life.died };
+  return { app: livedBy(app, life), died: life.died, atRest: life.atRest };
 }
 
 /**

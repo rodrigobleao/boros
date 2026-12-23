@@ -41,6 +41,9 @@ async function workUntilDeath(death: Death, ...requests: Request[]): Promise<voi
   const first = compose(installed);
   const doomed = mortal(first, death);
   await Promise.race([submitAndWork(doomed.app, requests).catch(() => {}), doomed.died]);
+  // What the dead process had asked for ends first. Otherwise the rest of a rebase of its own would
+  // go on step by step beside the next process, in the same workspace, as no kill leaves it.
+  await doomed.atRest();
   await first.store.close();
   // The dead process never released its lock, and its process id is ours. The test removes the lock,
   // which is what the next process does when it finds the lock of a process that is gone.

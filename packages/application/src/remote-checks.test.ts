@@ -161,6 +161,7 @@ describe.each([passing, refusedOnce])(
         const dying = mortal(testApplication({ ...parts, ids: sequentialIds("first") }), death);
         await plan(dying.app, stream, oneStep);
         await Promise.race([runUntilIdle(dying.app), dying.died]);
+        await dying.atRest();
 
         const survivor = testApplication({ ...parts, ids: sequentialIds("second") });
         await runUntilIdle(survivor);

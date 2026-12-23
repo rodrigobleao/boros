@@ -167,6 +167,7 @@ describe("the process dying between the replanting and the check of the marks", 
       const dying = mortal(first, death);
       await plan(dying.app, stream, oneStep);
       await Promise.race([runUntilIdle(dying.app), dying.died]);
+      await dying.atRest();
 
       const survivor = testApplication({ store, world, policy: THREE_TRIES, ids: sequentialIds("second") });
       await runUntilIdle(survivor);

@@ -144,6 +144,7 @@ async function diedAndSurvived(death: Death) {
   const dying = mortal(first, death);
   await open(dying.app, stream);
   await Promise.race([runUntilIdle(dying.app), dying.died]);
+  await dying.atRest();
 
   const survivor = testApplication({ store, world, project: mapped, ids: sequentialIds("second") });
   await runUntilIdle(survivor);

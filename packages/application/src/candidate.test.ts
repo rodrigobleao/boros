@@ -83,6 +83,7 @@ describe("a round of gates", () => {
     const dying = mortal(first, { atCall: 5, moment: "after" });
     await plan(dying.app, stream, oneStep);
     await Promise.race([runUntilIdle(dying.app), dying.died]);
+    await dying.atRest();
     expect(world.rounds).toHaveLength(1);
     expect(checks.judged).toEqual([]);
 

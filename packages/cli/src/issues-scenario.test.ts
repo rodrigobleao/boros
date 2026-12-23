@@ -243,6 +243,7 @@ describe("with a real database and the issues of a server, the process dying as 
       // Reading the issues is no moment of death: the first call that counts is the comment.
       const dying = mortal(first, death);
       await Promise.race([new Readings(dying.app).read(), dying.died]);
+      await dying.atRest();
       await first.store.close();
       expect(asked.comments).toEqual(death.moment === "after" ? [taken("issue-1")] : []);
 

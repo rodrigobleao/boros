@@ -218,6 +218,7 @@ describe("the process dying at any moment it tells the inbox that a request was 
       inbox.ask(TEST_PROJECT, ...all);
       const dying = mortal(testApplication({ store, inbox, ids: sequentialIds("first") }), death);
       await Promise.race([takeIn(dying.app, TEST_PROJECT), dying.died]);
+      await dying.atRest();
 
       const survivor = testApplication({ store, inbox, ids: sequentialIds("second") });
       const intake = await takeIn(survivor, TEST_PROJECT);

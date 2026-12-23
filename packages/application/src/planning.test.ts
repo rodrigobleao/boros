@@ -183,6 +183,7 @@ describe("the process dying at any call, with a stream that boros plans", () => 
       const dying = mortal(testApplication({ store, world, ids: sequentialIds("first") }), death);
       await open(dying.app, stream);
       await Promise.race([runUntilIdle(dying.app), dying.died]);
+      await dying.atRest();
 
       const survivor = testApplication({ store, world, ids: sequentialIds("second") });
       await runUntilIdle(survivor);

@@ -272,6 +272,7 @@ describe("the process dying at any call, with a change that is reviewed", () => 
       const dying = mortal(first, death);
       await plan(dying.app, stream, oneStep);
       await Promise.race([runUntilIdle(dying.app), dying.died]);
+      await dying.atRest();
 
       const survivor = testApplication({ store, world, policy: withReviewer, ids: sequentialIds("second") });
       await runUntilIdle(survivor);

@@ -141,6 +141,39 @@ describe("a process that dies at a call to the outside world", () => {
     expect(app.world.maps).toEqual([]);
   });
 
+  it("leaves what it had asked for to end, well or not, before it is at rest, and records nothing of it", async () => {
+    const app = testApplication({});
+    let end: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      end = resolve;
+    });
+    // The runs of two other streams are under way. One of them will end badly.
+    app.world.onRun = async (request) => {
+      await held;
+      if (request.run.id === "run-that-fails") throw new Error("The agent could not be reached.");
+      return { kind: "succeeded", summary: "done" };
+    };
+    const dying = mortal(app, { atCall: 3, moment: "before" });
+    const run = dying.app.runtime.start(runRequest({ path: "/w", id: "run-of-another-stream" }));
+    const failing = dying.app.runtime.start(runRequest({ path: "/w", id: "run-that-fails" }));
+    const recorded = run.then(() => dying.app.store.transaction((tx) => tx.streams()));
+    void dying.app.workspaces.seal(TEST_PROJECT, stream, label);
+    await dying.died;
+
+    let rested = false;
+    const rest = dying.atRest().then(() => {
+      rested = true;
+    });
+    expect(await outcomeOf(rest)).toBe("never returned");
+    expect(rested).toBe(false);
+
+    end();
+    await rest;
+    expect((await run).session).toBe("session-of-run-of-another-stream");
+    await expect(failing).rejects.toThrow("The agent could not be reached.");
+    expect(await outcomeOf(recorded)).toBe("never returned");
+  });
+
   it("tells a trouble at once while it lives, which is no moment of death, and tells none once it is dead", async () => {
     const troubles = new RecordedTroubles();
     const dying = mortal(testApplication({ troubles }), AT_THE_FIRST_CALL);
