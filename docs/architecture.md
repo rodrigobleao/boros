@@ -141,7 +141,14 @@ themselves. They say who asks and of which project, and call the front of the ap
   now, waits, and works again. The application has no timer: the entry point hands it the wait, and
   the wait says when to stop. `boros run` stops the first time nothing is left to do, `boros run --wait`
   sleeps until a runtime on hold takes work again, and `boros serve` waits for that or for something
-  new, until it is closed.
+  new, until it is closed. A hold lasts until the instant the runtime gave, or the interval of the
+  policy when it gave none, but never longer than the longest hold of the policy after the refusal,
+  sixty minutes by default, since a limit may be lifted before that instant. The work that waited
+  then asks the runtime again: one stream asks, and the others that wait for that runtime wait for
+  its answer. While the runtime still refuses, that stream is put off again, with no attempt spent,
+  and the others keep waiting. Once it is not refused, the others go back to the runtime one after
+  the other, each when the work of the one before it ended, and then as many at once as the policy
+  allows.
 
 Work that is asked while other work is under way does not wait for it. The boros that serves raises a
 signal after each command that its API took and after its inbox took a request in, and the work that

@@ -134,9 +134,9 @@ describe("the diagnosis of a step", () => {
     expect(effectsOfTurn(turn)).toMatchObject([
       { kind: "DiagnoseStep", ask: askOf(turn.after), notBefore: instantAt(40) },
     ]);
-    expect(holdsOf([{ id: StreamIdSchema.parse("held"), state: turn.after }]).get("claude")).toBe(
-      instantAt(40),
-    );
+    expect(
+      holdsOf([{ id: StreamIdSchema.parse("held"), state: turn.after }], TEST_POLICY).get("claude"),
+    ).toBe(instantAt(40));
 
     // The answer that comes after the wait leaves no hold behind.
     const answered = told(ONLY_DIAGNOSIS, turn.after, diagnosed);

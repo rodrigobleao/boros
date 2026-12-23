@@ -114,9 +114,9 @@ describe("a stream that waits for a new plan of what is left", () => {
     expect(effectsOfTurn(turn)).toMatchObject([
       { kind: "ReplanWork", ask: askOf(turn.after), notBefore: instantAt(40) },
     ]);
-    expect(holdsOf([{ id: StreamIdSchema.parse("held"), state: turn.after }]).get("claude")).toBe(
-      instantAt(40),
-    );
+    expect(
+      holdsOf([{ id: StreamIdSchema.parse("held"), state: turn.after }], TEST_POLICY).get("claude"),
+    ).toBe(instantAt(40));
   });
 
   it("is parked when the new plan took the last of its money, since the first of the new steps needs a run", () => {

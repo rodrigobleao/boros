@@ -5,6 +5,7 @@ import {
   evolve,
   type Finding,
   type GateFailure,
+  type Instant,
   NO_USAGE,
   type Opening,
   type Route,
@@ -201,4 +202,12 @@ export function stoppedOf(history: readonly StoredEvent[]): Stopped | undefined 
     (event) => event.body.type === "StreamResumed" && event.meta.actor.kind === "system",
   );
   return { reason: state.reason, at: last.meta.occurredAt, revisits: byItself.length };
+}
+
+/**
+ * When the hold of a stream began: the instant of its last refusal by a runtime, since only a refusal
+ * puts a stream on hold. Nothing when no runtime ever refused it.
+ */
+export function heldSinceOf(history: readonly StoredEvent[]): Instant | undefined {
+  return history.findLast((event) => "until" in event.body)?.meta.occurredAt;
 }
