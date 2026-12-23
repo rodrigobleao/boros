@@ -1,0 +1,120 @@
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { SWEPT_PATH_PREFIXES } from "./checks/swept.ts";
+import { namesNotCommentsFindings } from "./names-not-comments.ts";
+
+const REPOSITORY_ROOT = join(import.meta.dirname, "..", "..", "..");
+const FOLDERS_THAT_HOLD_NO_SOURCE = new Set(["node_modules", ".git", ".claude", "dist", "coverage"]);
+
+const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
+  "biome.json": JSON.stringify({
+    overrides: [
+      {
+        includes: ["tools/verify/**"],
+        linter: { rules: { complexity: { noExcessiveLinesPerFunction: "error" } } },
+      },
+    ],
+  }),
+  "tools/verify/src/commented.ts": "// a comment in TypeScript\nexport const one = 1;\n",
+  "tools/verify/src/commented.mts": "// a comment in a module of TypeScript\nexport const two = 2;\n",
+  "tools/verify/src/commented.mjs": "#!/usr/bin/env node\n// a comment in a module of JavaScript\n",
+  "tools/verify/src/commented.js": "// a comment in JavaScript\n",
+  "tools/verify/notes.md": "// a file that holds no code\n",
+  "tools/verify/src/named.ts": "export function get(at: number): number {\n  return at;\n}\n",
+  "tools/verify/src/gate.ts": "export function openGate(): void {}\n",
+  "tools/verify/src/door.ts": "export function openGate(): void {}\n",
+  "tools/verify/src/reasons.ts": [
+    '// why: a rebase outlives its process; held by "keeps the branch when the process dies"',
+    "export const first = 1;",
+    '// why: a store may be asked twice; held by "gives the same answer when asked again"',
+    "export const second = 2;",
+    '// why: a message may come twice; held by "tells a repeat from a first message"',
+    "export const third = 3;",
+    '// why: a title is no test; held by "is only a text in a source file"',
+    "export const fourth = 4;",
+    "",
+  ].join("\n"),
+  "packages/kernel/src/replant.test.ts": 'it("keeps the branch when the process dies", () => {});\n',
+  "packages/application/src/testing/store-contract.ts":
+    'export function describeStore() {\n  it("gives the same answer when asked again", () => {});\n}\n',
+  "packages/kernel/src/notices.test.ts": 'it.skip("tells a repeat from a first message", () => {});\n',
+  "packages/kernel/src/titles.ts": 'it("is only a text in a source file", () => {});\n',
+  "packages/kernel/src/unswept.ts": "// a comment in code that was not swept\nexport const unswept = 1;\n",
+};
+
+const fixtureRoot = mkdtempSync(join(tmpdir(), "boros-verify-names-not-comments-"));
+afterAll(() => rmSync(fixtureRoot, { recursive: true, force: true }));
+
+for (const [path, text] of Object.entries(TEXT_OF_EACH_FIXTURE_PATH)) {
+  mkdirSync(join(fixtureRoot, path, ".."), { recursive: true });
+  writeFileSync(join(fixtureRoot, path), text);
+}
+
+function rulesRefusedInFixture(paths: readonly string[], sweptPathPrefixes: readonly string[]): string[] {
+  return namesNotCommentsFindings({ root: fixtureRoot, paths }, sweptPathPrefixes).map(
+    (finding) => `${finding.rule} at ${finding.where}`,
+  );
+}
+
+function listFilesUnderFolder(folder: string): string[] {
+  return readdirSync(join(REPOSITORY_ROOT, folder), { withFileTypes: true })
+    .filter((entry) => !FOLDERS_THAT_HOLD_NO_SOURCE.has(entry.name))
+    .flatMap((entry) => {
+      const path = join(folder, entry.name);
+      return entry.isDirectory() ? listFilesUnderFolder(path) : [path];
+    });
+}
+
+describe("the rule of names and no comments, over a repository", () => {
+  it("holds for the files of code under an enrolled prefix, and reads the tests of the whole repository", () => {
+    expect(rulesRefusedInFixture(Object.keys(TEXT_OF_EACH_FIXTURE_PATH), ["tools/verify/"])).toEqual([
+      "boros/no-comment at tools/verify/src/commented.ts:1",
+      "boros/no-comment at tools/verify/src/commented.mts:1",
+      "boros/no-comment at tools/verify/src/commented.mjs:2",
+      "boros/no-comment at tools/verify/src/commented.js:1",
+      "boros/why-line-test at tools/verify/src/reasons.ts:5",
+      "boros/why-line-test at tools/verify/src/reasons.ts:7",
+      "boros/function-name-says-nothing at tools/verify/src/named.ts:1",
+      "boros/parameter-name at tools/verify/src/named.ts:1",
+      "boros/function-name-taken at tools/verify/src/gate.ts:1",
+      "boros/function-name-taken at tools/verify/src/door.ts:1",
+    ]);
+  });
+
+  it("reads no code while no prefix is enrolled, and still asks Biome to hold no path", () => {
+    expect(rulesRefusedInFixture(Object.keys(TEXT_OF_EACH_FIXTURE_PATH), [])).toEqual([
+      "boros/function-size-list at biome.json",
+    ]);
+  });
+
+  it("refuses an enrolled prefix that is not planned and that Biome was not told, before it reads the code", () => {
+    expect(rulesRefusedInFixture(Object.keys(TEXT_OF_EACH_FIXTURE_PATH), ["packages/kernel/src/un"])).toEqual(
+      [
+        "boros/swept-list at tools/verify/src/checks/swept.ts",
+        "boros/function-size-list at biome.json",
+        "boros/no-comment at packages/kernel/src/unswept.ts:1",
+      ],
+    );
+  });
+
+  it("does not read the tests when no line of the swept code names one", () => {
+    const paths = ["biome.json", "tools/verify/src/commented.ts", "packages/kernel/src/missing.test.ts"];
+
+    expect(rulesRefusedInFixture(paths, ["tools/verify/"])).toEqual([
+      "boros/no-comment at tools/verify/src/commented.ts:1",
+    ]);
+  });
+});
+
+describe("this repository as it is", () => {
+  it("holds the rule for every prefix that is enrolled", () => {
+    const findings = namesNotCommentsFindings(
+      { root: REPOSITORY_ROOT, paths: listFilesUnderFolder("") },
+      SWEPT_PATH_PREFIXES,
+    );
+
+    expect(findings).toEqual([]);
+  });
+});

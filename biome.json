@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!lint-rules/fixtures", "!lint-rules/fixture-config"]
+    "includes": ["**", "!lint-rules/fixtures", "!lint-rules/fixture-config", "!.claude/skills"]
   },
   "plugins": [
     "./lint-rules/no-loose-number.grit",
@@ -157,6 +157,22 @@
                     "message": "boros/package-boundary: do not climb out of a package with relative imports. Import the other package by its name."
                   }
                 ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noExcessiveLinesPerFunction": {
+              "level": "error",
+              "options": {
+                "maxLines": 40,
+                "skipBlankLines": true
               }
             }
           }

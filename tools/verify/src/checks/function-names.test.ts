@@ -1,0 +1,232 @@
+import { afterAll, describe, expect, it } from "vitest";
+import { startTypeScriptParser } from "../typescript-parser.ts";
+import { functionNameFindings, MAX_FUNCTION_NAME_WORDS } from "./function-names.ts";
+
+const parser = startTypeScriptParser();
+afterAll(() => parser.stopCompiler());
+
+function rulesRefusedIn(text: string): string[] {
+  return functionNameFindings(parser.parseSourceFile("fixture/gate.ts", text)).map(
+    (finding) => `${finding.rule} at ${finding.where}`,
+  );
+}
+
+function startWithCapital(word: string): string {
+  return `${word.slice(0, 1).toUpperCase()}${word.slice(1)}`;
+}
+
+describe("a function name that says nothing", () => {
+  it("is refused, and the refusal says what a name must say", () => {
+    const text = "export function handle(request: string): string {\n  return request;\n}\n";
+
+    expect(functionNameFindings(parser.parseSourceFile("fixture/gate.ts", text))).toEqual([
+      {
+        rule: "boros/function-name-says-nothing",
+        where: "fixture/gate.ts:1",
+        problem: "The function name handle says nothing of what is done, or to what.",
+        fix: 'Name the action and its object, as .claude/skills/names-not-comments/SKILL.md tells under "Naming a function".',
+      },
+    ]);
+  });
+
+  it.each([
+    "handle",
+    "process",
+    "do",
+    "run",
+    "get",
+    "set",
+    "check",
+    "data",
+    "info",
+    "item",
+    "value",
+    "result",
+    "util",
+    "helper",
+    "manager",
+  ])("is refused when the whole name is %s", (word) => {
+    expect(rulesRefusedIn(`const gate = {\n  ${word}() {},\n};\n`)).toEqual([
+      "boros/function-name-says-nothing at fixture/gate.ts:2",
+    ]);
+  });
+
+  it("is let through when such a word is one of several that say what is done", () => {
+    const text = "function checkTrunkIsAncestor() {}\nfunction readResultOfGate() {}\n";
+
+    expect(rulesRefusedIn(text)).toEqual([]);
+  });
+});
+
+describe("a function name with a short form of a word", () => {
+  it("is refused, and the refusal names every short form in it", () => {
+    const text = "const one = 1;\nfunction readCfgFromEnv() {}\n";
+
+    expect(functionNameFindings(parser.parseSourceFile("fixture/gate.ts", text))).toEqual([
+      {
+        rule: "boros/function-name-short-form",
+        where: "fixture/gate.ts:2",
+        problem: "The function name readCfgFromEnv holds the short form cfg, env.",
+        fix: "Write the whole word: the only short forms are id, url, api, http, json and sql.",
+      },
+    ]);
+  });
+
+  it.each([
+    "cfg",
+    "ctx",
+    "err",
+    "msg",
+    "req",
+    "res",
+    "tmp",
+    "val",
+    "idx",
+    "len",
+    "num",
+    "str",
+    "obj",
+    "arr",
+    "fn",
+    "cb",
+    "param",
+    "params",
+    "arg",
+    "args",
+    "env",
+    "dir",
+    "src",
+    "dst",
+    "prev",
+    "curr",
+    "init",
+    "impl",
+    "utils",
+  ])("is refused when one of its words is %s", (shortForm) => {
+    expect(rulesRefusedIn(`function read${startWithCapital(shortForm)}Now() {}\n`)).toEqual([
+      "boros/function-name-short-form at fixture/gate.ts:1",
+    ]);
+  });
+
+  it("is refused when the short form is written in capitals", () => {
+    expect(rulesRefusedIn("function readCTXNow() {}\n")).toEqual([
+      "boros/function-name-short-form at fixture/gate.ts:1",
+    ]);
+  });
+
+  it("is let through with the short forms that everyone reads, and with a word that only starts like one", () => {
+    const text = [
+      "function readSqlByIdOrUrl() {}",
+      "function parseJsonOfHttpApi() {}",
+      "function initialDirectoryOfArguments() {}",
+      "",
+    ].join("\n");
+
+    expect(rulesRefusedIn(text)).toEqual([]);
+  });
+});
+
+describe("a function name of many words", () => {
+  it("is let through with as many words as the limit, a run of capitals counting as one", () => {
+    const text = "function openWorkspaceForRunOfStream() {}\nfunction readURLOfHTTPServerNow() {}\n";
+
+    expect(rulesRefusedIn(text)).toEqual([]);
+  });
+
+  it("is refused with one word more, and the refusal counts the words", () => {
+    const text = "function openWorkspaceForRunOfParkedStream() {}\n";
+
+    expect(functionNameFindings(parser.parseSourceFile("fixture/gate.ts", text))).toEqual([
+      {
+        rule: "boros/function-name-length",
+        where: "fixture/gate.ts:1",
+        problem: "The function name openWorkspaceForRunOfParkedStream has 7 words, and the limit is 6.",
+        fix: "A name that needs more words names a function that does more than one thing: split the function, then name the parts.",
+      },
+    ]);
+  });
+
+  it("holds the limit at six words", () => {
+    expect(MAX_FUNCTION_NAME_WORDS).toBe(6);
+  });
+});
+
+describe("the declarations whose names are held", () => {
+  it("are functions, methods, and names bound to an arrow or to a function expression", () => {
+    const text = [
+      "function get() {}",
+      "class Gate {",
+      "  run() {}",
+      "}",
+      "const check = () => 1;",
+      "const process = function () {};",
+      "let handle = async () => {};",
+      "function openGate() {",
+      "  const helper = () => 2;",
+      "  return helper;",
+      "}",
+      "",
+    ].join("\n");
+
+    expect(rulesRefusedIn(text)).toEqual([
+      "boros/function-name-says-nothing at fixture/gate.ts:1",
+      "boros/function-name-says-nothing at fixture/gate.ts:3",
+      "boros/function-name-says-nothing at fixture/gate.ts:5",
+      "boros/function-name-says-nothing at fixture/gate.ts:6",
+      "boros/function-name-says-nothing at fixture/gate.ts:7",
+      "boros/function-name-says-nothing at fixture/gate.ts:9",
+    ]);
+  });
+
+  it("are not the names of values, of fields, of types or of what is only called", () => {
+    const text = [
+      "const data = 1;",
+      "let result: number;",
+      "const holder = { value: 2, item: data };",
+      "type Info = { get: () => number };",
+      "const gate = {",
+      '  "get"() {},',
+      "  [data]() {},",
+      "};",
+      "class Store {",
+      "  #set() {}",
+      "  check = 1;",
+      "}",
+      "run(holder);",
+      "export default function () {}",
+      "",
+    ].join("\n");
+
+    expect(rulesRefusedIn(text)).toEqual([]);
+  });
+});
+
+describe("a parameter named for no thing", () => {
+  it("is refused, and the refusal asks for the noun", () => {
+    const text = "function lineOfPosition(text: string, at: number): string {\n  return text.slice(at);\n}\n";
+
+    expect(functionNameFindings(parser.parseSourceFile("fixture/gate.ts", text))).toEqual([
+      {
+        rule: "boros/parameter-name",
+        where: "fixture/gate.ts:1",
+        problem: "The parameter name at is a missing noun.",
+        fix: "Name the parameter for the thing it holds.",
+      },
+    ]);
+  });
+
+  it.each(["at", "of", "it", "the"])(
+    "is refused when it is named %s, in a function with no name too",
+    (name) => {
+      expect(rulesRefusedIn(`const one = 1;\n[one].map((${name}) => ${name});\n`)).toEqual([
+        "boros/parameter-name at fixture/gate.ts:2",
+      ]);
+    },
+  );
+
+  it("is let through with any other name, and when it is taken apart into its fields", () => {
+    const text = "function openGate(path: string, { at, of }: Place, [it]: string[]) {}\n";
+
+    expect(rulesRefusedIn(text)).toEqual([]);
+  });
+});

@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { capabilityFindings } from "./checks/capabilities.ts";
 import { agentGuideFindings, decisionRecordFindings, glossaryFindings } from "./checks/docs-limits.ts";
+import { SWEPT_PATH_PREFIXES } from "./checks/swept.ts";
 import {
   AGENT_GUIDE_PATH,
   CAPABILITIES_PATH,
@@ -10,6 +11,8 @@ import {
   GLOSSARY_PATH,
 } from "./constants.ts";
 import { describeFinding, type Finding } from "./finding.ts";
+import { listPathsGitDoesNotIgnore } from "./git-paths.ts";
+import { namesNotCommentsFindings } from "./names-not-comments.ts";
 
 /** Reads the repository from the working directory and runs every check. The checks themselves are pure. */
 function collectFindings(): Finding[] {
@@ -19,6 +22,8 @@ function collectFindings(): Finding[] {
     ...decisionRecordFindings(readdirSync(DECISION_RECORDS_DIR)),
     ...agentGuideFindings(read(AGENT_GUIDE_PATH)),
     ...capabilityFindings(read(CAPABILITIES_PATH)),
+    // unobservable: no path is enrolled yet, so no test can see this command leave these checks out
+    ...namesNotCommentsFindings({ root: ".", paths: listPathsGitDoesNotIgnore(".") }, SWEPT_PATH_PREFIXES),
   ];
 }
 
