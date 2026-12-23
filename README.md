@@ -9,8 +9,8 @@ every decision can be replayed from a log, decides what becomes of what they pro
 ## What makes it different
 
 - **It decides and does not ask.** Where a request leaves something open, the plan says what it took for
-  granted and the work goes on. Work that gets stuck is tried again, handed once to the strongest model,
-  and then parked with its reason. Nothing waits for an answer.
+  granted and the work goes on. A step that keeps failing climbs a fixed ladder that no model chooses, up
+  to a new plan of what is left, and is then parked with its reason. Nothing waits for an answer.
 - **The shell is thin, and the models only propose.** The rules are pure functions over a log of events:
   the kernel reads no clock, no file and no random number. What a model answers is held to a schema, and
   code decides.
@@ -19,8 +19,9 @@ every decision can be replayed from a log, decides what becomes of what they pro
   sets: it reads the change, may change nothing and sends work back only with evidence. And, for the code
   of boros itself, by a gate that makes a wrong change to each line the work touched and refuses the work
   unless a test fails for each.
-- **It may be killed at any call.** A run is a process of its own that goes on without boros, and the
-  tests kill boros before and after every call to the outside world.
+- **It may be killed at any call.** A run is a process of its own that goes on without boros, a boros
+  that starts ends what a dead one left at work, and the tests kill boros before and after every call to
+  the outside world.
 - **It works on its own repository, and its numbers are measured.** Requests about boros are carried out
   by boros and published by its own push. What each one cost is read from the log, not claimed, and a
   target that was missed says so.
@@ -52,10 +53,10 @@ flowchart TD
     review -- "approved" --> trunk
     review -- "approved, above what its request lets in" --> kept["Parked, with its work kept on its branch"]
     kept -- "authorize, afterwards" --> trunk
-    gates -- "refuse" --> again["The step is tried again, then handed once to the strongest model"]
+    gates -- "refuse" --> again["The ladder: the same hands again, a diagnosis, the rescue, each contender, a new plan"]
     review -- "a finding with evidence" --> again
     again --> run
-    again -- "nothing left to try" --> parked["Parked, with the reason"]
+    again -- "no rung left" --> parked["Parked, with the reason"]
 ```
 
 - A request that brings its own steps is not planned. Gates that refuse are asked once more before it counts.
@@ -66,8 +67,13 @@ flowchart TD
   ends parked on its branch, and nothing waits for it: `boros authorize` lets it in afterwards.
 - When the trunk moved first, the stream is put on top of it and goes through its gates again. Where both
   changed the same lines, an agent settles them.
-- Stuck work has three rungs today: the tries of a step, one rescue, parking. The boxes follow
-  [the statuses of a stream](packages/kernel/src/work/state.ts); [the map](docs/architecture.md) has the rest.
+- A step that keeps failing climbs [a ladder](docs/adr/0024-a-failing-step-climbs-a-fixed-ladder.md) in
+  one fixed order: the same hands again, a diagnosis that may write nothing, the rescue by the strongest
+  model from the last commit that passed, each contender in turn, one new plan of what is left, parking.
+  A rung that the policy does not name is skipped: as it comes, there is no diagnosis and no contender.
+  Delivering the part that is proven, and contenders side by side, are not built.
+- The boxes follow [the statuses of a stream](packages/kernel/src/work/state.ts), and
+  [the architecture map](docs/architecture.md) has the rest.
 
 ## What it did, measured
 
@@ -104,6 +110,11 @@ found a defect that no gate could have seen, and showed it by running it.
 of 545 wrong changes made on purpose. That is why the gate that tries a change wrong was built, and it has
 refused work of boros since.
 
+**The ladder, with real models.** Fifteen scenarios made steps fail on purpose, with a real model behind
+every rung: ten streams reached the trunk and five were parked, each where the policy said.
+[The rungs, one by one](docs/measurements.md#after-the-phases-the-ladder-climbed-with-real-models), with
+the five things that it showed wrong in what a model is told.
+
 ## Try it in two minutes
 
 This needs Node 24, pnpm and git, and no account anywhere: the work is done by a runtime that follows a
@@ -121,8 +132,8 @@ cat > project.json <<'EOF'
 { "id": "shop", "organization": "acme", "repository": "shop.git",
   "gates": [{ "name": "check", "command": ["node", "check.cjs"] }] }
 EOF
-# The policy gives the work to the runtime that follows a script.
-echo 'routes: { implement: { runtime: scripted } }' > .boros/policy.yaml
+# The policy gives the work to the runtime that follows a script, which can write no new plan.
+printf 'routes: { implement: { runtime: scripted } }\nreplan: { times: 0 }\n' > .boros/policy.yaml
 # Two requests that bring their steps, each step with its script. The gate will refuse the second.
 cat > books.json <<'EOF'
 { "stream": "books",
@@ -165,6 +176,13 @@ goes on alone, the next `boros run` finds it, and the stream reaches the trunk i
 
 ## Use it for real
 
+- **A look at the installation.** `boros doctor --project <project.json>` looks at this machine and this
+  installation and says, part by part, whether boros has what it needs: Node, git, the repository and the
+  remote of the project, the data folder and its database, the runtime and its sign-in, the sandbox,
+  GitHub, the service. It changes nothing and spends nothing. Each line starts with `ok`, `WRONG` or `--`
+  (a part the project does not ask for), and a `WRONG` one says what to do. On the installation of the
+  trial above, on a Mac where the service is installed, it ended with
+  `16 looked at: 12 ok, 0 wrong, 4 absent. boros has what it needs here.`
 - **A project file.** JSON, as above. `repository` is a bare repository that boros owns, never a working
   copy. `boros` with no command describes every key, [the schema](packages/application/src/project.ts)
   is the whole description, and a key that boros does not know is refused.
@@ -173,9 +191,10 @@ goes on alone, the next `boros run` finds it, and the stream reaches the trunk i
   nothing. `credentials` is a program that hands git the secret, which is written nowhere. `boros init`
   makes the empty repository of such a project.
 - **A policy file.** YAML, `policy.yaml` in the data folder (`.boros` where boros is started, or `--data`)
-  or named with `--policy`, read when boros starts. It says who plans, writes, reviews and rescues (a
-  runtime, a model, an effort), what a run and a stream may spend, how risk is read from paths, from which
-  tier a change is read and up to which boros lets one in, and what a run may write, read and reach.
+  or named with `--policy`, read when boros starts. It says who plans, writes, reviews, diagnoses, rescues
+  and contends (a runtime, a model, an effort), what a run and a stream may spend, how risk is read from
+  paths, from which tier a change is read and up to which one enters, and what a run may write, read and
+  reach.
   [The policy](packages/kernel/src/policy/policy.ts) and
   [the isolation](packages/application/src/run-contract.ts) declare every key.
 - **The Claude runtime.** With no routes in the policy the work is done by Claude Code, through its SDK,
@@ -190,9 +209,16 @@ goes on alone, the next `boros run` finds it, and the stream reaches the trunk i
   that it took it and how it ended, and closes it when the work is in the trunk.
 - **Pull requests.** `"pullRequests": { "repository": "acme/shop" }` opens one for each stream, as the
   record of what entered the trunk and why. Nobody approves it, and no stream waits for it.
+- **Work that boros asks of itself.** `"improve": { "perDay": 2, "open": 1 }` lets boros propose small
+  changes from what it measured in the log of the project, and carry them out like any request. Such a
+  change is always read by the reviewer, and one that touches what judges it enters only by its owner.
 - **The API and the service.** `boros serve` works on what it is asked and serves the HTTP API on
   `127.0.0.1:8787`, with its document at `/v1/openapi.json`. `boros token --name <who>` makes the token
   a caller sends. On macOS, `boros service install` runs `serve` at sign-in, and again when it ends.
+- **What a front will be built on.** The API answers the projects, the streams as cards, the quota, the
+  look at the installation (`GET /v1/checkup`) and a live feed of every event of a project
+  (`GET /v1/projects/{project}/feed`: server-sent events, with a cursor to come back from).
+  [The map says what a front calls](docs/architecture.md#the-api). The front itself is not built.
 
 ### What is not there
 
@@ -217,7 +243,8 @@ run a step, run the gates, commit, review, move the trunk. A dispatcher carries 
 port, and the answer comes back as a command like any other. So the log of events is the whole truth and
 every view is derived from it. A process that dies loses nothing: an effect asked twice gives the same
 result, and only the commit that passed the gates may enter the trunk. Dependencies point inward, and the
-linter holds that: the kernel imports nothing but `zod`.
+linter holds that: the kernel imports nothing but `zod`. [A tour in ten minutes](docs/tour.md) has seven
+stops in the code and the documents that show it.
 
 | Path                   | What it holds                                                                           |
 | ---------------------- | --------------------------------------------------------------------------------------- |
@@ -239,8 +266,9 @@ linter holds that: the kernel imports nothing but `zod`.
   [the rules of this repository](lint-rules/README.md), type check, repository rules and tests. The forge
   runs it on each push to this branch, with [a check of the dependencies](.github/workflows/dependencies.yml).
 - **Properties and contracts.** The rules of the kernel are tested over generated sequences of commands.
-  The store, the workspaces, the runtimes and the inbox each have one suite, which the adapter and the
-  fake of the tests both pass.
+  Seven ports have one suite each, which the adapter and the fake of the tests both pass: the store, the
+  workspaces, the two seams of a run, the inbox, what is under way, the checks at the remote. The gates,
+  the notices, the map and the pull requests have a double that nothing holds to its adapter yet.
 - **The dying tests.** [`mortal`](packages/application/src/testing/deaths.ts) lets the process die before
   and after every call of every port, and a new process go on over the same store. No call is listed by
   hand: a call that is added is died at.
