@@ -20,7 +20,7 @@ import { originOf, sessionsOf, stateOf, usageOf } from "./history.ts";
 import type { Application, Awaitable, StoredEvent, WorkTransaction } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 import { reportOf, type WorkReport } from "./report.ts";
-import { commandOf, type Resting } from "./request.ts";
+import { type AskedOutside, commandOf, type Resting } from "./request.ts";
 import { nextWake, runUntilIdle } from "./run.ts";
 import { type Steering, steer } from "./steer.ts";
 import { summaryOf, type WorkSummary } from "./summary.ts";
@@ -103,7 +103,7 @@ export function recordRequest(
   tx: WorkTransaction,
   asker: Requester,
   command: CommandId,
-  request: WorkRequest & Resting & { readonly stream: StreamId },
+  request: WorkRequest & Resting & AskedOutside & { readonly stream: StreamId },
 ): Promise<CommandResult> {
   const asked = commandOf(request, asker.actor);
   return handleCommand(app, tx, envelopeOf(app, asker, command), request.stream, asked);

@@ -6,6 +6,7 @@ import {
   MAX_CHANGED_PATH_CHARS,
   MAX_CHANGED_PATHS,
   MAX_SUMMARY_CHARS,
+  type Place,
   type StreamCommand,
 } from "@boros/kernel";
 import { carryOutDiagnosis } from "./carry-out-diagnosis.ts";
@@ -15,7 +16,7 @@ import { carryOutReplanning } from "./carry-out-replanning.ts";
 import { carryOutReview } from "./carry-out-review.ts";
 import { carryOutRun } from "./carry-out-run.ts";
 import { closeRecord, recordChange } from "./change-record.ts";
-import { handleCommand } from "./handle-command.ts";
+import { type CommandResult, handleCommand } from "./handle-command.ts";
 import { madeBy } from "./history.ts";
 import { noticeOf } from "./notice.ts";
 import type { Application, Origin, PendingEffect } from "./ports.ts";
@@ -102,6 +103,17 @@ async function announce(
   return undefined;
 }
 
+/**
+ * Tells a stream where the record of its change is seen, so that the log holds it. It is no report:
+ * the stream waits for none of it, and takes each address once however many times it is told.
+ */
+function noteRecord(app: Application, pending: PendingEffect, record: Place): Promise<CommandResult> {
+  const meta = systemCommandMeta(app, pending.origin);
+  return app.store.transaction((tx) =>
+    handleCommand(app, tx, meta, pending.stream, { type: "RecordChange", record }),
+  );
+}
+
 /** Carries out one effect through the ports, and says what it found. An announcement finds nothing. */
 async function perform(app: Application, pending: PendingEffect): Promise<Answer | undefined> {
   const project = app.projects.find(pending.origin.project);
@@ -132,12 +144,14 @@ async function perform(app: Application, pending: PendingEffect): Promise<Answer
     }
     case "ReviewChange":
       return carryOutReview(app, project, pending, effect);
-    case "Integrate":
-      await recordChange(app, project, stream, effect.head);
+    case "Integrate": {
+      const record = await recordChange(app, project, stream, effect.head);
+      if (record) await noteRecord(app, pending, record);
       return {
         type: "ReportIntegration",
         outcome: await app.workspaces.integrate(project, stream, effect.head),
       };
+    }
   }
 }
 

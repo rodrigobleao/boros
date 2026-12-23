@@ -20,6 +20,9 @@ const recorded = ProjectConfigSchema.parse({
 
 const ABOUT = "the record of the stream stream-1 at the forge";
 
+/** A stream that is in the trunk of a world, as its state says it. */
+const merged = (world: FakeWorld) => ({ status: "merged", commit: world.trunk });
+
 /** Works on one request of a project, with a forge that records as a test says. */
 async function delivered(project = recorded, records = new FakeRecords()) {
   const troubles = new RecordedTroubles();
@@ -42,10 +45,14 @@ describe("the record of a change at the forge of its project", () => {
   it("is opened right before the trunk takes the change, from the branch that holds the verified commit", async () => {
     const { app, records, troubles } = await delivered();
 
-    expect(await statusOf(app, stream)).toEqual({ status: "merged", commit: app.world.trunk });
+    expect(await statusOf(app, stream)).toEqual({
+      ...merged(app.world),
+      record: FakeRecords.placeOf(stream),
+    });
     expect(app.world.log.slice(-2)).toEqual(["offer stream-1", "merge stream-1"]);
     expect(app.world.candidates.offered).toEqual([app.world.trunk]);
-    const history = (await historyOf(app, stream)).slice(0, -1);
+    // The log as it was when the record was asked for: where it is seen and the trunk taking it came after.
+    const history = (await historyOf(app, stream)).slice(0, -2);
     expect(records.asked).toEqual([
       {
         stream,
@@ -72,9 +79,9 @@ describe("the record of a change at the forge of its project", () => {
     const [record] = records.asked;
     if (!record) throw new Error("No record was asked for.");
 
-    expect(await records.open(recorded, { ...record, title: "Sell more books" })).toBe(
-      "memory://records/stream-1",
-    );
+    expect(await records.open(recorded, { ...record, title: "Sell more books" })).toStrictEqual({
+      address: "https://forge.test/records/stream-1",
+    });
     expect([...records.held.values()]).toEqual([{ ...record, title: "Sell more books" }]);
   });
 
@@ -122,7 +129,7 @@ describe("the record of a change at the forge of its project", () => {
     await plan(app, other, oneStep);
     await runUntilIdle(app);
 
-    expect(await statusOf(app, other)).toEqual({ status: "merged", commit: app.world.trunk });
+    expect(await statusOf(app, other)).toEqual({ ...merged(app.world), record: FakeRecords.placeOf(other) });
     const late = records.asked.filter((record) => record.stream === other);
     expect(late).toHaveLength(2);
     expect(late[0]?.commit).not.toBe(late[1]?.commit);
@@ -167,7 +174,10 @@ describe("the process dying at any call, in a project that records its changes",
       const survivor = testApplication({ ...parts, ids: sequentialIds("second") });
       await runUntilIdle(survivor);
 
-      expect(await statusOf(survivor, stream)).toEqual({ status: "merged", commit: world.trunk });
+      expect(await statusOf(survivor, stream)).toEqual({
+        ...merged(world),
+        record: FakeRecords.placeOf(stream),
+      });
       expect(world.log.filter((line) => line.startsWith("merge"))).toHaveLength(1);
       expect([...records.held.values()].map((record) => record.commit)).toEqual([world.trunk]);
       // The order to enter is carried out again only by a process that finds it still to be
@@ -179,6 +189,12 @@ describe("the process dying at any call, in a project that records its changes",
         recordedAgain ? [world.trunk, world.trunk] : [world.trunk],
       );
       expect(world.candidates.offered).toEqual(offeredAgain ? [world.trunk, world.trunk] : [world.trunk]);
+      // Where the record is seen is told again by that process too, and the log holds it once.
+      const said = (await historyOf(survivor, stream)).map((event) => event.body);
+      expect(said.filter((body) => body.type === "ChangeRecorded")).toStrictEqual([
+        { type: "ChangeRecorded", record: FakeRecords.placeOf(stream) },
+      ]);
+      expect(said.filter((body) => body.type === "StreamMerged")).toHaveLength(1);
     },
   );
 });

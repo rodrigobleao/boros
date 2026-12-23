@@ -31,6 +31,7 @@ describe("the label by which an issue names a tier", () => {
         title: "Sell books",
         body: "",
         autonomy,
+        askedIn: { address: `https://github.com/${REPOSITORY}/issues/1`, number: 1 },
       });
     },
   );

@@ -4,6 +4,8 @@ import {
   type CommitId,
   evolve,
   type ParkReason,
+  type Place,
+  PlaceSchema,
   type StreamId,
   type StreamState,
 } from "@boros/kernel";
@@ -39,14 +41,15 @@ export type ChangeRecord = {
 export interface ChangeRecords {
   /**
    * Opens the record of a change that is about to enter, from the branch of the remote that holds
-   * its commit onto the branch that it enters, and answers where the record can be seen. One stream
+   * its commit onto the branch that it enters, and answers where the record can be seen: the address
+   * of its page as the forge gave it, and the number it has there when it has one. One stream
    * has one record: asked again for the same stream, as after a crash or when the commit changed,
    * it finds the one that is open and gives it the title and the text it is asked with. A record
    * that was closed is opened again when the forge allows that, and otherwise a new one is opened
    * and the first one is kept, closed, as it was. It fails when the forge refuses or is away, and
    * whoever asked goes on without the record.
    */
-  open(project: ProjectConfig, record: ChangeRecord): Promise<string>;
+  open(project: ProjectConfig, record: ChangeRecord): Promise<Place>;
   /**
    * Closes the open record of the stream whose commits the branch `head` of the remote holds, with
    * a sentence that says why the change will not enter. When none is open, because none was opened,
@@ -81,19 +84,23 @@ function aboutTheRecord(stream: StreamId): string {
  *
  * Nothing waits for the record and nothing depends on it. A remote or a forge that fails is said
  * as a trouble, and the stream goes on to the trunk all the same.
+ *
+ * It answers where the record is seen, for the log to keep: the forge is not taken on trust, and a
+ * place that is no address of the web is said as a trouble and answered as none. Nothing, too,
+ * when there is no record.
  */
 export async function recordChange(
   app: Pick<Application, "store" | "workspaces" | "records" | "troubles">,
   project: ProjectConfig,
   stream: StreamId,
   verified: CommitId,
-): Promise<void> {
-  if (project.pullRequests === undefined) return;
+): Promise<Place | undefined> {
+  if (project.pullRequests === undefined) return undefined;
   const history = await app.store.transaction((tx) => tx.eventsOf(stream));
   const about = aboutTheRecord(stream);
   try {
     await app.workspaces.offer(project, stream, verified);
-    await app.records.open(project, {
+    const answered = await app.records.open(project, {
       stream,
       commit: verified,
       head: offeredBranchOf(stream),
@@ -101,11 +108,21 @@ export async function recordChange(
       ...recordTextOf(project, stream, history),
       openedBy: openingOf(history),
     });
-    app.troubles.tell(about, []);
+    const seen = PlaceSchema.safeParse(answered);
+    app.troubles.tell(
+      about,
+      seen.success
+        ? []
+        : [
+            `The record of the change of the stream ${stream} is open at the forge, and where it is seen is not kept: the forge named a place that is no address of the web.`,
+          ],
+    );
+    return seen.data;
   } catch (failure) {
     app.troubles.tell(about, [
       `The change of the stream ${stream} goes on to the trunk, and its record at the forge could not be opened or brought up to date. ${saidBy(failure)}`,
     ]);
+    return undefined;
   }
 }
 

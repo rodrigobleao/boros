@@ -193,6 +193,7 @@ export class FakeGitHub {
       user: issue.user === null ? null : { login: issue.user },
       labels: issue.labels.map((name) => ({ name })),
       comments: issue.comments.length,
+      html_url: `https://github.com/${repository}/issues/${issue.number}`,
       ...(issue.pullRequest ? { pull_request: { url: "https://example.test/pull" } } : {}),
     }));
     return { status: 200, body };

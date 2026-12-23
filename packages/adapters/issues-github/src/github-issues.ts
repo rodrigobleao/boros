@@ -27,6 +27,8 @@ const IssueSchema = z.object({
   user: z.object({ login: z.string() }).nullable(),
   labels: z.array(z.object({ name: z.string() })),
   pull_request: z.unknown().optional(),
+  /** The address of the page of the issue. It is handed on as GitHub gave it, and never made here. */
+  html_url: z.string().nullish(),
 });
 type Issue = z.infer<typeof IssueSchema>;
 
@@ -71,6 +73,14 @@ function autonomyOf(issue: Issue): Tier | undefined {
     .filter((label) => label.startsWith(AUTONOMY_LABEL))
     .map((label) => label.slice(AUTONOMY_LABEL.length).trim().toUpperCase());
   return TierSchema.options.find((tier) => named.includes(tier));
+}
+
+/**
+ * Where an issue is seen: the address of its page as GitHub gave it, and its number. An answer
+ * that names no page says nothing of where, and the issue is a request all the same.
+ */
+function pageOf(issue: Issue): WaitingRequest["askedIn"] {
+  return issue.html_url ? { address: issue.html_url, number: issue.number } : undefined;
 }
 
 /** Writes a comment in an issue, unless a comment with its mark is there already. */
@@ -139,6 +149,7 @@ export class GitHubIssues implements Inbox, Notifier {
         title: issue.title,
         body: issue.body ?? "",
         autonomy: autonomyOf(issue),
+        askedIn: pageOf(issue),
       });
     }
     return [...requests.entries()].sort(([one], [other]) => one - other).map(([, request]) => request);

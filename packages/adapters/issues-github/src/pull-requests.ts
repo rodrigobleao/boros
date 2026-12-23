@@ -1,4 +1,5 @@
 import type { ChangeRecord, ChangeRecords, ProjectConfig } from "@boros/application";
+import type { Place } from "@boros/kernel";
 import { z } from "zod";
 import { CALL_TIMEOUT_MS, CREDENTIAL_TIMEOUT_MS, GITHUB_API, MAX_PAGES, PAGE_SIZE } from "./constants.ts";
 import { commandOf, issueOf } from "./names.ts";
@@ -49,6 +50,11 @@ function pullFrom(answered: unknown, asked: string): Pull {
   const read = PullSchema.safeParse(answered);
   if (read.success) return read.data;
   throw new Error(`GitHub answered ${asked} with something that is not the pull request it was asked for.`);
+}
+
+/** Where a pull request is seen: the address of its page as GitHub gave it, never one made here, and its number. */
+function pageOf(pull: Pull): Place {
+  return { address: pull.html_url, number: pull.number };
 }
 
 /**
@@ -125,7 +131,7 @@ export class GitHubPullRequests implements ChangeRecords {
     return { api: this.api, token, timeoutMs: this.timeoutMs, pageSize: PAGE_SIZE, maxPages: MAX_PAGES };
   }
 
-  async open(project: ProjectConfig, record: ChangeRecord): Promise<string> {
+  async open(project: ProjectConfig, record: ChangeRecord): Promise<Place> {
     const repository = repositoryOf(project);
     const reach = await this.reach(project);
     const place = `/repos/${repository}/pulls`;
@@ -136,19 +142,19 @@ export class GitHubPullRequests implements ChangeRecords {
     if (open !== undefined) {
       const one = `${place}/${open.number}`;
       const changed = await call(reach, "PATCH", one, JSON.stringify({ title, body }));
-      return pullFrom(changed, `PATCH ${one}`).html_url;
+      return pageOf(pullFrom(changed, `PATCH ${one}`));
     }
     const entered = listed.find((pull) => pull.merged_at !== null && pull.head.sha === record.commit);
-    if (entered !== undefined) return entered.html_url;
+    if (entered !== undefined) return pageOf(entered);
     const [newest] = listed;
     if (newest !== undefined && newest.merged_at === null) {
       const one = `${place}/${newest.number}`;
       const again = await attempt(reach, "PATCH", one, JSON.stringify({ state: OPEN, title, body }));
-      if (again.kind === "answered") return pullFrom(again.body, `PATCH ${one}`).html_url;
+      if (again.kind === "answered") return pageOf(pullFrom(again.body, `PATCH ${one}`));
       if (again.status !== UNPROCESSABLE) throw again.failure;
     }
     const made = await call(reach, "POST", place, JSON.stringify({ title, head, base, body }));
-    return pullFrom(made, `POST ${place}`).html_url;
+    return pageOf(pullFrom(made, `POST ${place}`));
   }
 
   /**

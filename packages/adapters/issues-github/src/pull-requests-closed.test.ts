@@ -2,6 +2,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { BRANCH, COMMIT, LATER, PULLS, recording, recordOf } from "./testing/recording.ts";
 import { REPOSITORY, type Stage, stages } from "./testing/shop.ts";
 
+/** Where GitHub says that a pull request is seen: the address of its page, and its number. */
+const seenAt = (number: number) => ({ address: `https://github.com/${REPOSITORY}/pull/${number}`, number });
+
 const stage = stages();
 afterEach(() => stage.close());
 
@@ -98,9 +101,7 @@ describe("the pull request of a stream that is taken up again after it was close
     await records.close(project, BRANCH, WHY);
     github.calls.length = 0;
 
-    expect(await records.open(project, recordOf({ body: "Again." }))).toBe(
-      `https://github.com/${REPOSITORY}/pull/1`,
-    );
+    expect(await records.open(project, recordOf({ body: "Again." }))).toStrictEqual(seenAt(1));
     expect(github.asked()).toEqual([OF_THE_BRANCH, `PATCH ${PULLS}/1`]);
     expect(JSON.parse(github.calls[1]?.body ?? "")).toEqual({
       state: "open",
@@ -117,7 +118,7 @@ describe("the pull request of a stream that is taken up again after it was close
     github.pulls.follows = (_repository, commit, earlier) => commit === LATER && earlier === COMMIT;
     const again = recordOf({ commit: LATER, title: "Sell books and music", body: "With music." });
 
-    expect(await records.open(project, again)).toBe(`https://github.com/${REPOSITORY}/pull/1`);
+    expect(await records.open(project, again)).toStrictEqual(seenAt(1));
     expect(github.pulls.of(REPOSITORY)).toEqual([
       {
         number: 1,
@@ -138,9 +139,7 @@ describe("the pull request of a stream that is taken up again after it was close
     github.pulls.put(REPOSITORY, BRANCH, LATER);
     github.calls.length = 0;
 
-    expect(await records.open(project, recordOf({ commit: LATER, body: "Again." }))).toBe(
-      `https://github.com/${REPOSITORY}/pull/2`,
-    );
+    expect(await records.open(project, recordOf({ commit: LATER, body: "Again." }))).toStrictEqual(seenAt(2));
     expect(github.asked()).toEqual([OF_THE_BRANCH, `PATCH ${PULLS}/1`, `POST ${PULLS}`]);
     expect(github.pulls.of(REPOSITORY)).toMatchObject([
       { number: 1, body: `${TEXT}\n\n${WHY}`, sha: COMMIT, state: "closed", merged: false },
@@ -189,9 +188,7 @@ describe("the pull request of a stream that is taken up again after it was close
     github.pulls.put(REPOSITORY, BRANCH, LATER);
     github.calls.length = 0;
 
-    expect(await records.open(project, recordOf({ commit: LATER }))).toBe(
-      `https://github.com/${REPOSITORY}/pull/2`,
-    );
+    expect(await records.open(project, recordOf({ commit: LATER }))).toStrictEqual(seenAt(2));
     expect(github.asked()).toEqual([OF_THE_BRANCH, `POST ${PULLS}`]);
     expect(github.pulls.of(REPOSITORY)).toMatchObject([
       { number: 1, sha: COMMIT, state: "closed", merged: true },

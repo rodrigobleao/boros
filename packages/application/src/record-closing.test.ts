@@ -154,7 +154,11 @@ describe("the record of a stream that is over without being in the trunk", () =>
     await tell(app, stream, { type: "ResumeStream" });
     await runUntilIdle(app);
 
-    expect(await statusOf(app, stream)).toEqual({ status: "merged", commit: app.world.trunk });
+    expect(await statusOf(app, stream)).toEqual({
+      status: "merged",
+      commit: app.world.trunk,
+      record: FakeRecords.placeOf(stream),
+    });
     expect(records.asked).toHaveLength(2);
     expect(records.held.get(stream)?.commit).toBe(app.world.trunk);
     expect(records.closed.has(stream)).toBe(false);

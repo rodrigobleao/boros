@@ -71,8 +71,16 @@ describe("the issues that wait for a project", () => {
         by: "ana",
         title: "Sell books",
         body: "A model for a book.",
+        askedIn: { address: `https://github.com/${REPOSITORY}/issues/1`, number: 1 },
       },
-      { stream: "issue-2", command: "issue-2-d21b2cdf12b74c75", by: "ana", title: "Sell maps", body: "" },
+      {
+        stream: "issue-2",
+        command: "issue-2-d21b2cdf12b74c75",
+        by: "ana",
+        title: "Sell maps",
+        body: "",
+        askedIn: { address: `https://github.com/${REPOSITORY}/issues/2`, number: 2 },
+      },
     ]);
   });
 

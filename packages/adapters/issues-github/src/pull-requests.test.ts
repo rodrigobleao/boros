@@ -4,6 +4,9 @@ import { GitHubPullRequests } from "./pull-requests.ts";
 import { BRANCH, COMMIT, LATER, PULLS, recording, recordOf } from "./testing/recording.ts";
 import { REPOSITORY, stages } from "./testing/shop.ts";
 
+/** Where GitHub says that a pull request is seen: the address of its page, and its number. */
+const seenAt = (number: number) => ({ address: `https://github.com/${REPOSITORY}/pull/${number}`, number });
+
 const stage = stages();
 afterEach(() => stage.close());
 
@@ -20,7 +23,7 @@ describe("the pull request that records a change", () => {
     const opened = await stage.open();
     const { project, records } = recording(opened);
 
-    expect(await records.open(project, recordOf())).toBe(`https://github.com/${REPOSITORY}/pull/1`);
+    expect(await records.open(project, recordOf())).toStrictEqual(seenAt(1));
     expect(opened.github.asked()).toEqual([OF_THE_BRANCH, `POST ${PULLS}`]);
     expect(JSON.parse(opened.github.calls[1]?.body ?? "")).toEqual({
       title: "Sell books",
@@ -50,7 +53,7 @@ describe("the pull request that records a change", () => {
     opened.github.pulls.put(REPOSITORY, BRANCH, LATER);
     const again = recordOf({ commit: LATER, title: "Sell books and music", body: "With music." });
 
-    expect(await records.open(project, again)).toBe(`https://github.com/${REPOSITORY}/pull/1`);
+    expect(await records.open(project, again)).toStrictEqual(seenAt(1));
     expect(opened.github.asked()).toEqual([OF_THE_BRANCH, `PATCH ${PULLS}/1`]);
     expect(JSON.parse(opened.github.calls[1]?.body ?? "")).toEqual({
       title: "Sell books and music",
@@ -70,9 +73,7 @@ describe("the pull request that records a change", () => {
     opened.github.pulls.land(pull);
     opened.github.calls.length = 0;
 
-    expect(await records.open(project, recordOf({ title: "Another title" }))).toBe(
-      `https://github.com/${REPOSITORY}/pull/1`,
-    );
+    expect(await records.open(project, recordOf({ title: "Another title" }))).toStrictEqual(seenAt(1));
     expect(opened.github.asked()).toEqual([OF_THE_BRANCH]);
     expect(opened.github.pulls.of(REPOSITORY)).toMatchObject([
       { title: "Sell books", state: "closed", merged: true },
@@ -133,9 +134,7 @@ describe("the pull request that records a change", () => {
         ? { status: 200, body: [listed(9, "closed", BRANCH, COMMIT), listed(1, "open", BRANCH, COMMIT)] }
         : undefined;
 
-    expect(await records.open(project, recordOf({ title: "Sell more books" }))).toBe(
-      `https://github.com/${REPOSITORY}/pull/1`,
-    );
+    expect(await records.open(project, recordOf({ title: "Sell more books" }))).toStrictEqual(seenAt(1));
     expect(opened.github.pulls.of(REPOSITORY)).toMatchObject([{ number: 1, title: "Sell more books" }]);
   });
 

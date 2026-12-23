@@ -1,4 +1,4 @@
-import type { StreamId } from "@boros/kernel";
+import type { Place, StreamId } from "@boros/kernel";
 import type { ChangeRecord, ChangeRecords } from "../change-record.ts";
 import type { ProjectConfig } from "../project.ts";
 
@@ -24,17 +24,20 @@ export class FakeRecords implements ChangeRecords {
   /** What closing a record does besides being written down: nothing, unless a test makes it fail. */
   onClose: (closing: Closing) => void = () => {};
 
-  /** Where the record of a stream is seen. */
-  static addressOf(stream: StreamId): string {
-    return `memory://records/${stream}`;
+  /** Where the forge says that the record of a stream is seen: a page of its own, unless a test names another place. */
+  placeOf: (stream: StreamId) => Place = FakeRecords.placeOf;
+
+  /** Where the record of a stream is seen, as this forge names its pages, which it does not number. */
+  static placeOf(stream: StreamId): Place {
+    return { address: `https://forge.test/records/${stream}` };
   }
 
-  async open(_project: ProjectConfig, record: ChangeRecord): Promise<string> {
+  async open(_project: ProjectConfig, record: ChangeRecord): Promise<Place> {
     this.asked.push(record);
     this.onOpen(record);
     this.held.set(record.stream, record);
     this.closed.delete(record.stream);
-    return FakeRecords.addressOf(record.stream);
+    return this.placeOf(record.stream);
   }
 
   async close(_project: ProjectConfig, head: string, reason: string): Promise<void> {

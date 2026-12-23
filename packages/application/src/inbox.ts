@@ -1,4 +1,12 @@
-import { type ActorId, type CommandId, IntentSchema, type StreamId, type Tier } from "@boros/kernel";
+import {
+  type ActorId,
+  type CommandId,
+  IntentSchema,
+  type Place,
+  PlaceSchema,
+  type StreamId,
+  type Tier,
+} from "@boros/kernel";
 import { clipTo } from "./ask-runtime.ts";
 import { type Asker, recordRequest } from "./front.ts";
 import { autonomyNamed } from "./history.ts";
@@ -28,6 +36,11 @@ export type WaitingRequest = {
    * in its own way, as a label of an issue does. Left out, the policy says it.
    */
   readonly autonomy?: Tier | undefined;
+  /**
+   * Where the request is seen in that place, when it has a page there: the address as the place
+   * gave it, and its number there when it has one. The stream says it from its first event on.
+   */
+  readonly askedIn?: Place | undefined;
 };
 
 /**
@@ -82,6 +95,14 @@ export function intentOf(request: Pick<WaitingRequest, "title" | "body">): strin
 }
 
 /**
+ * Where a request was asked, as its stream will say it. The place is not taken on trust: what it
+ * gave that is no address of the web is left out, and the request is taken all the same.
+ */
+function askedInOf(request: WaitingRequest): Place | undefined {
+  return PlaceSchema.safeParse(request.askedIn).data;
+}
+
+/**
  * What became of a request: whether its stream is the one it opened, whether it opened it just now,
  * and what that stream lets into the trunk by itself, as its log says and not as the place says now.
  */
@@ -105,7 +126,8 @@ async function open(
 ): Promise<Standing> {
   const asker: Asker = { project, actor: { kind: "person", id: request.by } };
   const asked = { intent: intentOf(request), stream: request.stream, autonomy: request.autonomy };
-  const result = await recordRequest(app, tx, asker, request.command, asked);
+  const placed = { ...asked, askedIn: askedInOf(request) };
+  const result = await recordRequest(app, tx, asker, request.command, placed);
   const history = await tx.eventsOf(request.stream);
   const first = history[0]?.meta;
   const isItsStream =
