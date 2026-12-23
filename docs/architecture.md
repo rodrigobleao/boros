@@ -664,6 +664,15 @@ The store is one port, and one adapter keeps the work in a file. The port waits 
 store on another machine can stand behind it. Its tables have versions, and a file that holds work is
 copied before its tables change.
 
+Beside the log the store keeps one thing that the log already says: for each stream, whether it is
+open, which is whether boros may still do something for it with no word from outside. The work
+starts what is ready, releases what is stranded and takes up again what stopped, again and again, in
+the process that also answers the API. Reading every stream for that cost more with each one that
+ended, until nothing else got an answer. So the application says whether a stream is open in the
+transaction that appends its events, by a rule of the kernel, `isOpen`, and the work reads the open
+streams only. The store reads no event to tell. It is a projection: nothing is in it that the log
+does not say, and a stream that it wrongly takes for open is read once more and changes nothing.
+
 `boros backup` copies the database and the repositories while boros works. `boros rehearse` restores
 that copy aside and checks it as a whole, down to every merged stream being in the restored trunk, and
 `boros restore` puts it in place where nothing is yet.

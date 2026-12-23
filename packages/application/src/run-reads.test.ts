@@ -1,0 +1,135 @@
+import { InstantSchema, type StreamId, StreamIdSchema } from "@boros/kernel";
+import { describe, expect, it } from "vitest";
+import type { WorkStore, WorkTransaction } from "./ports.ts";
+import { nextWake, runUntilIdle } from "./run.ts";
+import { handClock } from "./testing/clocks.ts";
+import { type TestApplication, testApplication } from "./testing/fakes.ts";
+import { MemoryStore } from "./testing/memory-store.ts";
+import { oneStep, plan, statusOf, tell } from "./testing/requests.ts";
+
+const cancel = { type: "CancelStream", why: "The feature was dropped." } as const;
+const named = (name: string) => StreamIdSchema.parse(name);
+
+const stopped = named("stopped-outside");
+const held = named("held-by-its-runtime");
+const waiting = named("waiting-for-the-same-runtime");
+const OPEN = [stopped, held, waiting];
+
+/** When the runtime of these tests takes work again, and the stream that stopped is taken up: long after the tests. */
+const LATER = InstantSchema.parse(1_000_000_000);
+
+/**
+ * A store that notes what is asked of it inside its transactions: each operation by its name, and
+ * the stream when it is asked about one. What a pass costs is what it asks, so the tests count
+ * that, and no clock is read.
+ */
+function noting(store: WorkStore): { store: WorkStore; asked: string[] } {
+  const asked: string[] = [];
+  const noted = (tx: WorkTransaction): WorkTransaction =>
+    new Proxy(tx, {
+      get(target, name) {
+        const member: unknown = Reflect.get(target, name);
+        if (typeof member !== "function") return member;
+        return (...given: unknown[]) => {
+          const about = given.filter((each) => typeof each === "string");
+          asked.push([String(name), ...about].join(" "));
+          return member.apply(target, given);
+        };
+      },
+    });
+  return {
+    asked,
+    store: { transaction: (work) => store.transaction((tx) => work(noted(tx))), close: () => store.close() },
+  };
+}
+
+/** Streams that are over and that nothing takes up again: in the trunk, and cancelled. */
+async function end(app: TestApplication, merged: number, cancelled: number, round: string): Promise<void> {
+  for (let each = 0; each < merged; each++) await plan(app, named(`${round}-merged-${each}`), oneStep);
+  await runUntilIdle(app);
+  for (let each = 0; each < cancelled; each++) {
+    await plan(app, named(`${round}-cancelled-${each}`), oneStep);
+    await tell(app, named(`${round}-cancelled-${each}`), cancel);
+  }
+  await runUntilIdle(app);
+}
+
+/**
+ * An installation with this many streams that ended and three that are open: one that stopped for
+ * a reason outside its work, one whose runtime refused it until later, and one that waits for that
+ * same runtime. Nothing is left to do now in any of them.
+ */
+async function installation(merged: number, cancelled: number) {
+  const store = new MemoryStore();
+  const app = testApplication({ store, clock: handClock() });
+  await end(app, merged, cancelled, "first");
+
+  app.world.onIntegrate = () => {
+    throw new Error("The remote did not answer.");
+  };
+  await plan(app, stopped, oneStep);
+  await runUntilIdle(app);
+  app.world.onRun = () => ({ kind: "postponed", until: LATER, why: "Out of quota." });
+  await plan(app, held, oneStep);
+  await runUntilIdle(app);
+  await plan(app, waiting, oneStep);
+  await runUntilIdle(app);
+
+  expect(await statusOf(app, stopped)).toMatchObject({ status: "parked", reason: "effect_failed" });
+  expect(await statusOf(app, held)).toMatchObject({ status: "ready", hold: { until: LATER } });
+  expect(await statusOf(app, waiting)).toMatchObject({ status: "ready", hold: undefined });
+  return app;
+}
+
+/** What boros asks of the store when it works until nothing is left to do now, and then asks when to wake. */
+async function askedByAPass(app: TestApplication): Promise<string[]> {
+  const { store, asked } = noting(app.store);
+  const watched = { ...app, store };
+  await runUntilIdle(watched);
+  expect(await nextWake(watched)).toBeDefined();
+  return asked;
+}
+
+const eventsReadOf = (asked: readonly string[]): StreamId[] =>
+  asked.filter((each) => each.startsWith("eventsOf ")).map((each) => named(each.slice("eventsOf ".length)));
+
+describe("what a pass of the work reads", () => {
+  it("is the events of the open streams, and of no stream that ended", async () => {
+    const app = await installation(12, 5);
+    expect(await app.store.transaction((tx) => tx.streams())).toHaveLength(12 + 5 + OPEN.length);
+
+    const asked = await askedByAPass(app);
+
+    expect(new Set(eventsReadOf(asked))).toEqual(new Set(OPEN));
+    expect(asked).toContain("openStreams");
+    expect(asked).toContain("pendingEffects");
+    expect(asked.filter((each) => each === "streams" || each.startsWith("streamsOf"))).toEqual([]);
+  });
+
+  it("is the same whatever the number of streams that ended before", async () => {
+    const few = await askedByAPass(await installation(1, 0));
+    const many = await askedByAPass(await installation(40, 25));
+    expect(few.length).toBeGreaterThan(0);
+    expect(many).toEqual(few);
+  });
+
+  it("does not change when more streams end, in the same installation", async () => {
+    const app = await installation(3, 2);
+    const before = await askedByAPass(app);
+
+    // The runtime takes no work until later, so what ends meanwhile is what its owner gives up.
+    await end(app, 0, 30, "second");
+    expect(await app.store.transaction((tx) => tx.streams())).toHaveLength(3 + 2 + OPEN.length + 30);
+
+    expect(await askedByAPass(app)).toEqual(before);
+  });
+
+  it("grows with the streams that are open, which is what it is for", async () => {
+    const app = await installation(3, 2);
+    const before = eventsReadOf(await askedByAPass(app));
+    await plan(app, named("one-more-waiting"), oneStep);
+    const after = eventsReadOf(await askedByAPass(app));
+    expect(new Set(after)).toEqual(new Set([...OPEN, named("one-more-waiting")]));
+    expect(after.length).toBeGreaterThan(before.length);
+  });
+});

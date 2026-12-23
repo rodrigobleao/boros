@@ -6,6 +6,7 @@ import {
   effectsAfter,
   eventMetaFor,
   FIRST_SEQUENCE,
+  isOpen,
   policyOfStream,
   type Rejection,
   SequenceSchema,
@@ -46,7 +47,7 @@ function record(
   history: readonly StoredEvent[],
   before: StreamState,
   happened: readonly StreamEvent[],
-): { events: StoredEvent[]; effects: PendingEffect[] } {
+): { events: StoredEvent[]; effects: PendingEffect[]; after: StreamState } {
   const origin = { organization: meta.organization, project: meta.project };
   const events = happened.map((body, index) => {
     const placement = {
@@ -57,19 +58,20 @@ function record(
     };
     return { meta: eventMetaFor(meta, placement), body };
   });
-  const effects = effectsAfter(before, happened).effects.map((effect) => ({
+  const calledFor = effectsAfter(before, happened);
+  const effects = calledFor.effects.map((effect) => ({
     id: EffectIdSchema.parse(app.ids.next()),
     stream,
     origin,
     effect,
   }));
-  return { events, effects };
+  return { events, effects, after: calledFor.state };
 }
 
 /**
  * Takes one command to one stream, inside a transaction of the store. The command, the events it
- * produced and the effects they call for are recorded together, so a crash never leaves one without
- * the others.
+ * produced, whether they leave the stream open and the effects they call for are recorded together,
+ * so a crash never leaves one without the others.
  */
 export async function handleCommand(
   app: Recorder,
@@ -93,9 +95,12 @@ export async function handleCommand(
     await tx.recordCommand({ meta, stream, type, disposition: "rejected" });
     return { kind: "rejected", rejection: decision.refusal };
   }
-  const { events, effects } = record(app, meta, stream, history, before, decision.value);
+  const { events, effects, after } = record(app, meta, stream, history, before, decision.value);
   await tx.recordCommand({ meta, stream, type, disposition: "accepted" });
   await tx.append(events);
+  // Said with the events, in their transaction: the work reads the open streams only, so a stream
+  // that is in the trunk costs it nothing more, and one that is taken up again is found again.
+  await tx.setOpen(stream, isOpen(after));
   await tx.enqueue(effects);
   return { kind: "accepted", events };
 }

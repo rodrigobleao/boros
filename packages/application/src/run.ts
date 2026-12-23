@@ -11,7 +11,7 @@ import {
 import { dispatch, systemCommandMeta } from "./dispatch.ts";
 import { handleCommand } from "./handle-command.ts";
 import { originOf, stateOf, stoppedOf } from "./history.ts";
-import type { Application, Origin, PendingEffect, WorkTransaction } from "./ports.ts";
+import type { Application, Origin, PendingEffect, StoredEvent, WorkTransaction } from "./ports.ts";
 
 /** The instant before which an effect is not carried out, when it has one. */
 function dueAt(pending: PendingEffect): Instant | undefined {
@@ -24,20 +24,27 @@ function isDue(pending: PendingEffect, now: Instant): boolean {
   return due === undefined || due <= now;
 }
 
-async function snapshotsIn(tx: WorkTransaction): Promise<StreamSnapshot[]> {
-  const snapshots: StreamSnapshot[] = [];
-  for (const id of await tx.streams()) snapshots.push({ id, state: stateOf(await tx.eventsOf(id)) });
-  return snapshots;
-}
+/** A stream that is open, as a pass reads it: its events, and the state that they give. */
+type OpenStream = StreamSnapshot & { readonly history: readonly StoredEvent[] };
 
 /**
- * Starts the next step of every stream the scheduler picks. Answers how many it started.
- * It reads the history of every stream, which is enough while there are few. A projection of the
- * open streams replaces this reading when the number grows.
+ * The streams that a pass looks at: the open ones, each with its events. A stream that ended is
+ * not read, so a pass costs the same however many ended before. `isOpen`, in the kernel, says
+ * which streams these are and why no pass finds anything to do in the others.
  */
+async function openIn(tx: WorkTransaction): Promise<OpenStream[]> {
+  const open: OpenStream[] = [];
+  for (const id of await tx.openStreams()) {
+    const history = await tx.eventsOf(id);
+    open.push({ id, history, state: stateOf(history) });
+  }
+  return open;
+}
+
+/** Starts the next step of every stream the scheduler picks. Answers how many it started. */
 export function startReadyStreams(app: Application): Promise<number> {
   return app.store.transaction(async (tx) => {
-    const startable = selectStartable(await snapshotsIn(tx), app.policy, app.clock.now());
+    const startable = selectStartable(await openIn(tx), app.policy, app.clock.now());
     for (const id of startable) {
       const origin = originOf(await tx.eventsOf(id));
       if (origin) await handleCommand(app, tx, systemCommandMeta(app, origin), id, { type: "StartWork" });
@@ -57,10 +64,10 @@ const STRANDED = "The stream waited for an answer that nothing was going to give
 export function releaseStranded(app: Application): Promise<number> {
   return app.store.transaction(async (tx) => {
     const waitedFor = new Set((await tx.pendingEffects()).map((pending) => pending.stream));
-    const snapshots = await snapshotsIn(tx);
-    const stranded = snapshots.filter(({ id, state }) => isInFlight(state) && !waitedFor.has(id));
-    for (const { id, state } of stranded) {
-      const origin = originOf(await tx.eventsOf(id));
+    const open = await openIn(tx);
+    const stranded = open.filter(({ id, state }) => isInFlight(state) && !waitedFor.has(id));
+    for (const { id, state, history } of stranded) {
+      const origin = originOf(history);
       if (!origin || !("ask" in state)) continue;
       const report = { type: "ReportEffectFailure", ask: state.ask, why: STRANDED } as const;
       await handleCommand(app, tx, systemCommandMeta(app, origin), id, report);
@@ -70,10 +77,9 @@ export function releaseStranded(app: Application): Promise<number> {
 }
 
 /** The instant from which each stopped stream is taken up again by boros itself, for the ones that are. */
-async function revisitsIn(app: Pick<Application, "policy">, tx: WorkTransaction) {
+function revisitsOf(app: Pick<Application, "policy">, open: readonly OpenStream[]) {
   const due: { id: StreamId; origin: Origin; at: Instant }[] = [];
-  for (const id of await tx.streams()) {
-    const history = await tx.eventsOf(id);
+  for (const { id, history } of open) {
     const stopped = stoppedOf(history);
     const origin = originOf(history);
     const at = stopped && revisitAt(stopped, app.policy);
@@ -91,7 +97,7 @@ async function revisitsIn(app: Pick<Application, "policy">, tx: WorkTransaction)
 export function revisitStopped(app: Application): Promise<void> {
   return app.store.transaction(async (tx) => {
     const now = app.clock.now();
-    for (const { id, origin, at } of await revisitsIn(app, tx)) {
+    for (const { id, origin, at } of revisitsOf(app, await openIn(tx))) {
       if (at > now) continue;
       await handleCommand(app, tx, systemCommandMeta(app, origin), id, { type: "ResumeStream" });
     }
@@ -143,8 +149,11 @@ export async function runUntilIdle(app: Application, asked: () => Promise<unknow
 export function nextWake(app: Pick<Application, "store" | "clock" | "policy">): Promise<Instant | undefined> {
   const now = app.clock.now();
   return app.store.transaction(async (tx) => {
-    const released = nextRelease(await snapshotsIn(tx), now);
-    const revisits = (await revisitsIn(app, tx)).map(({ at }) => at).filter((at) => at > now);
+    const open = await openIn(tx);
+    const released = nextRelease(open, now);
+    const revisits = revisitsOf(app, open)
+      .map(({ at }) => at)
+      .filter((at) => at > now);
     const instants = [...(released === undefined ? [] : [released]), ...revisits];
     return instants.length === 0 ? undefined : InstantSchema.parse(Math.min(...instants));
   });
