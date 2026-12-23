@@ -15,7 +15,11 @@ afterAll(() => rmSync(folder, { recursive: true, force: true }));
 let files = 0;
 const newFile = () => join(folder, `store-${++files}.db`);
 
-/** The version of the tables right before the open streams were kept: the place of that change among all. */
+/**
+ * The version of the tables right before the open streams were kept: the place of that change
+ * among all. It is looked for and not written here, so these tests hold when the change gets
+ * another number, or when another one comes after it.
+ */
 const BEFORE = MIGRATIONS.indexOf(THE_OPEN_STREAMS);
 
 const ASKED = { type: "StreamOpened", intent: "Sell books." };
@@ -39,7 +43,7 @@ const RECORDED: Record<string, readonly object[]> = {
   "above-its-tier": [ASKED, STARTED, stoppedFor("needs_authorization")],
   "out-of-attempts": [ASKED, STARTED, stoppedFor("attempts_exhausted")],
   "taken-up-again": [ASKED, stoppedFor("cancelled"), TAKEN_UP],
-  "stopped-and-asked": [ASKED],
+  "only-asked": [ASKED],
   // What this change cannot read is taken for open: an event of a kind it does not know, and a stop with no reason.
   "of-a-kind-unknown": [ASKED, { type: "SomethingNew" }],
   "stopped-for-no-reason": [ASKED, { type: "StreamParked" }],
@@ -51,13 +55,14 @@ const STILL_OPEN = [
   "never-planned",
   "never-reviewed",
   "taken-up-again",
-  "stopped-and-asked",
+  "only-asked",
   "of-a-kind-unknown",
   "stopped-for-no-reason",
 ];
 
 /** A database as the version before this change left it, with the streams above and effects of them. */
 function writtenBefore(): string {
+  if (BEFORE < 0) throw new Error("The change that keeps the open streams is not among the changes.");
   const file = newFile();
   const old = new DatabaseSync(file);
   old.exec(MIGRATIONS.slice(0, BEFORE).join("\n"));
@@ -94,10 +99,6 @@ function planOf(file: string, reading: string): string[] {
 }
 
 describe("a database written before the open streams were kept", () => {
-  it("is at the version right before that change, which is the last one", () => {
-    expect(BEFORE).toBe(SCHEMA_VERSION - 1);
-  });
-
   it("has them filled from its events, once, in the order the streams were created", async () => {
     const file = writtenBefore();
     const store = new SqliteStore(file);
