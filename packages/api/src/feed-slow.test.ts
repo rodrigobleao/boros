@@ -14,7 +14,8 @@ afterEach(() => watch.end());
 
 /** Two turns of a feed, each event large: far more than the line between boros and a client holds unread. */
 const EVENTS = 400;
-const LARGE = "x".repeat(100_000);
+/** As large as an event that the log takes can be made here: a plan of five steps, each as long as a step may be. */
+const LARGE = Array.from({ length: 5 }, () => ({ title: "A step", instructions: "x".repeat(20_000) }));
 
 function largeEvents(): StoredEvent[] {
   const stream = StreamIdSchema.parse("long");
@@ -29,7 +30,7 @@ function largeEvents(): StoredEvent[] {
       causedBy: CommandIdSchema.parse("command-1"),
       occurredAt: InstantSchema.parse(index + 1),
     },
-    body: { type: "StreamOpened", intent: LARGE },
+    body: { type: "StreamPlanned", intent: "A long plan.", plan: LARGE },
   }));
 }
 
