@@ -5,14 +5,14 @@ The fifteen words of boros. Everything else uses common words.
 ## Intent
 
 One paragraph: the result someone wants, why, and the constraints. It names no file and no
-implementation, so it does not go stale. It has a horizon: now, later or someday. A someday intent never
-starts by itself.
+implementation, so it does not go stale. A request carries it, with a name for its stream, its steps when
+whoever asks already knows them, and up to which tier its change enters the trunk by itself.
 
 ## Spec
 
-What an intent becomes when it is pulled for work: examples of behavior that turn into tests, a risk tier
-and the steps. It is written against the current code and stamped with the commit. A small task has no
-spec.
+What an intent becomes when its stream is about to start: the steps, and what the planner took for
+granted where the request did not say. It is written against the current code, and the code calls it the
+plan. A request that brings its steps has none written for it.
 
 ## Stream
 
@@ -20,7 +20,7 @@ The unit of execution: one branch, one workspace, one line of sessions, one writ
 
 ## Step
 
-One part of a stream. It ends in a commit that passes the local gates. Only the next step is detailed.
+One part of a stream. It ends in a commit that passes the gates. What is left may be planned again, once.
 
 ## Run
 
@@ -28,17 +28,17 @@ One attempt to carry out a step.
 
 ## Gate
 
-A check that decides, with evidence, whether work may move on: static checks, behavior, a real scenario,
-a review by another model, or an authorization in policy.
+A check that decides, with evidence, whether work may move on: a command of the project, held in a
+sandbox or a container, or a check of its forge. The review by another model comes after the gates.
 
 ## Risk tier
 
 How much proof a change needs, from T0 to T3. It comes from policy: the paths touched, the size of the
-change, a mark on the intent.
+change, and whether it touches what judges it.
 
 ## Policy
 
-Values the owner may tune without programming, in validated files with declared ranges: risk, gates,
+Values the owner may tune without programming, in one validated file with declared ranges: risk, gates,
 routing, budgets, autonomy.
 
 ## Kernel

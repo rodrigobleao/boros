@@ -30,7 +30,7 @@ CI also runs `pnpm run check:dependencies` and `pnpm run sbom`, in the workflow 
 | `packages/cli`         | The command line, and the only place that wires adapters together.              |
 | `tools/verify`         | Checks that a linter cannot express.                                            |
 | `tools/mutation`       | The gate that tries a change wrong, line by line.                               |
-| `tools/container`      | The image that the gates of boros run in when boros works on itself.            |
+| `tools/container`      | An image to run the gates of boros in a container. They run at the forge today. |
 | `lint-rules`           | Custom lint rules and their fixtures.                                           |
 | `docs`                 | Charter, architecture map, glossary, decisions, measurements, threats, parity.  |
 
@@ -95,7 +95,7 @@ and some wait minutes before they fail: the ones of `packages/api`, `packages/jo
 the scenarios of `packages/cli` and the adapters that start programs. So do not run `pnpm verify` or
 `pnpm test` there. Run `pnpm lint`, `pnpm typecheck` and the tests that concern your change, one file at
 a time, as in `pnpm exec vitest run packages/kernel/src/work/risk.test.ts`. The whole verification runs
-after you, in a container that has what those tests need, and what it finds comes back to you.
+after you, at the forge, which has what those tests need, and what it finds comes back to you.
 
 ## Files
 

@@ -6,7 +6,10 @@
 capabilities:
   - id: request-in-plain-language
     capability: Ask for work in plain language, by chat or by the CLI.
-    status: kept
+    status: reshaped
+    becomes: >-
+      A request in plain language on the command line, through the API or in an issue of GitHub. There
+      is no chat.
 
   - id: runs-to-merge
     capability: Runs work to the merge with no supervision.
@@ -14,7 +17,13 @@ capabilities:
 
   - id: several-vendors
     capability: Uses several AI vendors and switches when one runs out of quota.
-    status: kept
+    status: removed
+    reason: >-
+      boros works with one vendor until it is stable for its one owner. A second runtime was built and
+      set aside, and it waits (record 0022).
+    insteadOf: >-
+      One vendor, behind a contract that another could meet. When its plan is spent, boros waits until
+      the runtime takes work again.
 
   - id: quota-reading
     capability: Reads the quota without spending tokens, pauses, and resumes when the window resets.
@@ -30,11 +39,18 @@ capabilities:
 
   - id: battery-and-offline
     capability: Pauses on low battery and works through a loss of network, resuming by itself.
-    status: kept
+    status: reshaped
+    becomes: >-
+      A stream that stops because something outside its work failed, such as the network, is taken up
+      again by boros, twice unless the policy says otherwise. Nothing looks at the battery: that is not
+      built.
 
   - id: unstable-tests
     capability: Detects an unstable test and isolates it instead of failing the task.
-    status: kept
+    status: reshaped
+    becomes: >-
+      Gates that refuse the work are asked again before the refusal counts. A refusal that did not
+      repeat is kept in the log, counted by the report and shown to the reviewer. No test is isolated.
 
   - id: sandbox
     capability: Runs agents in a sandbox, with denied folders and secrets out of their reach.
@@ -42,7 +58,9 @@ capabilities:
 
   - id: backlog-horizons
     capability: Long-term work never starts by itself. Near-term work may be pulled.
-    status: kept
+    status: removed
+    reason: Not built. A request has no horizon, and boros keeps no backlog to pull from.
+    insteadOf: A request is work to do now. What is for later is not asked yet.
 
   - id: several-projects
     capability: Works on several projects.
@@ -50,7 +68,11 @@ capabilities:
 
   - id: passkey
     capability: Sign-in by passkey.
-    status: kept
+    status: removed
+    reason: boros has one owner on one machine. Sign-in, roles and screens were set aside (record 0022).
+    insteadOf: >-
+      The command line belongs to whoever can run it on the machine, and the API takes a token that may
+      stop working at a date.
 
   - id: token-telemetry
     capability: Records the tokens and the cost of every model call.
@@ -64,8 +86,9 @@ capabilities:
     capability: Every card is reviewed by a model, by two when two model families are available.
     status: reshaped
     becomes: >-
-      A model reviews once per stream, at risk tiers T2 and T3 only, with two reviewers at T3. Small
-      changes are proven by gates, and a nightly sample of them is reviewed.
+      One model reads the change of a stream before the trunk, from a risk tier of the policy, T2 unless
+      it says otherwise, and a change that boros asked of itself whatever its tier. Smaller changes are
+      proven by gates. Two reviewers at T3 and a nightly sample of small changes are not built.
 
   - id: card-and-board
     capability: Work is a card on a board.
@@ -80,7 +103,7 @@ capabilities:
   - id: settings
     capability: 254 settings in one file.
     status: reshaped
-    becomes: About 40 policy values in six validated files, each with a declared range.
+    becomes: A few dozen policy values in one validated file, each with a declared range, and one file for each project.
 
   - id: github-as-database
     capability: Cards are stored as GitHub issues.
@@ -92,14 +115,17 @@ capabilities:
   - id: run-modes
     capability: The eat, bask and self-consumption modes.
     status: reshaped
-    becomes: One autonomy switch per project, plus a bound on how many changes boros makes to itself at a time.
+    becomes: >-
+      A tier of autonomy in the policy, which a request may name for itself, and a switch in each
+      project that lets boros ask work of it, with a bound on how many such changes it opens in a day
+      and has under way at once.
 
   - id: update-with-drain
     capability: An update waits for running work to drain before it restarts.
     status: reshaped
     becomes: >-
-      A restart with no wait, because agent sessions live in separate processes. boros still rolls back
-      by itself when the new version does not start.
+      A restart with no wait, because agent sessions live in separate processes and a boros that starts
+      finds them again. boros does not update itself: an update and its rollback are not built.
 
   - id: digest
     capability: A digest and a narration of what happened.
@@ -115,8 +141,9 @@ capabilities:
     capability: Lessons, sweeps, nightly grooming and detectors.
     status: reshaped
     becomes: >-
-      An improvement loop with a measured signal, a hypothesis with a metric, a bound on the changes
-      under way and an automatic revert.
+      A loop that a project turns on: a program reads facts from its log, a model proposes requests that
+      must quote them, and two counts bound how many are opened and under way. A metric for each change
+      and an automatic revert are not built.
 
   - id: rescue
     capability: Rescue by a stronger model, a judge and a recovery ladder.
@@ -132,45 +159,55 @@ capabilities:
     capability: An irreversible step waits for the owner.
     status: reshaped
     becomes: >-
-      It runs with a copy, a rehearsal and an automatic rollback when policy authorizes its class.
-      Otherwise it is prepared, recorded as pending and not executed.
+      Not built: boros knows no class of irreversible step. What it does to a project is a commit on a
+      branch and a push that forces nothing, and a change above the tier that its request names does
+      not enter the trunk by itself.
 
   - id: high-risk-approval
     capability: A high-risk card waits for the owner's approval.
     status: reshaped
     becomes: >-
-      Two reviewers, a rehearsal and an automatic rollback. Human approval is optional by policy and off
-      by default.
+      A request says up to which tier its change enters the trunk by itself, and the policy says it
+      otherwise: T2 as it comes. A change above that is read by the reviewer and ends parked on its
+      branch. Nothing waits for it, and the owner may let it in afterwards. Two reviewers, a rehearsal
+      and an automatic rollback are not built.
 
   - id: write-scope
     capability: Each card reserves the files it may write.
     status: removed
     reason: The list was predicted weeks before the work and blocked real work as out of scope.
-    insteadOf: Scheduling by area of the code, one writer per stream and a merge queue.
+    insteadOf: >-
+      One writer per stream. A stream that the trunk left behind is put on top of it and goes through
+      its gates again, and an agent settles the lines that both changed. Scheduling by area of the code
+      is not built.
 
   - id: slo-and-circuit-breakers
     capability: An error budget and circuit breakers hold work when quality drops.
     status: removed
     reason: Each of them brought false stops of its own.
-    insteadOf: A budget for each stream, a limit of two attempts per stream and one rule for a red trunk.
+    insteadOf: >-
+      A budget for each run and each stream, two attempts for each step before the ladder, and gates
+      that run again on a stream that the trunk left behind.
 
   - id: waves-and-promotion
     capability: Waves, promotion of backlog cards and versions of a card.
     status: removed
     reason: Coordination that exists only because work was cut into isolated cards.
-    insteadOf: Intents with a horizon, and a spec written when the work starts.
+    insteadOf: A request that says what is wanted, and a plan written when its stream is about to start.
 
   - id: watchdog-application
     capability: A separate watchdog application that repairs and rolls back the main process.
     status: removed
     reason: Thousands of lines to supervise a process the operating system can supervise.
-    insteadOf: The service manager of the operating system, and rollback inside the update.
+    insteadOf: The service manager of the operating system, on macOS. An update with its rollback is not built.
 
   - id: state-replica
     capability: A replica of the state database.
     status: removed
     reason: A second copy to keep consistent by hand.
-    insteadOf: Continuous backup of the single database, with a rehearsed restore.
+    insteadOf: >-
+      A backup of the single database and of the repositories, made by a command while boros works,
+      with a rehearsed restore.
 
   - id: implementation-decisions-log
     capability: A log of every implementation decision an agent takes.

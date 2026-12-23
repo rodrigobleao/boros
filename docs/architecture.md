@@ -6,7 +6,7 @@ This is the map. It says where things live and which way dependencies point. The
 ## Layers
 
 ```
-  CLI / chat / API clients ──commands──▶  API  ──events──▶ clients
+  CLI, issues, API clients ──commands──▶  API  ──events──▶ clients
                                           │
                             ┌─────────────▼─────────────┐
                             │        Application        │  use cases, processes,
