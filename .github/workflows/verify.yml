@@ -50,4 +50,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: docker pull busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
-      - run: pnpm mutation --since origin/newBoros
+      # A large change is tried at up to this many places, not at the few hundred of a quick round: a
+      # stream may wait twenty minutes for it, and a change that large is where a gap hides.
+      - run: pnpm mutation --since origin/newBoros --most 3000

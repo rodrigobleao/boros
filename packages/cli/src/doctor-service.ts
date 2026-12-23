@@ -20,13 +20,13 @@ export class ServiceCheckup implements Examinable {
       const seen = `The service of boros is for macOS, and this system is ${this.machine.platform}: here boros works when it is started by hand, or by a service of your own making.`;
       return [{ name, status: "absent", seen }];
     }
-    const { installed, running, pid } = stateOf(this.machine);
-    if (!installed) {
+    const state = stateOf(this.machine);
+    if (state.status === "absent") {
       const seen = "The service is not installed: boros works when it is started by hand.";
       return [{ name, status: "absent", seen }];
     }
-    if (running) {
-      const as = pid === undefined ? "" : `, as process ${pid}`;
+    if (state.status === "running") {
+      const as = state.pid === undefined ? "" : `, as process ${state.pid}`;
       return [{ name, status: "ok", seen: `The service is installed and running${as}.` }];
     }
     return [

@@ -209,38 +209,38 @@ function remove(machine: Machine): number {
   return EXIT_OK;
 }
 
-/** How the service is: whether its file is there, whether launchd runs it, and as which process when it says. */
-export type ServiceState = {
-  readonly installed: boolean;
-  readonly running: boolean;
-  readonly pid: string | undefined;
-};
+/**
+ * How the service is: its file is not there, or it is there and launchd does not run it, or launchd
+ * runs it, as the process it names when it says.
+ */
+export type ServiceState =
+  | { readonly status: "absent" }
+  | { readonly status: "stopped" }
+  | { readonly status: "running"; readonly pid: string | undefined };
 
 /** How the service is, as its file and launchd say it. It only reads. */
 export function stateOf(machine: Machine): ServiceState {
-  if (!existsSync(agentFile(machine))) return { installed: false, running: false, pid: undefined };
+  if (!existsSync(agentFile(machine))) return { status: "absent" };
   const printed = launchctl(machine, ["print", target(machine)]);
-  if (printed.status !== 0 || !/\bstate = running\b/.test(printed.output)) {
-    return { installed: true, running: false, pid: undefined };
-  }
-  return { installed: true, running: true, pid: /\bpid = (\d+)/.exec(printed.output)?.[1] };
+  if (printed.status !== 0 || !/\bstate = running\b/.test(printed.output)) return { status: "stopped" };
+  return { status: "running", pid: /\bpid = (\d+)/.exec(printed.output)?.[1] };
 }
 
 function status(machine: Machine): number {
   const file = agentFile(machine);
-  const { installed, running, pid } = stateOf(machine);
-  if (!installed) {
+  const state = stateOf(machine);
+  if (state.status === "absent") {
     machine.say("the service is not installed");
     return EXIT_OK;
   }
-  if (!running) {
+  if (state.status === "stopped") {
     machine.say("the service is installed and not running");
     return EXIT_OK;
   }
   machine.say("the service is installed and running");
-  if (pid !== undefined) {
-    machine.say(`pid: ${pid}`);
-    const uptime = uptimeLine(machine.ps, pid);
+  if (state.pid !== undefined) {
+    machine.say(`pid: ${state.pid}`);
+    const uptime = uptimeLine(machine.ps, state.pid);
     if (uptime !== undefined) machine.say(uptime);
   }
   // unobservable: a Buffer is turned into the same text when the pattern reads it, so "utf8" changes nothing here.
