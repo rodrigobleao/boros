@@ -19,6 +19,7 @@ import type {
 import type { Inbox } from "./inbox.ts";
 import type { Notice } from "./notice.ts";
 import type { Container, GateSpec, ProjectConfig } from "./project.ts";
+import type { RemoteChecks } from "./remote-checks.ts";
 import type { EffectRef, Isolation, RunReport, RunRequest } from "./run-contract.ts";
 
 /** The clock, as a port: the application asks for the time and never reads it by itself. */
@@ -142,6 +143,13 @@ export interface Workspaces {
    * The workspace and the branch are left as they are. Asked again, the file is written again.
    */
   patch(project: ProjectConfig, stream: StreamId): Promise<string>;
+  /**
+   * Takes what sealing the step would commit to the remote of the project, as a commit on a branch
+   * of its own there that is no part of the trunk, and answers that commit: for the checks that run
+   * where the remote is. The workspace and the branch of the stream are left as they are. Asked
+   * again on the same work, it answers the same commit.
+   */
+  offer(project: ProjectConfig, stream: StreamId): Promise<CommitId>;
   /**
    * Commits what the run changed, as one commit that boros makes, and answers the commit the branch
    * is at. A commit that the run made by itself is folded into it.
@@ -280,6 +288,8 @@ export type Application = {
   readonly codeMap: CodeMap;
   /** The place outside boros where work is asked of the projects. */
   readonly inbox: Inbox;
+  /** The checks of a project that run where its remote is. */
+  readonly checks: RemoteChecks;
   readonly skills: Skills;
   /** What every run may touch besides its own workspace. */
   readonly isolation: Isolation;

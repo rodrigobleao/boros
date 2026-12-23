@@ -1,8 +1,11 @@
 name: verify
 
+# It runs on the trunk, and on what boros offers of a stream before the stream may enter the trunk:
+# boros waits for the checks of that commit and takes them for gates, so that the machine it works on
+# is free for the next stream.
 on:
   push:
-    branches: [newBoros]
+    branches: [newBoros, "boros/checks/**"]
   pull_request:
     branches: [newBoros]
 
@@ -29,3 +32,22 @@ jobs:
       # is here, named by its content.
       - run: docker pull busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
       - run: pnpm verify
+
+  # Makes a wrong change to every line that a stream changed, and wants a test to fail for each. Only
+  # for what boros offers of a stream: the trunk holds what already passed it.
+  mutation:
+    if: startsWith(github.ref, 'refs/heads/boros/checks/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: docker pull busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+      - run: pnpm mutation --since origin/newBoros

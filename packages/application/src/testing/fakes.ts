@@ -29,6 +29,7 @@ import type {
   Workspaces,
 } from "../ports.ts";
 import type { ProjectConfig } from "../project.ts";
+import type { RemoteChecks } from "../remote-checks.ts";
 import {
   type EffectRef,
   IsolationSchema,
@@ -38,6 +39,7 @@ import {
   type RunReport,
   type RunRequest,
 } from "../run-contract.ts";
+import { FakeChecks } from "./checks.ts";
 import { sequentialIds, tickingClock } from "./clocks.ts";
 import { APPROVED, endingOf, type FakeEnding, ONE_STEP } from "./endings.ts";
 import { FakeInbox } from "./inbox.ts";
@@ -131,9 +133,7 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   reopen = async (_project: ProjectConfig, stream: StreamId) => this.open("reopen", stream);
   replant = async (_project: ProjectConfig, stream: StreamId) => this.open("replant", stream);
 
-  async locate(_project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef> {
-    return { stream, path: `memory://${stream}` };
-  }
+  locate = async (_project: ProjectConfig, stream: StreamId) => ({ stream, path: `memory://${stream}` });
 
   async export(_project: ProjectConfig, stream: StreamId): Promise<string> {
     this.opened.push(`export ${stream}`);
@@ -146,9 +146,7 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
     return `memory://${stream}/patch-after-${runs}-runs`;
   }
 
-  async resume(run: EffectRef): Promise<RunReport | undefined> {
-    return this.remembers ? this.reports.get(run.id) : undefined;
-  }
+  resume = async (run: EffectRef) => (this.remembers ? this.reports.get(run.id) : undefined);
 
   /** Like the real adapters: work that was told to stop never starts. */
   private refuseIfStopped(kind: Work["kind"], ref: EffectRef): void {
@@ -238,6 +236,9 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
     return this.onGates(request);
   }
 
+  offer = async (_project: ProjectConfig, stream: StreamId) =>
+    FakeWorld.commit(this.log.push(`offer ${stream}`));
+
   async seal(_project: ProjectConfig, stream: StreamId, label: SealLabel): Promise<CommitId> {
     const workspace = this.workspace(stream);
     if (workspace.dirty && workspace.sealed !== label.ask) {
@@ -277,6 +278,7 @@ export function testApplication(parts: {
   project?: ProjectConfig;
   ports?: AgentRuntime & Workspaces & GateRunner & CodeMap;
   inbox?: Inbox;
+  checks?: RemoteChecks;
 }): TestApplication {
   const world = parts.world ?? new FakeWorld();
   const ports = parts.ports ?? world;
@@ -293,6 +295,7 @@ export function testApplication(parts: {
     notifier: world,
     codeMap: ports,
     inbox: parts.inbox ?? new FakeInbox(),
+    checks: parts.checks ?? new FakeChecks(),
     skills: {
       plan: "Use as few steps as the work has.",
       implement: "Leave your changes uncommitted.",

@@ -2,6 +2,7 @@ import type { Answer, GateOutcome } from "@boros/kernel";
 import { MAX_GATE_DETAIL_CHARS } from "@boros/kernel";
 import type { Application, PendingEffect } from "./ports.ts";
 import type { GateSpec, ProjectConfig } from "./project.ts";
+import { remotelyChecked } from "./remote-checks.ts";
 
 /** What stands where the start of the output of a gate was cut, so nobody takes the rest for all of it. */
 const CUT_MARK = "[the start of the output is not shown]\n";
@@ -46,6 +47,9 @@ export async function carryOutGates(
   const inContainer = container
     ? { inContainer: { container, tree: await app.workspaces.export(project, stream) } }
     : {};
-  const outcome = await app.gates.run({ ref, workspace, gates, environment, patch, ...inContainer });
-  return { type: "ReportGates", outcome: withTail(withCertainty(outcome, gates)) };
+  const here = await app.gates.run({ ref, workspace, gates, environment, patch, ...inContainer });
+  // The checks at the remote come after the gates of this machine, which are the cheap ones, passed.
+  const there = here.kind === "passed" && project.checks;
+  const outcome = there ? await remotelyChecked(app, project, stream) : withCertainty(here, gates);
+  return { type: "ReportGates", outcome: withTail(outcome) };
 }

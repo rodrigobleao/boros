@@ -1,3 +1,4 @@
+export { FakeChecks } from "./checks.ts";
 export { handClock, sequentialIds, tickingClock } from "./clocks.ts";
 export { type Death, mortal, mortalInbox } from "./deaths.ts";
 export {

@@ -22,6 +22,12 @@ const MAX_GATES = 12;
 
 const DEFAULT_TRUNK = "main";
 
+const MIN_CHECKS_MINUTES = 1;
+
+/** Room for a queue at the forge and a whole verification. Past it nothing is going to answer. */
+const DEFAULT_CHECKS_MINUTES = 60;
+const MAX_CHECKS_MINUTES = 240;
+
 /**
  * A branch as git names one. It never starts with a dash, which git would read as an option, and
  * holds nothing that gives a second meaning to the place where boros writes it.
@@ -217,6 +223,30 @@ export const ProjectConfigSchema = z
         authors: z.array(z.string().regex(GITHUB_LOGIN).max(MAX_LOGIN_CHARS)).min(1).max(MAX_ISSUE_AUTHORS),
       })
       .optional(),
+    /**
+     * Checks that run in a repository of GitHub and not on this machine: the ones that its workflows
+     * run on every commit they are sent. When a project names them, the work of a stream is taken
+     * to the remote after its own gates passed, and has to pass there too. `certain` names the
+     * checks that answer the same whenever they are asked about the same work: their refusal counts
+     * at once. Like the issues, they need the program of `remote.credentials`.
+     */
+    checks: z
+      .strictObject({
+        repository: z.string().regex(GITHUB_REPOSITORY).max(MAX_REPOSITORY_CHARS),
+        timeoutMinutes: z
+          .number()
+          .int()
+          .min(MIN_CHECKS_MINUTES)
+          .max(MAX_CHECKS_MINUTES)
+          .default(DEFAULT_CHECKS_MINUTES),
+        certain: z.array(GateNameSchema).max(MAX_GATES).default([]),
+      })
+      .optional(),
+  })
+  .refine((project) => project.checks === undefined || project.remote?.credentials !== undefined, {
+    message:
+      "A project with checks at its remote names the program that hands over its secret, in remote.credentials.",
+    path: ["checks"],
   })
   .refine((project) => project.issues === undefined || project.remote?.credentials !== undefined, {
     message:

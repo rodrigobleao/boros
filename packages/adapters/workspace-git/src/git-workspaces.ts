@@ -7,6 +7,7 @@ import { checkoutAt, headOf, restoreLink } from "./checkout.ts";
 import { exportTree } from "./export.ts";
 import { type Bound, branchRef, git, gitOutput, inside, outputInside } from "./git.ts";
 import { integrateStream } from "./integrate.ts";
+import { offerTo } from "./offer.ts";
 import { writePatch } from "./patch.ts";
 import { REBASE_RETRIES, type Retries } from "./rebase.ts";
 import { followRemote, REMOTE_RETRIES, remoteOf } from "./remote.ts";
@@ -240,6 +241,14 @@ export class GitWorkspaces implements Workspaces {
     const into = join(this.workspacesDir, EXPORTS_FOLDER, stream);
     await exportTree(checkout, into);
     return into;
+  }
+
+  async offer(project: ProjectConfig, stream: StreamId): Promise<CommitId> {
+    const remote = remoteOf(project);
+    if (!remote)
+      throw new Error(`The project ${project.id} has no remote to offer the work of ${stream} to.`);
+    const checkout = await this.existing(project, stream);
+    return offerTo(checkout, project.repository, remote, stream);
   }
 
   private patchOf(stream: StreamId): string {

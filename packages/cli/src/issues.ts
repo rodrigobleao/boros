@@ -1,5 +1,5 @@
 import type { Application, Notifier } from "@boros/application";
-import { GITHUB_API, GitHubIssues } from "@boros/issues-github";
+import { GITHUB_API, GitHubChecks, GitHubIssues } from "@boros/issues-github";
 
 /**
  * The variable that names another address for the API of GitHub. It is for the tests of boros,
@@ -38,13 +38,15 @@ export function toEvery(notifiers: readonly Notifier[]): Notifier {
 }
 
 /**
- * The issues of GitHub beside what already tells the end of a stream: they are the place where
- * work is asked of a project, and one more place where its end is told.
+ * What GitHub is to boros, beside what already tells the end of a stream: its issues are the place
+ * where work is asked of a project and one more place where its end is told, and its workflows are
+ * the checks of a project that run where its remote is.
  */
-export function withIssues(
+export function withGitHub(
   notifier: Notifier,
   environment: Readonly<Record<string, string | undefined>> = process.env,
-): Pick<Application, "notifier" | "inbox"> {
-  const issues = new GitHubIssues({ api: apiFrom(environment) });
-  return { notifier: toEvery([notifier, issues]), inbox: issues };
+): Pick<Application, "notifier" | "inbox" | "checks"> {
+  const api = apiFrom(environment);
+  const issues = new GitHubIssues({ api });
+  return { notifier: toEvery([notifier, issues]), inbox: issues, checks: new GitHubChecks({ api }) };
 }

@@ -48,6 +48,17 @@ function reasonOf(thrown: unknown): string {
   return String(Reflect.get(Object(deeper ?? thrown), "message"));
 }
 
+/** What every call says of itself: who asks, with which secret, and in which form it wants the answer. */
+export function headersOf(reach: Reach): Record<string, string> {
+  return {
+    accept: MEDIA_TYPE,
+    authorization: `Bearer ${reach.token}`,
+    "content-type": "application/json",
+    "user-agent": USER_AGENT,
+    "x-github-api-version": API_VERSION,
+  };
+}
+
 /**
  * One call to the REST API of GitHub, and what it answered. The secret goes in a header, to the
  * address that was given and to no address that an answer points to. A call that gets no good
@@ -57,13 +68,7 @@ export async function call(reach: Reach, method: Method, path: string, body?: st
   const asked = `${method} ${path}`;
   const response = await fetch(`${reach.api}${path}`, {
     method,
-    headers: {
-      accept: MEDIA_TYPE,
-      authorization: `Bearer ${reach.token}`,
-      "content-type": "application/json",
-      "user-agent": USER_AGENT,
-      "x-github-api-version": API_VERSION,
-    },
+    headers: headersOf(reach),
     body: body ?? null,
     redirect: "error",
     signal: AbortSignal.timeout(reach.timeoutMs),

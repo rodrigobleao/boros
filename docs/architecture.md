@@ -196,6 +196,17 @@ The refusal of such a gate counts at once. This one is certain, and takes minute
 
 `docs/adr/0020-a-gate-is-told-what-the-stream-changes.md` has the reasons, and what is not built.
 
+## Checks that run where the remote is
+
+A project may name checks at its remote: the workflows that its forge runs on every commit it is sent.
+When the gates of this machine passed, which are the cheap ones, boros makes the commit that sealing
+would make, without touching the workspace, and takes it to a branch of its own at the remote,
+`boros/checks/` and the name of the stream. Then it waits for the checks of that commit and takes them
+for gates: a check that refuses the work is reported by its name, with where to see it and the end of
+what it printed, and the agent answers it like any gate. A project says which of them are certain.
+The machine that boros runs on is free meanwhile, so streams that work at once do not wait for each
+other's checks.
+
 ## A project that is kept somewhere else
 
 A project may name a remote: an address and a branch. Then the branch there is the trunk, and the trunk

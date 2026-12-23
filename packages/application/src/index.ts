@@ -34,6 +34,7 @@ export {
   ProjectConfigSchema,
 } from "./project.ts";
 export type { QuotaReader, QuotaReading, QuotaWindow } from "./quota.ts";
+export type { RemoteChecks } from "./remote-checks.ts";
 export { reportOf, type WorkReport, WorkReportSchema } from "./report.ts";
 export { reviewBriefOf } from "./review-brief.ts";
 export { nextWake, runUntilIdle } from "./run.ts";
