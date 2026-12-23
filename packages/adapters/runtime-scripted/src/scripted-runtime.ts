@@ -110,16 +110,40 @@ function planning(request: RunRequest): RunEnding {
   }
 }
 
+/**
+ * The variable of a project that holds what this runtime proposes for it: the answer of a proposer,
+ * written in JSON. It is the script of a proposal, as the instructions of a step are the script of a run.
+ */
+export const PROPOSALS_VARIABLE = "BOROS_SCRIPTED_PROPOSALS";
+
+/**
+ * A proposal has no model behind it either. This runtime proposes what the project wrote in that
+ * variable, as it is, and nothing for a project that wrote none.
+ */
+function proposing(request: RunRequest): RunEnding {
+  const written = request.environment[PROPOSALS_VARIABLE];
+  if (written === undefined) return { kind: "answered", answer: { proposals: [] } };
+  try {
+    return { kind: "answered", answer: JSON.parse(written) };
+  } catch {
+    return {
+      kind: "failed",
+      why: `The scripted runtime proposes only what the variable ${PROPOSALS_VARIABLE} says in JSON.`,
+    };
+  }
+}
+
 /** How a request ends, by what it is for. */
 function endingOf(request: RunRequest, stop: AbortSignal | undefined): RunEnding | Promise<RunEnding> {
   if (request.purpose === "plan") return planning(request);
+  if (request.purpose === "propose") return proposing(request);
   return request.purpose === "review" ? review(request) : follow(request, stop);
 }
 
 /**
  * A runtime with no model behind it: the instructions of the step are a script, and it follows the
- * script. A review is answered by a reviewer that always says the same, and a planning by the plan
- * that the intent already is. It makes the whole path from an intent to the trunk testable,
+ * script. A review is answered by a reviewer that always says the same, a planning by the plan
+ * that the intent already is, and a proposal by what the project wrote for it. It makes the whole path from an intent to the trunk testable,
  * repeatable and free.
  * It remembers nothing: a run that is asked for again is followed again, which costs nothing.
  */

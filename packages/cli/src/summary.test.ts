@@ -31,6 +31,17 @@ describe("a summary, as a person reads it", () => {
       assumptions: [
         { stream: "books", intent: "Add books", assumptions: ["one author per book", "no ISBN"], at: 4 },
       ],
+      proposed: [
+        {
+          stream: "improve-tests",
+          intent: "Make the tests pass. They fail.",
+          evidence: ["gate: tests refused work 2 times, in search", "parked: search, conflict."],
+          status: "parked",
+          reason: "needs_authorization",
+          at: 5,
+        },
+        { stream: "improve-lint", evidence: [], status: "running", at: 6 },
+      ],
       checksThatChangedTheirMind: [{ gate: "tests", times: 2, streams: ["books", "search"] }],
       consumed: { usage, sessions: 3 },
     });
@@ -46,6 +57,11 @@ describe("a summary, as a person reads it", () => {
       "  books (Add books)",
       "    - one author per book",
       "    - no ISBN",
+      "asked by boros itself, and what each request rests on:",
+      "  improve-tests (Make the tests pass.)  parked, needs_authorization",
+      "    - gate: tests refused work 2 times, in search",
+      "    - parked: search, conflict.",
+      "  improve-lint  running",
       "checks that refused and then passed when asked again:",
       "  tests  2 times, in books, search",
       "consumed: 3.0k tokens, $2.50, in 3 sessions",
@@ -110,6 +126,7 @@ describe("a summary, as a person reads it", () => {
       "stopped: nothing",
       "waiting to be let in: nothing",
       "taken for granted by the planners: nothing",
+      "asked by boros itself, and what each request rests on: nothing",
       "checks that refused and then passed when asked again: none",
       "consumed: 0 tokens, $0.00, in 0 sessions",
     ]);

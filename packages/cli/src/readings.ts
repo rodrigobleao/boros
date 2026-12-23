@@ -1,4 +1,4 @@
-import { type Application, saidBy, takeIn } from "@boros/application";
+import { type Application, saidBy, type Troubles, takeIn } from "@boros/application";
 import { MS_PER_MINUTE } from "@boros/kernel";
 
 /**
@@ -9,6 +9,42 @@ export const READING_EVERY_MS = MS_PER_MINUTE;
 
 /** What the trouble of a reading that failed outright is about: the readings, whatever the project. */
 const THE_READINGS = "the readings of what is asked";
+
+/** How often a round comes, and who is told when one opened streams, so that the work on them starts. */
+export type Pace = { readonly everyMs: number; readonly onOpened: () => void };
+
+/**
+ * Does a round now, and again each time so long has passed since the last one ended: one round at
+ * a time, until it is stopped. A round answers how many streams it opened. One that fails outright
+ * stops nothing: what it said is told as a trouble of `about`, and the next round comes all the same.
+ */
+export function atAPace(
+  troubles: Troubles,
+  about: string,
+  once: () => Promise<number>,
+  { everyMs, onOpened }: Pace,
+): { stop(): void } {
+  let timer: NodeJS.Timeout | undefined;
+  let stopped = false;
+  const round = async (): Promise<void> => {
+    const wrong: string[] = [];
+    const opened = await once().catch((failure: unknown) => {
+      wrong.push(saidBy(failure));
+      return 0;
+    });
+    if (stopped) return;
+    troubles.tell(about, wrong);
+    if (opened > 0) onOpened();
+    timer = setTimeout(() => void round(), everyMs);
+  };
+  void round();
+  return {
+    stop: () => {
+      stopped = true;
+      clearTimeout(timer);
+    },
+  };
+}
 
 /**
  * The readings of the places where work is asked of the projects of one boros. A reading takes in
@@ -40,25 +76,6 @@ export class Readings {
    * work on them starts.
    */
   every(everyMs: number, onOpened: () => void): { stop(): void } {
-    let timer: NodeJS.Timeout | undefined;
-    let stopped = false;
-    const round = async (): Promise<void> => {
-      const wrong: string[] = [];
-      const opened = await this.read().catch((failure: unknown) => {
-        wrong.push(saidBy(failure));
-        return 0;
-      });
-      if (stopped) return;
-      this.app.troubles.tell(THE_READINGS, wrong);
-      if (opened > 0) onOpened();
-      timer = setTimeout(() => void round(), everyMs);
-    };
-    void round();
-    return {
-      stop: () => {
-        stopped = true;
-        clearTimeout(timer);
-      },
-    };
+    return atAPace(this.app.troubles, THE_READINGS, () => this.read(), { everyMs, onOpened });
   }
 }

@@ -9,13 +9,16 @@ import {
   type FakeEnding,
   FakeInbox,
   MemoryStore,
+  measured,
+  openOwn,
+  proposal,
   RecordedTroubles,
   TEST_PROJECT,
   type TestApplication,
   testApplication,
   waitingRequest,
 } from "@boros/application/testing";
-import { InstantSchema } from "@boros/kernel";
+import { InstantSchema, StreamIdSchema } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CLOCK } from "./compose.ts";
 import { LOCK_FILE } from "./constants.ts";
@@ -132,6 +135,27 @@ describe("a boros that serves", () => {
     const read = inbox.readings;
     await sleep(10 * POLL_MS);
     expect(inbox.readings).toBe(read);
+  });
+
+  it("works on what a later look asked of a project by itself, and looks no more once it is closed", async () => {
+    const parked = "parked: broken, attempts_exhausted. The gate tests failed.";
+    const { app, asked } = await measured({ perDay: 6, open: 1 }, [proposal("one", [parked])]);
+    // A stream of its own has work ahead, so the first look asks nothing: the request comes when it is in the trunk.
+    await openOwn(app, StreamIdSchema.parse("improve-zero"), ["a fact"]);
+    const troubles = new RecordedTroubles();
+    const open = await serve({ ...app, troubles }, dataDir, access, "127.0.0.1:0", POLL_MS, POLL_MS);
+    serving = open;
+    await until(() => merged(app, "improve-one"));
+    expect(app.world.log.indexOf("merge improve-zero")).toBeLessThan(
+      app.world.log.indexOf("plan improve-one"),
+    );
+    expect(asked()).not.toEqual([]);
+
+    await open.close();
+    serving = undefined;
+    const told = troubles.told.length;
+    await sleep(10 * POLL_MS);
+    expect(troubles.told).toHaveLength(told);
   });
 
   it("carries out what its API is asked while the run of another stream goes on", async () => {

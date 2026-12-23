@@ -49,7 +49,7 @@ describe("what each kind of event says in the history of a stream", () => {
     [
       "a plan of one step",
       { type: "StreamPlanned", intent: "Add books", plan: [{ title: "a", instructions: "do a" }] },
-      "stream planned in 1 step: Add books",
+      "stream planned in 1 step by ana: Add books",
     ],
     [
       "a run that starts, and everything of who runs it",

@@ -6,6 +6,7 @@ import { InstantSchema, MS_PER_DAY } from "@boros/kernel";
 import { parse, stringify } from "yaml";
 import { VERSION } from "./constants.ts";
 import { acquireInstanceLock } from "./instance-lock.ts";
+import { PROPOSING_EVERY_MS, Proposals } from "./proposals.ts";
 import { READING_EVERY_MS, Readings } from "./readings.ts";
 import { Wakes } from "./wakes.ts";
 
@@ -67,7 +68,8 @@ export type Serving = {
 /**
  * Serves the API and works, as the one boros of a data folder, until it is closed. The work that
  * was under way goes on in its own processes, and the next boros finds it again. What is asked of
- * the projects outside boros is read when it starts and then every `readingEveryMs`.
+ * the projects outside boros is read when it starts and then every `readingEveryMs`, and what
+ * boros asks of them by itself is looked for when it starts and then every `proposingEveryMs`.
  */
 export async function serve(
   app: Application,
@@ -75,6 +77,7 @@ export async function serve(
   access: AccessFile,
   listen: string,
   readingEveryMs: number = READING_EVERY_MS,
+  proposingEveryMs: number = PROPOSING_EVERY_MS,
 ): Promise<Serving> {
   const separator = listen.lastIndexOf(":");
   const host = listen.slice(0, separator);
@@ -103,10 +106,13 @@ export async function serve(
       const url = await listening(server, host, port);
       // What is asked of the projects outside boros is read now and then, and wakes the work.
       const readings = new Readings(app).every(readingEveryMs, () => wakes.wake());
+      // So is the work of the projects, in which boros finds what to ask of them by itself.
+      const proposals = new Proposals(app).every(proposingEveryMs, () => wakes.wake());
       door.resolve({
         url,
         close: async () => {
           readings.stop();
+          proposals.stop();
           wakes.close();
           server.closeAllConnections();
           await new Promise((resolve) => server.close(resolve));

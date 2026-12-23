@@ -1,5 +1,5 @@
 import type { StoredEvent } from "@boros/application";
-import { type Finding, type Judges, type Route, type RunUsage, totalTokens } from "@boros/kernel";
+import { type Actor, type Finding, type Judges, type Route, type RunUsage, totalTokens } from "@boros/kernel";
 import { SHORT_COMMIT_CHARS } from "./constants.ts";
 import { costShown, durationShown, tokensShown } from "./format.ts";
 
@@ -47,15 +47,22 @@ function gateOutput(detail: string): string[] {
   );
 }
 
-/** The lines that follow an event: what a refusing gate printed. */
+/** The lines that follow an event: what a refusing gate printed, and what a request of boros itself rests on. */
 function outputOf(event: StoredEvent["body"]): string[] {
   switch (event.type) {
     case "GatesFailed":
     case "GatesAskedAgain":
       return gateOutput(event.detail);
+    case "StreamOpened":
+      return (event.evidence ?? []).map((fact) => `${OUTPUT_INDENT}rests on: ${harmless(oneLine(fact))}`);
     default:
       return [];
   }
+}
+
+/** Who is behind an event: boros when it acted for itself, or the name of whoever asked. */
+function whoOf(actor: Actor): string {
+  return actor.kind === "system" ? "boros itself" : actor.id;
 }
 
 /** A count with what it counts, which is one thing or several. */
@@ -96,11 +103,14 @@ function until(instant: number): string {
   return new Date(instant).toISOString();
 }
 
-/** What an event says, in words, without when it happened and without what its session consumed. */
-function said(event: StoredEvent["body"]): string {
+/**
+ * What an event says, in words, without when it happened and without what its session consumed. The
+ * event that opens a stream says who asked for it.
+ */
+function said(event: StoredEvent["body"], actor: Actor): string {
   switch (event.type) {
     case "StreamOpened":
-      return `stream opened: ${oneLine(event.intent)}`;
+      return `stream opened by ${whoOf(actor)}: ${oneLine(event.intent)}`;
     case "PlanningStarted":
       return `planning started by ${routeShown(event.route)}`;
     case "PlanningFailed":
@@ -108,7 +118,8 @@ function said(event: StoredEvent["body"]): string {
     case "PlanningPostponed":
       return `planning postponed, ${event.runtime} until ${until(event.until)}: ${oneLine(event.why)}`;
     case "StreamPlanned":
-      return `stream planned in ${counted(event.plan.length, "step")}: ${oneLine(event.intent)}`;
+      // A stream that brought its steps is opened by this event, and one that boros planned was opened before it.
+      return `stream planned in ${counted(event.plan.length, "step")}${event.usage ? "" : ` by ${whoOf(actor)}`}: ${oneLine(event.intent)}`;
     case "RunStarted":
       return `run started, ${stepShown(event.step, event.attempt)}, by ${routeShown(event.route)}`;
     case "RunSucceeded":
@@ -186,6 +197,6 @@ export function historyLines(history: readonly StoredEvent[]): string[] {
   return history.flatMap(({ meta, body }) => {
     const usage = usageOf(body);
     const tail = usage ? `  (${consumed(usage)})` : "";
-    return [`${until(meta.occurredAt)}  ${harmless(said(body))}${tail}`, ...outputOf(body)];
+    return [`${until(meta.occurredAt)}  ${harmless(said(body, meta.actor))}${tail}`, ...outputOf(body)];
   });
 }

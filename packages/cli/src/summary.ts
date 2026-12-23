@@ -48,6 +48,10 @@ export function summaryLines(found: WorkSummary): string[] {
     named(each.stream, each.intent),
     ...each.assumptions.map((assumption) => `  - ${assumption}`),
   ]);
+  const proposed = found.proposed.flatMap((each) => [
+    `${named(each.stream, each.intent)}  ${each.reason === undefined ? each.status : `${each.status}, ${each.reason}`}`,
+    ...each.evidence.map((fact) => `  - ${fact}`),
+  ]);
   const changed = found.checksThatChangedTheirMind.map(
     (each) => `${each.gate}  ${each.times} times, in ${each.streams.join(", ")}`,
   );
@@ -58,6 +62,7 @@ export function summaryLines(found: WorkSummary): string[] {
     ...section("stopped", "nothing", stopped),
     ...section("waiting to be let in", "nothing", waiting),
     ...section("taken for granted by the planners", "nothing", assumed),
+    ...section("asked by boros itself, and what each request rests on", "nothing", proposed),
     ...section("checks that refused and then passed when asked again", "none", changed),
     `consumed: ${tokensShown(totalTokens(usage))} tokens, ${costShown(usage.costMicroUsd)}, in ${sessions} sessions`,
   ];

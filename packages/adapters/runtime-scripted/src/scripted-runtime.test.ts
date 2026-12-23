@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { RunRequest } from "@boros/application";
 import { describeVendorRuntime, runRequest } from "@boros/application/testing";
 import { afterAll, describe, expect, it } from "vitest";
-import { ScriptedRuntime } from "./scripted-runtime.ts";
+import { PROPOSALS_VARIABLE, ScriptedRuntime } from "./scripted-runtime.ts";
 
 const outside = mkdtempSync(join(tmpdir(), "boros-script-"));
 afterAll(() => rmSync(outside, { recursive: true, force: true }));
@@ -146,6 +146,31 @@ describe("the scripted runtime", () => {
       kind: "failed",
       why: "The scripted runtime plans only an intent that is a plan written in JSON.",
     });
+  });
+
+  it("proposes what the project wrote in its variable, nothing without it, and fails on what is no JSON", async () => {
+    const asked = (environment: Record<string, string>) =>
+      runtime.start(
+        runRequest({
+          path: workspace,
+          purpose: "propose",
+          access: "read",
+          instructions: "The facts.",
+          environment,
+        }),
+      );
+    const written = { proposals: [{ name: "fix-tests", intent: "{}", evidence: ["a fact"] }] };
+
+    expect((await asked({ BOROS_SCRIPTED_PROPOSALS: JSON.stringify(written) })).ending).toEqual({
+      kind: "answered",
+      answer: written,
+    });
+    expect((await asked({ OTHER: "{}" })).ending).toEqual({ kind: "answered", answer: { proposals: [] } });
+    expect((await asked({ BOROS_SCRIPTED_PROPOSALS: "fix the tests" })).ending).toEqual({
+      kind: "failed",
+      why: "The scripted runtime proposes only what the variable BOROS_SCRIPTED_PROPOSALS says in JSON.",
+    });
+    expect(PROPOSALS_VARIABLE).toBe("BOROS_SCRIPTED_PROPOSALS");
   });
 
   it("says how long it took and that it cost nothing", async () => {

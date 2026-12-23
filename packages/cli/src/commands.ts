@@ -28,6 +28,7 @@ import { z } from "zod";
 import { DEFAULT_SUMMARY_DAYS, OWNER, SHORT_COMMIT_CHARS } from "./constants.ts";
 import { costShown, durationShown, tokensShown, usageShown } from "./format.ts";
 import { acquireInstanceLock } from "./instance-lock.ts";
+import { Proposals } from "./proposals.ts";
 import { Readings } from "./readings.ts";
 
 /**
@@ -83,8 +84,12 @@ export async function work(app: Application, dataDir: string, wait = false): Pro
   const lock = await acquireInstanceLock(dataDir);
   try {
     await workUntilTold(app, {
-      // What was asked of the projects outside boros is taken in before the work starts.
-      before: () => new Readings(app).read(),
+      // What was asked of the projects outside boros is taken in before the work starts, and then
+      // what boros asks of them by itself.
+      before: async () => {
+        await new Readings(app).read();
+        await new Proposals(app).propose();
+      },
       // The sleep answers that there is work again. With nothing to sleep for, the work is over.
       wait: (ms) => wait && ms !== undefined && sleep(ms, true),
     });

@@ -47,9 +47,10 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
   summary [--days <n>] [--json]
                           list what boros did over the last days (one by default): what reached
                           the trunk, what stopped, what waits to be let in, what the planners
-                          took for granted, and what it consumed
-  history <stream>        show what happened to one stream, event by event: runs, gates, tier,
-                          reviews, why it was parked, and what each session consumed
+                          took for granted, what boros asked for by itself, and what it consumed
+  history <stream>        show what happened to one stream, event by event: who asked for it,
+                          runs, gates, tier, reviews, why it was parked, and what each session
+                          consumed
   stop                    end the runs and the gates under way; the next run starts them again
   cancel <stream> [--why <text>]
                           stop one stream where it is, and end the work under way for it
@@ -99,6 +100,8 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
                           a stream must pass there too
   pullRequests            a GitHub pull request for each stream, as the record of what
                           entered the trunk and why; nobody approves it
+  improve                 lets boros ask work of the project by itself, from what it
+                          measured: perDay requests in 24 hours, open under way at once
 
   The whole description is the schema of the project file, ProjectConfigSchema in
   packages/application/src/project.ts.

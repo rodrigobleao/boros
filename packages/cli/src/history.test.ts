@@ -1,3 +1,4 @@
+import { ActorSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { historyLines } from "./history.ts";
 import { COMMIT, FIRST_MS, listed, STEP_MS, USAGE } from "./testing/stored-events.ts";
@@ -12,7 +13,7 @@ describe("the history of a stream as lines", () => {
       ]),
     );
     expect(lines).toEqual([
-      `${new Date(FIRST_MS + STEP_MS).toISOString()}  stream opened: Add books`,
+      `${new Date(FIRST_MS + STEP_MS).toISOString()}  stream opened by ana: Add books`,
       `${new Date(FIRST_MS + 2 * STEP_MS).toISOString()}  stream resumed`,
       `${new Date(FIRST_MS + 3 * STEP_MS).toISOString()}  stream merged at 0123456789`,
     ]);
@@ -117,7 +118,7 @@ describe("the history of a stream as lines", () => {
     );
     expect(lines).toHaveLength(6);
     for (const line of lines) expect(line).not.toMatch(/[\p{Cc}\p{Cf}]/u);
-    expect(lines[0]).toMatch(/stream opened: Add booksRED$/);
+    expect(lines[0]).toMatch(/stream opened by ana: Add booksRED$/);
     expect(lines[1]).toContain("run failed, step 1, attempt 1: goneall is well");
     expect(lines[2]).toMatch(/gates failed \(step\), gate test$/);
     expect(lines[3]).toBe("  FAIL a.test.ts");
@@ -141,5 +142,35 @@ describe("the history of a stream as lines", () => {
     );
     expect(line).toContain("stream planned in 2 steps: Add books");
     expect(line).toContain("consumed");
+  });
+
+  it("says who asked for a stream: the name of whoever did, or boros when it asked for itself", () => {
+    const [opened] = listed([{ type: "StreamOpened", intent: "Add books" }]);
+    const [planned] = listed([
+      { type: "StreamPlanned", intent: "Add books", plan: [{ title: "a", instructions: "b" }] },
+    ]);
+    if (!opened || !planned) throw new Error("The events were not made.");
+    const by = (event: typeof opened, actor: object) =>
+      historyLines([{ ...event, meta: { ...event.meta, actor: ActorSchema.parse(actor) } }])[0];
+
+    expect(by(opened, { kind: "system" })).toMatch(/ {2}stream opened by boros itself: Add books$/);
+    expect(by(opened, { kind: "service", id: "ci" })).toMatch(/ {2}stream opened by ci: Add books$/);
+    expect(by(planned, { kind: "system" })).toMatch(
+      / {2}stream planned in 1 step by boros itself: Add books$/,
+    );
+    expect(by(planned, { kind: "person", id: "ana" })).toMatch(
+      / {2}stream planned in 1 step by ana: Add books$/,
+    );
+  });
+
+  it("lists under a request of boros itself each fact that it rests on, as text that only shows", () => {
+    const esc = "\u001b";
+    const evidence = ["gate: tests refused work 2 times,\n in broken", `parked: ${esc}[31mbroken`];
+    const lines = historyLines(listed([{ type: "StreamOpened", intent: "Fix the gate.", evidence }]));
+
+    expect(lines.slice(1)).toEqual([
+      "  rests on: gate: tests refused work 2 times, in broken",
+      "  rests on: parked: broken",
+    ]);
   });
 });

@@ -52,7 +52,7 @@ describe("the history of a stream, asked of the command line", () => {
       expect(history.stderr).toBe("");
       const lines = history.stdout.trimEnd().split("\n");
       expect(lines.at(0)).toMatch(
-        /^\d{4}-\d{2}-\d{2}T\S+Z {2}stream planned in 1 step: Sell books in the shop\.$/,
+        /^\d{4}-\d{2}-\d{2}T\S+Z {2}stream planned in 1 step by owner: Sell books in the shop\.$/,
       );
       expect(lines.at(-1)).toMatch(/^\d{4}-\d{2}-\d{2}T\S+Z {2}stream merged at [0-9a-f]+$/);
       expect(lines.some((line) => /run succeeded, step 1, attempt 1: .*\(consumed /.test(line))).toBe(true);
