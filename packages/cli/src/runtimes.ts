@@ -1,0 +1,39 @@
+import type { RunRequest, VendorRuntime } from "@boros/application";
+import { NO_USAGE } from "@boros/kernel";
+import type { ClaudeQuota } from "@boros/runtime-claude";
+
+/** What boros has of one runtime. Each part is loaded only when it is asked for. */
+export type RuntimeParts = {
+  /** The adapter that carries out a run. */
+  readonly runtime: () => Promise<VendorRuntime>;
+  /** What reads the quota of the runtime without spending any of it, when it has limits by plan. */
+  readonly quota?: () => Promise<Pick<ClaudeQuota, "read">>;
+};
+
+export type Runtimes = Readonly<Record<string, RuntimeParts>>;
+
+/**
+ * The runtimes by the name that a route gives them. This is the only place where such a name
+ * becomes an adapter: the process of a run and the reading of the quota both look here.
+ */
+export const RUNTIMES: Runtimes = {
+  claude: {
+    runtime: async () => new (await import("@boros/runtime-claude")).ClaudeRuntime(),
+    quota: async () => new (await import("@boros/runtime-claude")).ClaudeQuota(),
+  },
+  scripted: {
+    runtime: async () => new (await import("@boros/runtime-scripted")).ScriptedRuntime(),
+  },
+};
+
+/** What stands in for a runtime that does not exist: its run fails, and says which ones there are. */
+function unknown(request: RunRequest): VendorRuntime {
+  const known = Object.keys(RUNTIMES).join(", ");
+  const why = `There is no runtime named ${request.route.runtime}. The ones that exist are: ${known}.`;
+  return { start: async () => ({ ending: { kind: "failed", why }, usage: NO_USAGE }) };
+}
+
+/** The runtime that the route of a request names. */
+export function runtimeFor(request: RunRequest): VendorRuntime | Promise<VendorRuntime> {
+  return RUNTIMES[request.route.runtime]?.runtime() ?? unknown(request);
+}

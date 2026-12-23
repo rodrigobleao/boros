@@ -283,6 +283,16 @@ delivers it.
 - The report says how the run ended and what it consumed. A runtime that cannot take work says so, and
   the stream waits for it without spending an attempt.
 
+A run goes through two seams, and each has its contract suite. The application asks for it at the
+first, `AgentRuntime`: what starts a run, or finds one that already started. One adapter stands behind
+it, and makes each run a job. Inside the process of that job the run is carried out at the second,
+`VendorRuntime`: by Claude, or by the runtime that follows a script. It can be told to stop there, and
+it remembers nothing. The name that a route gives a runtime becomes an adapter in one file,
+`packages/cli/src/runtimes.ts`.
+
+Reading how much of a plan is used is behind no port. Only Claude has such a reading, and `boros quota`
+takes it from the adapter of Claude, through that same file.
+
 `docs/adr/0011-a-run-is-a-job.md` and `docs/adr/0012-what-a-run-cost-and-why-it-stopped-are-events.md`
 have the reasons.
 

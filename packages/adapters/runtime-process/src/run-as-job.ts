@@ -1,18 +1,10 @@
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { RunReport, RunRequest } from "@boros/application";
+import type { RunReport, RunRequest, VendorRuntime } from "@boros/application";
 import { joinJob } from "@boros/jobs";
 import { MS_PER_MINUTE, NO_USAGE } from "@boros/kernel";
 import { REQUEST_FILE, STOP_GRACE_MS } from "./constants.ts";
 import { readRequest } from "./run-folder.ts";
-
-/**
- * What carries out a run inside its own process. `stop` fires when the run passed its time limit,
- * or when it was told to stop.
- */
-export type StoppableRuntime = {
-  start(request: RunRequest, stop: AbortSignal): Promise<RunReport>;
-};
 
 function pastTimeLimit(request: RunRequest): string {
   const minutes = Math.round(request.limits.timeoutMs / MS_PER_MINUTE);
@@ -43,7 +35,7 @@ function cutShort(why: string, report: RunReport | undefined): RunReport {
  */
 export async function runAsJob(
   dir: string,
-  pick: (request: RunRequest) => StoppableRuntime | Promise<StoppableRuntime>,
+  pick: (request: RunRequest) => VendorRuntime | Promise<VendorRuntime>,
   graceMs = STOP_GRACE_MS,
 ): Promise<never> {
   const job = joinJob(dir);

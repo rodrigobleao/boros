@@ -1,6 +1,5 @@
 import { query, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { QuotaReader, QuotaReading, QuotaWindow } from "@boros/application";
-import { InstantSchema } from "@boros/kernel";
+import { type Instant, InstantSchema } from "@boros/kernel";
 import { z } from "zod";
 import type { StartSession } from "./claude-runtime.ts";
 
@@ -22,6 +21,21 @@ const AnswerSchema = z.object({
   rate_limits_available: z.boolean(),
   rate_limits: z.object({ five_hour: WindowSchema, seven_day: WindowSchema }).nullable(),
 });
+
+/** How much of one limit of a plan is used, in the time that the limit counts. */
+export type QuotaWindow = {
+  /** What Claude calls the window, in words a person recognizes. */
+  readonly name: string;
+  /** How much of the window is used, from 0 to 100. Nothing when Claude does not say. */
+  readonly usedPercent: number | undefined;
+  /** When the window starts again. Nothing when Claude does not say. */
+  readonly resetsAt: Instant | undefined;
+};
+
+/** The windows of an account. Empty when it has no limits by plan, as with a key paid by use. */
+export type QuotaReading = {
+  readonly windows: readonly QuotaWindow[];
+};
 
 /** The windows of a plan of Claude, by the names its own app uses. */
 const WINDOWS = [
@@ -64,7 +78,7 @@ export function quotaFrom(answer: unknown): QuotaReading {
  * Reads how much of the plan of Claude is used. It starts Claude Code, sends it no message, so no
  * model answers and nothing is spent, asks for the usage and ends the process.
  */
-export class ClaudeQuota implements QuotaReader {
+export class ClaudeQuota {
   private readonly startSession: StartSession;
 
   constructor(startSession: StartSession = query) {

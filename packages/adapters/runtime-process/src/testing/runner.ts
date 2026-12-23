@@ -2,9 +2,9 @@ import { spawn } from "node:child_process";
 import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { RunReport, RunRequest } from "@boros/application";
+import type { RunReport, RunRequest, VendorRuntime } from "@boros/application";
 import { NO_USAGE } from "@boros/kernel";
-import { runAsJob, type StoppableRuntime } from "../run-as-job.ts";
+import { runAsJob } from "../run-as-job.ts";
 
 /**
  * The process of a run, for the tests of this package. Its runtime reads what to do from the
@@ -26,7 +26,7 @@ async function behave(word: string, request: RunRequest, stop: AbortSignal): Pro
   if (word === "die") process.kill(process.pid, "SIGKILL");
 }
 
-const runtime: StoppableRuntime = {
+const runtime: VendorRuntime = {
   async start(request, stop): Promise<RunReport> {
     for (const word of request.instructions.split(" ")) await behave(word, request, stop);
     const usage = { ...NO_USAGE, outputTokens: 7, costMicroUsd: 1_000 };

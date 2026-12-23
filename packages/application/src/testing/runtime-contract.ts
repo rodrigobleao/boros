@@ -37,14 +37,14 @@ export type RuntimeUnderTest = {
 };
 
 /**
- * What every runtime owes the application, whatever stands behind it. An adapter calls this from
- * its own tests with a runtime that needs no network.
+ * What the application is owed by whatever starts its runs and finds them again. An adapter calls
+ * this from its own tests. What carries out a run has a contract of its own, `describeVendorRuntime`.
  */
 export function describeAgentRuntime(
   name: string,
   make: () => RuntimeUnderTest | Promise<RuntimeUnderTest>,
 ): void {
-  describe(`${name}, as a runtime`, () => {
+  describe(`${name}, as an agent runtime`, () => {
     it("knows nothing of a run that never started", async () => {
       const { runtime, request } = await make();
       expect(await runtime.resume(request("never-started").run)).toBeUndefined();

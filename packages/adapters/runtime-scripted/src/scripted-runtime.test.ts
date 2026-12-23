@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RunRequest } from "@boros/application";
-import { describeAgentRuntime, runRequest } from "@boros/application/testing";
+import { describeVendorRuntime, runRequest } from "@boros/application/testing";
 import { afterAll, describe, expect, it } from "vitest";
 import { ScriptedRuntime } from "./scripted-runtime.ts";
 
@@ -21,10 +21,11 @@ async function endingOf(actions: unknown, attempt = 1) {
   return (await runtime.start(request(actions, attempt))).ending;
 }
 
-describeAgentRuntime("the scripted runtime", () => ({
-  runtime,
-  request: (id) => runRequest({ path: workspace, id, instructions: JSON.stringify({ actions: [] }) }),
-}));
+describeVendorRuntime("the scripted runtime", {
+  answered: () => ({ runtime, request: request([]) }),
+  lasting: () => ({ runtime, request: request([{ kind: "wait", ms: 60_000 }]) }),
+  order: () => new AbortController(),
+});
 
 describe("the scripted runtime", () => {
   it("ends at once when it is told to stop in the middle of a wait, and does nothing of what came next", async () => {

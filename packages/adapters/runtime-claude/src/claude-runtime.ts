@@ -1,5 +1,5 @@
 import { type Options, query, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { AgentRuntime, RunReport, RunRequest } from "@boros/application";
+import type { RunReport, RunRequest, VendorRuntime } from "@boros/application";
 import { INTERRUPT_GRACE_MS } from "./constants.ts";
 import { guideIn } from "./guide.ts";
 import { RunObserver } from "./observer.ts";
@@ -58,7 +58,7 @@ function consumedNothing(report: RunReport): boolean {
  * remembers nothing by itself: finding a run that already happened is the job of whoever started
  * that process.
  */
-export class ClaudeRuntime implements AgentRuntime {
+export class ClaudeRuntime implements VendorRuntime {
   private readonly startSession: StartSession;
   private readonly environment: Readonly<Record<string, string | undefined>>;
   private readonly now: () => number;
@@ -67,10 +67,6 @@ export class ClaudeRuntime implements AgentRuntime {
     this.startSession = parts.startSession ?? query;
     this.environment = parts.environment ?? process.env;
     this.now = parts.now ?? Date.now;
-  }
-
-  async resume(): Promise<undefined> {
-    return undefined;
   }
 
   async start(request: RunRequest, stop?: AbortSignal): Promise<RunReport> {

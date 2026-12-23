@@ -13,9 +13,10 @@ import { REQUEST_FILE } from "./constants.ts";
 import { writeRequest } from "./run-folder.ts";
 
 /**
- * A runtime that carries out each run in a process of its own. The process goes on if boros dies,
- * and leaves its report in the folder of the run. So a run that boros asks for again is found: one
- * that ended answers at once, one still under way is waited for, and nothing is paid twice.
+ * What stands behind `AgentRuntime`: each run gets a process of its own, where the runtime of a
+ * vendor carries it out. The process goes on if boros dies, and leaves its report in the folder of
+ * the run. So a run that boros asks for again is found: one that ended answers at once, one still
+ * under way is waited for, and nothing is paid twice.
  */
 export class ProcessRuntime implements AgentRuntime {
   private readonly runsDir: string;

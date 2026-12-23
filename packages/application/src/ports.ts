@@ -179,9 +179,9 @@ export interface Workspaces {
 }
 
 /**
- * Something that carries out a step in a workspace: an agent of a vendor, or a script.
- * A run costs time and money, so a runtime that can tell that a run already happened says so
- * instead of doing it again.
+ * What starts a run, or finds one that already started. A run costs time and money, so one that
+ * is found is waited for instead of being carried out again. What carries it out, an agent of a
+ * vendor or a script, is a `VendorRuntime`.
  */
 export interface AgentRuntime {
   /**

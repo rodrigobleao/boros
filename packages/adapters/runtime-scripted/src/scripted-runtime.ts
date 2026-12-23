@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { appendFile, mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { AgentRuntime, RunEnding, RunReport, RunRequest } from "@boros/application";
+import type { RunEnding, RunReport, RunRequest, VendorRuntime } from "@boros/application";
 import { InstantSchema, NO_USAGE } from "@boros/kernel";
 import { type Action, parseScript } from "./script.ts";
 
@@ -123,11 +123,7 @@ function endingOf(request: RunRequest, stop: AbortSignal | undefined): RunEnding
  * repeatable and free.
  * It remembers nothing: a run that is asked for again is followed again, which costs nothing.
  */
-export class ScriptedRuntime implements AgentRuntime {
-  async resume(): Promise<undefined> {
-    return undefined;
-  }
-
+export class ScriptedRuntime implements VendorRuntime {
   async start(request: RunRequest, stop?: AbortSignal): Promise<RunReport> {
     const startedAt = Date.now();
     const ending = await endingOf(request, stop);

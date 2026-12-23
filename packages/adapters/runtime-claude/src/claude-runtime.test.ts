@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
-import { describeAgentRuntime, runRequest } from "@boros/application/testing";
+import { describeVendorRuntime, runRequest } from "@boros/application/testing";
 import { NO_USAGE } from "@boros/kernel";
 import { afterAll, describe, expect, it } from "vitest";
 import { ClaudeRuntime, type StartSession } from "./claude-runtime.ts";
@@ -57,10 +57,15 @@ const request = runRequest({
   brief: { opening: "The whole brief.", followUp: "Only the news." },
 });
 
-describeAgentRuntime("the Claude runtime", () => {
-  const { startSession } = sessionsThatSay([init, result()], [init, result()]);
-  const runtime = new ClaudeRuntime({ startSession });
-  return { runtime, request: (id) => runRequest({ path: workspace, id }) };
+/** A runtime whose one session says these messages, with the request that starts it. */
+function runThatSays(script: unknown[]) {
+  return { runtime: new ClaudeRuntime({ startSession: sessionsThatSay(script).startSession }), request };
+}
+
+describeVendorRuntime("the Claude runtime", {
+  answered: () => runThatSays([init, result()]),
+  lasting: () => runThatSays([init]),
+  order: () => new AbortController(),
 });
 
 describe("a run with Claude Code", () => {
