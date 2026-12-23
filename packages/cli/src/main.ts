@@ -23,6 +23,7 @@ import {
   USAGE,
 } from "./constants.ts";
 import { eventsOfStream, historyLines } from "./history.ts";
+import { initialize } from "./init.ts";
 import { quotaLines } from "./quota.ts";
 import { addToken, DEFAULT_LISTEN, loadAccess, serve } from "./serve.ts";
 import { service, thisMachine } from "./service.ts";
@@ -232,6 +233,23 @@ function projectFrom(file: string): ProjectConfig {
   return { ...written, repository: resolve(written.repository) };
 }
 
+/** Makes the repository of a project, and says where it is, or why it did not. */
+async function initiate(project: ProjectConfig): Promise<number> {
+  const made = await initialize(project);
+  if (made.kind === "no-remote") {
+    process.stderr.write(
+      "boros: a project that names no remote needs a repository that already holds its trunk; nothing was made\n",
+    );
+    return EXIT_FAILED;
+  }
+  if (made.kind === "not-empty") {
+    process.stderr.write(`boros: ${made.path} is not empty; nothing was changed\n`);
+    return EXIT_FAILED;
+  }
+  say(`made the repository at ${made.path}`);
+  return EXIT_OK;
+}
+
 async function main(): Promise<number> {
   const asked = invocation();
   if (asked.command === "token") return mint(asked);
@@ -246,6 +264,8 @@ async function main(): Promise<number> {
   }
   // Only the API speaks of more than one project: every other command is about the one it is given.
   if (!asked.command || !project || (others.length > 0 && asked.command !== "serve")) return EXIT_USAGE;
+  // Like a restore, init runs before there is a database to open.
+  if (asked.command === "init") return initiate(project);
   const settings = loadSettings(asked.dataDir, asked.policyFile);
   const app = compose({ dataDir: asked.dataDir, project, others, settings });
   try {

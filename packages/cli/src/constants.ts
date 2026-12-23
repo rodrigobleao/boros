@@ -63,6 +63,8 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
   backup <folder>         copy the database and the repositories to a new folder, while boros works
   rehearse <folder>       restore a backup aside and check it as a whole, changing nothing
   restore <folder>        put a backup in place, where there is no database and no repository yet
+  init                    make the empty bare repository that --project names, on its trunk, for a project
+                            that names a remote; a folder that is not empty is left as it is
   service install         on macOS, run serve by itself when you sign in, and again when it ends
                             --project <project.json> ... [--data <folder>] [--policy <policy.yaml>]
                             [--listen <host:port>]; what it prints goes to service.log in the data folder
