@@ -32,8 +32,10 @@ describe("the titles of the tests that run", () => {
 
     expect(titlesFoundIn(text)).toEqual(["keeps case %s", "ends case %s"]);
   });
+});
 
-  it("leave out a test that is skipped, put off, or run only on a condition", () => {
+describe("what is no title of a test that runs", () => {
+  it("is the title of a test that is skipped, put off, or run only on a condition", () => {
     const text = [
       'it.skip("is skipped", () => {});',
       'it.todo("is put off");',
@@ -45,7 +47,7 @@ describe("the titles of the tests that run", () => {
     expect(titlesFoundIn(text)).toEqual([]);
   });
 
-  it("leave out every test of a group that is skipped, and keep the ones of the group after it", () => {
+  it("is the title of a test in a group that is skipped, while the group after it is read", () => {
     const text = [
       'describe.skip("a skipped group", () => {',
       '  it("never runs", () => {});',
@@ -59,7 +61,7 @@ describe("the titles of the tests that run", () => {
     expect(titlesFoundIn(text)).toEqual(["runs"]);
   });
 
-  it("leave out the name of a group, and the text given to any other call", () => {
+  it("is the name of a group, or the text given to any other call", () => {
     const text = [
       'describe("a group", () => {});',
       'describe.each([1, 2])("a group per case", () => {});',
@@ -71,7 +73,7 @@ describe("the titles of the tests that run", () => {
     expect(titlesFoundIn(text)).toEqual([]);
   });
 
-  it("leave out a title that is put together when the test runs, and any text after the title", () => {
+  it("is a title that is put together when the test runs, or a text after the title", () => {
     const text = [
       "it(`keeps $<name}`, () => {});".replaceAll("$<", "${"),
       'it(titleOfTheCase, "a second text", () => {});',

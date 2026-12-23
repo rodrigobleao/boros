@@ -19,10 +19,16 @@ describe("the paths that Biome holds the size of a function for", () => {
     expect(functionSizeListFindings(biomeConfigurationHoldingFunctionSizeFor([]), [])).toEqual([]);
   });
 
-  it("are every enrolled prefix followed by two stars, in the order of the enrolment", () => {
+  it("are every enrolled folder followed by two stars, in the order of the enrolment", () => {
     const configuration = biomeConfigurationHoldingFunctionSizeFor(["tools/verify/**", "lint-rules/**"]);
 
     expect(functionSizeListFindings(configuration, ["tools/verify/", "lint-rules/"])).toEqual([]);
+  });
+
+  it("are an enrolled file as it is written, since Biome reads no stars after the name of a file", () => {
+    const configuration = biomeConfigurationHoldingFunctionSizeFor(["vitest.config.ts"]);
+
+    expect(functionSizeListFindings(configuration, ["vitest.config.ts"])).toEqual([]);
   });
 
   it("are refused when a prefix was enrolled and Biome was not told, and the refusal shows both lists", () => {
@@ -34,7 +40,7 @@ describe("the paths that Biome holds the size of a function for", () => {
         where: "biome.json",
         problem:
           "Biome holds the limit of lines of a function for [tools/verify/**], and tools/verify/src/checks/swept.ts enrols [tools/verify/**, lint-rules/**].",
-        fix: "Give the override that sets noExcessiveLinesPerFunction one pattern for each prefix of SWEPT_PATH_PREFIXES, the prefix followed by **, in the same order.",
+        fix: "Give the override that sets noExcessiveLinesPerFunction one pattern for each prefix of SWEPT_PATH_PREFIXES in the same order: a folder followed by **, a file as it is.",
       },
     ]);
   });

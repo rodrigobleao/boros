@@ -50,7 +50,9 @@ describe("the tokens of a source file", () => {
       [SyntaxKind.NewLineTrivia, "\n"],
     ]);
   });
+});
 
+describe("the tokens of a template", () => {
   it("read two slashes after a value of a template as part of the template, in the middle and at the end", () => {
     const template = writeTemplateSource("`head $<1} // middle $<2} // tail`");
 

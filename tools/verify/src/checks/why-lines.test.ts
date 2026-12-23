@@ -16,7 +16,7 @@ function failBecauseTestsWereRead(): never {
   throw new Error("the tests were read for a line that is refused before any test is looked for");
 }
 
-function rulesRefusedIn(
+function whyLineRulesRefusedIn(
   text: string,
   readTitles: () => ReadonlySet<string> = readTitlesOfFixtureTests,
 ): string[] {
@@ -27,20 +27,20 @@ function rulesRefusedIn(
 
 describe("a line that gives a reason held by a test", () => {
   it("is let through alone on its line, right above code, when the test it names runs", () => {
-    expect(rulesRefusedIn(`const one = 1;\n${HELD}\nconst two = 2;\n`)).toEqual([]);
+    expect(whyLineRulesRefusedIn(`const one = 1;\n${HELD}\nconst two = 2;\n`)).toEqual([]);
   });
 
   it("is let through as the first line of a file", () => {
-    expect(rulesRefusedIn(`${HELD}\nconst two = 2;\n`)).toEqual([]);
+    expect(whyLineRulesRefusedIn(`${HELD}\nconst two = 2;\n`)).toEqual([]);
   });
 
   it("is let through twice with the same test, above two pieces of code", () => {
-    expect(rulesRefusedIn(`${HELD}\nconst one = 1;\n${HELD}\nconst two = 2;\n`)).toEqual([]);
+    expect(whyLineRulesRefusedIn(`${HELD}\nconst one = 1;\n${HELD}\nconst two = 2;\n`)).toEqual([]);
   });
 
   it("leaves every other comment to the check of comments", () => {
     expect(
-      rulesRefusedIn("// a note\nconst one = 1; /* why: in a block */\n", failBecauseTestsWereRead),
+      whyLineRulesRefusedIn("// a note\nconst one = 1; /* why: in a block */\n", failBecauseTestsWereRead),
     ).toEqual([]);
   });
 });
@@ -77,7 +77,7 @@ describe("the form of such a line", () => {
     ],
     ["names the test without quotes", "// why: a reason; held by keeps the branch when the process dies"],
   ])("is refused when the line %s", (_what, line) => {
-    expect(rulesRefusedIn(`${line}\nconst two = 2;\n`, failBecauseTestsWereRead)).toEqual([
+    expect(whyLineRulesRefusedIn(`${line}\nconst two = 2;\n`, failBecauseTestsWereRead)).toEqual([
       "boros/why-line-form at fixture/replant.ts:1",
     ]);
   });
@@ -86,8 +86,8 @@ describe("the form of such a line", () => {
     const lineWithReasonOf = (chars: number) =>
       `// why: ${"r".repeat(chars)}; held by "keeps the branch when the process dies"\nconst two = 2;\n`;
 
-    expect(rulesRefusedIn(lineWithReasonOf(MAX_WHY_REASON_CHARS))).toEqual([]);
-    expect(rulesRefusedIn(lineWithReasonOf(MAX_WHY_REASON_CHARS + 1))).toEqual([
+    expect(whyLineRulesRefusedIn(lineWithReasonOf(MAX_WHY_REASON_CHARS))).toEqual([]);
+    expect(whyLineRulesRefusedIn(lineWithReasonOf(MAX_WHY_REASON_CHARS + 1))).toEqual([
       "boros/why-line-form at fixture/replant.ts:1",
     ]);
   });
@@ -116,7 +116,7 @@ describe("the place of such a line", () => {
 
   it("is refused for both of two such lines one above the other", () => {
     expect(
-      rulesRefusedIn(`const one = 1;\n${HELD}\n${HELD}\nconst two = 2;\n`, failBecauseTestsWereRead),
+      whyLineRulesRefusedIn(`const one = 1;\n${HELD}\n${HELD}\nconst two = 2;\n`, failBecauseTestsWereRead),
     ).toEqual([
       "boros/why-line-place at fixture/replant.ts:2",
       "boros/why-line-place at fixture/replant.ts:3",
@@ -132,7 +132,7 @@ describe("the place of such a line", () => {
     ["on the last line of a file", `const one = 1;\n${HELD}\n`, 2],
     ["at the very end of a file", `const one = 1;\n${HELD}`, 2],
   ])("is refused %s", (_where, text, line) => {
-    expect(rulesRefusedIn(text, failBecauseTestsWereRead)).toEqual([
+    expect(whyLineRulesRefusedIn(text, failBecauseTestsWereRead)).toEqual([
       `boros/why-line-place at fixture/replant.ts:${line}`,
     ]);
   });
@@ -157,6 +157,6 @@ describe("the test that such a line names", () => {
   it("is looked for by its whole name", () => {
     const text = '// why: a rebase outlives its process; held by "keeps the branch"\nconst two = 2;\n';
 
-    expect(rulesRefusedIn(text)).toEqual(["boros/why-line-test at fixture/replant.ts:1"]);
+    expect(whyLineRulesRefusedIn(text)).toEqual(["boros/why-line-test at fixture/replant.ts:1"]);
   });
 });

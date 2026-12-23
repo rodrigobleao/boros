@@ -5,13 +5,13 @@ import { functionNameTakenFindings } from "./function-names.ts";
 const parser = startTypeScriptParser();
 afterAll(() => parser.stopCompiler());
 
-describe("a function name taken by another file", () => {
-  function findingsAcrossFiles(textOfEachPath: Record<string, string>) {
-    return functionNameTakenFindings(
-      Object.entries(textOfEachPath).map(([path, text]) => parser.parseSourceFile(path, text)),
-    );
-  }
+function findingsAcrossFiles(textOfEachPath: Record<string, string>) {
+  return functionNameTakenFindings(
+    Object.entries(textOfEachPath).map(([path, text]) => parser.parseSourceFile(path, text)),
+  );
+}
 
+describe("a function name taken by another file", () => {
   it("is refused in both files, each naming the place of the other", () => {
     const findings = findingsAcrossFiles({
       "fixture/gate.ts": "const one = 1;\nexport function openGate() {}\n",
@@ -47,7 +47,9 @@ describe("a function name taken by another file", () => {
       "The function name openGate is also declared at fixture/gate.ts:1, fixture/door.ts:1.",
     ]);
   });
+});
 
+describe("a function name that no other file takes", () => {
   it("is let through when the other file only passes the function on, under its name or bound to it", () => {
     const findings = findingsAcrossFiles({
       "fixture/gate.ts": "export function openGate() {}\nexport function closeGate() {}\n",
