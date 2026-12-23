@@ -30,7 +30,7 @@ export {
   workUntilTold,
 } from "./front.ts";
 export type { CommandResult } from "./handle-command.ts";
-export { stateOf } from "./history.ts";
+export { openedAs, stateOf } from "./history.ts";
 export { type Inbox, takeIn, type WaitingRequest } from "./inbox.ts";
 export { type Label, labelOf } from "./label.ts";
 export { type Notice, NoticeSchema } from "./notice.ts";

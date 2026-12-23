@@ -1,6 +1,6 @@
 import { WorkSummarySchema } from "@boros/application";
-import { TEST_PROJECT } from "@boros/application/testing";
-import { EventMetaSchema } from "@boros/kernel";
+import { openOwn, TEST_PROJECT } from "@boros/application/testing";
+import { EventMetaSchema, StreamIdSchema } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { type Served, serve } from "./testing/served.ts";
@@ -25,8 +25,22 @@ const HistorySchema = z.object({
 const DocumentSchema = z.object({
   paths: z.record(
     z.string(),
-    z.record(z.string(), z.object({ summary: z.string(), requestBody: z.unknown().optional() })),
+    z.record(
+      z.string(),
+      z.object({ summary: z.string(), requestBody: z.unknown().optional(), responses: z.unknown() }),
+    ),
   ),
+});
+
+/** What the document says a card of a stream holds, in the answer of the operation that shows one. */
+const CardDocumentSchema = z.object({
+  "200": z.object({
+    content: z.object({
+      "application/json": z.object({
+        schema: z.object({ properties: z.record(z.string(), z.unknown()), required: z.array(z.string()) }),
+      }),
+    }),
+  }),
 });
 
 async function viewOf(stream: string) {
@@ -86,6 +100,50 @@ describe("a request for work that says, through the API, up to which tier its ch
     expect(submit?.summary).toBe(
       "Asks for work in a project. With `autonomy`, the request says up to which tier its change enters the trunk by itself, and the policy says it when left out. With an Idempotency-Key header, the same request sent twice is taken once.",
     );
+  });
+});
+
+/** The card of a stream as the API sends it, before any schema could add or drop a key. */
+const CardsSchema = z.object({ streams: z.array(z.record(z.string(), z.unknown())) });
+
+async function cardsOf(stream: string) {
+  const alone = z
+    .record(z.string(), z.unknown())
+    .parse(await (await served.call("ana", "GET", `${shop}/streams/${stream}`)).json());
+  const board = CardsSchema.parse(await (await served.call("ana", "GET", `${shop}/streams`)).json());
+  return [alone, board.streams.find((card) => card["id"] === stream)];
+}
+
+describe("the card of a stream, as the API shows it", () => {
+  it("says up to which tier its request lets the change into the trunk, when the request named one", async () => {
+    await served.call("ana", "POST", `${shop}/requests`, { intent, stream: "named", autonomy: "T1" });
+    await served.work();
+    for (const card of await cardsOf("named")) expect(card).toHaveProperty("autonomy", "T1");
+  });
+
+  it("has no such key when the request named no tier, nor when boros opened the stream for itself", async () => {
+    await served.call("ana", "POST", `${shop}/requests`, { intent, stream: "plain" });
+    await openOwn(served.app, StreamIdSchema.parse("own"), ["Two steps failed at their first run."]);
+    await served.work();
+    for (const stream of ["plain", "own"]) {
+      const cards = await cardsOf(stream);
+      expect(cards).toHaveLength(2);
+      for (const card of cards) {
+        expect(card).toHaveProperty("id", stream);
+        expect(card).not.toHaveProperty("autonomy");
+      }
+    }
+  });
+
+  it("is described in the document of the API with the tier as a field that may be left out", async () => {
+    const document = DocumentSchema.parse(
+      await (await served.call(undefined, "GET", "/v1/openapi.json")).json(),
+    );
+    const show = document.paths["/v1/projects/{project}/streams/{stream}"]?.["get"];
+    const card = CardDocumentSchema.parse(show?.responses)["200"].content["application/json"].schema;
+    expect(card.properties["autonomy"]).toEqual({ type: "string", enum: ["T0", "T1", "T2", "T3"] });
+    expect(card.required).toContain("id");
+    expect(card.required).not.toContain("autonomy");
   });
 });
 

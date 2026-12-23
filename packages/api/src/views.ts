@@ -1,4 +1,4 @@
-import { labelOf, type StoredEvent, type StreamReading } from "@boros/application";
+import { labelOf, openedAs, type StoredEvent, type StreamReading } from "@boros/application";
 import {
   ActorSchema,
   AssumptionsSchema,
@@ -32,6 +32,8 @@ export const StreamViewSchema = z.object({
    */
   status: z.string(),
   intent: IntentSchema.optional(),
+  /** Up to which tier the request lets its change into the trunk by itself, when a person named one: the policy says it when it is missing. */
+  autonomy: TierSchema.optional(),
   /** The step the stream is at, counted from one, of how many, and the attempt at it. */
   step: z.number().int().positive().optional(),
   steps: z.number().int().positive().optional(),
@@ -92,8 +94,11 @@ function askedOf(history: readonly StoredEvent[]): Part {
   const intent = first?.type === "StreamOpened" || first?.type === "StreamPlanned" ? first.intent : undefined;
   const planned = history.findLast((event) => event.body.type === "StreamPlanned")?.body;
   const assumptions = planned?.type === "StreamPlanned" ? planned.assumptions : undefined;
+  // boros never says how far its own change may go, so a tier in the log of its own work holds it to nothing.
+  const { own, autonomy } = openedAs(history);
   return {
     ...(intent === undefined ? {} : { intent }),
+    ...(own || autonomy === undefined ? {} : { autonomy }),
     ...(assumptions === undefined || assumptions.length === 0 ? {} : { assumptions }),
   };
 }

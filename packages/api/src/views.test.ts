@@ -2,13 +2,14 @@ import { runUntilIdle, streamOf } from "@boros/application";
 import {
   handClock,
   oneStep,
+  openOwn,
   plan,
   stream,
   TEST_POLICY,
   TEST_PROJECT,
   testApplication,
 } from "@boros/application/testing";
-import { InstantSchema, PolicySchema } from "@boros/kernel";
+import { InstantSchema, PolicySchema, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { openApiOf } from "./openapi.ts";
 import { ROUTES } from "./routes.ts";
@@ -61,6 +62,46 @@ describe("the view of a stream whose step keeps failing", () => {
       waitingFor: { runtime: "fake", until, why: "Out of quota." },
       sessions: 2,
     });
+  });
+});
+
+describe("the view of a stream whose request named no tier to let its change into the trunk by itself", () => {
+  it("has no key for it, not even one left empty, whether a person asked or boros did", async () => {
+    const app = testApplication({});
+    const own = StreamIdSchema.parse("own");
+    await plan(app, stream, oneStep);
+    await openOwn(app, own, ["Two steps failed at their first run."]);
+    for (const id of [stream, own]) {
+      const reading = await streamOf(app, TEST_PROJECT, id);
+      if (!reading) throw new Error("The stream was not found.");
+      const keys = Object.keys(viewOf(reading));
+      expect(keys).toContain("status");
+      expect(keys).not.toContain("autonomy");
+    }
+  });
+
+  it("shows the tier that a log names only when a person asked: boros's own work is held to its policy whatever it names", async () => {
+    const app = testApplication({});
+    const own = StreamIdSchema.parse("own");
+    await plan(app, stream, oneStep);
+    await openOwn(app, own, ["Two steps failed at their first run."]);
+    const naming = async (id: typeof stream) => {
+      const reading = await streamOf(app, TEST_PROJECT, id);
+      if (!reading) throw new Error("The stream was not found.");
+      const [first, ...rest] = reading.history;
+      const body = first?.body;
+      if (!first || (body?.type !== "StreamOpened" && body?.type !== "StreamPlanned")) {
+        throw new Error("The stream was not opened.");
+      }
+      return viewOf({
+        ...reading,
+        history: [{ ...first, body: { ...body, autonomy: "T3" } }, ...rest],
+      });
+    };
+    expect(await naming(stream)).toHaveProperty("autonomy", "T3");
+    const keys = Object.keys(await naming(own));
+    expect(keys).toContain("askedBy");
+    expect(keys).not.toContain("autonomy");
   });
 });
 
