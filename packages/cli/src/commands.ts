@@ -193,6 +193,11 @@ export function reportLines(found: WorkReport): string[] {
     shown(found.costMicroUsdPerMerged, costShown),
     shown(found.msToMerge, (value) => `${durationShown(value)} to the trunk`),
   ];
+  const { owner } = found;
+  const steps = owner.resumed + owner.authorized + owner.cancelled;
+  const stepsIn = `${counted(steps, "time")} in ${counted(owner.streams, "stream")}`;
+  const which = `${owner.resumed} resumed, ${owner.authorized} let in afterwards, ${owner.cancelled} cancelled or stopped`;
+  const without = `${counted(found.mergedWithoutOwner, "stream")} reached the trunk without it`;
   return [
     `streams   ${found.streams}: ${found.merged} merged${held}, ${found.open} under way, ${stopped}`,
     `median    ${found.merged === 0 ? "no stream reached the trunk yet" : median.join(", ")}`,
@@ -201,6 +206,7 @@ export function reportLines(found: WorkReport): string[] {
     ...ladderLines(found.ladder),
     `plans     ${counted(found.planned, "stream")} planned by boros, ${counted(found.planningsFailed, "planning")} that gave no plan`,
     `gates     ${counted(found.gatesAskedAgain, "refusal")} asked again, ${found.gateRefusalsNotRepeated} of them did not repeat`,
+    `owner     stepped in ${stepsIn}: ${which}; ${without}`,
     `spent     ${tokensShown(totalTokens(found.usage))} tokens, ${costShown(found.usage.costMicroUsd)}`,
   ];
 }

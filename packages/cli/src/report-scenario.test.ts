@@ -46,6 +46,7 @@ describe("the report of a project, with real git and a real database", () => {
         "replans   0 new plans of what was left, 0 carried out to the last step",
         "plans     0 streams planned by boros, 0 plannings that gave no plan",
         "gates     0 refusals asked again, 0 of them did not repeat",
+        "owner     stepped in 0 times in 0 streams: 0 resumed, 0 let in afterwards, 0 cancelled or stopped; 1 stream reached the trunk without it",
         "spent     0 tokens, $0.00",
       ]);
       expect((await reportOn(app, project, 7)).streams).toBe(1);
@@ -65,6 +66,21 @@ describe("the report of a project, as a person reads it", () => {
   it("says how many refusals of the gates were asked again, and how many of those did not repeat", () => {
     const lines = reportLines({ ...reportOf([]), gatesAskedAgain: 3, gateRefusalsNotRepeated: 2 });
     expect(lines).toContain("gates     3 refusals asked again, 2 of them did not repeat");
+  });
+
+  it("says how often the owner stepped in and in how many streams, and how many streams needed nobody", () => {
+    const owner = { resumed: 1, authorized: 1, cancelled: 1, streams: 2 };
+    const lines = reportLines({ ...reportOf([]), owner, mergedWithoutOwner: 4 });
+    expect(lines).toContain(
+      "owner     stepped in 3 times in 2 streams: 1 resumed, 1 let in afterwards, 1 cancelled or stopped; 4 streams reached the trunk without it",
+    );
+    const once = { resumed: 0, authorized: 0, cancelled: 1, streams: 1 };
+    expect(reportLines({ ...reportOf([]), owner: once, mergedWithoutOwner: 1 })).toContain(
+      "owner     stepped in 1 time in 1 stream: 0 resumed, 0 let in afterwards, 1 cancelled or stopped; 1 stream reached the trunk without it",
+    );
+    expect(reportLines(reportOf([]))).toContain(
+      "owner     stepped in 0 times in 0 streams: 0 resumed, 0 let in afterwards, 0 cancelled or stopped; 0 streams reached the trunk without it",
+    );
   });
 });
 

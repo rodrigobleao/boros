@@ -32,6 +32,10 @@ describe("the report of the work of a project", () => {
       parked: {},
     });
     expect(reportOf([]).reviewed).toBe(0);
+    expect(reportOf([])).toMatchObject({
+      owner: { resumed: 0, authorized: 0, cancelled: 0, streams: 0 },
+      mergedWithoutOwner: 0,
+    });
     expect(reportOf([]).sessionsPerMerged).toBeUndefined();
   });
 

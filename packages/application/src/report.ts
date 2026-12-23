@@ -15,6 +15,19 @@ import { climbsOf, LadderReportSchema, ladderOf } from "./report-ladder.ts";
 const count = z.number().int().nonnegative();
 const middle = z.number().nonnegative().optional();
 
+/** The times the owner stepped in, by what they did. What boros did by itself is not among them. */
+const OwnerStepsSchema = z.object({
+  /** A stream that stopped went on only because the owner said so. */
+  resumed: count,
+  /** A change waited for the owner to let it into the trunk. */
+  authorized: count,
+  /** The owner gave up on a stream, or stopped the work an agent was doing for it. */
+  cancelled: count,
+  /** The streams that needed the owner at all, however many times. */
+  streams: count,
+});
+type OwnerSteps = z.infer<typeof OwnerStepsSchema>;
+
 /**
  * What the work of a project looked like over a time, read from its events and nothing else. These
  * are the numbers that the charter sets targets for, so that a change to boros can be judged by
@@ -53,6 +66,10 @@ export const WorkReportSchema = z.object({
    */
   gatesAskedAgain: count,
   gateRefusalsNotRepeated: count,
+  /** How often the owner had to step in, and in how many streams: boros is for work that needs nobody. */
+  owner: OwnerStepsSchema,
+  /** Of the streams that reached the trunk, the ones that got there without the owner stepping in. */
+  mergedWithoutOwner: count,
 });
 export type WorkReport = z.infer<typeof WorkReportSchema>;
 
@@ -98,6 +115,30 @@ function doubtsOf(history: readonly StoredEvent[]): { askedAgain: number; notRep
   return { askedAgain, notRepeated };
 }
 
+type StepsIn = Omit<OwnerSteps, "streams">;
+
+/**
+ * The times the owner stepped in on a stream, read from who gave the command behind each event. A
+ * cancel is one event either way: the stream stops where it is, or the work an agent does for it is
+ * stopped. What boros gave by itself is not the owner's, as a resume once a wait is over, or the park
+ * that the last word of stopped work causes.
+ */
+function ownerStepsOf(history: readonly StoredEvent[]): StepsIn {
+  const theirs = history.filter(({ meta }) => meta.actor.kind !== "system").map(({ body }) => body);
+  const cancels = theirs.filter(
+    (body) => body.type === "StreamStopping" || (body.type === "StreamParked" && body.reason === "cancelled"),
+  );
+  return {
+    resumed: theirs.filter(({ type }) => type === "StreamResumed").length,
+    authorized: theirs.filter(({ type }) => type === "StreamAuthorized").length,
+    cancelled: cancels.length,
+  };
+}
+
+function steppedIn({ resumed, authorized, cancelled }: StepsIn): boolean {
+  return resumed + authorized + cancelled > 0;
+}
+
 function sessionsIn(history: readonly StoredEvent[]): number {
   return history.filter(({ body }) => "usage" in body && body.usage !== undefined).length;
 }
@@ -131,6 +172,7 @@ export function reportOf(
   const verdicts = inTime.flatMap((history) => firstVerdict(history) ?? []);
   const steps = inTime.map(stepsOf);
   const doubts = inTime.map(doubtsOf);
+  const owner = inTime.map(ownerStepsOf);
   const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
   return {
     streams: inTime.length,
@@ -154,5 +196,12 @@ export function reportOf(
     planningsFailed: sum(inTime.map((history) => eventsOfType(history, "PlanningFailed"))),
     gatesAskedAgain: sum(doubts.map((each) => each.askedAgain)),
     gateRefusalsNotRepeated: sum(doubts.map((each) => each.notRepeated)),
+    owner: {
+      resumed: sum(owner.map((each) => each.resumed)),
+      authorized: sum(owner.map((each) => each.authorized)),
+      cancelled: sum(owner.map((each) => each.cancelled)),
+      streams: owner.filter(steppedIn).length,
+    },
+    mergedWithoutOwner: merged.filter((history) => !steppedIn(ownerStepsOf(history))).length,
   };
 }
