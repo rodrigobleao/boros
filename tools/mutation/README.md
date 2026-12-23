@@ -1,0 +1,207 @@
+# The mutation gate
+
+Tests that pass do not show that they would fail if the code were wrong. This tool takes the lines that
+a change adds or rewrites, makes one wrong change to them at a time in a copy of the project, and runs
+the tests of the package each time. It refuses the change unless a test fails for every wrong change,
+and it names the lines where none did.
+
+It was written for boros and it works on any project that fits what follows. It is run by a person, by
+a pipeline, or by boros as a gate of a project it works on.
+
+## What a project needs
+
+- **TypeScript in files that end in `.ts`.** Code in `.js`, `.mjs`, `.cjs`, `.jsx`, `.tsx`, `.mts` or
+  `.cts` is not read. A project with none of its code in `.ts` is refused, and so is a change that
+  touches such a file among the sources, until the project leaves the file out under `notTried`.
+- **Tests that vitest runs**, with vitest 5 or later installed in the project: at its root, or in each
+  package of a workspace. No other test runner is supported. A project without vitest is refused, and so
+  is one with an older vitest, which does not know one of the ways it is asked to run here. The tool is
+  tested with vitest 5.1.
+- **One package, or a workspace of packages** of pnpm or of npm.
+- **Node 24 or later**, on macOS or Linux. The tool is TypeScript that Node runs as it is, and it starts
+  the test runs with the same Node.
+- **git**, to work out a change with `--since`. A change that is handed over as a patch needs none. The
+  project may be a folder inside a repository: `--since` then takes what changed under that folder.
+
+The tool is not copied into the project and is not installed there. It is run from a checkout of
+boros, kept beside the project and never inside it, since the tool copies the folder of the project:
+
+```sh
+git clone --branch newBoros <the address of boros> boros
+cd boros
+pnpm install --frozen-lockfile --filter @boros/mutation
+```
+
+That installs, in the checkout of boros, what the tool itself needs, which is the compiler it reads code
+with and `zod`, and the tools of the root of boros. The packages of boros and what they need are not
+installed. From the packages of the project the tool uses vitest and nothing else, so the project may
+have any version of TypeScript, or none. It is not a package with a `bin`: Node does not run TypeScript
+from inside `node_modules`, and the tool is not built into JavaScript.
+
+## Run it by hand
+
+Start it in the folder of the project, and say since which commit the change counts:
+
+```sh
+cd shop
+node ../boros/tools/mutation/src/cli.ts --since main
+```
+
+A project may keep that line as a script of its `package.json`:
+
+```json
+{ "scripts": { "mutation": "node ../boros/tools/mutation/src/cli.ts" } }
+```
+
+| Option             | What it does                                                                                               |
+| ------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `--since <commit>` | The change is what the folder holds now and that commit would not: committed or not.                       |
+| `--patch <file>`   | The change is the patch in that file, as `git diff` prints one, with paths from the folder of the project. |
+| `--root <folder>`  | The folder of the project, when the tool is started somewhere else.                                        |
+| `--most <n>`       | Tries at most that many wrong changes, spread evenly, and says how many it left out. 600, when not said.   |
+| `--copies <n>`     | How many wrong changes are tried at the same time, each in a copy of the project. Four, when not said.     |
+
+The change is the one of `--patch`, or else the one in the file that the variable `BOROS_PATCH` names,
+or else the one that `--since` works out. The tool ends with 0 when every wrong change was noticed, with 1 when the change is refused, and
+with 2 when it could tell nothing, with the reason in its last line: a runner that cannot run, a
+project that it cannot judge, settings that it cannot read.
+
+## Run it in a pipeline
+
+The project and boros are checked out side by side, and the history of the project comes whole, for
+`--since` to find where the change left the trunk. A workflow of GitHub:
+
+```yaml
+jobs:
+  mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: project
+          fetch-depth: 0
+      - uses: actions/checkout@v7
+        with:
+          repository: <owner>/boros
+          ref: <a commit of newBoros>
+          path: boros
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: boros/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile --filter @boros/mutation
+        working-directory: boros
+      - run: npm ci
+        working-directory: project
+      - run: node ../boros/tools/mutation/src/cli.ts --since origin/main
+        working-directory: project
+```
+
+## Run it as a gate of boros
+
+A gate is a command of the project. boros starts it in the workspace of a stream, and names in
+`BOROS_PATCH` the file that holds what the stream changes, so the gate takes no option. In the file of
+the project:
+
+```json
+{
+  "gates": [
+    { "name": "tests", "command": ["npm", "test"] },
+    {
+      "name": "mutation",
+      "command": ["node", "/opt/boros/tools/mutation/src/cli.ts"],
+      "timeoutMs": 1800000,
+      "certain": true
+    }
+  ]
+}
+```
+
+`certain` says that the gate answers the same whenever it is asked about the same work. boros asks a
+gate that refused once more before the refusal counts, since a test may fail now and then. This gate
+would only take its minutes again and refuse again, so its refusal counts at once.
+
+The path of the tool is whole, from the root of the machine: a gate runs in the workspace, not where
+boros is kept. A gate that runs in a sandbox or in a container has to be able to read the checkout of
+boros there, so the image of a container holds it. The packages of the project have to be installed in
+the workspace before this gate runs. It comes after the gate that runs the tests: a test file that fails
+with the code as it is notices nothing, and is left out and named.
+
+## What the tool finds, and what a project tells
+
+| What                        | How it is found                                                                              |
+| --------------------------- | -------------------------------------------------------------------------------------------- |
+| Where the code is           | Under `src` of each package that `pnpm-workspace.yaml` or `workspaces` names, or of the root |
+| The package of a file       | The nearest folder above it that has a `package.json`                                        |
+| The tests that may notice   | The files named `*.test.ts` anywhere in that package                                         |
+| The runner                  | The `node_modules/vitest` nearest to the package, going up to the root                       |
+| Where the runner is started | The nearest folder, going up, with a `vitest.config.*` or a `vite.config.*`, or the root     |
+
+What is not so in a project, the project tells in `mutation.json` at its root. Every key may be left
+out, each is a list of patterns of paths from the root (`*` for a name, `**` for any folders), and a
+key that is not one of these four is refused:
+
+```json
+{
+  "sources": ["lib/**"],
+  "tests": ["spec/**/*.spec.ts"],
+  "notTried": ["lib/generated/**"],
+  "notCopied": ["data"]
+}
+```
+
+| Key         | What it names                              | Left out, it is                       |
+| ----------- | ------------------------------------------ | ------------------------------------- |
+| `sources`   | Where the code is that is tried            | What the table above says             |
+| `tests`     | Which files are tests                      | `["**/*.test.ts"]`                    |
+| `notTried`  | Files among the sources that are not tried | `["**/testing/**", "**/fixtures/**"]` |
+| `notCopied` | What a copy of the project leaves behind   | `[]`                                  |
+
+A key that is told takes the place of what it is when left out, and adds nothing to it. Tests and files
+that only declare types (`.d.ts`) are never tried, whatever `notTried` says. The copies always leave
+`.git` behind and borrow the `node_modules` of the root through a link: `notCopied` is for what no test
+reads and is large, such as data, or the folders that other tools keep in the project. A test file
+that is left behind is not run.
+
+## A line that no test can see go wrong
+
+Some lines cannot be held by a test: a timer that only keeps a program from ending late, a name that is
+shown to nobody. Such a line says so in a comment of its own right above it, with the reason:
+
+```ts
+// unobservable: the timer only keeps the program from ending late
+timer.unref();
+```
+
+The line is not tried, and the result names it with its reason for whoever reviews the change. A reason
+of fewer than three words excuses nothing. A change may excuse one in ten of its lines that offer a
+wrong change, and two in a small change: with more, the change is refused.
+
+## Its limits
+
+- **The wrong changes it makes.** A condition taken as always true and as always false. A limit moved
+  by one (`<` for `<=`), `===` for `!==`, `&&` for `||`, `+` for `-`, `*` for `/`, a `!` left out, `true`
+  for `false`, `a ?? b` as `a`. A statement left out: a call, a `throw`. The last argument of a call,
+  a field of an object and an entry of a list left out. A text cut in half, or emptied when it is one
+  word. It makes no other: it does not change numbers, and it does not touch types.
+- **What it does not try.** Lines that the change did not touch. Tests, declarations of types, what
+  `notTried` names, and every file outside `sources`. Code that is not in a `.ts` file. More than 600
+  wrong changes in one round, unless `--most` says otherwise: the rest is counted and said.
+- **Which tests count.** Only the tests of the package that the line is in, and of those only the test
+  files that run its function. A test of another package that would notice does not count.
+- **A wrong change that does what the right code does** is not noticed by any test. The code is made
+  simpler, or the line is excused by hand.
+- **How long it takes.** Every test file of the packages that the change touches runs once, and then
+  each wrong change costs one run of the nearest test file, and one more of the others when that one
+  did not notice. That is minutes for a change of a hundred lines: boros took four for 113 wrong
+  changes to itself. A run on a wrong change that goes on for a minute, and for four times what the
+  same tests took on the right code, is ended and counts as a notice.
+- **The copies.** The folder of the project is copied up to four times where the system keeps what is
+  temporary, and the tests run there at the same time. Tests that share something outside the folder,
+  such as a port with a fixed number, get in each other's way: `--copies 1` runs them one at a time.
+- **What it still takes for granted.** That every folder with a `package.json` is a package. That
+  `pnpm-workspace.yaml` lists its packages one on a line, which is how pnpm writes it. That a test
+  file which fails with the code as it is may be left out, and named, without refusing the change.

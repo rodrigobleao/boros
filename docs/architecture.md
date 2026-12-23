@@ -256,6 +256,10 @@ The refusal of such a gate counts at once. This one is certain, and takes minute
 
 `docs/adr/0020-a-gate-is-told-what-the-stream-changes.md` has the reasons, and what is not built.
 
+The tool is not tied to this repository. It finds where the code and the tests of a project are, or is
+told in a `mutation.json` there, and runs on any project in TypeScript whose tests vitest runs:
+`tools/mutation/README.md` says what a project needs and how to run it there.
+
 ## Checks that run where the remote is
 
 A project may name checks at its remote: the workflows that its forge runs on every commit it is sent.

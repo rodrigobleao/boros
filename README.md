@@ -35,6 +35,7 @@ Version 1.0 is the release the owner declares stable, by hand. Nothing in this r
 | `packages/api`                  | The HTTP API: a token of the owner, requests in, and the streams that carry them out    |
 | `packages/cli`                  | The `boros` command, and the only place that wires adapters together                    |
 | `tools/verify`                  | Repository rules that a linter cannot express, checked by program                       |
+| `tools/mutation`                | The gate that tries a change wrong, here or elsewhere: [how](tools/mutation/README.md)  |
 | `tools/container`               | The image in which the gates of boros run when boros works on itself                    |
 | `lint-rules`                    | The project's own lint rules, each with fixtures that show what breaks it               |
 | `docs/charter.md`               | Scope, non-goals, principles, targets, and where the work stands                        |
