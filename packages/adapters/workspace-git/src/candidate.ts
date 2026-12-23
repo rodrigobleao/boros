@@ -4,6 +4,7 @@ import { type CommitId, CommitIdSchema, type EffectId } from "@boros/kernel";
 import { headOf } from "./checkout.ts";
 import { INDEX_VARIABLE } from "./export.ts";
 import { type Bound, git, gitOutput, outputInside } from "./git.ts";
+import { exceptLinks, refuseRepositories } from "./nested.ts";
 
 /**
  * Where the repository keeps the candidate of each stream: one for each, the newest. Outside the
@@ -35,15 +36,23 @@ export function candidateRef(branch: string): string {
  * It is worked out in an index of its own, which starts from the last commit like the one of the
  * workspace does, so a file that the project ignores and still tracks is there as it would be in
  * the commit. The index of the workspace, its files and its branch are left as they are.
+ *
+ * A repository that a run made inside the workspace is taken into no tree: the workspace is
+ * refused, in words for whoever made it. A link to a repository that the last commit holds stays
+ * as that commit has it, and what is behind it is not read.
  */
 export async function heldBy(checkout: Bound): Promise<string> {
   const index = join(checkout.gitDir, INDEX_FILE);
   const own = { [INDEX_VARIABLE]: index };
   await gitOutput(checkout.workTree, ["read-tree", "HEAD"], checkout, own);
-  await gitOutput(checkout.workTree, ["add", "--all"], checkout, own);
-  const tree = await gitOutput(checkout.workTree, ["write-tree"], checkout, own);
-  await rm(index);
-  return tree;
+  try {
+    await refuseRepositories(checkout, own);
+    const all = ["add", "--all", ...(await exceptLinks(checkout, own))];
+    await gitOutput(checkout.workTree, all, checkout, own);
+    return await gitOutput(checkout.workTree, ["write-tree"], checkout, own);
+  } finally {
+    await rm(index);
+  }
 }
 
 /**

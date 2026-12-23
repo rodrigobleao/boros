@@ -1,9 +1,11 @@
 import { EffectIdSchema, EffectSchema, MAX_GATE_DETAIL_CHARS, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import { CandidateRefused } from "./candidate.ts";
 import { carryOutGates } from "./carry-out-gates.ts";
 import type { MarkLeft, PendingEffect } from "./ports.ts";
+import { runUntilIdle } from "./run.ts";
 import { TEST_PROJECT, testApplication } from "./testing/fakes.ts";
-import { stream } from "./testing/requests.ts";
+import { historyOf, oneStep, plan, statusOf, stream } from "./testing/requests.ts";
 
 const gatesOf: PendingEffect = {
   id: EffectIdSchema.parse("gates-of-the-step"),
@@ -61,6 +63,67 @@ describe("the gates of a step whose replanted files still hold conflict marks", 
       outcome: { kind: "passed" },
     });
     expect(app.world.rounds).toHaveLength(1);
+  });
+});
+
+/** A world whose workspace answers this in place of a candidate, by throwing it. */
+function refusing(thrown: Error) {
+  const app = testApplication({});
+  app.world.candidate = () => Promise.reject(thrown);
+  return app;
+}
+
+describe("the gates of a step of which the workspace gives no candidate", () => {
+  const why = "A run made a repository inside the workspace, at vendor/tool. boros commits none.";
+
+  it("refuse it at once and for certain, in the words of the workspace, and run no gate", async () => {
+    const app = refusing(new CandidateRefused(why));
+    await app.workspaces.prepare(TEST_PROJECT, stream);
+
+    expect(await carryOutGates(app, TEST_PROJECT, gatesOf)).toEqual({
+      type: "ReportGates",
+      outcome: { kind: "failed", gate: "candidate", certain: true, detail: why },
+    });
+    expect(app.world.rounds).toEqual([]);
+  });
+
+  it("report no more of those words than a report holds", async () => {
+    const app = refusing(new CandidateRefused("x".repeat(MAX_GATE_DETAIL_CHARS + 1)));
+    await app.workspaces.prepare(TEST_PROJECT, stream);
+
+    const answer = await carryOutGates(app, TEST_PROJECT, gatesOf);
+    if (answer.type !== "ReportGates" || answer.outcome.kind !== "failed") throw new Error("Not refused.");
+    expect(answer.outcome.detail).toHaveLength(MAX_GATE_DETAIL_CHARS);
+  });
+
+  it("fail, and refuse nothing, when the workspace could not take one for any other reason", async () => {
+    const app = refusing(new Error("git add --all failed"));
+    await app.workspaces.prepare(TEST_PROJECT, stream);
+
+    await expect(carryOutGates(app, TEST_PROJECT, gatesOf)).rejects.toThrow("git add --all failed");
+    expect(app.world.rounds).toEqual([]);
+  });
+});
+
+describe("a stream whose workspace gives no candidate of its first run", () => {
+  it("has the next run told why, in the words of the workspace, and enters once a candidate is taken", async () => {
+    const why = "A run made a repository inside the workspace, at vendor/tool. boros commits none.";
+    const app = testApplication({});
+    const take = app.world.candidate;
+    let asked = 0;
+    app.world.candidate = (...round) =>
+      asked++ === 0 ? Promise.reject(new CandidateRefused(why)) : take(...round);
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    expect(await statusOf(app, stream)).toMatchObject({ status: "merged" });
+    const kinds = (await historyOf(app, stream)).map((event) => event.body.type);
+    expect(kinds.filter((kind) => kind === "GatesFailed")).toHaveLength(1);
+    expect(kinds).not.toContain("GatesAskedAgain");
+    const again = app.world.requests.find(
+      (request) => request.purpose === "implement" && request.attempt === 2,
+    );
+    expect(`${again?.brief.opening ?? ""}\n${again?.brief.followUp ?? ""}`).toContain(why);
   });
 });
 

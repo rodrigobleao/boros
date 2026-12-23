@@ -14,3 +14,11 @@ export type Candidate = {
    */
   readonly patch: string;
 };
+
+/**
+ * What a workspace answers, by throwing it, when it holds something that boros commits for nobody
+ * and that whoever worked there can take away. Its message says what that is, where, and what to
+ * do about it. No candidate is taken. A round of gates that meets it ends as a refusal that says
+ * the same, so the next run reads it: anything else that asked for the tree of the workspace fails.
+ */
+export class CandidateRefused extends Error {}

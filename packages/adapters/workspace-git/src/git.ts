@@ -33,6 +33,23 @@ export const STARTED_BY = ".";
 const NO_PROGRAMS = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"];
 
 /**
+ * More of them, given as variables that git reads like settings said on the call: no file overrides
+ * them either. An agent can make a repository of its own inside a workspace, with a configuration
+ * of its own, and a git that is started inside that one obeys it. So no git of boros goes into a
+ * repository that lies inside another. None asks one what changed in it, which `status` and `diff`
+ * do of every one that the index holds a link to. And none works in one because the configuration
+ * of the repository of boros says so, as `reset` and `merge` then do.
+ */
+const NOT_INSIDE = {
+  GIT_CONFIG_COUNT: "2",
+  GIT_CONFIG_KEY_0: "diff.ignoreSubmodules",
+  GIT_CONFIG_VALUE_0: "all",
+  GIT_CONFIG_KEY_1: "submodule.recurse",
+  // unobservable: git takes a value that was cut to nothing for a no as well
+  GIT_CONFIG_VALUE_1: "false",
+};
+
+/**
  * Where the data of a checkout is, said by boros. Without it git believes the `.git` file of the
  * folder it runs in, and that file is in reach of whatever worked there.
  */
@@ -54,6 +71,10 @@ function environment(
     GIT_CONFIG_GLOBAL: "/dev/null",
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_TERMINAL_PROMPT: "0",
+    // A repository may say that a remote holds the objects it lacks, and git then fetches one by
+    // itself with the program named for that remote. The repository of boros lacks none.
+    GIT_NO_LAZY_FETCH: "1",
+    ...NOT_INSIDE,
     GIT_AUTHOR_NAME: AUTHOR_NAME,
     GIT_AUTHOR_EMAIL: AUTHOR_EMAIL,
     GIT_COMMITTER_NAME: AUTHOR_NAME,

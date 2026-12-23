@@ -9,6 +9,13 @@ import { type Bound, outputInside } from "./git.ts";
  */
 const PLAIN = ["--no-color", "--no-ext-diff", "--no-textconv", "--find-renames"];
 
+/**
+ * Nothing that changed is left out of it. Every git of boros is told to ask no repository inside a
+ * workspace what changed in it, and git then leaves a link to one out of what it compares. Here it
+ * is told not to: two commits are compared, and nothing is asked of any folder.
+ */
+const WHOLE = ["--ignore-submodules=none"];
+
 /** Paths with letters of any alphabet are written as they are, and not as numbers between quotes. */
 const AS_THEY_ARE = ["-c", "core.quotepath=off"];
 
@@ -31,7 +38,8 @@ export async function writePatch(
   await mkdir(dirname(into), { recursive: true });
   try {
     const fork = await outputInside(checkout, ["merge-base", candidate, trunk]);
-    await outputInside(checkout, [...AS_THEY_ARE, "diff", ...PLAIN, `--output=${draft}`, fork, candidate]);
+    const between = [...PLAIN, ...WHOLE, `--output=${draft}`, fork, candidate];
+    await outputInside(checkout, [...AS_THEY_ARE, "diff", ...between]);
     await rename(draft, into);
   } finally {
     // unobservable: a draft is left only by a git that failed halfway, and nothing here makes it fail there

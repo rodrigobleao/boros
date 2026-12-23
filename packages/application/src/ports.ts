@@ -205,6 +205,8 @@ export interface Workspaces {
    * commit that is part of no branch, and the patch of what it changes. The round reads nothing
    * else, and sealing commits it. Asked again for the same round, as after a crash, it answers the
    * same candidate whatever was written in the workspace since. A new round takes a new one.
+   * A workspace that holds what boros commits for nobody, as a repository that a run made inside
+   * it, gives none: it throws `CandidateRefused`, with words for whoever worked there.
    */
   candidate(project: ProjectConfig, stream: StreamId, round: EffectId): Promise<Candidate>;
   /**

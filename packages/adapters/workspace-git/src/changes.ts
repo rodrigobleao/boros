@@ -68,6 +68,8 @@ export async function changeSince(repository: string, trunk: string, head: Commi
     "--no-ext-diff",
     // unobservable: git counts the lines of a file as it is, and this keeps it so whatever it does later
     "--no-textconv",
+    // Every git of boros leaves the links to other repositories out of what it compares. Not this one.
+    "--ignore-submodules=none",
     range,
   ];
   const counted = await gitOutput(repository, ["diff", "--numstat", ...plain]);

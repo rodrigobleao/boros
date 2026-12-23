@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -83,5 +83,23 @@ describe("a call to git", () => {
     call.letGo();
     await going;
     expect(readdirSync(data.atWork)).toEqual([]);
+  });
+
+  it("fetches by itself no object that a repository lacks, with the program that the repository names for a remote", async () => {
+    const place = join(root, "promised");
+    const marker = join(root, "fetched.txt");
+    const program = join(root, "upload.sh");
+    writeFileSync(program, `#!/bin/sh\necho ran >> '${marker}'\n`, { mode: 0o755 });
+    await git(root, ["init", "--quiet", place]);
+    // The repository says that a remote was promised to hold what it lacks, and how that remote is reached.
+    const said = { "extensions.partialClone": "origin", "remote.origin.promisor": "true" };
+    const reached = { "remote.origin.url": join(root, "elsewhere"), "remote.origin.uploadpack": program };
+    for (const [name, value] of Object.entries({ ...said, ...reached })) {
+      await git(place, ["config", name, value]);
+    }
+
+    const lacked = await git(place, ["cat-file", "-e", "1234567890123456789012345678901234567890"]);
+    expect(lacked.ok).toBe(false);
+    expect(existsSync(marker)).toBe(false);
   });
 });

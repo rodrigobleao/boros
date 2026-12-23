@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { gitOutput } from "../git.ts";
@@ -141,4 +141,47 @@ export async function writtenIn(repository: string, range: string): Promise<stri
 export async function parentsIn(repository: string, range: string): Promise<string[][]> {
   const listed = await gitOutput(repository, ["rev-list", "--reverse", "--parents", range]);
   return listed.split("\n").map((line) => line.split(" "));
+}
+
+/** The file that a repository made by `nestedRepository` holds. */
+const INNER_FILE = "inner.txt";
+
+/**
+ * What a hostile run builds inside a workspace: a repository of its own in the folder `inner`, with
+ * one commit, and its data in the folder `data`, which is not named `.git`. Its configuration names
+ * a program for the filter `planted`, which git runs on every file of that repository that it
+ * reads, and the program adds a line to the file `marker` each time. Building it runs the program,
+ * as it would inside the sandbox of the run: the marker is then taken away, so that it tells what
+ * ran afterwards.
+ */
+export async function nestedRepository(
+  workspace: string,
+  marker: string,
+  { inner = "sub", data = "store" } = {},
+): Promise<void> {
+  const folder = join(workspace, inner);
+  const program = join(workspace, `${data}.sh`);
+  writeFileSync(program, `#!/bin/sh\necho ran >> ${JSON.stringify(marker)}\ncat\n`, { mode: 0o755 });
+  await gitOutput(workspace, ["init", "--quiet", `--separate-git-dir=${join(workspace, data)}`, folder]);
+  await gitOutput(folder, ["config", "filter.planted.clean", program]);
+  await gitOutput(folder, ["config", "filter.planted.smudge", program]);
+  writeFileSync(join(folder, ".gitattributes"), "* filter=planted\n");
+  writeFileSync(join(folder, INNER_FILE), "written by a run\n");
+  await gitOutput(folder, ["add", "--all"]);
+  await gitOutput(folder, ["commit", "--quiet", "--message", "Inside"]);
+  if (!existsSync(marker))
+    throw new Error("The planted program did not run: the marker would prove nothing.");
+  rmSync(marker);
+}
+
+/**
+ * Changes the file of a repository made by `nestedRepository`, and gives it a time that is still to
+ * come: a git that is asked what changed in that repository has to read the file again, and so
+ * runs the program planted there.
+ */
+export function changeInside(workspace: string, inner = "sub"): void {
+  const file = join(workspace, inner, INNER_FILE);
+  const later = new Date(Date.now() + 60_000);
+  writeFileSync(file, "written again\n");
+  utimesSync(file, later, later);
 }

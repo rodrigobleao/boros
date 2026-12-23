@@ -1,5 +1,6 @@
 import type { Answer, GateOutcome } from "@boros/kernel";
 import { GateNameSchema, MAX_GATE_DETAIL_CHARS } from "@boros/kernel";
+import { CandidateRefused } from "./candidate.ts";
 import type { Application, MarkLeft, PendingEffect } from "./ports.ts";
 import type { GateSpec, ProjectConfig } from "./project.ts";
 import { remotelyChecked } from "./remote-checks.ts";
@@ -31,6 +32,19 @@ function marksRefusal(marks: readonly MarkLeft[]): GateOutcome {
     "A file may hold more of them than are listed. Settle the whole of each file, keeping what both versions meant, and leave no mark behind.",
   ].join("\n");
   return { kind: "failed", gate: MARKS_GATE, detail, certain: true };
+}
+
+/** The name under which boros itself refuses a step of which the workspace gives no candidate. */
+const CANDIDATE_GATE = GateNameSchema.parse("candidate");
+
+/**
+ * The refusal of a step of which no candidate was taken, in the words of the workspace. It is
+ * certain: the same files give the same answer. Anything else that was thrown is no refusal of the
+ * work, and goes on as the failure it is.
+ */
+function untaken(thrown: unknown): GateOutcome {
+  if (!(thrown instanceof CandidateRefused)) throw thrown;
+  return { kind: "failed", gate: CANDIDATE_GATE, detail: thrown.message, certain: true };
 }
 
 /**
@@ -69,7 +83,8 @@ function withCertainty(outcome: GateOutcome, gates: readonly GateSpec[]): GateOu
  * the setup of the workspace is for the agent, and is no part of it.
  *
  * Before all of that, the files that a replanting left marked are read: one that still holds a mark
- * refuses the step at once, and no gate runs.
+ * refuses the step at once, and no gate runs. Nor does one run when the workspace refuses to give a
+ * candidate, as when a run made a repository inside it: the step is refused in its words.
  */
 export async function carryOutGates(
   app: Application,
@@ -82,7 +97,9 @@ export async function carryOutGates(
   const workspace = await app.workspaces.locate(project, stream);
   const ref = { stream, id: pending.id };
   const { environment, container } = project;
-  const { commit, patch } = await app.workspaces.candidate(project, stream, pending.id);
+  const taken = await app.workspaces.candidate(project, stream, pending.id).catch(untaken);
+  if ("kind" in taken) return { type: "ReportGates", outcome: withTail(taken) };
+  const { commit, patch } = taken;
   // In a container the setup of the workspace is no part of what runs: the container readies its copy.
   const gates = container ? project.gates : [...project.setup, ...project.gates];
   const inContainer = container
