@@ -4,6 +4,7 @@ import { reportOf } from "./report.ts";
 import { runUntilIdle } from "./run.ts";
 import { handClock } from "./testing/clocks.ts";
 import { type FakeEnding, TEST_POLICY, testApplication } from "./testing/fakes.ts";
+import { runPastPauses } from "./testing/pauses.ts";
 import { historyOf, oneStep, plan, tell, until } from "./testing/requests.ts";
 import { historyOfBodies, parked, planned } from "./testing/stored.ts";
 
@@ -17,10 +18,12 @@ const noAnswer = () => {
 
 /** A stream that could not enter the trunk, and that the owner told to go on: it then merged. */
 async function resumedByOwner() {
-  const app = testApplication({ clock: handClock() });
+  const clock = handClock();
+  const app = testApplication({ clock });
   app.world.onIntegrate = noAnswer;
   await plan(app, id("nudged"), oneStep);
-  await runUntilIdle(app);
+  // The trunk is tried again after each pause of the policy before the stream stops for it.
+  await runPastPauses(app, clock);
   app.world.onIntegrate = () => undefined;
   await tell(app, id("nudged"), { type: "ResumeStream" });
   await runUntilIdle(app);
@@ -33,7 +36,7 @@ async function resumedByBoros() {
   const app = testApplication({ clock });
   app.world.onIntegrate = noAnswer;
   await plan(app, id("revisited"), oneStep);
-  await runUntilIdle(app);
+  await runPastPauses(app, clock);
   app.world.onIntegrate = () => undefined;
   clock.advance(REVISIT_WAIT_MS);
   await runUntilIdle(app);

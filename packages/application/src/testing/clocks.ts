@@ -7,8 +7,11 @@ export function tickingClock(startMs = 1_000): Clock {
   return { now: () => InstantSchema.parse(nowMs++) };
 }
 
+/** A clock that a test moves by hand. */
+export type HandClock = Clock & { advance: (ms: number) => void };
+
 /** A clock that a test moves by hand, for what depends on how much time went by. */
-export function handClock(startMs = 1_000): Clock & { advance: (ms: number) => void } {
+export function handClock(startMs = 1_000): HandClock {
   let nowMs = startMs;
   return {
     now: () => InstantSchema.parse(nowMs),

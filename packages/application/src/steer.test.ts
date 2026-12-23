@@ -2,6 +2,7 @@ import { PolicySchema, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { dispatch } from "./dispatch.ts";
 import { runUntilIdle, startReadyStreams } from "./run.ts";
+import { handClock } from "./testing/clocks.ts";
 import { type FakeEnding, TEST_POLICY, testApplication } from "./testing/fakes.ts";
 import { historyOf, oneStep, plan, statusOf, stream, tell, twoSteps, until } from "./testing/requests.ts";
 
@@ -100,6 +101,29 @@ describe("a stream that is cancelled while an agent works on it", () => {
     ]);
     // No gates and no commit: nobody waits for what the run did.
     expect(app.world.log).toEqual(["run stream-1 step 0 attempt 1"]);
+  });
+
+  it("is parked at once when its run waits for its next try after a failed one, and the run is not tried again", async () => {
+    const clock = handClock();
+    const app = testApplication({ clock });
+    app.world.onRun = () => {
+      throw new Error("The runtime did not answer.");
+    };
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+    expect(await pendingOf(app)).toMatchObject([
+      { effect: { kind: "ExecuteRun" }, retryAt: expect.any(Number) },
+    ]);
+
+    clock.advance(1);
+    await tell(app, stream, cancel);
+    // The store holds that the try is due from the cancel on, so a boros that starts again sees it too.
+    expect(await pendingOf(app)).toMatchObject([{ effect: { kind: "ExecuteRun" }, retryAt: clock.now() }]);
+    await runUntilIdle(app);
+
+    expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "cancelled" });
+    expect(app.world.requests).toHaveLength(1);
+    expect(await pendingOf(app)).toEqual([]);
   });
 
   it("never starts a run that was picked up before the cancel and had not started yet", async () => {

@@ -9,6 +9,7 @@ import { handClock } from "./testing/clocks.ts";
 import { TEST_PROJECT, type TestApplication, testApplication } from "./testing/fakes.ts";
 import { FakeInbox, waitingRequest } from "./testing/inbox.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
+import { runPastPauses } from "./testing/pauses.ts";
 import { historyOf, oneStep, plan, statusOf, stream, tell } from "./testing/requests.ts";
 import { RecordedTroubles } from "./testing/troubles.ts";
 import { spoil, TOO_LONG, WHY_TOO_LONG } from "./testing/unreadable.ts";
@@ -169,7 +170,8 @@ describe("a pass of the work, when the log of an open stream cannot be read", ()
       throw new Error("The remote did not answer.");
     };
     await plan(app, stream, oneStep);
-    await runUntilIdle(app);
+    // The trunk is tried again after each pause of the policy before the stream stops for it.
+    await runPastPauses(app, clock);
     expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "effect_failed" });
     expect(await nextWake(app)).toBeGreaterThan(clock.now());
 

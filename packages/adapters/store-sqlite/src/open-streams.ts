@@ -44,4 +44,4 @@ create index pending_effects on effects (position) where done = 0;
  */
 export const OPEN_STREAMS = "select stream from streams where open = 1 order by position";
 export const PENDING_EFFECTS =
-  "select id, stream, origin, body from effects where done = 0 order by position";
+  "select id, stream, origin, body, retry_at from effects where done = 0 order by position";

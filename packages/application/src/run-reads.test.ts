@@ -5,6 +5,7 @@ import { nextWake, runUntilIdle } from "./run.ts";
 import { handClock } from "./testing/clocks.ts";
 import { type TestApplication, testApplication } from "./testing/fakes.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
+import { runPastPauses } from "./testing/pauses.ts";
 import { oneStep, plan, statusOf, tell } from "./testing/requests.ts";
 
 const cancel = { type: "CancelStream", why: "The feature was dropped." } as const;
@@ -61,14 +62,16 @@ async function end(app: TestApplication, merged: number, cancelled: number, roun
  */
 async function installation(merged: number, cancelled: number) {
   const store = new MemoryStore();
-  const app = testApplication({ store, clock: handClock() });
+  const clock = handClock();
+  const app = testApplication({ store, clock });
   await end(app, merged, cancelled, "first");
 
   app.world.onIntegrate = () => {
     throw new Error("The remote did not answer.");
   };
   await plan(app, stopped, oneStep);
-  await runUntilIdle(app);
+  // Its effect is tried again after each pause of the policy before the stream stops for it.
+  await runPastPauses(app, clock);
   app.world.onRun = () => ({ kind: "postponed", until: LATER, why: "Out of quota." });
   await plan(app, held, oneStep);
   await runUntilIdle(app);
