@@ -27,26 +27,44 @@ function detailOf(gate: GateSpec, ended: Exclude<FakeGate, { kind: "passed" }>):
   return ended.printed.slice(-MAX_GATE_DETAIL_CHARS);
 }
 
-/** Like the real adapter, the gates run one after the other, and the first that does not pass ends the round. */
-export function walk(request: GateRequest, onGate: OnGate): GateOutcome {
-  const seen = seenBy(request);
-  for (const gate of request.gates) {
-    const ended = onGate(gate, seen, request);
-    if (ended.kind !== "passed") return { kind: "failed", gate: gate.name, detail: detailOf(gate, ended) };
-  }
-  return { kind: "passed" };
+/**
+ * Where a round keeps how a gate ended, as the real adapter names the folder of the gate: the name
+ * of the round, the position of the gate and its name, with only the characters a folder may have.
+ */
+function placeOf(request: GateRequest, gate: GateSpec, position: number): string {
+  const { stream, id } = request.ref;
+  return JSON.stringify([stream, id, position, gate.name.replaceAll(/[^A-Za-z0-9_-]/g, "-")]);
 }
 
-/** The outcome of every round that was answered, by its name: like the real adapter, a round asked again is not run twice. */
-export class RememberedRounds {
-  private readonly outcomes = new Map<string, GateOutcome>();
+/** What a round asks of a gate, as the real adapter writes it: the command, its time limit, the variables of the project and the container. */
+function askedOf(request: GateRequest, gate: GateSpec): string {
+  return JSON.stringify([gate.command, gate.timeoutMs, request.environment, request.inContainer?.container]);
+}
 
-  answer(request: GateRequest, run: (request: GateRequest) => GateOutcome): GateOutcome {
-    const name = JSON.stringify([request.ref.stream, request.ref.id]);
-    const kept = this.outcomes.get(name);
-    if (kept) return kept;
-    const outcome = run(request);
-    this.outcomes.set(name, outcome);
-    return outcome;
+/**
+ * How the gate at each place of each round ended, and what it had been asked. Like the real
+ * adapter, a round asked again goes on from where it was: a gate that ended and is asked the same
+ * is not run again. A place that is now asked something else forgets what it held before any gate
+ * runs, so going back to the earlier ask runs the gate anew. A place that the round no longer goes
+ * through keeps what it holds, as the adapter keeps the evidence of a gate that ended.
+ */
+export class RememberedGates {
+  private readonly kept = new Map<string, { readonly asked: string; readonly ended: FakeGate }>();
+
+  /** The gates run one after the other, and the first that does not pass ends the round. */
+  walk(request: GateRequest, onGate: OnGate): GateOutcome {
+    const seen = seenBy(request);
+    const placed = request.gates.map((gate, index) => ({
+      gate,
+      place: placeOf(request, gate, index + 1),
+      asked: askedOf(request, gate),
+    }));
+    for (const { place, asked } of placed) if (this.kept.get(place)?.asked !== asked) this.kept.delete(place);
+    for (const { gate, place, asked } of placed) {
+      const ended = this.kept.get(place)?.ended ?? onGate(gate, seen, request);
+      this.kept.set(place, { asked, ended });
+      if (ended.kind !== "passed") return { kind: "failed", gate: gate.name, detail: detailOf(gate, ended) };
+    }
+    return { kind: "passed" };
   }
 }

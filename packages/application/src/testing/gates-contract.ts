@@ -118,6 +118,45 @@ export function describeGateRunner(name: string, make: () => GatesUnderTest | Pr
       expect(await under.ran("tests")).toBe(1);
     });
 
+    it("answers a round asked again under the same name with other gates by the gates it now has", async () => {
+      const under = await make();
+      const asked = round(under, [under.passing("lint"), under.refusing("tests", "1 test failed")]);
+      expect((await under.gates.run(asked)).kind).toBe("failed");
+
+      const otherCommand = { ...asked, gates: [under.passing("lint"), under.passing("tests")] };
+      expect(await under.gates.run(otherCommand)).toEqual({ kind: "passed" });
+      const otherGate = { ...asked, gates: [under.passing("lint"), under.passing("quick")] };
+      expect(await under.gates.run(otherGate)).toEqual({ kind: "passed" });
+
+      expect(await under.ran("lint")).toBe(1);
+      expect(await under.ran("tests")).toBe(2);
+      expect(await under.ran("quick")).toBe(1);
+    });
+
+    it("runs anew a gate that is asked its earlier command again, after another under the same name", async () => {
+      const under = await make();
+      const asked = round(under, [under.refusing("tests", "1 test failed")]);
+      const first = await under.gates.run(asked);
+      expect(first.kind).toBe("failed");
+      expect(await under.gates.run({ ...asked, gates: [under.passing("tests")] })).toEqual({
+        kind: "passed",
+      });
+
+      expect(await under.gates.run(asked)).toEqual(first);
+      expect(await under.ran("tests")).toBe(3);
+    });
+
+    it("does not run again a gate that ended, left the round and is asked the same when it comes back", async () => {
+      const under = await make();
+      const asked = round(under, [under.passing("old")]);
+      await under.gates.run(asked);
+      await under.gates.run({ ...asked, gates: [under.passing("new")] });
+
+      expect(await under.gates.run(asked)).toEqual({ kind: "passed" });
+      expect(await under.ran("old")).toBe(1);
+      expect(await under.ran("new")).toBe(1);
+    });
+
     it("runs the same gates again under another name, or under the same name in another stream", async () => {
       const under = await make();
       const asked = round(under, [under.passing("tests")]);
