@@ -421,5 +421,7 @@ The store, the workspaces, what starts a run, what carries one out and the inbox
 contract suite, which the adapter and the fake of the tests both pass: `describeWorkStore`,
 `describeWorkspaces`, `describeAgentRuntime`, `describeVendorRuntime` and `describeInbox`. So a use
 case that works against the world in memory is not contradicted by git or by the database.
+`GateRunner`, `Notifier`, `CodeMap`, `UnderWay` and `RemoteChecks` have one adapter and a double
+each, and no contract suite yet: nothing holds those doubles to what the adapter does.
 
 `docs/adr/0009-effects-run-at-least-once.md` has the reasons and the case that led to the last rule.

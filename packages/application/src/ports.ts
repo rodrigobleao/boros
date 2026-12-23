@@ -174,7 +174,8 @@ export interface Workspaces {
   /**
    * Takes the stream into the trunk, or says why it could not. Only `verified`, the commit that
    * passed the gates, may enter. If the branch is at another commit, for example because a process
-   * died right after rebasing it, the answer is `rebased` and the gates run again.
+   * died right after rebasing it, the answer is `rebased` and the gates run again. A stream that
+   * entered gives its workspace back: it never works again, and can no longer be located.
    */
   integrate(project: ProjectConfig, stream: StreamId, verified: CommitId): Promise<IntegrationOutcome>;
 }
