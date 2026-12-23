@@ -1,6 +1,9 @@
 import type { CommitId, EffectId, IntegrationOutcome, StreamId } from "@boros/kernel";
-import type { MarkLeft, WorkspaceRef } from "../ports.ts";
+import type { CodeMapRequest, MarkLeft, WorkspaceRef } from "../ports.ts";
 import { changeBetween, type Files, MemoryRepository, said } from "./memory-repository.ts";
+
+/** What a map of a folder in memory says first when it was cut: a map that is cut says so, as the port asks. */
+const CUT_NOTICE = "Cut to fit:";
 
 /** The start of a line that git writes before or after the two versions of a clash. */
 const MARK_LINE = /^(<{7}|>{7}) /;
@@ -43,6 +46,23 @@ export class MemoryWorkspaces {
   /** What a file of a folder says, or nothing when it is not there. */
   read(folder: string, path: string): string | undefined {
     return this.heldIn(folder).get(path);
+  }
+
+  /** Every file that a folder holds now, path and content, or nothing for a folder that is not there. */
+  filesIn(folder: string): Files | undefined {
+    return this.folders.get(folder);
+  }
+
+  /**
+   * The map of a project as a folder in memory gives it: a line that names the project, and a line
+   * for each file of the folder. A map that does not fit is cut, and says so first. It fails for a
+   * folder that is not there.
+   */
+  mapOf({ project, workspace, maxChars }: CodeMapRequest): string {
+    const files = this.filesIn(workspace.path);
+    if (!files) throw new Error(`The workspace ${workspace.path} is not there.`);
+    const whole = [`The project ${project.id} is one module.`, ...files.keys()].join("\n");
+    return (whole.length <= maxChars ? whole : `${CUT_NOTICE} ${whole}`).slice(0, maxChars);
   }
 
   /** The candidate of a stream that the remote holds for its checks, or nothing. */

@@ -33,6 +33,7 @@ import {
 } from "../run-contract.ts";
 import { FakeCandidates } from "./candidates.ts";
 import { APPROVED, DIAGNOSED, endingOf, type FakeEnding, ONE_STEP } from "./endings.ts";
+import { type OnGate, RememberedGates } from "./gate-rounds.ts";
 import { MemoryRepository } from "./memory-repository.ts";
 import { MemoryWorkspaces } from "./memory-workspaces.ts";
 
@@ -56,7 +57,10 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   /** Every piece of work that was told to stop, and what a boros that died left under way outside. */
   readonly stopped: Work[] = [];
   left: Work[] = [];
-  /** Every notice that was delivered, in order. A notice delivered twice is here twice. */
+  /**
+   * Every notice that was delivered, in order, to a project that wants notices. A notice delivered
+   * twice is here twice; one announced for a project with no notices is not here at all.
+   */
   readonly notices: Notice[] = [];
   /** What delivering a notice does besides being recorded: nothing, unless a test makes it fail. */
   onNotice: (notice: Notice) => void = () => {};
@@ -74,8 +78,8 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   readonly madeBy: (string | undefined)[] = [];
   /** Every map that was asked for, as it was asked. A map that was made twice is here twice. */
   readonly maps: CodeMapRequest[] = [];
-  /** The map of a project: one line that names it, unless a test says otherwise or makes it fail. */
-  onMap: (request: CodeMapRequest) => string = ({ project }) => `The project ${project.id} is one module.`;
+  /** The map of a project, made from its folder in memory, unless a test says otherwise or makes it fail. */
+  onMap: (request: CodeMapRequest) => string = (request) => this.memory.mapOf(request);
   onRun: (request: RunRequest) => FakeEnding | Promise<FakeEnding> = () => ({
     kind: "succeeded",
     summary: "done",
@@ -98,7 +102,13 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
    * its runs wrote: ordinary code, which the usual policy does not send to review.
    */
   onChange: ((stream: StreamId) => Change) | undefined = undefined;
-  onGates: (request: GateRequest) => GateOutcome = () => ({ kind: "passed" });
+  /** What each gate of a round does, given what its command would see: it passes, unless a test says otherwise. */
+  onGate: OnGate = () => ({ kind: "passed" });
+  /**
+   * What a round answers: its gates in order through `onGate`, each run once for what it is asked,
+   * unless a test scripts the whole round, which then answers every ask itself.
+   */
+  onGates: (request: GateRequest) => GateOutcome = (request) => this.answered.walk(request, this.onGate);
   /** What the trunk answers a stream, when a test says so in place of the repository. */
   onIntegrate: (stream: StreamId) => IntegrationOutcome | undefined = () => undefined;
   /** The marks of a clash that are left, when a test says so in place of the files of the workspace. */
@@ -108,6 +118,7 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   /** Whether a run that ended is found again, as with a runtime that keeps its reports on disk. */
   remembers = true;
   private readonly reports = new Map<string, RunReport>();
+  private readonly answered = new RememberedGates();
   /** Whether a run that is told to stop says what it consumed first, as a runtime that listens does. */
   listens = true;
   /** The runs that are under way, each with the way to end it: with a last word, or as a process that was killed. */
@@ -250,7 +261,8 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
     return this.onMap(request);
   }
 
-  async announce(_project: ProjectConfig, notice: Notice): Promise<void> {
+  async announce(project: ProjectConfig, notice: Notice): Promise<void> {
+    if (!project.notices) return;
     this.onNotice(notice);
     this.notices.push(notice);
   }

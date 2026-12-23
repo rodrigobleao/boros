@@ -18,6 +18,8 @@ export const TEST_PROJECT: ProjectConfig = ProjectConfigSchema.parse({
   organization: "acme",
   repository: "/repositories/shop.git",
   gates: [{ name: "tests", command: ["run-the-tests"] }],
+  // A reserved example domain: the world in memory records the notices and never sends them.
+  notices: { url: "https://notices.example/shop" },
 });
 
 export function directoryOf(...projects: ProjectConfig[]): ProjectDirectory {

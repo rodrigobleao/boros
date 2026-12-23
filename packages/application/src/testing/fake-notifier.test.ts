@@ -1,0 +1,31 @@
+import { ProjectConfigSchema } from "../project.ts";
+import { FakeWorld, TEST_PROJECT } from "./fakes.ts";
+import { describeNotifier } from "./notifier-contract.ts";
+
+describeNotifier("the world in memory", () => {
+  const world = new FakeWorld();
+  const refused = () => {
+    throw new Error("The target refuses the notice.");
+  };
+  return {
+    notifier: world,
+    project: TEST_PROJECT,
+    silent: ProjectConfigSchema.parse({
+      id: "quiet",
+      organization: "acme",
+      repository: "/repositories/quiet.git",
+    }),
+    delivered: () => world.notices,
+    refuse: () => {
+      world.onNotice = refused;
+    },
+    away: () => {
+      world.onNotice = () => {
+        throw new Error("The target cannot be reached.");
+      };
+    },
+    restore: () => {
+      world.onNotice = () => {};
+    },
+  };
+});

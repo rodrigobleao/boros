@@ -21,6 +21,13 @@ function noticing(id: string, secretVariable?: string): Installed["projects"][nu
   });
 }
 
+/** A project that wants no notices. */
+const QUIET = ProjectConfigSchema.parse({
+  id: "blog",
+  organization: "acme",
+  repository: "/repositories/blog.git",
+});
+
 const NONE: Installed = { projects: [] };
 const SIGNED: Installed = { projects: [noticing("shop", "SHOP_SECRET")] };
 
@@ -167,7 +174,7 @@ describe("a look at the variables that the service is started with", () => {
 
   it("is as before for a project with notices and no secret, and for one without notices", async () => {
     installed("<plist/>");
-    const projects = [noticing("shop"), TEST_PROJECT];
+    const projects = [noticing("shop"), QUIET];
     expect(await new ServiceCheckup(bench.machine(RUNNING)).examine({ projects })).toEqual([
       { name: "service", status: "ok", seen: "The service is installed and running, as process 4711." },
     ]);
