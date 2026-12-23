@@ -276,3 +276,7 @@ stops in the code and the documents that show it.
 
 Agents that work here read [AGENTS.md](AGENTS.md). [The glossary](docs/glossary.md) holds the fifteen words
 of boros, and [the parity contract](docs/parity/capabilities.yaml) what becomes of each thing 0.4 did.
+
+## Licence
+
+boros is under the [Apache License, Version 2.0](LICENSE).

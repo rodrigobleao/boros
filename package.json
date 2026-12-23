@@ -2,6 +2,7 @@
   "name": "boros",
   "private": true,
   "description": "A thin, deterministic control plane over coding agents.",
+  "license": "Apache-2.0",
   "type": "module",
   "packageManager": "pnpm@12.26.0",
   "engines": {

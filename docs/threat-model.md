@@ -148,7 +148,7 @@ Each of these is a decision to take before boros works for people who do not tru
   clock while the line waits between two readings, so the check before the next reading ends it, and
   no test ends a line by the check after a reading. It is left so on purpose, with no code or test
   changed here.
-- **Releases are not signed**, there is no statement of where a build came from, and the repository has
-  no licence yet. Thirteen packages of the list name no licence in a form a program reads.
+- **Releases are not signed**, and there is no statement of where a build came from. Thirteen packages
+  of the list name no licence in a form a program reads.
 - **A database on another machine** is reached by the address that the owner gives. Whether that
   connection is encrypted is in that address, and boros does not insist on it.
