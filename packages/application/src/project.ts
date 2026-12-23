@@ -76,7 +76,7 @@ const MAX_LABEL_CHARS = 50;
 const MAX_ISSUE_AUTHORS = 20;
 
 export const GateSpecSchema = z
-  .object({
+  .strictObject({
     name: GateNameSchema,
     command: z.array(z.string().min(1).max(MAX_COMMAND_PART_CHARS)).min(1).max(MAX_COMMAND_PARTS),
     timeoutMs: z
@@ -146,9 +146,11 @@ export type Container = z.infer<typeof ContainerSchema>;
 /**
  * What boros needs to know about a project to work on it.
  * `repository` is the bare repository that boros owns. It never touches anyone's working copy.
+ * A key that is not declared here is refused, at the top of the file and in each gate, so a typing
+ * mistake is not a setting that does nothing.
  */
 export const ProjectConfigSchema = z
-  .object({
+  .strictObject({
     id: ProjectIdSchema,
     organization: OrganizationIdSchema,
     repository: z.string().min(1),

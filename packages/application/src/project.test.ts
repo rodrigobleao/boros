@@ -75,6 +75,72 @@ describe("the map of a project", () => {
   });
 });
 
+describe("a key of a project file that boros does not know", () => {
+  it("is refused at the top of the file, and the refusal names it", () => {
+    const issues = ProjectConfigSchema.safeParse({ ...shop, codemap: "builtin" }).error?.issues;
+    expect(issues).toEqual([
+      expect.objectContaining({ code: "unrecognized_keys", keys: ["codemap"], path: [] }),
+    ]);
+  });
+
+  it.each([["gates"], ["setup"]])("is refused in a gate of %s, and the refusal names it", (list) => {
+    const gate = { name: "tests", command: ["run-the-tests"], timeout: 60_000 };
+    const issues = ProjectConfigSchema.safeParse({ ...shop, [list]: [gate] }).error?.issues;
+    expect(issues).toEqual([
+      expect.objectContaining({ code: "unrecognized_keys", keys: ["timeout"], path: [list, 0] }),
+    ]);
+  });
+});
+
+describe("a project file that holds every key boros knows", () => {
+  const credentials = ["gh", "auth", "git-credential"];
+  const everything = {
+    ...shop,
+    trunk: "develop",
+    remote: { url: "https://github.com/acme/shop.git", branch: "main", credentials },
+    gates: [{ name: "tests", command: ["run-the-tests"], timeoutMs: 60_000, certain: true }],
+    setup: [{ name: "install", command: ["pnpm", "install"], timeoutMs: 120_000, certain: false }],
+    container: {
+      image: "shop-checks:3",
+      user: "ana",
+      prepare: [["pnpm", "install"]],
+      memoryMb: 512,
+      cpus: 2,
+    },
+    environment: { STORE_DIR: "/caches/shop" },
+    notices: { url: "https://hooks.acme.test/boros", secretVariable: "SHOP_SECRET", format: "chat" },
+    codeMap: "builtin",
+    issues: { repository: "acme/shop", label: "boros", authors: ["ana"] },
+    checks: { repository: "acme/shop", timeoutMinutes: 30, certain: ["tests"] },
+  };
+
+  it("is read as it is written", () => {
+    expect(ProjectConfigSchema.parse(everything)).toEqual(everything);
+  });
+
+  it("keeps the defaults of what it leaves out", () => {
+    const fewest = {
+      ...shop,
+      remote: { url: "https://github.com/acme/shop.git", credentials },
+      gates: [{ name: "tests", command: ["run-the-tests"] }],
+      setup: [{ name: "install", command: ["pnpm", "install"] }],
+      container: { image: "shop-checks:3" },
+      notices: { url: "https://hooks.acme.test/boros" },
+      checks: { repository: "acme/shop" },
+    };
+    expect(ProjectConfigSchema.parse(fewest)).toEqual({
+      ...fewest,
+      trunk: "main",
+      gates: [{ name: "tests", command: ["run-the-tests"], timeoutMs: 300_000, certain: false }],
+      setup: [{ name: "install", command: ["pnpm", "install"], timeoutMs: 300_000, certain: false }],
+      container: { image: "shop-checks:3", prepare: [] },
+      environment: {},
+      notices: { url: "https://hooks.acme.test/boros", format: "boros" },
+      checks: { repository: "acme/shop", timeoutMinutes: 60, certain: [] },
+    });
+  });
+});
+
 const kept = { url: "https://github.com/acme/shop.git", credentials: ["gh", "auth", "git-credential"] };
 const asked = { repository: "acme/shop", label: "boros", authors: ["ana"] };
 
