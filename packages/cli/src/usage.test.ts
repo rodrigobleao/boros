@@ -1,0 +1,53 @@
+import { ProjectConfigSchema } from "@boros/application";
+import { describe, expect, it } from "vitest";
+import { USAGE } from "./constants.ts";
+
+/** The line that opens the keys of a project file in the usage text. */
+const KEYS_HEADING = "  A project file is a JSON document that may name:";
+
+/** Where the meaning of a command, or of a key, starts on its line. */
+const MEANING_COLUMN = 26;
+
+const LINES = USAGE.split("\n");
+
+/** The lines of the usage text from the heading of the keys of a project file to the end. */
+function keysSection(): string[] {
+  const start = LINES.indexOf(KEYS_HEADING);
+  expect(start).toBeGreaterThan(0);
+  return LINES.slice(start + 1);
+}
+
+/** The key that a line names as its first word, in the layout of the commands, if it names one. */
+function keyOf(line: string): string | undefined {
+  const named = /^ {2}(\S+) +\S/.exec(line);
+  const key = named?.[1];
+  if (key === undefined || line.slice(0, MEANING_COLUMN).trim() !== key) return undefined;
+  return line.charAt(MEANING_COLUMN) === " " ? undefined : key;
+}
+
+describe("the usage text", () => {
+  it("starts with how boros is called", () => {
+    expect(LINES[0]).toMatch(/^usage: boros <command> --project <project\.json>/);
+  });
+
+  it("names every key of a project file on a line of its own, and nothing else", () => {
+    const keys = Object.keys(ProjectConfigSchema.unwrap().shape);
+    const named = keysSection().flatMap((line) => keyOf(line) ?? []);
+    expect(keys.length).toBeGreaterThan(0);
+    expect(named).toEqual(keys);
+  });
+
+  it("says where the whole description of a project file is", () => {
+    const tail = keysSection().join(" ").replace(/\s+/g, " ");
+    expect(tail).toContain(
+      "The whole description is the schema of the project file, ProjectConfigSchema in packages/application/src/project.ts.",
+    );
+  });
+
+  it("keeps the lines of the keys within the width of its first line", () => {
+    const width = LINES[0]?.length ?? 0;
+    const section = keysSection();
+    expect(section.length).toBeGreaterThan(0);
+    for (const line of section) expect(line.length).toBeLessThanOrEqual(width);
+  });
+});

@@ -77,4 +77,26 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
                             --name <who> [--days <n>] [--access <access.yaml>]
                             whoever holds it may do everything the API does
                             a role is viewer, requester or admin
+
+  A project file is a JSON document that may name:
+
+  id                      the name of the project, as boros and its API call it
+  organization            the organization that the project belongs to
+  repository              the bare repository that boros owns, never anyone's working copy
+  trunk                   the main branch of that repository, main when left out
+  remote                  where the project is kept besides that repository, and the
+                          program that hands git its secret
+  gates                   the commands that a change must pass before it enters the trunk
+  setup                   commands that make a workspace ready, before a run and before
+                          each round of gates
+  container               an image of the machine that the gates run in, with no network
+  environment             variables for the commands and the agent, never a secret
+  notices                 the address where boros tells that a stream is over
+  codeMap                 a map of the project for whoever plans a request of it
+  issues                  the GitHub issues where work is asked, by label and by author
+  checks                  the checks that the workflows of a GitHub repository run, which
+                          a stream must pass there too
+
+  The whole description is the schema of the project file, ProjectConfigSchema in
+  packages/application/src/project.ts.
 `;
