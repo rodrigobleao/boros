@@ -162,20 +162,28 @@ export async function runUntilIdle(app: Application, asked: () => Promise<unknow
  * a reason outside its work, whichever comes first.
  * A stream waits for its runtime before a run, and a change waits for its reviewer, and both say
  * so in their state. Nothing when nothing waits.
+ *
+ * `looked` is the instant from which the work last looked for something to do: now, when nobody
+ * says. Whoever worked meanwhile hands in the instant before that work, so an instant that came
+ * while it worked is answered, and not taken for one that the work already saw.
  */
-export function nextWake(app: Pick<Application, "store" | "clock" | "policy">): Promise<Instant | undefined> {
+export function nextWake(
+  app: Pick<Application, "store" | "clock" | "policy">,
+  looked?: Instant,
+): Promise<Instant | undefined> {
   const now = app.clock.now();
+  const since = looked ?? now;
   return app.store.transaction(async (tx) => {
     const open = await openIn(tx);
     // A hold that ended after the last pass looked for what to start is a wake now: without it,
     // the work would end with that stream still waiting for a runtime that already takes work.
     const startable = new Set(selectStartable(open, app.policy, now));
     if (open.some(({ id, state }) => startable.has(id) && "hold" in state && state.hold)) return now;
-    const released = nextRelease(open, now);
+    const released = nextRelease(open, since);
     const revisits = revisitsOf(app, open)
       .map(({ at }) => at)
-      .filter((at) => at > now);
-    const retries = await retriesIn(tx, now);
+      .filter((at) => at > since);
+    const retries = await retriesIn(tx, since);
     const instants = [...(released === undefined ? [] : [released]), ...retries, ...revisits];
     return instants.length === 0 ? undefined : InstantSchema.parse(Math.min(...instants));
   });

@@ -1,4 +1,4 @@
-import { MS_PER_MINUTE, PolicySchema } from "@boros/kernel";
+import { InstantSchema, MS_PER_MINUTE, PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { nextWake, revisitStopped, runUntilIdle } from "./run.ts";
 import { handClock } from "./testing/clocks.ts";
@@ -57,6 +57,16 @@ describe("a stream that stopped for a reason outside its work", () => {
     clock.advance(WAIT_MS);
     await revisitStopped(app);
     expect((await statusOf(app, stream)).status).toBe("integrating");
+  });
+
+  it("is a reason to work at once for whoever last looked before its wait ended, also when that instant is past", async () => {
+    const { app, clock } = await stoppedOutside();
+    const stopped = (await historyOf(app, stream)).at(-1)?.meta.occurredAt ?? 0;
+    const due = InstantSchema.parse(stopped + WAIT_MS);
+    clock.advance(due + MS_PER_MINUTE - clock.now());
+
+    expect(await nextWake(app, InstantSchema.parse(due - 1))).toBe(due);
+    expect(await nextWake(app, due)).toBeUndefined();
   });
 
   it("is no reason to wake at the very instant its wait ends: that instant is now", async () => {

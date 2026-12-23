@@ -302,10 +302,12 @@ export async function workUntilTold(app: Application, shift: Shift): Promise<voi
       if (shift.afterFailure !== "goesOn") throw failure;
       wrong.push(saidBy(failure));
     };
+    // Read before the work: a runtime that takes work again while the work looks elsewhere is then not slept through.
+    const since = app.clock.now();
     // Work that failed may have left an effect going: the entry point gets its idle moment only after work that ended well.
     const idle = runUntilIdle(app, shift.asked).then(() => shift.whenIdle?.());
     const again = await idle.catch(noted);
-    const wake = earliest(await nextWake(app).catch(noted), again);
+    const wake = earliest(await nextWake(app, since).catch(noted), again);
     // Told each time, also when nothing failed: that is how a trouble of the work is known to be over.
     app.troubles.tell(THE_WORK, wrong);
     const ms = wake === undefined ? undefined : Math.max(0, wake - app.clock.now());

@@ -40,6 +40,7 @@ export function patchSince(root: string, since: string): string {
     const fork = git(root, ["merge-base", "HEAD", since]).trim();
     git(root, ["read-tree", "HEAD"], env);
     git(root, ["add", "--all"], env);
+    // unobservable: the index of its own holds all that the folder holds, so the patch from the folder is the same one
     return git(root, ["diff", "--cached", ...PLAIN, LINE_BY_LINE, fork], env);
   } finally {
     rmSync(home, { recursive: true, force: true });

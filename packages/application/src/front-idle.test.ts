@@ -61,6 +61,29 @@ describe("the idle moment of an entry point", () => {
     expect((await streamOf(app, TEST_PROJECT, books))?.state.status).toBe("merged");
   });
 
+  it("is followed by work at once when a runtime on hold takes work again while it goes on", async () => {
+    const clock = handClock(1_000);
+    const app = testApplication({ clock });
+    const held: FakeEnding = { kind: "postponed", until: InstantSchema.parse(1_500), why: "Out of quota." };
+    app.world.onRun = () => (clock.now() < 1_500 ? held : done);
+    await askForWork(app, ana, request);
+    const waits: unknown[] = [];
+
+    await workUntilTold(app, {
+      before: nothing,
+      // The first idle moment lasts until after the runtime takes work again.
+      whenIdle: () => {
+        if (clock.now() < 1_500) clock.advance(600);
+        return undefined;
+      },
+      wait: (ms) => waits.push(ms) < 2,
+    });
+
+    // No wait for a word from outside, which may never come: the work goes on, and then nothing is left.
+    expect(waits).toEqual([0, undefined]);
+    expect((await streamOf(app, TEST_PROJECT, books))?.state.status).toBe("merged");
+  });
+
   it("does not come after work that failed, which may have left an effect going", async () => {
     const store = new MemoryStore();
     const state = { broken: false };
