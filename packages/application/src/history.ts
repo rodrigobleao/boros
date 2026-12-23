@@ -152,6 +152,15 @@ export function lastFindings(history: readonly StoredEvent[]): readonly Finding[
 }
 
 /**
+ * Whether the change of a stream, as it was last assessed, changes no file: its author says that
+ * the trunk already did what was asked. No when the change was never assessed.
+ */
+export function changedNothing(history: readonly StoredEvent[]): boolean {
+  const assessed = history.findLast((event) => event.body.type === "ChangeAssessed");
+  return assessed?.body.type === "ChangeAssessed" && assessed.body.files === 0;
+}
+
+/**
  * The refusals of the gates that were asked again and did not repeat: the same work passed in the
  * end. A check that does this does not always give the same answer. The policy allows more than one
  * new round, so every refusal of the unbroken run that ends in a pass counts, not only the last. A

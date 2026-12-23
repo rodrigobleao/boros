@@ -17,6 +17,8 @@ export type ReviewBriefInput = {
   readonly judges?: Judges | undefined;
   /** What a check printed when it refused this change once, and then passed on the same files. */
   readonly flaked?: GateFailure | undefined;
+  /** Whether the change changes no file: its author says that the trunk already does what was asked. */
+  readonly changedNothing?: boolean;
 };
 
 const FRAME =
@@ -80,6 +82,14 @@ function flakedCheck(flaked: GateFailure | undefined): string {
   ].join("\n");
 }
 
+/**
+ * A change that changes no file says that the request already held. There is no diff to read, so
+ * the claim is the whole of the work, and an agent that makes it wrongly would close the request
+ * with nothing done. The reviewer is asked to check the claim against the code, part by part.
+ */
+const CHANGED_NOTHING =
+  "This stream changed no file, so the diff is empty. Its author says that the trunk already does what was asked. The one question of this review is whether the trunk already does all of what the request asks. Answer approve only when every part of the request is already done in the code. Otherwise answer reject, with one finding for each part that is not done, each naming the place in the code, its path and its line when there is one, that does that part or where it is missing.";
+
 function checked(gates: readonly GateSpec[]): string {
   if (gates.length === 0) return "No automatic check ran on this change.";
   const names = gates.map((gate) => gate.name).join(", ");
@@ -100,6 +110,7 @@ export function reviewBriefOf(input: ReviewBriefInput): string {
     `What the change is for:\n${intent}`,
     `The steps it was meant to carry out:\n${numbered}`,
     `See the whole change with: git diff ${trunk}...HEAD\nIts risk tier is ${tier}.`,
+    input.changedNothing ? CHANGED_NOTHING : "",
     checked(gates),
     flakedCheck(input.flaked),
     ownJudges(input.judges),

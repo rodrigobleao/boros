@@ -1,0 +1,98 @@
+import { PolicySchema } from "@boros/kernel";
+import { describe, expect, it } from "vitest";
+import { GateSpecSchema } from "./project.ts";
+import { type ReviewBriefInput, reviewBriefOf } from "./review-brief.ts";
+import { runUntilIdle } from "./run.ts";
+import { TEST_POLICY, testApplication } from "./testing/fakes.ts";
+import { oneStep, plan, statusOf, stream } from "./testing/requests.ts";
+
+const change: ReviewBriefInput = {
+  intent: "Let readers search the catalogue by author.",
+  steps: ["Add the search endpoint"],
+  tier: "T0",
+  trunk: "main",
+  gates: [GateSpecSchema.parse({ name: "tests", command: ["pnpm", "test"] })],
+  guidance: "Leave style to the linter.\n",
+};
+
+const EMPTY_DIFF = "This stream changed no file, so the diff is empty.";
+const ONE_QUESTION =
+  "The one question of this review is whether the trunk already does all of what the request asks.";
+const EACH_PART =
+  "Answer approve only when every part of the request is already done in the code. Otherwise answer reject, with one finding for each part that is not done, each naming the place in the code, its path and its line when there is one, that does that part or where it is missing.";
+
+const reviewer = { runtime: "other-family", model: "reader" };
+const withReviewer = PolicySchema.parse({
+  ...TEST_POLICY,
+  routes: { ...TEST_POLICY.routes, review: reviewer },
+});
+const nothing = () => ({ paths: [], lines: 0 });
+const something = () => ({ paths: ["src/search.ts", "package.json"], lines: 12 });
+const finding = {
+  path: "src/search.ts",
+  line: 3,
+  problem: "Nothing filters the books by author.",
+  evidence: "GET /books?author=Woolf returns every book.",
+};
+
+describe("the brief of a review", () => {
+  it("of a change that changes no file says the diff is empty and asks whether the trunk already does it all", async () => {
+    const opening = reviewBriefOf({ ...change, changedNothing: true });
+    expect(opening).toContain(
+      `git diff main...HEAD\nIts risk tier is T0.\n\n${EMPTY_DIFF} Its author says that the trunk already does what was asked. ${ONE_QUESTION} ${EACH_PART}\n\nThese checks`,
+    );
+  });
+
+  it("of a change that changes files says nothing of an empty diff", async () => {
+    for (const opening of [reviewBriefOf(change), reviewBriefOf({ ...change, changedNothing: false })]) {
+      expect(opening).not.toContain(EMPTY_DIFF);
+      expect(opening).not.toContain(ONE_QUESTION);
+      expect(opening).toContain("Its risk tier is T0.\n\nThese checks");
+    }
+  });
+});
+
+describe("the reviewer of a change that changes no file", () => {
+  it("is told that the stream changed nothing and asked whether the trunk already does it all", async () => {
+    const app = testApplication({ policy: withReviewer });
+    app.world.onChange = nothing;
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    const [review] = app.world.requests.filter((request) => request.purpose === "review");
+    expect(review?.brief.opening).toContain(EMPTY_DIFF);
+    expect(review?.brief.opening).toContain(ONE_QUESTION);
+    expect(review?.brief.opening).toContain(EACH_PART);
+    expect((await statusOf(app, stream)).status).toBe("merged");
+  });
+
+  it("sends a rejection back to the writer, and is not told it again when the work now changes files", async () => {
+    const app = testApplication({ policy: withReviewer });
+    let assessed = 0;
+    app.world.onChange = () => (++assessed === 1 ? nothing() : something());
+    let reviews = 0;
+    app.world.onReview = () =>
+      ++reviews === 1 ? { verdict: "reject", findings: [finding] } : { verdict: "approve", findings: [] };
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    const fix = app.world.requests[2];
+    expect(fix?.access).toBe("write");
+    expect(fix?.brief.followUp).toContain("1. src/search.ts:3: Nothing filters the books by author.");
+    const [first, second] = app.world.requests.filter((request) => request.purpose === "review");
+    expect(first?.brief.opening).toContain(EMPTY_DIFF);
+    expect(second?.brief.opening).not.toContain(EMPTY_DIFF);
+    expect((await statusOf(app, stream)).status).toBe("merged");
+  });
+
+  it("is not told it when the change changes files", async () => {
+    const app = testApplication({ policy: withReviewer });
+    app.world.onChange = something;
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    const [review] = app.world.requests.filter((request) => request.purpose === "review");
+    expect(review?.brief.opening).toContain("Its risk tier is T2.");
+    expect(review?.brief.opening).not.toContain(EMPTY_DIFF);
+  });
+});

@@ -337,6 +337,8 @@ the change a risk tier, from the paths and the size, with the rules of the polic
 - Below the tier that the policy wants reviewed, the change goes to the trunk on the proof of its gates.
   A change that changes no file is the exception: it is read whatever its tier and whatever the policy
   says, because it claims that the trunk already does what was asked, and nothing else checks that.
+  The reviewer is told that the diff is empty and asked only whether the trunk does all of the request:
+  a rejection names, for each part that is not done, the place in the code where it is missing.
 - From that tier on, another model reads it first. The reviewer may change nothing, and only a finding
   with evidence sends the work back. The fix is read again against those findings. After the rounds of
   the policy the work goes once to the strongest model, and then the stream is parked.

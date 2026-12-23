@@ -9,7 +9,7 @@ import {
   type ReviewOutcome,
 } from "@boros/kernel";
 import { clip, clipTo, isolationFor, limitsOf, reportOf, waitUntil } from "./ask-runtime.ts";
-import { lastFindings } from "./history.ts";
+import { changedNothing, lastFindings } from "./history.ts";
 import type { Application, PendingEffect } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 import { reviewBriefOf } from "./review-brief.ts";
@@ -68,7 +68,7 @@ async function requestOf(
 ): Promise<RunRequest> {
   const { stream } = pending;
   const workspace = await app.workspaces.locate(project, stream);
-  const earlier = await app.store.transaction(async (tx) => lastFindings(await tx.eventsOf(stream)));
+  const history = await app.store.transaction((tx) => tx.eventsOf(stream));
   const opening = reviewBriefOf({
     intent: effect.intent,
     steps: effect.steps,
@@ -76,9 +76,10 @@ async function requestOf(
     trunk: project.trunk,
     gates: project.gates,
     guidance: app.skills.review,
-    earlier,
+    earlier: lastFindings(history),
     judges: effect.judges,
     flaked: effect.flaked,
+    changedNothing: changedNothing(history),
   });
   return {
     run: { stream, id: pending.id },
