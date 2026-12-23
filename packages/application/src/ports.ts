@@ -101,7 +101,10 @@ export interface WorkTransaction {
   completeEffect(id: EffectId): Awaitable<void>;
   /** Notes that carrying out the effect failed, and answers how many times it has failed so far. */
   countEffectFailure(id: EffectId): Awaitable<number>;
-  /** Every stream, in the order they were created. */
+  /**
+   * Every stream, in the order they were created: for a copy or a check of the whole store. The
+   * work does not read it, since it grows with every stream that ended.
+   */
   streams(): Awaitable<StreamId[]>;
   /** The streams of one project, in the order they were created. */
   streamsOf(origin: Origin): Awaitable<StreamId[]>;
