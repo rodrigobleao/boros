@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
@@ -6,7 +6,14 @@ import { StreamIdSchema } from "@boros/kernel";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { gitOutput } from "./git.ts";
 import { GitWorkspaces } from "./git-workspaces.ts";
-import { commitAt, createRepository, fileAt, messageAt, subjectsOf } from "./testing/index.ts";
+import {
+  commitAt,
+  commitLikeARun,
+  createRepository,
+  fileAt,
+  messageAt,
+  subjectsOf,
+} from "./testing/index.ts";
 
 const root = mkdtempSync(join(tmpdir(), "boros-git-seal-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -93,20 +100,22 @@ describe("sealing a step", () => {
   });
 });
 
-/** Commits everything in a workspace the way an agent would: with the git of the folder, under its own name. */
-async function commitLikeARun(path: string, message: string): Promise<void> {
-  await gitOutput(path, ["add", "--all"]);
-  await gitOutput(path, [
-    "-c",
-    "user.name=An agent",
-    "-c",
-    "user.email=agent@example.com",
-    "commit",
-    "--quiet",
-    "-m",
-    message,
-  ]);
-}
+describe("what the run told git to commit and the project ignores", () => {
+  it("is left out of the commit of the step, since no gate is shown such a file, and stays in the workspace", async () => {
+    const { path } = await workspaces.prepare(project, first);
+    writeFileSync(join(path, ".gitignore"), "*.log\n");
+    writeFileSync(join(path, "debug.log"), "noise\n");
+    await gitOutput(path, ["add", "--force", "debug.log"]);
+
+    const sealed = await workspaces.seal(project, first, label);
+
+    expect(await gitOutput(project.repository, ["ls-tree", "-r", "--name-only", sealed])).toBe(
+      ".gitignore\nREADME.md\nprices.txt",
+    );
+    expect(existsSync(join(path, "debug.log"))).toBe(true);
+    expect(await gitOutput(path, ["status", "--porcelain"])).toBe("");
+  });
+});
 
 describe("a run that committed its work by itself", () => {
   it("has its commit folded into the one commit of the step, which boros makes", async () => {
@@ -150,6 +159,20 @@ describe("a run that committed its work by itself", () => {
     expect(await fileAt(project.repository, "boros/stream-1", "endpoint.txt")).toBe(
       "GET /books\nGET /books/:id",
     );
+  });
+
+  it("ends where the step began, with no commit, when its commits add up to no change", async () => {
+    const { path } = await workspaces.prepare(project, first);
+    writeFileSync(join(path, "model.txt"), "a book\n");
+    await commitLikeARun(path, "I added this");
+    rmSync(join(path, "model.txt"));
+    await commitLikeARun(path, "and took it away again");
+
+    const sealed = await workspaces.seal(project, first, label);
+
+    expect(sealed).toBe(await commitAt(project.repository, "main"));
+    expect(await commitAt(project.repository, "boros/stream-1")).toBe(sealed);
+    expect(await gitOutput(path, ["status", "--porcelain"])).toBe("");
   });
 
   it("is sealed and taken into the trunk like any other, as the one commit of boros", async () => {

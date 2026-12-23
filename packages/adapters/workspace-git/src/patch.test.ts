@@ -10,11 +10,11 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
-import { StreamIdSchema } from "@boros/kernel";
+import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { gitOutput } from "./git.ts";
 import { GitWorkspaces } from "./git-workspaces.ts";
-import { commitAt, createRepository } from "./testing/index.ts";
+import { commitAt, commitLikeARun, createRepository } from "./testing/index.ts";
 
 /** Each of these tests runs a real git a few dozen times, beside the rest of the suite. */
 vi.setConfig({ testTimeout: 30_000 });
@@ -30,6 +30,7 @@ const first = { ask: 1, step: 0, attempt: 1, title: "Raise the price" };
 const CATALOGUE = Array.from({ length: 12 }, (_, line) => `book number ${line}\n`).join("");
 
 let cases = 0;
+let rounds = 0;
 let project: ProjectConfig;
 let workspaces: GitWorkspaces;
 
@@ -46,8 +47,14 @@ beforeEach(async () => {
   workspaces = new GitWorkspaces(join(folder, "workspaces"));
 });
 
+/** The file of what a stream changes, as a new round of gates is told of it. */
+async function fileOf(of: typeof stream, at = project): Promise<string> {
+  const round = EffectIdSchema.parse(`round-${++rounds}`);
+  return (await workspaces.candidate(at, of, round)).patch;
+}
+
 async function patchOf(of: typeof stream): Promise<string> {
-  return readFileSync(await workspaces.patch(project, of), "utf8");
+  return readFileSync(await fileOf(of), "utf8");
 }
 
 /** The lines of a patch that add or remove a line of a file, and the ones that name the files. */
@@ -56,7 +63,7 @@ function told(patch: string): string[] {
 }
 
 describe("what a stream changes, written as a patch", () => {
-  it("says what the workspace holds now against the trunk: what changed, what is new, what is gone, and not what is ignored", async () => {
+  it("says what the candidate holds against the trunk: what changed, what is new, what is gone, and not what is ignored", async () => {
     const { path } = await workspaces.prepare(project, stream);
     writeFileSync(join(path, "prices.txt"), "12\n");
     writeFileSync(join(path, "note.txt"), "not committed yet\n");
@@ -165,7 +172,7 @@ describe("what a stream changes, written as a patch", () => {
     const { path } = await workspaces.prepare(project, stream);
     writeFileSync(join(path, "kept.log"), "tracked all the same\n");
     await gitOutput(path, ["add", "--force", "kept.log"]);
-    await workspaces.seal(project, stream, first);
+    await commitLikeARun(path, "Keep the log");
     writeFileSync(join(path, "kept.log"), "changed\n");
     writeFileSync(join(path, "other.log"), "ignored and not tracked\n");
 
@@ -182,23 +189,12 @@ describe("what a stream changes, written as a patch", () => {
     expect(told(await patchOf(stream))).toEqual(["--- a/prices.txt", "+++ b/prices.txt", "-10", "+12"]);
   });
 
-  it("is written although a git that was killed left its lock behind", async () => {
-    const { path } = await workspaces.prepare(project, stream);
-    writeFileSync(join(path, "prices.txt"), "12\n");
-    const file = await workspaces.patch(project, stream);
-    writeFileSync(`${file}.index.lock`, "");
-
-    writeFileSync(join(path, "prices.txt"), "15\n");
-    expect(readFileSync(await workspaces.patch(project, stream), "utf8")).toContain("+15");
-    expect(readdirSync(dirname(file))).toEqual(["stream-1.patch"]);
-  });
-
   it("fails with what git said when the trunk is not there, and leaves no file behind", async () => {
     await workspaces.prepare(project, stream);
     const lost = ProjectConfigSchema.parse({ ...project, trunk: "no-such-trunk" });
 
-    await expect(workspaces.patch(lost, stream)).rejects.toThrow(
-      /^git merge-base HEAD refs\/heads\/no-such-trunk failed in /,
+    await expect(fileOf(stream, lost)).rejects.toThrow(
+      /^git merge-base [0-9a-f]{40} refs\/heads\/no-such-trunk failed in /,
     );
     expect(existsSync(join(root, `case-${cases}`, "workspaces", ".exports", "stream-1.patch"))).toBe(false);
   });
@@ -217,22 +213,22 @@ describe("what a stream changes, written as a patch", () => {
     const status = () => gitOutput(path, ["status", "--porcelain"]);
     const before = { status: await status(), head: await commitAt(project.repository, "boros/stream-1") };
 
-    await workspaces.patch(project, stream);
+    await fileOf(stream);
 
     expect(await status()).toBe(before.status);
     expect(before.status).toBe("M  prices.txt\n?? note.txt");
     expect(await commitAt(project.repository, "boros/stream-1")).toBe(before.head);
   });
 
-  it("is written again each time into the same file, beside the workspaces and inside none, with nothing else left there", async () => {
+  it("is written again for each round into the same file, beside the workspaces and inside none, with nothing else left there", async () => {
     const { path } = await workspaces.prepare(project, stream);
     writeFileSync(join(path, "prices.txt"), "12\n");
-    const file = await workspaces.patch(project, stream);
+    const file = await fileOf(stream);
     expect(readFileSync(file, "utf8")).toContain("+12");
 
     writeFileSync(join(path, "prices.txt"), "15\n");
-    expect(await workspaces.patch(project, stream)).toBe(file);
-    expect(await workspaces.patch(project, stream)).toBe(file);
+    expect(await fileOf(stream)).toBe(file);
+    expect(await fileOf(stream)).toBe(file);
 
     expect(readFileSync(file, "utf8")).toContain("+15");
     expect(readFileSync(file, "utf8")).not.toContain("+12");
@@ -241,8 +237,6 @@ describe("what a stream changes, written as a patch", () => {
   });
 
   it("needs the workspace of the stream, and says so when there is none", async () => {
-    await expect(workspaces.patch(project, stream)).rejects.toThrow(
-      "The workspace of the stream stream-1 is missing.",
-    );
+    await expect(fileOf(stream)).rejects.toThrow("The workspace of the stream stream-1 is missing.");
   });
 });

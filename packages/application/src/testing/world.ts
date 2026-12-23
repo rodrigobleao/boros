@@ -2,6 +2,7 @@ import {
   type Change,
   type CommitId,
   CommitIdSchema,
+  type EffectId,
   type GateOutcome,
   type IntegrationOutcome,
   NO_USAGE,
@@ -32,6 +33,7 @@ import {
   type RunReport,
   type RunRequest,
 } from "../run-contract.ts";
+import { FakeCandidates } from "./candidates.ts";
 import { APPROVED, endingOf, type FakeEnding, ONE_STEP } from "./endings.ts";
 
 /**
@@ -60,6 +62,8 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   readonly rounds: GateRequest[] = [];
   /** How each workspace was opened for a run: `prepare` discards loose work, `reopen` keeps it. */
   readonly opened: string[] = [];
+  /** The candidates that the rounds of gates took, and where each one went. */
+  readonly candidates = new FakeCandidates(this.log, this.opened);
   /** Who each commit says did its work. */
   readonly madeBy: (string | undefined)[] = [];
   /** Every map that was asked for, as it was asked. A map that was made twice is here twice. */
@@ -126,16 +130,12 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   locate = async (_project: ProjectConfig, stream: StreamId) => ({ stream, path: `memory://${stream}` });
   marksLeft = async (_project: ProjectConfig, stream: StreamId) => this.onMarksLeft(stream);
 
-  async export(_project: ProjectConfig, stream: StreamId): Promise<string> {
-    this.opened.push(`export ${stream}`);
-    return `memory://${stream}/tree`;
-  }
-
-  /** The patch is named after how many runs worked on the stream so far, to show when it was taken. */
-  async patch(_project: ProjectConfig, stream: StreamId): Promise<string> {
-    const runs = this.log.filter((line) => line.startsWith(`run ${stream} `)).length;
-    return `memory://${stream}/patch-after-${runs}-runs`;
-  }
+  candidate = async (_project: ProjectConfig, stream: StreamId, round: EffectId) =>
+    this.candidates.take(stream, round);
+  export = async (_project: ProjectConfig, stream: StreamId, candidate: CommitId) =>
+    this.candidates.copy(stream, candidate);
+  offer = async (_project: ProjectConfig, stream: StreamId, candidate: CommitId) =>
+    this.candidates.offer(stream, candidate);
 
   resume = async (run: EffectRef) => (this.remembers ? this.reports.get(run.id) : undefined);
 
@@ -226,9 +226,6 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
     this.rounds.push(request);
     return this.onGates(request);
   }
-
-  offer = async (_project: ProjectConfig, stream: StreamId) =>
-    FakeWorld.commit(this.log.push(`offer ${stream}`));
 
   async seal(_project: ProjectConfig, stream: StreamId, label: SealLabel): Promise<CommitId> {
     const workspace = this.workspace(stream);

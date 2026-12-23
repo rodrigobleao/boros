@@ -81,3 +81,18 @@ export async function receivingWith(remote: string, script: string): Promise<voi
   await mkdir(dirname(hook), { recursive: true });
   await writeFile(hook, `#!/bin/sh\n${script}\n`, { mode: 0o755 });
 }
+
+/** Commits everything in a workspace the way an agent would: with the git of the folder, under its own name. */
+export async function commitLikeARun(path: string, message: string): Promise<void> {
+  await gitOutput(path, ["add", "--all"]);
+  await gitOutput(path, [
+    "-c",
+    "user.name=An agent",
+    "-c",
+    "user.email=agent@example.com",
+    "commit",
+    "--quiet",
+    "-m",
+    message,
+  ]);
+}

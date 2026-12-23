@@ -1,7 +1,15 @@
 import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import type { MarkLeft, ProjectConfig, SealLabel, WorkspaceRef, Workspaces } from "@boros/application";
-import type { Change, CommitId, IntegrationOutcome, StreamId } from "@boros/kernel";
+import type {
+  Candidate,
+  MarkLeft,
+  ProjectConfig,
+  SealLabel,
+  WorkspaceRef,
+  Workspaces,
+} from "@boros/application";
+import type { Change, CommitId, EffectId, IntegrationOutcome, StreamId } from "@boros/kernel";
+import { candidateOf, forget } from "./candidate.ts";
 import { changeSince } from "./changes.ts";
 import { checkoutAt, headOf, restoreLink } from "./checkout.ts";
 import { exportTree } from "./export.ts";
@@ -13,6 +21,7 @@ import { writePatch } from "./patch.ts";
 import { REBASE_RETRIES, type Retries } from "./rebase.ts";
 import { followRemote, REMOTE_RETRIES, remoteOf } from "./remote.ts";
 import { replantOn } from "./replant.ts";
+import { sealOn } from "./seal.ts";
 import { trackedFiles } from "./tracked.ts";
 
 /** Every stream works on its own branch, under this prefix. */
@@ -28,8 +37,8 @@ const MODEL_TRAILER = "Boros-Model";
 const ENTRY_END = "\0";
 
 /**
- * The folder, beside the workspaces, that holds the files of each stream as sealing would commit
- * them. No stream can have this name: the name of a stream starts with a letter or a digit.
+ * The folder, beside the workspaces, that holds the files of the candidate of each stream. No
+ * stream can have this name: the name of a stream starts with a letter or a digit.
  */
 const EXPORTS_FOLDER = ".exports";
 
@@ -230,45 +239,43 @@ export class GitWorkspaces implements Workspaces {
 
   async seal(project: ProjectConfig, stream: StreamId, label: SealLabel): Promise<CommitId> {
     const checkout = await this.existing(project, stream);
+    const branch = `${BRANCH_PREFIX}${stream}`;
     const trailer = trailerOf(stream, label);
     const lastMessage = await outputInside(checkout, ["log", "-1", "--format=%B"]);
-    if (lastMessage.split("\n").includes(trailer)) return headOf(checkout);
-    // A step ends in one commit, which boros makes. The branch goes back to where the step began,
-    // with the work kept: a commit that the run made by itself is folded in, and so is the commit
-    // of this same step from before a review sent the work back.
-    const base = await this.baseOf(checkout, project, stream, label.step);
-    await outputInside(checkout, ["reset", "--soft", "--quiet", base]);
-    await outputInside(checkout, ["add", "--all"]);
-    const nothingToCommit = (await inside(checkout, ["diff", "--cached", "--quiet"])).ok;
-    if (!nothingToCommit) {
-      await outputInside(checkout, ["commit", "--quiet", "--message", messageOf(label, trailer)]);
+    if (lastMessage.split("\n").includes(trailer)) {
+      // The boros that sealed it may have died right after, with the candidate still kept.
+      await forget(project.repository, branch);
+      return headOf(checkout);
     }
-    return headOf(checkout);
+    // A step ends in one commit, which boros makes, where the step began: a commit that the run made
+    // by itself is folded in, and so is the commit of this same step from before a review.
+    const base = await this.baseOf(checkout, project, stream, label.step);
+    return sealOn(checkout, project.repository, { branch, base, message: messageOf(label, trailer) });
   }
 
-  async export(project: ProjectConfig, stream: StreamId): Promise<string> {
+  async candidate(project: ProjectConfig, stream: StreamId, round: EffectId): Promise<Candidate> {
+    const checkout = await this.existing(project, stream);
+    const commit = await candidateOf(checkout, project.repository, `${BRANCH_PREFIX}${stream}`, round);
+    await writePatch(checkout, commit, trunkOf(project), this.patchOf(stream));
+    return { commit, patch: this.patchOf(stream) };
+  }
+
+  async export(project: ProjectConfig, stream: StreamId, candidate: CommitId): Promise<string> {
     const checkout = await this.existing(project, stream);
     const into = join(this.workspacesDir, EXPORTS_FOLDER, stream);
-    await exportTree(checkout, into);
+    await exportTree(checkout, candidate, into);
     return into;
   }
 
-  async offer(project: ProjectConfig, stream: StreamId): Promise<CommitId> {
+  async offer(project: ProjectConfig, stream: StreamId, candidate: CommitId): Promise<void> {
     const remote = remoteOf(project);
     if (!remote)
       throw new Error(`The project ${project.id} has no remote to offer the work of ${stream} to.`);
-    const checkout = await this.existing(project, stream);
-    return offerTo(checkout, project.repository, remote, stream);
+    await offerTo(project.repository, remote, stream, candidate);
   }
 
   private patchOf(stream: StreamId): string {
     return join(this.workspacesDir, EXPORTS_FOLDER, `${stream}${PATCH_SUFFIX}`);
-  }
-
-  async patch(project: ProjectConfig, stream: StreamId): Promise<string> {
-    const checkout = await this.existing(project, stream);
-    await writePatch(checkout, trunkOf(project), this.patchOf(stream));
-    return this.patchOf(stream);
   }
 
   /**

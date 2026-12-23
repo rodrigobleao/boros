@@ -1,3 +1,4 @@
+export type { Candidate } from "./candidate.ts";
 export { type CommandResult, handleCommand } from "./handle-command.ts";
 export { madeBy, sessionsOf, stateOf, usageOf } from "./history.ts";
 export { type Inbox, takeIn, type WaitingRequest } from "./inbox.ts";

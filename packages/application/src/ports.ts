@@ -16,6 +16,7 @@ import type {
   StreamEvent,
   StreamId,
 } from "@boros/kernel";
+import type { Candidate } from "./candidate.ts";
 import type { Inbox } from "./inbox.ts";
 import type { Notice } from "./notice.ts";
 import type { Container, GateSpec, ProjectConfig } from "./project.ts";
@@ -145,27 +146,26 @@ export interface Workspaces {
   /** The workspace as the last run left it. It has to exist. */
   locate(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef>;
   /**
-   * Writes the files of the stream as sealing the step would commit them into a folder of its own,
-   * and answers that folder: what the workspace holds now, without what the project ignores. The
-   * workspace and the branch are left as they are. Asked again, the folder is written again.
+   * Takes the candidate of a round of gates: what the workspace of the stream holds now, as a
+   * commit that is part of no branch, and the patch of what it changes. The round reads nothing
+   * else, and sealing commits it. Asked again for the same round, as after a crash, it answers the
+   * same candidate whatever was written in the workspace since. A new round takes a new one.
    */
-  export(project: ProjectConfig, stream: StreamId): Promise<string>;
+  candidate(project: ProjectConfig, stream: StreamId, round: EffectId): Promise<Candidate>;
   /**
-   * Writes into a file what the stream changes compared with where it left the trunk, as sealing
-   * the step would commit it now, and answers that file. It is a patch, as `git diff` prints one.
-   * The workspace and the branch are left as they are. Asked again, the file is written again.
+   * Writes the files of a candidate of the stream into a folder of its own, and answers that
+   * folder. The workspace is not read for it. Asked again, the folder is written again.
    */
-  patch(project: ProjectConfig, stream: StreamId): Promise<string>;
+  export(project: ProjectConfig, stream: StreamId, candidate: CommitId): Promise<string>;
   /**
-   * Takes what sealing the step would commit to the remote of the project, as a commit on a branch
-   * of its own there that is no part of the trunk, and answers that commit: for the checks that run
-   * where the remote is. The workspace and the branch of the stream are left as they are. Asked
-   * again on the same work, it answers the same commit.
+   * Takes a candidate of the stream to the remote of the project, on a branch of its own there
+   * that is no part of the trunk: for the checks that run where the remote is. It may be repeated.
    */
-  offer(project: ProjectConfig, stream: StreamId): Promise<CommitId>;
+  offer(project: ProjectConfig, stream: StreamId, candidate: CommitId): Promise<void>;
   /**
-   * Commits what the run changed, as one commit that boros makes, and answers the commit the branch
-   * is at. A commit that the run made by itself is folded into it.
+   * Commits the candidate of the last round of gates as one commit that boros makes, with a commit
+   * that the run made by itself folded in, and answers the commit the branch is at. What was written
+   * since the candidate was taken stays uncommitted. With none kept, it commits what the workspace holds.
    */
   seal(project: ProjectConfig, stream: StreamId, label: SealLabel): Promise<CommitId>;
   /** What the commit `head` of the stream changed since it left the trunk: the files, and how many lines. */

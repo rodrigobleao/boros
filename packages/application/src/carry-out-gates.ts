@@ -42,12 +42,14 @@ function withCertainty(outcome: GateOutcome, gates: readonly GateSpec[]): GateOu
 /**
  * Runs the gates of a project on the work of a stream, and reports how they ended.
  *
- * In the workspace, the setup comes first: what the run changed may need installing before it can
- * be checked. In a container the gates get a copy of what sealing would commit, and the container
- * makes that copy ready by itself: the setup of the workspace is for the agent, and is no part of it.
+ * The round judges one candidate, taken before anything of it runs: the gates are told what it
+ * changes, a container gets a copy of its files, and the checks at the remote are sent that commit.
+ * Sealing commits the same candidate, so what a gate or a setup command writes in the workspace
+ * meanwhile is not committed behind the back of the gates.
  *
- * Either way the gates are told what the stream changes, as it is right now: a gate may judge the
- * lines that changed and leave the rest of the project alone.
+ * In the workspace, the setup comes first: what the run changed may need installing before it can
+ * be checked. In a container the gates get the copy, and the container makes it ready by itself:
+ * the setup of the workspace is for the agent, and is no part of it.
  *
  * Before all of that, the files that a replanting left marked are read: one that still holds a mark
  * refuses the step at once, and no gate runs.
@@ -63,15 +65,15 @@ export async function carryOutGates(
   const workspace = await app.workspaces.locate(project, stream);
   const ref = { stream, id: pending.id };
   const { environment, container } = project;
-  const patch = await app.workspaces.patch(project, stream);
+  const { commit, patch } = await app.workspaces.candidate(project, stream, pending.id);
   // In a container the setup of the workspace is no part of what runs: the container readies its copy.
   const gates = container ? project.gates : [...project.setup, ...project.gates];
   const inContainer = container
-    ? { inContainer: { container, tree: await app.workspaces.export(project, stream) } }
+    ? { inContainer: { container, tree: await app.workspaces.export(project, stream, commit) } }
     : {};
   const here = await app.gates.run({ ref, workspace, gates, environment, patch, ...inContainer });
   // The checks at the remote come after the gates of this machine, which are the cheap ones, passed.
   const there = here.kind === "passed" && project.checks;
-  const outcome = there ? await remotelyChecked(app, project, stream) : withCertainty(here, gates);
+  const outcome = there ? await remotelyChecked(app, project, stream, commit) : withCertainty(here, gates);
   return { type: "ReportGates", outcome: withTail(outcome) };
 }

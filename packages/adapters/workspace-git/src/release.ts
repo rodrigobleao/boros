@@ -1,4 +1,5 @@
 import { rm } from "node:fs/promises";
+import { forget } from "./candidate.ts";
 import { branchRef, git } from "./git.ts";
 import { keptOf } from "./replant.ts";
 
@@ -15,10 +16,11 @@ export type Leftovers = {
 
 /**
  * Gives back what a stream worked in, once its commits are in the trunk: its workspace, the copy
- * and the patch that its gates read, and its branch, whose commits the trunk now holds. The
- * workspace of a project with its packages installed is most of a gigabyte, and a stream that is in
- * the trunk never works again. Any of these may be gone already, because the order that leads here
- * may be given twice: nothing of this fails for what is not there.
+ * and the patch that its gates read, the candidate that the repository kept of it, and its branch,
+ * whose commits the trunk now holds. The workspace of a project with its packages installed is most
+ * of a gigabyte, and a stream that is in the trunk never works again. Any of these may be gone
+ * already, because the order that leads here may be given twice: nothing of this fails for what is
+ * not there.
  */
 export async function release(repository: string, left: Leftovers): Promise<void> {
   await rm(left.workspace, { recursive: true, force: true });
@@ -28,4 +30,5 @@ export async function release(repository: string, left: Leftovers): Promise<void
   await git(repository, ["worktree", "prune"]);
   await git(repository, ["update-ref", "-d", branchRef(left.branch)]);
   await git(repository, ["update-ref", "-d", keptOf(left.branch)]);
+  await forget(repository, left.branch);
 }

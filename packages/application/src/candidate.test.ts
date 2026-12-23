@@ -1,0 +1,81 @@
+import { PolicySchema } from "@boros/kernel";
+import { describe, expect, it } from "vitest";
+import { ProjectConfigSchema } from "./project.ts";
+import { runUntilIdle } from "./run.ts";
+import { FakeChecks } from "./testing/checks.ts";
+import { sequentialIds } from "./testing/clocks.ts";
+import { mortal } from "./testing/deaths.ts";
+import { FakeWorld, TEST_POLICY, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
+import { MemoryStore } from "./testing/memory-store.ts";
+import { oneStep, plan, statusOf, stream } from "./testing/requests.ts";
+
+/** A project whose gates run in a container and whose checks run at its remote: a round reads all it can. */
+const project = ProjectConfigSchema.parse({
+  ...TEST_PROJECT,
+  container: { image: "shop-checks:3" },
+  remote: { url: "https://github.com/acme/shop.git", credentials: ["hand-it-over"] },
+  checks: { repository: "acme/shop" },
+});
+
+/** A refusal counts at once, so that each round of gates follows a run. */
+const believedAtOnce = PolicySchema.parse({ ...TEST_POLICY, gates: { rerunsOnFailure: 0 } });
+
+describe("a round of gates", () => {
+  it("reads one candidate, taken under the id of its effect: the patch, the copy and the commit that is judged are of it", async () => {
+    const checks = new FakeChecks();
+    const app = testApplication({ project, checks });
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    expect((await statusOf(app, stream)).status).toBe("merged");
+    const [taken, ...others] = app.world.candidates.taken;
+    const [round] = app.world.rounds;
+    expect(others).toEqual([]);
+    expect(taken?.round).toBe(round?.ref.id);
+    expect(round?.patch).toBe(taken?.patch);
+    expect(app.world.candidates.exported).toEqual([taken?.commit]);
+    expect(app.world.candidates.offered).toEqual([taken?.commit]);
+    expect(checks.judged).toEqual([taken?.commit]);
+  });
+
+  it("takes a new candidate when it follows another run, and reads that one", async () => {
+    const checks = new FakeChecks();
+    const app = testApplication({ project, checks, policy: believedAtOnce });
+    app.world.onGates = () =>
+      app.world.rounds.length === 1
+        ? { kind: "failed", gate: "tests", detail: "1 failed" }
+        : { kind: "passed" };
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    const [first, second] = app.world.candidates.taken;
+    expect(app.world.candidates.taken).toHaveLength(2);
+    expect(second?.commit).not.toBe(first?.commit);
+    expect(app.world.rounds.map((round) => round.ref.id)).toEqual([first?.round, second?.round]);
+    expect(app.world.candidates.exported).toEqual([first?.commit, second?.commit]);
+    // Only the round that passed on this machine went to the remote.
+    expect(app.world.candidates.offered).toEqual([second?.commit]);
+    expect(checks.judged).toEqual([second?.commit]);
+  });
+
+  it("reads the same candidate when a boros that died after the gates ran asks it again", async () => {
+    const store = new MemoryStore();
+    const world = new FakeWorld();
+    const checks = new FakeChecks();
+    // The run is the first call that changes the world, and the gates are the second.
+    const dying = mortal(world, { atCall: 2, moment: "after" });
+    const doomed = testApplication({ store, world, project, checks, ports: dying.ports });
+    await plan(doomed, stream, oneStep);
+    await Promise.race([runUntilIdle(doomed), dying.died]);
+
+    const survivor = testApplication({ store, world, project, checks, ids: sequentialIds("second") });
+    await runUntilIdle(survivor);
+
+    expect((await statusOf(survivor, stream)).status).toBe("merged");
+    const [taken] = world.candidates.taken;
+    expect(world.candidates.taken).toHaveLength(1);
+    expect(world.rounds.map((round) => round.patch)).toEqual([taken?.patch, taken?.patch]);
+    expect(world.candidates.exported).toEqual([taken?.commit, taken?.commit]);
+    expect(checks.judged).toEqual([taken?.commit]);
+  });
+});

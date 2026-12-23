@@ -13,11 +13,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
-import { StreamIdSchema } from "@boros/kernel";
+import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { gitOutput } from "./git.ts";
 import { GitWorkspaces } from "./git-workspaces.ts";
-import { commitAt, createRepository } from "./testing/index.ts";
+import { commitAt, commitLikeARun, createRepository } from "./testing/index.ts";
 
 const root = mkdtempSync(join(tmpdir(), "boros-git-export-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -26,6 +26,7 @@ const stream = StreamIdSchema.parse("stream-1");
 const label = { ask: 1, step: 0, attempt: 1, title: "Add the book model" };
 
 let cases = 0;
+let rounds = 0;
 let project: ProjectConfig;
 let workspaces: GitWorkspaces;
 
@@ -42,6 +43,13 @@ beforeEach(async () => {
   workspaces = new GitWorkspaces(join(folder, "workspaces"));
 });
 
+/** The folder that holds the files of the candidate that a new round of gates takes of the stream. */
+async function exported(): Promise<string> {
+  const round = EffectIdSchema.parse(`round-${++rounds}`);
+  const { commit } = await workspaces.candidate(project, stream, round);
+  return workspaces.export(project, stream, commit);
+}
+
 /** Every file under a folder, by its path from there. */
 function filesIn(folder: string, prefix = ""): string[] {
   return readdirSync(join(folder, prefix), { withFileTypes: true })
@@ -52,8 +60,8 @@ function filesIn(folder: string, prefix = ""): string[] {
     .sort();
 }
 
-describe("the files of a stream as sealing would commit them", () => {
-  it("are what the workspace holds now: what changed, what is new, and not what is gone or ignored", async () => {
+describe("the files of the candidate of a stream, as sealing would commit them", () => {
+  it("are what the workspace held when the candidate was taken: what changed, what is new, and not what is gone or ignored", async () => {
     const { path } = await workspaces.prepare(project, stream);
     writeFileSync(join(path, "prices.txt"), "12\n");
     writeFileSync(join(path, "src/new.txt"), "not committed yet\n");
@@ -62,7 +70,7 @@ describe("the files of a stream as sealing would commit them", () => {
     writeFileSync(join(path, "node_modules/lib/index.js"), "of the machine, not of the project\n");
     writeFileSync(join(path, "debug.log"), "noise\n");
 
-    const tree = await workspaces.export(project, stream);
+    const tree = await exported();
 
     expect(filesIn(tree)).toEqual([".gitignore", "README.md", "prices.txt", "src/model.txt", "src/new.txt"]);
     expect(readFileSync(join(tree, "prices.txt"), "utf8")).toBe("12\n");
@@ -76,13 +84,13 @@ describe("the files of a stream as sealing would commit them", () => {
     rmSync(join(path, "old.txt"));
     writeFileSync(join(path, "debug.log"), "noise\n");
 
-    const exported = filesIn(await workspaces.export(project, stream));
+    const copied = filesIn(await exported());
     const head = await workspaces.seal(project, stream, label);
 
     const committed = (await gitOutput(project.repository, ["ls-tree", "-r", "--name-only", head])).split(
       "\n",
     );
-    expect(exported).toEqual(committed.sort());
+    expect(copied).toEqual(committed.sort());
   });
 
   it("keep a file that the project ignores and still tracks, as the commit does", async () => {
@@ -90,11 +98,11 @@ describe("the files of a stream as sealing would commit them", () => {
     mkdirSync(join(path, "built"));
     writeFileSync(join(path, "built/kept.txt"), "tracked all the same\n");
     await gitOutput(path, ["add", "--force", "built/kept.txt"]);
-    await workspaces.seal(project, stream, label);
+    await commitLikeARun(path, "Keep what was built");
     writeFileSync(join(path, "built/kept.txt"), "changed\n");
     writeFileSync(join(path, "built/other.txt"), "ignored and not tracked\n");
 
-    const tree = await workspaces.export(project, stream);
+    const tree = await exported();
 
     expect(readFileSync(join(tree, "built/kept.txt"), "utf8")).toBe("changed\n");
     expect(existsSync(join(tree, "built/other.txt"))).toBe(false);
@@ -106,7 +114,7 @@ describe("the files of a stream as sealing would commit them", () => {
     chmodSync(join(path, "check.sh"), 0o755);
     symlinkSync("prices.txt", join(path, "latest"));
 
-    const tree = await workspaces.export(project, stream);
+    const tree = await exported();
 
     expect(lstatSync(join(tree, "check.sh")).mode & 0o111).not.toBe(0);
     expect(lstatSync(join(tree, "latest")).isSymbolicLink()).toBe(true);
@@ -120,7 +128,7 @@ describe("the files of a stream as sealing would commit them", () => {
     const status = () => gitOutput(path, ["status", "--porcelain"]);
     const before = { status: await status(), head: await commitAt(project.repository, "boros/stream-1") };
 
-    await workspaces.export(project, stream);
+    await exported();
 
     expect(await status()).toBe(before.status);
     expect(before.status).toContain("?? src/new.txt");
@@ -128,16 +136,16 @@ describe("the files of a stream as sealing would commit them", () => {
     expect(readFileSync(join(path, "prices.txt"), "utf8")).toBe("12\n");
   });
 
-  it("are written again each time, with nothing left of the time before", async () => {
+  it("are written again for each round, with nothing left of the round before", async () => {
     const { path } = await workspaces.prepare(project, stream);
     writeFileSync(join(path, "first.txt"), "1\n");
-    const tree = await workspaces.export(project, stream);
+    const tree = await exported();
     expect(filesIn(tree)).toContain("first.txt");
 
     rmSync(join(path, "first.txt"));
     writeFileSync(join(path, "second.txt"), "2\n");
-    expect(await workspaces.export(project, stream)).toBe(tree);
-    expect(await workspaces.export(project, stream)).toBe(tree);
+    expect(await exported()).toBe(tree);
+    expect(await exported()).toBe(tree);
 
     expect(filesIn(tree)).toContain("second.txt");
     expect(filesIn(tree)).not.toContain("first.txt");
@@ -146,7 +154,7 @@ describe("the files of a stream as sealing would commit them", () => {
 
   it("are in a folder that is no workspace of a stream", async () => {
     await workspaces.prepare(project, stream);
-    const tree = await workspaces.export(project, stream);
+    const tree = await exported();
     const { path } = await workspaces.locate(project, stream);
     expect(tree.startsWith(`${path}/`)).toBe(false);
     expect(StreamIdSchema.safeParse(".exports").success).toBe(false);

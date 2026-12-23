@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
-import { StreamIdSchema } from "@boros/kernel";
+import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { git, gitOutput } from "./git.ts";
 import { GitWorkspaces } from "./git-workspaces.ts";
@@ -17,6 +17,7 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 const first = StreamIdSchema.parse("stream-1");
 const second = StreamIdSchema.parse("stream-2");
 const label = { ask: 1, step: 0, attempt: 1, title: "Add a file" };
+const round = EffectIdSchema.parse("round-1");
 
 let cases = 0;
 let project: ProjectConfig;
@@ -36,7 +37,21 @@ async function work(stream: typeof first, file: string) {
   return workspaces.seal(project, stream, label);
 }
 
-/** What a stream still has on the machine: its folder, the copy and the patch for its gates, its branch, its entry in the repository. */
+/** A round of gates reads the work of a stream: its candidate is taken, and the files of it are copied. */
+async function judged(stream: typeof first): Promise<void> {
+  const { commit } = await workspaces.candidate(project, stream, round);
+  await workspaces.export(project, stream, commit);
+}
+
+/** Whether a repository has something under a name. */
+async function holds(name: string): Promise<boolean> {
+  return (await git(project.repository, ["rev-parse", "--verify", "--quiet", name])).ok;
+}
+
+/**
+ * What a stream still has on the machine: its folder, the copy and the patch for its gates, the
+ * candidate that the repository keeps of it, its branch, its entry in the repository.
+ */
 async function leftOf(stream: typeof first) {
   const path = join(folder, "workspaces", stream);
   const listed = await gitOutput(project.repository, ["worktree", "list", "--porcelain"]);
@@ -44,21 +59,33 @@ async function leftOf(stream: typeof first) {
     workspace: existsSync(path),
     exported: existsSync(join(folder, "workspaces", ".exports", stream)),
     patch: existsSync(join(folder, "workspaces", ".exports", `${stream}.patch`)),
-    branch: (
-      await git(project.repository, ["rev-parse", "--verify", "--quiet", `refs/heads/boros/${stream}`])
-    ).ok,
+    candidate: await holds(`refs/boros/candidate/boros/${stream}`),
+    branch: await holds(`refs/heads/boros/${stream}`),
     registered: listed.includes(`workspaces/${stream}\n`),
   };
 }
 
-const NOTHING = { workspace: false, exported: false, patch: false, branch: false, registered: false };
-const EVERYTHING = { workspace: true, exported: true, patch: true, branch: true, registered: true };
+const NOTHING = {
+  workspace: false,
+  exported: false,
+  patch: false,
+  candidate: false,
+  branch: false,
+  registered: false,
+};
+const EVERYTHING = {
+  workspace: true,
+  exported: true,
+  patch: true,
+  candidate: true,
+  branch: true,
+  registered: true,
+};
 
 describe("a stream that reaches the trunk", () => {
-  it("gives back its workspace, the copy and the patch that its gates read, and its branch", async () => {
+  it("gives back its workspace, the copy and the patch that its gates read, its candidate and its branch", async () => {
     const sealed = await work(first, "model.txt");
-    await workspaces.export(project, first);
-    await workspaces.patch(project, first);
+    await judged(first);
     expect(await leftOf(first)).toEqual(EVERYTHING);
 
     expect(await workspaces.integrate(project, first, sealed)).toEqual({ kind: "merged", commit: sealed });
@@ -78,8 +105,7 @@ describe("a stream that reaches the trunk", () => {
 
   it("gives back what a boros left behind when it died right after it moved the trunk", async () => {
     const sealed = await work(first, "model.txt");
-    await workspaces.export(project, first);
-    await workspaces.patch(project, first);
+    await judged(first);
     // The trunk was moved, and nothing else was done.
     await gitOutput(project.repository, ["update-ref", "refs/heads/main", sealed]);
 
@@ -90,8 +116,7 @@ describe("a stream that reaches the trunk", () => {
   it("leaves another stream as it is: the one that was only put on top of the trunk keeps everything", async () => {
     const model = await work(first, "model.txt");
     const endpoint = await work(second, "endpoint.txt");
-    await workspaces.export(project, second);
-    await workspaces.patch(project, second);
+    await judged(second);
     await workspaces.integrate(project, first, model);
 
     expect(await workspaces.integrate(project, second, endpoint)).toMatchObject({ kind: "rebased" });

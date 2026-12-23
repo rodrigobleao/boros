@@ -41,11 +41,12 @@ function lifeUntil(death: Death) {
  * one over the same store and the same world.
  *
  * The calls that count are the ones that change the world: starting a run, the gates, the commit
- * and the trunk. Opening a workspace and asking whether a run already happened change nothing that
- * a repetition would not redo, so they are not counted. The making of a map changes nothing either,
- * and is counted all the same, so that a test can have the process die there: it is the one call
- * that reads a whole project, between making the workspace ready and asking the planner. Only a
- * project that asks for a map has that call, so the calls of every other project count as before.
+ * and the trunk. Opening a workspace, taking the candidate of a round and asking whether a run
+ * already happened change nothing that a repetition would not redo, so they are not counted. The
+ * making of a map changes nothing either, and is counted all the same, so that a test can have the
+ * process die there: it is the one call that reads a whole project, between making the workspace
+ * ready and asking the planner. Only a project that asks for a map has that call, so the calls of
+ * every other project count as before.
  *
  * A dead process calls nothing more, counted or not. Streams work at the same time, and without
  * this the dead instance would go on with the work of another stream, side by side with the
@@ -66,9 +67,9 @@ export function mortal(ports: Ports, death: Death): { ports: Ports; died: Promis
       replant: (project, stream) => alive(() => ports.replant(project, stream)),
       locate: (project, stream) => alive(() => ports.locate(project, stream)),
       marksLeft: (project, stream) => alive(() => ports.marksLeft(project, stream)),
-      export: (project, stream) => alive(() => ports.export(project, stream)),
-      offer: (project, stream) => alive(() => ports.offer(project, stream)),
-      patch: (project, stream) => alive(() => ports.patch(project, stream)),
+      candidate: (project, stream, round) => alive(() => ports.candidate(project, stream, round)),
+      export: (project, stream, candidate) => alive(() => ports.export(project, stream, candidate)),
+      offer: (project, stream, candidate) => alive(() => ports.offer(project, stream, candidate)),
       seal: (project, stream, label) => guarded(() => ports.seal(project, stream, label)),
       changes: (project, stream, head) => alive(() => ports.changes(project, stream, head)),
       integrate: (project, stream, verified) => guarded(() => ports.integrate(project, stream, verified)),
