@@ -43,7 +43,8 @@ const shown = (version: readonly number[]) => version.join(".");
 function atLeast(version: readonly number[], least: readonly number[]): boolean {
   for (const [index, wanted] of least.entries()) {
     const part = version[index] ?? 0;
-    if (part !== wanted) return part > wanted;
+    if (part > wanted) return true;
+    if (part < wanted) return false;
   }
   return true;
 }
@@ -124,26 +125,34 @@ async function repositoryOf(run: GitLook, project: ProjectConfig): Promise<Findi
 /** A commit id at the start of a line, as git lists what a remote holds. */
 const LISTED = /^([0-9a-f]{40,64})\s/;
 
-/** How the trunk here stands to the commit that the branch of the remote is at, when both are known. */
-async function standing(run: GitLook, project: ProjectConfig, ours: string, theirs: string): Promise<string> {
-  if (ours === theirs) return "in step";
-  const grewFrom = (old: string, young: string) =>
-    inRepository(run, project, ["merge-base", "--is-ancestor", old, young]);
-  // A commit that was never read from the remote is not here to be compared with.
-  if (!(await inRepository(run, project, ["cat-file", "-e", `${theirs}^{commit}`])).ok) return "unread";
-  if ((await grewFrom(ours, theirs)).ok) return "behind";
-  return (await grewFrom(theirs, ours)).ok ? "ahead" : "apart";
-}
-
-/** What each way of standing means, said after the words that the remote answers. */
-const STANDINGS: Readonly<Record<string, string>> = {
+/** What each way the trunk here may stand to the branch of the remote means, said after the words that the remote answers. */
+const STANDINGS = {
   "in step": "the trunk here holds what its branch holds",
   behind: "the trunk here is behind its branch, and moves when boros next reads the remote",
   ahead:
     "the trunk here holds work that its branch lacks, which boros sends there when it next reads the remote",
   unread:
     "its branch holds commits that were not read yet: whether they grew from the trunk here is known when boros next reads the remote",
-};
+} as const;
+
+/**
+ * How the trunk here stands to the commit that the branch of the remote is at, when both are known.
+ * Nothing, when each holds what the other does not.
+ */
+async function standing(
+  run: GitLook,
+  project: ProjectConfig,
+  ours: string,
+  theirs: string,
+): Promise<keyof typeof STANDINGS | undefined> {
+  if (ours === theirs) return "in step";
+  const grewFrom = (old: string, young: string) =>
+    inRepository(run, project, ["merge-base", "--is-ancestor", old, young]);
+  // A commit that was never read from the remote is not here to be compared with.
+  if (!(await inRepository(run, project, ["cat-file", "-e", `${theirs}^{commit}`])).ok) return "unread";
+  if ((await grewFrom(ours, theirs)).ok) return "behind";
+  return (await grewFrom(theirs, ours)).ok ? "ahead" : undefined;
+}
 
 /** Whether the remote of a project answers a reading, and how the trunk here stands to its branch. */
 async function remoteLook(run: GitLook, project: ProjectConfig, remote: Remote): Promise<Finding> {
@@ -175,8 +184,9 @@ async function remoteLook(run: GitLook, project: ProjectConfig, remote: Remote):
     return { ...about, status: "ok", seen };
   }
   const stands = await standing(run, project, ours, theirs);
-  const meaning = STANDINGS[stands];
-  if (meaning !== undefined) return { ...about, status: "ok", seen: `The remote answers, and ${meaning}.` };
+  if (stands !== undefined) {
+    return { ...about, status: "ok", seen: `The remote answers, and ${STANDINGS[stands]}.` };
+  }
   return {
     ...about,
     status: "wrong",

@@ -11,6 +11,7 @@ import { compose } from "./compose.ts";
 import { EXIT_FAILED, EXIT_OK } from "./constants.ts";
 import { doctor, doctorLines } from "./doctor.ts";
 import { partsOf } from "./doctor-parts.ts";
+import { acquireInstanceLock } from "./instance-lock.ts";
 import { GITHUB_API_VARIABLE } from "./issues.ts";
 import { TEST_POLICY_FILE } from "./testing/installation.ts";
 import { serviceBench } from "./testing/service-bench.ts";
@@ -224,6 +225,10 @@ describe("the parts of an installation", () => {
     });
     try {
       expect(app.parts.map((part) => part.about)).toEqual(ABOUTS);
+      const database = app.parts.find((part) => part.about === "database");
+      expect(await database?.examine({ projects: [] })).toMatchObject([
+        { status: "ok", where: join(bench.folder, "data", "boros.db") },
+      ]);
     } finally {
       await app.store.close();
     }
@@ -242,7 +247,8 @@ describe("the parts of an installation", () => {
       join(bench.folder, "data", "boros.db"),
       "This is no database, whatever its name says of it.\n",
     );
-    const environment = { ...process.env, [GITHUB_API_VARIABLE]: github.url, SHOP_SECRET: "set" };
+    const home = join(bench.folder, "a-home-of-its-own");
+    const environment = { ...process.env, HOME: home, [GITHUB_API_VARIABLE]: github.url };
 
     const { said } = await run(partsOf(join(bench.folder, "data"), bench.machine({}, "linux"), environment));
 
@@ -255,6 +261,32 @@ describe("the parts of an installation", () => {
     expect(github.calls.length).toBeGreaterThan(0);
     expect(github.calls.every((call) => call.method === "GET")).toBe(true);
     expect(said.join("\n")).not.toContain(github.token);
+    expect(helper.seen().home).toBe(home);
+  });
+
+  it("read the environment they were given for what signs the notices, and the lock of their data folder", async () => {
+    const repository = await shop();
+    const notices = { url: "https://example.test/hook", secretVariable: "SHOP_NOTICE_SECRET" };
+    writeFileSync(
+      join(bench.folder, "shop.json"),
+      JSON.stringify({ id: "shop", organization: "acme", repository, notices }),
+    );
+    const dataDir = join(bench.folder, "data");
+    mkdirSync(dataDir);
+    const lock = await acquireInstanceLock(dataDir);
+    try {
+      const signed = await run(partsOf(dataDir, bench.machine(), { SHOP_NOTICE_SECRET: "set" }));
+      expect(signed.said).toContain(
+        "ok     notices (shop)               The variable SHOP_NOTICE_SECRET, which signs the notices, is set.",
+      );
+      expect(signed.said).toContain(
+        `ok     lock                         A boros is working in the data folder now: process ${process.pid}.`,
+      );
+      const unsigned = await run(partsOf(dataDir, bench.machine(), {}));
+      expect(unsigned.said.some((line) => line.startsWith("WRONG  notices (shop)"))).toBe(true);
+    } finally {
+      lock.release();
+    }
   });
 
   it("send the secret of a project to this machine or to GitHub, and nowhere else", () => {

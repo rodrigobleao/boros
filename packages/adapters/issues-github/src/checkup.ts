@@ -1,4 +1,10 @@
-import type { Examinable, Finding, Installed, ProjectConfig } from "@boros/application";
+import {
+  type Examinable,
+  type Finding,
+  type Installed,
+  type ProjectConfig,
+  saidBy,
+} from "@boros/application";
 import { z } from "zod";
 import { CALL_TIMEOUT_MS, CREDENTIAL_TIMEOUT_MS, GITHUB_API } from "./constants.ts";
 import { headersOf, type Reach } from "./rest.ts";
@@ -119,6 +125,7 @@ const UNANSWERED: Judged = {
 /** What is said last of a secret that reads everything: whether GitHub told that it may write, too. */
 const MAY_WRITE =
   "The scopes of the token and the role of its account let boros write what the project asks.";
+const ONLY_READS = "boros only reads there: what it sends, it sends with git.";
 const NOT_TOLD =
   "GitHub does not tell what a token of this kind may write: that is known the first time boros writes there.";
 
@@ -170,8 +177,9 @@ export class GitHubCheckup implements Examinable {
       return {
         ...about,
         status: "wrong",
-        // The error is one of two sentences of this adapter: it never repeats what the program printed.
-        seen: failure instanceof Error ? failure.message : String(failure),
+        seen: "The credential program of the project handed over no secret for github.com.",
+        // One of two sentences of this adapter, which never repeat what the program printed.
+        said: saidBy(failure),
         advice:
           "Run the program of `remote.credentials` by hand with the word `get` after its own, and give it the lines `protocol=https` and `host=github.com` and an empty line: it has to print a line that starts with `password=`.",
       };
@@ -181,10 +189,12 @@ export class GitHubCheckup implements Examinable {
       const judged = await judge({ api, token, timeoutMs }, each).catch(() => UNANSWERED);
       if (judged.wrong !== undefined)
         return { ...about, status: "wrong", seen: judged.wrong, advice: judged.advice };
-      told = told && judged.told;
+      // What boros only reads has nothing to be told of.
+      told = told && (judged.told || !each.written);
     }
     const read = asked.map((each) => `the ${each.word} of ${each.repository}`).join(", ");
-    const seen = `GitHub takes the secret of the project, and ${read} can be read. ${told ? MAY_WRITE : NOT_TOLD}`;
+    const writing = asked.some((each) => each.written) ? (told ? MAY_WRITE : NOT_TOLD) : ONLY_READS;
+    const seen = `GitHub takes the secret of the project, and ${read} can be read. ${writing}`;
     return { ...about, status: "ok", seen };
   }
 }

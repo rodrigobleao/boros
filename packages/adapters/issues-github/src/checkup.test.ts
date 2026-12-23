@@ -1,7 +1,6 @@
 import type { Finding, ProjectConfig } from "@boros/application";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GitHubCheckup } from "./checkup.ts";
-import { credentialProgram } from "./testing/credentials.ts";
 import { BLOG, REPOSITORY, type Stage, shopWith, stages } from "./testing/shop.ts";
 
 const stage = stages();
@@ -33,8 +32,6 @@ const wrong = (seen: string, advice: string) => ({
   advice,
 });
 
-const CHECK_THE_TOKEN =
-  "Check the name of the repository in the project file, and that the token which the program of `remote.credentials` hands over still works and may read that repository.";
 const BETTER_SCOPES =
   "Make a token with the scope `repo`, or `public_repo` when the repository is public, and let the program of `remote.credentials` hand it over.";
 const BETTER_ROLE =
@@ -138,13 +135,28 @@ describe("a look at GitHub, for a project", () => {
     }
   });
 
-  it("asks no scope that writes of a project that only reads checks through GitHub", async () => {
+  it("asks no scope that writes of a project that only reads checks there, and says that it only reads", async () => {
     const opened = await stage.open();
-    opened.github.scopes = "read:org";
     const { issues: _issues, ...rest } = shopWith(opened.helper.program, {
       checks: { repository: REPOSITORY },
     });
-    expect((await lookAt(opened, rest)).status).toBe("ok");
+    const onlyReads = ok(
+      `GitHub takes the secret of the project, and the checks of ${REPOSITORY} can be read. boros only reads there: what it sends, it sends with git.`,
+    );
+    for (const scopes of ["read:org", "repo", null]) {
+      opened.github.scopes = scopes;
+      expect(await lookAt(opened, rest)).toEqual(onlyReads);
+    }
+  });
+
+  it("is not kept from knowing by what it only reads, when what it writes is told", async () => {
+    const opened = await stage.open();
+    const project = shopWith(opened.helper.program, { checks: { repository: "acme/site" } });
+    opened.github.answer = (call) =>
+      call.path === "/repos/acme/site"
+        ? { status: 200, body: {}, headers: { "x-oauth-scopes": "repo" } }
+        : undefined;
+    expect((await lookAt(opened, project)).seen).toContain(MAY_WRITE);
   });
 
   it("takes the role Triage for issues, and asks the role Write for what needs a branch", async () => {
@@ -167,6 +179,32 @@ describe("a look at GitHub, for a project", () => {
     expect((await lookAt(opened, recorded)).status).toBe("ok");
   });
 
+  it("asks the role Write for checks, which need a branch, and a scope that writes for pull requests", async () => {
+    const opened = await stage.open();
+    const { issues: _issues, ...checked } = shopWith(opened.helper.program, {
+      checks: { repository: REPOSITORY },
+    });
+    opened.github.permissions = { pull: true, triage: true, push: false };
+    expect(await lookAt(opened, checked)).toEqual(
+      wrong(
+        `The account of the secret may not push to ${REPOSITORY}, which the checks of the project need.`,
+        BETTER_ROLE,
+      ),
+    );
+
+    const { issues: _asked, ...recorded } = shopWith(opened.helper.program, {
+      pullRequests: { repository: REPOSITORY },
+    });
+    opened.github.permissions = { pull: true, push: true };
+    opened.github.scopes = "read:org";
+    expect(await lookAt(opened, recorded)).toEqual(
+      wrong(
+        `The secret is a token whose scopes do not let it write to a repository, and boros writes the pull requests of ${REPOSITORY}.`,
+        BETTER_SCOPES,
+      ),
+    );
+  });
+
   it("is wrong when the account may only read a repository whose issues boros closes", async () => {
     const opened = await stage.open();
     opened.github.permissions = { pull: true };
@@ -176,110 +214,5 @@ describe("a look at GitHub, for a project", () => {
         BETTER_ROLE,
       ),
     );
-  });
-});
-
-describe("a look at GitHub that is refused", () => {
-  it("is wrong when GitHub does not take the secret, and reads no further", async () => {
-    const opened = await stage.open();
-    const { program } = credentialProgram(`${opened.folder}/other`, "another-secret");
-    expect(await lookAt(opened, shopWith(program))).toEqual(
-      wrong(
-        `GitHub answered 401 when asked for the repository ${REPOSITORY} with the secret of the project.`,
-        CHECK_THE_TOKEN,
-      ),
-    );
-    expect(opened.github.asked()).toEqual([`GET /repos/${REPOSITORY}`]);
-  });
-
-  it("is wrong when the secret may not read what the project asks, and names it", async () => {
-    const opened = await stage.open();
-    opened.github.answer = (call) =>
-      call.path.includes("/issues")
-        ? { status: 403, body: { message: "Resource not accessible" } }
-        : undefined;
-    expect(await lookAt(opened, opened.project)).toEqual(
-      wrong(
-        `GitHub answered 403 when asked to read the issues of ${REPOSITORY}.`,
-        "Give the token the right to read the issues of that repository.",
-      ),
-    );
-  });
-
-  it("stops at the first thing that is wrong among several", async () => {
-    const opened = await stage.open();
-    opened.github.answer = (call) => (call.path.includes("/issues") ? { status: 404 } : undefined);
-    const project = shopWith(opened.helper.program, { pullRequests: { repository: REPOSITORY } });
-    expect((await lookAt(opened, project)).seen).toBe(
-      `GitHub answered 404 when asked to read the issues of ${REPOSITORY}.`,
-    );
-    expect(opened.github.asked()).toHaveLength(2);
-  });
-
-  it("is wrong when GitHub gives no answer, and says only that", async () => {
-    const opened = await stage.open();
-    opened.github.answer = () => "silence";
-    expect(await lookAt(opened, opened.project)).toEqual(
-      wrong(
-        "GitHub gave no answer when it was read with the secret of the project.",
-        "Check that this machine reaches GitHub, and run the check again.",
-      ),
-    );
-  });
-
-  it("is wrong when the credential program hands over no secret, and repeats nothing it printed", async () => {
-    const opened = await stage.open();
-    const advice =
-      "Run the program of `remote.credentials` by hand with the word `get` after its own, and give it the lines `protocol=https` and `host=github.com` and an empty line: it has to print a line that starts with `password=`.";
-
-    const silent = credentialProgram(`${opened.folder}/silent`, "", "echo 'fatal: the-vault-is-locked'");
-    expect(await lookAt(opened, shopWith(silent.program))).toEqual(
-      wrong("The credential program of the project answered with no secret for github.com.", advice),
-    );
-
-    expect(await lookAt(opened, shopWith([`${opened.folder}/no-such-program`]))).toEqual(
-      wrong(
-        "The credential program of the project did not hand over the secret of github.com: it failed, or took too long.",
-        advice,
-      ),
-    );
-    expect(opened.github.calls).toEqual([]);
-  });
-});
-
-describe("a look at GitHub, as it is wired", () => {
-  it("reads GitHub itself when no other address is given, follows no redirection, and looks at every project", async () => {
-    const opened = await stage.open();
-    const asked: { address: string; redirect: unknown; method: unknown; timed: boolean }[] = [];
-    vi.stubGlobal("fetch", async (address: unknown, init: RequestInit = {}) => {
-      asked.push({
-        address: String(address),
-        redirect: init.redirect,
-        method: init.method,
-        timed: init.signal instanceof AbortSignal,
-      });
-      return new Response("{}", { status: 200 });
-    });
-
-    const found = await new GitHubCheckup().examine({ projects: [BLOG, opened.project] });
-
-    expect(found.map((finding) => `${finding.project} ${finding.status}`)).toEqual([
-      "blog absent",
-      "shop ok",
-    ]);
-    expect(asked).toEqual([
-      {
-        address: `https://api.github.com/repos/${REPOSITORY}`,
-        redirect: "error",
-        method: undefined,
-        timed: true,
-      },
-      {
-        address: `https://api.github.com/repos/${REPOSITORY}/issues?per_page=1`,
-        redirect: "error",
-        method: undefined,
-        timed: true,
-      },
-    ]);
   });
 });

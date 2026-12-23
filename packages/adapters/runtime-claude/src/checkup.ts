@@ -1,5 +1,6 @@
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { type Examinable, type Finding, saidBy } from "@boros/application";
+import { MS_PER_SECOND } from "@boros/kernel";
 import { z } from "zod";
 import type { StartSession } from "./claude-runtime.ts";
 import { noMessage } from "./quota.ts";
@@ -14,10 +15,11 @@ const OWN_PROVIDER = "firstParty";
 const NO_SOURCE = "none";
 
 /**
- * What Claude Code says of who is signed in, down to what tells whether anyone is. The name and the
- * organization of the account are not read: a look says that someone is signed in, never who.
+ * What Claude Code says of who is signed in, down to what tells whether anyone is. A look says that
+ * someone is signed in, never who: the address of the account is read only for being there.
  */
 const AccountSchema = z.object({
+  email: z.string().optional(),
   subscriptionType: z.string().optional(),
   tokenSource: z.string().optional(),
   apiKeySource: z.string().optional(),
@@ -26,6 +28,15 @@ const AccountSchema = z.object({
 type Account = z.infer<typeof AccountSchema>;
 
 const NAME = "runtime claude";
+
+/**
+ * Claude Code says who is signed in within a second or two. One that says nothing for this long is
+ * taken for one that did not start: a look that waits for ever tells nobody anything.
+ */
+// unobservable: a test would wait half a minute to see how long this is
+const ANSWER_TIMEOUT_MS = 30 * MS_PER_SECOND;
+
+const NO_ANSWER = "Claude Code said nothing for as long as a look waits for it.";
 
 function named(source: string | undefined): boolean {
   return source !== undefined && source !== NO_SOURCE;
@@ -41,12 +52,8 @@ function findingOf(account: Account): Finding {
       said: `provider: ${account.apiProvider}`,
     };
   }
-  if (account.subscriptionType !== undefined) {
-    return {
-      name: NAME,
-      status: "ok",
-      seen: "Claude Code starts, and is signed in to an account with a plan.",
-    };
+  if (account.subscriptionType !== undefined || account.email !== undefined) {
+    return { name: NAME, status: "ok", seen: "Claude Code starts, and an account is signed in to it." };
   }
   if (named(account.apiKeySource) || named(account.tokenSource)) {
     return {
@@ -75,9 +82,11 @@ function findingOf(account: Account): Finding {
 export class ClaudeCheckup implements Examinable {
   readonly about = NAME;
   private readonly startSession: StartSession;
+  private readonly timeoutMs: number;
 
-  constructor(startSession: StartSession = query) {
+  constructor(startSession: StartSession = query, timeoutMs: number = ANSWER_TIMEOUT_MS) {
     this.startSession = startSession;
+    this.timeoutMs = timeoutMs;
   }
 
   async examine(): Promise<Finding[]> {
@@ -117,7 +126,11 @@ export class ClaudeCheckup implements Examinable {
       const request: unknown = Reflect.get(session, ACCOUNT_REQUEST);
       if (typeof request !== "function")
         throw new Error("The Claude Agent SDK no longer says who is signed in.");
-      return AccountSchema.parse(await Reflect.apply(request, session, []));
+      // The wait holds nothing open by itself: it is over with the look, whichever comes first.
+      const late = new Promise<never>((_, reject) => {
+        AbortSignal.timeout(this.timeoutMs).addEventListener("abort", () => reject(new Error(NO_ANSWER)));
+      });
+      return AccountSchema.parse(await Promise.race([Reflect.apply(request, session, []), late]));
     } finally {
       finish();
       session.close();

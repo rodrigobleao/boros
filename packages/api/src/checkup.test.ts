@@ -112,7 +112,11 @@ describe("the look at the installation, through the API", () => {
         z.string(),
         z.record(
           z.string(),
-          z.object({ operationId: z.string(), summary: z.string(), responses: z.unknown() }),
+          z.object({
+            operationId: z.string(),
+            summary: z.string(),
+            responses: z.record(z.string(), z.unknown()),
+          }),
         ),
       ),
     });
@@ -125,7 +129,7 @@ describe("the look at the installation, through the API", () => {
     expect(described?.summary).toBe(
       "Looks at the machine and at every project, and says of each part whether boros has what it needs there and what to do about what is wrong. It changes nothing and spends nothing.",
     );
-    const answer = JSON.stringify(described?.responses);
+    const answer = JSON.stringify(described?.responses["200"]);
     expect(answer).toContain('"canWork"');
     expect(answer).toContain('"advice"');
     expect(answer).not.toContain('"where"');

@@ -150,7 +150,10 @@ describe("a look at git, on this machine", () => {
     const remote = await createRemote(folder, repository);
 
     const [fed] = await lookAt(shop({ repository: empty, remote: { url: remote } }));
-    expect(fed).toMatchObject({
+    expect(fed).toEqual({
+      name: "repository",
+      project: "shop",
+      where: empty,
       status: "ok",
       seen: "The repository is there and holds no trunk main yet: it comes from the remote when the first stream starts.",
     });

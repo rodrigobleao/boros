@@ -46,7 +46,23 @@ describe("a look at Claude Code", () => {
     expect(new ClaudeCheckup().about).toBe("runtime claude");
   });
 
-  it("finds an account with a plan, says nothing of whose it is, and sends the model nothing", async () => {
+  it("finds an account by its plan or by its address alone, whatever else Claude Code says", async () => {
+    const signedIn = [
+      {
+        name: "runtime claude",
+        status: "ok",
+        seen: "Claude Code starts, and an account is signed in to it.",
+      },
+    ];
+    expect((await look(() => ({ subscriptionType: "Claude Max", tokenSource: "none" }))).found).toEqual(
+      signedIn,
+    );
+    expect((await look(() => ({ email: "someone@example.test", tokenSource: "none" }))).found).toEqual(
+      signedIn,
+    );
+  });
+
+  it("finds an account that is signed in, says nothing of whose it is, and sends the model nothing", async () => {
     const { found, seen } = await look(() => ({
       email: "someone@example.test",
       organization: "Acme",
@@ -58,9 +74,10 @@ describe("a look at Claude Code", () => {
       {
         name: "runtime claude",
         status: "ok",
-        seen: "Claude Code starts, and is signed in to an account with a plan.",
+        seen: "Claude Code starts, and an account is signed in to it.",
       },
     ]);
+    expect(JSON.stringify(found)).not.toMatch(/someone|Acme/);
     expect(seen).toEqual({
       ...ENDED,
       options: { settingSources: [], persistSession: false, tools: [], permissionMode: "dontAsk" },
@@ -86,6 +103,9 @@ describe("a look at Claude Code", () => {
     const seen =
       "Claude Code starts with a key or a token that it was given: whether Anthropic still takes it is known at the first run, since asking would spend.";
     expect((await look(() => ({ tokenSource: "none", apiKeySource: "ANTHROPIC_API_KEY" }))).found).toEqual([
+      { name: "runtime claude", status: "ok", seen, said: "key: ANTHROPIC_API_KEY, token: none" },
+    ]);
+    expect((await look(() => ({ apiKeySource: "ANTHROPIC_API_KEY" }))).found).toEqual([
       { name: "runtime claude", status: "ok", seen, said: "key: ANTHROPIC_API_KEY, token: none" },
     ]);
     expect((await look(() => ({ tokenSource: "CLAUDE_CODE_OAUTH_TOKEN" }))).found).toEqual([
@@ -123,6 +143,24 @@ describe("a look at Claude Code", () => {
       { ...failed, said: "The Claude Agent SDK no longer says who is signed in." },
     ]);
     expect(gone.seen).toMatchObject(ENDED);
+  });
+
+  it("does not wait for ever for a Claude Code that says nothing, and ends the session", async () => {
+    const session = sessionThatSays(() => new Promise(() => {}));
+    const found = await new ClaudeCheckup(session.startSession, 30).examine();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(found).toEqual([
+      {
+        name: "runtime claude",
+        status: "wrong",
+        seen: "Claude Code did not start, or did not say who is signed in.",
+        said: "Claude Code said nothing for as long as a look waits for it.",
+        advice:
+          "Install the packages of boros again with `pnpm install`, which bring Claude Code, and run the check again.",
+      },
+    ]);
+    expect(session.seen).toMatchObject(ENDED);
   });
 
   it("is wrong when Claude Code answers something that is no account", async () => {

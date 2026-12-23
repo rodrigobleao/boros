@@ -54,8 +54,7 @@ export async function doctor(
   parts: readonly Examinable[] = partsOf(asked.dataDir),
 ): Promise<number> {
   const read = readFiles(asked);
-  const files: Examinable = { about: "project file", examine: async () => read.findings };
-  const findings = await checkUp([files, ...parts], read.installed);
+  const findings = [...read.findings, ...(await checkUp(parts, read.installed))];
   const works = canWork(findings);
   for (const line of asked.json ? [JSON.stringify({ canWork: works, findings })] : doctorLines(findings))
     say(line);

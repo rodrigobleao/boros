@@ -1,6 +1,14 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, it } from "vitest";
 import { DatabaseCheckup } from "./checkup.ts";
@@ -108,6 +116,25 @@ describe("a look at the database of the work", () => {
     } finally {
       working.close();
     }
+    // The look let go of the database: the boros that worked there was the last to close it, and tidied up.
+    expect(readdirSync(dirname(path))).toEqual(["boros.db"]);
+  });
+
+  it("leaves the last writes of a boros that died as they are, and still reads through them", async () => {
+    const path = databaseAt(SCHEMA_VERSION);
+    const dying = new DatabaseSync(path);
+    dying.exec(`pragma user_version = ${SCHEMA_VERSION + 2};`);
+    // What a boros that is killed leaves behind: the file, and beside it the writes that never reached it.
+    const left = join(newFolder(), "boros.db");
+    for (const suffix of ["", "-wal", "-shm"]) copyFileSync(`${path}${suffix}`, `${left}${suffix}`);
+    dying.close();
+    const before = ["", "-wal"].map((suffix) => readFileSync(`${left}${suffix}`));
+
+    const [found] = await look(left);
+
+    expect(found?.seen).toContain(`is at version ${SCHEMA_VERSION + 2},`);
+    expect(readdirSync(dirname(left))).toEqual(["boros.db", "boros.db-shm", "boros.db-wal"]);
+    expect(["", "-wal"].map((suffix) => readFileSync(`${left}${suffix}`))).toEqual(before);
   });
 
   it("is wrong with a file that is no database, with what SQLite said of it", async () => {

@@ -209,6 +209,13 @@ describe("the shape of a finding", () => {
     expect(FindingSchema.safeParse({ ...GIT, status: "warning" }).success).toBe(false);
   });
 
+  it("has a place for a path of the machine and for what a program said, however the thing is", () => {
+    for (const finding of [GIT, REMOTE, DATABASE]) {
+      const whole = { ...finding, where: "/usr/bin/git", said: "git version 2.50.0" };
+      expect(FindingSchema.parse(whole)).toEqual(whole);
+    }
+  });
+
   it("refuses a finding with no name or with nothing seen", () => {
     expect(FindingSchema.safeParse({ ...GIT, name: "" }).success).toBe(false);
     expect(FindingSchema.safeParse({ ...GIT, seen: "" }).success).toBe(false);
