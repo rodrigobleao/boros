@@ -16,9 +16,9 @@ export {
   workUntilTold,
 } from "./front.ts";
 export type { CommandResult } from "./handle-command.ts";
-export { madeBy, stateOf } from "./history.ts";
+export { stateOf } from "./history.ts";
 export { type Inbox, takeIn, type WaitingRequest } from "./inbox.ts";
-export { type Notice, NoticeSchema, noticeOf } from "./notice.ts";
+export { type Notice, NoticeSchema } from "./notice.ts";
 export type {
   AgentRuntime,
   Application,
@@ -56,8 +56,6 @@ export { reportOf, type WorkReport, WorkReportSchema } from "./report.ts";
 export { reviewBriefOf } from "./review-brief.ts";
 export { runUntilIdle } from "./run.ts";
 export {
-  type Brief,
-  BriefSchema,
   type EffectRef,
   type Isolation,
   IsolationSchema,
