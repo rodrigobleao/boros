@@ -159,6 +159,18 @@ export function lastFindings(history: readonly StoredEvent[]): readonly Finding[
 }
 
 /**
+ * Why the last answer to the review that is asked again could not be used, so that the reviewer
+ * does not repeat it. Nothing when a verdict, or a new change to review, came after it: that review
+ * starts clean. A review that was put off gave no answer, so it leaves the reason as it was.
+ */
+export function lastReviewRefusal(history: readonly StoredEvent[]): string | undefined {
+  const last = history.findLast(({ body }) =>
+    ["ReviewFailed", "ReviewPassed", "ReviewRejected", "ChangeAssessed"].includes(body.type),
+  );
+  return last?.body.type === "ReviewFailed" ? last.body.why : undefined;
+}
+
+/**
  * Whether the change of a stream, as it was last assessed, changes no file: its author says that
  * the trunk already did what was asked. No when the change was never assessed.
  */

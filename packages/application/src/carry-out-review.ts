@@ -9,7 +9,7 @@ import {
   type ReviewOutcome,
 } from "@boros/kernel";
 import { clip, clipTo, isolationFor, limitsOf, refusalOf, reportOf, waitUntil } from "./ask-runtime.ts";
-import { changedNothing, lastFindings } from "./history.ts";
+import { changedNothing, lastFindings, lastReviewRefusal } from "./history.ts";
 import type { Application, PendingEffect } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 import { reviewBriefOf } from "./review-brief.ts";
@@ -81,6 +81,7 @@ async function requestOf(
     judges: effect.judges,
     flaked: effect.flaked,
     changedNothing: changedNothing(history),
+    refused: lastReviewRefusal(history),
   });
   return {
     run: { stream, id: pending.id },

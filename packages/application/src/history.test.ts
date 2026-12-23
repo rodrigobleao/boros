@@ -1,6 +1,6 @@
 import { NO_USAGE } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { lastFindings } from "./history.ts";
+import { lastFindings, lastReviewRefusal } from "./history.ts";
 import { historyOfBodies, opened, passed, planned, rejected } from "./testing/stored.ts";
 
 const reviewFailed = {
@@ -52,5 +52,55 @@ describe("the findings that the next review of a change is handed", () => {
   it("stay those of the rejection when a review after it failed or was put off, which settles nothing", () => {
     expect(handed(rejected("src/a.ts"), reviewFailed)).toEqual(["src/a.ts"]);
     expect(handed(rejected("src/a.ts"), reviewPostponed)).toEqual(["src/a.ts"]);
+  });
+});
+
+const assessed = {
+  type: "ChangeAssessed",
+  head: "a".repeat(40),
+  tier: "T2",
+  because: "package.json is T2.",
+  files: 2,
+  lines: 12,
+};
+
+/** Why the earlier answer was refused, as the next review of a stream with these events is told it. */
+function told(...reviews: unknown[]): string | undefined {
+  const history = historyOfBodies("stream-1", [
+    [1, opened],
+    [2, planned()],
+    [3, assessed],
+    ...reviews.map((body, index): [number, unknown] => [index + 4, body]),
+  ]);
+  return lastReviewRefusal(history);
+}
+
+describe("the reason that the next review of a change is told its earlier answer was refused", () => {
+  it("is none when no review failed", () => {
+    const unassessed = historyOfBodies("stream-1", [
+      [1, opened],
+      [2, planned()],
+    ]);
+    expect(lastReviewRefusal(unassessed)).toBeUndefined();
+    expect(told()).toBeUndefined();
+    expect(told(rejected("src/a.ts"))).toBeUndefined();
+  });
+
+  it("is the reason of the review that failed last", () => {
+    expect(told(reviewFailed)).toBe("The reviewer gave no verdict.");
+    expect(told({ ...reviewFailed, why: "First." }, reviewFailed)).toBe("The reviewer gave no verdict.");
+  });
+
+  it("stays when a review after it was put off, which gave no answer", () => {
+    expect(told(reviewFailed, reviewPostponed)).toBe("The reviewer gave no verdict.");
+  });
+
+  it("is none when a verdict came after it", () => {
+    expect(told(reviewFailed, passed)).toBeUndefined();
+    expect(told(reviewFailed, rejected("src/a.ts"))).toBeUndefined();
+  });
+
+  it("is none when a new change came to be reviewed after it", () => {
+    expect(told(reviewFailed, assessed)).toBeUndefined();
   });
 });

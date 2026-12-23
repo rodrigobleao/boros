@@ -350,6 +350,7 @@ the change a risk tier, from the paths and the size, with the rules of the polic
   of each step, and what the planner took for granted. The reviewer may change nothing, and only a
   finding with evidence sends the work back. The fix is read again against those findings, and a
   review after an approval, as when a clash at the trunk was settled, reads the whole change again.
+  A review whose answer could not be used is asked again, and that reviewer is told why it was refused.
   After the rounds of the policy the work goes once to the strongest model, and then the stream is
   parked.
 - What enters the trunk by itself is said before the work, never during it: a request may name the

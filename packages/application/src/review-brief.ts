@@ -29,6 +29,8 @@ export type ReviewBriefInput = {
   readonly flaked?: GateFailure | undefined;
   /** Whether the change changes no file: its author says that the trunk already does what was asked. */
   readonly changedNothing?: boolean;
+  /** Why the earlier answer to this same review could not be used, when it is asked again for that. */
+  readonly refused?: string | undefined;
 };
 
 const FRAME =
@@ -118,6 +120,19 @@ const CHANGED_NOTHING_AGAIN_FRAME =
 const CHANGED_NOTHING_AGAIN =
   "Look first at the problems of the earlier review. A part of the request that it did not raise, and that is not done, is a reason to reject all the same: the question is the whole request.";
 
+/**
+ * A reviewer asked again from a fresh session knows nothing of its earlier answer, and gives the
+ * same one unless it is told what was wrong with it.
+ */
+const REFUSED_ANSWER =
+  "Answer with a verdict that fits the schema that is asked: approve with no findings, or reject with one finding for each problem.";
+
+/** What the reviewer is told when its earlier answer to this review could not be used. Nothing otherwise. */
+function refusedAnswer(refused: string | undefined): string {
+  if (refused === undefined) return "";
+  return `An earlier answer to this review could not be used. It was refused because: ${refused}\n${REFUSED_ANSWER}`;
+}
+
 /** The first and the last words of the brief: who reads what, and how to answer. */
 function frameOf(again: boolean, changedNothing: boolean): { frame: string; answer: string } {
   if (changedNothing) {
@@ -186,6 +201,7 @@ export function reviewBriefOf(input: ReviewBriefInput): string {
     guidance.trim(),
     again ? `The earlier review found these problems:\n${listed(earlier)}` : "",
     answer,
+    refusedAnswer(input.refused),
   ]
     .filter((part) => part.length > 0)
     .join("\n\n");

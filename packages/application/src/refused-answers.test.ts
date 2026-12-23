@@ -19,6 +19,10 @@ const finding = {
   evidence: "priceOf(10.05, 0.5) gives 5.03 and the test expects 5.02.",
 };
 
+const REFUSED = "An earlier answer to this review could not be used. It was refused because:";
+const WHY_FINDINGS =
+  "The reviewer ended without the verdict that was asked. What was wrong: findings (An approval lists no findings: answer reject with them, or approve with none).";
+
 describe("an approval that lists findings", () => {
   it("is no verdict: the reviewer is told why and asked again", async () => {
     const app = testApplication({ policy: withReviewer });
@@ -30,11 +34,46 @@ describe("an approval that lists findings", () => {
     await runUntilIdle(app);
 
     const failed = (await historyOf(app, stream)).find((event) => event.body.type === "ReviewFailed");
-    expect(failed?.body).toMatchObject({
-      why: "The reviewer ended without the verdict that was asked. What was wrong: findings (An approval lists no findings: answer reject with them, or approve with none).",
-    });
+    expect(failed?.body).toMatchObject({ why: WHY_FINDINGS });
     expect(reviews).toBe(2);
     expect(app.world.log.filter((line) => line.startsWith("run"))).toHaveLength(1);
+    expect((await statusOf(app, stream)).status).toBe("merged");
+  });
+
+  it("is quoted to the review asked again, which is told the field that was wrong", async () => {
+    const app = testApplication({ policy: withReviewer });
+    app.world.onChange = risky;
+    let reviews = 0;
+    app.world.onReview = () =>
+      ++reviews === 1 ? { verdict: "approve", findings: [finding] } : { verdict: "approve", findings: [] };
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    const [first, second] = app.world.requests.filter((request) => request.purpose === "review");
+    expect(first?.brief.opening).not.toContain(REFUSED);
+    expect(second?.brief.opening).toContain(`${REFUSED} ${WHY_FINDINGS}`);
+  });
+
+  it("is not told to a review after a verdict and a new change", async () => {
+    const app = testApplication({ policy: withReviewer });
+    app.world.onChange = risky;
+    let reviews = 0;
+    app.world.onReview = () => {
+      reviews += 1;
+      if (reviews === 1) return { verdict: "approve", findings: [finding] };
+      return reviews === 2
+        ? { verdict: "reject", findings: [finding] }
+        : { verdict: "approve", findings: [] };
+    };
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    const briefs = app.world.requests
+      .filter((request) => request.purpose === "review")
+      .map((request) => request.brief.opening);
+    expect(briefs).toHaveLength(3);
+    expect(briefs[1]).toContain(REFUSED);
+    expect(briefs[2]).not.toContain(REFUSED);
     expect((await statusOf(app, stream)).status).toBe("merged");
   });
 });

@@ -235,3 +235,20 @@ describe("the reviewer of a stream that boros planned", () => {
     );
   });
 });
+
+const REFUSED = "An earlier answer to this review could not be used. It was refused because:";
+const WHY = "The reviewer ended without the verdict that was asked. What was wrong: findings (too many).";
+
+describe("the brief of a review asked again after an answer that could not be used", () => {
+  it("quotes why the earlier answer was refused, and asks for one that fits the schema, as its last word", () => {
+    const brief = reviewBriefOf({ ...input, refused: WHY });
+    expect(brief).toMatch(
+      /\n\nAn earlier answer to this review could not be used\. It was refused because: The reviewer ended without the verdict that was asked\. What was wrong: findings \(too many\)\.\nAnswer with a verdict that fits the schema that is asked: approve with no findings, or reject with one finding for each problem\.$/,
+    );
+  });
+
+  it("says nothing of a refused answer when there was none", () => {
+    expect(reviewBriefOf(input)).not.toContain(REFUSED);
+    expect(reviewBriefOf(input)).not.toContain("fits the schema");
+  });
+});
