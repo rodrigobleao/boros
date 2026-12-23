@@ -11,7 +11,7 @@ import {
   TierSchema,
 } from "@boros/kernel";
 import { z } from "zod";
-import { refusalsNotRepeated, stateOf } from "./history.ts";
+import { ownOpening, refusalsNotRepeated, restingOn, stateOf } from "./history.ts";
 import type { StoredEvent } from "./ports.ts";
 
 const count = z.number().int().nonnegative();
@@ -45,6 +45,22 @@ export const WorkSummarySchema = z.object({
   assumptions: z.array(z.object({ stream, intent, assumptions: AssumptionsSchema, at: InstantSchema })),
   /** The checks that refused work once and passed when asked again on the same work, by name. */
   checksThatChangedTheirMind: z.array(z.object({ gate: z.string(), times: count, streams: z.array(stream) })),
+  /**
+   * The streams that boros opened for itself inside the window: the facts each one rests on, word
+   * for word, and where it is now, with the reason when it is parked.
+   */
+  proposed: z
+    .array(
+      z.object({
+        stream,
+        intent,
+        evidence: z.array(z.string()),
+        status: z.string(),
+        reason: ParkReasonSchema.optional(),
+        at: InstantSchema,
+      }),
+    )
+    .default([]),
   /** What the sessions that ended inside the window consumed. */
   consumed: z.object({ usage: RunUsageSchema, sessions: count }),
 });
@@ -114,6 +130,17 @@ function parkedNow(history: readonly StoredEvent[], inWindow: Window) {
   return { waiting: { stream: id, intent, ...change, detail: state.detail, since: at } };
 }
 
+/** A stream that boros opened for itself inside the window, with what it rests on and what became of it. */
+function proposedIn(history: readonly StoredEvent[], inWindow: Window): WorkSummary["proposed"] {
+  const opened = ownOpening(history);
+  if (opened === undefined || !inWindow(opened)) return [];
+  const state = stateOf(history);
+  const reason = state.status === "parked" ? { reason: state.reason } : {};
+  const { stream: id, occurredAt: at } = opened.meta;
+  const evidence = [...restingOn(opened)];
+  return [{ stream: id, intent: intentOf(history), evidence, status: state.status, ...reason, at }];
+}
+
 type Changed = Map<string, { times: number; streams: Set<Group>; first: number }>;
 
 function changedMinds(histories: readonly (readonly StoredEvent[])[], inWindow: Window) {
@@ -150,6 +177,7 @@ export function summaryOf(
     stopped: parked.flatMap(({ stopped }) => stopped ?? []).sort(byTime),
     waiting: parked.flatMap(({ waiting }) => waiting ?? []).sort((a, b) => a.since - b.since),
     assumptions: histories.flatMap((history) => assumedIn(history, inWindow)).sort(byTime),
+    proposed: histories.flatMap((history) => proposedIn(history, inWindow)).sort(byTime),
     checksThatChangedTheirMind: changedMinds(histories, inWindow),
     consumed: {
       usage: consumed.reduce((total, each) => addUsage(total, each.usage), NO_USAGE),

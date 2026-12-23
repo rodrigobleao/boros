@@ -6,6 +6,7 @@ import {
   ProjectIdSchema,
 } from "@boros/kernel";
 import { z } from "zod";
+import { ImproveSchema } from "./improve.ts";
 
 /** A gate is a command and its arguments. It is run as given, never through a shell. */
 const MAX_COMMAND_PARTS = 32;
@@ -254,6 +255,12 @@ export const ProjectConfigSchema = z
     pullRequests: z
       .strictObject({ repository: z.string().regex(GITHUB_REPOSITORY).max(MAX_REPOSITORY_CHARS) })
       .optional(),
+    /**
+     * Lets boros ask work of this project by itself: small changes that it proposes from what it
+     * measured in the work of the project, and carries out like any other request. Left out,
+     * boros never proposes anything for the project.
+     */
+    improve: ImproveSchema.optional(),
   })
   .refine((project) => project.checks === undefined || project.remote?.credentials !== undefined, {
     message:

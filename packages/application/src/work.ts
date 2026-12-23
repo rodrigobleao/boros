@@ -3,6 +3,14 @@ import { stateOf } from "./history.ts";
 import type { Application, PendingEffect, Work } from "./ports.ts";
 import type { EffectRef } from "./run-contract.ts";
 
+/** What starts the name of every run in which boros proposes work. No effect has a name like it. */
+export const PROPOSING = "propose-";
+
+/** Whether a run is one in which boros proposes work for itself: no stream asked for it, and none waits for it. */
+export function isProposing(run: EffectRef): boolean {
+  return run.id.startsWith(PROPOSING);
+}
+
 /** What the round of setup of a run is called: the name of the run, marked. */
 const SETUP_SUFFIX = "-setup";
 
@@ -54,7 +62,9 @@ export async function stopStrays(app: Pick<Application, "store" | "underWay">): 
     return { pending, stopping };
   });
   const waitedFor = new Set(pending.flatMap(workOf).map(nameOf));
-  const strays = (await app.underWay.list()).filter((work) => !waitedFor.has(nameOf(work)));
+  // A run in which boros proposes work is of no stream and writes nowhere: the next reading finds it again.
+  const ofStreams = (await app.underWay.list()).filter((work) => !isProposing(work.ref));
+  const strays = ofStreams.filter((work) => !waitedFor.has(nameOf(work)));
   const toStop = [...strays, ...stopping.flatMap(workOf)];
   for (const work of toStop) await app.underWay.stop(work);
   return toStop.length;

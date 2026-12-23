@@ -202,6 +202,8 @@ export type Skills = {
   readonly plan: string;
   readonly implement: string;
   readonly review: string;
+  /** How to propose what boros improves by itself, from what it measured. */
+  readonly propose: string;
 };
 
 /**

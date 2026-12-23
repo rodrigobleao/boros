@@ -52,6 +52,7 @@ export {
   type ProjectConfig,
   ProjectConfigSchema,
 } from "./project.ts";
+export { type Proposed, propose } from "./propose.ts";
 export type { RemoteChecks } from "./remote-checks.ts";
 export { reportOf, type WorkReport, WorkReportSchema } from "./report.ts";
 export { reviewBriefOf } from "./review-brief.ts";

@@ -82,6 +82,8 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
     APPROVED;
   /** What a planner answers, or how its run ends when it does not answer. */
   onPlan: (request: RunRequest) => unknown | Exclude<RunEnding, { kind: "answered" }> = () => ONE_STEP;
+  /** What a proposer answers, or how its run ends when it does not answer: no proposal, unless a test says otherwise. */
+  onPropose: (request: RunRequest) => unknown = () => ({ proposals: [] });
   /** What a reviewer answers when a test wants an answer of another shape than a verdict. */
   onAnswer: ((request: RunRequest) => unknown) | undefined = undefined;
   /**
@@ -187,12 +189,22 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
 
   private endingOf(request: RunRequest): RunEnding | Promise<RunEnding> {
     if (request.purpose === "plan") return this.planning(request);
+    if (request.purpose === "propose") return this.proposing(request);
     return request.purpose === "review" ? this.review(request) : this.work(request);
   }
 
   private planning(request: RunRequest): RunEnding {
-    this.log.push(`plan ${request.workspace.stream}`);
-    const answered = this.onPlan(request);
+    return this.asked(`plan ${request.workspace.stream}`, this.onPlan(request));
+  }
+
+  /** A proposer may take its time, as an agent does: a test then holds its answer back, and gives it later. */
+  private async proposing(request: RunRequest): Promise<RunEnding> {
+    return this.asked(`propose ${request.run.id}`, await this.onPropose(request));
+  }
+
+  /** What a test said of a planning or of a proposing: the answer of the agent, or how its run ended without one. */
+  private asked(logged: string, answered: unknown): RunEnding {
+    this.log.push(logged);
     const ended = RunEndingSchema.safeParse(answered);
     return ended.success && ended.data.kind !== "answered"
       ? ended.data

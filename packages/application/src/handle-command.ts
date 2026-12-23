@@ -6,6 +6,7 @@ import {
   effectsAfter,
   eventMetaFor,
   FIRST_SEQUENCE,
+  policyOfOwnWork,
   type Rejection,
   SequenceSchema,
   type StreamCommand,
@@ -13,7 +14,7 @@ import {
   type StreamId,
   type StreamState,
 } from "@boros/kernel";
-import { originOf, stateOf } from "./history.ts";
+import { originOf, ownOpening, stateOf } from "./history.ts";
 import type { Application, PendingEffect, StoredEvent, WorkTransaction } from "./ports.ts";
 
 /**
@@ -85,7 +86,9 @@ export async function handleCommand(
     return { kind: "refused" };
   }
   const before = stateOf(history);
-  const decision = decide(before, command, app.policy);
+  // A stream that boros opened for itself is held to more than the owner asks of the rest, never to less.
+  const policy = ownOpening(history) ? policyOfOwnWork(app.policy) : app.policy;
+  const decision = decide(before, command, policy);
   if (!decision.ok) {
     await tx.recordCommand({ meta, stream, type, disposition: "rejected" });
     return { kind: "rejected", rejection: decision.refusal };

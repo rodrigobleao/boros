@@ -13,6 +13,8 @@ export {
 export { FakeInbox, waitingRequest } from "./inbox.ts";
 export { describeInbox, type InboxUnderTest } from "./inbox-contract.ts";
 export { MemoryStore } from "./memory-store.ts";
+export { openOwn } from "./own.ts";
+export { measured, proposal } from "./proposing.ts";
 export { FakeRecords } from "./records.ts";
 export {
   fromOwner,

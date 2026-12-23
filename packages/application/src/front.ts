@@ -46,11 +46,14 @@ export const WorkRequestSchema = z.strictObject({
 });
 export type WorkRequest = z.infer<typeof WorkRequestSchema>;
 
-/** Who asks, and of which project. boros itself never asks here: what it tells a stream is the system's. */
+/** Who asks at an entry point, and of which project. boros asks at none: a request of its own is the system's. */
 export type Asker = {
   readonly project: ProjectConfig;
   readonly actor: Exclude<Actor, { readonly kind: "system" }>;
 };
+type Requester = { readonly project: ProjectConfig; readonly actor: Actor };
+/** What a request rests on. Only boros says it, of what it asks of itself. */
+type Resting = { readonly evidence?: string[] | undefined };
 
 /**
  * What makes asking twice the same as asking once: a key that whoever asks chose, and the way to
@@ -80,7 +83,7 @@ function idFor(app: Recorder, asker: Asker, once: Once | undefined, purpose: str
 }
 
 /** The envelope of a command of whoever asks: the one place where it is written. */
-function envelopeOf(app: Recorder, asker: Asker, id: CommandId): CommandMeta {
+function envelopeOf(app: Recorder, asker: Requester, id: CommandId): CommandMeta {
   return {
     id,
     organization: asker.project.organization,
@@ -91,8 +94,8 @@ function envelopeOf(app: Recorder, asker: Asker, id: CommandId): CommandMeta {
 }
 
 /** What a request asks of its stream: to carry out the steps it brings, or to plan them first. */
-function commandOf({ intent, steps }: WorkRequest): StreamCommand {
-  return steps ? { type: "PlanStream", intent, plan: steps } : { type: "OpenStream", intent };
+function commandOf({ intent, steps, evidence }: WorkRequest & Resting): StreamCommand {
+  return steps ? { type: "PlanStream", intent, plan: steps } : { type: "OpenStream", intent, evidence };
 }
 
 /**
@@ -102,9 +105,9 @@ function commandOf({ intent, steps }: WorkRequest): StreamCommand {
 export function recordRequest(
   app: Recorder,
   tx: WorkTransaction,
-  asker: Asker,
+  asker: Requester,
   command: CommandId,
-  request: WorkRequest & { readonly stream: StreamId },
+  request: WorkRequest & Resting & { readonly stream: StreamId },
 ): Promise<CommandResult> {
   return handleCommand(app, tx, envelopeOf(app, asker, command), request.stream, commandOf(request));
 }

@@ -23,6 +23,25 @@ export function originOf(history: readonly StoredEvent[]): Origin | undefined {
 }
 
 /**
+ * The event that opened a stream, when boros opened the stream for itself: the system is behind
+ * that event. Whoever asks at an entry point is a person or a service, so nothing else opens a
+ * stream that way. Nothing for a stream that someone asked for.
+ */
+export function ownOpening(history: readonly StoredEvent[]): StoredEvent | undefined {
+  const first = history[0];
+  return first?.meta.actor.kind === "system" ? first : undefined;
+}
+
+/**
+ * What a request that boros made for itself rests on, as the event that opened its stream says it.
+ * Only the event of a request that brought no steps says so, and any other is read as saying nothing.
+ */
+export function restingOn(opened: StoredEvent): readonly string[] {
+  const said: { readonly type: string; readonly evidence?: readonly string[] | undefined } = opened.body;
+  return said.evidence ?? [];
+}
+
+/**
  * The command that opened a stream: the one that caused its first event. Whoever asked for the work
  * under an id of their own finds the stream again by it.
  */

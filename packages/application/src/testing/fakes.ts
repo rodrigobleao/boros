@@ -51,6 +51,7 @@ export function testApplication(parts: {
       plan: "Use as few steps as the work has.",
       implement: "Leave your changes uncommitted.",
       review: "Leave style to the linter.",
+      propose: "Propose the smallest change.",
     },
     isolation: IsolationSchema.parse({}),
     world,

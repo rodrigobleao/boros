@@ -93,7 +93,12 @@ export function compose({ dataDir, project, others, settings }: Installation): A
     ...withGitHub(new WebhookNotifier()),
     codeMap,
     troubles: new TroublesSaidOnce(),
-    skills: { plan: skill("plan"), implement: skill("implement"), review: skill("review") },
+    skills: {
+      plan: skill("plan"),
+      implement: skill("implement"),
+      review: skill("review"),
+      propose: skill("propose"),
+    },
     isolation,
   };
 }
