@@ -619,3 +619,89 @@ can be read is the direction over the twelve requests.
   stays as it is, since changing it buys nothing that was measured.
 - What would settle it is a measure further down: the same requests carried out to the end with and
   without the map, counting the steps approved at their first reading.
+
+## After the phases: the ladder climbed with real models
+
+On 2026-12-23 the ladder of record 0024 was run with real models behind every rung. Until then only
+the scripted runtime had climbed it.
+
+### What was run
+
+- **The code** at commit `2292bb60`, from the command line, with the Claude runtime and the sign-in of
+  the machine.
+- **The project.** A repository made for the proof: three plain JavaScript modules with tests that
+  run with Node alone. Each scenario had a throwaway installation of its own, with a bare repository
+  and no remote.
+- **The policy.** The weakest model wrote, on purpose: Claude Haiku 5.5 at low effort. Planner,
+  diagnoser and rescue were Claude Opus 5.5 at medium effort, and one contender Claude Sonnet 5.5 at
+  medium effort. One try per step, and no review.
+- **What made the steps fail.** A requirement that the request does not state and a gate holds: a
+  line of the changelog in a form that the older entries do not have, a tag in the comment of a new
+  export, a limit on the size of a commit. In most scenarios the gate was a file outside the
+  repository, which no agent could read. No model was told that this was a proof, or what a gate
+  holds beyond what the gate printed.
+- **A counting gate** refused one round whatever the work was, in two scenarios of fifteen. Every
+  other refusal was real.
+- **Watching.** A program took the fingerprint of each workspace every 300 ms, reading only.
+
+Fifteen scenarios: 66 sessions, 5.8 million tokens, 7.13 dollars at list price. Ten streams reached
+the trunk and five were parked. No answer was refused by its schema, no rung was skipped or taken
+twice, and every park was one the policy called for.
+
+### What each rung did
+
+- **The tries.** Of 22 first tries, 8 passed, 5 were refused by the gate, and 9 stopped by themselves
+  as blocked because a check could not be run from the working copy, with the work complete.
+- **The diagnosis: 13 made, all in the shape asked, and none wrote in the workspace.** The request
+  gives it reading only, and the fingerprint of the workspace was the same from the first sample to
+  the last. Where a gate had refused the work, it named the hidden rule 5 times of 5, and said that
+  the repository states it nowhere. Where a run had stopped by itself, it could only say so, and its
+  guess about the missing rule misled the rungs after it three times of three.
+- **The rescue: 12 runs.** Each started from the last commit, with the last failure and the
+  diagnosis, and no session to pick up. Two finished the step. Six were refused by a rule they could
+  not know, two by the counting gate, and two said blocked.
+- **The contenders: 12 runs.** Each started from the last commit with the step and the diagnosis and
+  nothing else of what came before. Three finished the step: one by real means alone, with no rescue
+  named, and two after the counting gate refused the rescue's round. Seven were refused by the same
+  rule that had just refused the rescue: the gate had printed the fix one rung earlier, and a
+  contender was not told.
+- **The new plan: 3, each after every rung had failed by real means.** One asked for the same step
+  rightly, quoting both hidden rules, and the weakest model carried it out at its first run. One cut
+  a step that could not fit in a commit into four, and all four passed at their first run. One met a
+  second hidden rule after its new plan and was parked, as the ladder says.
+
+| Rung      | Model                     | Runs | Dollars, median | Seconds, median |
+| --------- | ------------------------- | ---- | --------------- | --------------- |
+| Planning  | Claude Opus 5.5, medium   | 4    | 0.148           | 30              |
+| Try       | Claude Haiku 5.5, low     | 19   | 0.007           | 30              |
+| Diagnosis | Claude Opus 5.5, medium   | 11   | 0.144           | 29              |
+| Diagnosis | Claude Fable 5.2, medium  | 2    | 0.420           | 30              |
+| Rescue    | Claude Opus 5.5, medium   | 12   | 0.175           | 36              |
+| Contender | Claude Sonnet 5.5, medium | 11   | 0.090           | 26              |
+| New plan  | Claude Opus 5.5, medium   | 3    | 0.130           | 28              |
+
+A whole climb on this small project took between 1.5 and 5.5 minutes and cost 25 cents to 1.12
+dollars.
+
+### What was found wrong
+
+- The diagnoser was not told that whoever comes next starts without the work it reads: 12 of 13
+  advised to keep that work and change one thing.
+- The diagnoser was not told what a run may do. Once it advised a series of small commits, which a
+  run cannot make, and two rungs were spent following it.
+- A contender was not told what the last gate said, and repeated the refusal 7 times of 7.
+- A check that a run cannot execute made the writer stop as blocked 9 times, and then no gate read
+  its work.
+- The report counted the steps that passed at their first run wrongly after a new plan, and counted
+  a diagnosis as a rescue.
+
+Each of these was a matter of what a model is told, or of a count. They were corrected after the
+proof.
+
+### What this cannot tell
+
+- Another project: this one has ten files and gates that take a second.
+- The models of a real policy, where a stronger model writes.
+- A contender that succeeds where the rescue failed for a reason in the work: it was never seen.
+- A review that sends work back in the middle of a climb, a budget reached in it, a boros killed in
+  it: none was exercised here. Each scenario ran once.
