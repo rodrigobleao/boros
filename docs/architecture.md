@@ -419,6 +419,20 @@ parked, does not refuse the stream for it. When the two changed the same lines t
 it is, and the way into the trunk finds the clash and tells it. The workspace, its branch and the
 candidate that sealing commits are left as they are.
 
+A check that did not judge the work is no refusal of the work. The forge ended it, or never ran it: a
+run that was cancelled, one that could not start, an outage of its machines. A stream that was charged
+for it would spend its attempts and its ladder on code that is fine. So when every check has ended,
+boros asks the forge to run such a job again, one at a time, as many times as `reruns` of the project
+says: 2 when left out, 0 to never ask. How many times a check was run is counted from the runs that
+the forge lists, so a boros that died counts the same when it asks again. With no run left, with a
+forge that will not run the job again, or with no check started at all, the judgement fails instead of
+answering: the stream stops with `effect_failed`, which says what happened and which boros takes up
+again by itself, with a new candidate that the forge judges afresh. No attempt of the step is spent.
+Three things stay a refusal: a check that failed, a job that the forge cancelled at its own time
+limit, which its log says, and checks that did not end in the time of the project. When several checks
+did not pass, one that refused the work is named before one that the forge ended. A detail that is
+cut keeps its first line, which names the check and where to see it, and its end.
+
 ## A pull request as the record of a change
 
 A project may ask for a pull request for each stream, with `pullRequests` in its file and the
