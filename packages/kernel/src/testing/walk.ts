@@ -270,15 +270,21 @@ function opening(plan: Plan, choices: readonly number[]): StreamCommand {
     : { type: "PlanStream", intent: "a request", plan };
 }
 
-/** Opens the stream, then lets each number choose the next command. */
-export function walk(plan: Plan, policy: Policy, choices: readonly number[], withNoise: boolean): Turn[] {
-  const planned = apply(ABSENT, opening(plan, choices), policy);
+/** Opens the stream, then lets each number choose the next command. `told` says each command as the stream gets it. */
+export function walk(
+  plan: Plan,
+  policy: Policy,
+  choices: readonly number[],
+  withNoise: boolean,
+  told: (command: StreamCommand) => StreamCommand = (command) => command,
+): Turn[] {
+  const planned = apply(ABSENT, told(opening(plan, choices)), policy);
   const turns = [planned];
   let state = planned.after;
   choices.forEach((choice, turn) => {
     const command = commandAt(state, plan, turn, choice, withNoise);
     if (!command) return;
-    const next = apply(state, command, policy);
+    const next = apply(state, told(command), policy);
     turns.push(next);
     state = next.after;
   });

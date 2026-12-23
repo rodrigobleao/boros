@@ -5,7 +5,7 @@ import { GateNameSchema, SummarySchema } from "./plan.ts";
 const MAX_NAME_CHARS = 80;
 
 /** A runtime names its sessions as it likes. The kernel carries the name and never reads it. */
-const MAX_SESSION_CHARS = 200;
+export const MAX_SESSION_CHARS = 200;
 
 /** The end of what a gate printed: enough to see which check failed without opening the file. */
 export const MAX_GATE_DETAIL_CHARS = 2_000;

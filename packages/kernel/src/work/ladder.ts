@@ -1,7 +1,7 @@
 import { type Policy, plannerOf } from "../policy/policy.ts";
 import { parkedForBudget } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
-import { FIRST_ATTEMPT, type ParkReason } from "./plan.ts";
+import { FIRST_ATTEMPT, MAX_SUMMARY_CHARS, type ParkReason } from "./plan.ts";
 import type { Feedback, Route } from "./run.ts";
 import type { Progress } from "./state.ts";
 
@@ -12,7 +12,13 @@ import type { Progress } from "./state.ts";
 
 const CONFLICT = "The stream changes the same lines as a commit that entered the trunk first.";
 
-/** What was wrong, in one sentence, for whoever reads why a stream is parked. */
+/** Said before the first problem of a review, in why a stream is parked for its reviews. */
+const STILL_FINDS = "The review still finds problems. The first one: ";
+
+/**
+ * What was wrong, in one sentence, for whoever reads why a stream is parked. It is the detail of an
+ * event, which holds less than a problem of a review may be long, so the end of a long one is left out.
+ */
 export function failureOf(feedback: Feedback): string {
   switch (feedback.kind) {
     case "run_failed":
@@ -20,7 +26,7 @@ export function failureOf(feedback: Feedback): string {
     case "gate_failed":
       return `The gate ${feedback.gate} failed.`;
     case "review_rejected":
-      return `The review still finds problems. The first one: ${feedback.findings[0]?.problem ?? ""}`;
+      return `${STILL_FINDS}${feedback.findings[0]?.problem ?? ""}`.slice(0, MAX_SUMMARY_CHARS);
     case "conflict":
       return CONFLICT;
   }

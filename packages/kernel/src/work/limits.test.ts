@@ -1,0 +1,162 @@
+import * as fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { PolicySchema } from "../policy/policy.ts";
+import { NO_REPLAN_POLICY, policy } from "../testing/arbitraries.ts";
+import { atItsLimits, filled, fullPlanOf } from "../testing/limits.ts";
+import { apply, askOf, CHANGES, commitNumber, FINDING, lastState, type Turn, walk } from "../testing/walk.ts";
+import { type StreamCommand, StreamCommandSchema } from "./commands.ts";
+import { EffectSchema, effectsAfter } from "./effects.ts";
+import { StreamEventSchema } from "./events.ts";
+import { failureOf } from "./ladder.ts";
+import { MAX_GATE_NAME_CHARS, MAX_STEPS, MAX_SUMMARY_CHARS, PlanSchema } from "./plan.ts";
+import { type Feedback, MAX_FINDING_CHARS, MAX_FINDINGS, NO_USAGE } from "./run.ts";
+import { ABSENT, type StreamState } from "./state.ts";
+
+/** Every event of a turn is read again as it was written, and so is every effect that the turn asks for. */
+function expectReadable({ before, events }: Turn): void {
+  for (const event of events) expect(StreamEventSchema.parse(event)).toEqual(event);
+  for (const effect of effectsAfter(before, events).effects) {
+    expect(EffectSchema.parse(effect)).toEqual(effect);
+  }
+}
+
+const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
+const stepCount = fc.integer({ min: 1, max: MAX_STEPS });
+
+const [, , manifest] = CHANGES;
+
+/**
+ * What a stream is told when its reviewer never lets a change in and its changes always ask for
+ * more than text does: the way to the park of a stream whose reviews do not converge.
+ */
+function neverApproved(command: StreamCommand): StreamCommand {
+  if (command.type === "ReportChange" && manifest) return { ...command, change: manifest };
+  if (command.type !== "ReportReview" || command.outcome.kind !== "approved") return command;
+  return { ...command, outcome: { kind: "rejected", findings: [FINDING] } };
+}
+
+describe("a stream that is told texts as long as their fields hold", () => {
+  it("is told only what a command may say, so that what follows is of commands that exist", async () => {
+    await fc.assert(
+      fc.property(stepCount, policy, choices, (steps, limits, picks) => {
+        for (const { command } of walk(fullPlanOf(steps), limits, picks, true, atItsLimits)) {
+          expect(StreamCommandSchema.parse(command)).toEqual(command);
+        }
+      }),
+    );
+  });
+
+  it("records only events that are read again as they were written, and asks only for effects that are", async () => {
+    await fc.assert(
+      fc.property(stepCount, policy, choices, (steps, limits, picks) => {
+        for (const turn of walk(fullPlanOf(steps), limits, picks, true, atItsLimits)) expectReadable(turn);
+      }),
+    );
+  });
+
+  it("does so to the end of a change that its reviewer never lets in", async () => {
+    const forwards = Array.from({ length: 120 }, () => 0);
+    const told = (command: StreamCommand) => atItsLimits(neverApproved(command));
+    await fc.assert(
+      fc.property(fc.integer({ min: 1, max: 2 }), policy, (steps, limits) => {
+        const turns = walk(fullPlanOf(steps), limits, forwards, false, told);
+        for (const turn of turns) expectReadable(turn);
+        // A policy that wants no review of such a change lets it in.
+        expect(["parked", "merged"]).toContain(lastState(turns).status);
+      }),
+    );
+  });
+
+  it("is really told the longest: one character more and the command is refused", () => {
+    const rejected = atItsLimits({
+      type: "ReportReview",
+      ask: 1,
+      outcome: { kind: "rejected", findings: [FINDING] },
+      usage: NO_USAGE,
+    });
+    expect(rejected).toMatchObject({ outcome: { findings: { length: MAX_FINDINGS } } });
+    const refused = atItsLimits({
+      type: "ReportGates",
+      ask: 1,
+      outcome: { kind: "failed", gate: "tests", detail: "1 failed" },
+    });
+    expect(refused).toMatchObject({ outcome: { gate: filled("tests", MAX_GATE_NAME_CHARS) } });
+    const longer = { ...refused, outcome: { kind: "failed", gate: filled("tests", 61), detail: "1 failed" } };
+    expect(StreamCommandSchema.safeParse(refused).success).toBe(true);
+    expect(StreamCommandSchema.safeParse(longer).success).toBe(false);
+  });
+});
+
+/** Two rounds of review and a rescue, no new plan: the third review that sends the change back parks the stream. */
+const TWO_ROUNDS = PolicySchema.parse({
+  ...NO_REPLAN_POLICY,
+  routes: { ...NO_REPLAN_POLICY.routes, rescue: { runtime: "scripted", model: "large" } },
+});
+
+const onePlan = PlanSchema.parse([{ title: "Add the file", instructions: "Write it." }]);
+
+/** A stream of one step whose change waits for its review, under a policy of two rounds and a rescue. */
+function inReview(): StreamState {
+  const tell = (state: StreamState, command: Parameters<typeof apply>[1]) =>
+    apply(state, command, TWO_ROUNDS).after;
+  let state = tell(ABSENT, { type: "PlanStream", intent: "a request", plan: onePlan });
+  state = tell(state, { type: "StartWork" });
+  const done = { kind: "succeeded", summary: "done" } as const;
+  state = tell(state, { type: "ReportRun", ask: askOf(state), outcome: done, usage: NO_USAGE });
+  state = tell(state, { type: "ReportGates", ask: askOf(state), outcome: { kind: "passed" } });
+  state = tell(state, { type: "ReportSeal", ask: askOf(state), commit: commitNumber(1) });
+  return tell(state, {
+    type: "ReportChange",
+    ask: askOf(state),
+    change: manifest ?? { paths: [], lines: 0 },
+  });
+}
+
+/** The work goes back to an agent, which answers the review, and the change is looked at again. */
+function repaired(state: StreamState, turn: number): StreamState {
+  const tell = (from: StreamState, command: Parameters<typeof apply>[1]) =>
+    apply(from, command, TWO_ROUNDS).after;
+  let next = tell(state, { type: "StartWork" });
+  const done = { kind: "succeeded", summary: "done" } as const;
+  next = tell(next, { type: "ReportRun", ask: askOf(next), outcome: done, usage: NO_USAGE });
+  next = tell(next, { type: "ReportGates", ask: askOf(next), outcome: { kind: "passed" } });
+  next = tell(next, { type: "ReportSeal", ask: askOf(next), commit: commitNumber(turn) });
+  return tell(next, {
+    type: "ReportChange",
+    ask: askOf(next),
+    change: manifest ?? { paths: [], lines: 0 },
+  });
+}
+
+describe("a stream whose reviews do not converge, when the first problem is as long as a problem may be", () => {
+  const problem = filled("The price is rounded before the discount.", MAX_FINDING_CHARS);
+  const findings = [{ ...FINDING, problem }];
+  const sentBack = (state: StreamState) =>
+    apply(
+      state,
+      { type: "ReportReview", ask: askOf(state), outcome: { kind: "rejected", findings }, usage: NO_USAGE },
+      TWO_ROUNDS,
+    );
+
+  it("is parked with a detail that an event holds: the start of what it would say, and no more", () => {
+    const second = sentBack(repaired(sentBack(inReview()).after, 2));
+    const third = sentBack(repaired(second.after, 3));
+    const whole = `The review still finds problems. The first one: ${problem}`;
+    expect(third.events).toEqual([
+      { type: "ReviewRejected", round: 3, findings, usage: NO_USAGE },
+      {
+        type: "StreamParked",
+        reason: "review_not_converging",
+        detail: whole.slice(0, MAX_SUMMARY_CHARS),
+      },
+    ]);
+    expect(third.after).toMatchObject({ status: "parked", reason: "review_not_converging" });
+    for (const event of third.events) expect(StreamEventSchema.safeParse(event).success).toBe(true);
+  });
+
+  it("says a short problem whole", () => {
+    const short: Feedback = { kind: "review_rejected", findings: [FINDING] };
+    expect(failureOf(short)).toBe(`The review still finds problems. The first one: ${FINDING.problem}`);
+    expect(failureOf({ kind: "review_rejected", findings })).toHaveLength(MAX_SUMMARY_CHARS);
+  });
+});

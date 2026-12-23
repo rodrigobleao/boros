@@ -9,7 +9,7 @@ export const MAX_TITLE_CHARS = 120;
 export const MAX_INSTRUCTIONS_CHARS = 20_000;
 
 /** An intent is one paragraph: the result wanted, why, and the constraints. */
-const MAX_INTENT_CHARS = 2_000;
+export const MAX_INTENT_CHARS = 2_000;
 
 /** What a run or a gate says about itself. The detail stays in a file, not in the event log. */
 export const MAX_SUMMARY_CHARS = 500;
@@ -21,7 +21,7 @@ export const FIRST_STEP = 0;
 export const FIRST_ATTEMPT = 1;
 
 /** The longest name of a gate, as written in the configuration of a project. */
-const MAX_GATE_NAME_CHARS = 60;
+export const MAX_GATE_NAME_CHARS = 60;
 export const GateNameSchema = z.string().min(1).max(MAX_GATE_NAME_CHARS);
 
 export const TitleSchema = z.string().min(1).max(MAX_TITLE_CHARS);
