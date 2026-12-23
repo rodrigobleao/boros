@@ -777,3 +777,63 @@ What is left, none of it a defect of the rules:
   contender are still run, and say blocked in ten to sixteen seconds. That is 18 cents a stream.
 - Not seen in this run: a stream that ends parked, a review that sends a change back in the middle
   of a climb, and a second contender that runs.
+
+## After the phases: boros asks work of itself, with a real model
+
+On 2026-12-23 the use case of record 0025 was run with real models from end to end. Until then the
+installation that works on this repository had looked twice and proposed nothing, rightly: what its
+log showed was already fixed in the trunk, and the proposer checked the code and said so.
+
+### What was run
+
+- **The code** at commit `dd6d885e`, from the command line, with the Claude runtime and the sign-in
+  of the machine, in four throwaway installations with no remote, on a small JavaScript project.
+- **In each**, the owner first asked for four functions, with no `improve` key. The key was then
+  added with `perDay: 1, open: 1`, and `boros run` was started with nothing asked.
+- **The models.** Claude Haiku 5.5 at low effort wrote. Claude Opus 5.5 at medium effort planned,
+  reviewed and proposed. No model was told that this was a proof, or what the cure was.
+
+| Trouble in the project                                            | What the look did | How the stream of boros's own ended               |
+| ----------------------------------------------------------------- | ----------------- | ------------------------------------------------- |
+| None that lasts: every finding was fixed before the trunk         | proposed nothing  | none was opened                                   |
+| A test that fails by itself about half the time                   | proposed the cure | read, approved, in the trunk with nobody          |
+| Two rules of one gate contradict each other, three streams parked | proposed the cure | read twice, then parked for the owner, as a judge |
+
+### What each showed
+
+- **The test that failed by itself.** The fact said only that the gate `test` refused work three
+  times and passed when asked again. It names no test. The proposer read the files through git,
+  found the one test that builds its input from random numbers, and asked for it to be made the same
+  on every run, not removed. From the start of the look to the trunk: 62 seconds and 32 cents. The
+  tests of the trunk failed 20 runs of 40 before the change and 0 of 30 after.
+- **Read although its tier did not ask for it.** The policy of that installation has a change read
+  only from T3, and none of the owner's four changes was read. The change of boros's own was T2, and
+  it was read all the same, as record 0025 says.
+- **The gate that contradicted itself.** The proposer asked for the gate to be made right, and said
+  what it must still refuse. The change touched a file that a gate runs, so it was held for the
+  owner whatever the tier. After `boros authorize` it entered, and a request that had been parked
+  passed when it was asked again.
+- **The bounds.** With the key absent no look was made. With one of its own under way, none. Past
+  the count of the day, none. A second look, told that its first request was parked for the owner,
+  answered with no request: "What it needs is your authorization, not a second request."
+- **The proposer wrote nothing.** Seven looks ran at most two commands each, all reading the trunk
+  through git.
+
+The four installations took 57 sessions and 2.59 dollars at list price. A look cost 10 to 14 cents
+with the stronger model and under one cent with the weakest.
+
+### What was found wrong
+
+- What a look costs is counted nowhere: a look is no stream and leaves no event, so the summary of
+  an installation says less than it spent, and a look that proposes nothing leaves no trace.
+- The cure does not reach the streams it was asked for: taken up again, each still worked in a
+  workspace cut from the trunk of before the cure.
+- A run that gave up is told twice in the facts, once as a park and once as a repeat.
+- The park of a stream of boros's own advises asking again with a tier, which nobody can do for it.
+
+### What this cannot tell
+
+- What code does with a bad proposal: one that quotes no fact, or rests on facts already used. None
+  was produced in seven looks, so those paths have only their tests.
+- The timer of a boros that serves, another day, and more than one request at once.
+- Another project. These have a dozen files, and each trouble had one cause that one command finds.
