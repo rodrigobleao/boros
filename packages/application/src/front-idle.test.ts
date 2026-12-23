@@ -84,6 +84,33 @@ describe("the idle moment of an entry point", () => {
     expect((await streamOf(app, TEST_PROJECT, books))?.state.status).toBe("merged");
   });
 
+  it("is followed by work at once when the next try of an effect that failed came due while it went on", async () => {
+    const clock = handClock(1_000);
+    const app = testApplication({ clock });
+    const remote = { away: true };
+    app.world.onIntegrate = () => {
+      if (remote.away) throw new Error("The remote did not answer.");
+      return undefined;
+    };
+    await askForWork(app, ana, request);
+    const waits: unknown[] = [];
+
+    await workUntilTold(app, {
+      before: nothing,
+      // The first idle moment lasts until after the instant of the next try, and the remote is back by then.
+      whenIdle: async () => {
+        const [pending] = await app.store.transaction((tx) => tx.pendingEffects());
+        if (pending?.retryAt !== undefined) clock.advance(pending.retryAt - clock.now() + 1);
+        remote.away = false;
+        return undefined;
+      },
+      wait: (ms) => waits.push(ms) < 2,
+    });
+
+    expect(waits).toEqual([0, undefined]);
+    expect((await streamOf(app, TEST_PROJECT, books))?.state.status).toBe("merged");
+  });
+
   it("does not come after work that failed, which may have left an effect going", async () => {
     const store = new MemoryStore();
     const state = { broken: false };
