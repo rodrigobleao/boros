@@ -1,6 +1,6 @@
 # 0006. Autonomy without consultation
 
-Status: accepted, phase 0.
+Status: accepted, phase 0. Record 0024 says how its ladder was built, and what of it was not.
 
 ## Context
 

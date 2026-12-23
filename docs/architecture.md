@@ -163,8 +163,8 @@ output.
 1. A command is recorded. In the same transaction, the rules of the stream decide which events happen,
    and each event that needs the outside world leaves an effect to carry out.
 2. The dispatcher takes the oldest pending effect of each stream and carries it out through a port:
-   plan the work, run the step in a workspace, run the gates, commit, list what changed, have it
-   reviewed, or move the trunk.
+   plan the work, run the step in a workspace, run the gates, have a failing step diagnosed or
+   planned again, commit, list what changed, have it reviewed, or move the trunk.
 3. The answer comes back as a report, which is a command like any other. It names the ask it answers,
    and the report and the completion of the effect are recorded together.
 4. The scheduler starts the oldest streams that wait for a start, within what the policy allows and on
@@ -181,6 +181,41 @@ as the policy says: once, unless it says otherwise. A check that fails now and t
 being wrong, and it should cost a stream neither an attempt nor, after a rebase, its place in the
 trunk. A refusal that did not repeat stays in the log with what the check printed, is counted by the
 report, and is shown to whoever reviews the change, who judges whether the change is behind it.
+
+## A step that keeps failing
+
+A step whose run gives up, or whose work the gates refuse, climbs a ladder. One function of the kernel
+says what comes next, in an order that is fixed and that no model chooses, and a rung that the policy
+does not name is skipped.
+
+1. The same hands try again, in the folder that holds the work, told what was wrong: as many attempts
+   as `maxAttemptsPerStep` says.
+2. `routes.diagnose` says why the step keeps failing. It reads the folder as the last attempt left it
+   and may write nothing, and answers with a cause, what shows it and an advice. The stream is
+   `diagnosing` meanwhile. A diagnosis that fails is recorded, and the step goes on without one.
+3. `routes.rescue`, the strongest model, starts the step again from the last commit that passed, in a
+   clean folder, told the last failure and the diagnosis.
+4. Each route of `routes.compete`, at most three, does the same in turn, told the diagnosis and
+   nothing of what the others did. The first whose work passes the gates goes on, and the others never
+   run. Whoever finished the step keeps the stream for the steps that follow.
+5. The planner plans again what is left: steps that take the place of the step that failed and of
+   every step after it. The stream is `replanning` meanwhile. The steps that are sealed stay, and the
+   first new step has every rung once more. `replan.times` says how many times, one or none.
+6. The stream is parked for its attempts. Its sealed steps stay on its branch, and nothing of it
+   enters the trunk.
+
+A diagnosis and a planning of what is left are sessions like a run: they hold one of the places of the
+policy, count against the budget of the stream, are stopped when the stream is cancelled, and wait
+for their runtime when it is out of quota. The budget is checked before every rung. Taking a parked
+stream up again gives it every rung anew.
+
+A change that is committed is not started again. Once every step of a stream was sealed, a review
+that sends the change back and a trunk that took the same lines first leave a commit to repair, in
+the folder that holds it: such a stream has its tries and the rescue, and then it is parked.
+
+`boros report` says how many steps reached each rung and how many it finished, so that a rung that
+solves nothing can be seen and left out of the policy.
+`docs/adr/0024-a-failing-step-climbs-a-fixed-ladder.md` has the reasons.
 
 ## What goes wrong and stops no work
 
