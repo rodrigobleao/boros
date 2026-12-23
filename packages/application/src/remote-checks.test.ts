@@ -147,6 +147,9 @@ describe("the checks of a project that run where its remote is", () => {
     expect((await statusOf(app, stream)).status).toBe("merged");
     // The agent was asked for the work once: no attempt was spent on checks that did not judge it.
     expect(app.world.requests.filter((request) => request.purpose === "implement")).toHaveLength(1);
+    // The question was asked three times of the first candidate, and once of the one that the forge judged.
+    expect(checks.judged).toHaveLength(4);
+    expect(new Set(checks.judged).size).toBe(2);
   });
 
   it("keep the first line and the end of what a check said, when it said more than a report holds", async () => {
