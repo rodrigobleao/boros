@@ -1,12 +1,13 @@
 import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import type { ProjectConfig, SealLabel, WorkspaceRef, Workspaces } from "@boros/application";
+import type { MarkLeft, ProjectConfig, SealLabel, WorkspaceRef, Workspaces } from "@boros/application";
 import type { Change, CommitId, IntegrationOutcome, StreamId } from "@boros/kernel";
 import { changeSince } from "./changes.ts";
 import { checkoutAt, headOf, restoreLink } from "./checkout.ts";
 import { exportTree } from "./export.ts";
 import { type Bound, branchRef, git, gitOutput, inside, outputInside } from "./git.ts";
 import { integrateStream } from "./integrate.ts";
+import { forgetMarked, marksLeftIn } from "./marks.ts";
 import { offerTo } from "./offer.ts";
 import { writePatch } from "./patch.ts";
 import { REBASE_RETRIES, type Retries } from "./rebase.ts";
@@ -172,6 +173,8 @@ export class GitWorkspaces implements Workspaces {
     await outputInside(checkout, ["reset", "--hard", "--quiet", "HEAD"]);
     // Twice forced: a repository that a run created inside the workspace goes too.
     await outputInside(checkout, ["clean", "-ffd", "--quiet"]);
+    // The first run of a step opens here: what a replanting of the step before left marked is over.
+    await forgetMarked(checkout);
     return { stream, path: checkout.workTree };
   }
 
@@ -184,6 +187,13 @@ export class GitWorkspaces implements Workspaces {
     const checkout = await this.opened(project, stream);
     await replantOn(checkout, project.repository, `${BRANCH_PREFIX}${stream}`, trunkOf(project));
     return { stream, path: checkout.workTree };
+  }
+
+  /** It reads only, so it clears no lock and waits for no turn. */
+  async marksLeft(project: ProjectConfig, stream: StreamId): Promise<MarkLeft[]> {
+    const checkout = await checkoutAt(project.repository, this.pathOf(stream));
+    if (!checkout) throw new Error(`The workspace of the stream ${stream} is missing.`);
+    return marksLeftIn(checkout);
   }
 
   async locate(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef> {

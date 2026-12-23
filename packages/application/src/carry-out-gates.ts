@@ -1,11 +1,28 @@
 import type { Answer, GateOutcome } from "@boros/kernel";
-import { MAX_GATE_DETAIL_CHARS } from "@boros/kernel";
-import type { Application, PendingEffect } from "./ports.ts";
+import { GateNameSchema, MAX_GATE_DETAIL_CHARS } from "@boros/kernel";
+import type { Application, MarkLeft, PendingEffect } from "./ports.ts";
 import type { GateSpec, ProjectConfig } from "./project.ts";
 import { remotelyChecked } from "./remote-checks.ts";
 
 /** What stands where the start of the output of a gate was cut, so nobody takes the rest for all of it. */
 const CUT_MARK = "[the start of the output is not shown]\n";
+
+/** The name under which boros itself refuses a step whose replanted files still hold conflict marks. */
+const MARKS_GATE = GateNameSchema.parse("conflict-marks");
+
+/**
+ * The refusal of a step whose replanted files still hold marks. It is certain: the same files give
+ * the same answer, so it counts at once, and the agent is told which lines to settle.
+ */
+function marksRefusal(marks: readonly MarkLeft[]): GateOutcome {
+  const lines = marks.map((mark) => `${mark.path}, line ${mark.line}: ${mark.text}`);
+  const detail = [
+    "These lines of the files that clashed with the trunk still start with a conflict mark of git:",
+    ...lines,
+    "A file may hold more of them than are listed. Settle the whole of each file, keeping what both versions meant, and leave no mark behind.",
+  ].join("\n");
+  return { kind: "failed", gate: MARKS_GATE, detail, certain: true };
+}
 
 /** A failing check says what failed in its last lines, so the end of its output is what is kept. */
 function withTail(outcome: GateOutcome): GateOutcome {
@@ -31,6 +48,9 @@ function withCertainty(outcome: GateOutcome, gates: readonly GateSpec[]): GateOu
  *
  * Either way the gates are told what the stream changes, as it is right now: a gate may judge the
  * lines that changed and leave the rest of the project alone.
+ *
+ * Before all of that, the files that a replanting left marked are read: one that still holds a mark
+ * refuses the step at once, and no gate runs.
  */
 export async function carryOutGates(
   app: Application,
@@ -38,6 +58,8 @@ export async function carryOutGates(
   pending: PendingEffect,
 ): Promise<Answer> {
   const { stream } = pending;
+  const marks = await app.workspaces.marksLeft(project, stream);
+  if (marks.length > 0) return { type: "ReportGates", outcome: withTail(marksRefusal(marks)) };
   const workspace = await app.workspaces.locate(project, stream);
   const ref = { stream, id: pending.id };
   const { environment, container } = project;

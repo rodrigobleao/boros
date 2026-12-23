@@ -1,5 +1,6 @@
 import { headOf, isAncestor } from "./checkout.ts";
 import { type Bound, gitOutput, inside, outputInside } from "./git.ts";
+import { recordMarked, unmergedPaths } from "./marks.ts";
 
 /**
  * Where boros keeps the commits of a stream while their work is put on top of the trunk. Outside
@@ -17,7 +18,9 @@ export function keptOf(branch: string): string {
  * branch of the stream goes to the trunk, and everything the stream changed is applied there. Where
  * the stream and the trunk changed the same lines, git leaves the file with both versions between
  * its marks, for an agent to settle. Nothing is left staged, so the next commit of the stream is
- * made the usual way, and holds the whole stream.
+ * made the usual way, and holds the whole stream. Which files were left marked is written down
+ * first, since unstaging them makes git forget it, so that whether the agent settled them can be
+ * asked later, also by a boros that started again.
  *
  * The commits that the stream had are kept under a name of their own first. A boros that dies in
  * the middle finds the branch already at the trunk when it does this again, and takes the work
@@ -40,9 +43,10 @@ export async function replantOn(
   await outputInside(checkout, ["clean", "-ffd"]);
   // Squashed: the branch stays at the trunk also when the trunk did not move, and no commit is made.
   const applied = await inside(checkout, ["merge", "--squash", work]);
-  const clashing = await outputInside(checkout, ["ls-files", "--unmerged"]);
-  if (!applied.ok && clashing === "") {
+  const clashing = await unmergedPaths(checkout);
+  if (!applied.ok && clashing.length === 0) {
     throw new Error(`The work of ${branch} could not be put on top of ${trunk}. Git said: ${applied.output}`);
   }
+  await recordMarked(checkout, clashing);
   await outputInside(checkout, ["reset"]);
 }

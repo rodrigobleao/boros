@@ -1,0 +1,112 @@
+import { lstat, readFile, rm, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import type { MarkLeft } from "@boros/application";
+import { z } from "zod";
+import { type Bound, outputInside } from "./git.ts";
+
+/**
+ * The file, in the data of a checkout, that names the files the last replanting left with marks.
+ * It is outside the working tree: no reset and no clean removes it, and no commit takes it. A
+ * boros that starts again reads it there, so nothing about a replanting is kept in memory.
+ */
+const MARKED_RECORD = "boros-marked.json";
+
+/**
+ * At most this many lines are answered. With their names and the cut text, they fit in the detail
+ * of a gate, two thousand characters, for paths of up to forty characters.
+ */
+export const MAX_MARKS_LEFT = 15;
+
+/** Each line is cut to this many characters: the mark and the name of a commit after it fit. */
+export const MAX_MARK_TEXT_CHARS = 60;
+
+/**
+ * The start of a line that git writes before or after the two versions of a clash. The line of `=`
+ * between them is left alone: plain text uses it under titles.
+ */
+const MARK_LINE = /^(<{7}|>{7}) /;
+
+/** What ends each entry when git is asked for a list that a program reads. */
+const ENTRY_END = "\0";
+
+/** What separates the name of a file from what git says about it before. */
+const PATH_START = "\t";
+
+const RecordSchema = z.array(z.string());
+
+/** Where the record of a checkout is. Git says it, inside the data of that checkout. */
+async function recordOf(checkout: Bound): Promise<string> {
+  const path = await outputInside(checkout, ["rev-parse", "--git-path", MARKED_RECORD]);
+  return resolve(checkout.workTree, path);
+}
+
+/** The files that git could not put together, each once: git lists one entry per version. */
+export async function unmergedPaths(checkout: Bound): Promise<string[]> {
+  const listed = await outputInside(checkout, ["ls-files", "--unmerged", "-z"]);
+  const entries = listed.split(ENTRY_END).filter((entry) => entry !== "");
+  return [...new Set(entries.map((entry) => entry.slice(entry.indexOf(PATH_START) + 1)))];
+}
+
+/** Writes which files a replanting left marked. Written again, it says the same. */
+export async function recordMarked(checkout: Bound, paths: readonly string[]): Promise<void> {
+  await writeFile(await recordOf(checkout), JSON.stringify(paths));
+}
+
+/** Forgets the files that a replanting left marked: the step that it was for is over. */
+export async function forgetMarked(checkout: Bound): Promise<void> {
+  await rm(await recordOf(checkout), { force: true });
+}
+
+async function textOf(path: string): Promise<string | undefined> {
+  try {
+    return await readFile(path, "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
+/** The files that the record names, or none when there is no record. */
+async function markedIn(checkout: Bound): Promise<string[]> {
+  const record = await textOf(await recordOf(checkout));
+  return record === undefined ? [] : RecordSchema.parse(JSON.parse(record));
+}
+
+/** The text of a file of the working tree, or nothing when it is no longer a file there. */
+async function fileText(checkout: Bound, path: string): Promise<string | undefined> {
+  const file = join(checkout.workTree, path);
+  const stats = await lstat(file).catch(() => undefined);
+  return stats?.isFile() ? textOf(file) : undefined;
+}
+
+/**
+ * The lines that still start with a mark, in the files the last replanting left marked. Only those
+ * files are read: a file that holds such lines on purpose is never looked at unless it clashed.
+ */
+export async function marksLeftIn(checkout: Bound): Promise<MarkLeft[]> {
+  const perFile: MarkLeft[][] = [];
+  for (const path of await markedIn(checkout)) {
+    const text = await fileText(checkout, path);
+    const lines = [...(text ?? "").split("\n").entries()];
+    const marked = lines.filter(([, line]) => MARK_LINE.test(line));
+    perFile.push(
+      marked.map(([index, line]) => ({
+        path,
+        line: index + 1,
+        text: line.trimEnd().slice(0, MAX_MARK_TEXT_CHARS),
+      })),
+    );
+  }
+  return fairlyCut(perFile, MAX_MARKS_LEFT);
+}
+
+/**
+ * At most `most` marks, taken a round at a time: the first mark of each file, then the second of
+ * each, and so on. Every file is named before any file gets a second line, so a file that clashed
+ * many times does not hide the others. They come back in the order of the files and their lines.
+ */
+function fairlyCut(perFile: readonly MarkLeft[][], most: number): MarkLeft[] {
+  const ranked = perFile.flatMap((marks) => marks.map((mark, round) => ({ mark, round })));
+  const byRound = ranked.toSorted((one, other) => one.round - other.round);
+  const kept = new Set(byRound.slice(0, most).map(({ mark }) => mark));
+  return ranked.map(({ mark }) => mark).filter((mark) => kept.has(mark));
+}

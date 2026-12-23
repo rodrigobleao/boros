@@ -113,6 +113,13 @@ export type SealLabel = {
   readonly madeBy?: string;
 };
 
+/** A line that still starts with a conflict mark of git: in which file, at which line from 1, and what it says. */
+export type MarkLeft = {
+  readonly path: string;
+  readonly line: number;
+  readonly text: string;
+};
+
 /**
  * The workspaces of streams and their way into the trunk. Every operation may be repeated after a
  * crash and gives the same answer, so an effect that ran twice leaves the same result as once.
@@ -129,6 +136,12 @@ export interface Workspaces {
    * agent to settle. Asked again, as after a crash, it is done again from the same work.
    */
   replant(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef>;
+  /**
+   * The lines that still start with a conflict mark of git, in the files that the last replanting
+   * of this step left marked, and in no other file. Nothing when this step was not replanted or
+   * nothing clashed. It changes nothing and can be asked again.
+   */
+  marksLeft(project: ProjectConfig, stream: StreamId): Promise<MarkLeft[]>;
   /** The workspace as the last run left it. It has to exist. */
   locate(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef>;
   /**

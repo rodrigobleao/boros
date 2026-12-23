@@ -11,6 +11,7 @@ export type {
   CodeMapRequest,
   GateRequest,
   GateRunner,
+  MarkLeft,
   Notifier,
   Origin,
   PendingEffect,
