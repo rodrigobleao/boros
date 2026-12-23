@@ -1,6 +1,6 @@
 import { type StreamId, totalTokens } from "@boros/kernel";
 import { clipTo } from "./ask-runtime.ts";
-import { refusalsNotRepeated, sessionsOf, usageOf } from "./history.ts";
+import { ownOpening, refusalsNotRepeated, restingOn, sessionsOf, usageOf } from "./history.ts";
 import type { StoredEvent } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 
@@ -91,6 +91,21 @@ function tierAndReview(history: readonly StoredEvent[]): string[] {
 }
 
 /**
+ * What the record of a change says when boros asked for the change by itself: that it did, and from
+ * how many facts. The facts stay in the log: they may quote a reviewer or name a folder of this
+ * machine, which a record never holds.
+ */
+function askedByItself(history: readonly StoredEvent[]): string[] {
+  const opened = ownOpening(history);
+  if (opened === undefined) return [];
+  const facts = restingOn(opened).length;
+  return [
+    `boros asked for this by itself, from what it measured in the work of the project: ${facts} facts, which are in its log.`,
+    "",
+  ];
+}
+
+/**
  * The title and the text of the record of a change, made from the log of its stream by this code
  * and by no model: the same log gives the same text. It says what was asked, the steps, what the
  * gates, the checks and the review said, and what the work consumed.
@@ -114,6 +129,7 @@ export function recordTextOf(
     "",
     verbatim(clipTo(intent.trim(), MAX_ASKED_CHARS)),
     "",
+    ...askedByItself(history),
     "The steps:",
     "",
     ...steps.map((step, index) => `${index + FIRST_STEP_NUMBER}. ${shown(step.title)}`),

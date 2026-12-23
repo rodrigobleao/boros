@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { recordTextOf } from "./change-text.ts";
 import { runUntilIdle } from "./run.ts";
 import { testApplication } from "./testing/fakes.ts";
+import { openOwn } from "./testing/own.ts";
 import {
   asking,
   CHECKED_PROJECT,
@@ -79,6 +80,47 @@ describe("the text of the record of a change", () => {
         "",
         "- Sessions of an agent: 0",
         "- Tokens: 0",
+      ].join("\n"),
+    });
+  });
+});
+
+describe("the record of a change that boros asked for by itself", () => {
+  it("is made like any other, and says that nobody asked for it and how many facts it rests on, never the facts", async () => {
+    const app = testApplication({});
+    const facts = [
+      "review: 1 findings in src/a.ts, in books. The first: @ana broke it.",
+      "parked: books, effect_failed. /home/ana",
+    ];
+    await openOwn(app, stream, facts, "Make the tests pass.");
+    await runUntilIdle(app);
+    const record = recordTextOf(RECORDED_PROJECT, stream, await historyOf(app, stream));
+
+    expect(record).toEqual({
+      title: "Make the tests pass.",
+      body: [
+        "boros takes the stream `stream-1` into the trunk with this change. This is its record: nobody approves it here, and what judged it is said below.",
+        "",
+        "What was asked:",
+        "",
+        "    Make the tests pass.",
+        "",
+        "boros asked for this by itself, from what it measured in the work of the project: 2 facts, which are in its log.",
+        "",
+        "The steps:",
+        "",
+        "1. `Do the work`",
+        "",
+        "What judged it:",
+        "",
+        "- The gates of the project: passed.",
+        "- Risk tier: T1. `src/stream-1.ts is T1.`",
+        "- Review by another model: approved at round 1.",
+        "",
+        "What it cost:",
+        "",
+        "- Sessions of an agent: 3",
+        "- Tokens: 3300",
       ].join("\n"),
     });
   });
