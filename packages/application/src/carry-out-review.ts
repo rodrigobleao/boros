@@ -1,4 +1,13 @@
-import { type Answer, type Effect, type Finding, FindingsSchema, type ReviewOutcome } from "@boros/kernel";
+import {
+  type Answer,
+  type Effect,
+  type Finding,
+  FindingsSchema,
+  MAX_FINDING_CHARS,
+  MAX_FINDING_PATH_CHARS,
+  MAX_FINDINGS,
+  type ReviewOutcome,
+} from "@boros/kernel";
 import { clip, clipTo, isolationFor, limitsOf, reportOf, waitUntil } from "./ask-runtime.ts";
 import { lastFindings } from "./history.ts";
 import type { Application, PendingEffect } from "./ports.ts";
@@ -14,14 +23,9 @@ import {
 
 type ReviewEffect = Extract<Effect, { kind: "ReviewChange" }>;
 
-/** The sizes that a finding is cut to before it becomes an event. They are the limits of the kernel. */
-const MAX_FINDINGS = 10;
-const MAX_FINDING_CHARS = 600;
-const MAX_PATH_CHARS = 400;
-
 function cut(finding: ReviewVerdict["findings"][number]): Finding {
   return {
-    path: finding.path.slice(0, MAX_PATH_CHARS),
+    path: finding.path.slice(0, MAX_FINDING_PATH_CHARS),
     ...(finding.line === undefined ? {} : { line: finding.line }),
     problem: clipTo(finding.problem, MAX_FINDING_CHARS),
     evidence: clipTo(finding.evidence, MAX_FINDING_CHARS),

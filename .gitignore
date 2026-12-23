@@ -4,5 +4,8 @@ coverage/
 *.tsbuildinfo
 .DS_Store
 
+# The copies of the repository that coding agents work in, side by side.
+.claude/worktrees/
+
 # The list of what a build is made from. It is generated, and kept with each build.
 sbom.cdx.json

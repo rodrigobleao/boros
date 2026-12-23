@@ -26,7 +26,6 @@ export {
   StreamIdSchema,
 } from "./shared/ids.ts";
 export { type Instant, InstantSchema } from "./shared/instant.ts";
-export { accept, type Result, refuse } from "./shared/result.ts";
 export {
   MICRO_USD_PER_USD,
   MS_PER_DAY,
@@ -64,8 +63,6 @@ export {
   ParkReasonSchema,
   type Plan,
   PlanSchema,
-  type Step,
-  StepSchema,
   SummarySchema,
 } from "./work/plan.ts";
 export {
@@ -83,6 +80,9 @@ export {
   type Finding,
   FindingsSchema,
   type GateFailure,
+  MAX_FINDING_CHARS,
+  MAX_FINDING_PATH_CHARS,
+  MAX_FINDINGS,
   MAX_GATE_DETAIL_CHARS,
   NO_USAGE,
   type Route,

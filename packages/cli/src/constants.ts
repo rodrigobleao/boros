@@ -16,7 +16,7 @@ export const LOCK_FILE = "run.lock";
 /** The policy file that is read from the data folder when none is named. */
 export const POLICY_FILE = "policy.yaml";
 
-/** Who a command from this command line comes from, until people sign in. */
+/** Who a command from this command line comes from: boros has one owner. */
 export const OWNER = "owner";
 
 export const EXIT_OK = 0;
@@ -76,7 +76,6 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
   token                   make a token for the API and show it once
                             --name <who> [--days <n>] [--access <access.yaml>]
                             whoever holds it may do everything the API does
-                            a role is viewer, requester or admin
 
   A project file is a JSON document that may name:
 

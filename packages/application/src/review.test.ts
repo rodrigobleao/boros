@@ -168,6 +168,19 @@ describe("a change that the policy wants reviewed", () => {
     });
   });
 
+  it("keeps a finding whose path is too long, with the path cut to what an event holds", async () => {
+    const app = testApplication({
+      policy: PolicySchema.parse({ ...withReviewer, review: { maxRounds: 1 } }),
+    });
+    app.world.onChange = risky;
+    app.world.onReview = () => ({ verdict: "reject", findings: [{ ...finding, path: "p".repeat(5_000) }] });
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    const rejected = (await historyOf(app, stream)).find((event) => event.body.type === "ReviewRejected");
+    expect(rejected?.body).toMatchObject({ findings: [{ path: "p".repeat(400) }] });
+  });
+
   it("is read again when the reviewer ends without a verdict, and never enters the trunk unread", async () => {
     const app = testApplication({ policy: withReviewer });
     const trunkBefore = app.world.trunk;

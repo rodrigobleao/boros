@@ -33,7 +33,7 @@ Dependencies point inward.
 | Adapter     | The ports it implements, and its own vendor |
 | Entry point | Everything. It is the only place that wires |
 
-The linter enforces the first line today. The others arrive with their packages.
+The linter enforces the first two lines. The other two are held by what each package may depend on.
 
 ## What the kernel may not do
 
@@ -94,6 +94,7 @@ unit in the name and one line saying why this value.
 | `packages/adapters/runtime-claude`   | Phase 2 | A run carried out by Claude Code, and the reading of its quota       |
 | `packages/adapters/sandbox-srt`      | Phase 2 | The sandbox that holds the commands of the gates                     |
 | `packages/adapters/gates-command`    | Phase 1 | Gates that are commands of the project, each one a job               |
+| `packages/adapters/container-docker` | Phase 2 | The container that the gates of a project may run in                 |
 | `packages/adapters/notices-webhook`  | Phase 6 | The notice that a stream is over, sent to an address and signed      |
 | `packages/adapters/code-map-builtin` | Phase 3 | The map of a project that boros makes by itself, for its planner     |
 | `packages/adapters/issues-github`    | Later   | The issues of a repository of GitHub, where work is asked and told   |
@@ -249,8 +250,7 @@ orders, on the command line and in the API.
 - **Resume** takes a parked stream up again. It keeps where it stopped: work that was refused is done
   again with what was found, a run that was stopped midway goes on from its work, and anything else is
   asked for again as it was. It spends nothing while the budget of the stream is spent.
-- **Authorize** lets into the trunk the commit that waits for it. It may name that commit, and it takes
-  an admin.
+- **Authorize** lets into the trunk the commit that waits for it. It may name that commit.
 
 A job that is stopped gets a mark in its folder that is never taken away, so it does not run later
 either. A boros that starts ends whatever no pending effect waits for.

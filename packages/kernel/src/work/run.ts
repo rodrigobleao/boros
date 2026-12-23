@@ -81,9 +81,9 @@ export function totalTokens(usage: RunUsage): number {
 }
 
 /** A review names at most this many problems. More than that is a change to redo, not to fix. */
-const MAX_FINDINGS = 10;
-const MAX_FINDING_CHARS = 600;
-const MAX_FINDING_PATH_CHARS = 400;
+export const MAX_FINDINGS = 10;
+export const MAX_FINDING_CHARS = 600;
+export const MAX_FINDING_PATH_CHARS = 400;
 
 /**
  * One problem that a review found: where it is, what is wrong, and what shows it. A finding with no
