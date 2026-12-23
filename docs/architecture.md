@@ -332,6 +332,46 @@ the intent, and says so in the issue. Any other issue is ignored, and nothing is
 `docs/adr/0023-an-issue-is-a-way-to-ask-and-the-log-stays-the-truth.md` has the reasons, and what is
 not built.
 
+## Work that boros asks of itself
+
+A project may let boros ask work of it by itself, with `improve` in its file. boros then looks at
+the work of the project when `boros run` starts and every hour while it serves, and asks for small
+changes that it carries out like any other request. A project that does not say so is never asked
+anything.
+
+- **What it looks at.** A program reads the log of the project over the last seven days and writes
+  what it finds as facts, one a line: the streams that were parked and why, the runs that were
+  repeated and after what, the streams handed to the rescue, the checks that refused work and the
+  ones that passed when asked again, what reviews found, by file, what the planners took for
+  granted, what boros asked for itself before, and the numbers of the report. No model writes any
+  of it. The same log gives the same text all through a day, and the text never passes its size.
+  Troubles are not among the facts: nothing keeps them.
+- **Who proposes.** One run, by the route `propose` of the policy, or whoever plans when none is
+  named. It reads the repository of the project itself, where no file is checked out, and may
+  write nowhere. It answers with requests, or with none: a name, an intent in the words a request
+  is written in, and the facts it rests on. When nothing went wrong in the window, no run is made.
+- **What code does with the answer.** A proposal that quotes none of the facts is dropped, and so
+  is one whose facts all found a stream of boros's own before. The others become streams named
+  `improve-` and the name, opened together or not at all, by the system, each saying the facts it
+  rests on. A name that a stream already has is not opened again. What was dropped is told as a
+  trouble.
+- **The bounds are counts.** `perDay` is the most streams that boros opens for itself in any 24
+  hours, and `open` is how many of them may have work ahead at once: neither in the trunk nor
+  parked. A parked one holds no place, whatever it was parked for, since it may wait for its owner
+  and boros waits for nobody. A look is named after its day and the number of streams boros opened
+  so far, and its run is found again by that name: one that opened nothing is not taken again that
+  day. A run that ended without an answer is followed by one more, and never by a third.
+- **The fences.** A stream that boros opened for itself is read by the reviewer before the trunk,
+  whatever its tier. A change of it that touches what decides how a change is checked, or what
+  tells an agent how to work, waits for an authorization. Both hold whatever the policy says
+  of other work.
+
+`boros summary` lists what boros asked for itself, with the facts each request rests on and what
+became of it, and `boros history` says who asked for a stream.
+
+`docs/adr/0025-what-boros-asks-of-itself-is-told-apart-and-held-tighter.md` has the reasons, and
+what is not built.
+
 ## Stopping a stream, and taking it up again
 
 boros waits for nobody, and whoever answers for the work may still speak at any moment. There are three
