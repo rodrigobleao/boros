@@ -176,9 +176,15 @@ by itself: it calls the front of the application.
   ask in issues.
 - **A card** is a stream of the list: a title, which is the first line of what was asked, who asked,
   which is a person or boros itself, its status with its step and its attempt, why it is parked and
-  where it stopped, what it consumed, and when it began and last moved. The address of a pull request
-  or of an issue is not there: no event records one. boros may come to say a status that a client does
-  not know, and a client shows it as it is.
+  where it stopped, what it consumed, and when it began and last moved. boros may come to say a status
+  that a client does not know, and a client shows it as it is.
+- **A card says where its stream is seen outside boros,** in two parts that are there only when the
+  log holds them: `record`, where the pull request of the stream is, once one was opened, and
+  `askedIn`, where its issue is, when the work was asked in one. Each is the address of a page as the
+  forge gave it, with the number it has there when it has one. An address is of the web, `http` or
+  `https`, and of two thousand characters at most: boros makes none from parts, and one that is
+  anything else is not kept. A stream that was asked through the API, of a project with no pull
+  requests, has neither.
 - **A request that cannot be served** is answered with a problem document: a `type` that names the kind
   of problem and never changes, such as `urn:boros:problem:not-found`, a `title`, the `status` and a
   `detail`. The `type` is a name to tell the kinds apart by, not an address.
@@ -218,6 +224,8 @@ its own that adds the token. A page of any other site that the owner visits then
 
 - **To draw the board,** call `GET /v1/service` and `GET /v1/projects` once, and
   `GET /v1/projects/{project}/streams` for each project: every stream comes as a card, with a `cursor`.
+  A card links to its pull request by `record.address` and to its issue by `askedIn.address`, when
+  it has them.
 - **To follow it live,** open `GET /v1/projects/{project}/feed?after=<that cursor>` with `fetch`. For
   each message, read again the card of `meta.stream`, and keep the `id`: when the line ends, open it
   again with that id in `Last-Event-ID`. Nothing is missed and an event may come twice.
@@ -440,8 +448,14 @@ stream waits for it. The trunk still moves by the push of boros, as it does with
 - A stream that is taken up again and enters the trunk has that pull request opened again. When
   GitHub refuses, because the branch of the stream was written again when the work was put on top
   of the trunk, the stream gets a new pull request, and the first one stays closed as it was.
-- Where the pull request is seen is kept by the forge and not by the log, so `boros history` does not
-  show it. It is the pull request of the branch of the stream, and the issue of the stream links it.
+- Where the pull request is seen is kept in the log. When the forge answers that it opened one, or
+  found it, or opened it again, the stream is told the address of its page and its number, as the
+  forge gave them, and an event records them: `boros history` says it in one line, and the card of
+  the stream links it. It is recorded once for an address. Told again of the same one, as when the
+  trunk left the stream behind or after a crash, the stream adds nothing, and a new pull request
+  beside a closed one is one more event, of which the last holds. The stream waits for none of this
+  and nothing of its work changes by it. A pull request that could not be opened is a trouble told
+  and no event, and so is an answer of the forge that names no address of the web.
 
 ## A project that is kept somewhere else
 
@@ -462,6 +476,10 @@ the intent, and says so in the issue. Any other issue is ignored, and nothing is
 - The issue is a way to ask and to follow, and holds no state. Whether an issue was taken is read
   from the log of boros, by the command that opened the stream, and nothing that is written in the
   issue after it was taken is read.
+- The first event of the stream says where the issue is: the address of its page as GitHub gave it
+  when the issue was read, and its number. The card of the stream links it. It is read from that
+  event and never from the name of the stream: a stream that is only named like an issue was asked
+  nowhere.
 - A second label on the issue, from `autonomy:T0` to `autonomy:T3`, says up to which tier its change
   enters the trunk by itself, as `autonomy` does in a request. It is read with the issue, once, and
   the comment that says the issue was taken repeats what was understood. Without it the policy says.
