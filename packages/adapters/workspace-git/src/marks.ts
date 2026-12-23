@@ -65,6 +65,14 @@ async function textOf(path: string): Promise<string | undefined> {
   }
 }
 
+/**
+ * Whether there is a record of what a replanting left marked. A replanting forgets it when it
+ * begins and writes it when it ends, also when it left nothing marked.
+ */
+export async function hasMarkedRecord(checkout: Bound): Promise<boolean> {
+  return (await textOf(await recordOf(checkout))) !== undefined;
+}
+
 /** The files that the record names, or none when there is no record. */
 async function markedIn(checkout: Bound): Promise<string[]> {
   const record = await textOf(await recordOf(checkout));

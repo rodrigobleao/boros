@@ -3,10 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
 import { StreamIdSchema } from "@boros/kernel";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { git, gitOutput } from "./git.ts";
 import { GitWorkspaces } from "./git-workspaces.ts";
-import { commitAt, createRepository, fileAt, subjectsOf } from "./testing/index.ts";
+import { commitAt, createRepository, fileAt, subjectsOf, watchingGit } from "./testing/index.ts";
 
 /** Each of these tests runs a real git a few dozen times, beside the whole suite. */
 vi.setConfig({ testTimeout: 30_000 });
@@ -18,10 +18,22 @@ const first = StreamIdSchema.parse("stream-1");
 const second = StreamIdSchema.parse("stream-2");
 const label = { ask: 1, step: 0, attempt: 1, title: "Lower the price" };
 const KEPT = "refs/boros/replanted/boros/stream-2";
+const BRANCH = "refs/heads/boros/stream-2";
+const MARKED = /^<<<<<<< [^\n]*\n12\n=======\n8\n>>>>>>> [^\n]*\n$/;
 
 let cases = 0;
 let project: ProjectConfig;
 let workspaces: GitWorkspaces;
+/** Takes away the program that a test put before git. */
+let unwatch = () => {};
+afterEach(() => unwatch());
+
+/** Makes the git that boros asks for fail when what it is asked matches a pattern of the shell. */
+function failingAt(asked: string): void {
+  unwatch = watchingGit(join(root, `case-${cases}`, "watching"), {
+    before: `case "$*" in ${asked}) echo "fatal: no room left" >&2; exit 128 ;; esac`,
+  });
+}
 
 beforeEach(async () => {
   const folder = join(root, `case-${++cases}`);
@@ -193,5 +205,77 @@ describe("the work of a stream that the trunk refused, put on top of the trunk",
     await expect(workspaces.replant(project, second)).rejects.toThrow(
       /^The work of boros\/stream-2 could not be put on top of refs\/heads\/main\. Git said: \S/,
     );
+  });
+});
+
+describe("a replanting that began and did not end", () => {
+  it("is done again when the workspace is opened for a run that goes on: the work is back, with its marks", async () => {
+    const { raised } = await clashing();
+    // Done once to its end and asked again, as it may be: this time git cannot put the work there.
+    const { path } = await workspaces.replant(project, second);
+    failingAt('*"merge --squash "*');
+    await expect(workspaces.replant(project, second)).rejects.toThrow(
+      /could not be put on top.*no room left/s,
+    );
+    unwatch();
+    // The folder holds the trunk, and the work of the stream is only in the commits kept aside.
+    expect(readFileSync(join(path, "prices.txt"), "utf8")).toBe("12\n");
+    expect(existsSync(join(path, "notes.txt"))).toBe(false);
+
+    expect(await workspaces.reopen(project, second)).toEqual({ stream: second, path });
+    expect(readFileSync(join(path, "prices.txt"), "utf8")).toMatch(MARKED);
+    expect(readFileSync(join(path, "notes.txt"), "utf8")).toBe("cheaper\n");
+    expect(await workspaces.marksLeft(project, second)).toMatchObject([
+      { path: "prices.txt", line: 1 },
+      { path: "prices.txt", line: 5 },
+    ]);
+    // Settled and sealed, it is the whole stream in one commit, and the trunk takes it.
+    writeFileSync(join(path, "prices.txt"), "9\n");
+    const settled = await workspaces.seal(project, second, { ...label, attempt: 2, ask: 5 });
+    expect(await commitAt(project.repository, `${settled}~1`)).toBe(raised);
+    expect(await workspaces.integrate(project, second, settled)).toEqual({ kind: "merged", commit: settled });
+    expect(await fileAt(project.repository, "main", "notes.txt")).toBe("cheaper");
+    expect((await git(project.repository, ["cat-file", "-e", "main:old.txt"])).ok).toBe(false);
+  });
+
+  it("is done again also when it stopped before the branch left the commits of the stream", async () => {
+    const { lowered, raised } = await clashing();
+    failingAt('*"reset --hard refs/heads/main"');
+    await expect(workspaces.replant(project, second)).rejects.toThrow(/no room left/);
+    unwatch();
+    expect(await commitAt(project.repository, BRANCH)).toBe(lowered);
+
+    const { path } = await workspaces.reopen(project, second);
+    expect(await commitAt(project.repository, BRANCH)).toBe(raised);
+    expect(readFileSync(join(path, "prices.txt"), "utf8")).toMatch(MARKED);
+    expect(readFileSync(join(path, "notes.txt"), "utf8")).toBe("cheaper\n");
+  });
+});
+
+describe("a replanting that ended", () => {
+  it("is not done again when the workspace is opened: what the run settled since is kept", async () => {
+    await clashing();
+    const { path } = await workspaces.replant(project, second);
+    writeFileSync(join(path, "prices.txt"), "9\n");
+    writeFileSync(join(path, "notes.txt"), "settled by the run\n");
+
+    await workspaces.reopen(project, second);
+    expect(readFileSync(join(path, "prices.txt"), "utf8")).toBe("9\n");
+    expect(readFileSync(join(path, "notes.txt"), "utf8")).toBe("settled by the run\n");
+  });
+
+  it("is not taken for one that did not end once the stream sealed what became of its work", async () => {
+    await clashing();
+    const { path } = await workspaces.replant(project, second);
+    writeFileSync(join(path, "prices.txt"), "9\n");
+    const settled = await workspaces.seal(project, second, { ...label, attempt: 2, ask: 5 });
+    // A workspace that is made ready for a run forgets what the replanting left marked.
+    await workspaces.prepare(project, second);
+    writeFileSync(join(path, "half.txt"), "left by the last run\n");
+
+    await workspaces.reopen(project, second);
+    expect(readFileSync(join(path, "half.txt"), "utf8")).toBe("left by the last run\n");
+    expect(readFileSync(join(path, "prices.txt"), "utf8")).toBe("9\n");
+    expect(await commitAt(project.repository, BRANCH)).toBe(settled);
   });
 });

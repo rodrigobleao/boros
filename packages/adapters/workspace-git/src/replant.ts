@@ -1,6 +1,6 @@
-import { headOf, isAncestor } from "./checkout.ts";
-import { type Bound, gitOutput, inside, outputInside } from "./git.ts";
-import { recordMarked, unmergedPaths } from "./marks.ts";
+import { branchHead, headOf, isAncestor } from "./checkout.ts";
+import { type Bound, git, gitOutput, inside, outputInside } from "./git.ts";
+import { forgetMarked, hasMarkedRecord, recordMarked, unmergedPaths } from "./marks.ts";
 
 /**
  * Where boros keeps the commits of a stream while their work is put on top of the trunk. Outside
@@ -26,6 +26,9 @@ export function keptOf(branch: string): string {
  * the middle finds the branch already at the trunk when it does this again, and takes the work
  * from that name: the order may be given twice. What a run changed in the folder in between is
  * thrown away, like in a workspace that is prepared again.
+ *
+ * What an earlier replanting wrote down is forgotten before anything else. So for as long as this
+ * has not ended, nothing is written down: that is how one that stopped midway is told.
  */
 export async function replantOn(
   checkout: Bound,
@@ -33,6 +36,7 @@ export async function replantOn(
   branch: string,
   trunk: string,
 ): Promise<void> {
+  await forgetMarked(checkout);
   const kept = keptOf(branch);
   const head = await headOf(checkout);
   // A branch that the trunk already holds is one that this was started on before: its work is kept.
@@ -49,4 +53,37 @@ export async function replantOn(
   }
   await recordMarked(checkout, clashing);
   await outputInside(checkout, ["reset"]);
+}
+
+/**
+ * Whether a replanting of a branch began and did not end: its commits are kept, the branch is still
+ * at them or already in the trunk, and nothing was written down of what the replanting left marked.
+ * A branch that went on from the trunk since holds what became of that work, and is none of this.
+ */
+async function isHalfReplanted(
+  checkout: Bound,
+  repository: string,
+  branch: string,
+  trunk: string,
+): Promise<boolean> {
+  const kept = await git(repository, ["rev-parse", keptOf(branch)]);
+  if (!kept.ok || (await hasMarkedRecord(checkout))) return false;
+  const head = await branchHead(repository, branch);
+  return head === kept.output || isAncestor(repository, head, trunk);
+}
+
+/**
+ * Does a replanting again that began and did not end, as one that git could not carry out. Its
+ * folder may hold the trunk with none of the work of the stream, or part of it, and no run worked
+ * there since: there is nothing of a run to keep. Any other workspace is left as it is.
+ */
+export async function replantedWhole(
+  checkout: Bound,
+  repository: string,
+  branch: string,
+  trunk: string,
+): Promise<void> {
+  if (await isHalfReplanted(checkout, repository, branch, trunk)) {
+    await replantOn(checkout, repository, branch, trunk);
+  }
 }

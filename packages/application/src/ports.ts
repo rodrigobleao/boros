@@ -130,7 +130,10 @@ export type MarkLeft = {
 export interface Workspaces {
   /** A clean workspace on the branch of the stream: created if missing, loose changes discarded. */
   prepare(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef>;
-  /** The workspace for a run that goes on from the last one: created if missing, nothing discarded. */
+  /**
+   * The workspace for a run that goes on from the last one: created if missing, nothing discarded.
+   * A replanting that began and did not end is done again first: it left nothing of a run to keep.
+   */
   reopen(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef>;
   /**
    * The workspace with the work of the stream put on top of the trunk as it is now, as changes that

@@ -21,7 +21,7 @@ import { offerTo } from "./offer.ts";
 import { writePatch } from "./patch.ts";
 import { REBASE_RETRIES, type Retries } from "./rebase.ts";
 import { followRemote, REMOTE_RETRIES, remoteOf } from "./remote.ts";
-import { replantOn } from "./replant.ts";
+import { replantedWhole, replantOn } from "./replant.ts";
 import { isSealed, sealOn, settled } from "./seal.ts";
 import { trackedFiles } from "./tracked.ts";
 
@@ -203,6 +203,8 @@ export class GitWorkspaces implements Workspaces {
 
   async reopen(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef> {
     const checkout = await this.opened(project, stream);
+    // Nothing is discarded, but a replanting that did not end is no work of a run: it is done again.
+    await replantedWhole(checkout, project.repository, `${BRANCH_PREFIX}${stream}`, trunkOf(project));
     return { stream, path: checkout.workTree };
   }
 

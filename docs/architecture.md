@@ -514,6 +514,11 @@ Everything boros knows is in the store, so the process may be killed and started
 - A git that is ended midway may leave a folder half written. Every order that writes a folder is
   asked again after a death and starts by putting the folder right, and the ones that only read it
   come after one that did.
+- Putting the work of a stream on top of the trunk again may also stop midway for good, as when git
+  cannot carry it out. The folder then holds the trunk with none of that work, or part of it. A run
+  that goes on from the last one keeps what it finds in the folder, so such a replanting is done
+  again first: it is told by the commits it kept aside, a branch still at them or already in the
+  trunk, and nothing written down of what it left marked, which is written last.
 - A stream that was put on top of the trunk again holds its work in its folder until it is sealed. If
   it then seals nothing, none of that work is in a commit of its branch, and the order to enter the
   trunk fails instead of answering that it entered: the commits it had are still kept aside.
