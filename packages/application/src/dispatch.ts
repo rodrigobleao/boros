@@ -6,6 +6,7 @@ import {
   MAX_CHANGED_PATH_CHARS,
   MAX_CHANGED_PATHS,
   MAX_SUMMARY_CHARS,
+  nextEffectTryAt,
   type Place,
   type StreamCommand,
 } from "@boros/kernel";
@@ -17,7 +18,7 @@ import { carryOutReview } from "./carry-out-review.ts";
 import { carryOutRun } from "./carry-out-run.ts";
 import { closeRecord, recordChange } from "./change-record.ts";
 import { type CommandResult, handleCommand, NotRecorded } from "./handle-command.ts";
-import { madeBy } from "./history.ts";
+import { madeBy, stateOf } from "./history.ts";
 import { noticeOf } from "./notice.ts";
 import type { Application, Origin, PendingEffect } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
@@ -25,7 +26,8 @@ import { saidBy } from "./troubles.ts";
 
 /**
  * How many times carrying out an effect may fail before boros gives it up and tells the stream.
- * An adapter that fails three times in a row is not having a bad moment.
+ * An adapter that still fails after the pauses of the policy between three tries is not having a
+ * bad moment.
  */
 const MAX_EFFECT_ATTEMPTS = 3;
 
@@ -180,7 +182,7 @@ function reportOf(pending: PendingEffect, result: Attempt): StreamCommand | unde
  */
 function tellLost(app: Pick<Application, "troubles">, pending: PendingEffect, why: string): void {
   app.troubles.tell(`the effect ${pending.id}`, [
-    `The notice that the stream ${pending.stream} is over was given up after ${MAX_EFFECT_ATTEMPTS} tries: ${why}`,
+    `The notice that the stream ${pending.stream} is over was given up after ${MAX_EFFECT_ATTEMPTS} tries, spread over the pauses of the policy: ${why}`,
   ]);
 }
 
@@ -194,12 +196,22 @@ function isWanted(app: Application, pending: PendingEffect): Promise<boolean> {
 /**
  * Records what came of carrying out an effect: the report, and that the effect is done, in one
  * transaction. A failure is counted, and the effect stays pending until it failed too many times.
+ * It is not tried again before the pause of the policy is over, and the instant is recorded with
+ * the count, so a process that starts again waits for it too. An effect of a stream that was told
+ * to stop is given up at its first failure: another try could only be refused, and the stream would
+ * wait for nothing.
  */
 function settle(app: Application, pending: PendingEffect, result: Attempt): Promise<void> {
   return app.store.transaction(async (tx) => {
-    const givenUp =
-      result.kind === "failed" && (await tx.countEffectFailure(pending.id)) >= MAX_EFFECT_ATTEMPTS;
-    if (result.kind === "failed" && !givenUp) return;
+    if (result.kind === "failed") {
+      const failures = await tx.countEffectFailure(pending.id);
+      // A stream told to stop waits only for a last word, and its work was told never to start again.
+      const stopping = stateOf(await tx.eventsOf(pending.stream)).status === "stopping";
+      if (failures < MAX_EFFECT_ATTEMPTS && !stopping) {
+        await tx.postponeEffect(pending.id, nextEffectTryAt(failures, app.clock.now(), app.policy));
+        return;
+      }
+    }
     const report = reportOf(pending, result);
     if (report) await handleCommand(app, tx, systemCommandMeta(app, pending.origin), pending.stream, report);
     if (!report && result.kind === "failed") tellLost(app, pending, result.why);
@@ -212,8 +224,9 @@ function settle(app: Application, pending: PendingEffect, result: Attempt): Prom
  * transaction. If the process dies after the effect ran and before that transaction, the effect is
  * still pending and is asked for again: that is why every effect must give the same result when
  * repeated. The report names the ask of the effect, so the stream takes it only if it still waits
- * for it. An effect that keeps failing is given up, and the stream is told when it waits for it.
- * When no stream waits for it, that is said as a trouble.
+ * for it. An effect that fails waits for the pause of the policy before its next try. One that
+ * keeps failing is given up, and the stream is told when it waits for it. When no stream waits for
+ * it, that is said as a trouble.
  *
  * An answer that the log of the stream cannot hold, such as a name longer than its field, is a
  * failure of the effect like any other: nothing of it was recorded, so it is counted, and the

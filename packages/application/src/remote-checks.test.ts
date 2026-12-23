@@ -7,6 +7,7 @@ import { handClock, sequentialIds } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { FakeWorld, TEST_POLICY, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
+import { runPastPauses } from "./testing/pauses.ts";
 import { historyOf, oneStep, plan, statusOf, stream } from "./testing/requests.ts";
 
 const remote = { url: "https://github.com/acme/shop.git", credentials: ["hand-it-over"] };
@@ -132,7 +133,7 @@ describe("the checks of a project that run where its remote is", () => {
     };
     const app = testApplication({ project: checked, checks, clock });
     await plan(app, stream, oneStep);
-    await runUntilIdle(app);
+    await runPastPauses(app, clock);
 
     expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "effect_failed" });
     const history = await historyOf(app, stream);

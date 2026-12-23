@@ -41,6 +41,6 @@ An issue is also text from the internet. In a public repository anyone opens one
   reaches, which a boros on the machine of its owner does not have.
 - The name of a stream is one in the whole store, so two projects of one boros cannot both take the
   issue of the same number. The second is not taken, and boros says so.
-- The comment about an end is tried as any notice is, three times in a row, and then given up.
+- The comment about an end is tried as any notice is, three times with a growing pause between the tries, and then given up.
 - What is not built: a GitHub App, calls from GitHub, the issues of another forge, comments read as
   orders, and a longer wait when GitHub asks for one.

@@ -6,6 +6,7 @@ import { handClock, sequentialIds } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { FakeWorld, TEST_POLICY, type TestApplication, testApplication } from "./testing/fakes.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
+import { runPastPauses } from "./testing/pauses.ts";
 import { oneStep, plan, statusOf, stream, tell, twoSteps } from "./testing/requests.ts";
 
 const cancel = { type: "CancelStream", why: "The feature was dropped." } as const;
@@ -57,7 +58,7 @@ describe("whether a stream is open, as the store is told with its events", () =>
       throw new Error("The remote did not answer.");
     };
     await plan(app, stream, oneStep);
-    await runUntilIdle(app);
+    await runPastPauses(app, clock);
     expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "effect_failed" });
     // The owner may raise the turns of the policy, and the stream has to be found then.
     expect(await openIn(app)).toEqual([stream]);

@@ -3,11 +3,15 @@ import { describe, expect, it } from "vitest";
 import { nextWake, revisitStopped, runUntilIdle } from "./run.ts";
 import { handClock } from "./testing/clocks.ts";
 import { TEST_POLICY, testApplication } from "./testing/fakes.ts";
-import { historyOf, oneStep, plan, statusOf, stream } from "./testing/requests.ts";
+import { runPastPauses } from "./testing/pauses.ts";
+import { historyOf, oneStep, plan, statusOf, stream, tell, twoSteps } from "./testing/requests.ts";
 
 const WAIT_MS = 10 * MS_PER_MINUTE;
 
-/** A stream whose gates cannot even be made ready, as when a registry does not answer: it stops for that. */
+/**
+ * A stream that cannot enter the trunk, as when the remote does not answer: it stops for that once
+ * the tries of the effect, with their pauses, are over.
+ */
 async function stoppedOutside(policy = TEST_POLICY) {
   const clock = handClock();
   const app = testApplication({ clock, policy });
@@ -15,7 +19,7 @@ async function stoppedOutside(policy = TEST_POLICY) {
     throw new Error("The remote did not answer.");
   };
   await plan(app, stream, oneStep);
-  await runUntilIdle(app);
+  await runPastPauses(app, clock);
   expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "effect_failed" });
   return { app, clock };
 }
@@ -30,7 +34,7 @@ describe("a stream that stopped for a reason outside its work", () => {
     expect(await nextWake(app)).toBe(stopped + WAIT_MS);
 
     clock.advance(WAIT_MS - 1 - (clock.now() - stopped));
-    await runUntilIdle(app);
+    await runPastPauses(app, clock);
     expect(await resumes(app)).toEqual([]);
   });
 
@@ -38,7 +42,7 @@ describe("a stream that stopped for a reason outside its work", () => {
     const { app, clock } = await stoppedOutside();
     app.world.onIntegrate = () => undefined;
     clock.advance(WAIT_MS);
-    await runUntilIdle(app);
+    await runPastPauses(app, clock);
 
     expect((await statusOf(app, stream)).status).toBe("merged");
     const [resumed] = await resumes(app);
@@ -66,7 +70,7 @@ describe("a stream that stopped for a reason outside its work", () => {
     const { app, clock } = await stoppedOutside();
     for (let turn = 0; turn < 4; turn++) {
       clock.advance(WAIT_MS);
-      await runUntilIdle(app);
+      await runPastPauses(app, clock);
     }
     expect(await resumes(app)).toHaveLength(2);
     expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "effect_failed" });
@@ -77,8 +81,87 @@ describe("a stream that stopped for a reason outside its work", () => {
     const never = PolicySchema.parse({ ...TEST_POLICY, revisit: { times: 0 } });
     const { app, clock } = await stoppedOutside(never);
     clock.advance(100 * WAIT_MS);
-    await runUntilIdle(app);
+    await runPastPauses(app, clock);
     expect(await resumes(app)).toEqual([]);
+    expect(await nextWake(app)).toBeUndefined();
+  });
+});
+
+/** Moves the clock past the wait of each revisit, more times than the policy has revisits. */
+async function waitOutRevisits(
+  app: Parameters<typeof runPastPauses>[0],
+  clock: ReturnType<typeof handClock>,
+) {
+  for (let turn = 0; turn < 4; turn++) {
+    clock.advance(WAIT_MS);
+    await runPastPauses(app, clock);
+  }
+}
+
+/** An application whose gates do not answer while the test says they are away. */
+function gatesAway() {
+  const clock = handClock();
+  const app = testApplication({ clock });
+  const gates = { away: true };
+  app.world.onGates = () => {
+    if (gates.away) throw new Error("The machine of the gates did not answer.");
+    return { kind: "passed" };
+  };
+  return { app, clock, gates };
+}
+
+const resumedByItself = async (app: Parameters<typeof historyOf>[0]) =>
+  (await resumes(app)).filter((event) => event.meta.actor.kind === "system");
+
+describe("the revisits of a stream that stopped outside its work", () => {
+  it("are given again once its owner took it up, and it stops outside its work again", async () => {
+    const { app, clock } = await stoppedOutside();
+    await waitOutRevisits(app, clock);
+    expect(await resumedByItself(app)).toHaveLength(2);
+
+    await tell(app, stream, { type: "ResumeStream" });
+    await runPastPauses(app, clock);
+    expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "effect_failed" });
+    await waitOutRevisits(app, clock);
+
+    expect(await resumedByItself(app)).toHaveLength(4);
+    expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "effect_failed" });
+    expect(await nextWake(app)).toBeUndefined();
+  });
+
+  it("are given again all of them once it sealed a step after using them", async () => {
+    const { app, clock, gates } = gatesAway();
+    app.world.onIntegrate = () => {
+      throw new Error("The remote did not answer.");
+    };
+    await plan(app, stream, twoSteps);
+    await runPastPauses(app, clock);
+    clock.advance(WAIT_MS);
+    await runPastPauses(app, clock);
+    gates.away = false;
+    clock.advance(WAIT_MS);
+    await runPastPauses(app, clock);
+    const history = await historyOf(app, stream);
+    const beforeSealed = history.slice(
+      0,
+      history.findIndex((event) => event.body.type === "StepSealed"),
+    );
+    expect(beforeSealed.filter((event) => event.body.type === "StreamResumed")).toHaveLength(2);
+    expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "effect_failed" });
+
+    await waitOutRevisits(app, clock);
+    expect(await resumedByItself(app)).toHaveLength(4);
+    expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "effect_failed" });
+    expect(await nextWake(app)).toBeUndefined();
+  });
+
+  it("are not given again when it only failed again, however its revisits went", async () => {
+    const { app, clock } = gatesAway();
+    await plan(app, stream, twoSteps);
+    await runPastPauses(app, clock);
+    await waitOutRevisits(app, clock);
+    expect(await resumedByItself(app)).toHaveLength(2);
+    expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "effect_failed" });
     expect(await nextWake(app)).toBeUndefined();
   });
 });

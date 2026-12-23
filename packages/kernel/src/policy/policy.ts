@@ -61,6 +61,24 @@ const MIN_QUOTA_RETRY_MINUTES = 1;
 const DEFAULT_QUOTA_RETRY_MINUTES = 10;
 const MAX_QUOTA_RETRY_MINUTES = 240;
 
+/** Nothing between two tries, for a scenario that runs on the real clock of the machine. */
+const MIN_EFFECT_FIRST_PAUSE_SECONDS = 0;
+
+/** A network or a forge that failed once is often back within a minute, and a try costs nothing to wait for. */
+const DEFAULT_EFFECT_FIRST_PAUSE_SECONDS = 60;
+
+/** Longer than the longest pause allowed, the first pause could not grow at all. */
+const MAX_EFFECT_FIRST_PAUSE_SECONDS = 3_600;
+
+/** A pause shorter than a second is no pause: the try would come before anything outside could change. */
+const MIN_EFFECT_MAX_PAUSE_SECONDS = 1;
+
+/** A quarter of an hour. An outage longer than that is for the revisits of the stream, which wait longer. */
+const DEFAULT_EFFECT_MAX_PAUSE_SECONDS = 900;
+
+/** An hour. Past this a stream waits on a try longer than its owner would wait to be told. */
+const MAX_EFFECT_MAX_PAUSE_SECONDS = 3_600;
+
 const MIN_REVIEW_ROUNDS = 1;
 
 /**
@@ -159,7 +177,9 @@ const RevisitSchema = z
   .strictObject({
     /**
      * How many times boros takes up again, by itself, a stream that stopped for a reason that is not
-     * in its work: something it needed failed. Zero leaves every stopped stream to its owner.
+     * in its work: something it needed failed. The count starts over each time the stream makes
+     * progress: a new plan, a step sealed, its owner taking it up. Zero leaves every stopped stream
+     * to its owner.
      */
     times: z.number().int().min(MIN_REVISITS).max(MAX_REVISITS).default(DEFAULT_REVISITS),
     /** How long boros waits after such a stream stopped before it takes it up again. */
@@ -169,6 +189,29 @@ const RevisitSchema = z
       .min(MIN_REVISIT_MINUTES)
       .max(MAX_REVISIT_MINUTES)
       .default(DEFAULT_REVISIT_MINUTES),
+  })
+  .readonly();
+
+const EffectTriesSchema = z
+  .strictObject({
+    /** How long boros waits after the first failure of an effect before it tries the effect again. */
+    firstPauseSeconds: z
+      .number()
+      .int()
+      .min(MIN_EFFECT_FIRST_PAUSE_SECONDS)
+      .max(MAX_EFFECT_FIRST_PAUSE_SECONDS)
+      .default(DEFAULT_EFFECT_FIRST_PAUSE_SECONDS),
+    /** The longest that the pause, which grows from one try to the next, may become. */
+    maxPauseSeconds: z
+      .number()
+      .int()
+      .min(MIN_EFFECT_MAX_PAUSE_SECONDS)
+      .max(MAX_EFFECT_MAX_PAUSE_SECONDS)
+      .default(DEFAULT_EFFECT_MAX_PAUSE_SECONDS),
+  })
+  .refine((tries) => tries.maxPauseSeconds >= tries.firstPauseSeconds, {
+    message: "The longest pause between the tries of an effect cannot be shorter than the first.",
+    path: ["maxPauseSeconds"],
   })
   .readonly();
 
@@ -207,6 +250,7 @@ export const PolicySchema = z
     budget: BudgetSchema.default(BudgetSchema.parse({})),
     quota: QuotaSchema.default(QuotaSchema.parse({})),
     revisit: RevisitSchema.default(RevisitSchema.parse({})),
+    effectTries: EffectTriesSchema.default(EffectTriesSchema.parse({})),
     risk: RiskSchema.default(RiskSchema.parse({})),
     gates: GatesSchema.default(GatesSchema.parse({})),
     review: ReviewSchema.default(ReviewSchema.parse({})),

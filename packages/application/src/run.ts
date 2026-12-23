@@ -19,9 +19,17 @@ function dueAt(pending: PendingEffect): Instant | undefined {
   return "notBefore" in pending.effect ? pending.effect.notBefore : undefined;
 }
 
+/** Whether an effect may be carried out now: no runtime it waits for is on hold, and no pause after a failed try is left. */
 function isDue(pending: PendingEffect, now: Instant): boolean {
   const due = dueAt(pending);
-  return due === undefined || due <= now;
+  const { retryAt } = pending;
+  return (due === undefined || due <= now) && (retryAt === undefined || retryAt <= now);
+}
+
+/** The instants still ahead at which an effect that failed is tried again. */
+async function retriesIn(tx: WorkTransaction, now: Instant): Promise<Instant[]> {
+  const retries = (await tx.pendingEffects()).map((pending) => pending.retryAt);
+  return retries.filter((at): at is Instant => at !== undefined && at > now);
 }
 
 /** A stream that is open, as a pass reads it: its events, and the state that they give. */
@@ -114,7 +122,9 @@ const never = () => new Promise<never>(() => {});
  * the scheduler, not here.
  *
  * Everything it knows is in the store, so it may be stopped at any moment and started again.
- * Streams that wait for a runtime on hold are left waiting: `nextWake` says until when.
+ * Streams that wait for a runtime on hold, and effects that wait for the next try after a failed
+ * one, are left waiting, and so are the effects of the same stream asked for after them: `nextWake`
+ * says until when.
  *
  * `asked` answers a promise that settles the next time something is asked from outside: a request,
  * or a word to a stream. Then the store is looked at again at once, so what was asked of one
@@ -130,8 +140,12 @@ export async function runUntilIdle(app: Application, asked: () => Promise<unknow
     const news = asked();
     await startReadyStreams(app);
     const now = app.clock.now();
+    // The oldest pending effect of a stream goes first, also when it waits: none overtakes it.
+    const seen = new Set<StreamId>();
     for (const pending of await app.store.transaction((tx) => tx.pendingEffects())) {
-      if (underWay.has(pending.stream) || !isDue(pending, now)) continue;
+      const first = !seen.has(pending.stream);
+      seen.add(pending.stream);
+      if (!first || underWay.has(pending.stream) || !isDue(pending, now)) continue;
       const carried = dispatch(app, pending).finally(() => underWay.delete(pending.stream));
       underWay.set(pending.stream, carried);
     }
@@ -141,8 +155,9 @@ export async function runUntilIdle(app: Application, asked: () => Promise<unknow
 }
 
 /**
- * When there will be work again: the instant the next runtime on hold takes work, or the instant
- * boros takes up again a stream that stopped for a reason outside its work, whichever comes first.
+ * When there will be work again: the instant the next runtime on hold takes work, the instant an
+ * effect that failed is tried again, or the instant boros takes up again a stream that stopped for
+ * a reason outside its work, whichever comes first.
  * A stream waits for its runtime before a run, and a change waits for its reviewer, and both say
  * so in their state. Nothing when nothing waits.
  */
@@ -154,7 +169,8 @@ export function nextWake(app: Pick<Application, "store" | "clock" | "policy">): 
     const revisits = revisitsOf(app, open)
       .map(({ at }) => at)
       .filter((at) => at > now);
-    const instants = [...(released === undefined ? [] : [released]), ...revisits];
+    const retries = await retriesIn(tx, now);
+    const instants = [...(released === undefined ? [] : [released]), ...retries, ...revisits];
     return instants.length === 0 ? undefined : InstantSchema.parse(Math.min(...instants));
   });
 }

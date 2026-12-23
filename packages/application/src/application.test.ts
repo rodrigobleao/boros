@@ -9,10 +9,11 @@ import {
 import { describe, expect, it } from "vitest";
 import { handleCommand } from "./handle-command.ts";
 import { runUntilIdle } from "./run.ts";
-import { sequentialIds } from "./testing/clocks.ts";
+import { handClock, sequentialIds } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { FakeWorld, TEST_POLICY, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
+import { runPastPauses } from "./testing/pauses.ts";
 import { fromOwner, historyOf, plan, statusOf, stream, twoSteps } from "./testing/requests.ts";
 import { RecordedTroubles } from "./testing/troubles.ts";
 
@@ -119,7 +120,8 @@ describe("a command", () => {
 
 describe("an adapter that fails", () => {
   it("is tried again, and the stream goes on when it works", async () => {
-    const app = testApplication({});
+    const clock = handClock();
+    const app = testApplication({ clock });
     const seal = app.world.seal.bind(app.world);
     let failures = 0;
     app.world.seal = async (project, id, label) => {
@@ -127,21 +129,22 @@ describe("an adapter that fails", () => {
       return seal(project, id, label);
     };
     await plan(app, stream, twoSteps);
-    await runUntilIdle(app);
+    await runPastPauses(app, clock);
 
     expect((await statusOf(app, stream)).status).toBe("merged");
   });
 
-  it("parks the stream after failing three times in a row: the stream is told, so no trouble is", async () => {
+  it("parks the stream when its third try fails too, after the pauses: the stream is told, so no trouble is", async () => {
     const troubles = new RecordedTroubles();
-    const app = testApplication({ troubles });
+    const clock = handClock();
+    const app = testApplication({ troubles, clock });
     let calls = 0;
     app.world.seal = async () => {
       calls += 1;
       throw new Error("the disk is full");
     };
     await plan(app, stream, twoSteps);
-    await runUntilIdle(app);
+    await runPastPauses(app, clock);
 
     expect(calls).toBe(3);
     expect(await statusOf(app, stream)).toMatchObject({

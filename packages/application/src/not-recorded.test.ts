@@ -9,10 +9,11 @@ import { describe, expect, it } from "vitest";
 import { handleCommand, NotRecorded } from "./handle-command.ts";
 import type { StoredEvent, WorkStore, WorkTransaction } from "./ports.ts";
 import { runUntilIdle } from "./run.ts";
-import { sequentialIds } from "./testing/clocks.ts";
+import { handClock, sequentialIds } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { FakeWorld, type TestApplication, testApplication } from "./testing/fakes.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
+import { runPastPauses } from "./testing/pauses.ts";
 import { fromOwner, historyOf, oneStep, plan, statusOf, stream } from "./testing/requests.ts";
 import { saidBy } from "./troubles.ts";
 
@@ -129,10 +130,11 @@ async function ask(app: TestApplication): Promise<void> {
 
 describe("an answer of an adapter that the log of a stream cannot hold", () => {
   it("fails the effect like any other failure: the stream is parked and says what was refused, and the others go on", async () => {
-    const app = testApplication({ world: worldOfALongName() });
+    const clock = handClock();
+    const app = testApplication({ world: worldOfALongName(), clock });
     await ask(app);
 
-    await runUntilIdle(app);
+    await runPastPauses(app, clock);
 
     expect(await statusOf(app, stream)).toMatchObject({
       status: "parked",
@@ -140,7 +142,7 @@ describe("an answer of an adapter that the log of a stream cannot hold", () => {
       detail: NOT_HELD,
     });
     expect((await statusOf(app, other)).status).toBe("merged");
-    // Three tries, as for an adapter that fails: nothing of the first two was recorded.
+    // Three tries with their pauses, as for an adapter that fails: nothing of the first two was recorded.
     expect(app.world.rounds.filter((round) => round.workspace.stream === stream)).toHaveLength(3);
     const { events } = await heldBy(app);
     for (const { body } of events) expect(StreamEventSchema.safeParse(body).success).toBe(true);
@@ -181,9 +183,10 @@ const CALLS = 16;
 
 describe("the process dying at any call, while an adapter hands in what the log cannot hold", () => {
   it("dies at every call that the work makes: none is left out", async () => {
-    const calls = await callsIn(testApplication({ world: worldOfALongName() }), async (app) => {
+    const clock = handClock();
+    const calls = await callsIn(testApplication({ world: worldOfALongName(), clock }), async (app) => {
       await ask(app);
-      await runUntilIdle(app);
+      await runPastPauses(app, clock);
     });
     expect(calls).toBe(CALLS);
   });
@@ -193,13 +196,14 @@ describe("the process dying at any call, while an adapter hands in what the log 
     async (death) => {
       const store = new MemoryStore();
       const world = worldOfALongName();
-      const dying = mortal(testApplication({ store, world, ids: sequentialIds("first") }), death);
+      const clock = handClock();
+      const dying = mortal(testApplication({ store, world, clock, ids: sequentialIds("first") }), death);
       await ask(dying.app);
-      await Promise.race([runUntilIdle(dying.app), dying.died]);
+      await Promise.race([runPastPauses(dying.app, clock), dying.died]);
       await dying.atRest();
 
-      const survivor = testApplication({ store, world, ids: sequentialIds("second") });
-      await runUntilIdle(survivor);
+      const survivor = testApplication({ store, world, clock, ids: sequentialIds("second") });
+      await runPastPauses(survivor, clock);
 
       expect(await statusOf(survivor, stream)).toMatchObject({ reason: "effect_failed", detail: NOT_HELD });
       expect((await statusOf(survivor, other)).status).toBe("merged");

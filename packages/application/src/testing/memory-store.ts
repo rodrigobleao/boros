@@ -1,4 +1,4 @@
-import type { CommandId, EffectId, StreamId } from "@boros/kernel";
+import type { CommandId, EffectId, Instant, StreamId } from "@boros/kernel";
 import { CursorSchema, type PlacedEvent } from "../cursor.ts";
 import type {
   Awaitable,
@@ -11,7 +11,7 @@ import type {
 } from "../ports.ts";
 import { Turns } from "../turns.ts";
 
-type EffectRow = { readonly pending: PendingEffect; done: boolean; failures: number };
+type EffectRow = { readonly pending: PendingEffect; done: boolean; failures: number; retryAt?: Instant };
 
 type Tables = {
   commands: Map<CommandId, RecordedCommand>;
@@ -72,7 +72,10 @@ function transactionOver(draft: Tables): WorkTransaction {
     enqueue: (effects) => {
       for (const pending of effects) draft.effects.push({ pending, done: false, failures: 0 });
     },
-    pendingEffects: () => draft.effects.filter((row) => !row.done).map((row) => row.pending),
+    pendingEffects: () =>
+      draft.effects
+        .filter((row) => !row.done)
+        .map(({ pending, retryAt }) => (retryAt === undefined ? pending : { ...pending, retryAt })),
     completeEffect: (id) => {
       effect(id).done = true;
     },
@@ -80,6 +83,9 @@ function transactionOver(draft: Tables): WorkTransaction {
       const row = effect(id);
       row.failures += 1;
       return row.failures;
+    },
+    postponeEffect: (id, until) => {
+      effect(id).retryAt = until;
     },
     streams: () => streamsIn(draft.events),
     streamsOf: (origin) => streamsIn(draft.events, origin),
