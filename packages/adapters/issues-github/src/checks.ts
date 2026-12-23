@@ -27,6 +27,24 @@ const NO_CHECK = "checks";
 /** The instant that starts each line of a log of GitHub, which says nothing to whoever reads why it failed. */
 const STAMP = /^\d{4}-\d\d-\d\dT[\d:.]+Z /gm;
 
+/** What starts the colours and styles that programs write for a terminal. A reader of a log needs none. */
+const ESCAPE = String.fromCharCode(27);
+const STYLE = new RegExp(`${ESCAPE}\\[[\\d;]*m`, "g");
+
+/** How GitHub starts a line that says an error. The last one of a log ends the step that failed. */
+const ERROR_MARK = "##[error]";
+
+/**
+ * What a check printed up to the error that ended it. After that line GitHub prints what it tidies
+ * up, which is long and says nothing of why the check failed: left in, it would be the end of the
+ * log, and the end is what is kept. A log that marks no error is kept whole.
+ */
+function upToFailure(log: string): string {
+  const lines = log.split("\n");
+  const last = lines.findLastIndex((line) => line.startsWith(ERROR_MARK));
+  return last < 0 ? log : `${lines.slice(0, last + 1).join("\n")}\n`;
+}
+
 const RunSchema = z.object({
   id: z.number().int(),
   name: z.string().min(1),
@@ -58,7 +76,8 @@ function latest(runs: readonly Run[]): Run[] {
 }
 
 /**
- * The end of what a check printed, without the instants that start its lines. GitHub answers with
+ * The end of what a check printed up to its failure, without the instants that start its lines and
+ * without colours. GitHub answers with
  * the address of the log and not with the log: that address is read without the secret, and only
  * when it is reached the way the API is. Nothing when the log cannot be had: the refusal stands
  * without it.
@@ -76,7 +95,8 @@ async function logTail(reach: Reach, repository: string, id: number): Promise<st
   if (address.protocol !== new URL(reach.api).protocol) return "";
   const log = await fetch(address, { redirect: "error", signal }).catch(() => undefined);
   if (!log?.ok) return "";
-  return (await log.text()).replaceAll(STAMP, "").slice(-LOG_TAIL_CHARS);
+  const plain = (await log.text()).replaceAll(STAMP, "").replaceAll(STYLE, "");
+  return upToFailure(plain).slice(-LOG_TAIL_CHARS);
 }
 
 /**
@@ -113,14 +133,26 @@ export class GitHubChecks implements RemoteChecks {
     return { api: this.api, token: await tokenFrom(program, asking), timeoutMs: this.timeoutMs };
   }
 
-  private async refusal(project: ProjectConfig, repository: string, run: Run): Promise<GateOutcome> {
+  /**
+   * The refusal of the first check that refused, with the end of what it printed. The others that
+   * refused are named last, where the end of a long detail is kept, so that whoever mends the work
+   * knows of them before the next round.
+   */
+  private async refusal(
+    project: ProjectConfig,
+    repository: string,
+    run: Run,
+    others: readonly Run[],
+  ): Promise<GateOutcome> {
     const log = await logTail(await this.reach(project), repository, run.id);
     const where = run.html_url ? ` ${run.html_url}` : "";
     const said = log === "" ? "" : `\nThe end of what it printed:\n${log}`;
+    const too = others.map((other) => other.name).join(", ");
+    const also = too === "" ? "" : `\nThese checks refused the work too: ${too}.`;
     return {
       kind: "failed",
       gate: run.name,
-      detail: `The check ${run.name} at the remote ended as ${run.conclusion}.${where}${said}`,
+      detail: `The check ${run.name} at the remote ended as ${run.conclusion}.${where}${said}${also}`,
     };
   }
 
@@ -133,8 +165,9 @@ export class GitHubChecks implements RemoteChecks {
     for (;;) {
       const answered = RunsSchema.parse(await call(await this.reach(project), "GET", path));
       const runs = latest(answered.check_runs);
-      const refused = runs.find((run) => run.status === "completed" && !PASSING.has(run.conclusion ?? ""));
-      if (refused) return this.refusal(project, repository, refused);
+      const refusing = (run: Run) => run.status === "completed" && !PASSING.has(run.conclusion ?? "");
+      const [refused, ...others] = runs.filter(refusing);
+      if (refused) return this.refusal(project, repository, refused, others);
       const waited = this.now() - started;
       if (runs.length > 0 && runs.every((run) => run.status === "completed")) return { kind: "passed" };
       if (runs.length === 0 && waited >= START_GRACE_MS) {

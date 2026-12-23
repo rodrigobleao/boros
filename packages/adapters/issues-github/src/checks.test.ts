@@ -99,6 +99,66 @@ describe("the checks that GitHub runs on a commit", () => {
     expect(logs?.headers.authorization).toBe(`Bearer ${opened.github.token}`);
   });
 
+  it("keep what a check printed up to its last error, without colours, and not what GitHub tidies up after", async () => {
+    const opened = await stage.open();
+    const red = `${String.fromCharCode(27)}[31m`;
+    const plain = `${String.fromCharCode(27)}[1;39m`;
+    const log = [
+      "2026-12-22T10:00:00.1234567Z ##[error]a first error",
+      `2026-12-22T10:00:01.0000000Z ${red}Not noticed:${plain} a line`,
+      "2026-12-22T10:00:02.0000000Z  ##[error] is no mark in the middle of a line",
+      "2026-12-22T10:00:03.0000000Z ##[error]Process completed with exit code 1.",
+      "2026-12-22T10:00:04.0000000Z Post job cleanup.",
+      "2026-12-22T10:00:05.0000000Z Cleaning up orphan processes",
+      "",
+    ].join("\n");
+    const { checks, project } = checksOf(opened, [[run("verify", "completed", "failure", 7)]], {
+      [`/repos/${REPOSITORY}/actions/jobs/7/logs`]: { status: 302, headers: { location: "/blob/7" } },
+      "/blob/7": { status: 200, body: log },
+    });
+
+    expect(await checks.judge(project, COMMIT)).toMatchObject({
+      detail: `The check verify at the remote ended as failure. https://github.com/${REPOSITORY}/runs/7\nThe end of what it printed:\n##[error]a first error\nNot noticed: a line\n ##[error] is no mark in the middle of a line\n##[error]Process completed with exit code 1.\n`,
+    });
+  });
+
+  it("keep only the error when it is the first line that a check printed", async () => {
+    const opened = await stage.open();
+    const { checks, project } = checksOf(opened, [[run("verify", "completed", "failure", 7)]], {
+      [`/repos/${REPOSITORY}/actions/jobs/7/logs`]: { status: 302, headers: { location: "/blob/7" } },
+      "/blob/7": { status: 200, body: "##[error]no such workflow\nPost job cleanup.\n" },
+    });
+
+    expect(await checks.judge(project, COMMIT)).toMatchObject({
+      detail: expect.stringMatching(/printed:\n##\[error\]no such workflow\n$/),
+    });
+  });
+
+  it("name last the other checks that refused the work, after what the first one printed", async () => {
+    const opened = await stage.open();
+    const { checks, project } = checksOf(
+      opened,
+      [
+        [
+          run("verify", "completed", "failure", 7),
+          run("lint", "completed", "success", 3),
+          run("mutation", "completed", "failure", 2),
+          run("audit", "completed", "timed_out", 9),
+        ],
+      ],
+      {
+        [`/repos/${REPOSITORY}/actions/jobs/9/logs`]: { status: 302, headers: { location: "/blob/9" } },
+        "/blob/9": { status: 200, body: "too slow\n" },
+      },
+    );
+
+    expect(await checks.judge(project, COMMIT)).toEqual({
+      kind: "failed",
+      gate: "audit",
+      detail: `The check audit at the remote ended as timed_out. https://github.com/${REPOSITORY}/runs/9\nThe end of what it printed:\ntoo slow\n\nThese checks refused the work too: mutation, verify.`,
+    });
+  });
+
   it.each(["failure", "cancelled", "timed_out", "action_required", "startup_failure"])(
     "refuse the work when a check ended as %s, also without its log",
     async (conclusion) => {
