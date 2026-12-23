@@ -7,7 +7,7 @@ import type { StreamCommand } from "./commands.ts";
 import { parkedForBudget } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
 import { failureOf } from "./ladder.ts";
-import { FIRST_ATTEMPT, type Plan } from "./plan.ts";
+import { FIRST_ATTEMPT, type ParkReason, type Plan } from "./plan.ts";
 import type { Feedback } from "./run.ts";
 import { isOver, type Progress, type StreamState } from "./state.ts";
 
@@ -78,25 +78,41 @@ function untilOver(from: StreamState, steps: Plan, limits: Policy, lucks: readon
 }
 
 /**
- * The rungs that were taken, span by span: a span ends where the stream is planned again or taken
- * up again, and from there on it has every rung once more.
+ * The reasons a stream stops for having used up what the policy gives its work. Taken up again
+ * after one of them, it has every rung anew. Stopped for any other reason, as by a word of its
+ * owner in the middle of a run, it goes on with what it had left: the rungs it took stay taken, and
+ * the next one is the one after them.
  */
-function rungsBySpan(events: readonly StreamEvent[]): string[][] {
+const USED_UP: readonly ParkReason[] = ["attempts_exhausted", "budget_exhausted", "review_not_converging"];
+
+/** Whether an event of a turn gives the stream every rung anew: a new plan, or being taken up after it used them up. */
+function givesAnew(turn: Turn, event: StreamEvent): boolean {
+  if (event.type === "StreamReplanned") return true;
+  const { before } = turn;
+  return event.type === "StreamResumed" && before.status === "parked" && USED_UP.includes(before.reason);
+}
+
+/** The rungs that were taken, span by span: a span ends where the stream is given every rung anew. */
+function rungsBySpan(turns: readonly Turn[]): string[][] {
   const spans: string[][] = [[]];
-  for (const event of events) {
-    if (event.type === "StreamResumed" || event.type === "StreamReplanned") spans.push([]);
-    const rung = rungOf(event);
-    if (rung !== undefined) spans.at(-1)?.push(rung);
+  for (const turn of turns) {
+    for (const event of turn.events) {
+      if (givesAnew(turn, event)) spans.push([]);
+      const rung = rungOf(event);
+      if (rung !== undefined) spans.at(-1)?.push(rung);
+    }
   }
   return spans;
 }
 
-/** How many new plans of what is left were asked for, each time the stream was taken up. */
-function replansByTakingUp(events: readonly StreamEvent[]): number[] {
+/** How many new plans of what is left were asked for, each time the stream was taken up with every rung anew. */
+function replansByTakingUp(turns: readonly Turn[]): number[] {
   const counts = [0];
-  for (const event of events) {
-    if (event.type === "StreamResumed") counts.push(0);
-    if (event.type === "ReplanningStarted") counts.push((counts.pop() ?? 0) + 1);
+  for (const turn of turns) {
+    for (const event of turn.events) {
+      if (event.type === "StreamResumed" && givesAnew(turn, event)) counts.push(0);
+      if (event.type === "ReplanningStarted") counts.push((counts.pop() ?? 0) + 1);
+    }
   }
   return counts;
 }
@@ -114,11 +130,10 @@ describe("the ladder, whatever state a stream is in", () => {
     );
   });
 
-  it("takes no rung twice for a step until the stream is planned again or taken up again", async () => {
+  it("takes no rung twice for a step, and the contenders in their order, until the stream is given every rung anew", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
-        const events = walk(steps, limits, picks, true).flatMap((turn) => turn.events);
-        for (const span of rungsBySpan(events)) {
+        for (const span of rungsBySpan(walk(steps, limits, picks, true))) {
           expect(new Set(span).size).toBe(span.length);
           const contenders = span.filter((rung) => rung.startsWith(CONTENDER));
           expect(contenders).toEqual(contenders.map((_, at) => `${CONTENDER} ${at}`));
@@ -127,11 +142,10 @@ describe("the ladder, whatever state a stream is in", () => {
     );
   });
 
-  it("plans again what is left at most as many times as the policy says each time the stream is taken up", async () => {
+  it("plans again what is left at most as many times as the policy says, until the stream is taken up with every rung anew", async () => {
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
-        const turns = walk(steps, limits, picks, true);
-        for (const count of replansByTakingUp(turns.flatMap((turn) => turn.events))) {
+        for (const count of replansByTakingUp(walk(steps, limits, picks, true))) {
           expect(count).toBeLessThanOrEqual(limits.replan.times);
         }
       }),

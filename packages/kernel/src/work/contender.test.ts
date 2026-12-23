@@ -4,6 +4,7 @@ import { selectStartable } from "../scheduling/schedule.ts";
 import { StreamIdSchema } from "../shared/ids.ts";
 import { TEST_POLICY } from "../testing/arbitraries.ts";
 import {
+  cancel,
   diagnosed,
   effectsOfTurn,
   gaveUp,
@@ -13,9 +14,11 @@ import {
   passed,
   planned,
   ran,
+  refusedByGate,
   resume,
   sealed,
   start,
+  stoppedRun,
   TWO_STEPS,
   told,
 } from "../testing/telling.ts";
@@ -37,6 +40,9 @@ function naming(routes: object, rest: object = {}): Policy {
     routes: { ...TEST_POLICY.routes, ...routes },
   });
 }
+
+/** Two contenders and nothing else: no diagnosis, no rescue and no new plan. */
+const TWO_CONTENDERS = naming({ compete: [another, third] }, { replan: { times: 0 } });
 
 const EVERY_RUNG = naming({ diagnose: strongest, rescue: strongest, compete: [another, third] });
 
@@ -67,6 +73,42 @@ describe("a stream in the hands of a contender", () => {
     expect(again.after).toMatchObject({ contender: 0, feedback: GAVE_UP, startsClean: false });
     const retried = told(EVERY_RUNG, again.after, start);
     expect(retried.events).toEqual([{ type: "RunStarted", step: 1, attempt: 2, route: another }]);
+  });
+
+  it("goes on to the next contender, and not back to the first, when its run was stopped and the stream taken up again", () => {
+    // Two attempts fail, the first contender is handed the step, and its owner stops the stream in the middle of that run.
+    const handed = told(
+      TWO_CONTENDERS,
+      planned(TWO_CONTENDERS, ONE_STEP),
+      start,
+      gaveUp,
+      start,
+      ran,
+      refusedByGate,
+    );
+    expect(handed.events).toMatchObject([
+      { type: "GatesFailed" },
+      { type: "StepRetryGranted", contender: 0 },
+    ]);
+    const stopped = told(TWO_CONTENDERS, handed.after, start, cancel, stoppedRun);
+    expect(stopped.after).toMatchObject({ status: "parked", reason: "cancelled", at: { contender: 0 } });
+
+    // Taken up again, the stream is where it stopped: the run of the first contender goes on from its work.
+    const again = told(TWO_CONTENDERS, stopped.after, resume, start);
+    expect(again.events).toEqual([{ type: "RunStarted", step: 0, attempt: 3, route: another }]);
+    expect(again.after).toMatchObject({ contender: 0, interrupted: true });
+
+    // That run fails too. The first contender had its one attempt, so the second is next, and then nothing.
+    const next = told(TWO_CONTENDERS, again.after, gaveUp);
+    expect(next.events).toMatchObject([
+      { type: "RunFailed", attempt: 3 },
+      { type: "StepRetryGranted", attempt: 4, contender: 1, clean: true },
+    ]);
+    const last = told(TWO_CONTENDERS, next.after, start, gaveUp);
+    expect(last.events).toMatchObject([
+      { type: "RunFailed" },
+      { type: "StreamParked", reason: "attempts_exhausted" },
+    ]);
   });
 
   it("goes back to the usual route, with every rung anew, when it stops and is taken up again", () => {
