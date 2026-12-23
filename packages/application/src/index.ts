@@ -1,7 +1,5 @@
 export type { Candidate } from "./candidate.ts";
 export type { ChangeRecord, ChangeRecords } from "./change-record.ts";
-export { type Cursor, CursorSchema, type PlacedEvent, START_OF_LOG } from "./cursor.ts";
-export { type Board, boardOf, endOfLog, eventsAfter } from "./follow.ts";
 export {
   canWork,
   checkUp,
@@ -13,6 +11,8 @@ export {
   PublicFindingSchema,
   publicOf,
 } from "./checkup.ts";
+export { type Cursor, CursorSchema, type PlacedEvent, START_OF_LOG } from "./cursor.ts";
+export { type Board, boardOf, endOfLog, eventsAfter } from "./follow.ts";
 export {
   type Asked,
   type Asker,
