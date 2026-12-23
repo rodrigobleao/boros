@@ -1,0 +1,83 @@
+import { CommitIdSchema } from "@boros/kernel";
+import { GitHubChecks } from "../checks.ts";
+import type { FakeAnswer } from "./fake-github.ts";
+import { REPOSITORY, type Stage, shopWith } from "./shop.ts";
+
+/** The commit whose checks these tests ask about, and where GitHub lists every run of them. */
+export const COMMIT = CommitIdSchema.parse("a".repeat(40));
+export const RUNS = `/repos/${REPOSITORY}/commits/${COMMIT}/check-runs?per_page=100&filter=all`;
+
+/** A run of a check, as GitHub lists one. */
+export type Run = { id: number; name: string; status: string; conclusion: string | null; html_url?: string };
+
+export const run = (name: string, status: string, conclusion: string | null = null, id = 1): Run => ({
+  id,
+  name,
+  status,
+  conclusion,
+  html_url: `https://github.com/${REPOSITORY}/runs/${id}`,
+});
+
+/** Where GitHub is asked to run a job again. */
+export const rerunOf = (id: number) => `/repos/${REPOSITORY}/actions/jobs/${id}/rerun`;
+
+/** The answers by which GitHub hands over what a job printed: where its log is, and the log. */
+export function logAt(id: number, log: string): Record<string, FakeAnswer> {
+  return {
+    [`/repos/${REPOSITORY}/actions/jobs/${id}/logs`]: { status: 302, headers: { location: `/blob/${id}` } },
+    [`/blob/${id}`]: { status: 200, body: log },
+  };
+}
+
+/** What a test says of the project and of GitHub, beyond the runs that are listed and the other answers. */
+export type Said = {
+  /** The jobs that GitHub runs again when asked, by their number: what it lists from then on, as `rounds`. */
+  readonly again?: Record<number, readonly Run[][]>;
+  readonly timeoutMinutes?: number;
+  readonly reruns?: number;
+};
+
+/**
+ * The checks of a project of the stage, with a clock that a test moves by waiting: each wait takes
+ * as long as it says and no time at all. `rounds` is what GitHub answers each time it is asked for
+ * the checks of the commit, the last answer for ever after. `more` is what it answers to other
+ * paths: a log, a refusal to run a job again.
+ */
+export function checksOf(
+  { github, helper }: Stage,
+  rounds: readonly Run[][],
+  more: Record<string, FakeAnswer> = {},
+  said: Said = {},
+) {
+  // Not zero: how long was waited is told from two readings of the clock, not from one.
+  let clock = 1_000_000;
+  let listed = rounds;
+  let asked = 0;
+  const waits: number[] = [];
+  github.answer = (call) => {
+    if (call.path === RUNS) {
+      const answer = listed[Math.min(asked, listed.length - 1)] ?? [];
+      asked += 1;
+      return { status: 200, body: { check_runs: answer } };
+    }
+    const then = Object.entries(said.again ?? {}).find(([id]) => call.path === rerunOf(Number(id)))?.[1];
+    if (then === undefined || call.method !== "POST") return more[call.path];
+    listed = then;
+    asked = 0;
+    return { status: 201, body: {} };
+  };
+  const checks = new GitHubChecks({
+    api: github.url,
+    timeoutMs: 300,
+    now: () => clock,
+    pause: async (ms) => {
+      waits.push(ms);
+      clock += ms;
+    },
+  });
+  const { timeoutMinutes = 10, reruns } = said;
+  const project = shopWith(helper.program, { checks: { repository: REPOSITORY, timeoutMinutes, reruns } });
+  /** The calls that changed something at GitHub, each as its method and its path. */
+  const changed = () => github.asked().filter((call) => !call.startsWith("GET "));
+  return { checks, project, waits, changed };
+}

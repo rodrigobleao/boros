@@ -2,27 +2,29 @@ import type { CommitId, GateOutcome } from "@boros/kernel";
 import type { ProjectConfig } from "../project.ts";
 import type { RemoteChecks } from "../remote-checks.ts";
 
-/** A check that the remote ran on a commit, and how it ended: well, refusing the work and why, or never. */
+/**
+ * A check that the remote ran on a commit, and how it ended: well, refusing the work and why, or
+ * never. One that is not judged was ended by the forge before it said anything of the work, and
+ * ends that way every time the forge runs it again.
+ */
 export type RanCheck =
   | { readonly kind: "ended-well"; readonly name: string }
   | { readonly kind: "refused"; readonly name: string; readonly why: string }
-  | { readonly kind: "never-ends"; readonly name: string };
+  | { readonly kind: "never-ends"; readonly name: string }
+  | { readonly kind: "not-judged"; readonly name: string };
 
-/** The name that a refusal bears when no check can be named for it, as the adapter names it. */
-const NO_CHECK = "checks";
+/** The error of a commit that nothing judged, in the words that the adapter starts it with. */
+function notJudged(commit: CommitId, how: string): Error {
+  return new Error(`The checks at the remote did not judge the commit ${commit}: ${how}`);
+}
 
 /**
  * What the port promises of checks that ended as they did. A check that never ends is refused at
- * once: the double has no clock to wait on, and waiting longer would not end it.
+ * once: the double has no clock to wait on, and waiting longer would not end it. A check that was
+ * not judged fails the question at once: the double has no forge to ask for another run.
  */
 function outcomeOf(commit: CommitId, checks: readonly RanCheck[]): GateOutcome {
-  if (checks.length === 0) {
-    return {
-      kind: "failed",
-      gate: NO_CHECK,
-      detail: `No check was started at the remote for the commit ${commit}.`,
-    };
-  }
+  if (checks.length === 0) throw notJudged(commit, "no check was started for it.");
   // The adapter reads the checks in the order of their names, so the one named is the first by name.
   const named = [...checks].sort((one, other) => one.name.localeCompare(other.name));
   for (const check of named) {
@@ -37,6 +39,8 @@ function outcomeOf(commit: CommitId, checks: readonly RanCheck[]): GateOutcome {
   const endless = named.find((check) => check.kind === "never-ends");
   if (endless)
     return { kind: "failed", gate: endless.name, detail: `The check ${endless.name} never ended.` };
+  const dropped = named.find((check) => check.kind === "not-judged");
+  if (dropped) throw notJudged(commit, `the check ${dropped.name} was ended before it judged the work.`);
   return { kind: "passed" };
 }
 

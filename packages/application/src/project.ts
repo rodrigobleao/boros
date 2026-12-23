@@ -29,6 +29,10 @@ const MIN_CHECKS_MINUTES = 1;
 const DEFAULT_CHECKS_MINUTES = 60;
 const MAX_CHECKS_MINUTES = 240;
 
+/** A check that a forge dropped once mostly runs the next time. Past a few times the forge is down, and asking only spends its minutes. */
+const DEFAULT_CHECK_RERUNS = 2;
+const MAX_CHECK_RERUNS = 5;
+
 /**
  * A branch as git names one. It never starts with a dash, which git would read as an option, and
  * holds nothing that gives a second meaning to the place where boros writes it.
@@ -231,7 +235,9 @@ export const ProjectConfigSchema = z
      * run on every commit they are sent. When a project names them, the work of a stream is taken
      * to the remote after its own gates passed, and has to pass there too. `certain` names the
      * checks that answer the same whenever they are asked about the same work: their refusal counts
-     * at once. Like the issues, they need the program of `remote.credentials`.
+     * at once. `reruns` is how many times the forge is asked to run again a check that it ended
+     * without judging the work, as one that was cancelled: 0 never asks. Like the issues, they need
+     * the program of `remote.credentials`.
      */
     checks: z
       .strictObject({
@@ -242,6 +248,7 @@ export const ProjectConfigSchema = z
           .min(MIN_CHECKS_MINUTES)
           .max(MAX_CHECKS_MINUTES)
           .default(DEFAULT_CHECKS_MINUTES),
+        reruns: z.number().int().nonnegative().max(MAX_CHECK_RERUNS).default(DEFAULT_CHECK_RERUNS),
         certain: z.array(GateNameSchema).max(MAX_GATES).default([]),
       })
       .optional(),

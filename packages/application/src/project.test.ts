@@ -111,7 +111,7 @@ describe("a project file that holds every key boros knows", () => {
     notices: { url: "https://hooks.acme.test/boros", secretVariable: "SHOP_SECRET", format: "chat" },
     codeMap: "builtin",
     issues: { repository: "acme/shop", label: "boros", authors: ["ana"] },
-    checks: { repository: "acme/shop", timeoutMinutes: 30, certain: ["tests"] },
+    checks: { repository: "acme/shop", timeoutMinutes: 30, reruns: 1, certain: ["tests"] },
   };
 
   it("is read as it is written", () => {
@@ -136,7 +136,7 @@ describe("a project file that holds every key boros knows", () => {
       container: { image: "shop-checks:3", prepare: [] },
       environment: {},
       notices: { url: "https://hooks.acme.test/boros", format: "boros" },
-      checks: { repository: "acme/shop", timeoutMinutes: 60, certain: [] },
+      checks: { repository: "acme/shop", timeoutMinutes: 60, reruns: 2, certain: [] },
     });
   });
 });

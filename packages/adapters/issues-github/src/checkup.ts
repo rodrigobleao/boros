@@ -125,7 +125,8 @@ const UNANSWERED: Judged = {
 /** What is said last of a secret that reads everything: whether GitHub told that it may write, too. */
 const MAY_WRITE =
   "The scopes of the token and the role of its account let boros write what the project asks.";
-const ONLY_READS = "boros only reads there: what it sends, it sends with git.";
+const ONLY_READS =
+  "boros reads there, and what it sends, it sends with git. It also asks GitHub to run again a check that was not judged: whether the token may is known the first time it asks.";
 const NOT_TOLD =
   "GitHub does not tell what a token of this kind may write: that is known the first time boros writes there.";
 

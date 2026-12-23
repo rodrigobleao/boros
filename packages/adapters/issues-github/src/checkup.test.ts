@@ -135,13 +135,13 @@ describe("a look at GitHub, for a project", () => {
     }
   });
 
-  it("asks no scope that writes of a project that only reads checks there, and says that it only reads", async () => {
+  it("asks no scope that writes of a project that only reads checks there, and says what it does there", async () => {
     const opened = await stage.open();
     const { issues: _issues, ...rest } = shopWith(opened.helper.program, {
       checks: { repository: REPOSITORY },
     });
     const onlyReads = ok(
-      `GitHub takes the secret of the project, and the checks of ${REPOSITORY} can be read. boros only reads there: what it sends, it sends with git.`,
+      `GitHub takes the secret of the project, and the checks of ${REPOSITORY} can be read. boros reads there, and what it sends, it sends with git. It also asks GitHub to run again a check that was not judged: whether the token may is known the first time it asks.`,
     );
     for (const scopes of ["read:org", "repo", null]) {
       opened.github.scopes = scopes;

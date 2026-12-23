@@ -1,9 +1,9 @@
-import { PolicySchema } from "@boros/kernel";
+import { MS_PER_MINUTE, PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { ProjectConfigSchema } from "./project.ts";
 import { runUntilIdle } from "./run.ts";
 import { FakeChecks } from "./testing/checks.ts";
-import { sequentialIds } from "./testing/clocks.ts";
+import { handClock, sequentialIds } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { FakeWorld, TEST_POLICY, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
@@ -121,9 +121,37 @@ describe("the checks of a project that run where its remote is", () => {
     expect(believed.kinds.filter((kind) => kind === "GatesFailed")).toHaveLength(1);
   });
 
-  it("keep the end of what a check said, when it said more than a report holds", async () => {
+  it("stop the stream and blame nothing when they did not judge the work, and judge it when boros takes the stream up again", async () => {
+    const clock = handClock();
     const checks = new FakeChecks();
-    const long = `${"x".repeat(5_000)}the last words`;
+    const down = "The checks at the remote did not judge the commit: no check was started for it.";
+    let forge: "down" | "back" = "down";
+    checks.onChecks = () => {
+      if (forge === "down") throw new Error(down);
+      return { kind: "passed" };
+    };
+    const app = testApplication({ project: checked, checks, clock });
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "effect_failed" });
+    const history = await historyOf(app, stream);
+    const kinds = history.map((event) => event.body.type);
+    expect(kinds).not.toContain("GatesFailed");
+    expect(kinds).not.toContain("GatesAskedAgain");
+    expect(history.at(-1)?.body).toMatchObject({ type: "StreamParked", detail: down });
+
+    forge = "back";
+    clock.advance(TEST_POLICY.revisit.afterMinutes * MS_PER_MINUTE);
+    await runUntilIdle(app);
+    expect((await statusOf(app, stream)).status).toBe("merged");
+    // The agent was asked for the work once: no attempt was spent on checks that did not judge it.
+    expect(app.world.requests.filter((request) => request.purpose === "implement")).toHaveLength(1);
+  });
+
+  it("keep the first line and the end of what a check said, when it said more than a report holds", async () => {
+    const checks = new FakeChecks();
+    const long = `The check verify ended as failure.\n${"x".repeat(5_000)}the last words`;
     checks.onChecks = () => ({ kind: "failed", gate: "verify", detail: long });
     const app = testApplication({
       project: checked,
@@ -137,7 +165,9 @@ describe("the checks of a project that run where its remote is", () => {
       .find((body) => body.type === "GatesFailed");
     if (failed?.type !== "GatesFailed") throw new Error("The gates did not fail.");
     expect(failed.detail.endsWith("the last words")).toBe(true);
-    expect(failed.detail.startsWith("[the start of the output is not shown]")).toBe(true);
+    expect(
+      failed.detail.startsWith("The check verify ended as failure.\n[what came between is not shown]\nx"),
+    ).toBe(true);
   });
 });
 
@@ -220,9 +250,13 @@ describe.each([passing, refusedOnce])(
 );
 
 describe("a project file that names checks at its remote", () => {
-  it("has an hour for them and no check that is certain, unless it says otherwise", () => {
+  it("has an hour for them, two more runs of a check that was not judged and no check that is certain, unless it says otherwise", () => {
     const plain = ProjectConfigSchema.parse({ ...TEST_PROJECT, remote, checks: { repository: "acme/shop" } });
-    expect(plain.checks).toEqual({ repository: "acme/shop", timeoutMinutes: 60, certain: [] });
+    expect(plain.checks).toEqual({ repository: "acme/shop", timeoutMinutes: 60, reruns: 2, certain: [] });
+    const never = { ...TEST_PROJECT, remote, checks: { repository: "acme/shop", reruns: 0 } };
+    expect(ProjectConfigSchema.parse(never).checks?.reruns).toBe(0);
+    const most = { ...TEST_PROJECT, remote, checks: { repository: "acme/shop", reruns: 5 } };
+    expect(ProjectConfigSchema.parse(most).checks?.reruns).toBe(5);
   });
 
   it("says what is missing when it names no program that hands over the secret", () => {
@@ -246,6 +280,9 @@ describe("a project file that names checks at its remote", () => {
     ["a repository that is no repository of GitHub", { remote, checks: { repository: "shop" } }],
     ["no time at all", { remote, checks: { repository: "acme/shop", timeoutMinutes: 0 } }],
     ["more than four hours", { remote, checks: { repository: "acme/shop", timeoutMinutes: 241 } }],
+    ["fewer runs than none", { remote, checks: { repository: "acme/shop", reruns: -1 } }],
+    ["more than five more runs", { remote, checks: { repository: "acme/shop", reruns: 6 } }],
+    ["a part of a run", { remote, checks: { repository: "acme/shop", reruns: 1.5 } }],
     ["a key it does not know", { remote, checks: { repository: "acme/shop", branch: "main" } }],
   ])("is refused with %s", (_what, more) => {
     expect(ProjectConfigSchema.safeParse({ ...TEST_PROJECT, ...more }).success).toBe(false);

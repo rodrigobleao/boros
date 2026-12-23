@@ -24,7 +24,6 @@ describeRemoteChecks("the checks in memory", () => {
 describe("the checks in memory", () => {
   it("say why they refused, naming the check first by name that refused or that never ends", async () => {
     const checks = new FakeChecks();
-    checks.ran(commitOf(1), []);
     checks.ran(commitOf(2), [
       { kind: "never-ends", name: "audit" },
       { kind: "refused", name: "verify", why: "3 tests failed" },
@@ -36,11 +35,6 @@ describe("the checks in memory", () => {
       { kind: "never-ends", name: "audit" },
     ]);
 
-    expect(await checks.judge(TEST_PROJECT, commitOf(1))).toEqual({
-      kind: "failed",
-      gate: "checks",
-      detail: `No check was started at the remote for the commit ${commitOf(1)}.`,
-    });
     expect(await checks.judge(TEST_PROJECT, commitOf(2))).toEqual({
       kind: "failed",
       gate: "mutation",
@@ -51,6 +45,28 @@ describe("the checks in memory", () => {
       gate: "audit",
       detail: "The check audit never ended.",
     });
+  });
+
+  it("fail, in the words of the adapter, for a commit that nothing judged: no refusal comes of it", async () => {
+    const checks = new FakeChecks();
+    checks.ran(commitOf(1), []);
+    checks.ran(commitOf(2), [
+      { kind: "not-judged", name: "verify" },
+      { kind: "ended-well", name: "lint" },
+    ]);
+    checks.ran(commitOf(3), [
+      { kind: "not-judged", name: "audit" },
+      { kind: "never-ends", name: "verify" },
+    ]);
+
+    await expect(checks.judge(TEST_PROJECT, commitOf(1))).rejects.toThrow(
+      `The checks at the remote did not judge the commit ${commitOf(1)}: no check was started for it.`,
+    );
+    await expect(checks.judge(TEST_PROJECT, commitOf(2))).rejects.toThrow(
+      `The checks at the remote did not judge the commit ${commitOf(2)}: the check verify was ended before it judged the work.`,
+    );
+    // A check that is still awaited comes first, as at a forge, which is asked for no new run meanwhile.
+    expect(await checks.judge(TEST_PROJECT, commitOf(3))).toMatchObject({ kind: "failed", gate: "verify" });
   });
 
   it("say what a test tells them of a commit they were not told the checks of, and write down every question", async () => {

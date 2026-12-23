@@ -6,11 +6,11 @@ import type { RanCheck } from "./checks.ts";
 
 export type ChecksUnderTest = {
   readonly checks: RemoteChecks;
-  /** A project that names checks at its remote. */
+  /** A project that names checks at its remote, and lets a check that was not judged be run again. */
   readonly project: ProjectConfig;
   /** A commit is taken to the remote, which runs these checks on it, or none. Answers the commit. */
   commit(checks: readonly RanCheck[]): CommitId | Promise<CommitId>;
-  /** How many times anything was started again at the remote, where that can be told. */
+  /** How many times anything was started again at the remote, so far, where that can be told. */
   readonly startedOver?: () => number | Promise<number>;
 };
 
@@ -21,6 +21,14 @@ const WHY = "3 tests failed in the cart";
 function refusalOf(outcome: GateOutcome): { gate: string; detail: string } {
   if (outcome.kind !== "failed") throw new Error("The checks did not refuse the work.");
   return { gate: outcome.gate, detail: outcome.detail };
+}
+
+/** What a judgement said when it failed, or nothing when it answered. */
+function failureOf(judgement: Promise<GateOutcome>): Promise<string | undefined> {
+  return judgement.then(
+    () => undefined,
+    (thrown: unknown) => String(thrown),
+  );
 }
 
 /**
@@ -64,10 +72,45 @@ export function describeRemoteChecks(
       expect(refusalOf(await checks.judge(project, refused)).gate).toBe("mutation");
     });
 
-    it("refuse a commit that no check was started for, since nothing judged it", async () => {
+    it("fail, and refuse nothing, for a commit that no check was started for: nothing judged it", async () => {
       const { checks, project, commit } = await make();
       const unjudged = await commit([]);
-      expect((await checks.judge(project, unjudged)).kind).toBe("failed");
+      expect(await failureOf(checks.judge(project, unjudged))).toContain(
+        `The checks at the remote did not judge the commit ${unjudged}`,
+      );
+    });
+
+    it("fail, and refuse nothing, when a check was ended before it judged the work", async () => {
+      const { checks, project, commit } = await make();
+      const dropped = await commit([
+        { kind: "ended-well", name: "lint" },
+        { kind: "not-judged", name: "verify" },
+      ]);
+      const said = await failureOf(checks.judge(project, dropped));
+      expect(said).toContain(`The checks at the remote did not judge the commit ${dropped}`);
+      expect(said).toContain("verify");
+    });
+
+    it("name the check that refused the work, and not one that did not judge it", async () => {
+      const { checks, project, commit } = await make();
+      const refused = await commit([
+        { kind: "not-judged", name: "audit" },
+        { kind: "refused", name: "verify", why: WHY },
+      ]);
+      const { gate, detail } = refusalOf(await checks.judge(project, refused));
+      expect(gate).toBe("verify");
+      expect(detail).toContain(WHY);
+    });
+
+    it("fail the same when asked again about a commit that was not judged, and start nothing more over", async () => {
+      const { checks, project, commit, startedOver } = await make();
+      const dropped = await commit([{ kind: "not-judged", name: "verify" }]);
+      const said = await failureOf(checks.judge(project, dropped));
+      expect(said).toContain("did not judge");
+      // Whatever the first question had run again, the second one finds it done and asks for no more.
+      const before = await startedOver?.();
+      expect(await failureOf(checks.judge(project, dropped))).toBe(said);
+      expect(await startedOver?.()).toBe(before);
     });
 
     it("answer the same when asked again about the same commit, and start nothing over", async () => {

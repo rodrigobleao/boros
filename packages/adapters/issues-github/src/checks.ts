@@ -3,7 +3,7 @@ import type { ProjectConfig, RemoteChecks } from "@boros/application";
 import { type CommitId, type GateOutcome, MS_PER_MINUTE, MS_PER_SECOND } from "@boros/kernel";
 import { z } from "zod";
 import { CALL_TIMEOUT_MS, CREDENTIAL_TIMEOUT_MS, GITHUB_API } from "./constants.ts";
-import { call, headersOf, type Reach } from "./rest.ts";
+import { attempt, call, headersOf, type Reach } from "./rest.ts";
 import { tokenFrom } from "./token.ts";
 
 /** How often GitHub is asked whether the checks of a commit have ended. */
@@ -21,8 +21,18 @@ const LOG_TAIL_CHARS = 6_000;
 /** The ways a check ends that do not refuse the work. */
 const PASSING: ReadonlySet<string> = new Set(["success", "neutral", "skipped"]);
 
-/** The name that a refusal bears when no check can be named for it. */
-const NO_CHECK = "checks";
+/**
+ * The ways a check ends that say nothing of the work: the forge ended it, or never ran it. The
+ * work is not refused for them: the forge is asked to run the check again.
+ */
+const NOT_JUDGED: ReadonlySet<string> = new Set(["cancelled", "startup_failure", "stale"]);
+
+/**
+ * What GitHub writes, in a line that says an error, in the log of a job that it ended for running
+ * past its own time limit. It lists such a job as cancelled, and the job did judge the work: the
+ * work hangs, or is too slow.
+ */
+const TIME_LIMIT_WORDS = "exceeded the maximum execution time";
 
 /** The instant that starts each line of a log of GitHub, which says nothing to whoever reads why it failed. */
 const STAMP = /^\d{4}-\d\d-\d\dT[\d:.]+Z /gm;
@@ -43,6 +53,11 @@ function upToFailure(log: string): string {
   const lines = log.split("\n");
   const last = lines.findLastIndex((line) => line.startsWith(ERROR_MARK));
   return last < 0 ? log : `${lines.slice(0, last + 1).join("\n")}\n`;
+}
+
+/** Whether the log of a job says that the forge ended it for running past its time limit. */
+function ranOutOfTime(log: string): boolean {
+  return log.split("\n").some((line) => line.startsWith(ERROR_MARK) && line.includes(TIME_LIMIT_WORDS));
 }
 
 const RunSchema = z.object({
@@ -76,13 +91,12 @@ function latest(runs: readonly Run[]): Run[] {
 }
 
 /**
- * The end of what a check printed up to its failure, without the instants that start its lines and
- * without colours. GitHub answers with
- * the address of the log and not with the log: that address is read without the secret, and only
- * when it is reached the way the API is. Nothing when the log cannot be had: the refusal stands
- * without it.
+ * What a check printed, without the instants that start its lines and without colours. GitHub
+ * answers with the address of the log and not with the log: that address is read without the
+ * secret, and only when it is reached the way the API is. Nothing when the log cannot be had: what
+ * is said of the check stands without it.
  */
-async function logTail(reach: Reach, repository: string, id: number): Promise<string> {
+async function logOf(reach: Reach, repository: string, id: number): Promise<string> {
   const signal = AbortSignal.timeout(reach.timeoutMs);
   const asked = `${reach.api}/repos/${repository}/actions/jobs/${id}/logs`;
   const pointed = await fetch(asked, { headers: headersOf(reach), redirect: "manual", signal }).catch(
@@ -95,14 +109,61 @@ async function logTail(reach: Reach, repository: string, id: number): Promise<st
   if (address.protocol !== new URL(reach.api).protocol) return "";
   const log = await fetch(address, { redirect: "error", signal }).catch(() => undefined);
   if (!log?.ok) return "";
-  const plain = (await log.text()).replaceAll(STAMP, "").replaceAll(STYLE, "");
-  return upToFailure(plain).slice(-LOG_TAIL_CHARS);
+  return (await log.text()).replaceAll(STAMP, "").replaceAll(STYLE, "");
 }
+
+/** Where a check is seen, after a space, when GitHub says where. */
+function whereOf(run: Run): string {
+  return run.html_url ? ` ${run.html_url}` : "";
+}
+
+/**
+ * The refusal of a check, with the end of what it printed up to its failure. The others are named
+ * last, where the end of a long detail is kept, so that whoever mends the work knows of them before
+ * the next round: the ones that refused it too, then the ones that the forge ended, of which
+ * nobody asked whether they judged it.
+ */
+function refusalOf(run: Run, log: string, others: readonly Run[], dropped: readonly Run[]): GateOutcome {
+  const tail = upToFailure(log).slice(-LOG_TAIL_CHARS);
+  const said = tail === "" ? "" : `\nThe end of what it printed:\n${tail}`;
+  const too = others.map((other) => other.name).join(", ");
+  const also = too === "" ? "" : `\nThese checks refused the work too: ${too}.`;
+  const rest = dropped.map((other) => `${other.name} (${other.conclusion})`).join(", ");
+  const beside = rest === "" ? "" : `\nThese checks did not end well either: ${rest}.`;
+  return {
+    kind: "failed",
+    gate: run.name,
+    detail: `The check ${run.name} at the remote ended as ${run.conclusion}.${whereOf(run)}${said}${also}${beside}`,
+  };
+}
+
+/**
+ * The error of a commit that the checks did not judge. It is no refusal of the work: the forge did
+ * not do its part, so whoever asked hears that the question failed, and asks it again later.
+ */
+function notJudged(commit: CommitId, how: string): Error {
+  return new Error(`The checks at the remote did not judge the commit ${commit}: ${how}`);
+}
+
+/** One look at the checks of a commit: what it needs, and what the judgement it is part of keeps. */
+type Look = {
+  /** How GitHub is reached this time. */
+  readonly reach: Reach;
+  /** What the project says of its checks. */
+  readonly asked: NonNullable<ProjectConfig["checks"]>;
+  readonly commit: CommitId;
+  /** The runs that the judgement had run again. Each is waited for until GitHub lists the run that follows it. */
+  readonly rerun: Set<number>;
+  /** How long the judgement has waited. */
+  readonly waitedMs: number;
+};
 
 /**
  * The checks that GitHub runs on a commit, as one more gate of a project: the workflows of the
  * repository judge the work, on the machines of GitHub. boros waits, asks now and then, and reports
- * the first check that refused the work with the end of what it printed.
+ * the first check that refused the work with the end of what it printed. A check that GitHub ended
+ * without judging the work refuses nothing: GitHub is asked to run it again, and when it will not,
+ * the judgement fails and blames nobody.
  */
 export class GitHubChecks implements RemoteChecks {
   private readonly api: string;
@@ -125,7 +186,7 @@ export class GitHubChecks implements RemoteChecks {
     this.pause = pause;
   }
 
-  /** What a call needs. The secret is asked of the program of the project each time, and kept nowhere. */
+  /** What a call needs. The secret is asked of the program of the project at each look, and kept nowhere. */
   private async reach(project: ProjectConfig): Promise<Reach> {
     const program = project.remote?.credentials ?? [];
     // unobservable: a test would wait ten seconds for a program that says nothing
@@ -134,57 +195,76 @@ export class GitHubChecks implements RemoteChecks {
   }
 
   /**
-   * The refusal of the first check that refused, with the end of what it printed. The others that
-   * refused are named last, where the end of a long detail is kept, so that whoever mends the work
-   * knows of them before the next round.
+   * What is said once every check of a commit ended and none refused the work for sure. They
+   * passed, unless GitHub ended some of them. One of those that ran out of time refused the work
+   * after all. Otherwise GitHub is asked to run the first of them again, and the wait goes on: one
+   * at a time, since GitHub runs no job again while it runs another of the same workflow again.
+   * How many times a check was run is counted at GitHub and kept nowhere, so a boros that died and
+   * asks again counts the same. With no run left, or a GitHub that will not run it, nothing judged
+   * the commit.
    */
-  private async refusal(
-    project: ProjectConfig,
-    repository: string,
-    run: Run,
-    others: readonly Run[],
-  ): Promise<GateOutcome> {
-    const log = await logTail(await this.reach(project), repository, run.id);
-    const where = run.html_url ? ` ${run.html_url}` : "";
-    const said = log === "" ? "" : `\nThe end of what it printed:\n${log}`;
-    const too = others.map((other) => other.name).join(", ");
-    const also = too === "" ? "" : `\nThese checks refused the work too: ${too}.`;
-    return {
-      kind: "failed",
-      gate: run.name,
-      detail: `The check ${run.name} at the remote ended as ${run.conclusion}.${where}${said}${also}`,
-    };
+  private async settle(
+    look: Look,
+    every: readonly Run[],
+    dropped: readonly Run[],
+  ): Promise<GateOutcome | undefined> {
+    const { reach, asked, commit } = look;
+    const [first] = dropped;
+    if (!first) return { kind: "passed" };
+    for (const run of dropped) {
+      const log = await logOf(reach, asked.repository, run.id);
+      const beside = dropped.filter((each) => each !== run);
+      if (ranOutOfTime(log)) return refusalOf(run, log, [], beside);
+    }
+    const ran = every.filter((run) => run.name === first.name).length;
+    const told = `the check ${first.name} ended as ${first.conclusion}. Times it was run: ${ran}.${whereOf(first)}`;
+    if (ran > asked.reruns) throw notJudged(commit, told);
+    // For GitHub Actions the check run is the job, under one number.
+    const again = await attempt(reach, "POST", `/repos/${asked.repository}/actions/jobs/${first.id}/rerun`);
+    if (again.kind === "refused")
+      throw notJudged(commit, `${told} It was not run again: ${again.failure.message}`);
+    look.rerun.add(first.id);
+    return undefined;
+  }
+
+  /**
+   * One look at the checks of a commit. Answers how they ended, or nothing while there is something
+   * to wait for. A check that refused the work ends the wait at once, whatever the others do.
+   */
+  private async look(look: Look): Promise<GateOutcome | undefined> {
+    const { reach, commit, waitedMs } = look;
+    const { repository, timeoutMinutes } = look.asked;
+    // Every run of each check and not only its newest: how many there are is how many times it was run.
+    const path = `/repos/${repository}/commits/${commit}/check-runs?per_page=${MAX_CHECKS}&filter=all`;
+    const every = RunsSchema.parse(await call(reach, "GET", path)).check_runs;
+    const runs = latest(every);
+    const unpassed = runs.filter((run) => run.status === "completed" && !PASSING.has(run.conclusion ?? ""));
+    const dropped = unpassed.filter((run) => NOT_JUDGED.has(run.conclusion ?? ""));
+    const [refused, ...others] = unpassed.filter((run) => !dropped.includes(run));
+    if (refused) return refusalOf(refused, await logOf(reach, repository, refused.id), others, dropped);
+    const patienceMs = timeoutMinutes * MS_PER_MINUTE;
+    // Nothing judged a commit that no check was started for, however little time the project gives.
+    if (runs.length === 0 && waitedMs >= Math.min(START_GRACE_MS, patienceMs)) {
+      throw notJudged(commit, "no check was started for it.");
+    }
+    const slow = runs.find((run) => run.status !== "completed" || look.rerun.has(run.id));
+    if (slow && waitedMs >= patienceMs) {
+      const detail = `The check ${slow.name} at the remote did not end in ${timeoutMinutes} minutes.`;
+      return { kind: "failed", gate: slow.name, detail };
+    }
+    if (slow || runs.length === 0) return undefined;
+    return this.settle(look, every, dropped);
   }
 
   async judge(project: ProjectConfig, commit: CommitId): Promise<GateOutcome> {
     const asked = project.checks;
     if (asked === undefined) throw new Error(`The project ${project.id} names no checks at its remote.`);
-    const { repository } = asked;
     const started = this.now();
-    const path = `/repos/${repository}/commits/${commit}/check-runs?per_page=${MAX_CHECKS}`;
+    const rerun = new Set<number>();
     for (;;) {
-      const answered = RunsSchema.parse(await call(await this.reach(project), "GET", path));
-      const runs = latest(answered.check_runs);
-      const refusing = (run: Run) => run.status === "completed" && !PASSING.has(run.conclusion ?? "");
-      const [refused, ...others] = runs.filter(refusing);
-      if (refused) return this.refusal(project, repository, refused, others);
-      const waited = this.now() - started;
-      if (runs.length > 0 && runs.every((run) => run.status === "completed")) return { kind: "passed" };
-      if (runs.length === 0 && waited >= START_GRACE_MS) {
-        return {
-          kind: "failed",
-          gate: NO_CHECK,
-          detail: `No check was started at the remote for the commit ${commit}.`,
-        };
-      }
-      if (waited >= asked.timeoutMinutes * MS_PER_MINUTE) {
-        const slow = runs.find((run) => run.status !== "completed")?.name ?? NO_CHECK;
-        return {
-          kind: "failed",
-          gate: slow,
-          detail: `The check ${slow} at the remote did not end in ${asked.timeoutMinutes} minutes.`,
-        };
-      }
+      const reach = await this.reach(project);
+      const outcome = await this.look({ reach, asked, commit, rerun, waitedMs: this.now() - started });
+      if (outcome) return outcome;
       await this.pause(POLL_MS);
     }
   }

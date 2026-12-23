@@ -1,59 +1,10 @@
-import { CommitIdSchema, MS_PER_MINUTE } from "@boros/kernel";
+import { MS_PER_MINUTE } from "@boros/kernel";
 import { afterEach, describe, expect, it } from "vitest";
-import { GitHubChecks } from "./checks.ts";
-import type { FakeAnswer } from "./testing/fake-github.ts";
-import { REPOSITORY, type Stage, shopWith, stages } from "./testing/shop.ts";
+import { COMMIT, checksOf, RUNS, run } from "./testing/judging.ts";
+import { REPOSITORY, shopWith, stages } from "./testing/shop.ts";
 
 const stage = stages();
 afterEach(() => stage.close());
-
-const COMMIT = CommitIdSchema.parse("a".repeat(40));
-const RUNS = `/repos/${REPOSITORY}/commits/${COMMIT}/check-runs?per_page=100`;
-
-type Run = { id: number; name: string; status: string; conclusion: string | null; html_url?: string };
-const run = (name: string, status: string, conclusion: string | null = null, id = 1): Run => ({
-  id,
-  name,
-  status,
-  conclusion,
-  html_url: `https://github.com/${REPOSITORY}/runs/${id}`,
-});
-
-/**
- * The checks of a project of the stage, with a clock that a test moves by waiting: each wait takes
- * as long as it says and no time at all. `rounds` is what GitHub answers each time it is asked for
- * the checks of the commit, the last answer for ever after.
- */
-function checksOf(
-  { github, helper }: Stage,
-  rounds: readonly Run[][],
-  more: Record<string, FakeAnswer> = {},
-  timeoutMinutes = 10,
-) {
-  // Not zero: how long was waited is told from two readings of the clock, not from one.
-  let clock = 1_000_000;
-  let asked = 0;
-  const waits: number[] = [];
-  github.answer = (call) => {
-    if (call.path === RUNS) {
-      const answer = rounds[Math.min(asked, rounds.length - 1)] ?? [];
-      asked += 1;
-      return { status: 200, body: { check_runs: answer } };
-    }
-    return more[call.path];
-  };
-  const checks = new GitHubChecks({
-    api: github.url,
-    timeoutMs: 300,
-    now: () => clock,
-    pause: async (ms) => {
-      waits.push(ms);
-      clock += ms;
-    },
-  });
-  const project = shopWith(helper.program, { checks: { repository: REPOSITORY, timeoutMinutes } });
-  return { checks, project, waits, times: () => asked };
-}
 
 describe("the checks that GitHub runs on a commit", () => {
   it("pass when every one of them ended well, and are waited for until then", async () => {
@@ -159,7 +110,7 @@ describe("the checks that GitHub runs on a commit", () => {
     });
   });
 
-  it.each(["failure", "cancelled", "timed_out", "action_required", "startup_failure"])(
+  it.each(["failure", "timed_out", "action_required", "a way that nobody knows", null])(
     "refuse the work when a check ended as %s, also without its log",
     async (conclusion) => {
       const opened = await stage.open();
@@ -227,16 +178,6 @@ describe("the checks that GitHub runs on a commit", () => {
     expect(await other.checks.judge(other.project, COMMIT)).toEqual({ kind: "passed" });
   });
 
-  it("refuse a commit that no check was started for, once a forge would have started one", async () => {
-    const { checks, project, waits } = checksOf(await stage.open(), [[]]);
-    expect(await checks.judge(project, COMMIT)).toEqual({
-      kind: "failed",
-      gate: "checks",
-      detail: `No check was started at the remote for the commit ${COMMIT}.`,
-    });
-    expect(waits.reduce((sum, ms) => sum + ms, 0)).toBe(3 * MS_PER_MINUTE);
-  });
-
   it("refuse the work when a check does not end in the time of the project, naming the check", async () => {
     const { checks, project, waits } = checksOf(await stage.open(), [[run("verify", "in_progress")]]);
     expect(await checks.judge(project, COMMIT)).toEqual({
@@ -247,18 +188,10 @@ describe("the checks that GitHub runs on a commit", () => {
     expect(waits.reduce((sum, ms) => sum + ms, 0)).toBe(10 * MS_PER_MINUTE);
   });
 
-  it("name the check that did not end, among the ones that did, and none when none was there", async () => {
+  it("name the check that did not end, among the ones that did", async () => {
     const mixed = [run("a-done", "completed", "success", 1), run("verify", "in_progress", null, 2)];
     const slow = checksOf(await stage.open(), [mixed]);
     expect(await slow.checks.judge(slow.project, COMMIT)).toMatchObject({ gate: "verify" });
-
-    // A project that gives less time than a forge needs to start a check.
-    const hasty = checksOf(await stage.open(), [[]], {}, 1);
-    expect(await hasty.checks.judge(hasty.project, COMMIT)).toEqual({
-      kind: "failed",
-      gate: "checks",
-      detail: "The check checks at the remote did not end in 1 minutes.",
-    });
   });
 
   it("do not follow the address of a log that is reached another way than the API is", async () => {

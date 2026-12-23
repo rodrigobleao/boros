@@ -7,6 +7,15 @@ import { remotelyChecked } from "./remote-checks.ts";
 /** What stands where the start of the output of a gate was cut, so nobody takes the rest for all of it. */
 const CUT_MARK = "[the start of the output is not shown]\n";
 
+/** What stands between the first line of the output of a gate and its end, where the middle was cut. */
+const GAP_MARK = "[what came between is not shown]\n";
+
+/**
+ * The longest first line that is kept when the output is cut: room for the name of a check at a
+ * forge, how it ended and its address. A longer one is output like the rest, and no heading.
+ */
+const MAX_HEADING_CHARS = 300;
+
 /** The name under which boros itself refuses a step whose replanted files still hold conflict marks. */
 const MARKS_GATE = GateNameSchema.parse("conflict-marks");
 
@@ -24,11 +33,19 @@ function marksRefusal(marks: readonly MarkLeft[]): GateOutcome {
   return { kind: "failed", gate: MARKS_GATE, detail, certain: true };
 }
 
-/** A failing check says what failed in its last lines, so the end of its output is what is kept. */
+/**
+ * A failing check says what failed in its last lines, so the end of its output is what is kept. Its
+ * first line is kept too when it is short: a check at a forge says there which check it is, how it
+ * ended and where it is seen, and whoever mends the work needs that as much as the end.
+ */
 function withTail(outcome: GateOutcome): GateOutcome {
   if (outcome.kind === "passed" || outcome.detail.length <= MAX_GATE_DETAIL_CHARS) return outcome;
-  const kept = outcome.detail.slice(CUT_MARK.length - MAX_GATE_DETAIL_CHARS);
-  return { ...outcome, detail: `${CUT_MARK}${kept}` };
+  const { detail } = outcome;
+  // Nothing, for output of one line: no line ends in it.
+  const heading = detail.slice(0, detail.indexOf("\n") + 1);
+  const isKept = heading.length > 0 && heading.length <= MAX_HEADING_CHARS;
+  const start = isKept ? `${heading}${GAP_MARK}` : CUT_MARK;
+  return { ...outcome, detail: `${start}${detail.slice(start.length - MAX_GATE_DETAIL_CHARS)}` };
 }
 
 /** The refusal of a gate that the project says is certain is reported as one, so it is not asked again. */

@@ -1,4 +1,4 @@
-import { EffectIdSchema, EffectSchema, StreamIdSchema } from "@boros/kernel";
+import { EffectIdSchema, EffectSchema, MAX_GATE_DETAIL_CHARS, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { carryOutGates } from "./carry-out-gates.ts";
 import type { MarkLeft, PendingEffect } from "./ports.ts";
@@ -61,5 +61,52 @@ describe("the gates of a step whose replanted files still hold conflict marks", 
       outcome: { kind: "passed" },
     });
     expect(app.world.rounds).toHaveLength(1);
+  });
+});
+
+/** What the gates report of a round whose one gate refused the work and printed this. */
+async function reportedOf(detail: string): Promise<string> {
+  const app = testApplication({});
+  app.world.onGates = () => ({ kind: "failed", gate: "tests", detail });
+  await app.workspaces.prepare(TEST_PROJECT, stream);
+  const answer = await carryOutGates(app, TEST_PROJECT, gatesOf);
+  if (answer.type !== "ReportGates" || answer.outcome.kind !== "failed") throw new Error("No gate refused.");
+  return answer.outcome.detail;
+}
+
+describe("what a gate printed, when it is more than a report holds", () => {
+  const end = `${"y".repeat(MAX_GATE_DETAIL_CHARS)}\nexpected 2, got 3`;
+
+  it("is reported whole when it fits, to the last character that does", async () => {
+    const fits = `a heading\n${"x".repeat(MAX_GATE_DETAIL_CHARS - 10)}`;
+    expect(fits).toHaveLength(MAX_GATE_DETAIL_CHARS);
+    expect(await reportedOf(fits)).toBe(fits);
+  });
+
+  it("keeps its first line and its end, and says where the middle is not shown", async () => {
+    const heading = "The check verify at the remote ended as failure. https://example.test/runs/7\n";
+    const reported = await reportedOf(`${heading}The end of what it printed:\n${end}`);
+
+    expect(reported.startsWith(`${heading}[what came between is not shown]\ny`)).toBe(true);
+    expect(reported.endsWith("y\nexpected 2, got 3")).toBe(true);
+    expect(reported).toHaveLength(MAX_GATE_DETAIL_CHARS);
+  });
+
+  it("keeps a first line of up to 300 characters, and takes a longer one for output like the rest", async () => {
+    const longest = `${"h".repeat(299)}\n`;
+    const kept = await reportedOf(`${longest}${end}`);
+    expect(kept.startsWith(`${longest}[what came between is not shown]\ny`)).toBe(true);
+    expect(kept).toHaveLength(MAX_GATE_DETAIL_CHARS);
+
+    const cut = await reportedOf(`h${longest}${end}`);
+    expect(cut.startsWith("[the start of the output is not shown]\ny")).toBe(true);
+    expect(cut.endsWith("y\nexpected 2, got 3")).toBe(true);
+    expect(cut).toHaveLength(MAX_GATE_DETAIL_CHARS);
+  });
+
+  it("keeps only the end of output that is one line, as it is marked", async () => {
+    const reported = await reportedOf(`${"x".repeat(MAX_GATE_DETAIL_CHARS)}the end`);
+    expect(reported).toMatch(/^\[the start of the output is not shown\]\nx+the end$/);
+    expect(reported).toHaveLength(MAX_GATE_DETAIL_CHARS);
   });
 });
