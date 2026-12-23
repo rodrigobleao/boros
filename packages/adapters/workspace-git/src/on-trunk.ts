@@ -32,6 +32,7 @@ export async function onTrunkOf(
   const tree = await mergedTree(repository, undefined, { ours: top, theirs: candidate }, failed);
   if (tree === undefined) return candidate;
   // Its two dates, one on each line.
+  // unobservable: without it git gives the dates of every commit, and the first two lines are still the candidate's
   const dates = await gitOutput(repository, ["log", "-1", "--format=%aI%n%cI", candidate]);
   const [written = "", committed = ""] = dates.split("\n");
   const dated = { GIT_AUTHOR_DATE: written, GIT_COMMITTER_DATE: committed };

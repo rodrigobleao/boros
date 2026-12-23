@@ -6,6 +6,7 @@ import { type CommitId, CommitIdSchema, EffectIdSchema, StreamIdSchema } from "@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { gitOutput } from "./git.ts";
 import { GitWorkspaces } from "./git-workspaces.ts";
+import { REBASE_RETRIES } from "./rebase.ts";
 import {
   commitAt,
   createRemote,
@@ -70,6 +71,17 @@ function refsOf(repository: string): Promise<string> {
 }
 
 describe("a candidate put on the trunk as it is now", () => {
+  it("asks a remote that does not answer again as it was told to", async () => {
+    const candidate = await candidateWith("model.txt", "a book\n");
+    const made: number[] = [];
+    const counted = { pausesMs: [7, 9], pause: async (ms: number) => void made.push(ms) };
+    const patient = new GitWorkspaces(join(folder, "workspaces"), REBASE_RETRIES, counted);
+    const lost = ProjectConfigSchema.parse({ ...project, remote: { url: join(folder, "nowhere.git") } });
+
+    await expect(patient.onTrunk(lost, stream, candidate)).rejects.toThrow(/could not be read/);
+    expect(made).toEqual([7, 9]);
+  });
+
   it("is one commit on what the remote holds, read first, with the files of both, the dates of the candidate and no name", async () => {
     const candidate = await candidateWith("model.txt", "a book\n");
     const branch = await commitAt(project.repository, BRANCH);
