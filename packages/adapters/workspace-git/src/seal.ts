@@ -51,7 +51,8 @@ export async function isSealed(
   branch: string,
   trailer: string,
 ): Promise<boolean> {
-  const last = await outputInside(checkout, ["log", "-1", "--format=%B"]);
+  // The last commit as git keeps it: what it stands on, who made it, and then its message.
+  const last = await outputInside(checkout, ["cat-file", "commit", "HEAD"]);
   if (last.split("\n").includes(trailer)) return true;
   const mark = await markOf(repository, branch);
   return mark.message.includes(trailer) && mark.on === (await headOf(checkout));
@@ -93,10 +94,14 @@ export async function settled(checkout: Bound, repository: string, branch: strin
  * project ignores is never taken for one that the commit lost.
  *
  * A step that changes nothing gets no commit on its branch: the branch ends where the step began,
- * and the commit is kept beside it as the mark of the seal. The step is sealed from the moment the
- * mark is kept and the branch is where the step began, whichever comes last, and it is one move
- * too. Asked again, the seal finds the mark and commits nothing, whatever the workspace holds by
- * then.
+ * and the commit stays beside it as the mark of the seal. Asked again, the seal finds the mark and
+ * commits nothing, whatever the workspace holds by then.
+ *
+ * The commit is kept as the mark either way, once the branch is where the step ends, so that there
+ * is one way through here. For a step that changed nothing, that is the move that seals it. For any
+ * other, the branch has left the commit that the mark stands on: the mark says nothing, and leaving
+ * the workspace as a seal does forgets it. Kept before the branch moved, it would say that the step
+ * was sealed where it began, to a boros that died in between and asked again.
  */
 export async function sealOn(checkout: Bound, repository: string, sealing: Sealing): Promise<CommitId> {
   const { branch, base, message } = sealing;
@@ -104,7 +109,7 @@ export async function sealOn(checkout: Bound, repository: string, sealing: Seali
   const tree = kept.ok ? kept.output : await heldBy(checkout);
   const unchanged = tree === (await gitOutput(repository, ["rev-parse", `${base}^{tree}`]));
   const made = await gitOutput(repository, ["commit-tree", tree, "-p", base, "-m", message]);
-  if (unchanged) await gitOutput(repository, ["update-ref", sealedRef(branch), made]);
   await outputInside(checkout, ["reset", unchanged ? base : made]);
+  await gitOutput(repository, ["update-ref", sealedRef(branch), made]);
   return settled(checkout, repository, branch);
 }
