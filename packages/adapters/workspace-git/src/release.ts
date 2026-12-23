@@ -3,6 +3,7 @@ import { forget } from "./candidate.ts";
 import { branchRef, git } from "./git.ts";
 import { keptOf } from "./replant.ts";
 import { forgetSealed } from "./seal.ts";
+import { shelfRef } from "./shelf.ts";
 
 /** What a stream leaves on the machine besides its commits. */
 export type Leftovers = {
@@ -33,4 +34,6 @@ export async function release(repository: string, left: Leftovers): Promise<void
   await git(repository, ["update-ref", "-d", keptOf(left.branch)]);
   await forget(repository, left.branch);
   await forgetSealed(repository, left.branch);
+  // The folder of a shelved stream is brought back before it enters, so no shelf is kept by then. This holds it to that.
+  await git(repository, ["update-ref", "-d", shelfRef(left.branch)]);
 }

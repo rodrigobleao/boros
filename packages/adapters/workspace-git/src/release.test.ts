@@ -6,6 +6,7 @@ import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { git, gitOutput } from "./git.ts";
 import { GitWorkspaces } from "./git-workspaces.ts";
+import { release } from "./release.ts";
 import { commitAt, createRepository, fileAt } from "./testing/index.ts";
 
 const root = mkdtempSync(join(tmpdir(), "boros-release-"));
@@ -145,5 +146,23 @@ describe("a stream that is not in the trunk and has no workspace", () => {
     expect(await commitAt(project.repository, "main")).toBe(trunk);
     // The branch still holds the work, so the workspace can be made again from it.
     expect((await leftOf(first)).branch).toBe(true);
+  });
+});
+
+describe("what a stream gives back", () => {
+  it("holds the shelf of its workspace too, if one is still named: none outlives a stream that is in the trunk", async () => {
+    const shelf = "refs/boros/shelved/boros/stream-1";
+    const sealed = await work(first, "model.txt");
+    await gitOutput(project.repository, ["update-ref", shelf, sealed]);
+    expect(await holds(shelf)).toBe(true);
+
+    await release(project.repository, {
+      workspace: join(folder, "workspaces", first),
+      exported: join(folder, "workspaces", ".exports", first),
+      patch: join(folder, "workspaces", ".exports", `${first}.patch`),
+      branch: `boros/${first}`,
+    });
+    expect(await holds(shelf)).toBe(false);
+    expect(await leftOf(first)).toEqual(NOTHING);
   });
 });
