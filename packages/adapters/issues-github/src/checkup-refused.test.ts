@@ -1,7 +1,7 @@
 import type { Finding, ProjectConfig } from "@boros/application";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GitHubCheckup } from "./checkup.ts";
-import { credentialProgram } from "./testing/credentials.ts";
+import { credentialProgram, silentProgram } from "./testing/credentials.ts";
 import { BLOG, REPOSITORY, type Stage, shopWith, stages } from "./testing/shop.ts";
 
 const stage = stages();
@@ -101,16 +101,16 @@ describe("a look at GitHub that is refused", () => {
 describe("a look at GitHub, with a credential program that says nothing", () => {
   it("waits for it as long as it was told and no longer, and calls that a failure", async () => {
     const opened = await stage.open();
-    const slow = credentialProgram(`${opened.folder}/slow`, "", "sleep 4");
+    // No clock is read here: the program never answers, so only the limit can end the look, and a
+    // look that waited for the program would go on until the time limit of this test.
+    const silent = silentProgram(`${opened.folder}/silent`);
     const part = new GitHubCheckup({ api: opened.github.url, credentialTimeoutMs: 200 });
-    const started = Date.now();
 
-    const found = await part.examine({ projects: [shopWith(slow.program)] });
+    const found = await part.examine({ projects: [shopWith(silent.program)] });
 
     expect(found[0]?.said).toBe(
       "The credential program of the project did not hand over the secret of github.com: it failed, or took too long.",
     );
-    expect(Date.now() - started).toBeLessThan(3_000);
     expect(opened.github.calls).toEqual([]);
   });
 });

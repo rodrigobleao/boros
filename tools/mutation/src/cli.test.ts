@@ -66,7 +66,9 @@ function mutation(args: readonly string[], more: { cwd?: string; patchVariable?:
 describe("the mutation tool, run as a program on a small repository", () => {
   it("refuses a change whose tests let a wrong change through, and says where and what to do", () => {
     const root = shop();
+    const before = performance.now();
     const { status, printed } = mutation(["--root", root, "--patch", patchFor(root)]);
+    const wholeSeconds = Math.ceil((performance.now() - before) / 1_000);
 
     expect(status).toBe(1);
     expect(printed.split("\n").slice(0, 2)).toEqual([
@@ -79,7 +81,9 @@ describe("the mutation tool, run as a program on a small repository", () => {
     );
     const took = /\nThe round took (\d+) s\.\n\n/.exec(printed)?.[1];
     expect(Number(took)).toBeGreaterThan(0);
-    expect(Number(took)).toBeLessThan(600);
+    // The unit is seen with no limit of time: the round is a part of the program, so in seconds
+    // it took no longer than the whole program did, and in a smaller unit it would say far more.
+    expect(Number(took)).toBeLessThanOrEqual(wholeSeconds);
     expect(printed.slice(printed.indexOf("Mutation: 11 wrong changes were")).trimEnd().split("\n")).toEqual([
       "Mutation: 11 wrong changes were made to the lines of this change, one at a time, and a test noticed 8. Every one has to be noticed.",
       "The work is refused: 3 went unnoticed, on these lines:",

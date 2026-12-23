@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -13,6 +13,18 @@ function keeping(name: string) {
   const atWork = join(place, "boros-at-work");
   mkdirSync(atWork, { recursive: true });
   return { place, atWork };
+}
+
+/**
+ * A call to git that goes on for as long as a file is there, and the test removes the file when it
+ * has seen what it came to see. So no clock decides how long the git is at work: a call that a
+ * limit of time ended could be over before a slow machine looked at it.
+ */
+function held(name: string) {
+  const hold = join(root, `${name}.hold`);
+  writeFileSync(hold, "");
+  const args = ["-c", `alias.held=!while [ -e '${hold}' ]; do sleep 0.05; done`, "held"];
+  return { args, letGo: () => rmSync(hold) };
 }
 
 /** What a folder holds a moment from now, when a git that was just started is at work. */
@@ -48,13 +60,14 @@ describe("a call to git", () => {
 
   it("is on record where it runs for as long as it runs: its process, and the process that started it", async () => {
     const { place, atWork } = keeping("a-repository");
-    // This command reads what it is given until that ends, and nothing ever ends it here.
-    const waiting = git(place, ["hash-object", "--stdin"], undefined, {}, 600);
+    const call = held("a-repository");
+    const going = git(place, call.args);
 
     const [record = "", ...others] = await soon(atWork);
     expect(others).toEqual([]);
     expect(record).toMatch(new RegExp(`^[1-9][0-9]*\\.${process.pid}$`));
-    expect((await waiting).ok).toBe(false);
+    call.letGo();
+    expect((await going).ok).toBe(true);
     expect(readdirSync(atWork)).toEqual([]);
   });
 
@@ -62,11 +75,13 @@ describe("a call to git", () => {
     const data = keeping("data-of-a-checkout");
     const folder = keeping("a-folder");
     const bound = { gitDir: data.place, workTree: folder.place };
-    const waiting = git(folder.place, ["hash-object", "--stdin"], bound, {}, 600);
+    const call = held("a-checkout");
+    const going = git(folder.place, call.args, bound);
 
     expect(await soon(data.atWork)).toHaveLength(1);
     expect(readdirSync(folder.atWork)).toEqual([]);
-    await waiting;
+    call.letGo();
+    await going;
     expect(readdirSync(data.atWork)).toEqual([]);
   });
 });

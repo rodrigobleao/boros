@@ -79,21 +79,20 @@ describe("a run of test files", () => {
     expect((await runTests(root, ["packages/shop/src/unloadable.test.ts"], PATIENT)).ending).toBe("failed");
   });
 
+  // No clock is read in the two tests below. Their test files never end by themselves, so a run
+  // of one of them ends only when it is ended: one that was left going would outlive the time
+  // limit of the test, and one that was ended for another reason would not say that it timed out.
   it("timed out when it was still going at its limit, and is ended whole", async () => {
-    const started = performance.now();
     const run = await runTests(root, ["packages/shop/src/endless.test.ts"], { timeoutMs: 3_000, workers: 1 });
     expect(run.ending).toBe("timed out");
-    expect(performance.now() - started).toBeLessThan(20_000);
   });
 
   it("is ended at its limit also when it does not listen to being asked to stop", async () => {
-    const started = performance.now();
     const run = await runTests(root, ["packages/shop/src/stubborn.test.ts"], {
       timeoutMs: 3_000,
       workers: 1,
     });
     expect(run.ending).toBe("timed out");
-    expect(performance.now() - started).toBeLessThan(8_000);
     expect(spawnSync("pgrep", ["-f", join(root, "node_modules", "vitest")]).status).not.toBe(0);
   });
 

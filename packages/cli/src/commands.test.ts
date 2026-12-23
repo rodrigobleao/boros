@@ -223,22 +223,27 @@ describe("the report as a person reads it", () => {
 });
 
 describe("working from the command line", () => {
-  /** How long the runtime of these tests is on hold. */
+  /** How long the runtime is on hold in the test that sleeps until it takes work again. */
   const HOLD_MS = 200;
+  const HOUR_MS = 3_600_000;
   const done: FakeEnding = { kind: "succeeded", summary: "done" };
 
   it("takes in what is asked outside before it works, and leaves a stream whose runtime is on hold", async () => {
     const inbox = new FakeInbox();
     inbox.ask(TEST_PROJECT, waitingRequest(1, "Sell maps"));
     const app = testApplication({ inbox, clock: CLOCK });
-    const until = InstantSchema.parse(Date.now() + HOLD_MS);
+    // No clock is read to see that the work did not wait: the hold lasts an hour, so a work that
+    // slept until its end would outlive the time limit of this test.
+    const until = InstantSchema.parse(Date.now() + HOUR_MS);
     app.world.onRun = () => ({ kind: "postponed", until, why: "Out of quota." });
 
     await work(app, dataDir);
+    const waits = `waiting for fake until ${new Date(until).toISOString()}: Out of quota.`;
     expect(await overview(app)).toEqual([
-      expect.stringMatching(/^asked-1 {2}ready, step 1 of 1, attempt 1, waiting for fake until /),
+      expect.stringContaining(`asked-1  ready, step 1 of 1, attempt 1, ${waits}  (`),
     ]);
-    expect(Date.now()).toBeLessThan(until);
+    // The runtime was asked for the plan and for the step, and not again after it refused.
+    expect(app.world.requests).toHaveLength(2);
   });
 
   it("sleeps until the runtime takes work again when it is told to wait, and then ends", async () => {

@@ -34,12 +34,12 @@ describe("the scripted runtime", () => {
       { kind: "wait", ms: 60_000 },
       { kind: "write", path: "after-the-wait.txt", content: "too late" },
     ];
-    const startedAt = Date.now();
     const ended = runtime.start(request(actions), told.signal);
     told.abort();
 
+    // No clock is read to see that it ended at once: the wait is a minute, the longest that a
+    // script may ask for, and a runtime that waited it out would outlive the time limit of a test.
     expect((await ended).ending).toEqual({ kind: "failed", why: "The script was told to stop." });
-    expect(Date.now() - startedAt).toBeLessThan(5_000);
     expect(existsSync(join(workspace, "after-the-wait.txt"))).toBe(false);
   });
 

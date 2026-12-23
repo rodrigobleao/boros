@@ -120,11 +120,12 @@ describe("what the reading of exported names does not see", () => {
     ).toEqual(["third"]);
   });
 
-  it("is a list that never closes, and a file of many of them is read in no time", () => {
-    const unclosed = "export {\n".repeat(50_000);
-    const started = performance.now();
+  it("is a list that never closes, and a file of many of them is read in one pass", () => {
+    // No clock is read here. One pass over so many lists takes a moment on the slowest machine; a
+    // reading that went to the end of the file again for each list would take minutes on the
+    // fastest, far beyond the time limit of a test.
+    const unclosed = "export {\n".repeat(200_000);
     expect(exportedNames(`${unclosed}export const last = 1;\n`)).toEqual(["last"]);
-    expect(performance.now() - started).toBeLessThan(2_000);
   });
 
   it("is not there, and is seen all the same: a line of a text or of a long comment that starts like an export", () => {

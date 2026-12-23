@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { credentialProgram } from "./testing/credentials.ts";
+import { credentialProgram, silentProgram } from "./testing/credentials.ts";
 import { tokenFrom } from "./token.ts";
 
 const root = mkdtempSync(join(tmpdir(), "boros-token-"));
@@ -68,10 +68,10 @@ describe("the secret of GitHub, asked of the credential program of a project", (
   });
 
   it("is an error when the program takes longer than it may: nobody is there to answer it", async () => {
-    const helper = credentialProgram(place(), "unused", "exec sleep 30");
-    const started = Date.now();
+    // No clock is read here: the program never answers, so only the limit can end the asking, and
+    // an asking that waited for the program would go on until the time limit of this test.
+    const helper = silentProgram(place());
     await expect(tokenFrom(helper.program, asking({ timeoutMs: 200 }))).rejects.toThrow(new Error(FAILED));
-    expect(Date.now() - started).toBeLessThan(4_000);
   });
 
   it.each([

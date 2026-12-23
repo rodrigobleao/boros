@@ -65,3 +65,14 @@ export function credentialProgram(folder: string, secret: string, answer?: strin
     }),
   };
 }
+
+/**
+ * A credential program that never answers by itself: it goes on for as long as its folder is there,
+ * and what it started holds its output open, as a helper that runs a program of its own does. So
+ * whoever asks it gets an answer only from the limit they set, however slow the machine is, and
+ * the test that removes the folder ends it.
+ */
+export function silentProgram(folder: string): CredentialProgram {
+  const itself = join(folder, "hand-over.sh");
+  return credentialProgram(folder, "", `( while [ -e '${itself}' ]; do sleep 0.1; done ) &\nwait`);
+}
