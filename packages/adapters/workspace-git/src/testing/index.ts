@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { gitOutput } from "../git.ts";
+import { findGit, gitOutput } from "../git.ts";
 
 /**
  * Creates a bare repository with one commit on `main` that holds the given files, the way boros
@@ -122,8 +122,11 @@ export function watchingGit(folder: string, pieces: { before?: string; after?: s
   ];
   writeFileSync(join(folder, "git"), `${lines.join("\n")}\n`, { mode: 0o755 });
   process.env["PATH"] = `${folder}:${path}`;
+  // Git is found once: boros is told to look again, now and when the program is taken away.
+  findGit();
   return () => {
     process.env["PATH"] = path;
+    findGit();
   };
 }
 

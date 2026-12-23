@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
-import { rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { accessSync, constants, rmSync, statSync, writeFileSync } from "node:fs";
+import { delimiter, isAbsolute, join } from "node:path";
 import { MS_PER_MINUTE } from "@boros/kernel";
 
 /** No git operation of boros on a local repository should take longer than this. */
@@ -49,6 +49,54 @@ const NOT_INSIDE = {
   GIT_CONFIG_VALUE_1: "false",
 };
 
+/** How the program is named in the folders of a `PATH`. */
+const GIT = "git";
+
+/** The git that every call runs, and the folders where that git looks for the programs it starts itself. */
+export type Found = {
+  readonly program: string;
+  /** As a `PATH` names them. */
+  readonly folders: string;
+};
+
+/** Whether a path is a program that this process may run: a file, and no folder that bears the name. */
+function isProgram(path: string): boolean {
+  try {
+    accessSync(path, constants.X_OK);
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Git as the folders of a `PATH` hold it, and those folders. Only a folder that is named whole,
+ * from the root, counts. An empty entry, `.` and any folder named from where a program stands
+ * mean a folder of the workspace when git is started there, and an agent writes there: a program
+ * named `git` that it left would be run in place of git, outside every sandbox.
+ *
+ * The program is answered by its whole path, so nothing looks for it again when it is run. When no
+ * folder holds it, it is answered by its name alone, and a call fails as for any missing program.
+ */
+export function gitIn(path: string): Found {
+  const folders = path.split(delimiter).filter((folder) => isAbsolute(folder));
+  const program = folders.map((folder) => join(folder, GIT)).find(isProgram) ?? GIT;
+  return { program, folders: folders.join(delimiter) };
+}
+
+/** What `findGit` found last. Nothing before the first call to git of this process. */
+let found: Found | undefined;
+
+/**
+ * Finds git in the `PATH` of this process, for every call from now on. It is done once, at the
+ * first call: the folders that boros was started with do not change while it runs. A test that
+ * puts a program in front of git says so by calling this again.
+ */
+export function findGit(path: string = process.env["PATH"] ?? ""): Found {
+  found = gitIn(path);
+  return found;
+}
+
 /**
  * Where the data of a checkout is, said by boros. Without it git believes the `.git` file of the
  * folder it runs in, and that file is in reach of whatever worked there.
@@ -63,11 +111,12 @@ export type Bound = {
  * command gives the same result on every machine.
  */
 function environment(
+  folders: string,
   bound: Bound | undefined,
   more: Readonly<Record<string, string>>,
 ): Record<string, string> {
   return {
-    PATH: process.env["PATH"] ?? "",
+    PATH: folders,
     GIT_CONFIG_GLOBAL: "/dev/null",
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_TERMINAL_PROMPT: "0",
@@ -112,10 +161,11 @@ export function git(
   more: Readonly<Record<string, string>> = {},
   timeoutMs: number = GIT_TIMEOUT_MS,
 ): Promise<GitResult> {
-  const env = environment(bound, more);
+  const { program, folders } = found ?? findGit();
+  const env = environment(folders, bound, more);
   const options = { cwd, env, timeout: timeoutMs, maxBuffer: MAX_OUTPUT_BYTES };
   return new Promise((resolve) => {
-    const child = execFile("git", [...NO_PROGRAMS, ...args], options, (error, stdout, stderr) => {
+    const child = execFile(program, [...NO_PROGRAMS, ...args], options, (error, stdout, stderr) => {
       rmSync(record, { force: true });
       const status = error?.code;
       resolve({ ok: !error, output: error ? `${stdout}${stderr}`.trim() : stdout.trim(), status });
