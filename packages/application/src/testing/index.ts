@@ -1,4 +1,5 @@
-export { FakeChecks } from "./checks.ts";
+export { FakeChecks, type RanCheck } from "./checks.ts";
+export { type ChecksUnderTest, describeRemoteChecks } from "./checks-contract.ts";
 export { handClock, sequentialIds, tickingClock } from "./clocks.ts";
 export { callsIn, type Death, everyDeath, mortal } from "./deaths.ts";
 export {
