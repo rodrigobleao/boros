@@ -19,9 +19,7 @@ describeWorkspaces("the world in memory", (files) => {
     project: TEST_PROJECT,
     write: (folder, path, content) => world.memory.write(folder, path, content),
     read: (folder, path) => world.memory.read(folder, path),
-    moveTrunk: (path, content) => {
-      world.memory.repository.land(path, content);
-    },
+    moveTrunk: (path, content) => world.memory.repository.land(path, content),
     trunk: () => world.trunk,
     offered: (stream) => world.memory.offered(stream),
   };
@@ -42,6 +40,9 @@ describe("the world in memory, asked what git would refuse too", () => {
 
   it("refuses to take in a stream that has no workspace, when the trunk does not hold its commit", async () => {
     const world = worldWith(STARTING_FILES);
+    await expect(world.locate(TEST_PROJECT, first)).rejects.toThrow(
+      "The workspace of the stream stream-1 is missing.",
+    );
     await expect(world.integrate(TEST_PROJECT, first, unknown)).rejects.toThrow(
       "The workspace of the stream stream-1 is missing.",
     );

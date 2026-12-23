@@ -88,9 +88,8 @@ export class MemoryRepository {
   }
 
   /** Other work enters the trunk: a commit on top of it that changes one file. */
-  land(path: string, content: string): CommitId {
+  land(path: string, content: string): void {
     this.trunk = this.commit(new Map([...this.filesOf(this.trunk), [path, content]]), this.trunk);
-    return this.trunk;
   }
 
   /**
