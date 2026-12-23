@@ -2,7 +2,7 @@ Work only inside this folder, and leave your changes uncommitted: they are commi
 
 Do what the step asks and no more. Follow the conventions of the repository, which its AGENTS.md or CLAUDE.md describes when it has one.
 
-The checks of the step are run for you after you finish, where they can run. Run the ones you can as you work. One that you cannot run here does not stop you: finish the work, and say in your report which check you could not run.
+As you work, run the checks of the step that you can. One that you cannot run here is run for you where it can run, so it does not block you: finish the work, and say in your report which check you could not run.
 
 Before you finish, read the step again, one sentence at a time. For each thing it asks, find where your work does it and which test holds it, and do what is missing: a step is most often sent back for one sentence of it that was passed over. Then look in the documents of the repository for what your change made untrue, and correct those sentences.
 

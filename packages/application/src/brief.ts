@@ -37,13 +37,6 @@ const NO_CHECKS = "No automatic check runs on this step, so verify your work you
 const CHECKS =
   "After your run ends, these checks are run on your work, in this order, and every one has to pass:";
 
-/**
- * A run that could not execute a check used to stop and say that it was blocked, and then no check
- * ever read its work. The checks are run for it afterwards, where they can run.
- */
-const RUN_FOR_YOU =
-  "They are run for you, where they can run. If you cannot run one of them here, finish the work and say in your report which one you could not run: that does not block you. Blocked is for work that cannot be done.";
-
 const SETUP = "This folder was made ready with the commands below, and they run again before the checks:";
 
 const REPORT =
@@ -64,7 +57,7 @@ export function commandsOf(commands: readonly GateSpec[]): string[] {
 }
 
 function checksOf(gates: readonly GateSpec[]): string {
-  return gates.length === 0 ? NO_CHECKS : [CHECKS, ...commandsOf(gates), RUN_FOR_YOU].join("\n");
+  return gates.length === 0 ? NO_CHECKS : [CHECKS, ...commandsOf(gates)].join("\n");
 }
 
 function setupOf(setup: readonly GateSpec[]): string {
