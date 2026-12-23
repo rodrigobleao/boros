@@ -1,16 +1,35 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { NOT_TRIED, TRIED } from "./constants.ts";
 import { unobservableIn } from "./marks.ts";
 import { mutantsOf, spread } from "./mutants.ts";
 import type { ChangedLines } from "./patch.ts";
 import type { Target } from "./round.ts";
+import { named, type Settings } from "./settings.ts";
 import { Reader } from "./source.ts";
 import type { Excused } from "./verdict.ts";
 
-/** Whether a file holds code that is tried: a source of a package or of a tool, and no test or help of one. */
-export function isTried(file: string): boolean {
-  return TRIED.test(file) && !NOT_TRIED.some((pattern) => pattern.test(file));
+/** How a file of TypeScript is named: the code that this tool reads. */
+const READ = ".ts";
+
+/** A file that only declares types. It holds no code to try. */
+const DECLARATIONS = ".d.ts";
+
+/** Code that this tool does not read: JavaScript, and TypeScript in files of the other kinds. */
+const NOT_READ = /\.(?:[cm]?js|jsx|tsx|[cm]ts)$/;
+
+/** Whether a file is among the sources of the project: where its code is, and no test or help of one. */
+function isSource(file: string, { sources, tests, notTried }: Settings): boolean {
+  return named(file, sources) && !named(file, tests) && !named(file, notTried);
+}
+
+/** Whether a file holds code that is tried: a source of the project, in TypeScript. */
+export function isTried(file: string, settings: Settings): boolean {
+  return file.endsWith(READ) && !file.endsWith(DECLARATIONS) && isSource(file, settings);
+}
+
+/** Whether a file holds code of the project that this tool cannot read, and so cannot try. */
+export function isNotRead(file: string, settings: Settings): boolean {
+  return NOT_READ.test(file) && isSource(file, settings);
 }
 
 /** What a change offers: the wrong changes to try in each file, and the lines that say none can be seen. */
@@ -38,11 +57,11 @@ function offeredBy(reader: Reader, root: string, file: string, lines: ReadonlySe
  * What a change offers, over all its files that hold code to try and are still there, in the order
  * of their names. `root` is the folder of the repository, and the lines are named from there.
  */
-export function offeredIn(root: string, lines: ChangedLines): Offered {
+export function offeredIn(root: string, lines: ChangedLines, settings: Settings): Offered {
   const reader = new Reader();
   try {
     const each = [...lines]
-      .filter(([file]) => isTried(file) && existsSync(join(root, file)))
+      .filter(([file]) => isTried(file, settings) && existsSync(join(root, file)))
       .sort(([one], [other]) => one.localeCompare(other))
       .map(([file, changed]) => offeredBy(reader, root, file, changed));
     return {

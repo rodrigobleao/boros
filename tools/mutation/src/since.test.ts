@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -8,6 +8,10 @@ import { patchSince } from "./since.ts";
 
 const root = mkdtempSync(join(tmpdir(), "boros-since-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+/** A folder outside the repository, of this run alone: what a program leaves there is gone with it. */
+const outside = mkdtempSync(join(tmpdir(), "boros-since-outside-"));
+afterAll(() => rmSync(outside, { recursive: true, force: true }));
 
 /** Runs git in the folder with no settings of the machine, and answers what it printed. */
 function git(...args: string[]): string {
@@ -67,7 +71,7 @@ describe("the change of a folder since it left a commit", () => {
 
   it("is the same whatever the person who runs it has set git to do with a comparison", () => {
     const plain = patchSince(root, start);
-    const marker = join(root, "..", "since-ran-a-program");
+    const marker = join(outside, "since-ran-a-program");
     const program = `sh -c 'echo ran > ${marker}; echo CONVERTED'`;
     writeFileSync(join(root, ".git", "info", "attributes"), "*.ts diff=reader\n");
     for (const [name, value] of [
@@ -98,6 +102,16 @@ describe("the change of a folder since it left a commit", () => {
       expect(changedLines(patch).get("large.ts")?.size).toBe(60_000);
     } finally {
       rmSync(large);
+    }
+  });
+
+  it("names the files from the folder, and none outside it, for a project that is a folder of a repository", () => {
+    mkdirSync(join(root, "inside"));
+    writeFileSync(join(root, "inside", "deep.ts"), "inside the folder\n");
+    try {
+      expect(read(patchSince(join(root, "inside"), "HEAD"))).toEqual({ "deep.ts": [1] });
+    } finally {
+      rmSync(join(root, "inside"), { recursive: true });
     }
   });
 

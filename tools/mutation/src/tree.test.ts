@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { copyTree, packageOf, testFilesIn } from "./tree.ts";
+import { copyTree, filesIn, packageOf, testFilesIn } from "./tree.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "boros-tree-"));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
@@ -44,7 +44,7 @@ write("packages/shop/node_modules/.bin/tool.test.ts");
 
 describe("a copy of a repository to try changes in", () => {
   const copy = join(folder, "copy");
-  copyTree(root, copy);
+  copyTree(root, copy, []);
 
   it("holds the files of the repository, and not its history", () => {
     expect(readFileSync(join(copy, "README.md"), "utf8")).toBe("A shop.\n");
@@ -82,8 +82,37 @@ describe("a copy of a repository that holds nothing but installed packages", () 
     const bare = join(folder, "bare");
     mkdirSync(join(bare, "node_modules"), { recursive: true });
     const copy = join(folder, "copy-of-bare");
-    copyTree(bare, copy);
+    copyTree(bare, copy, []);
     expect(readlinkSync(join(copy, "node_modules"))).toBe(join(bare, "node_modules"));
+  });
+});
+
+describe("a copy of a repository that says what no copy should take", () => {
+  it("leaves behind what the patterns name, at the root and below it, and takes the rest", () => {
+    const copy = join(folder, "copy-without");
+    copyTree(root, copy, ["README.md", "packages/*/src/deep", "**/*.test.ts"]);
+    expect(filesIn(copy, "", [])).toEqual([
+      "loose/src/file.ts",
+      "package.json",
+      "packages/adapters/store/package.json",
+      "packages/shop/package.json",
+      "packages/shop/src/not-a-test.ts",
+      "packages/shop/src/price.ts",
+      "packages/shop/src/testing/fixtures.ts",
+    ]);
+  });
+});
+
+describe("the files under a folder", () => {
+  it("are every file there, in the order of their names, and none of the history or of what is installed", () => {
+    expect(filesIn(root, "packages/adapters", [])).toEqual([
+      "packages/adapters/store/package.json",
+      "packages/adapters/store/src/store.test.ts",
+    ]);
+    const all = filesIn(root, "", []);
+    expect(all).toContain("README.md");
+    expect(all).toContain("packages/shop/src/price.ts");
+    expect(all.filter((file) => file.includes(".git") || file.includes("node_modules"))).toEqual([]);
   });
 });
 
@@ -100,16 +129,32 @@ describe("the package of a file", () => {
   });
 });
 
+/** How this small repository names its tests, and what a copy of it takes: everything. */
+const TESTS = { sources: [], tests: ["**/*.test.ts"], notTried: [], notCopied: [] };
+
 describe("the test files of a package", () => {
   it("are every file named as a test under its folder, in the order of their names, and none of what is installed", () => {
-    expect(testFilesIn(root, "packages/shop")).toEqual([
+    expect(testFilesIn(root, "packages/shop", TESTS)).toEqual([
       "packages/shop/src/deep/total.test.ts",
       "packages/shop/src/price.test.ts",
       "packages/shop/src/testing/fixtures.test.ts",
     ]);
-    expect(testFilesIn(root, "packages/adapters/store")).toEqual([
+    expect(testFilesIn(root, "packages/adapters/store", TESTS)).toEqual([
       "packages/adapters/store/src/store.test.ts",
     ]);
-    expect(testFilesIn(root, "loose")).toEqual([]);
+    expect(testFilesIn(root, "loose", TESTS)).toEqual([]);
+  });
+
+  it("are the files that the project names as tests, however that is", () => {
+    const named = { ...TESTS, tests: ["**/not-a-*.ts", "packages/*/src/deep/**"] };
+    expect(testFilesIn(root, "packages/shop", named)).toEqual([
+      "packages/shop/src/deep/total.test.ts",
+      "packages/shop/src/not-a-test.ts",
+    ]);
+  });
+
+  it("are none of the files that a copy leaves behind, which cannot be run in one", () => {
+    const left = { ...TESTS, notCopied: ["packages/*/src/deep", "**/price.test.ts"] };
+    expect(testFilesIn(root, "packages/shop", left)).toEqual(["packages/shop/src/testing/fixtures.test.ts"]);
   });
 });

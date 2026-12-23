@@ -12,8 +12,10 @@ const TEMP_PREFIX = "boros-mutation-index-";
 /**
  * How git is asked for the patch, whatever the person who runs this has set git to do: no colors,
  * no program of theirs to compare files or to read them, and a file that moved said to have moved.
+ * The files are named from the folder, and only the ones under it: a project may be a folder inside
+ * a repository, and the rest of the repository is not its change.
  */
-const PLAIN = ["--no-color", "--no-ext-diff", "--no-textconv", "--find-renames"];
+const PLAIN = ["--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", "--relative"];
 
 function git(root: string, args: readonly string[], env: NodeJS.ProcessEnv = process.env): string {
   return execFileSync("git", [...args], { cwd: root, env, encoding: "utf8", maxBuffer: GIT_OUTPUT_BYTES });

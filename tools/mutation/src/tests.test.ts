@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { makeShop, writeIn } from "./testing/shop.ts";
-import { endAll, runTests } from "./tests.ts";
+import { AT_ROOT, endAll, runTests } from "./tests.ts";
 
 /** Each of these starts a real test runner. */
 vi.setConfig({ testTimeout: 60_000 });
@@ -113,6 +113,7 @@ describe("a run of test files", () => {
       root,
       ["packages/shop/src/edge.test.ts"],
       PATIENT,
+      AT_ROOT,
       join(folder, "no-such-node"),
     );
     expect(run.ending).toBe("broke");

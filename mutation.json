@@ -1,0 +1,3 @@
+{
+  "notTried": ["**/testing/**", "**/fixtures/**", "**/smoke*.ts"]
+}

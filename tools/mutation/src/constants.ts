@@ -60,24 +60,6 @@ export const PROGRESS_EVERY = 25;
 /** The variable in which boros names the file that holds the change of a stream. */
 export const PATCH_VARIABLE = "BOROS_PATCH";
 
-/** The code that is tried: the sources of the packages and of the tools, in TypeScript. */
-export const TRIED = /^(?:packages|tools)\/(?:[^/]+\/)+src\/.+\.ts$/;
-
-/**
- * Code that is not tried: the tests themselves and what only they use, the declarations of types,
- * and the checks against a real service, which a person runs by hand and no test covers.
- */
-export const NOT_TRIED = [
-  /\.test\.ts$/,
-  /(?:^|\/)testing\//,
-  /(?:^|\/)fixtures\//,
-  /\.d\.ts$/,
-  /\/smoke[^/]*\.ts$/,
-];
-
-/** How a test file is named. */
-export const TEST_SUFFIX = ".test.ts";
-
 /** The file that marks the folder of a package. */
 export const PACKAGE_FILE = "package.json";
 

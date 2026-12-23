@@ -1,10 +1,79 @@
 import { spawn } from "node:child_process";
-import { readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
-import { INSTALLED, OUTPUT_TAIL_CHARS } from "./constants.ts";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { z } from "zod";
+import { INSTALLED, OUTPUT_TAIL_CHARS, PACKAGE_FILE } from "./constants.ts";
+
+/**
+ * This file is the one place that knows which test runner a project has: vitest. Where its program
+ * is, how it is told to run and how it says what failed are all here, and nowhere else.
+ */
 
 /** The program of the test runner, inside the installed packages. */
-const RUNNER = join(INSTALLED, "vitest", "vitest.mjs");
+const PROGRAM = join(INSTALLED, "vitest", "vitest.mjs");
+
+/** How the file is named in which a folder tells the runner how to run its tests. */
+const SETUP = /^vite(?:st)?\.config\.[cm]?[jt]s$/;
+
+/** What stands between the folders of a path from the root. */
+const BETWEEN_FOLDERS = "/";
+
+/**
+ * How the tests of a package are run: the folder that the runner is started in, and its program,
+ * both as paths from the root of the project.
+ */
+export type Runner = { readonly folder: string; readonly program: string };
+
+/** The runner of a project that installs it at its root and is run from there. */
+export const AT_ROOT: Runner = { folder: "", program: PROGRAM };
+
+/**
+ * The oldest vitest that this tool runs. An older one does not know how it is told here to keep no
+ * module from one run to the next, and ends without running a test.
+ */
+const OLDEST_VITEST = 5;
+
+/** What stands between the numbers of a version. */
+const BETWEEN_NUMBERS = ".";
+
+/** The part of the package file of the runner that this tool reads. */
+const InstalledSchema = z.object({ version: z.string() });
+
+/** The version of the runner whose program is given, as its own package file says it. */
+function versionOf(root: string, program: string): string {
+  const file = join(root, dirname(program), PACKAGE_FILE);
+  return InstalledSchema.parse(JSON.parse(readFileSync(file).toString())).version;
+}
+
+/** A folder and every folder above it, the nearest first and the root, "", last. */
+function upFrom(folder: string): string[] {
+  const names = folder.split(BETWEEN_FOLDERS).filter(Boolean);
+  return [...names.map((_, above) => names.slice(0, names.length - above).join(BETWEEN_FOLDERS)), ""];
+}
+
+/**
+ * How the tests of a package are run, found in the project: with the runner that is installed
+ * nearest to the package, started in the nearest folder that tells it how to run, or at the root
+ * when no folder does. It fails, saying what to do, when no runner is installed, or one too old.
+ */
+export function runnerOf(root: string, inPackage: string): Runner {
+  const folders = upFrom(inPackage);
+  const whose = inPackage || "the project";
+  const program = folders.map((folder) => join(folder, PROGRAM)).find((path) => existsSync(join(root, path)));
+  if (program === undefined) {
+    throw new Error(
+      `No vitest is installed for ${whose}: ${PROGRAM} is in none of its folders up to ${root}. This tool runs the tests with vitest, and with no other runner. Install the packages of the project first.`,
+    );
+  }
+  const version = versionOf(root, program);
+  if (Number(version.split(BETWEEN_NUMBERS)[0]) < OLDEST_VITEST) {
+    throw new Error(
+      `The vitest that is installed for ${whose} is ${version}, and this tool runs the tests with vitest ${OLDEST_VITEST} or later. An older one does not know how it is told to keep nothing from one run to the next.`,
+    );
+  }
+  const told = folders.find((folder) => readdirSync(join(root, folder)).some((name) => SETUP.test(name)));
+  return { folder: told ?? "", program };
+}
 
 /** The file, in the copy, where the runner writes how many tests failed. Without it, nothing is known to have failed. */
 const COUNTS_FILE = ".boros-mutation-counts.json";
@@ -81,26 +150,29 @@ function failuresIn(file: string): number {
 }
 
 /**
- * Runs test files in a copy of the repository, and answers how the run ended. The run is a group
+ * Runs test files in a copy of the repository, and answers how the run ended. The files are given
+ * as paths from the root, and the runner is told them from the folder it is started in. The run is a group
  * of programs of its own, so that one that never ends can be ended whole. `node` is the program that
  * runs the runner: the one that runs this tool, unless a test names another.
  */
 export function runTests(
   copy: string,
-  files: readonly string[],
+  fromRoot: readonly string[],
   limits: Limits,
+  { folder, program }: Runner = AT_ROOT,
   node: string = process.execPath,
 ): Promise<TestRun> {
   const started = performance.now();
   const counts = join(copy, COUNTS_FILE);
   rmSync(counts, { force: true });
+  const files = fromRoot.map((file) => relative(folder, file));
   const asked = [...ONCE, `--outputFile.json=${counts}`, `--maxWorkers=${limits.workers}`, ...files];
   return new Promise((resolve) => {
     let output = "";
     let timedOut = false;
     const done = (ending: Ending): void => resolve({ ending, ms: performance.now() - started, output });
-    const runner = spawn(node, [join(copy, RUNNER), ...asked], {
-      cwd: copy,
+    const runner = spawn(node, [join(copy, program), ...asked], {
+      cwd: join(copy, folder),
       detached: true,
       // unobservable: a program gets a pipe where nothing else is named, so what it prints is kept either way
       stdio: ["ignore", "pipe", "pipe"],

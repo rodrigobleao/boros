@@ -2,8 +2,11 @@ import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+/** The folder of this repository, whose own settings some tests read. */
+export const HERE = fileURLToPath(new URL("../../../../", import.meta.url));
+
 /** The packages that are installed for this repository, which the small one borrows to run its tests. */
-const INSTALLED = fileURLToPath(new URL("../../../../node_modules", import.meta.url));
+const INSTALLED = join(HERE, "node_modules");
 
 /** The file of the small repository whose lines are tried. */
 export const PRICE = "packages/shop/src/price.ts";
@@ -27,7 +30,7 @@ export function unused(): string {
 `;
 
 const FILES: Readonly<Record<string, string>> = {
-  "package.json": '{ "name": "small", "private": true, "type": "module" }\n',
+  "package.json": '{ "name": "small", "private": true, "type": "module", "workspaces": ["packages/*"] }\n',
   "vitest.config.ts": `import { defineConfig } from "vitest/config";
 export default defineConfig({ test: { include: ["packages/**/src/**/*.test.ts"] } });
 `,

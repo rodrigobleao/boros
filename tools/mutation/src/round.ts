@@ -8,13 +8,13 @@ import {
   PLAIN_RUN_TIMEOUT_MS,
   PLAIN_RUNS,
   PROGRESS_EVERY,
-  TEST_SUFFIX,
   TIMEOUT_FACTOR,
   WORKERS_PER_COPY,
 } from "./constants.ts";
 import { changed, type Mutant } from "./mutant.ts";
 import { forget, marked, reached, reachKey } from "./reach.ts";
-import { endAll, type Limits, runTests } from "./tests.ts";
+import type { Settings } from "./settings.ts";
+import { endAll, type Limits, type Runner, runnerOf, runTests } from "./tests.ts";
 import { copyTree, packageOf, testFilesIn } from "./tree.ts";
 
 /** A file whose changed lines are tried, with its text as it is and the wrong changes to make to it. */
@@ -40,11 +40,12 @@ export type Round = {
   readonly failing: readonly Failing[];
 };
 
+/** A test file of a package, and how the tests of that package are run. */
+type Test = { readonly file: string; readonly inPackage: string; readonly runner: Runner };
+
 /** A test file that passes with the code as it is: how long it takes, and which scopes of the tried files it runs. */
-type Passing = {
+type Passing = Test & {
   readonly kind: "passing";
-  readonly file: string;
-  readonly inPackage: string;
   readonly ms: number;
   readonly reached: ReadonlySet<string>;
 };
@@ -103,17 +104,18 @@ function writeAll(
  * Runs one test file with the code as it is, marked, and notes which scopes it ran. A test that
  * fails now and then gets another run before it is left out.
  */
-async function plainRun(copy: Copy, file: string, inPackage: string): Promise<Passing | Failing> {
+async function plainRun(copy: Copy, test: Test): Promise<Passing | Failing> {
   let output = "";
   for (let run = 0; run < PLAIN_RUNS; run += 1) {
     forget(copy.marks);
-    const tests = await runTests(copy.dir, [file], { timeoutMs: PLAIN_RUN_TIMEOUT_MS, workers: 1 });
+    const limits = { timeoutMs: PLAIN_RUN_TIMEOUT_MS, workers: 1 };
+    const tests = await runTests(copy.dir, [test.file], limits, test.runner);
     if (tests.ending === "passed") {
-      return { kind: "passing", file, inPackage, ms: tests.ms, reached: reached(copy.marks) };
+      return { ...test, kind: "passing", ms: tests.ms, reached: reached(copy.marks) };
     }
     output = tests.output;
   }
-  return { kind: "failing", file, output };
+  return { kind: "failing", file: test.file, output };
 }
 
 /**
@@ -122,19 +124,15 @@ async function plainRun(copy: Copy, file: string, inPackage: string): Promise<Pa
  * back as they were at the end.
  */
 async function plainRound(
-  root: string,
   targets: readonly Target[],
   copies: readonly Copy[],
+  tests: readonly Test[],
 ): Promise<(Passing | Failing)[]> {
   writeAll(copies, targets, (target, index, copy) => {
     const scopes = target.mutants.map((mutant) => mutant.scope);
     return marked(target.text, scopes, index, copy.marks);
   });
-  const packages = [...new Set(targets.map((target) => packageOf(root, target.file)))];
-  const tests = packages.flatMap((inPackage) =>
-    testFilesIn(root, inPackage).map((file) => ({ file, inPackage })),
-  );
-  const done = await inTurns(tests, copies, (test, copy) => plainRun(copy, test.file, test.inPackage));
+  const done = await inTurns(tests, copies, (test, copy) => plainRun(copy, test));
   writeAll(copies, targets, (target) => target.text);
   return done;
 }
@@ -144,7 +142,7 @@ function nearness(test: string, source: string): number {
   // unobservable: how near a test is only decides which one is asked first, and the answer is the same
   if (dirname(test) !== dirname(source)) return 0;
   // unobservable: how near a test is only decides which one is asked first, and the answer is the same
-  return basename(test, TEST_SUFFIX).startsWith(basename(source, ".ts")) ? 2 : 1;
+  return basename(test).startsWith(basename(source, ".ts")) ? 2 : 1;
 }
 
 /**
@@ -169,6 +167,8 @@ export type Ways = {
   readonly patience?: Patience;
   /** The most copies that are tried at the same time. Four, when it is not said. */
   readonly mostCopies?: number | undefined;
+  /** What is true of the project: which files are its tests, and what a copy leaves behind. */
+  readonly settings: Settings;
 };
 
 /** A wrong change to try: the change, the text of its file, the place of the file among the targets, its package. */
@@ -201,10 +201,15 @@ export class RunnerBroke extends Error {
  * nothing of the change: it is started once more, and when it breaks again the round is over. Taking
  * that for a notice would let every wrong change through on a machine where the runner is broken.
  */
-async function notice(copy: Copy, tests: readonly Passing[], limits: Limits): Promise<boolean> {
+async function notice(
+  copy: Copy,
+  tests: readonly Passing[],
+  limits: Limits,
+  runner: Runner,
+): Promise<boolean> {
   const files = tests.map((test) => test.file);
-  const first = await runTests(copy.dir, files, limits);
-  const run = first.ending === "broke" ? await runTests(copy.dir, files, limits) : first;
+  const first = await runTests(copy.dir, files, limits, runner);
+  const run = first.ending === "broke" ? await runTests(copy.dir, files, limits, runner) : first;
   if (run.ending === "broke") throw new RunnerBroke(run.output);
   return run.ending !== "passed";
 }
@@ -225,9 +230,11 @@ async function tryOne(
   const path = join(copy.dir, mutant.file);
   writeFileSync(path, changed(text, mutant));
   try {
-    if (await notice(copy, [first], limitsFor([first], 1, patience))) return "noticed";
+    // The test files of one wrong change are of one package, and so are all run as the first one is.
+    if (await notice(copy, [first], limitsFor([first], 1, patience), first.runner)) return "noticed";
     if (others.length === 0) return "unnoticed";
-    const noticed = await notice(copy, others, limitsFor(others, WORKERS_PER_COPY, patience));
+    const limits = limitsFor(others, WORKERS_PER_COPY, patience);
+    const noticed = await notice(copy, others, limits, first.runner);
     return noticed ? "noticed" : "unnoticed";
   } finally {
     writeFileSync(path, text);
@@ -273,11 +280,16 @@ async function wrongRound(root: string, targets: readonly Target[], trial: Trial
  * scopes it ran. Then each wrong change meets only the test files that run its scope.
  *
  * Nothing of the repository is written: the changes are made in copies, which are removed at the
- * end. It fails when the test runner cannot be run, which says nothing of the code.
+ * end. It fails when the test runner cannot be run, or is not there, which says nothing of the code.
  */
 export async function tryAll(root: string, targets: readonly Target[], ways: Ways): Promise<Round> {
-  const { say, patience = PATIENCE, mostCopies = MAX_COPIES } = ways;
+  const { say, patience = PATIENCE, mostCopies = MAX_COPIES, settings } = ways;
   const wanted = targets.reduce((sum, target) => sum + target.mutants.length, 0);
+  const packages = [...new Set(targets.map((target) => packageOf(root, target.file)))];
+  const tests = packages.flatMap((inPackage) => {
+    const runner = runnerOf(root, inPackage);
+    return testFilesIn(root, inPackage, settings).map((file) => ({ file, inPackage, runner }));
+  });
   const home = mkdtempSync(join(tmpdir(), TEMP_PREFIX));
   // Told to stop, the round ends the test runs it started and takes its copies with it.
   const stop = (): void => {
@@ -292,12 +304,12 @@ export async function tryAll(root: string, targets: readonly Target[], ways: Way
       dir: join(home, String(index)),
       marks: join(home, `${index}.marks`),
     }));
-    for (const copy of copies) copyTree(root, copy.dir);
+    for (const copy of copies) copyTree(root, copy.dir, settings.notCopied);
     const many = count === 1 ? "1 copy" : `${count} copies`;
     say(
       `Running the tests of the packages on the code as it is, in ${many}, to see which code each one runs.`,
     );
-    const plain = await plainRound(root, targets, copies);
+    const plain = await plainRound(targets, copies, tests);
     const passing = plain.filter((test) => test.kind === "passing");
     const failing = plain.filter((test) => test.kind === "failing");
     const outcomes = await wrongRound(root, targets, { copies, passing, patience, say });

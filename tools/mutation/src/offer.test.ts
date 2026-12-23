@@ -2,9 +2,22 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { countIn, isTried, limited, offeredIn } from "./offer.ts";
-import { changedLines } from "./patch.ts";
-import { addingAll, writeIn } from "./testing/shop.ts";
+import {
+  countIn,
+  isNotRead,
+  isTried as isTriedIn,
+  limited,
+  type Offered,
+  offeredIn as offeredOf,
+} from "./offer.ts";
+import { type ChangedLines, changedLines } from "./patch.ts";
+import { settingsOf } from "./settings.ts";
+import { addingAll, HERE, writeIn } from "./testing/shop.ts";
+
+/** What this repository says of itself: the samples below are named as its own files are. */
+const SETTINGS = settingsOf(HERE);
+const isTried = (file: string): boolean => isTriedIn(file, SETTINGS);
+const offeredIn = (root: string, lines: ChangedLines): Offered => offeredOf(root, lines, SETTINGS);
 
 const root = mkdtempSync(join(tmpdir(), "boros-offer-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -33,6 +46,28 @@ describe("the code that is tried", () => {
     expect(isTried("lint-rules/fixtures/kernel/kernel.good.ts")).toBe(false);
     expect(isTried("src/loose.ts")).toBe(false);
     expect(isTried("packages/cli/src/data.json")).toBe(false);
+  });
+});
+
+describe("the code of a project that is not read", () => {
+  it("is what is written in JavaScript, or in a file of TypeScript of another kind, among the sources", () => {
+    for (const kind of ["js", "mjs", "cjs", "jsx", "tsx", "mts", "cts"]) {
+      expect(isNotRead(`packages/api/src/page.${kind}`, SETTINGS)).toBe(true);
+    }
+    expect(isNotRead("packages/api/src/page.ts", SETTINGS)).toBe(false);
+    expect(isNotRead("packages/api/src/page.json", SETTINGS)).toBe(false);
+    expect(isNotRead("packages/api/src/page.js.map", SETTINGS)).toBe(false);
+  });
+
+  it("is nothing outside the sources, no test, and nothing that only the tests use", () => {
+    expect(isNotRead("packages/cli/bin/boros.mjs", SETTINGS)).toBe(false);
+    expect(
+      isNotRead("packages/api/src/page.test.ts", { ...SETTINGS, tests: ["**/*.test.ts", "**/*.test.js"] }),
+    ).toBe(false);
+    expect(
+      isNotRead("packages/api/src/page.test.js", { ...SETTINGS, tests: ["**/*.test.ts", "**/*.test.js"] }),
+    ).toBe(false);
+    expect(isNotRead("packages/jobs/src/testing/silent.mjs", SETTINGS)).toBe(false);
   });
 });
 

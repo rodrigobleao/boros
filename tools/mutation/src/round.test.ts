@@ -5,6 +5,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { offeredIn } from "./offer.ts";
 import { changedLines } from "./patch.ts";
 import { type Round, tryAll, type Ways } from "./round.ts";
+import { settingsOf } from "./settings.ts";
 import { addingAll, makeBare, makeShop, namesCode, namesTest, PRICE, PRICE_TEST } from "./testing/shop.ts";
 
 /** A round runs a real test runner a few dozen times. */
@@ -38,9 +39,10 @@ const SHORT = { leastMs: 5_000, times: 4 };
 /** Tries every line of the price file of a small repository, and answers what was said meanwhile too. */
 async function roundIn(root: string, more: Partial<Ways> = {}): Promise<{ round: Round; said: string[] }> {
   const text = readFileSync(join(root, PRICE), "utf8");
-  const { targets } = offeredIn(root, changedLines(addingAll(PRICE, text)));
+  const settings = settingsOf(root);
+  const { targets } = offeredIn(root, changedLines(addingAll(PRICE, text)), settings);
   const said: string[] = [];
-  const ways = { say: (line: string) => said.push(line), patience: SHORT, mostCopies: 2, ...more };
+  const ways = { say: (line: string) => said.push(line), patience: SHORT, mostCopies: 2, settings, ...more };
   return { round: await tryAll(root, targets, ways), said };
 }
 
