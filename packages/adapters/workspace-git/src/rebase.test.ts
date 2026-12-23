@@ -1,8 +1,8 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
-import { StreamIdSchema } from "@boros/kernel";
+import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Bound, git, gitOutput } from "./git.ts";
 import { GitWorkspaces } from "./git-workspaces.ts";
@@ -209,5 +209,40 @@ describe("a workspace that a dead git left off its branch", () => {
     expect(after).toMatchObject({ branch: BRANCH, loose: "" });
     expect(outcome).toEqual({ kind: "rebased", head: after.head });
     expect(existsSync(join(checkout.workTree, "endpoint.txt"))).toBe(true);
+  });
+});
+
+describe("a workspace that is put on top of the trunk with what a gate left in it", () => {
+  it("loses it, so the round that follows judges the rebased commit and nothing else", async () => {
+    const { workspaces, sealed, checkout } = await behindTheTrunk();
+    const { workTree } = checkout;
+    // The project ignores what is installed, by the list that the repository keeps.
+    mkdirSync(join(project.repository, "info"), { recursive: true });
+    writeFileSync(join(project.repository, "info", "exclude"), "installed/\n");
+    mkdirSync(join(workTree, "installed"));
+    writeFileSync(join(workTree, "installed", "package.txt"), "of the machine\n");
+    mkdirSync(join(workTree, "reports", "nested"), { recursive: true });
+    writeFileSync(join(workTree, "reports", "coverage.txt"), "of an earlier round\n");
+    await gitOutput(join(workTree, "reports", "nested"), ["init", "--quiet"]);
+
+    const outcome = await workspaces.integrate(project, second, sealed);
+    if (outcome.kind !== "rebased") throw new Error(`The stream was not rebased: ${outcome.kind}.`);
+
+    expect(existsSync(join(workTree, "reports"))).toBe(false);
+    expect(existsSync(join(workTree, "installed", "package.txt"))).toBe(true);
+    const { commit } = await workspaces.candidate(project, second, EffectIdSchema.parse("round-2"));
+    const treeOf = (of: string) => commitAt(project.repository, `${of}^{tree}`);
+    expect(await treeOf(commit)).toBe(await treeOf(outcome.head));
+    expect(await commitAt(project.repository, `${commit}~1`)).toBe(outcome.head);
+  });
+
+  it("is not stopped by a file that was left at a path that the trunk adds", async () => {
+    const { workspaces, sealed, checkout } = await behindTheTrunk(waits(0).retries);
+    // The trunk took `model.txt` in from the other stream, and a gate left a file of that name here.
+    writeFileSync(join(checkout.workTree, "model.txt"), "left by a gate\n");
+
+    expect(await workspaces.integrate(project, second, sealed)).toMatchObject({ kind: "rebased" });
+    expect(readFileSync(join(checkout.workTree, "model.txt"), "utf8")).toBe("12\n");
+    expect((await settled(checkout)).loose).toBe("");
   });
 });

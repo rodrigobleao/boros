@@ -38,6 +38,22 @@ describe("a round of gates", () => {
     expect(checks.judged).toEqual([taken?.commit]);
   });
 
+  it("takes no candidate of a step whose files still hold conflict marks: it is refused before that", async () => {
+    const app = testApplication({ project });
+    app.world.onMarksLeft = () => [{ path: "prices.txt", line: 1, text: "<<<<<<< HEAD" }];
+    app.world.onRun = () => {
+      // The agent settles the files in its second run.
+      if (app.world.requests.length > 1) app.world.onMarksLeft = () => [];
+      return { kind: "succeeded", summary: "done" };
+    };
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    expect((await statusOf(app, stream)).status).toBe("merged");
+    expect(app.world.candidates.taken).toHaveLength(1);
+    expect(app.world.candidates.taken[0]?.patch).toBe("memory://stream-1/patch-after-2-runs");
+  });
+
   it("takes a new candidate when it follows another run, and reads that one", async () => {
     const checks = new FakeChecks();
     const app = testApplication({ project, checks, policy: believedAtOnce });

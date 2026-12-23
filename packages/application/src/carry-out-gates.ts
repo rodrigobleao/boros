@@ -44,8 +44,8 @@ function withCertainty(outcome: GateOutcome, gates: readonly GateSpec[]): GateOu
  *
  * The round judges one candidate, taken before anything of it runs: the gates are told what it
  * changes, a container gets a copy of its files, and the checks at the remote are sent that commit.
- * Sealing commits the same candidate, so what a gate or a setup command writes in the workspace
- * meanwhile is not committed behind the back of the gates.
+ * Sealing commits the same candidate and throws away what a gate or a setup command wrote in the
+ * workspace meanwhile, so nothing is committed behind the back of the gates.
  *
  * In the workspace, the setup comes first: what the run changed may need installing before it can
  * be checked. In a container the gates get the copy, and the container makes it ready by itself:

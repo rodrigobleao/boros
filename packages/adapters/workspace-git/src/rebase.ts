@@ -25,13 +25,17 @@ async function leftUnmerged(checkout: Bound): Promise<boolean> {
  * Puts a workspace back on the branch of its stream, with the files of the last commit of that
  * branch and nothing else. A rebase that stopped midway is given up first. One that failed at its
  * last move leaves the folder on no branch at all, which giving it up does not undo, so the folder
- * is told its branch again. Each of the three may have nothing to do, and none of them is trusted
+ * is told its branch again. A file that the commit does not hold and the project does not ignore
+ * is removed: what a gate left there is no part of the stream, and at a path that the trunk adds
+ * it would stop the rebase. Each of the four may have nothing to do, and none of them is trusted
  * to succeed: whoever calls this goes on, and finds out from what it does next.
  */
 export async function backOnBranch(checkout: Bound, branch: string): Promise<void> {
   await inside(checkout, ["rebase", "--abort"]);
   await inside(checkout, ["symbolic-ref", "HEAD", branchRef(branch)]);
   await inside(checkout, ["reset", "--hard", "--quiet"]);
+  // Twice forced: a repository that a gate created inside the workspace goes too.
+  await inside(checkout, ["clean", "-ffd"]);
 }
 
 /**

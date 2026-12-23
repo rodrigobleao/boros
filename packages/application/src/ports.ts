@@ -165,7 +165,7 @@ export interface Workspaces {
   /**
    * Commits the candidate of the last round of gates as one commit that boros makes, with a commit
    * that the run made by itself folded in, and answers the commit the branch is at. What was written
-   * since the candidate was taken stays uncommitted. With none kept, it commits what the workspace holds.
+   * since the candidate was taken is discarded. With none kept, it commits what the workspace holds.
    */
   seal(project: ProjectConfig, stream: StreamId, label: SealLabel): Promise<CommitId>;
   /** What the commit `head` of the stream changed since it left the trunk: the files, and how many lines. */

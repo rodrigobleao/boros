@@ -183,8 +183,10 @@ Everything that the round reads comes from that commit: the patch that the gates
 of the files for a container, and the commit that goes to the checks at the remote. Sealing the step
 commits that same candidate, and the branch goes to the new commit in one move. So what a gate or a
 setup command writes in the workspace while the round runs is in no commit behind the back of the
-gates. It stays in the workspace, uncommitted, and a later round that finds it there takes it and
-judges it.
+gates. It is no part of the work, and sealing throws it away: after a seal the workspace holds the
+sealed commit and nothing else, besides what the project ignores, such as the packages that were
+installed there. A stream that is put on top of the trunk is cleared the same way first, so the round
+that follows judges the commit that then enters the trunk, and nothing a gate left behind.
 
 A round that is asked again after a crash gets the candidate it took before, whatever was written in
 the workspace since: the candidate names its round. A new round takes a new one. The candidate is

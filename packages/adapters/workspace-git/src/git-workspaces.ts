@@ -9,9 +9,9 @@ import type {
   Workspaces,
 } from "@boros/application";
 import type { Change, CommitId, EffectId, IntegrationOutcome, StreamId } from "@boros/kernel";
-import { candidateOf, forget } from "./candidate.ts";
+import { candidateOf } from "./candidate.ts";
 import { changeSince } from "./changes.ts";
-import { checkoutAt, headOf, restoreLink } from "./checkout.ts";
+import { checkoutAt, restoreLink } from "./checkout.ts";
 import { exportTree } from "./export.ts";
 import { type Bound, branchRef, git, gitOutput, inside, outputInside } from "./git.ts";
 import { integrateStream } from "./integrate.ts";
@@ -21,7 +21,7 @@ import { writePatch } from "./patch.ts";
 import { REBASE_RETRIES, type Retries } from "./rebase.ts";
 import { followRemote, REMOTE_RETRIES, remoteOf } from "./remote.ts";
 import { replantOn } from "./replant.ts";
-import { sealOn } from "./seal.ts";
+import { sealOn, settled } from "./seal.ts";
 import { trackedFiles } from "./tracked.ts";
 
 /** Every stream works on its own branch, under this prefix. */
@@ -242,11 +242,8 @@ export class GitWorkspaces implements Workspaces {
     const branch = `${BRANCH_PREFIX}${stream}`;
     const trailer = trailerOf(stream, label);
     const lastMessage = await outputInside(checkout, ["log", "-1", "--format=%B"]);
-    if (lastMessage.split("\n").includes(trailer)) {
-      // The boros that sealed it may have died right after, with the candidate still kept.
-      await forget(project.repository, branch);
-      return headOf(checkout);
-    }
+    // The boros that sealed it may have died right after, before it left the workspace as a seal does.
+    if (lastMessage.split("\n").includes(trailer)) return settled(checkout, project.repository, branch);
     // A step ends in one commit, which boros makes, where the step began: a commit that the run made
     // by itself is folded in, and so is the commit of this same step from before a review.
     const base = await this.baseOf(checkout, project, stream, label.step);

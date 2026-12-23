@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
@@ -60,11 +60,15 @@ async function worked(of = stream): Promise<string> {
 }
 
 describe("what a gate writes in the workspace after the round took its candidate", () => {
-  it("is in nothing that the round reads, is not sealed, and stays in the workspace", async () => {
+  it("is in nothing that the round reads, is not sealed, and is gone once the step is sealed", async () => {
     const path = await worked();
     const { commit, patch } = await workspaces.candidate(project, stream, round);
     writeFileSync(join(path, "written-by-a-gate.txt"), "nobody was shown this\n");
     writeFileSync(join(path, "model.txt"), "a book, changed by a gate\n");
+    mkdirSync(join(path, "reports", "nested"), { recursive: true });
+    writeFileSync(join(path, "reports", "coverage.txt"), "all of it\n");
+    await gitOutput(join(path, "reports", "nested"), ["init", "--quiet"]);
+    writeFileSync(join(path, "installed.log"), "what the project ignores\n");
 
     const tree = await workspaces.export(project, stream, commit);
     await workspaces.offer(project, stream, commit);
@@ -79,9 +83,12 @@ describe("what a gate writes in the workspace after the round took its candidate
     expect(await filesOf(sealed)).toBe(".gitignore\nREADME.md\nmodel.txt");
     expect(await fileAt(project.repository, sealed, "model.txt")).toBe("a book");
     expect(await commitAt(project.repository, "boros/stream-1")).toBe(sealed);
-    // What the gate wrote is still there, for the next run to see, and no commit holds it.
-    expect(await gitOutput(path, ["status", "--porcelain"])).toBe("M model.txt\n?? written-by-a-gate.txt");
-    expect(readFileSync(join(path, "model.txt"), "utf8")).toBe("a book, changed by a gate\n");
+    // The workspace holds the sealed commit and nothing else, besides what the project ignores.
+    expect(await gitOutput(path, ["status", "--porcelain"])).toBe("");
+    expect(readFileSync(join(path, "model.txt"), "utf8")).toBe("a book\n");
+    expect(existsSync(join(path, "written-by-a-gate.txt"))).toBe(false);
+    expect(existsSync(join(path, "reports"))).toBe(false);
+    expect(readFileSync(join(path, "installed.log"), "utf8")).toBe("what the project ignores\n");
   });
 });
 
@@ -243,7 +250,6 @@ describe("a candidate that the repository keeps", () => {
     const sealed = await workspaces.seal(project, stream, label);
     expect((await git(project.repository, ["rev-parse", "--verify", "--quiet", KEPT])).ok).toBe(false);
     // Asked again with the candidate forgotten, the seal still commits once.
-    writeFileSync(join(path, "loose.txt"), "written after the seal\n");
     expect(await workspaces.seal(project, stream, label)).toBe(sealed);
     expect(await subjectsOf(project.repository, "boros/stream-1")).toEqual([
       "Add the book model",
@@ -253,7 +259,22 @@ describe("a candidate that the repository keeps", () => {
     writeFileSync(join(path, "endpoint.txt"), "GET /books\n");
     const second = await workspaces.seal(project, stream, { ...label, ask: 2, step: 1 });
     expect(await fileAt(project.repository, second, "endpoint.txt")).toBe("GET /books");
-    expect(await fileAt(project.repository, second, "loose.txt")).toBe("written after the seal");
+  });
+
+  it("leaves the workspace the same when the seal is asked again: what was written since is gone", async () => {
+    const path = await worked();
+    await workspaces.candidate(project, stream, round);
+    const sealed = await workspaces.seal(project, stream, label);
+    // The boros that sealed died before it cleared the workspace, or a gate wrote there since.
+    writeFileSync(join(path, "written-by-a-gate.txt"), "nobody was shown this\n");
+    writeFileSync(join(path, "model.txt"), "a book, changed by a gate\n");
+    writeFileSync(join(path, "installed.log"), "what the project ignores\n");
+
+    expect(await workspaces.seal(project, stream, label)).toBe(sealed);
+    expect(await gitOutput(path, ["status", "--porcelain"])).toBe("");
+    expect(readFileSync(join(path, "model.txt"), "utf8")).toBe("a book\n");
+    expect(existsSync(join(path, "written-by-a-gate.txt"))).toBe(false);
+    expect(existsSync(join(path, "installed.log"))).toBe(true);
   });
 
   it("is forgotten by the seal that is asked again, when the boros that sealed died before it forgot", async () => {
