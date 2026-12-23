@@ -19,6 +19,8 @@ export type VendorRuns = {
   readonly answered: () => VendorRun | Promise<VendorRun>;
   /** A run that this runtime goes on with until it is told to stop. */
   readonly lasting: () => VendorRun | Promise<VendorRun>;
+  /** A run whose program cannot be started, for a runtime that can be made to start one. */
+  readonly unopened?: () => VendorRun | Promise<VendorRun>;
   /**
    * An order to stop that was not given yet: `() => new AbortController()`. The application has
    * nothing of the platform, so the tests of the adapter bring it.
@@ -43,6 +45,20 @@ export function describeVendorRuntime(name: string, runs: VendorRuns): void {
       const report = await runtime.start(request, runs.order().signal);
       expect(RunReportSchema.safeParse(report).success).toBe(true);
       expect(report.ending.kind).toBe("answered");
+    });
+
+    it("puts off a run whose program could not be started, saying it did not open, at no cost", async () => {
+      if (runs.unopened === undefined) return;
+      const { runtime, request } = await runs.unopened();
+      const report = await runtime.start(request, runs.order().signal);
+      expect(RunReportSchema.safeParse(report).success).toBe(true);
+      const { ending } = report;
+      expect(ending).toMatchObject({ kind: "postponed", unopened: true });
+      expect(ending.kind === "postponed" ? ending.until : "no postponement").toBeUndefined();
+      const { inputTokens, cacheWriteTokens, cacheReadTokens, outputTokens, costMicroUsd } = report.usage;
+      expect([inputTokens, cacheWriteTokens, cacheReadTokens, outputTokens, costMicroUsd]).toEqual([
+        0, 0, 0, 0, 0,
+      ]);
     });
 
     it("ends when it is told to stop, as a run that failed", async () => {

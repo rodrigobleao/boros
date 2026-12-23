@@ -149,7 +149,7 @@ describe("an adapter that fails", () => {
       reason: "effect_failed",
       detail: "the disk is full",
     });
-    expect(troubles.told).toEqual([]);
+    expect(troubles.besidesRuntimes).toEqual([]);
   });
 });
 

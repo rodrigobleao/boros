@@ -1,7 +1,7 @@
 import { type Instant, InstantSchema, MAX_SUMMARY_CHARS, MS_PER_MINUTE } from "@boros/kernel";
 import type { Application, PendingEffect } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
-import type { Isolation, RunLimits, RunReport, RunRequest } from "./run-contract.ts";
+import type { Isolation, RunEnding, RunLimits, RunReport, RunRequest } from "./run-contract.ts";
 
 /**
  * What the two kinds of work that an agent does have in common: a run of a step and a review of a
@@ -56,9 +56,24 @@ export function limitsOf(app: Pick<Application, "policy">): RunLimits {
 }
 
 /**
+ * Whether a runtime opened for a run that was started, said as a trouble of that runtime. One that
+ * did not open fails no work of its own: its runs wait, as for a runtime out of quota, and whoever
+ * runs boros is the one who can mend it. The trouble is over at the next run that opens it.
+ */
+function tellOpening(app: Pick<Application, "troubles">, runtime: string, ending: RunEnding): void {
+  const about = `the runtime ${runtime}`;
+  const unopened = ending.kind === "postponed" && ending.unopened === true;
+  app.troubles.tell(
+    about,
+    unopened ? [`The runtime ${runtime} could not be opened, and its runs wait: ${ending.why}`] : [],
+  );
+}
+
+/**
  * The report of the work that an effect asked for, unless it already happened. If the process died
  * while an agent worked, the work is found again here and waited for: `request` is not even built,
- * so its workspace is not touched and nothing is paid twice.
+ * so its workspace is not touched and nothing is paid twice. A report found again is passed on and
+ * tells nothing: it says how the runtime was when the run started, not how it is now.
  */
 export async function reportOf(
   app: Application,
@@ -66,5 +81,9 @@ export async function reportOf(
   request: () => Promise<RunRequest>,
 ): Promise<RunReport> {
   const earlier = await app.runtime.resume({ stream: pending.stream, id: pending.id });
-  return earlier ?? (await app.runtime.start(await request()));
+  if (earlier !== undefined) return earlier;
+  const asked = await request();
+  const report = await app.runtime.start(asked);
+  tellOpening(app, asked.route.runtime, report.ending);
+  return report;
 }

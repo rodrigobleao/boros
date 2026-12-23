@@ -52,7 +52,7 @@ describe("the record of a stream that is over without being in the trunk", () =>
     expect(records.closed.get(stream)).toBe(CLASHED);
     expect(app.world.notices).toMatchObject([{ ending: "parked", reason: "attempts_exhausted" }]);
     // The opening and the closing each said that nothing is wrong with the record.
-    expect(troubles.told).toEqual([
+    expect(troubles.besidesRuntimes).toEqual([
       { about: ABOUT, wrong: [] },
       { about: ABOUT, wrong: [] },
     ]);
@@ -98,7 +98,7 @@ describe("the record of a stream that is over without being in the trunk", () =>
 
     expect((await statusOf(app, stream)).status).toBe("parked");
     expect(records.closings).toEqual([]);
-    expect(troubles.told).toEqual([]);
+    expect(troubles.besidesRuntimes).toEqual([]);
     expect(app.world.notices).toMatchObject([{ ending: "parked" }]);
   });
 
@@ -113,7 +113,7 @@ describe("the record of a stream that is over without being in the trunk", () =>
     expect(records.closings).toEqual([{ head: BRANCH, reason: CLASHED }]);
     expect(records.closed.has(stream)).toBe(false);
     expect(app.world.notices).toMatchObject([{ ending: "parked" }]);
-    expect(troubles.told.at(-1)).toEqual({
+    expect(troubles.besidesRuntimes.at(-1)).toEqual({
       about: ABOUT,
       wrong: [`The stream stream-1 is parked, and its record at the forge could not be closed. ${REFUSED}`],
     });
@@ -141,7 +141,7 @@ describe("the record of a stream that is over without being in the trunk", () =>
     ]);
     expect(records.closed.get(stream)).toBe(CLASHED);
     expect(app.world.notices).toMatchObject([{ ending: "parked" }]);
-    expect(troubles.told.filter((told) => told.about === ABOUT).slice(-2)).toEqual([
+    expect(troubles.besidesRuntimes.filter((told) => told.about === ABOUT).slice(-2)).toEqual([
       { about: ABOUT, wrong: [expect.stringContaining("could not be closed")] },
       { about: ABOUT, wrong: [] },
     ]);

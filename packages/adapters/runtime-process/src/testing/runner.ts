@@ -26,8 +26,15 @@ async function behave(word: string, request: RunRequest, stop: AbortSignal): Pro
   if (word === "die") process.kill(process.pid, "SIGKILL");
 }
 
+/** What a runtime says of a run whose program could not be started: it consumed nothing. */
+const UNOPENED: RunReport = {
+  ending: { kind: "postponed", why: "spawn claude ENOENT", unopened: true },
+  usage: NO_USAGE,
+};
+
 const runtime: VendorRuntime = {
   async start(request, stop): Promise<RunReport> {
+    if (request.instructions === "unopened") return UNOPENED;
     for (const word of request.instructions.split(" ")) await behave(word, request, stop);
     const usage = { ...NO_USAGE, outputTokens: 7, costMicroUsd: 1_000 };
     const answer = { status: "done", summary: request.instructions };

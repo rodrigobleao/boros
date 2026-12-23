@@ -34,6 +34,11 @@ export type RuntimeUnderTest = {
   readonly runtime: AgentRuntime;
   /** A request that this runtime carries out to a good end, under the given name. */
   readonly request: (id: string) => RunRequest;
+  /**
+   * A request, under the given name, for a run whose program cannot be started, for a runtime that
+   * can be made to start one. Its report is kept and found again, like that of any run that ended.
+   */
+  readonly unopened?: (id: string) => RunRequest;
 };
 
 /**
@@ -63,6 +68,16 @@ export function describeAgentRuntime(
       const report = await runtime.start(asked);
       const again = await runtime.resume(asked.run);
       if (again !== undefined) expect(again).toEqual(report);
+    });
+
+    it("says of a run whose program could not be started that it did not open, and says it again", async () => {
+      const { runtime, unopened } = await make();
+      if (unopened === undefined) return;
+      const asked = unopened("unopened");
+      const report = await runtime.start(asked);
+      expect(RunReportSchema.safeParse(report).success).toBe(true);
+      expect(report.ending).toMatchObject({ kind: "postponed", unopened: true });
+      expect(await runtime.resume(asked.run)).toEqual(report);
     });
 
     it("does not take one run for another", async () => {

@@ -39,7 +39,7 @@ describe("the record of a change at the forge of its project", () => {
     expect((await statusOf(app, stream)).status).toBe("merged");
     expect(records.asked).toEqual([]);
     expect(app.world.log.filter((line) => line.startsWith("offer"))).toEqual([]);
-    expect(troubles.told).toEqual([]);
+    expect(troubles.besidesRuntimes).toEqual([]);
   });
 
   it("is opened right before the trunk takes the change, from the branch that holds the verified commit", async () => {
@@ -64,7 +64,7 @@ describe("the record of a change at the forge of its project", () => {
       },
     ]);
     expect(records.asked[0]?.body).toContain("1. `Add the model`");
-    expect(troubles.told).toEqual([{ about: ABOUT, wrong: [] }]);
+    expect(troubles.besidesRuntimes).toEqual([{ about: ABOUT, wrong: [] }]);
   });
 
   it("is opened onto the branch that is the trunk at the remote, when the project names one", async () => {
@@ -94,7 +94,7 @@ describe("the record of a change at the forge of its project", () => {
 
     expect(await statusOf(app, stream)).toEqual({ status: "merged", commit: app.world.trunk });
     expect(records.asked).toHaveLength(1);
-    expect(troubles.told).toEqual([
+    expect(troubles.besidesRuntimes).toEqual([
       {
         about: ABOUT,
         wrong: [
@@ -116,7 +116,7 @@ describe("the record of a change at the forge of its project", () => {
 
     expect(await statusOf(app, stream)).toEqual({ status: "merged", commit: app.world.trunk });
     expect(records.asked).toEqual([]);
-    expect(troubles.told).toMatchObject([
+    expect(troubles.besidesRuntimes).toMatchObject([
       { about: ABOUT, wrong: [expect.stringMatching(/ The remote is away\.$/)] },
     ]);
   });

@@ -305,7 +305,7 @@ enters the trunk.
 
 A diagnosis and a planning of what is left are sessions like a run: they hold one of the places of the
 policy, count against the budget of the stream, are stopped when the stream is cancelled, and wait
-for their runtime when it is out of quota. The budget is checked before every rung. Taking a parked
+for their runtime when it is out of quota or could not be opened. The budget is checked before every rung. Taking a parked
 stream up again gives it every rung anew.
 
 A change that is committed is not started again. Once every step of a stream was sealed, a review
@@ -325,7 +325,10 @@ could not be made, a place where work is asked that could not be read, a pull re
 be opened, a stream whose log holds an event that cannot be read, a failure of the work of a boros
 that serves. No stream waits for them and no event tells
 of them, so the application says them through
-a port of their own, `Troubles`. It tells everything that is wrong with one thing at that moment, at
+a port of their own, `Troubles`. A runtime whose program could not be started, or ended before it
+said anything, is one too: no attempt is spent on it, its runs wait for the interval of the policy as
+for a runtime out of quota, and what the system said is told as a trouble of that runtime until a run
+opens it again. It tells everything that is wrong with one thing at that moment, at
 every pass, and nothing when all is well with it again. One adapter stands behind it, in the command
 line: it writes each trouble on the error output of boros once for as long as it lasts, and again when
 it was over and came back. It is not a log: what went well, and what boros is doing, are not said there.

@@ -142,7 +142,9 @@ export type RunRequest = z.infer<typeof RunRequestSchema>;
  * How a run ended, as its runtime tells it. `answered` carries what the agent answered, in the
  * shape that was asked: what the answer means is for the application to read, not for the runtime.
  * `postponed` means the runtime could not take the work, with the instant it takes work again when
- * the runtime knows it.
+ * the runtime knows it. `unopened` says why: the program of the runtime could not be started, or it
+ * ended before it said anything, and `why` is what the system said. Without it, the runtime opened
+ * and refused the work, as it does when it is out of quota.
  */
 export const RunEndingSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("answered"), answer: z.unknown() }),
@@ -151,6 +153,7 @@ export const RunEndingSchema = z.discriminatedUnion("kind", [
     kind: z.literal("postponed"),
     why: z.string().max(MAX_ENDING_CHARS),
     until: InstantSchema.optional(),
+    unopened: z.literal(true).optional(),
   }),
 ]);
 export type RunEnding = z.infer<typeof RunEndingSchema>;

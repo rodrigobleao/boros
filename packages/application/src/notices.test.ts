@@ -51,7 +51,7 @@ describe("the end of a stream", () => {
 
     expect(attempts).toBe(3);
     expect(app.world.notices).toHaveLength(1);
-    expect(troubles.told).toEqual([]);
+    expect(troubles.besidesRuntimes).toEqual([]);
   });
 
   it("is given up after three tries, and changes nothing of the stream: the work is in the trunk", async () => {
@@ -82,7 +82,7 @@ describe("the end of a stream", () => {
     await runUntilIdle(app);
 
     expect(ids).toHaveLength(3);
-    expect(troubles.told).toEqual([
+    expect(troubles.besidesRuntimes).toEqual([
       {
         about: `the effect ${ids[0]}`,
         wrong: [

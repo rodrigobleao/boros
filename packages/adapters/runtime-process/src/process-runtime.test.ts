@@ -50,6 +50,7 @@ async function ended(pid: number): Promise<boolean> {
 describeAgentRuntime("a runtime in a process of its own", () => ({
   runtime,
   request: (id) => runRequest({ path: root, id: `contract-${id}-${++cases}`, instructions: "nothing" }),
+  unopened: (id) => runRequest({ path: root, id: `contract-${id}-${++cases}`, instructions: "unopened" }),
 }));
 
 describe("a run in a process of its own", () => {
