@@ -13,6 +13,7 @@ import {
 import { describe, expect, it } from "vitest";
 import { START_OF_LOG } from "../cursor.ts";
 import type { Awaitable, PendingEffect, RecordedCommand, StoredEvent, WorkStore } from "../ports.ts";
+import { describeOpenStreams } from "./store-open-contract.ts";
 
 const organization = OrganizationIdSchema.parse("acme");
 const project = ProjectIdSchema.parse("shop");
@@ -94,6 +95,8 @@ export function describeWorkStore(
   open: () => Awaitable<WorkStore>,
   again: (store: WorkStore) => Awaitable<WorkStore>,
 ): void {
+  describeOpenStreams(name, open, again);
+
   describe(`${name}, as a log that is followed`, () => {
     it("gives the events of a project after a cursor, in the order they were recorded across its streams", async () => {
       const store = await open();
@@ -252,10 +255,7 @@ export function describeWorkStore(
 
     it("lists the streams of one project, and never those of another organization", async () => {
       const store = await open();
-      const elsewhere = {
-        ...event("stream-c", 1),
-        meta: { ...event("stream-c", 1).meta, project: ProjectIdSchema.parse("blog") },
-      };
+      const elsewhere = blogEvent("stream-c", 1);
       await store.transaction((tx) =>
         tx.append([event("stream-b", 1), rivalEvent("stream-r", 1), elsewhere, event("stream-a", 1)]),
       );

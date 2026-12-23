@@ -26,6 +26,7 @@ import {
   StreamIdSchema,
 } from "@boros/kernel";
 import { z } from "zod";
+import { OPEN_STREAMS, PENDING_EFFECTS } from "./open-streams.ts";
 import { BUSY_TIMEOUT_MS, MIGRATIONS, SCHEMA_VERSION } from "./schema.ts";
 
 const OriginSchema = z.object({ organization: OrganizationIdSchema, project: ProjectIdSchema });
@@ -102,10 +103,26 @@ class SqliteTransaction implements WorkTransaction {
     const insert = this.db.prepare(
       "insert into events (stream, sequence, organization, project, meta, body) values (?, ?, ?, ?, ?, ?)",
     );
+    // A stream that gets an event is open, at the place it had if it is known already.
+    const open = this.db.prepare(
+      "insert into streams (stream) values (?) on conflict (stream) do update set open = 1",
+    );
     for (const { meta, body } of events) {
       const { stream, sequence, organization, project } = meta;
       insert.run(stream, sequence, organization, project, JSON.stringify(meta), JSON.stringify(body));
+      open.run(stream);
     }
+  }
+
+  setOpen(stream: StreamId, open: boolean): void {
+    this.db.prepare("update streams set open = ? where stream = ?").run(open ? 1 : 0, stream);
+  }
+
+  openStreams(): StreamId[] {
+    return this.db
+      .prepare(OPEN_STREAMS)
+      .all()
+      .map((row) => StreamIdSchema.parse(StreamRowSchema.parse(row).stream));
   }
 
   enqueue(effects: readonly PendingEffect[]): void {
@@ -116,10 +133,7 @@ class SqliteTransaction implements WorkTransaction {
   }
 
   pendingEffects(): PendingEffect[] {
-    return this.db
-      .prepare("select id, stream, origin, body from effects where done = 0 order by position")
-      .all()
-      .map(toPendingEffect);
+    return this.db.prepare(PENDING_EFFECTS).all().map(toPendingEffect);
   }
 
   completeEffect(id: EffectId): void {

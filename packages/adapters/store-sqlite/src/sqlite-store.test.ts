@@ -13,7 +13,7 @@ import {
   StreamIdSchema,
 } from "@boros/kernel";
 import { afterAll, describe, expect, it } from "vitest";
-import { MIGRATIONS } from "./schema.ts";
+import { MIGRATIONS, SCHEMA_VERSION } from "./schema.ts";
 import { SqliteStore } from "./sqlite-store.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "boros-store-"));
@@ -134,7 +134,7 @@ describe("the store on disk", () => {
     store.close();
 
     const reopened = new DatabaseSync(file);
-    expect(reopened.prepare("pragma user_version").get()).toEqual({ user_version: 4 });
+    expect(reopened.prepare("pragma user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
     // Why an effect failed is no longer kept with it.
     const columns = reopened.prepare("select name from pragma_table_info('effects')").all();
     expect(columns.map((column) => column["name"])).toEqual([
@@ -149,7 +149,7 @@ describe("the store on disk", () => {
     reopened.close();
 
     // The database as it was is kept beside it, for the program that wrote it.
-    const kept = new DatabaseSync(`${file}.before-version-4`);
+    const kept = new DatabaseSync(`${file}.before-version-${SCHEMA_VERSION}`);
     expect(kept.prepare("pragma user_version").get()).toEqual({ user_version: 1 });
     expect(kept.prepare("select count(*) as events from events").get()).toEqual({ events: 1 });
     expect(kept.prepare("select last_failure from effects").all()).toEqual([{ last_failure: "no disk" }]);
@@ -180,7 +180,7 @@ describe("the store on disk", () => {
     store.close();
 
     // The database as it was is kept beside it, with the reasons that it held.
-    const kept = new DatabaseSync(`${file}.before-version-4`);
+    const kept = new DatabaseSync(`${file}.before-version-${SCHEMA_VERSION}`);
     expect(kept.prepare("pragma user_version").get()).toEqual({ user_version: 2 });
     expect(kept.prepare("select last_failure from effects order by position").all()).toEqual([
       { last_failure: "no disk" },
@@ -229,18 +229,18 @@ describe("the store on disk", () => {
     store.close();
 
     const reopened = new DatabaseSync(file);
-    expect(reopened.prepare("pragma user_version").get()).toEqual({ user_version: 4 });
+    expect(reopened.prepare("pragma user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
     const indexed = reopened.prepare("select name from pragma_index_info('events_of_project_in_order')");
     expect(indexed.all().map((column) => column["name"])).toEqual(["organization", "project", "position"]);
     reopened.close();
-    expect(existsSync(`${file}.before-version-4`)).toBe(true);
+    expect(existsSync(`${file}.before-version-${SCHEMA_VERSION}`)).toBe(true);
   });
 
   it("keeps no copy when there is nothing to change, or nothing to lose", () => {
     const file = newFile();
     new SqliteStore(file).close();
     new SqliteStore(file).close();
-    expect(existsSync(`${file}.before-version-4`)).toBe(false);
+    expect(existsSync(`${file}.before-version-${SCHEMA_VERSION}`)).toBe(false);
   });
 
   it("writes a copy of itself that is a whole database, while it stays open", async () => {

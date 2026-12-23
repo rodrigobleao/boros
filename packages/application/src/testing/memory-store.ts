@@ -17,6 +17,8 @@ type Tables = {
   commands: Map<CommandId, RecordedCommand>;
   events: StoredEvent[];
   effects: EffectRow[];
+  /** Whether each stream is open, in the order the streams were created. */
+  open: Map<StreamId, boolean>;
 };
 
 function copyOf(tables: Tables): Tables {
@@ -24,6 +26,7 @@ function copyOf(tables: Tables): Tables {
     commands: new Map(tables.commands),
     events: [...tables.events],
     effects: tables.effects.map((row) => ({ ...row })),
+    open: new Map(tables.open),
   };
 }
 
@@ -59,8 +62,13 @@ function transactionOver(draft: Tables): WorkTransaction {
         const taken = draft.events.some((e) => e.meta.stream === stream && e.meta.sequence === sequence);
         if (taken) throw new Error(`The stream ${stream} already has an event at ${sequence}.`);
         draft.events.push(event);
+        draft.open.set(stream, true);
       }
     },
+    setOpen: (stream, open) => {
+      if (draft.open.has(stream)) draft.open.set(stream, open);
+    },
+    openStreams: () => [...draft.open].filter(([, open]) => open).map(([stream]) => stream),
     enqueue: (effects) => {
       for (const pending of effects) draft.effects.push({ pending, done: false, failures: 0 });
     },
@@ -89,7 +97,7 @@ function transactionOver(draft: Tables): WorkTransaction {
  * suite as the store on disk, which is what makes it a fair substitute.
  */
 export class MemoryStore implements WorkStore {
-  private tables: Tables = { commands: new Map(), events: [], effects: [] };
+  private tables: Tables = { commands: new Map(), events: [], effects: [], open: new Map() };
   private readonly turns = new Turns();
 
   transaction<Value>(work: (tx: WorkTransaction) => Awaitable<Value>): Promise<Value> {

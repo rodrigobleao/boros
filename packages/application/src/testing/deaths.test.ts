@@ -56,6 +56,11 @@ const counted: [string, Call][] = [
 /** The calls that are no moment of death: the ones that only read, and a transaction of the store. */
 const notCounted: [string, Call][] = [
   ["a transaction of the store", (app) => app.store.transaction((tx) => tx.streams())],
+  ["a transaction that reads the open streams", (app) => app.store.transaction((tx) => tx.openStreams())],
+  [
+    "a transaction that says whether a stream is open",
+    (app) => app.store.transaction((tx) => tx.setOpen(stream, false)),
+  ],
   ["asking whether a run started", (app) => app.runtime.resume({ stream, id: round })],
   ["locating a workspace", (app) => app.workspaces.locate(TEST_PROJECT, stream)],
   ["reading the marks that are left", (app) => app.workspaces.marksLeft(TEST_PROJECT, stream)],

@@ -76,8 +76,25 @@ export interface WorkTransaction {
   recordCommand(command: RecordedCommand): Awaitable<void>;
   /** The events of a stream, in order. Empty when the stream does not exist. */
   eventsOf(stream: StreamId): Awaitable<StoredEvent[]>;
-  /** Adds events at the end of their streams. Refuses a sequence number that is already taken. */
+  /**
+   * Adds events at the end of their streams. Refuses a sequence number that is already taken. A
+   * stream that gets an event is open, until `setOpen` says otherwise: a stream that is wrongly
+   * taken for open is read once more, and one wrongly taken for ended would never move again.
+   */
   append(events: readonly StoredEvent[]): Awaitable<void>;
+  /**
+   * Says whether a stream is open: whether boros may still do something for it with no word from
+   * outside. The store keeps the answer beside the events and never reads an event to tell. The
+   * application says it in the transaction that appends the events of the stream, from the state
+   * that they give, and after it, so the two are recorded together or not at all. Of a stream with
+   * no event nothing is kept.
+   */
+  setOpen(stream: StreamId, open: boolean): Awaitable<void>;
+  /**
+   * The streams that are open, in the order they were created. Reading them costs what they are,
+   * however many streams ended before: it is what the work reads again and again.
+   */
+  openStreams(): Awaitable<StreamId[]>;
   enqueue(effects: readonly PendingEffect[]): Awaitable<void>;
   /** The effects that still wait to be carried out, the oldest first. */
   pendingEffects(): Awaitable<PendingEffect[]>;
