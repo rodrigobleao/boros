@@ -204,9 +204,10 @@ goes on alone, the next `boros run` finds it, and the stream reaches the trunk i
   on a commit for gates: boros offers the work on a branch `boros/checks/<stream>` and waits for them,
   as it waits for [the workflow of this repository](.github/workflows/verify.yml). A job that GitHub
   cancelled or could not start did not judge the work: boros asks GitHub to run it again, twice unless
-  `"reruns"` there says otherwise, and then stops the stream without charging the work. For that the
-  token has to be allowed to write the Actions of the repository. Without that right nothing is run
-  again, and the stream stops with what GitHub answered.
+  `"reruns"` there says otherwise, and then stops the stream without charging the work. To have a job
+  run again, a token whose rights are set repository by repository needs the right to write Actions,
+  and a token of the older kind the scope `repo`. Without it nothing is run again, and the stream
+  stops with what GitHub answered.
 - **Issues.** `"issues": { "repository": "acme/shop", "label": "boros", "authors": ["ana"] }`: an issue
   with that label, opened by one of those people, becomes the stream `issue-<number>`. boros says there
   that it took it and how it ended, and closes it when the work is in the trunk.
