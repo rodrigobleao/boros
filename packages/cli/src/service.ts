@@ -25,6 +25,15 @@ const AGENTS_FOLDER = ["Library", "LaunchAgents"] as const;
 /** What launchctl answers when asked to unload an agent that is not loaded: no such process, and no such service. */
 const NOT_LOADED_STATUSES: readonly (number | null)[] = [3, 113];
 
+/** How long install waits for launchd to forget the old agent: a reinstall that launchd refused worked a few seconds later. */
+export const OLD_AGENT_WAIT_MS = 5_000;
+
+/** The pause between two questions to launchd, and between two tries of loading: often enough not to wait long for nothing. */
+export const SERVICE_PAUSE_MS = 250;
+
+/** How many times install tries to load the agent before it says it failed: launchd that is still ending the old one takes a few. */
+export const LOAD_TRIES = 3;
+
 /** The bin of this copy of boros, found from this file, because the service does not start where the owner is. */
 const BOROS_BIN = fileURLToPath(new URL("../bin/boros.mjs", import.meta.url));
 
@@ -39,6 +48,8 @@ export type Machine = {
   readonly path: string | undefined;
   readonly say: (line: string) => void;
   readonly complain: (line: string) => void;
+  /** Blocks for that many milliseconds. The command stays synchronous, and a test does not sleep. */
+  readonly pause: (ms: number) => void;
 };
 
 /** What the owner gave on the command line. */
@@ -62,6 +73,9 @@ export function thisMachine(): Machine {
     path: process.env["PATH"],
     say: (line) => process.stdout.write(`${line}\n`),
     complain: (line) => process.stderr.write(`${line}\n`),
+    pause: (ms) => {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)), 0, 0, ms);
+    },
   };
 }
 
@@ -80,10 +94,34 @@ function target(machine: Machine): string {
   return `gui/${machine.uid}/${SERVICE_LABEL}`;
 }
 
-/** Unloads the agent. An agent that was not loaded is what a first install and a second removal find. */
-function unload(machine: Machine): Run | undefined {
-  const done = launchctl(machine, ["bootout", target(machine)]);
-  return done.status === 0 || NOT_LOADED_STATUSES.includes(done.status) ? undefined : done;
+/** Asks launchd to unload the agent, and answers what it said. */
+function unload(machine: Machine): Run {
+  return launchctl(machine, ["bootout", target(machine)]);
+}
+
+/** Whether launchd refused to unload. An agent that was not loaded is what a first install and a second removal find. */
+function refused(unloaded: Run): boolean {
+  return unloaded.status !== 0 && !NOT_LOADED_STATUSES.includes(unloaded.status);
+}
+
+/** Waits, up to a limit, until launchd no longer knows the agent it was told to unload: it may still be ending it, and then it refuses the new one. */
+function waitUntilForgotten(machine: Machine): void {
+  let waited = 0;
+  while (launchctl(machine, ["print", target(machine)]).status === 0 && waited < OLD_AGENT_WAIT_MS) {
+    machine.pause(SERVICE_PAUSE_MS);
+    waited += SERVICE_PAUSE_MS;
+  }
+}
+
+/** Loads the agent, trying again a few times: the run of the last try when every one failed, or undefined. */
+function load(machine: Machine, file: string): Run | undefined {
+  const bootstrap = ["bootstrap", `gui/${machine.uid}`, file];
+  let loaded = launchctl(machine, bootstrap);
+  for (let tries = 1; loaded.status !== 0 && tries < LOAD_TRIES; tries += 1) {
+    machine.pause(SERVICE_PAUSE_MS);
+    loaded = launchctl(machine, bootstrap);
+  }
+  return loaded.status === 0 ? undefined : loaded;
 }
 
 function fail(machine: Machine, what: string, run: Run): number {
@@ -144,18 +182,20 @@ function install(machine: Machine, settings: ServiceSettings): number {
       logFile: join(dataDir, SERVICE_LOG_FILE),
     }),
   );
-  const failedToUnload = unload(machine);
-  if (failedToUnload) return fail(machine, "could not unload the service", failedToUnload);
-  const loaded = launchctl(machine, ["bootstrap", `gui/${machine.uid}`, file]);
-  if (loaded.status !== 0) return fail(machine, "could not load the service", loaded);
+  const unloaded = unload(machine);
+  if (refused(unloaded)) return fail(machine, "could not unload the service", unloaded);
+  // Only an agent that was there can still be ending.
+  if (unloaded.status === 0) waitUntilForgotten(machine);
+  const failedToLoad = load(machine, file);
+  if (failedToLoad) return fail(machine, "could not load the service", failedToLoad);
   machine.say(`the service is installed: ${file}`);
   return EXIT_OK;
 }
 
 function remove(machine: Machine): number {
   const file = agentFile(machine);
-  const failedToUnload = unload(machine);
-  if (failedToUnload) return fail(machine, "could not unload the service", failedToUnload);
+  const unloaded = unload(machine);
+  if (refused(unloaded)) return fail(machine, "could not unload the service", unloaded);
   const was = existsSync(file);
   rmSync(file, { force: true });
   machine.say(was ? "the service is removed" : "there was nothing to remove");

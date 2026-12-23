@@ -1,4 +1,5 @@
 import { homedir } from "node:os";
+import { performance } from "node:perf_hooks";
 import { describe, expect, it, vi } from "vitest";
 import { LAUNCHCTL, SERVICE_LABEL, SERVICE_LOG_FILE, thisMachine } from "./service.ts";
 import { logFileOf, propertyList } from "./service-plist.ts";
@@ -75,6 +76,13 @@ describe("this machine", () => {
       execArgv: process.execArgv,
       path: process.env["PATH"],
     });
+  });
+
+  it("blocks for the pause it is asked for", () => {
+    const pause = 30;
+    const start = performance.now();
+    thisMachine().pause(pause);
+    expect(performance.now() - start).toBeGreaterThanOrEqual(pause);
   });
 
   it("says on the output and complains on the error output", () => {

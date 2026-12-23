@@ -3,7 +3,7 @@ import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { EXIT_FAILED, EXIT_OK, EXIT_USAGE } from "./constants.ts";
 import { DEFAULT_LISTEN } from "./serve.ts";
-import { LAUNCHCTL, SERVICE_LABEL, SERVICE_LOG_FILE } from "./service.ts";
+import { LAUNCHCTL, LOAD_TRIES, SERVICE_LABEL, SERVICE_LOG_FILE } from "./service.ts";
 import { serviceBench, UID } from "./testing/service-bench.ts";
 
 const BOROS = join(import.meta.dirname, "..", "bin", "boros.mjs");
@@ -28,9 +28,14 @@ describe("the program that talks to the system", () => {
 });
 
 describe("service install", () => {
-  it("writes the agent, unloads an older one and loads it", () => {
+  it("writes the agent, unloads an older one, sees that launchd forgot it and loads it", () => {
     expect(run("install")).toBe(EXIT_OK);
-    expect(bench.calls()).toEqual([`bootout gui/${UID}/${SERVICE_LABEL}`, `bootstrap gui/${UID} ${AGENT()}`]);
+    expect(bench.calls()).toEqual([
+      `bootout gui/${UID}/${SERVICE_LABEL}`,
+      `print gui/${UID}/${SERVICE_LABEL}`,
+      `bootstrap gui/${UID} ${AGENT()}`,
+    ]);
+    expect(bench.paused).toEqual([]);
     const list = readFileSync(AGENT(), "utf8");
     expect(list).toContain(`<string>${SERVICE_LABEL}</string>`);
     expect(strings(list, "ProgramArguments")).toEqual([
@@ -139,11 +144,13 @@ describe("service install", () => {
     expect(run("install", {}, { bootstrap: { code: 5, err: "no good" } })).toBe(EXIT_FAILED);
     expect(bench.complained).toEqual(["boros: could not load the service: no good"]);
     expect(bench.said).toEqual([]);
+    expect(bench.calls().filter((call) => call.startsWith("bootstrap"))).toHaveLength(LOAD_TRIES);
   });
 
   it("says the exit status when launchctl says nothing", () => {
     expect(run("install", {}, { bootstrap: { code: 7 } })).toBe(EXIT_FAILED);
     expect(bench.complained).toEqual(["boros: could not load the service: launchctl ended with 7"]);
+    expect(bench.calls().filter((call) => call.startsWith("bootstrap"))).toHaveLength(LOAD_TRIES);
   });
 
   it("refuses a project whose repository is a relative path, and changes nothing", () => {

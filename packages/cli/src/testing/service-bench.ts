@@ -9,18 +9,46 @@ export const UID = 501;
 
 export type Answer = { readonly code: number; readonly out?: string; readonly err?: string };
 
+/** One answer for every call of a verb, or one per call, the last repeating once the list runs out. */
+export type Answers = Readonly<Record<string, Answer | readonly Answer[]>>;
+
+/** What the fake says to `print` when a test gives no answer: launchd does not know the agent, so a plain install does not wait. */
+const UNKNOWN_TO_LAUNCHD: Answer = { code: 113 };
+
+function reply({ code, out = "", err = "" }: Answer): string {
+  return `printf '%s' '${out}'; printf '%s' '${err}' >&2; exit ${code}`;
+}
+
+/** A branch of the fake for one verb: it counts the calls of the verb in a file and answers the answer of that call. */
+function branch(folder: string, verb: string, answer: Answer | readonly Answer[]): string {
+  const list = Array.isArray(answer) ? answer : [answer];
+  const count = join(folder, `count-${verb}`);
+  const numbered = list.slice(0, -1).map((one, index) => `    ${index + 1}) ${reply(one)};;`);
+  const last = list.at(-1);
+  return [
+    `  ${verb})`,
+    `    n=$(( $(cat "${count}" 2>/dev/null || echo 0) + 1 )); echo "$n" > "${count}"`,
+    '    case "$n" in',
+    ...numbered,
+    ...(last === undefined ? [] : [`    *) ${reply(last)};;`]),
+    "    esac;;",
+  ].join("\n");
+}
+
 /** A temporary home, a fake launchctl that records its calls and answers as told, and what a command said. */
 export type ServiceBench = {
   folder: string;
   home: string;
   said: string[];
   complained: string[];
+  /** Every pause the command asked the machine for, in milliseconds. */
+  paused: number[];
   calls(): string[];
   agent(): string;
   run(
     action: string | undefined,
     settings?: Partial<ServiceSettings>,
-    answers?: Readonly<Record<string, Answer>>,
+    answers?: Answers,
     platform?: string,
     path?: string | null,
   ): number;
@@ -34,6 +62,7 @@ export function serviceBench(): ServiceBench {
     home: "",
     said: [],
     complained: [],
+    paused: [],
     calls() {
       const log = join(bench.folder, "calls.log");
       return existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : [];
@@ -45,10 +74,10 @@ export function serviceBench(): ServiceBench {
       return file;
     },
     run(action, settings = {}, answers = {}, platform = "darwin", path = "/usr/bin:/bin") {
-      const cases = Object.entries(answers).map(
-        ([verb, { code, out = "", err = "" }]) =>
-          `  ${verb}) printf '%s' '${out}'; printf '%s' '${err}' >&2; exit ${code};;`,
-      );
+      const given = Object.entries({ print: UNKNOWN_TO_LAUNCHD, ...answers });
+      // Each run counts from its first call, since the answers are given per run.
+      for (const [verb] of given) rmSync(join(bench.folder, `count-${verb}`), { force: true });
+      const cases = given.map(([verb, answer]) => branch(bench.folder, verb, answer));
       const program = join(bench.folder, "fake-launchctl");
       const log = join(bench.folder, "calls.log");
       writeFileSync(
@@ -75,6 +104,7 @@ export function serviceBench(): ServiceBench {
           path: path ?? undefined,
           say: (line) => bench.said.push(line),
           complain: (line) => bench.complained.push(line),
+          pause: (ms) => bench.paused.push(ms),
         },
       );
     },
@@ -85,6 +115,7 @@ export function serviceBench(): ServiceBench {
     mkdirSync(bench.home);
     bench.said = [];
     bench.complained = [];
+    bench.paused = [];
     bench.project("project.json");
   });
   afterEach(() => rmSync(bench.folder, { recursive: true, force: true }));
