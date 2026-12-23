@@ -9,6 +9,8 @@ Look for what those checks cannot see:
 - Something that leaves the project weaker: a secret in the code, input that is trusted without being checked, a check that was removed or loosened so that the change would pass.
 - Work beyond what was asked that changes behavior nobody asked to change.
 
+A first review is the only reading of the whole change: a later one checks what the first one found, and looks no further. So in a first review name every problem you can show. When the same mistake appears in several places, give it as one finding that lists every place.
+
 A finding needs evidence that someone else can check: a command you ran and what it printed, or the lines that contradict each other, with their file and line. A doubt that you cannot show is not a finding, so leave it out. Give at most ten findings, the most serious first.
 
 You cannot change files here. To try something out, run it in a way that writes nothing in this folder.

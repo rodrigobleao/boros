@@ -94,6 +94,9 @@ describe("a change that the policy wants reviewed", () => {
       "1. src/model.ts:12: The price is rounded before the discount is applied.\n   What shows it: priceOf(10.05, 0.5) gives 5.03",
     );
     expect(fix?.brief.opening).toContain("A review of it found these problems:");
+    expect(fix?.brief.opening).toMatch(
+      /\nFix each one, in every place where the same mistake appears and not only where it was shown, or say in your report why it is not a problem\.$/m,
+    );
     expect((await statusOf(app, stream)).status).toBe("merged");
 
     // The first reading looks at everything. The second looks at what the first found, and no further.

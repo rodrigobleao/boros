@@ -81,7 +81,12 @@ export function listed(findings: readonly Finding[]): string {
     .join("\n");
 }
 
-const FIX_EACH = "Fix each one, or say in your report why it is not a problem.";
+/**
+ * A finding shows a mistake in one place. The review that comes next checks what this one found
+ * and looks no further, so the same mistake left somewhere else would enter the trunk unseen.
+ */
+const FIX_EACH =
+  "Fix each one, in every place where the same mistake appears and not only where it was shown, or say in your report why it is not a problem.";
 
 /** What an agent does with work that was put on top of a trunk that changed the same lines. */
 const SETTLE_EACH = [
