@@ -1,12 +1,5 @@
-import type { Application, ProjectConfig, StoredEvent } from "@boros/application";
-import {
-  type Finding,
-  type Judges,
-  type Route,
-  type RunUsage,
-  type StreamId,
-  totalTokens,
-} from "@boros/kernel";
+import type { StoredEvent } from "@boros/application";
+import { type Finding, type Judges, type Route, type RunUsage, totalTokens } from "@boros/kernel";
 import { SHORT_COMMIT_CHARS } from "./constants.ts";
 import { costShown, durationShown, tokensShown } from "./format.ts";
 
@@ -30,21 +23,6 @@ const UNSEEN = /[\p{Cc}\p{Cf}]/gu;
 
 /** The step a person counts is one more than the index the kernel keeps. */
 const FIRST_STEP_NUMBER_OFFSET = 1;
-
-/**
- * Reads the events of a stream of a project. A stream with no events, or one that belongs to another
- * organization or project, is not found: undefined.
- */
-export async function eventsOfStream(
-  app: Application,
-  project: ProjectConfig,
-  stream: StreamId,
-): Promise<readonly StoredEvent[] | undefined> {
-  const history = await app.store.transaction((tx) => tx.eventsOf(stream));
-  const first = history[0]?.meta;
-  if (!first || first.organization !== project.organization || first.project !== project.id) return undefined;
-  return history;
-}
 
 /** Free text as one line: every run of white space, line breaks included, becomes one space. */
 function oneLine(text: string): string {

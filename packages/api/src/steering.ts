@@ -1,8 +1,8 @@
-import { type Steering, steer } from "@boros/application";
-import { CommandIdSchema, CommitIdSchema, type Rejection, SummarySchema } from "@boros/kernel";
+import { type Steering, tellStream } from "@boros/application";
+import { CommitIdSchema, type Rejection, SummarySchema } from "@boros/kernel";
 import { z } from "zod";
 import { OK } from "./constants.ts";
-import { derived, historyIn, projectOf, streamIn } from "./handlers.ts";
+import { askerOf, onceOf, readingIn, streamIn } from "./handlers.ts";
 import { conflict, notFound } from "./problem.ts";
 import type { Call, Reply } from "./route.ts";
 import { viewOf } from "./views.ts";
@@ -32,41 +32,31 @@ const REFUSALS: Readonly<Record<Rejection["reason"], string>> = {
  * Idempotency-Key header the same order sent twice is taken once. An order that the rules of the
  * stream refuse changes nothing, and the answer says why.
  */
-async function tell(call: Call, word: string, command: Steering): Promise<Reply> {
-  const { app } = call;
-  const project = projectOf(call);
+async function tell(call: Call, command: Steering): Promise<Reply> {
+  const asker = askerOf(call);
   const stream = streamIn(call);
-  await historyIn(call, stream);
-  const key = call.idempotencyKey;
-  const meta = {
-    id: CommandIdSchema.parse(key ? derived(call, key, `${word} ${stream}`) : app.ids.next()),
-    organization: project.organization,
-    project: project.id,
-    actor: call.caller,
-    issuedAt: app.clock.now(),
-  };
-  const result = await steer(app, meta, stream, command);
+  const result = await tellStream(call.app, asker, stream, command, onceOf(call));
   if (result.kind === "refused") throw notFound("stream");
   if (result.kind === "rejected") {
     const { reason, status } = result.rejection;
     throw conflict(`${REFUSALS[reason]} It is ${status}.`);
   }
   if (result.kind === "accepted") call.onWork();
-  return { status: OK, body: viewOf(await historyIn(call, stream)) };
+  return { status: OK, body: viewOf(await readingIn(call, stream)) };
 }
 
 export function cancelStream(call: Call): Promise<Reply> {
   const { why } = CancelSchema.parse(call.body);
-  return tell(call, "cancel", { type: "CancelStream", ...(why === undefined ? {} : { why }) });
+  return tell(call, { type: "CancelStream", ...(why === undefined ? {} : { why }) });
 }
 
 export function resumeStream(call: Call): Promise<Reply> {
-  return tell(call, "resume", { type: "ResumeStream" });
+  return tell(call, { type: "ResumeStream" });
 }
 
 export function authorizeStream(call: Call): Promise<Reply> {
   const { commit } = AuthorizeSchema.parse(call.body);
-  return tell(call, "authorize", {
+  return tell(call, {
     type: "AuthorizeStream",
     ...(commit === undefined ? {} : { head: commit }),
   });

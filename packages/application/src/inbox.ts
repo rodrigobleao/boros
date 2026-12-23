@@ -1,6 +1,6 @@
-import { type ActorId, type CommandId, type CommandMeta, IntentSchema, type StreamId } from "@boros/kernel";
+import { type ActorId, type CommandId, IntentSchema, type StreamId } from "@boros/kernel";
 import { clipTo } from "./ask-runtime.ts";
-import { handleCommand } from "./handle-command.ts";
+import { type Asker, recordRequest } from "./front.ts";
 import type { Application, WorkTransaction } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 
@@ -93,15 +93,9 @@ async function open(
   project: ProjectConfig,
   request: WaitingRequest,
 ): Promise<Standing> {
-  const meta: CommandMeta = {
-    id: request.command,
-    organization: project.organization,
-    project: project.id,
-    actor: { kind: "person", id: request.by },
-    issuedAt: app.clock.now(),
-  };
-  const command = { type: "OpenStream", intent: intentOf(request) } as const;
-  const result = await handleCommand(app, tx, meta, request.stream, command);
+  const asker: Asker = { project, actor: { kind: "person", id: request.by } };
+  const asked = { intent: intentOf(request), stream: request.stream };
+  const result = await recordRequest(app, tx, asker, request.command, asked);
   const first = (await tx.eventsOf(request.stream))[0]?.meta;
   const isItsStream =
     first?.causedBy === request.command &&

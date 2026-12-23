@@ -1,0 +1,125 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ProjectConfigSchema, streamOf } from "@boros/application";
+import {
+  type FakeEnding,
+  FakeInbox,
+  TEST_PROJECT,
+  testApplication,
+  waitingRequest,
+} from "@boros/application/testing";
+import { InstantSchema, StreamIdSchema } from "@boros/kernel";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { overview, RequestSchema, submit, tell, work } from "./commands.ts";
+import { CLOCK } from "./compose.ts";
+
+const intent = "Sell books in the shop.";
+const steps = [{ title: "Add the model", instructions: "Create the book model." }];
+const books = StreamIdSchema.parse("books");
+const BLOG = ProjectConfigSchema.parse({ ...TEST_PROJECT, id: "blog" });
+const owner = { kind: "person", id: "owner" };
+
+let dataDir: string;
+beforeEach(() => {
+  dataDir = mkdtempSync(join(tmpdir(), "boros-commands-"));
+});
+afterEach(() => rmSync(dataDir, { recursive: true, force: true }));
+
+describe("a request as it is written in a file", () => {
+  it("is the request that every entry point takes, and a key that boros does not know is left out", () => {
+    const written = { intent, stream: "books", steps, priority: "high" };
+    expect(RequestSchema.parse(written)).toEqual({ intent, stream: "books", steps });
+    expect(RequestSchema.parse({ intent })).toEqual({ intent });
+  });
+
+  it("brings a script as the instructions of its step", () => {
+    const script = { actions: [{ kind: "write", path: "model.txt", content: "a book\n" }] };
+    const request = RequestSchema.parse({ intent, steps: [{ title: "Add the model", script }] });
+    expect(request.steps).toEqual([{ title: "Add the model", instructions: JSON.stringify(script) }]);
+  });
+
+  it("is held to what a plan may be: a title of the length of a title, and at least one step", () => {
+    const long = [{ title: "x".repeat(121), instructions: "Create the book model." }];
+    expect(RequestSchema.safeParse({ intent, steps: long }).success).toBe(false);
+    expect(RequestSchema.safeParse({ intent, steps: [] }).success).toBe(false);
+    expect(RequestSchema.safeParse({ intent: "", steps }).success).toBe(false);
+  });
+});
+
+describe("the orders of the command line", () => {
+  it("are its owner's: a request gets a name from boros when it brings none, and a word reaches its stream", async () => {
+    const app = testApplication({});
+    const asked = await submit(app, TEST_PROJECT, RequestSchema.parse({ intent }));
+    expect(asked).toMatchObject({ stream: "id-1", result: { kind: "accepted" } });
+
+    expect(await tell(app, TEST_PROJECT, asked.stream, { type: "CancelStream" })).toMatchObject({
+      kind: "accepted",
+    });
+    const reading = await streamOf(app, TEST_PROJECT, asked.stream);
+    expect(reading?.history.map((event) => [event.body.type, event.meta.actor])).toEqual([
+      ["StreamOpened", owner],
+      ["StreamParked", owner],
+    ]);
+  });
+
+  it("reach no stream of another project", async () => {
+    const app = testApplication({});
+    await submit(app, BLOG, RequestSchema.parse({ intent, stream: "books" }));
+
+    expect(await tell(app, TEST_PROJECT, books, { type: "CancelStream" })).toEqual({ kind: "refused" });
+    expect((await streamOf(app, BLOG, books))?.state.status).toBe("queued");
+  });
+});
+
+describe("the overview", () => {
+  it("has one line for each stream of the projects of this boros, and none for a stream of another", async () => {
+    const app = testApplication({});
+    await submit(app, TEST_PROJECT, RequestSchema.parse({ intent, stream: "books", steps }));
+    await submit(app, BLOG, RequestSchema.parse({ intent, stream: "posts" }));
+    await submit(app, TEST_PROJECT, RequestSchema.parse({ intent, stream: "maps" }));
+
+    expect(await overview(app)).toEqual([
+      "books  ready, step 1 of 1, attempt 1",
+      "maps  waiting to be planned",
+    ]);
+    await work(app, dataDir);
+    expect(await overview(app)).toEqual([
+      expect.stringMatching(/^books {2}merged at [0-9a-f]{10} {2}\(1 session, /),
+      expect.stringMatching(/^maps {2}merged at [0-9a-f]{10} {2}\(2 sessions, /),
+    ]);
+  });
+});
+
+describe("working from the command line", () => {
+  /** How long the runtime of these tests is on hold. */
+  const HOLD_MS = 200;
+  const done: FakeEnding = { kind: "succeeded", summary: "done" };
+
+  it("takes in what is asked outside before it works, and leaves a stream whose runtime is on hold", async () => {
+    const inbox = new FakeInbox();
+    inbox.ask(TEST_PROJECT, waitingRequest(1, "Sell maps"));
+    const app = testApplication({ inbox, clock: CLOCK });
+    const until = InstantSchema.parse(Date.now() + HOLD_MS);
+    app.world.onRun = () => ({ kind: "postponed", until, why: "Out of quota." });
+
+    await work(app, dataDir);
+    expect(await overview(app)).toEqual([
+      expect.stringMatching(/^asked-1 {2}ready, step 1 of 1, attempt 1, waiting for fake until /),
+    ]);
+    expect(Date.now()).toBeLessThan(until);
+  });
+
+  it("sleeps until the runtime takes work again when it is told to wait, and then ends", async () => {
+    const app = testApplication({ clock: CLOCK });
+    const until = InstantSchema.parse(Date.now() + HOLD_MS);
+    app.world.onRun = () =>
+      app.world.requests.length > 1 ? done : { kind: "postponed", until, why: "Out of quota." };
+    await submit(app, TEST_PROJECT, RequestSchema.parse({ intent, stream: "books", steps }));
+
+    await work(app, dataDir, true);
+    expect(await overview(app)).toEqual([expect.stringMatching(/^books {2}merged at /)]);
+    expect(app.world.requests).toHaveLength(2);
+    expect(Date.now()).toBeGreaterThanOrEqual(until);
+  });
+});

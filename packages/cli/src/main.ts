@@ -6,11 +6,14 @@ import {
   type CommandResult,
   type ProjectConfig,
   ProjectConfigSchema,
+  reportOn,
   type Steering,
+  streamOf,
+  summaryOver,
 } from "@boros/application";
 import { CommitIdSchema, StreamIdSchema } from "@boros/kernel";
 import { backup, type Rehearsal, rehearse, restore } from "./backup.ts";
-import { overview, RequestSchema, report, reportLines, submit, tell, work } from "./commands.ts";
+import { overview, RequestSchema, reportLines, submit, tell, work } from "./commands.ts";
 import { CLOCK, compose } from "./compose.ts";
 import {
   ACCESS_FILE,
@@ -22,14 +25,14 @@ import {
   MAX_TOKEN_DAYS,
   USAGE,
 } from "./constants.ts";
-import { eventsOfStream, historyLines } from "./history.ts";
+import { historyLines } from "./history.ts";
 import { initialize } from "./init.ts";
 import { quotaLines } from "./quota.ts";
 import { addToken, DEFAULT_LISTEN, loadAccess, serve } from "./serve.ts";
 import { service, thisMachine } from "./service.ts";
 import { loadSettings } from "./settings.ts";
 import { stopAll } from "./stop.ts";
-import { summary, summaryLines } from "./summary.ts";
+import { summaryLines } from "./summary.ts";
 
 function readJson(path: string): unknown {
   return JSON.parse(readFileSync(path, "utf8"));
@@ -188,26 +191,26 @@ const COMMANDS: Readonly<Record<string, (asked: Asked) => Promise<number>>> = {
   serve: ({ asked, app }) => serveUntilTold(asked, app),
   async report({ asked, app, project }) {
     if (asked.days !== undefined && !(asked.days > 0)) return EXIT_USAGE;
-    const found = await report(app, project, asked.days);
+    const found = await reportOn(app, project, asked.days);
     for (const line of asked.json ? [JSON.stringify(found)] : reportLines(found)) say(line);
     return EXIT_OK;
   },
   async summary({ asked, app, project }) {
     const days = asked.days ?? DEFAULT_SUMMARY_DAYS;
     if (!(days > 0)) return EXIT_USAGE;
-    const found = await summary(app, project, days);
+    const found = await summaryOver(app, project, days);
     for (const line of asked.json ? [JSON.stringify(found)] : summaryLines(found)) say(line);
     return EXIT_OK;
   },
   async history({ asked, app, project }) {
     const stream = StreamIdSchema.safeParse(asked.argument);
     if (!stream.success) return EXIT_USAGE;
-    const found = await eventsOfStream(app, project, stream.data);
+    const found = await streamOf(app, project, stream.data);
     if (!found) {
       process.stderr.write(`boros: no stream ${stream.data} in project ${project.id}\n`);
       return EXIT_FAILED;
     }
-    for (const line of historyLines(found)) say(line);
+    for (const line of historyLines(found.history)) say(line);
     return EXIT_OK;
   },
   async backup({ asked, project }) {

@@ -1,32 +1,23 @@
-import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   type Application,
+  type Asked,
+  type Asker,
+  askForWork,
   type CommandResult,
-  handleCommand,
-  nextWake,
   type ProjectConfig,
-  reportOf,
-  runUntilIdle,
   type Steering,
-  sessionsOf,
-  stateOf,
-  steer,
-  stopStrays,
-  usageOf,
+  streamsOf,
+  tellStream,
   type WorkReport,
+  WorkRequestSchema,
+  workUntilTold,
 } from "@boros/application";
 import {
-  ActorSchema,
-  CommandIdSchema,
+  ActorIdSchema,
   type Hold,
-  InstantSchema,
-  IntentSchema,
-  MS_PER_DAY,
   PlanSchema,
-  type StreamCommand,
   type StreamId,
-  StreamIdSchema,
   type StreamState,
   totalTokens,
 } from "@boros/kernel";
@@ -39,59 +30,34 @@ import { Readings } from "./readings.ts";
 
 /**
  * A step as it is written in a request: what an agent is asked to do, in words. A step may bring a
- * script instead, which the scripted runtime follows without a model.
+ * script instead, which the scripted runtime follows without a model. The script travels as the
+ * instructions of its step.
  */
 const StepSchema = z.union([
   z.object({ title: z.string(), instructions: z.string() }).strict(),
-  z.object({ title: z.string(), script: ScriptSchema }).strict(),
+  z
+    .object({ title: z.string(), script: ScriptSchema })
+    .strict()
+    .transform(({ title, script }) => ({ title, instructions: JSON.stringify(script) })),
 ]);
 
 /**
- * A request as it is written in a file: what is wanted and, for whoever already knows them, the
- * steps to carry it out. A request without steps is planned by boros.
+ * A request as it is written in a file: the request that every entry point takes, where a step may
+ * bring a script. A request without steps is planned by boros.
  */
 export const RequestSchema = z.object({
-  stream: StreamIdSchema.optional(),
-  intent: IntentSchema,
-  steps: z.array(StepSchema).min(1).optional(),
+  ...WorkRequestSchema.shape,
+  steps: z.array(StepSchema).readonly().pipe(PlanSchema).optional(),
 });
 export type Request = z.infer<typeof RequestSchema>;
 
-export type Submission = {
-  readonly stream: StreamId;
-  readonly result: CommandResult;
-};
-
-/** What a request asks of a stream: to carry out the steps it brings, or to plan them first. */
-function commandOf(request: Request): StreamCommand {
-  const { intent, steps } = request;
-  if (!steps) return { type: "OpenStream", intent };
-  const plan = PlanSchema.parse(
-    steps.map((step) => ({
-      title: step.title,
-      instructions: "script" in step ? JSON.stringify(step.script) : step.instructions,
-    })),
-  );
-  return { type: "PlanStream", intent, plan };
+/** Who a command of this command line comes from, in a project: its owner. */
+function owner(project: ProjectConfig): Asker {
+  return { project, actor: { kind: "person", id: ActorIdSchema.parse(OWNER) } };
 }
 
-export async function submit(
-  app: Application,
-  project: ProjectConfig,
-  request: Request,
-): Promise<Submission> {
-  const stream = request.stream ?? StreamIdSchema.parse(randomUUID());
-  const meta = {
-    id: CommandIdSchema.parse(app.ids.next()),
-    organization: project.organization,
-    project: project.id,
-    actor: ActorSchema.parse({ kind: "person", id: OWNER }),
-    issuedAt: app.clock.now(),
-  };
-  const result = await app.store.transaction((tx) =>
-    handleCommand(app, tx, meta, stream, commandOf(request)),
-  );
-  return { stream, result };
+export function submit(app: Application, project: ProjectConfig, request: Request): Promise<Asked> {
+  return askForWork(app, owner(project), request);
 }
 
 /**
@@ -104,14 +70,7 @@ export function tell(
   stream: StreamId,
   command: Steering,
 ): Promise<CommandResult> {
-  const meta = {
-    id: CommandIdSchema.parse(app.ids.next()),
-    organization: project.organization,
-    project: project.id,
-    actor: ActorSchema.parse({ kind: "person", id: OWNER }),
-    issuedAt: app.clock.now(),
-  };
-  return steer(app, meta, stream, command);
+  return tellStream(app, owner(project), stream, command);
 }
 
 /**
@@ -121,16 +80,12 @@ export function tell(
 export async function work(app: Application, dataDir: string, wait = false): Promise<void> {
   const lock = await acquireInstanceLock(dataDir);
   try {
-    // What a boros that died left under way for a stream that no longer waits for it is ended first.
-    await stopStrays(app);
-    // What was asked of the projects outside boros is taken in before the work starts.
-    await new Readings(app).read();
-    for (;;) {
-      await runUntilIdle(app);
-      const wake = wait ? await nextWake(app) : undefined;
-      if (wake === undefined) return;
-      await sleep(Math.max(0, wake - app.clock.now()));
-    }
+    await workUntilTold(app, {
+      // What was asked of the projects outside boros is taken in before the work starts.
+      before: () => new Readings(app).read(),
+      // The sleep answers that there is work again. With nothing to sleep for, the work is over.
+      wait: (ms) => wait && ms !== undefined && sleep(ms, true),
+    });
   } finally {
     lock.release();
   }
@@ -166,31 +121,19 @@ function describeState(state: StreamState): string {
   }
 }
 
-/** One line per stream, in the order they were created: where it is, and what its sessions consumed. */
-export function overview(app: Application): Promise<string[]> {
-  return app.store.transaction(async (tx) => {
-    const lines: string[] = [];
-    for (const stream of await tx.streams()) {
-      const history = await tx.eventsOf(stream);
-      const sessions = sessionsOf(history);
-      const consumed = sessions === 0 ? "" : `  (${usageShown(sessions, usageOf(history))})`;
-      lines.push(`${stream}  ${describeState(stateOf(history))}${consumed}`);
+/**
+ * One line per stream of the projects of this boros, in the order they were created: where it is,
+ * and what its sessions consumed.
+ */
+export async function overview(app: Application): Promise<string[]> {
+  const lines: string[] = [];
+  for (const project of app.projects.all()) {
+    for (const { id, state, sessions, usage } of await streamsOf(app, project)) {
+      const consumed = sessions === 0 ? "" : `  (${usageShown(sessions, usage)})`;
+      lines.push(`${id}  ${describeState(state)}${consumed}`);
     }
-    return lines;
-  });
-}
-
-/** The report of the work of a project, over the last days when a number of them is given. */
-export async function report(app: Application, project: ProjectConfig, days?: number): Promise<WorkReport> {
-  const since =
-    days === undefined ? undefined : InstantSchema.parse(Math.max(0, app.clock.now() - days * MS_PER_DAY));
-  const histories = await app.store.transaction(async (tx) => {
-    const all = [];
-    const origin = { organization: project.organization, project: project.id };
-    for (const stream of await tx.streamsOf(origin)) all.push(await tx.eventsOf(stream));
-    return all;
-  });
-  return reportOf(histories, since);
+  }
+  return lines;
 }
 
 const shown = (value: number | undefined, show: (value: number) => string) =>

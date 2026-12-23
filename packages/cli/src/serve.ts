@@ -1,12 +1,13 @@
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import { type AccessFile, AccessFileSchema, createApi, mintToken, TokenAccess } from "@boros/api";
-import { type Application, type Clock, nextWake, runUntilIdle, stopStrays } from "@boros/application";
+import { type Application, type Clock, workUntilTold } from "@boros/application";
 import { InstantSchema, MS_PER_DAY } from "@boros/kernel";
 import { parse, stringify } from "yaml";
 import { VERSION } from "./constants.ts";
 import { acquireInstanceLock } from "./instance-lock.ts";
 import { READING_EVERY_MS, Readings } from "./readings.ts";
+import { Wakes } from "./wakes.ts";
 
 /** Only the owner of the file reads and writes it: it says who may call the API. */
 const ACCESS_FILE_MODE = 0o600;
@@ -42,50 +43,6 @@ export function addToken(path: string, asked: TokenRequest, clock: Clock): strin
   writeFileSync(path, stringify({ tokens: [...file.tokens, entry] }), { mode: ACCESS_FILE_MODE });
   chmodSync(path, ACCESS_FILE_MODE);
   return token;
-}
-
-/**
- * Works whenever there is something to do: when it is told so, and when a runtime that could not
- * take work takes it again. One round at a time: a call that arrives during a round asks for
- * another one after it.
- */
-class Worker {
-  private readonly app: Application;
-  private readonly onFailure: (error: unknown) => void;
-  private round: Promise<void> | undefined;
-  private again = false;
-  private timer: NodeJS.Timeout | undefined;
-
-  constructor(app: Application, onFailure: (error: unknown) => void) {
-    this.app = app;
-    this.onFailure = onFailure;
-  }
-
-  wake(): void {
-    if (this.round) {
-      this.again = true;
-      return;
-    }
-    this.round = this.work().finally(() => {
-      this.round = undefined;
-    });
-  }
-
-  stop(): void {
-    clearTimeout(this.timer);
-  }
-
-  private async work(): Promise<void> {
-    clearTimeout(this.timer);
-    do {
-      this.again = false;
-      await runUntilIdle(this.app).catch(this.onFailure);
-    } while (this.again);
-    const at = await nextWake(this.app);
-    if (at === undefined) return;
-    this.timer = setTimeout(() => this.wake(), Math.max(0, at - this.app.clock.now()));
-    this.timer.unref();
-  }
 }
 
 function listening(server: Server, host: string, port: number): Promise<string> {
@@ -126,31 +83,38 @@ export async function serve(
   const report = (error: unknown) => {
     process.stderr.write(`boros: ${error instanceof Error ? error.message : String(error)}\n`);
   };
-  const worker = new Worker(app, report);
+  const wakes = new Wakes();
   const server = createApi({
     app,
     access: new TokenAccess(access, app.clock),
     version: VERSION,
-    onWork: () => worker.wake(),
+    onWork: () => wakes.wake(),
     onFailure: report,
   });
+  const door = Promise.withResolvers<Serving>();
+  const working = workUntilTold(app, {
+    // The door opens once what a boros that died left under way is ended, and before the work.
+    before: async () => {
+      const url = await listening(server, host, port);
+      // What is asked of the projects outside boros is read now and then, and wakes the work.
+      const readings = new Readings(app).every(readingEveryMs, () => wakes.wake());
+      door.resolve({
+        url,
+        close: async () => {
+          readings.stop();
+          wakes.close();
+          server.closeAllConnections();
+          await new Promise((resolve) => server.close(resolve));
+          lock.release();
+        },
+      });
+    },
+    wait: (ms) => wakes.wait(ms),
+    onFailure: report,
+  });
+  working.catch(door.reject);
   try {
-    // What a boros that died left under way for a stream that no longer waits for it is ended first.
-    await stopStrays(app);
-    const url = await listening(server, host, port);
-    worker.wake();
-    // What is asked of the projects outside boros is read now and then, and wakes the work.
-    const readings = new Readings(app).every(readingEveryMs, () => worker.wake());
-    return {
-      url,
-      close: async () => {
-        readings.stop();
-        worker.stop();
-        server.closeAllConnections();
-        await new Promise((resolve) => server.close(resolve));
-        lock.release();
-      },
-    };
+    return await door.promise;
   } catch (error) {
     lock.release();
     throw error;

@@ -1,9 +1,18 @@
-import { reportOf } from "@boros/application";
+import { spawnSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { reportOf, reportOn, summaryOver, WorkReportSchema } from "@boros/application";
+import { InstantSchema } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { overview, report, reportLines, submit, work } from "./commands.ts";
+import { overview, reportLines, submit, work } from "./commands.ts";
 import { compose } from "./compose.ts";
-import { summary, summaryLines } from "./summary.ts";
-import { installTestProject, requestOf, type TestInstallation } from "./testing/installation.ts";
+import { summaryLines } from "./summary.ts";
+import {
+  installTestProject,
+  requestOf,
+  TEST_POLICY_FILE,
+  type TestInstallation,
+} from "./testing/installation.ts";
 
 /** These tests run real git, a real database and real commands. Each one may take a few seconds. */
 const TIMEOUT_MS = 30_000;
@@ -30,7 +39,7 @@ describe("the report of a project, with real git and a real database", () => {
         await submit(app, project, books);
         await work(app, installed.dataDir);
         expect(await overview(app)).toEqual([expect.stringMatching(/^books {2}merged at /)]);
-        expect(reportLines(await report(app, project))).toEqual([
+        expect(reportLines(await reportOn(app, project))).toEqual([
           "streams   1: 1 merged, 0 under way, 0 parked",
           expect.stringMatching(/^median {4}2 sessions, 0 tokens, \$0\.00, \d+s to the trunk$/),
           "reviews   0 changes read, 0 approved at the first reading",
@@ -40,8 +49,8 @@ describe("the report of a project, with real git and a real database", () => {
           "gates     0 refusals asked again, 0 of them did not repeat",
           "spent     0 tokens, $0.00",
         ]);
-        expect((await report(app, project, 7)).streams).toBe(1);
-        const summarized = await summary(app, project, 1);
+        expect((await reportOn(app, project, 7)).streams).toBe(1);
+        const summarized = await summaryOver(app, project, 1);
         expect(summarized.merged).toEqual([expect.objectContaining({ stream: "books" })]);
         const [merged] = summarized.merged;
         expect(summaryLines(summarized)).toContain(
@@ -60,4 +69,38 @@ describe("the report of a project, as a person reads it", () => {
     const lines = reportLines({ ...reportOf([]), gatesAskedAgain: 3, gateRefusalsNotRepeated: 2 });
     expect(lines).toContain("gates     3 refusals asked again, 2 of them did not repeat");
   });
+});
+
+describe("the report of a project, asked of the command line", () => {
+  const BOROS = join(import.meta.dirname, "..", "bin", "boros.mjs");
+  const DAY_MS = 86_400_000;
+  const asked = ["--project", "project.json", "--data", "data", "--policy", "policy.yaml"];
+
+  function boros(...args: string[]) {
+    const flags = ["--disable-warning=ExperimentalWarning"];
+    return spawnSync(process.execPath, [...flags, BOROS, "report", ...args, ...asked], {
+      cwd: installed.folder,
+      encoding: "utf8",
+    });
+  }
+
+  it(
+    "covers all the work, or the streams that began in the last days when it is told how many",
+    async () => {
+      const { folder, project } = installed;
+      writeFileSync(join(folder, "project.json"), JSON.stringify({ ...project, repository: "project.git" }));
+      writeFileSync(join(folder, "policy.yaml"), TEST_POLICY_FILE);
+      // A stream that was asked for three days ago, by a boros whose clock says so.
+      const app = compose(installed);
+      const clock = { now: () => InstantSchema.parse(Date.now() - 3 * DAY_MS) };
+      await submit({ ...app, clock }, project, books);
+      await app.store.close();
+
+      const streamsIn = (...days: string[]) =>
+        WorkReportSchema.parse(JSON.parse(boros("--json", ...days).stdout)).streams;
+      expect([streamsIn(), streamsIn("--days", "1"), streamsIn("--days", "7")]).toEqual([1, 0, 1]);
+      expect(boros().stdout.split("\n")[0]).toBe("streams   1: 0 merged, 1 under way, 0 parked");
+    },
+    TIMEOUT_MS,
+  );
 });

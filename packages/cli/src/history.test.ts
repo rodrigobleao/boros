@@ -1,11 +1,6 @@
-import { ProjectConfigSchema, type StoredEvent } from "@boros/application";
-import { MemoryStore, testApplication } from "@boros/application/testing";
-import { type StreamEvent, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { eventsOfStream, historyLines } from "./history.ts";
-import { COMMIT, FIRST_MS, listed, STEP_MS, STREAM, stored, USAGE } from "./testing/stored-events.ts";
-
-const OTHER_STREAM = StreamIdSchema.parse("elsewhere");
+import { historyLines } from "./history.ts";
+import { COMMIT, FIRST_MS, listed, STEP_MS, USAGE } from "./testing/stored-events.ts";
 
 describe("the history of a stream as lines", () => {
   it("makes one line per event, in order, each starting with its time", () => {
@@ -146,41 +141,5 @@ describe("the history of a stream as lines", () => {
     );
     expect(line).toContain("stream planned in 2 steps: Add books");
     expect(line).toContain("consumed");
-  });
-});
-
-describe("reading the history of a stream of a project", () => {
-  const project = ProjectConfigSchema.parse({
-    id: "shop",
-    organization: "acme",
-    repository: "/tmp/shop",
-    trunk: "main",
-  });
-
-  async function appWith(events: StoredEvent[]) {
-    const app = testApplication({ store: new MemoryStore() });
-    await app.store.transaction((tx) => tx.append(events));
-    return app;
-  }
-
-  it("finds the events of the stream in order", async () => {
-    const events: StreamEvent[] = [{ type: "StreamOpened", intent: "Add books" }];
-    const app = await appWith(events.map((body, index) => stored(body, index + 1)));
-    expect(await eventsOfStream(app, project, STREAM)).toHaveLength(1);
-  });
-
-  it("does not find a stream that has no events", async () => {
-    const app = await appWith([]);
-    expect(await eventsOfStream(app, project, STREAM)).toBeUndefined();
-  });
-
-  it("does not find a stream of another project or of another organization", async () => {
-    const body = { type: "StreamOpened", intent: "Add books" };
-    const app = await appWith([
-      stored(body, 1, { stream: OTHER_STREAM, project: "blog" }),
-      stored(body, 1, { stream: StreamIdSchema.parse("foreign"), organization: "other" }),
-    ]);
-    expect(await eventsOfStream(app, project, OTHER_STREAM)).toBeUndefined();
-    expect(await eventsOfStream(app, project, StreamIdSchema.parse("foreign"))).toBeUndefined();
   });
 });

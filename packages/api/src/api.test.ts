@@ -1,5 +1,6 @@
 import { WorkReportSchema, WorkSummarySchema } from "@boros/application";
 import { TEST_PROJECT } from "@boros/application/testing";
+import { InstantSchema } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { SubmittedSchema } from "./handlers.ts";
@@ -211,6 +212,17 @@ describe("the report of a project", () => {
     const none = await read(served.call("ana", "GET", "/v1/projects/blog/report"), WorkReportSchema);
     expect(none).toMatchObject({ streams: 0, merged: 0 });
     expect((await served.call("ana", "GET", `${shop}/report?days=0`)).status).toBe(400);
+  });
+
+  it("covers the streams that began in the last days, when it is told how many", async () => {
+    await served.call("ana", "POST", `${shop}/requests`, request);
+    const { now } = served.app.clock;
+    served.app.clock.now = () => InstantSchema.parse(now() + 2 * 86_400_000);
+    await served.call("ana", "POST", `${shop}/requests`, request);
+
+    const streamsIn = async (query: string) =>
+      (await read(served.call("ana", "GET", `${shop}/report${query}`), WorkReportSchema)).streams;
+    expect([await streamsIn(""), await streamsIn("?days=1"), await streamsIn("?days=3")]).toEqual([2, 1, 2]);
   });
 });
 

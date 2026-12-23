@@ -1,6 +1,22 @@
 export type { Candidate } from "./candidate.ts";
-export { type CommandResult, handleCommand } from "./handle-command.ts";
-export { madeBy, sessionsOf, stateOf, usageOf } from "./history.ts";
+export {
+  type Asked,
+  type Asker,
+  askForWork,
+  type Once,
+  reportOn,
+  type Shift,
+  type StreamReading,
+  streamOf,
+  streamsOf,
+  summaryOver,
+  tellStream,
+  type WorkRequest,
+  WorkRequestSchema,
+  workUntilTold,
+} from "./front.ts";
+export type { CommandResult } from "./handle-command.ts";
+export { madeBy, stateOf } from "./history.ts";
 export { type Inbox, takeIn, type WaitingRequest } from "./inbox.ts";
 export { type Notice, NoticeSchema, noticeOf } from "./notice.ts";
 export type {
@@ -38,7 +54,7 @@ export {
 export type { RemoteChecks } from "./remote-checks.ts";
 export { reportOf, type WorkReport, WorkReportSchema } from "./report.ts";
 export { reviewBriefOf } from "./review-brief.ts";
-export { nextWake, runUntilIdle } from "./run.ts";
+export { runUntilIdle } from "./run.ts";
 export {
   type Brief,
   BriefSchema,
@@ -57,8 +73,7 @@ export {
   RunRequestSchema,
   RunVerdictSchema,
 } from "./run-contract.ts";
-export { type Steering, steer } from "./steer.ts";
-export { summaryOf, type WorkSummary, WorkSummarySchema } from "./summary.ts";
+export type { Steering } from "./steer.ts";
+export { type WorkSummary, WorkSummarySchema } from "./summary.ts";
 export { Turns } from "./turns.ts";
 export type { VendorRuntime } from "./vendor-runtime.ts";
-export { stopStrays } from "./work.ts";

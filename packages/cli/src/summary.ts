@@ -1,5 +1,5 @@
-import { type Application, type ProjectConfig, summaryOf, type WorkSummary } from "@boros/application";
-import { InstantSchema, MS_PER_DAY, totalTokens } from "@boros/kernel";
+import type { WorkSummary } from "@boros/application";
+import { totalTokens } from "@boros/kernel";
 import { SHORT_COMMIT_CHARS } from "./constants.ts";
 import { costShown, tokensShown } from "./format.ts";
 
@@ -8,19 +8,6 @@ const INTENT_SHOWN_CHARS = 80;
 
 /** What stands where the rest of a request was. */
 const CUT_MARK = "...";
-
-/** The summary of the work of a project over the last days, read from its events. */
-export async function summary(app: Application, project: ProjectConfig, days: number): Promise<WorkSummary> {
-  const now = InstantSchema.parse(app.clock.now());
-  const since = InstantSchema.parse(Math.max(0, now - days * MS_PER_DAY));
-  const histories = await app.store.transaction(async (tx) => {
-    const all = [];
-    const origin = { organization: project.organization, project: project.id };
-    for (const stream of await tx.streamsOf(origin)) all.push(await tx.eventsOf(stream));
-    return all;
-  });
-  return summaryOf(histories, since, now);
-}
 
 const instant = (at: number) => new Date(at).toISOString();
 

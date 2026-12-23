@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
+import { type ProjectConfig, ProjectConfigSchema, streamOf } from "@boros/application";
 import {
   type CredentialProgram,
   credentialProgram,
@@ -11,7 +11,6 @@ import { branchesOf, commitAt, createRemote, fileAt } from "@boros/workspace-git
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { overview, submit, work } from "./commands.ts";
 import { compose } from "./compose.ts";
-import { eventsOfStream } from "./history.ts";
 import { GITHUB_API_VARIABLE } from "./issues.ts";
 import { installTestProject, requestOf, type TestInstallation } from "./testing/installation.ts";
 
@@ -73,7 +72,7 @@ async function deliver(): Promise<{ lines: string[]; kinds: string[] }> {
   try {
     await submit(app, project, books);
     await work(app, installed.dataDir);
-    const events = (await eventsOfStream(app, project, StreamIdSchema.parse("books"))) ?? [];
+    const events = (await streamOf(app, project, StreamIdSchema.parse("books")))?.history ?? [];
     return { lines: await overview(app), kinds: events.map((event) => event.body.type) };
   } finally {
     await app.store.close();

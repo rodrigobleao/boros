@@ -1,4 +1,4 @@
-import { type StoredEvent, sessionsOf, stateOf, usageOf } from "@boros/application";
+import type { StoredEvent, StreamReading } from "@boros/application";
 import {
   AssumptionsSchema,
   CommitIdSchema,
@@ -88,23 +88,20 @@ function askedOf(history: readonly StoredEvent[]): Part {
   };
 }
 
-/** The view of a stream, from its events. Nothing when the stream has none. */
-export function viewOf(history: readonly StoredEvent[]): StreamView | undefined {
-  const first = history[0];
-  const last = history.at(-1);
-  if (!first || !last) return undefined;
-  const state = stateOf(history);
+/** The view of a stream, from what its events tell. */
+export function viewOf(reading: StreamReading): StreamView {
+  const { id, history, state, sessions, usage, createdAt, updatedAt } = reading;
   return {
-    id: first.meta.stream,
+    id,
     status: state.status,
     ...askedOf(history),
     ...progressOf(state),
     ...waitOf(state),
     ...endOf(state),
     ...headOf(state),
-    sessions: sessionsOf(history),
-    usage: usageOf(history),
-    createdAt: first.meta.occurredAt,
-    updatedAt: last.meta.occurredAt,
+    sessions,
+    usage,
+    createdAt,
+    updatedAt,
   };
 }

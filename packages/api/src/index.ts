@@ -10,7 +10,7 @@ export {
   TokenSchema,
 } from "./access.ts";
 export { API_VERSION, TOKEN_PREFIX } from "./constants.ts";
-export { SubmittedSchema, WorkRequestSchema } from "./handlers.ts";
+export { SubmittedSchema } from "./handlers.ts";
 export { openApiOf } from "./openapi.ts";
 export type { Route } from "./route.ts";
 export { ROUTES } from "./routes.ts";

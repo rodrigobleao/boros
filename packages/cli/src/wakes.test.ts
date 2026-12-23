@@ -1,0 +1,83 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Wakes } from "./wakes.ts";
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+/** What a wait came to so far: nothing while it goes on, and then whether to work again. */
+function watching(wait: Promise<boolean>): { answer: boolean | undefined } {
+  const seen: { answer: boolean | undefined } = { answer: undefined };
+  void wait.then((again) => {
+    seen.answer = again;
+  });
+  return seen;
+}
+
+/** Lets what is already due happen, and so much time go by. */
+const after = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+
+describe("the wait of a boros that serves", () => {
+  it("goes on until the time given is over, and then says to work again", async () => {
+    const waited = watching(new Wakes().wait(500));
+    await after(499);
+    expect(waited.answer).toBeUndefined();
+    await after(1);
+    expect(waited.answer).toBe(true);
+  });
+
+  it("goes on for ever when no time is given, until there is something to do", async () => {
+    const wakes = new Wakes();
+    const waited = watching(wakes.wait(undefined));
+    await after(86_400_000);
+    expect(waited.answer).toBeUndefined();
+    wakes.wake();
+    await after(0);
+    expect(waited.answer).toBe(true);
+  });
+
+  it("is over at once when something was said to do while boros worked, and that word counts once", async () => {
+    const wakes = new Wakes();
+    wakes.wake();
+    expect(await wakes.wait(undefined)).toBe(true);
+
+    const next = watching(wakes.wait(undefined));
+    await after(0);
+    expect(next.answer).toBeUndefined();
+  });
+
+  it("keeps a word that comes after a wait ended, for the wait that follows", async () => {
+    const wakes = new Wakes();
+    const first = wakes.wait(undefined);
+    wakes.wake();
+    expect(await first).toBe(true);
+
+    wakes.wake();
+    expect(await wakes.wait(undefined)).toBe(true);
+  });
+
+  it("forgets the time of a wait that something else ended", async () => {
+    const wakes = new Wakes();
+    const first = wakes.wait(500);
+    wakes.wake();
+    expect(await first).toBe(true);
+
+    const next = watching(wakes.wait(undefined));
+    await after(500);
+    expect(next.answer).toBeUndefined();
+  });
+
+  it("says to stop once it is closed: to whoever waits, and to whoever waits afterwards", async () => {
+    const wakes = new Wakes();
+    const waiting = wakes.wait(500);
+    wakes.close();
+    expect(await waiting).toBe(false);
+    expect(await wakes.wait(undefined)).toBe(false);
+
+    wakes.wake();
+    expect(await wakes.wait(500)).toBe(false);
+  });
+});

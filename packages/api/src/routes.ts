@@ -1,4 +1,4 @@
-import { type StoredEvent, WorkReportSchema, WorkSummarySchema } from "@boros/application";
+import { type StoredEvent, WorkReportSchema, WorkRequestSchema, WorkSummarySchema } from "@boros/application";
 import { EventMetaSchema, StreamEventSchema } from "@boros/kernel";
 import { z } from "zod";
 import { ACCEPTED, OK } from "./constants.ts";
@@ -12,7 +12,6 @@ import {
   showStream,
   submitWork,
   summarizeWork,
-  WorkRequestSchema,
 } from "./handlers.ts";
 import type { Route } from "./route.ts";
 import { AuthorizeSchema, authorizeStream, CancelSchema, cancelStream, resumeStream } from "./steering.ts";

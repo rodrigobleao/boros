@@ -1,0 +1,143 @@
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { mintToken } from "@boros/api";
+import type { WorkStore } from "@boros/application";
+import {
+  type FakeEnding,
+  FakeInbox,
+  MemoryStore,
+  TEST_PROJECT,
+  type TestApplication,
+  testApplication,
+  waitingRequest,
+} from "@boros/application/testing";
+import { InstantSchema } from "@boros/kernel";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CLOCK } from "./compose.ts";
+import { LOCK_FILE } from "./constants.ts";
+import { type Serving, serve } from "./serve.ts";
+
+/** How long a runtime of these tests is on hold, and how often a test looks whether something happened. */
+const HOLD_MS = 300;
+const POLL_MS = 10;
+const POLLS = 500;
+
+const ana = mintToken("ana");
+const access = { tokens: [ana.entry] };
+const done: FakeEnding = { kind: "succeeded", summary: "done" };
+
+let dataDir: string;
+let serving: Serving | undefined;
+beforeEach(() => {
+  dataDir = mkdtempSync(join(tmpdir(), "boros-serve-"));
+});
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await serving?.close();
+  serving = undefined;
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+async function until(holds: () => boolean): Promise<void> {
+  for (let poll = 0; poll < POLLS && !holds(); poll++) await sleep(POLL_MS);
+  expect(holds()).toBe(true);
+}
+
+/** Asks the API that is served for work with one step, under the name given. */
+function ask(stream: string): Promise<Response> {
+  const steps = [{ title: "Add the model", instructions: "Create the book model." }];
+  return fetch(`${serving?.url}/v1/projects/${TEST_PROJECT.id}/requests`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${ana.token}`, "content-type": "application/json" },
+    body: JSON.stringify({ intent: "Sell books in the shop.", stream, steps }),
+  });
+}
+
+const merged = (app: TestApplication, stream: string) => app.world.log.includes(`merge ${stream}`);
+
+/** An application on the clock of the machine, whose first run finds its runtime on hold for a moment. */
+function onHold(store: WorkStore = new MemoryStore()): TestApplication {
+  const app = testApplication({ store, clock: CLOCK });
+  app.world.onRun = () =>
+    app.world.requests.length > 1
+      ? done
+      : { kind: "postponed", until: InstantSchema.parse(Date.now() + HOLD_MS), why: "Out of quota." };
+  return app;
+}
+
+describe("a boros that serves", () => {
+  it("works again by itself when a runtime on hold takes work again", async () => {
+    const app = onHold();
+    serving = await serve(app, dataDir, access, "127.0.0.1:0");
+    expect((await ask("books")).status).toBe(202);
+
+    await until(() => merged(app, "books"));
+    expect(app.world.requests).toHaveLength(2);
+  });
+
+  it("does not work any more once it is closed, also when the time it waited for comes", async () => {
+    const app = onHold();
+    serving = await serve(app, dataDir, access, "127.0.0.1:0");
+    await ask("books");
+    await until(() => app.world.requests.length === 1);
+
+    await serving.close();
+    serving = undefined;
+    await sleep(2 * HOLD_MS);
+    expect(app.world.requests).toHaveLength(1);
+    expect(existsSync(join(dataDir, LOCK_FILE))).toBe(false);
+  });
+
+  it("works on what a reading of its inbox took in", async () => {
+    const inbox = new FakeInbox();
+    const app = testApplication({ inbox, clock: CLOCK });
+    serving = await serve(app, dataDir, access, "127.0.0.1:0", POLL_MS);
+    await sleep(POLL_MS);
+    inbox.ask(TEST_PROJECT, waitingRequest(1, "Sell maps"));
+
+    await until(() => merged(app, "asked-1"));
+  });
+
+  it("says on its error output that its work failed, and goes on when it is asked again", async () => {
+    const store = new MemoryStore();
+    const state = { broken: false };
+    const breaking: WorkStore = {
+      close: () => {},
+      transaction: (work) =>
+        state.broken ? Promise.reject(new Error("The store is gone.")) : store.transaction(work),
+    };
+    const said: string[] = [];
+    vi.spyOn(process.stderr, "write").mockImplementation((line) => said.push(String(line)) > 0);
+    const app = onHold(breaking);
+    serving = await serve(app, dataDir, access, "127.0.0.1:0");
+    await ask("books");
+    await until(() => app.world.requests.length === 1);
+
+    state.broken = true;
+    await until(() => said.includes("boros: The store is gone.\n"));
+    state.broken = false;
+    await ask("maps");
+    await until(() => merged(app, "books") && merged(app, "maps"));
+  });
+});
+
+describe("a boros that cannot start to serve", () => {
+  let taken: Server;
+  beforeEach(async () => {
+    taken = createServer();
+    await new Promise<void>((resolve) => taken.listen(0, "127.0.0.1", resolve));
+  });
+  afterEach(() => new Promise((resolve) => taken.close(resolve)));
+
+  it("says why, and leaves the data folder to the next boros", async () => {
+    const address = taken.address();
+    const port = address !== null && typeof address !== "string" ? address.port : 0;
+    const app = testApplication({});
+
+    await expect(serve(app, dataDir, access, `127.0.0.1:${port}`)).rejects.toThrow("EADDRINUSE");
+    expect(existsSync(join(dataDir, LOCK_FILE))).toBe(false);
+  });
+});

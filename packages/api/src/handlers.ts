@@ -1,29 +1,22 @@
 import { createHash } from "node:crypto";
-import { handleCommand, type ProjectConfig, reportOf, summaryOf } from "@boros/application";
 import {
-  CommandIdSchema,
-  InstantSchema,
-  IntentSchema,
-  MS_PER_DAY,
-  PlanSchema,
-  type StreamCommand,
-  type StreamId,
-  StreamIdSchema,
-} from "@boros/kernel";
+  type Asker,
+  askForWork,
+  type Once,
+  type ProjectConfig,
+  reportOn,
+  type StreamReading,
+  streamOf,
+  streamsOf,
+  summaryOver,
+  WorkRequestSchema,
+} from "@boros/application";
+import { type StreamId, StreamIdSchema } from "@boros/kernel";
 import { z } from "zod";
 import { ACCEPTED, DERIVED_ID_CHARS, OK } from "./constants.ts";
 import { conflict, notFound } from "./problem.ts";
 import type { Call, Reply } from "./route.ts";
-import { type StreamView, viewOf } from "./views.ts";
-
-/** A request for work: what is wanted and, for whoever already knows them, the steps. */
-export const WorkRequestSchema = z.strictObject({
-  intent: IntentSchema,
-  /** The steps to carry out. Left out, boros plans them. */
-  steps: PlanSchema.optional(),
-  /** A name for the stream, chosen by the client. Left out, boros names it. */
-  stream: StreamIdSchema.optional(),
-});
+import { viewOf } from "./views.ts";
 
 export const SubmittedSchema = z.object({
   stream: StreamIdSchema,
@@ -36,33 +29,25 @@ export function projectOf(call: Call): ProjectConfig {
   return call.project;
 }
 
-/**
- * An id made from the key that the client chose, so that the same request sent twice is the same
- * command on the same stream. The key of one caller never meets the key of another, and a key
- * used in one project never meets the same key in another.
- */
-export function derived(call: Call, key: string, purpose: string): string {
-  const text = JSON.stringify([purpose, projectOf(call).id, call.caller.id, key]);
+/** Who asks, and of which project: the holder of the token, in the project that the path names. */
+export function askerOf(call: Call): Asker {
+  return { project: projectOf(call), actor: call.caller };
+}
+
+/** The id that a text always gets: the start of its digest, which is long enough for no two to meet. */
+function digest(text: string): string {
   return createHash("sha256").update(text).digest("hex").slice(0, DERIVED_ID_CHARS);
 }
 
+/** What makes the call safe to send twice, when the client gave a key for it. */
+export function onceOf(call: Call): Once | undefined {
+  return call.idempotencyKey === undefined ? undefined : { key: call.idempotencyKey, digest };
+}
+
 export async function submitWork(call: Call): Promise<Reply> {
-  const project = projectOf(call);
+  const asker = askerOf(call);
   const request = WorkRequestSchema.parse(call.body);
-  const key = call.idempotencyKey;
-  const { app } = call;
-  const stream = request.stream ?? StreamIdSchema.parse(key ? derived(call, key, "stream") : app.ids.next());
-  const command: StreamCommand = request.steps
-    ? { type: "PlanStream", intent: request.intent, plan: request.steps }
-    : { type: "OpenStream", intent: request.intent };
-  const meta = {
-    id: CommandIdSchema.parse(key ? derived(call, key, "command") : app.ids.next()),
-    organization: project.organization,
-    project: project.id,
-    actor: call.caller,
-    issuedAt: app.clock.now(),
-  };
-  const result = await app.store.transaction((tx) => handleCommand(app, tx, meta, stream, command));
+  const { stream, result } = await askForWork(call.app, asker, request, onceOf(call));
   if (result.kind === "refused" || result.kind === "rejected") {
     throw conflict(`There is already a stream named ${stream}. Choose another name, or leave the name out.`);
   }
@@ -71,25 +56,15 @@ export async function submitWork(call: Call): Promise<Reply> {
 }
 
 export async function listStreams(call: Call): Promise<Reply> {
-  const { organization, id: project } = projectOf(call);
-  const streams = await call.app.store.transaction(async (tx) => {
-    const views: StreamView[] = [];
-    for (const stream of await tx.streamsOf({ organization, project })) {
-      const view = viewOf(await tx.eventsOf(stream));
-      if (view) views.push(view);
-    }
-    return views;
-  });
-  return { status: OK, body: { streams } };
+  const streams = await streamsOf(call.app, projectOf(call));
+  return { status: OK, body: { streams: streams.map(viewOf) } };
 }
 
-/** The events of a stream of this project. A stream of another project is not found. */
-export async function historyIn(call: Call, stream: StreamId) {
-  const { organization, id: project } = projectOf(call);
-  const history = await call.app.store.transaction((tx) => tx.eventsOf(stream));
-  const first = history[0]?.meta;
-  if (!first || first.organization !== organization || first.project !== project) throw notFound("stream");
-  return history;
+/** A stream of the project of the call. A stream of another project is not found. */
+export async function readingIn(call: Call, stream: StreamId): Promise<StreamReading> {
+  const reading = await streamOf(call.app, projectOf(call), stream);
+  if (!reading) throw notFound("stream");
+  return reading;
 }
 
 export function streamIn(call: Call): StreamId {
@@ -99,13 +74,11 @@ export function streamIn(call: Call): StreamId {
 }
 
 export async function showStream(call: Call): Promise<Reply> {
-  const view = viewOf(await historyIn(call, streamIn(call)));
-  if (!view) throw notFound("stream");
-  return { status: OK, body: view };
+  return { status: OK, body: viewOf(await readingIn(call, streamIn(call))) };
 }
 
 export async function listEvents(call: Call): Promise<Reply> {
-  return { status: OK, body: { events: await historyIn(call, streamIn(call)) } };
+  return { status: OK, body: { events: (await readingIn(call, streamIn(call))).history } };
 }
 
 const MAX_REPORT_DAYS = 3_650;
@@ -115,22 +88,10 @@ export const ReportQuerySchema = z.strictObject({
   days: z.coerce.number().int().positive().max(MAX_REPORT_DAYS).optional(),
 });
 
-/** The events of every stream of the project of the call, one history for each stream. */
-async function historiesOfProject(call: Call) {
-  const { organization, id: project } = projectOf(call);
-  return call.app.store.transaction(async (tx) => {
-    const all = [];
-    for (const stream of await tx.streamsOf({ organization, project })) all.push(await tx.eventsOf(stream));
-    return all;
-  });
-}
-
 /** How the work of a project went, from its events. */
 export async function reportWork(call: Call): Promise<Reply> {
   const { days } = ReportQuerySchema.parse(call.query);
-  const now = call.app.clock.now();
-  const since = days === undefined ? undefined : InstantSchema.parse(Math.max(0, now - days * MS_PER_DAY));
-  return { status: OK, body: reportOf(await historiesOfProject(call), since) };
+  return { status: OK, body: await reportOn(call.app, projectOf(call), days) };
 }
 
 const DEFAULT_SUMMARY_DAYS = 1;
@@ -143,7 +104,5 @@ export const SummaryQuerySchema = z.strictObject({
 /** What boros did over the last days, from its events, for a person to read. */
 export async function summarizeWork(call: Call): Promise<Reply> {
   const { days } = SummaryQuerySchema.parse(call.query);
-  const now = InstantSchema.parse(call.app.clock.now());
-  const since = InstantSchema.parse(Math.max(0, now - days * MS_PER_DAY));
-  return { status: OK, body: summaryOf(await historiesOfProject(call), since, now) };
+  return { status: OK, body: await summaryOver(call.app, projectOf(call), days) };
 }
