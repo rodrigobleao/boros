@@ -2,7 +2,6 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { makeShop, writeIn } from "./testing/shop.ts";
 import { AT_ROOT, endAll, runTests } from "./tests.ts";
@@ -66,8 +65,8 @@ describe("a run of test files", () => {
 
   it("counts as under way only the runs that have not ended", async () => {
     expect(endAll()).toBe(0);
+    // A run is counted from the moment it is started, so nothing is waited for before it is counted.
     const going = runTests(root, ["packages/shop/src/endless.test.ts"], { timeoutMs: 40_000, workers: 1 });
-    await sleep(1_000);
     expect(endAll()).toBe(1);
     expect((await going).ending).toBe("broke");
     expect(endAll()).toBe(0);
