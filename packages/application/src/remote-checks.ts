@@ -18,9 +18,11 @@ export interface RemoteChecks {
 }
 
 /**
- * What the remote checks say of a candidate of a stream. The candidate is taken to the remote
- * first, on a branch of its own there, which is no part of the trunk. A check that the project
- * says is certain is reported as such, so its refusal is not asked again.
+ * What the remote checks say of a candidate of a stream. They judge it as it would be in the trunk
+ * as the remote holds it now, so that what the trunk cured since the stream left it is no reason to
+ * refuse the work. That commit is taken to the remote first, on a branch of its own there, which is
+ * no part of the trunk. A check that the project says is certain is reported as such, so its
+ * refusal is not asked again.
  */
 export async function remotelyChecked(
   app: Pick<Application, "workspaces" | "checks">,
@@ -28,8 +30,9 @@ export async function remotelyChecked(
   stream: StreamId,
   candidate: CommitId,
 ): Promise<GateOutcome> {
-  await app.workspaces.offer(project, stream, candidate);
-  const outcome = await app.checks.judge(project, candidate);
+  const judged = await app.workspaces.onTrunk(project, stream, candidate);
+  await app.workspaces.offer(project, stream, judged);
+  const outcome = await app.checks.judge(project, judged);
   if (outcome.kind === "failed" && project.checks?.certain.includes(outcome.gate)) {
     return { ...outcome, certain: true };
   }

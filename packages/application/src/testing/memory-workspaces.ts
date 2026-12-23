@@ -158,6 +158,10 @@ export class MemoryWorkspaces {
     return into;
   }
 
+  onTrunk(candidate: CommitId): CommitId {
+    return this.repository.onTrunk(candidate);
+  }
+
   offer(stream: StreamId, candidate: CommitId): void {
     this.offers.set(stream, candidate);
   }

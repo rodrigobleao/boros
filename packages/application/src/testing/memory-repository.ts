@@ -45,6 +45,8 @@ export function changeBetween(before: Files, after: Files): Change {
  */
 export class MemoryRepository {
   private readonly commits = new Map<CommitId, Commit>();
+  /** The commit made of each candidate on each trunk, so that it is the same one when asked again, as git's is. */
+  private readonly onTrunks = new Map<string, CommitId>();
   /** The commit that the trunk is at. The first one holds no file. */
   trunk: CommitId = this.commit(new Map());
 
@@ -112,5 +114,19 @@ export class MemoryRepository {
       );
     }
     return { files, clashing };
+  }
+
+  /**
+   * A candidate as it would be in the trunk as it is now: itself when the trunk is under it or when
+   * the two clash, and otherwise one commit on top of the trunk with the files of both.
+   */
+  onTrunk(candidate: CommitId): CommitId {
+    if (this.isAncestor(this.trunk, candidate)) return candidate;
+    const { files, clashing } = this.onTop(candidate);
+    if (clashing.length > 0) return candidate;
+    const key = `${candidate} on ${this.trunk}`;
+    const made = this.onTrunks.get(key) ?? this.commit(files, this.trunk);
+    this.onTrunks.set(key, made);
+    return made;
   }
 }

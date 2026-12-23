@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { type Bound, branchRef, gitOutput, inside, outputInside } from "./git.ts";
+import { type Bound, branchRef, git, gitOutput, inside, outputInside } from "./git.ts";
 
 /**
  * How a rebase that git could not carry out is tried again: how long to wait before each new try,
@@ -28,6 +28,24 @@ const AS_WRITTEN = "--format=%H%n%aI%n%cI%n%an%n%ae%n%B%x00";
 
 /** How `git merge-tree` ends when both sides changed the same lines. It ends otherwise when it could not work. */
 const CLASH_STATUS = 1;
+
+/**
+ * The tree of two commits merged, from the newest commit that both grew from, as git writes it in
+ * the repository without touching any folder: or nothing, when both changed the same lines. Git
+ * that could not work is an error that starts with `failed` and says what git said.
+ */
+export async function mergedTree(
+  cwd: string,
+  bound: Bound | undefined,
+  commits: { readonly ours: string; readonly theirs: string },
+  failed: string,
+): Promise<string | undefined> {
+  // Given two commits, git writes the tree of their merge and prints its name, and no more when they do not clash.
+  const merged = await git(cwd, ["merge-tree", commits.ours, commits.theirs], bound);
+  if (merged.status === CLASH_STATUS) return undefined;
+  if (!merged.ok) throw new Error(`${failed}. Git said: ${merged.output}`);
+  return merged.output;
+}
 
 /**
  * Puts a workspace back on the branch of its stream, with the files of the last commit of that
@@ -86,16 +104,14 @@ async function madeAgain(checkout: Bound, from: string, trunk: string): Promise<
     // The list ends with an empty entry.
     if (commit === "") continue;
     const ours = await outputInside(checkout, ["commit-tree", held, "-p", `${commit}^`, "-m", commit]);
-    const merged = await inside(checkout, ["merge-tree", ours, commit]);
-    if (merged.status === CLASH_STATUS) return undefined;
-    if (!merged.ok) {
-      throw new Error(`The commit ${commit} could not be made again on ${onto}. Git said: ${merged.output}`);
-    }
-    if (merged.output === held) continue;
+    const failed = `The commit ${commit} could not be made again on ${onto}`;
+    const merged = await mergedTree(checkout.workTree, checkout, { ours, theirs: commit }, failed);
+    if (merged === undefined) return undefined;
+    if (merged === held) continue;
     const by = { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_AUTHOR_DATE: written };
-    const same = ["commit-tree", merged.output, "-p", onto, "-m", message.join("\n")];
+    const same = ["commit-tree", merged, "-p", onto, "-m", message.join("\n")];
     onto = await gitOutput(checkout.workTree, same, checkout, { ...by, GIT_COMMITTER_DATE: committed });
-    held = merged.output;
+    held = merged;
   }
   return onto;
 }

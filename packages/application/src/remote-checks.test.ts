@@ -43,6 +43,34 @@ describe("the checks of a project that run where its remote is", () => {
     expect(checks.judged[0]).toMatch(/^[0-9a-f]{40}$/);
   });
 
+  it("judge the candidate as it would be in the trunk, when the trunk moved while the stream was at work", async () => {
+    const checks = new FakeChecks();
+    const app = testApplication({ project: checked, checks });
+    const { repository } = app.world.memory;
+    const gates = app.world.onGates;
+    // Other work enters the trunk while the gates of this machine judge the first candidate.
+    app.world.onGates = (request) => {
+      if (app.world.candidates.taken.length === 1 && repository.trunk === FakeWorld.commit(0)) {
+        repository.land("notes.txt", "from elsewhere\n");
+      }
+      return gates(request);
+    };
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    expect((await statusOf(app, stream)).status).toBe("merged");
+    const [candidate] = app.world.candidates.taken;
+    const [judged] = checks.judged;
+    if (!candidate || !judged) throw new Error("No candidate was judged.");
+    expect(judged).not.toBe(candidate.commit);
+    expect(app.world.candidates.offered[0]).toBe(judged);
+    const files = repository.filesOf(judged);
+    expect(files.get("notes.txt")).toBe("from elsewhere\n");
+    expect([...files.keys()]).toEqual(
+      expect.arrayContaining([...repository.filesOf(candidate.commit).keys()]),
+    );
+  });
+
   it("are not asked when a gate of this machine refuses the work: nothing is taken to the remote", async () => {
     const checks = new FakeChecks();
     const app = testApplication({ project: checked, checks });
@@ -121,11 +149,12 @@ const believedAtOnce = PolicySchema.parse({ ...TEST_POLICY, gates: { rerunsOnFai
  * outside world each round of gates offers its candidate and asks the checks about it.
  *
  * A round is: the workspace made ready, the run, the candidate, the gates of this machine, the
- * offer and the checks. When the checks pass, the commit, the trunk and the notice follow. When
- * they refuse the first candidate, a second round comes first, the same six calls again.
+ * candidate put on the trunk, the offer and the checks. When the checks pass, the commit, the trunk
+ * and the notice follow. When they refuse the first candidate, a second round comes first, the
+ * same seven calls again.
  */
-const passing = { checks: "pass", calls: 9, offers: [5], judgments: [6] };
-const refusedOnce = { checks: "refuse the first candidate", calls: 15, offers: [5, 11], judgments: [6, 12] };
+const passing = { checks: "pass", calls: 10, offers: [6], judgments: [7] };
+const refusedOnce = { checks: "refuse the first candidate", calls: 17, offers: [6, 13], judgments: [7, 14] };
 
 /** The world and the checks of such work. The checks say the same of a commit every time they are asked. */
 function checkedWorld(refusals: number) {

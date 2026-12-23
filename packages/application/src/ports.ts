@@ -170,6 +170,13 @@ export interface Workspaces {
    */
   export(project: ProjectConfig, stream: StreamId, candidate: CommitId): Promise<string>;
   /**
+   * The candidate as it would be in the trunk as it is now, read from the remote first: itself
+   * when the trunk is under it or when the two clash, which is for the integration to tell, and
+   * otherwise one commit on top of the trunk with the files of both. Nothing here changes, and the
+   * same candidate on the same trunk is the same commit, also when it is asked again.
+   */
+  onTrunk(project: ProjectConfig, stream: StreamId, candidate: CommitId): Promise<CommitId>;
+  /**
    * Takes a commit of the stream to the remote of the project, on a branch of its own there that is
    * no part of the trunk: for the checks that run there, and for the record of a change that is
    * about to enter. A later one takes the place of the one before, and it may be repeated.

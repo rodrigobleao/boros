@@ -39,6 +39,10 @@ const counted: [string, Call][] = [
   ["replanting a stream", (app) => app.workspaces.replant(TEST_PROJECT, stream)],
   ["taking a candidate", (app) => app.workspaces.candidate(TEST_PROJECT, stream, round)],
   ["copying a candidate", (app) => app.workspaces.export(TEST_PROJECT, stream, app.world.trunk)],
+  [
+    "putting a candidate on the trunk",
+    (app) => app.workspaces.onTrunk(TEST_PROJECT, stream, app.world.trunk),
+  ],
   ["offering a candidate", (app) => app.workspaces.offer(TEST_PROJECT, stream, app.world.trunk)],
   ["sealing a step", (app) => app.workspaces.seal(TEST_PROJECT, stream, label)],
   ["entering the trunk", (app) => app.workspaces.integrate(TEST_PROJECT, stream, app.world.trunk)],

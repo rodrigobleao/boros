@@ -18,21 +18,17 @@ import { type Bound, branchRef, git, gitOutput, inside, outputInside } from "./g
 import { integrateStream } from "./integrate.ts";
 import { forgetMarked, marksLeftIn } from "./marks.ts";
 import { offerTo } from "./offer.ts";
+import { onTrunkOf } from "./on-trunk.ts";
 import { writePatch } from "./patch.ts";
 import { REBASE_RETRIES, type Retries } from "./rebase.ts";
 import { followRemote, REMOTE_RETRIES, remoteOf } from "./remote.ts";
 import { replantedWhole, replantOn } from "./replant.ts";
 import { isSealed, sealOn, settled } from "./seal.ts";
+import { messageOf, ownMark, trailerOf } from "./seal-message.ts";
 import { trackedFiles } from "./tracked.ts";
 
 /** Every stream works on its own branch, under this prefix. */
 const BRANCH_PREFIX = "boros/";
-
-/** The line that names the run in the message of the commit that sealed it. */
-const RUN_TRAILER = "Boros-Run";
-
-/** The line that says who did the work of the commit: the runtime and its model. */
-const MODEL_TRAILER = "Boros-Model";
 
 /** What ends each entry when git is asked for a list that a program reads. */
 const ENTRY_END = "\0";
@@ -45,29 +41,6 @@ const EXPORTS_FOLDER = ".exports";
 
 /** How the file that holds the change of a stream is named, beside the copy of its files. */
 const PATCH_SUFFIX = ".patch";
-
-/** The start of the line that boros writes in every commit it makes for a stream. */
-function ownMark(stream: StreamId): string {
-  return `${RUN_TRAILER}: ${stream} `;
-}
-
-/**
- * The line that names the seal. The ask makes it different every time the stream asks for a seal,
- * also when the same step and attempt are sealed again after a review sent the work back.
- */
-function trailerOf(stream: StreamId, label: SealLabel): string {
-  return `${ownMark(stream)}step ${label.step} attempt ${label.attempt} ask ${label.ask}`;
-}
-
-function oneLine(text: string): string {
-  return text.replaceAll(/\s+/g, " ").trim();
-}
-
-/** The message of the commit of a step: its title, the run that did it and, when known, who did the work. */
-function messageOf(label: SealLabel, trailer: string): string {
-  const madeBy = label.madeBy === undefined ? "" : `\n${MODEL_TRAILER}: ${oneLine(label.madeBy)}`;
-  return `${oneLine(label.title)}\n\n${trailer}${madeBy}`;
-}
 
 /** The trunk of a project by its whole name, so that no tag of the same name is taken for it. */
 function trunkOf(project: ProjectConfig): string {
@@ -276,6 +249,12 @@ export class GitWorkspaces implements Workspaces {
     const into = join(this.workspacesDir, EXPORTS_FOLDER, stream);
     await exportTree(checkout, candidate, into);
     return into;
+  }
+
+  /** Reading the remote may move the trunk, so it waits for its turn. */
+  async onTrunk(project: ProjectConfig, _stream: StreamId, candidate: CommitId): Promise<CommitId> {
+    await this.repositoryReady(project);
+    return this.inTurn(project.repository, () => onTrunkOf(project, candidate, this.remoteRetries));
   }
 
   async offer(project: ProjectConfig, stream: StreamId, candidate: CommitId): Promise<void> {
