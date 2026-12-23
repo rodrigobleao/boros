@@ -490,10 +490,20 @@ Everything boros knows is in the store, so the process may be killed and started
   arrives twice, or after the stream moved on, is refused by the rules of the stream.
 - Only the commit that passed the gates may enter the trunk. If the branch moved after it was verified,
   the gates run again.
-- A git that boros started may still be at work in a workspace a moment after boros died. The next
-  boros puts the workspace back on the branch of its stream before it takes the stream to the trunk,
-  and a rebase that git could not carry out is tried again. Only a rebase that leaves files unmerged
-  is a conflict: one that goes on failing for another reason fails the order, and says what git said.
+- A git that boros started may still be at work a moment after boros died, beside the boros that took
+  its place. So boros gives git no work that goes on for long with a state of its own. A stream that
+  the trunk left behind is put on top of it without `git rebase`: its commits are made again beside
+  its branch, each as the change it was, and the branch goes to them in one move, which git refuses
+  when the branch is not where it was read. Nothing a git that was left behind does can then put the
+  branch where no boros meant it to be, and there is nothing half done to give up.
+- What a stream holds is read from its branch, never from where its folder is. The folder is made to
+  follow the branch, and a stream goes back to the gates only when its folder holds the commit of its
+  branch and nothing else, since the gates read the folder and the trunk takes the commit.
+- Only commits that clash with the trunk are a conflict, and a conflict changes nothing. A move that
+  goes on being refused, or a folder that cannot follow, fails the order, and says what git said.
+- What a dead boros leaves at work is one short command of git at most. boros removes the locks it
+  finds in a workspace before it works there, so that command and the next boros may write the same
+  folder for a moment. No test makes that happen: the two checks above are what stands against it.
 
 The tests hold boros to this, with nothing kept in step by hand. `mortal`, in the testing support of
 the application, lets the process die before and after every call of every port, and a new process go
