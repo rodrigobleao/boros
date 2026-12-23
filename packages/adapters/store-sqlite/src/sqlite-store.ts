@@ -22,6 +22,8 @@ import {
   EffectIdSchema,
   EffectSchema,
   EventMetaSchema,
+  type Instant,
+  InstantSchema,
   OrganizationIdSchema,
   ProjectIdSchema,
   StreamEventSchema,
@@ -39,6 +41,7 @@ const EffectRowSchema = z.object({
   stream: z.string(),
   origin: z.string(),
   body: z.string(),
+  retry_at: z.number().nullable(),
 });
 const StreamRowSchema = z.object({ stream: z.string() });
 const PlaceRowSchema = z.object({ position: z.number() });
@@ -81,7 +84,7 @@ function toCursor(row: unknown): Cursor {
 
 /** The effect of a row, or none when it is no effect that this program reads: nothing could carry it out. */
 function pendingIn(row: unknown): PendingEffect[] {
-  const { id, stream, origin, body } = EffectRowSchema.parse(row);
+  const { id, stream, origin, body, retry_at: retryAt } = EffectRowSchema.parse(row);
   const effect = EffectSchema.safeParse(jsonIn(body));
   if (!effect.success) return [];
   return [
@@ -90,6 +93,7 @@ function pendingIn(row: unknown): PendingEffect[] {
       stream: StreamIdSchema.parse(stream),
       origin: OriginSchema.parse(JSON.parse(origin)),
       effect: effect.data,
+      ...(retryAt === null ? {} : { retryAt: InstantSchema.parse(retryAt) }),
     },
   ];
 }
@@ -178,6 +182,10 @@ class SqliteTransaction implements WorkTransaction {
     this.db.prepare("update effects set failures = failures + 1 where id = ?").run(id);
     const row = this.db.prepare("select failures from effects where id = ?").get(id);
     return CountRowSchema.parse(row).failures;
+  }
+
+  postponeEffect(id: EffectId, until: Instant): void {
+    this.db.prepare("update effects set retry_at = ? where id = ?").run(until, id);
   }
 
   streams(): StreamId[] {

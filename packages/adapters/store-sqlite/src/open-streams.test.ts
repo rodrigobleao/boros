@@ -90,6 +90,9 @@ function writtenBefore(): string {
 
 const openIn = (store: SqliteStore) => store.transaction((tx) => tx.openStreams());
 
+/** The reading of the effects that wait as the table was then: it kept no instant of a next try yet. */
+const PENDING_EFFECTS_BEFORE = PENDING_EFFECTS.replace(", retry_at", "");
+
 /** How SQLite carries out a reading: each step of its plan, as it says it. */
 function planOf(file: string, reading: string): string[] {
   const database = new DatabaseSync(file);
@@ -244,7 +247,7 @@ describe("the readings that the work repeats", () => {
 
   it("walked through every effect ever recorded before, which is what the index ends", () => {
     const file = writtenBefore();
-    expect(planOf(file, PENDING_EFFECTS)).toEqual(["SCAN effects"]);
+    expect(planOf(file, PENDING_EFFECTS_BEFORE)).toEqual(["SCAN effects"]);
   });
 
   it("reach only the rows that are open or that wait, however many ended", async () => {

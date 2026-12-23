@@ -2,7 +2,9 @@ import { StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { NoticeSchema } from "./notice.ts";
 import { runUntilIdle } from "./run.ts";
+import { handClock } from "./testing/clocks.ts";
 import { NO_REPLAN_POLICY, testApplication } from "./testing/fakes.ts";
+import { runPastPauses } from "./testing/pauses.ts";
 import { oneStep, open, plan, statusOf, stream, tell } from "./testing/requests.ts";
 import { RecordedTroubles } from "./testing/troubles.ts";
 
@@ -41,13 +43,14 @@ describe("the end of a stream", () => {
 
   it("is told again when the telling fails, under the same id, until it gets through: no trouble is told", async () => {
     const troubles = new RecordedTroubles();
-    const app = testApplication({ troubles });
+    const clock = handClock();
+    const app = testApplication({ troubles, clock });
     let attempts = 0;
     app.world.onNotice = () => {
       if (++attempts < 3) throw new Error("the receiver is down");
     };
     await plan(app, stream, oneStep);
-    await runUntilIdle(app);
+    await runPastPauses(app, clock);
 
     expect(attempts).toBe(3);
     expect(app.world.notices).toHaveLength(1);
@@ -55,14 +58,15 @@ describe("the end of a stream", () => {
   });
 
   it("is given up after three tries, and changes nothing of the stream: the work is in the trunk", async () => {
-    const app = testApplication({});
+    const clock = handClock();
+    const app = testApplication({ clock });
     let attempts = 0;
     app.world.onNotice = () => {
       attempts += 1;
       throw new Error("the receiver is gone");
     };
     await plan(app, stream, oneStep);
-    await runUntilIdle(app);
+    await runPastPauses(app, clock);
 
     expect(attempts).toBe(3);
     expect(app.world.notices).toEqual([]);
@@ -72,21 +76,22 @@ describe("the end of a stream", () => {
 
   it("is said as a trouble when it is given up, once: of that one notice, with the stream and the last reason", async () => {
     const troubles = new RecordedTroubles();
-    const app = testApplication({ troubles });
+    const clock = handClock();
+    const app = testApplication({ troubles, clock });
     const ids: string[] = [];
     app.world.onNotice = (notice) => {
       ids.push(notice.id);
       throw new Error(`the receiver is gone, try ${ids.length}`);
     };
     await plan(app, stream, oneStep);
-    await runUntilIdle(app);
+    await runPastPauses(app, clock);
 
     expect(ids).toHaveLength(3);
     expect(troubles.told).toEqual([
       {
         about: `the effect ${ids[0]}`,
         wrong: [
-          "The notice that the stream stream-1 is over was given up after 3 tries: the receiver is gone, try 3",
+          "The notice that the stream stream-1 is over was given up after 3 tries, spread over the pauses of the policy: the receiver is gone, try 3",
         ],
       },
     ]);

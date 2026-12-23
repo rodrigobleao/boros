@@ -55,6 +55,11 @@ export type PendingEffect = {
   readonly stream: StreamId;
   readonly origin: Origin;
   readonly effect: Effect;
+  /**
+   * The instant before which the effect is not tried again, because its last try failed. It is no
+   * part of the effect: the kernel never sees it, and an effect that never failed has none.
+   */
+  readonly retryAt?: Instant;
 };
 
 export type CommandDisposition = "accepted" | "rejected" | "refused";
@@ -109,6 +114,11 @@ export interface WorkTransaction {
   completeEffect(id: EffectId): Awaitable<void>;
   /** Notes that carrying out the effect failed, and answers how many times it has failed so far. */
   countEffectFailure(id: EffectId): Awaitable<number>;
+  /**
+   * Records the instant before which a pending effect is not tried again, in place of any earlier
+   * one. The effect stays pending, and one that was completed stays completed.
+   */
+  postponeEffect(id: EffectId, until: Instant): Awaitable<void>;
   /**
    * Every stream, in the order they were created: for a copy or a check of the whole store. The
    * work does not read it, since it grows with every stream that ended.

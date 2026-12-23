@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { ProjectConfigSchema } from "./project.ts";
 import { runUntilIdle } from "./run.ts";
+import { handClock } from "./testing/clocks.ts";
 import { TEST_PROJECT, testApplication } from "./testing/fakes.ts";
+import { runPastPauses } from "./testing/pauses.ts";
 import { oneStep, plan, statusOf, stream } from "./testing/requests.ts";
 
 const container = { image: "shop-checks:3", user: "node", prepare: [["pnpm", "install", "--offline"]] };
@@ -50,13 +52,14 @@ describe("a project whose gates run in a container", () => {
   });
 
   it("is parked, saying why, when the container cannot be run: that is no failing check", async () => {
-    const app = testApplication({ project: contained });
+    const clock = handClock();
+    const app = testApplication({ clock, project: contained });
     app.world.onGates = (request) => {
       if (request.inContainer) throw new Error("The image shop-checks:3 is not on this machine.");
       return { kind: "passed" };
     };
     await plan(app, stream, oneStep);
-    await runUntilIdle(app);
+    await runPastPauses(app, clock);
 
     expect(await statusOf(app, stream)).toMatchObject({
       status: "parked",

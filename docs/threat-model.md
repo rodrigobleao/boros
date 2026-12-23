@@ -120,10 +120,10 @@ Each of these is a decision to take before boros works for people who do not tru
   what that request lets into the trunk by itself, up to the highest tier. Such a change is still
   read by the reviewer, from the tier of the policy. A mark of boros
   that someone else wrote in an issue keeps boros from writing its own comment there, and takes
-  nothing in. The comment that says how a stream ended is tried three times in a row, as any notice
-  is, and then given up: an issue may stay open and silent about work that is over. boros asks GitHub
-  again a minute after GitHub refused it, also when GitHub said to wait longer. Two projects of one
-  boros cannot both take the issue of the same number.
+  nothing in. The comment that says how a stream ended is tried three times, with a longer pause
+  before each try, as any notice is, and then given up: an issue may stay open and silent about work
+  that is over. boros asks GitHub again a minute after GitHub refused it, also when GitHub said to
+  wait longer. Two projects of one boros cannot both take the issue of the same number.
 - **A pull request says what was asked to whoever reads the repository.** A project that names
   `pullRequests` has the first lines of each request, and the titles of its steps, written there. In
   a public repository that is everyone, also for a request that was asked on the command line or
