@@ -5,7 +5,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { EXIT_FAILED, EXIT_OK, EXIT_USAGE } from "./constants.ts";
-import { logFileOf, propertyList } from "./service-plist.ts";
+import { logFileOf, propertyList, variablesOf } from "./service-plist.ts";
 import { uptimeLine } from "./service-uptime.ts";
 
 /** The program that talks to launchd. It is named here and nowhere else, so that a test can put another in its place. */
@@ -224,6 +224,14 @@ export function stateOf(machine: Machine): ServiceState {
   const printed = launchctl(machine, ["print", target(machine)]);
   if (printed.status !== 0 || !/\bstate = running\b/.test(printed.output)) return { status: "stopped" };
   return { status: "running", pid: /\bpid = (\d+)/.exec(printed.output)?.[1] };
+}
+
+/** The file of the service, and the names of the variables it is started with: none when there is no file. It only reads. */
+export function agentOf(machine: Machine): { readonly file: string; readonly variables: readonly string[] } {
+  const file = agentFile(machine);
+  // unobservable: a Buffer is turned into the same text when the pattern reads it, so "utf8" changes nothing here.
+  const variables = existsSync(file) ? variablesOf(readFileSync(file, "utf8")) : [];
+  return { file, variables };
 }
 
 function status(machine: Machine): number {

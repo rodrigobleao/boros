@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import { performance } from "node:perf_hooks";
 import { describe, expect, it, vi } from "vitest";
 import { LAUNCHCTL, PS, SERVICE_LABEL, SERVICE_LOG_FILE, thisMachine } from "./service.ts";
-import { logFileOf, propertyList } from "./service-plist.ts";
+import { logFileOf, propertyList, variablesOf } from "./service-plist.ts";
 
 const SPEC = {
   label: "x.y",
@@ -54,6 +54,25 @@ describe("the property list", () => {
 
   it("has no log file to read back when it is not a property list of boros", () => {
     expect(logFileOf("<plist></plist>")).toBeUndefined();
+  });
+});
+
+describe("the variables that a property list carries", () => {
+  it("are the names under its environment, and never a value", () => {
+    expect(variablesOf(propertyList(SPEC))).toEqual(["PATH"]);
+    const two =
+      "<dict><key>EnvironmentVariables</key>\n<dict><key>PATH</key><string>/bin</string><key>A_KEY</key><string>v</string></dict><key>Label</key></dict>";
+    expect(variablesOf(two)).toEqual(["PATH", "A_KEY"]);
+  });
+
+  it("are none when the list has no environment, or is not of boros", () => {
+    expect(variablesOf(propertyList({ ...SPEC, path: undefined }))).toEqual([]);
+    expect(variablesOf("<plist/>")).toEqual([]);
+  });
+
+  it("come back as they were written when a name was escaped", () => {
+    const list = "<key>EnvironmentVariables</key> <dict> <key>A&amp;B&lt;C</key> <string>x</string> </dict>";
+    expect(variablesOf(list)).toEqual(["A&B<C"]);
   });
 });
 

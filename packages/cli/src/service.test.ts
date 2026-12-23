@@ -1,9 +1,9 @@
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { EXIT_FAILED, EXIT_OK, EXIT_USAGE } from "./constants.ts";
 import { DEFAULT_LISTEN } from "./serve.ts";
-import { LAUNCHCTL, LOAD_TRIES, SERVICE_LABEL, SERVICE_LOG_FILE } from "./service.ts";
+import { agentOf, LAUNCHCTL, LOAD_TRIES, SERVICE_LABEL, SERVICE_LOG_FILE } from "./service.ts";
 import { serviceBench, UID } from "./testing/service-bench.ts";
 
 const BOROS = join(import.meta.dirname, "..", "bin", "boros.mjs");
@@ -129,6 +129,23 @@ describe("service install", () => {
   it("writes no environment when there is no PATH", () => {
     run("install", {}, {}, "darwin", null);
     expect(readFileSync(AGENT(), "utf8")).not.toContain("EnvironmentVariables");
+  });
+
+  it("does not write the secret that a project names, even when it is set: any program of the owner reads the file", () => {
+    const file = join(bench.folder, "signed.json");
+    const notices = { url: "https://example.com/notices", secretVariable: "SHOP_NOTICES_SECRET" };
+    writeFileSync(file, JSON.stringify({ repository: join(bench.folder, "repository.git"), notices }));
+    vi.stubEnv("SHOP_NOTICES_SECRET", "the-signing-secret");
+    try {
+      expect(agentOf(bench.machine()).variables).toEqual([]);
+      expect(run("install", { projectFiles: [file] })).toBe(EXIT_OK);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    const list = readFileSync(AGENT(), "utf8");
+    expect(agentOf(bench.machine())).toEqual({ file: AGENT(), variables: ["PATH"] });
+    expect(list).not.toContain("SHOP_NOTICES_SECRET");
+    expect(list).not.toContain("the-signing-secret");
   });
 
   it("takes an agent that was not loaded as no error", () => {

@@ -1,23 +1,53 @@
 import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
-import { describe, expect, it } from "vitest";
+import { dirname, join } from "node:path";
+import { type Installed, ProjectConfigSchema } from "@boros/application";
+import { TEST_PROJECT } from "@boros/application/testing";
+import { describe, expect, it, vi } from "vitest";
 import { ServiceCheckup } from "./doctor-service.ts";
 import { SERVICE_LABEL } from "./service.ts";
+import { propertyList } from "./service-plist.ts";
 import { serviceBench, UID } from "./testing/service-bench.ts";
 
 const bench = serviceBench();
 
-/** Puts the file of the service where launchd looks for it, as an install would have. */
-function installed(): void {
-  mkdirSync(dirname(bench.agent()), { recursive: true });
-  writeFileSync(bench.agent(), "<plist/>");
+/** A project that signs its notices with the secret in the variable given, or sends them without one when none is. */
+function noticing(id: string, secretVariable?: string): Installed["projects"][number] {
+  const notices = { url: "https://example.com/notices", ...(secretVariable ? { secretVariable } : {}) };
+  return ProjectConfigSchema.parse({
+    id,
+    organization: "acme",
+    repository: `/repositories/${id}.git`,
+    notices,
+  });
 }
+
+const NONE: Installed = { projects: [] };
+const SIGNED: Installed = { projects: [noticing("shop", "SHOP_SECRET")] };
+
+const RUNNING = { print: { code: 0, out: "state = running\n\tpid = 4711\n" } };
+
+/** Puts the file of the service where launchd looks for it, as an install would have, or the text given. */
+function installed(
+  list = propertyList({
+    label: SERVICE_LABEL,
+    arguments: ["/opt/node/bin/node", "boros.mjs", "serve"],
+    path: "/usr/bin:/bin",
+    workingDirectory: join(bench.folder, "data"),
+    logFile: join(bench.folder, "data", "service.log"),
+  }),
+): void {
+  mkdirSync(dirname(bench.agent()), { recursive: true });
+  writeFileSync(bench.agent(), list);
+}
+
+const CANNOT_CARRY =
+  "The service of boros is started only with what its file carries, and `boros service install` does not write the secrets of a project there, since any program of yours can read that file. Remove the service with `boros service remove` and start boros by hand with `boros serve` from a terminal where the variable is set, or take `notices.secretVariable` out of the project file to send its notices unsigned.";
 
 describe("a look at the service of the system", () => {
   it("names itself, and is absent on a system that is not macOS, where nothing is asked", async () => {
     const part = new ServiceCheckup(bench.machine({}, "linux"));
     expect(part.about).toBe("service");
-    expect(await part.examine()).toEqual([
+    expect(await part.examine(SIGNED)).toEqual([
       {
         name: "service",
         status: "absent",
@@ -28,7 +58,7 @@ describe("a look at the service of the system", () => {
   });
 
   it("is absent when the service is not installed, which is no fault, and launchd is not asked", async () => {
-    expect(await new ServiceCheckup(bench.machine()).examine()).toEqual([
+    expect(await new ServiceCheckup(bench.machine()).examine(SIGNED)).toEqual([
       {
         name: "service",
         status: "absent",
@@ -41,13 +71,13 @@ describe("a look at the service of the system", () => {
   it("is ok when the service runs, and says as which process when launchd says it", async () => {
     installed();
     const running = bench.machine({ print: { code: 0, out: "state = running\n\tpid = 4711\n" } });
-    expect(await new ServiceCheckup(running).examine()).toEqual([
+    expect(await new ServiceCheckup(running).examine(NONE)).toEqual([
       { name: "service", status: "ok", seen: "The service is installed and running, as process 4711." },
     ]);
     expect(bench.calls()).toEqual([`print gui/${UID}/${SERVICE_LABEL}`]);
 
     const silent = bench.machine({ print: { code: 0, out: "state = running" } });
-    expect(await new ServiceCheckup(silent).examine()).toEqual([
+    expect(await new ServiceCheckup(silent).examine(NONE)).toEqual([
       { name: "service", status: "ok", seen: "The service is installed and running." },
     ]);
   });
@@ -64,15 +94,82 @@ describe("a look at the service of the system", () => {
       },
     ];
     const waiting = bench.machine({ print: { code: 0, out: "state = waiting\npid = 1" } });
-    expect(await new ServiceCheckup(waiting).examine()).toEqual(wrong);
-    expect(await new ServiceCheckup(bench.machine()).examine()).toEqual(wrong);
+    expect(await new ServiceCheckup(waiting).examine(NONE)).toEqual(wrong);
+    expect(await new ServiceCheckup(bench.machine()).examine(NONE)).toEqual(wrong);
+    expect(await new ServiceCheckup(bench.machine()).examine({ projects: [TEST_PROJECT] })).toEqual(wrong);
   });
 
   it("changes nothing: the file of the service and what launchd was asked are all it touched", async () => {
     installed();
-    await new ServiceCheckup(bench.machine({ print: { code: 0, out: "state = running" } })).examine();
+    await new ServiceCheckup(bench.machine({ print: { code: 0, out: "state = running" } })).examine(SIGNED);
     expect(bench.calls().every((call) => call.startsWith("print "))).toBe(true);
     expect(bench.said).toEqual([]);
     expect(bench.complained).toEqual([]);
+  });
+});
+
+describe("a look at the variables that the service is started with", () => {
+  it("is wrong when a project names a variable that the file does not carry, and never says its value", async () => {
+    installed();
+    vi.stubEnv("SHOP_SECRET", "the-signing-secret");
+    try {
+      expect(await new ServiceCheckup(bench.machine(RUNNING)).examine(SIGNED)).toEqual([
+        {
+          name: "service",
+          status: "wrong",
+          seen: "The service is installed and running, as process 4711. Its file does not carry variables that projects name, so the service is started without them: SHOP_SECRET (named by shop).",
+          advice: CANNOT_CARRY,
+          where: bench.agent(),
+        },
+      ]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(JSON.stringify(await new ServiceCheckup(bench.machine(RUNNING)).examine(SIGNED))).not.toContain(
+      "the-signing-secret",
+    );
+    expect(bench.calls().every((call) => call === `print gui/${UID}/${SERVICE_LABEL}`)).toBe(true);
+  });
+
+  it("is wrong when the service is also not running, and says both", async () => {
+    installed();
+    const [finding] = await new ServiceCheckup(bench.machine()).examine(SIGNED);
+    expect(finding).toEqual({
+      name: "service",
+      status: "wrong",
+      seen: "The service is installed and is not running. Its file does not carry variables that projects name, so the service is started without them: SHOP_SECRET (named by shop).",
+      advice: `Read service.log in the data folder that the service was installed with, which says why it ended. ${CANNOT_CARRY}`,
+      where: bench.agent(),
+    });
+  });
+
+  it("has nothing to say of a variable that the file carries", async () => {
+    installed(
+      "<plist><dict><key>EnvironmentVariables</key><dict><key>PATH</key><string>/bin</string><key>SHOP_SECRET</key><string>x</string></dict></dict></plist>",
+    );
+    expect(await new ServiceCheckup(bench.machine(RUNNING)).examine(SIGNED)).toEqual([
+      { name: "service", status: "ok", seen: "The service is installed and running, as process 4711." },
+    ]);
+  });
+
+  it("names a variable once, with every project that names it, in the order of the projects", async () => {
+    installed("<plist/>");
+    const projects = [
+      noticing("shop", "SHARED"),
+      noticing("blog", "BLOG_SECRET"),
+      noticing("wiki", "SHARED"),
+    ];
+    const [finding] = await new ServiceCheckup(bench.machine(RUNNING)).examine({ projects });
+    expect(finding?.seen).toBe(
+      "The service is installed and running, as process 4711. Its file does not carry variables that projects name, so the service is started without them: SHARED (named by shop, wiki), BLOG_SECRET (named by blog).",
+    );
+  });
+
+  it("is as before for a project with notices and no secret, and for one without notices", async () => {
+    installed("<plist/>");
+    const projects = [noticing("shop"), TEST_PROJECT];
+    expect(await new ServiceCheckup(bench.machine(RUNNING)).examine({ projects })).toEqual([
+      { name: "service", status: "ok", seen: "The service is installed and running, as process 4711." },
+    ]);
   });
 });

@@ -1,4 +1,4 @@
-/** The text of the property list of a launch agent, and the one value that is read back from it. */
+/** The text of the property list of a launch agent, and what is read back from it. */
 
 export type AgentSpec = {
   readonly label: string;
@@ -68,6 +68,15 @@ export function propertyList(spec: AgentSpec): string {
     "</dict>",
     "</plist>",
   ].join("\n")}\n`;
+}
+
+/**
+ * The names of the variables that an installed service is started with, as its property list says:
+ * the keys of its `EnvironmentVariables`. Their values are never read, since one may be a secret.
+ */
+export function variablesOf(list: string): string[] {
+  const environment = /<key>EnvironmentVariables<\/key>\s*<dict>([\s\S]*?)<\/dict>/.exec(list)?.[1] ?? "";
+  return [...environment.matchAll(/<key>([^<]*)<\/key>/g)].map((found) => unescapeXml(found[1] ?? ""));
 }
 
 /** The log file that an installed service writes to, as its property list says. */
