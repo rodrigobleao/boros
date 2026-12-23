@@ -410,4 +410,16 @@ Everything boros knows is in the store, so the process may be killed and started
   and a rebase that git could not carry out is tried again. Only a rebase that leaves files unmerged
   is a conflict: one that goes on failing for another reason fails the order, and says what git said.
 
+The tests hold boros to this, with nothing kept in step by hand. `mortal`, in the testing support of
+the application, lets the process die before and after every call of every port, and a new process go
+on over the same store and the same world. No call is named there: a method that a port gets is died
+at from then on, and the only calls that are listed are the ones that read, as the exception, each
+with its reason. A test that dies at every call says how many calls its work makes, so that a call
+that is added is not left out.
+
+The store, the workspaces, what starts a run, what carries one out and the inbox each have one
+contract suite, which the adapter and the fake of the tests both pass: `describeWorkStore`,
+`describeWorkspaces`, `describeAgentRuntime`, `describeVendorRuntime` and `describeInbox`. So a use
+case that works against the world in memory is not contradicted by git or by the database.
+
 `docs/adr/0009-effects-run-at-least-once.md` has the reasons and the case that led to the last rule.
