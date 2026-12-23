@@ -8,10 +8,13 @@ import {
   type PendingEffect,
   type PlacedEvent,
   type RecordedCommand,
+  refusalOf,
   type StoredEvent,
   Turns,
+  UnreadableLog,
   type WorkStore,
   type WorkTransaction,
+  whyNoEvent,
 } from "@boros/application";
 import {
   type CommandId,
@@ -43,10 +46,32 @@ const PlaceRowSchema = z.object({ position: z.number() });
 const CountRowSchema = z.object({ failures: z.number() });
 const VersionRowSchema = z.object({ user_version: z.number() });
 
-/** What is read from the database is parsed again: a row is outside data like any other. */
-function toStoredEvent(row: unknown): StoredEvent {
-  const { meta, body } = EventRowSchema.parse(row);
-  return { meta: EventMetaSchema.parse(JSON.parse(meta)), body: StreamEventSchema.parse(JSON.parse(body)) };
+/** What a text of a row says, read as JSON. Nothing for a text that is not JSON, which no schema then takes. */
+function jsonIn(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/** A row of the log as it was read: its event, or why it is no event that this program reads. */
+type RowRead =
+  | { readonly kind: "event"; readonly event: StoredEvent }
+  | { readonly kind: "unreadable"; readonly why: string };
+
+/**
+ * What is read from the database is parsed again: a row is outside data like any other. A row that
+ * is refused is not thrown as it is: whoever asked says what becomes of the rows around it.
+ */
+function eventIn(row: unknown): RowRead {
+  const texts = EventRowSchema.parse(row);
+  const [envelope, said] = [jsonIn(texts.meta), jsonIn(texts.body)];
+  const meta = EventMetaSchema.safeParse(envelope);
+  const body = StreamEventSchema.safeParse(said);
+  if (meta.success && body.success) return { kind: "event", event: { meta: meta.data, body: body.data } };
+  const why = refusalOf("envelope", EventMetaSchema, envelope) ?? whyNoEvent(said) ?? "";
+  return { kind: "unreadable", why };
 }
 
 /** The place of a row in the log is the cursor to go on from once it was read. */
@@ -54,14 +79,19 @@ function toCursor(row: unknown): Cursor {
   return CursorSchema.parse(PlaceRowSchema.parse(row).position);
 }
 
-function toPendingEffect(row: unknown): PendingEffect {
+/** The effect of a row, or none when it is no effect that this program reads: nothing could carry it out. */
+function pendingIn(row: unknown): PendingEffect[] {
   const { id, stream, origin, body } = EffectRowSchema.parse(row);
-  return {
-    id: EffectIdSchema.parse(id),
-    stream: StreamIdSchema.parse(stream),
-    origin: OriginSchema.parse(JSON.parse(origin)),
-    effect: EffectSchema.parse(JSON.parse(body)),
-  };
+  const effect = EffectSchema.safeParse(jsonIn(body));
+  if (!effect.success) return [];
+  return [
+    {
+      id: EffectIdSchema.parse(id),
+      stream: StreamIdSchema.parse(stream),
+      origin: OriginSchema.parse(JSON.parse(origin)),
+      effect: effect.data,
+    },
+  ];
 }
 
 class SqliteTransaction implements WorkTransaction {
@@ -93,10 +123,14 @@ class SqliteTransaction implements WorkTransaction {
   }
 
   eventsOf(stream: StreamId): StoredEvent[] {
-    return this.db
-      .prepare("select meta, body from events where stream = ? order by sequence")
-      .all(stream)
-      .map(toStoredEvent);
+    const events: StoredEvent[] = [];
+    const rows = this.db.prepare("select meta, body from events where stream = ? order by sequence");
+    for (const row of rows.all(stream)) {
+      const read = eventIn(row);
+      if (read.kind === "unreadable") throw new UnreadableLog(stream, events, read.why);
+      events.push(read.event);
+    }
+    return events;
   }
 
   append(events: readonly StoredEvent[]): void {
@@ -133,7 +167,7 @@ class SqliteTransaction implements WorkTransaction {
   }
 
   pendingEffects(): PendingEffect[] {
-    return this.db.prepare(PENDING_EFFECTS).all().map(toPendingEffect);
+    return this.db.prepare(PENDING_EFFECTS).all().flatMap(pendingIn);
   }
 
   completeEffect(id: EffectId): void {
@@ -169,7 +203,10 @@ class SqliteTransaction implements WorkTransaction {
         "select position, meta, body from events where organization = ? and project = ? and position > ? order by position limit ?",
       )
       .all(organization, project, after, limit)
-      .map((row) => ({ cursor: toCursor(row), event: toStoredEvent(row) }));
+      .flatMap((row) => {
+        const read = eventIn(row);
+        return read.kind === "event" ? [{ cursor: toCursor(row), event: read.event }] : [];
+      });
   }
 
   lastCursor(): Cursor {

@@ -16,7 +16,8 @@ import {
 } from "@boros/kernel";
 import { z } from "zod";
 import { type CommandResult, handleCommand } from "./handle-command.ts";
-import { originOf, sessionsOf, stateOf, usageOf } from "./history.ts";
+import { originOf, sessionsOf, usageOf } from "./history.ts";
+import { type Log, logOf } from "./log.ts";
 import type { Application, Awaitable, StoredEvent, WorkTransaction } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 import { reportOf, type WorkReport } from "./report.ts";
@@ -71,7 +72,8 @@ const COMMAND_PURPOSE = "command";
 const WORDS = { CancelStream: "cancel", ResumeStream: "resume", AuthorizeStream: "authorize" } as const;
 
 type Recorder = Pick<Application, "clock" | "ids" | "policy">;
-type Reader = Pick<Application, "store">;
+/** Whoever reads the streams. One that has where to tell a trouble tells of a log that cannot be read. */
+type Reader = Pick<Application, "store"> & Partial<Pick<Application, "troubles">>;
 
 /**
  * An id for something that is asked: a new one, or with a key the one that the same key always
@@ -166,14 +168,18 @@ export type StreamReading = {
   readonly updatedAt: Instant;
 };
 
-/** What each history tells of its stream. A history with no event is of no stream, and tells nothing. */
-function readingsOf(histories: readonly (readonly StoredEvent[])[]): StreamReading[] {
-  return histories.flatMap((history) => {
+/**
+ * What each log tells of its stream. A log with no event that was read is of no stream that
+ * anything is known of, and tells nothing. One that could be read only to an event tells what the
+ * events before that one do, and its state says that the log makes no sense.
+ */
+function readingsOf(logs: readonly Log[]): StreamReading[] {
+  return logs.flatMap(({ history, state }) => {
     const [first, ...later] = history;
     if (!first) return [];
     // The last event of a stream that has one event is its first.
     const last = later.at(-1) ?? first;
-    const told = { state: stateOf(history), sessions: sessionsOf(history), usage: usageOf(history) };
+    const told = { state, sessions: sessionsOf(history), usage: usageOf(history) };
     const times = { createdAt: first.meta.occurredAt, updatedAt: last.meta.occurredAt };
     return [{ id: first.meta.stream, history, ...told, ...times }];
   });
@@ -191,17 +197,20 @@ export async function streamOf(
   project: ProjectConfig,
   stream: StreamId,
 ): Promise<StreamReading | undefined> {
-  const [reading] = readingsOf([await app.store.transaction((tx) => tx.eventsOf(stream))]);
+  const [reading] = readingsOf([await app.store.transaction((tx) => logOf(tx, stream, app.troubles))]);
   return reading && isOf(project, reading) ? reading : undefined;
 }
 
-/** The streams of a project, in the order they were created. */
+/**
+ * The streams of a project, in the order they were created. One whose log cannot be read is among
+ * them as far as it was read, and stops the reading of no other.
+ */
 export function streamsOf(app: Reader, project: ProjectConfig): Promise<StreamReading[]> {
   const origin = { organization: project.organization, project: project.id };
   return app.store.transaction(async (tx) => {
-    const histories: StoredEvent[][] = [];
-    for (const stream of await tx.streamsOf(origin)) histories.push(await tx.eventsOf(stream));
-    return readingsOf(histories);
+    const logs: Log[] = [];
+    for (const stream of await tx.streamsOf(origin)) logs.push(await logOf(tx, stream, app.troubles));
+    return readingsOf(logs);
   });
 }
 

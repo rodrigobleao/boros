@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 import { START_OF_LOG } from "../cursor.ts";
 import type { Awaitable, PendingEffect, RecordedCommand, StoredEvent, WorkStore } from "../ports.ts";
 import { describeOpenStreams } from "./store-open-contract.ts";
+import { describeUnreadable } from "./store-unreadable-contract.ts";
 
 const organization = OrganizationIdSchema.parse("acme");
 const project = ProjectIdSchema.parse("shop");
@@ -39,7 +40,6 @@ function recorded(
 }
 
 const rival = OrganizationIdSchema.parse("rival");
-
 const blog = ProjectIdSchema.parse("blog");
 
 /** An event of another project of the same organization. */
@@ -95,7 +95,7 @@ export function describeWorkStore(
   open: () => Awaitable<WorkStore>,
   again: (store: WorkStore) => Awaitable<WorkStore>,
 ): void {
-  describeOpenStreams(name, open, again);
+  for (const part of [describeOpenStreams, describeUnreadable]) part(name, open, again);
 
   describe(`${name}, as a log that is followed`, () => {
     it("gives the events of a project after a cursor, in the order they were recorded across its streams", async () => {

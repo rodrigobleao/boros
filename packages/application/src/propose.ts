@@ -17,6 +17,7 @@ import { recordRequest, streamsOf } from "./front.ts";
 import { ownOpening, restingOn, stateOf } from "./history.ts";
 import type { Improve } from "./improve.ts";
 import { intentOf } from "./inbox.ts";
+import { logOf } from "./log.ts";
 import type { Application, StoredEvent } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 import {
@@ -180,7 +181,8 @@ function open(
   return app.store.transaction(async (tx) => {
     const opened: StreamId[] = [];
     for (const candidate of candidates) {
-      if ((await tx.eventsOf(candidate.stream)).length > 0) {
+      // A stream of that name whose log cannot be read has the name too, and stops no other proposal.
+      if ((await logOf(tx, candidate.stream)).state.status !== "absent") {
         problems.push(`The proposal ${candidate.stream} was not opened: a stream has that name already.`);
         continue;
       }

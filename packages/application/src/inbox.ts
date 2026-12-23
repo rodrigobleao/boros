@@ -10,6 +10,7 @@ import {
 import { clipTo } from "./ask-runtime.ts";
 import { type Asker, recordRequest } from "./front.ts";
 import { autonomyNamed } from "./history.ts";
+import { logOf } from "./log.ts";
 import type { Application, WorkTransaction } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 import { saidBy } from "./troubles.ts";
@@ -128,7 +129,8 @@ async function open(
   const asked = { intent: intentOf(request), stream: request.stream, autonomy: request.autonomy };
   const placed = { ...asked, askedIn: askedInOf(request) };
   const result = await recordRequest(app, tx, asker, request.command, placed);
-  const history = await tx.eventsOf(request.stream);
+  // A stream of that name whose log cannot be read keeps the name, and the other requests are still taken.
+  const { history } = await logOf(tx, request.stream);
   const first = history[0]?.meta;
   const isItsStream =
     first?.causedBy === request.command &&

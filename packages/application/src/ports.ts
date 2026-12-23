@@ -74,7 +74,11 @@ export type Awaitable<Value> = Value | Promise<Value>;
 export interface WorkTransaction {
   hasCommand(id: CommandId): Awaitable<boolean>;
   recordCommand(command: RecordedCommand): Awaitable<void>;
-  /** The events of a stream, in order. Empty when the stream does not exist. */
+  /**
+   * The events of a stream, in order. Empty when the stream does not exist. When one of them is no
+   * event that this program reads, the reading fails with `UnreadableLog`, which carries the ones
+   * before it: `logOf` reads a stream so that this stops no other.
+   */
   eventsOf(stream: StreamId): Awaitable<StoredEvent[]>;
   /**
    * Adds events at the end of their streams. Refuses a sequence number that is already taken. A
@@ -96,7 +100,11 @@ export interface WorkTransaction {
    */
   openStreams(): Awaitable<StreamId[]>;
   enqueue(effects: readonly PendingEffect[]): Awaitable<void>;
-  /** The effects that still wait to be carried out, the oldest first. */
+  /**
+   * The effects that still wait to be carried out, the oldest first. One that cannot be read is
+   * left out, since nothing could carry it out: what it would say is in the events of its stream,
+   * whose log is then told as one that cannot be read.
+   */
   pendingEffects(): Awaitable<PendingEffect[]>;
   completeEffect(id: EffectId): Awaitable<void>;
   /** Notes that carrying out the effect failed, and answers how many times it has failed so far. */
@@ -108,7 +116,12 @@ export interface WorkTransaction {
   streams(): Awaitable<StreamId[]>;
   /** The streams of one project, in the order they were created. */
   streamsOf(origin: Origin): Awaitable<StreamId[]>;
-  /** The events of one project after a cursor, in the order they were recorded across its streams, at most `limit`. */
+  /**
+   * The events of one project after a cursor, in the order they were recorded across its streams,
+   * at most `limit`. One of them that cannot be read is left out, and the ones after it are given:
+   * whoever follows the log is not held at it for ever, and `eventsOf` says of its stream that it
+   * is there.
+   */
   eventsAfter(origin: Origin, after: Cursor, limit: number): Awaitable<PlacedEvent[]>;
   /** The cursor of the last event that was recorded, of any project. The start of the log when there is none. */
   lastCursor(): Awaitable<Cursor>;

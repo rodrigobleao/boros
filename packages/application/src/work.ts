@@ -1,5 +1,5 @@
 import { EffectIdSchema } from "@boros/kernel";
-import { stateOf } from "./history.ts";
+import { logOf } from "./log.ts";
 import type { Application, PendingEffect, Work } from "./ports.ts";
 import type { EffectRef } from "./run-contract.ts";
 
@@ -59,7 +59,8 @@ export async function stopStrays(app: Pick<Application, "store" | "underWay">): 
     const pending = await tx.pendingEffects();
     const stopping: PendingEffect[] = [];
     for (const each of pending) {
-      if (stateOf(await tx.eventsOf(each.stream)).status === "stopping") stopping.push(each);
+      // Read so that a log that cannot be read stops no start of boros: such a stream is not stopping.
+      if ((await logOf(tx, each.stream)).state.status === "stopping") stopping.push(each);
     }
     return { pending, stopping };
   });

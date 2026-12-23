@@ -7,6 +7,7 @@ import { runUntilIdle } from "./run.ts";
 import { openOwn } from "./testing/own.ts";
 import { COUNTED, id, measured, opened, PARKED, proposal, REFUSED } from "./testing/proposing.ts";
 import { fromOwner, historyOf, oneStep, plan, statusOf } from "./testing/requests.ts";
+import { spoil } from "./testing/unreadable.ts";
 
 describe("a proposal that tries to say up to which tier its change enters the trunk by itself", () => {
   it("opens a stream that names none, and is held to what boros may let in of its own work", async () => {
@@ -93,6 +94,20 @@ describe("a proposal that does not become a stream", () => {
       problems: [
         "The proposal improve-again was dropped: boros already asked for work that rests on the same facts.",
       ],
+    });
+  });
+
+  it("has the name of a stream whose log cannot be read, which keeps the name and stops no other proposal", async () => {
+    const { app, project } = await measured({ perDay: 6, open: 4 }, [
+      proposal("taken", [PARKED]),
+      proposal("free", [REFUSED]),
+    ]);
+    await plan(app, id("improve-taken"), oneStep);
+    await spoil(app.store, id("improve-taken"));
+
+    expect(await propose(app, project)).toEqual({
+      opened: [id("improve-free")],
+      problems: ["The proposal improve-taken was not opened: a stream has that name already."],
     });
   });
 

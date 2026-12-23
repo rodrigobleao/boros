@@ -1,5 +1,6 @@
-import type { CommandId, EffectId, StreamId } from "@boros/kernel";
+import { type CommandId, type EffectId, EffectSchema, type StreamId } from "@boros/kernel";
 import { CursorSchema, type PlacedEvent } from "../cursor.ts";
+import { UnreadableLog, whyNoEvent } from "../log.ts";
 import type {
   Awaitable,
   Origin,
@@ -38,6 +39,36 @@ function streamsIn(events: readonly StoredEvent[], origin?: Origin): StreamId[] 
   return [...first.values()].filter(belongs).map((event) => event.meta.stream);
 }
 
+/**
+ * Why each event that was asked about cannot be read again, or nothing when it can. The store on
+ * disk parses every row that it reads. This one holds values, so it asks the same schema once of
+ * each event, and answers as the store on disk would have.
+ */
+const asked = new WeakMap<StoredEvent, string | undefined>();
+
+function whyUnreadable(event: StoredEvent): string | undefined {
+  if (!asked.has(event)) asked.set(event, whyNoEvent(event.body));
+  return asked.get(event);
+}
+
+/** Whether each effect that was asked about is read again, asked once of each as above. */
+const readable = new WeakMap<PendingEffect, boolean>();
+
+function isReadable(pending: PendingEffect): boolean {
+  const known = readable.get(pending) ?? EffectSchema.safeParse(pending.effect).success;
+  readable.set(pending, known);
+  return known;
+}
+
+/** The events of a stream, or the failure of a store that reads an event it cannot read, with the ones before it. */
+function eventsIn(events: readonly StoredEvent[], stream: StreamId): StoredEvent[] {
+  const own = events.filter((event) => event.meta.stream === stream);
+  const first = own.findIndex((event) => whyUnreadable(event) !== undefined);
+  const why = own[first] && whyUnreadable(own[first]);
+  if (why === undefined) return own;
+  throw new UnreadableLog(stream, own.slice(0, first), why);
+}
+
 /** The place of an event is how many events were recorded up to it: the log in memory is one list. */
 function placed(events: readonly StoredEvent[]): PlacedEvent[] {
   return events.map((event, index) => ({ cursor: CursorSchema.parse(index + 1), event }));
@@ -55,7 +86,7 @@ function transactionOver(draft: Tables): WorkTransaction {
       if (draft.commands.has(command.meta.id)) throw new Error(`The command ${command.meta.id} is recorded.`);
       draft.commands.set(command.meta.id, command);
     },
-    eventsOf: (stream) => draft.events.filter((event) => event.meta.stream === stream),
+    eventsOf: (stream) => eventsIn(draft.events, stream),
     append: (events) => {
       for (const event of events) {
         const { stream, sequence } = event.meta;
@@ -72,7 +103,8 @@ function transactionOver(draft: Tables): WorkTransaction {
     enqueue: (effects) => {
       for (const pending of effects) draft.effects.push({ pending, done: false, failures: 0 });
     },
-    pendingEffects: () => draft.effects.filter((row) => !row.done).map((row) => row.pending),
+    pendingEffects: () =>
+      draft.effects.filter((row) => !row.done && isReadable(row.pending)).map((row) => row.pending),
     completeEffect: (id) => {
       effect(id).done = true;
     },
@@ -87,7 +119,8 @@ function transactionOver(draft: Tables): WorkTransaction {
       placed(draft.events)
         .filter(({ cursor, event: { meta } }) => cursor > after && meta.organization === organization)
         .filter(({ event }) => event.meta.project === project)
-        .slice(0, limit),
+        .slice(0, limit)
+        .filter(({ event }) => whyUnreadable(event) === undefined),
     lastCursor: () => CursorSchema.parse(draft.events.length),
   };
 }
@@ -117,6 +150,6 @@ export class MemoryStore implements WorkStore {
   }
 
   eventsOf(stream: StreamId): StoredEvent[] {
-    return this.tables.events.filter((event) => event.meta.stream === stream);
+    return eventsIn(this.tables.events, stream);
   }
 }

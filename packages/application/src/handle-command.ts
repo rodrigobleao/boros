@@ -17,8 +17,8 @@ import {
   type StreamId,
   type StreamState,
 } from "@boros/kernel";
-import type { z } from "zod";
-import { openedAs, originOf, stateOf } from "./history.ts";
+import { openedAs, originOf } from "./history.ts";
+import { logOf, refusedIn } from "./log.ts";
 import type { Application, PendingEffect, StoredEvent, WorkTransaction } from "./ports.ts";
 
 /**
@@ -80,13 +80,6 @@ function record(
  */
 export class NotRecorded extends Error {}
 
-/** The fields of a value that its schema refuses, each with the reason. None for a value that is read again. */
-function refusedIn(schema: z.ZodType, value: unknown): string[] {
-  const read = schema.safeParse(value);
-  if (read.success) return [];
-  return read.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`);
-}
-
 /**
  * Refuses a decision that holds an event or an effect that could not be read again, naming the
  * stream, the event or the effect, and the field. The rules of the kernel fit every text in its
@@ -129,13 +122,13 @@ export async function handleCommand(
   command: StreamCommand,
 ): Promise<CommandResult> {
   if (await tx.hasCommand(meta.id)) return { kind: "duplicate" };
-  const history = await tx.eventsOf(stream);
+  // A stream whose log cannot be read is in a state that takes no command: this one is rejected.
+  const { history, state: before } = await logOf(tx, stream);
   const { type } = command;
   if (belongsElsewhere(history, meta)) {
     await tx.recordCommand({ meta, stream, type, disposition: "refused" });
     return { kind: "refused" };
   }
-  const before = stateOf(history);
   // A stream is held to what was said when it was opened: what its request lets into the trunk, and
   // more than the owner asks of the rest, never less, when boros opened it for itself.
   const decision = decide(before, command, policyOfStream(app.policy, openedAs(history)));
