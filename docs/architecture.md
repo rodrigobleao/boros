@@ -335,6 +335,8 @@ When the last step of a stream is committed, boros lists what the stream changed
 the change a risk tier, from the paths and the size, with the rules of the policy.
 
 - Below the tier that the policy wants reviewed, the change goes to the trunk on the proof of its gates.
+  A change that changes no file is the exception: it is read whatever its tier and whatever the policy
+  says, because it claims that the trunk already does what was asked, and nothing else checks that.
 - From that tier on, another model reads it first. The reviewer may change nothing, and only a finding
   with evidence sends the work back. The fix is read again against those findings. After the rounds of
   the policy the work goes once to the strongest model, and then the stream is parked.

@@ -47,8 +47,8 @@ flowchart TD
     gates -- "pass" --> seal["The step is sealed as one commit"]
     seal -- "more steps" --> run
     seal -- "last step" --> tier{"The change gets a risk tier, T0 to T3"}
-    tier -- "below the tier that is read" --> trunk["It enters the trunk, with a pull request as its record when asked for"]
-    tier -- "from that tier on" --> review{"Another model reads the change"}
+    tier -- "below the tier that is read, and some file changed" --> trunk["It enters the trunk, with a pull request as its record when asked for"]
+    tier -- "from that tier on, or no file changed" --> review{"Another model reads the change"}
     review -- "approved" --> trunk
     review -- "approved, above what its request lets in" --> kept["Parked, with its work kept on its branch"]
     kept -- "authorize, afterwards" --> trunk

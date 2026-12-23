@@ -131,7 +131,8 @@ Each of these is a decision to take before boros works for people who do not tru
   refuses that closing, or is away, the pull request stays open: it is told once as a trouble, and
   boros does not try again until the stream ends once more.
 - **An agent that was led astray writes what it was led to write.** The gates and the review are what
-  stands between that and the trunk. A change of the lowest tiers is not reviewed.
+  stands between that and the trunk. A change of the lowest tiers is not reviewed, unless it changes
+  no file: an agent that says the request already holds is read before its stream ends as done.
 - **The model sees the code.** That is what it is for. Which vendor sees which project is a choice of
   routes in the policy.
 - **The trail can be rewritten by whoever can write the database.** It has no chain of digests and no

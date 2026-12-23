@@ -39,6 +39,9 @@ function endedAbove(tier: Tier, because: string, policy: Held): StreamEvent[] {
  * What the stream changed decides what happens to it. A tier that the policy wants reviewed goes to
  * a reviewer first, whatever else becomes of it: whoever lets a change in afterwards is shown one
  * that was read. A tier that needs no review goes to the trunk, or ends above what its request lets in.
+ * A change that changes no file is always reviewed, whatever its tier and whatever the policy says:
+ * it claims that the trunk already does what was asked, and an agent that says so wrongly would
+ * otherwise reach the trunk as done without anyone reading it.
  */
 export function onChangeReport(
   state: StreamState,
@@ -47,13 +50,14 @@ export function onChangeReport(
 ): Decision {
   if (state.status !== "assessing") return reject(state, "stale_report");
   const { tier, because, judges } = assess(command.change, policy.risk);
-  const needsReview = isAtLeast(tier, policy.review.fromTier);
+  const files = filesOf(command.change);
+  const needsReview = files === 0 || isAtLeast(tier, policy.review.fromTier);
   const assessed: StreamEvent = {
     type: "ChangeAssessed",
     head: state.head,
     tier,
     because,
-    files: filesOf(command.change),
+    files,
     lines: command.change.lines,
     ...(needsReview ? { reviewer: reviewerOf(policy) } : {}),
     ...(judges ? { judges } : {}),
