@@ -1,8 +1,7 @@
 # Working in this repository
 
-boros is a thin, deterministic control plane over coding agents. This branch is version 0.5, a rewrite
-of the prototype. This file is a map. The rules themselves are enforced by `pnpm verify`, and each failure says
-how to fix it.
+boros is a thin, deterministic control plane over coding agents. This branch is version 0.5, a rewrite of the
+prototype. This file is a map: the rules are enforced by `pnpm verify`, and each failure says how to fix it.
 
 ## Commands
 
@@ -74,6 +73,8 @@ events. The linter refuses the rest.
 - Kernel rules get property tests over generated inputs. Generators are in `packages/kernel/src/testing`.
   `fc.assert` returns a promise: await it, or its failure is reported outside the test.
 - Test behavior at the edge of a module, not its internals.
+- A test waits for the condition it needs, never for an amount of time, and never bounds how long work takes
+  by the clock of the machine: a loaded machine breaks both. The linter refuses the bound.
 - A lint rule is tested by a fixture: mark the offending line with `// expect: <rule>`.
 - An operation of an adapter may run twice after a crash. Make it give the same result when repeated, and
   test it by repeating it.
@@ -106,8 +107,7 @@ after you, at the forge, which has what those tests need, and what it finds come
 ## Git
 
 - The trunk is `main`. Version 0.4, the prototype that this code replaced, is kept on the branch `v0.4`.
-- Never create a tag of the form `vX.Y.Z`: an installation of version 0.4 would install it. Use
-  `v0.5.0-alpha.N`.
+- Never create a tag `vX.Y.Z`: an installation of version 0.4 would install it. Use `v0.5.0-alpha.N`.
 - Version 1.0 is declared only by the owner, by hand. Never name a release, a tag or a document 1.0.
 - Commits follow Conventional Commits: `feat(kernel): ...`, `fix(verify): ...`, `docs: ...`.
 
