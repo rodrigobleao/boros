@@ -608,6 +608,53 @@ gates read: what is left of it is its events, the evidence of its gates and the 
 
 `docs/adr/0016-the-store-may-be-on-another-machine.md` has the reasons, and what is not built.
 
+## Looking at an installation
+
+`boros doctor` and `GET /v1/checkup` say whether this machine and this installation have what boros
+needs, and what to do about each thing that is wrong. Both call one use case,
+`packages/application/src/checkup.ts`. It asks each part of the installation to look at itself, at the
+same time, and gathers what they found in the order of the parts. A part stands behind a port of one
+method, `Examinable`, which each adapter implements for what it knows of its own technology. The
+command line implements it for what only it knows, and wires the parts in
+`packages/cli/src/doctor-parts.ts`. A part that fails is itself a finding, and keeps no other from
+looking.
+
+A look changes nothing, spends nothing and asks nobody. It makes no data folder, opens no database
+the way the store does, fetches nothing into a repository, and writes nothing at a remote or at
+GitHub. What cannot be known without writing or spending is said as not known.
+
+| What is looked at             | By                                 | How                                                           |
+| ----------------------------- | ---------------------------------- | ------------------------------------------------------------- |
+| Node                          | The command line                   | Its version against the one the repository asks for           |
+| The files of boros itself     | The command line                   | The skills and the entry of a run can be read                 |
+| git, repositories and remotes | `workspace-git`                    | The version, the trunk of each project, a listing of remotes  |
+| The data folder and its lock  | The command line                   | Its rights, and the process that holds the lock               |
+| The database                  | `store-sqlite`                     | The version of its tables, read from a file left as it lies   |
+| The runtime of each route     | The command line, `runtime-claude` | It exists by that name, and someone is signed in to it        |
+| The sandbox                   | `sandbox-srt`                      | The system has what it needs, when anything is held in it     |
+| The container of the gates    | `container-docker`                 | Docker answers and holds the image, when a project names one  |
+| GitHub                        | `issues-github`                    | Readings with the secret, and what GitHub tells of its rights |
+| The notices                   | `notices-webhook`                  | The variable that signs them is set                           |
+| The service of the system     | The command line                   | Its file, and what launchd says of it                         |
+
+The command line also reads the project files and the policy file that it is given, and a file that
+is missing or wrong is the first finding. It then looks at everything that does not need that file.
+The API has no such finding: a boros that serves read its files when it started.
+
+A finding is data: a name that is the same every time, the project it is of when it is of one, how
+the thing is, one sentence that boros wrote, and the advice when it is wrong. `ok` is as boros needs
+it. `wrong` is what keeps boros from working or will fail a stream, and makes `boros doctor` end
+with 1. `absent` is a part that the installation does not ask for. A finding may also hold a path of
+the machine and what a program or a file said, as it said it. Those two stay on the machine: the
+command line shows them under a finding that is wrong, `--json` gives them, and the API never sends
+them.
+
+For whoever builds a front: `GET /v1/checkup` is the set-up screen. It is one call for the whole
+installation, since most of what is looked at is of no project: group the findings by `project`, and
+show those without one as the machine. Show `seen` as it is, and `advice` under what is `wrong`:
+both are whole sentences. `canWork` is false while anything is wrong. The call may take a few
+seconds, since a remote and GitHub are read, and it may be made again whenever the screen is opened.
+
 ## Dying at any moment
 
 Everything boros knows is in the store, so the process may be killed and started again at any point.
