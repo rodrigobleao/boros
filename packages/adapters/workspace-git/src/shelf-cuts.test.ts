@@ -118,14 +118,16 @@ describe("a boros that dies while it shelves a workspace", () => {
     expect(await found()).toEqual({ ...WHOLE, shelf: false });
   });
 
-  it("before the repository forgot the folder leaves the stream shelved, and the folder comes back for the order that needs it", async () => {
+  it("before it removed what the repository keeps of the folder leaves the stream shelved, and the folder comes back for the order that needs it", async () => {
     await midway();
-    dyingBefore('*"worktree prune"');
-    await expect(boros().shelve(project, first)).rejects.toThrow(/worktree prune failed in/);
-    unwatch();
-    expect(existsSync(path)).toBe(false);
+    const data = join(project.repository, "worktrees", first);
+    await boros().shelve(project, first);
+    expect(existsSync(data)).toBe(false);
+    // What the repository kept of the folder is still there, as far as the next boros can tell.
+    mkdirSync(data, { recursive: true });
+    writeFileSync(join(data, "gitdir"), `${join(path, ".git")}\n`);
 
-    // Nothing is left to remove, so the order given again leaves all as it is.
+    // Nothing of the folder is left to remove, so the order given again leaves all as it is.
     await boros().shelve(project, first);
     expect((await git(project.repository, ["rev-parse", "--verify", "--quiet", SHELF])).ok).toBe(true);
     await boros().reopen(project, first);
@@ -224,6 +226,23 @@ describe("a replanting that began and did not end, in a workspace that is then s
       /^<{7} [^\n]*\n12\n={7}\n8\n>{7} [^\n]*\n$/,
     );
     expect(await again.marksLeft(project, first)).toHaveLength(2);
+  });
+
+  it("that ended is not taken for one that did not, when a boros dies right after the shelf is forgotten: what a run settled since stays", async () => {
+    await boros().prepare(project, first);
+    writeFileSync(join(path, "notes.txt"), "cheaper\n");
+    await boros().seal(project, first, label);
+    await boros().replant(project, first);
+    writeFileSync(join(path, "scratch.txt"), "left by the run that settles it\n");
+    await boros().shelve(project, first);
+    dyingAfter('*"update-ref -d refs/boros/shelved/"*');
+    await expect(boros().reopen(project, first)).rejects.toThrow(/failed in/);
+    unwatch();
+
+    // The folder answers for the stream by now. With no record there, the replanting would be done again.
+    await boros().reopen(project, first);
+    expect(readFileSync(join(path, "scratch.txt"), "utf8")).toBe("left by the run that settles it\n");
+    expect(readFileSync(join(path, "notes.txt"), "utf8")).toBe("cheaper\n");
   });
 
   it("is not taken for one that ended and left nothing marked, which is not done again", async () => {

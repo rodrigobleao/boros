@@ -40,16 +40,19 @@ export function candidateRef(branch: string): string {
  * A repository that a run made inside the workspace is taken into no tree: the workspace is
  * refused, in words for whoever made it. A link to a repository that the last commit holds stays
  * as that commit has it, and what is behind it is not read.
+ *
+ * `written` is what git is asked for each command that writes what it read into the repository:
+ * whoever removes the folder next adds there that it must have reached the disk.
  */
-export async function heldBy(checkout: Bound): Promise<string> {
+export async function heldBy(checkout: Bound, written = (args: readonly string[]) => args): Promise<string> {
   const index = join(checkout.gitDir, INDEX_FILE);
   const own = { [INDEX_VARIABLE]: index };
   await gitOutput(checkout.workTree, ["read-tree", "HEAD"], checkout, own);
   try {
     await refuseRepositories(checkout, own);
     const all = ["add", "--all", ...(await exceptLinks(checkout, own))];
-    await gitOutput(checkout.workTree, all, checkout, own);
-    return await gitOutput(checkout.workTree, ["write-tree"], checkout, own);
+    await gitOutput(checkout.workTree, written(all), checkout, own);
+    return await gitOutput(checkout.workTree, written(["write-tree"]), checkout, own);
   } finally {
     await rm(index);
   }

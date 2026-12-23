@@ -1,4 +1,4 @@
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type {
   Candidate,
@@ -22,6 +22,7 @@ import { onTrunkOf } from "./on-trunk.ts";
 import { writePatch } from "./patch.ts";
 import { REBASE_RETRIES, type Retries } from "./rebase.ts";
 import { followRemote, REMOTE_RETRIES, remoteOf } from "./remote.ts";
+import { removeFolder } from "./remove.ts";
 import { replantedWhole, replantOn } from "./replant.ts";
 import { isSealed, sealOn, settled } from "./seal.ts";
 import { messageOf, ownMark, trailerOf } from "./seal-message.ts";
@@ -124,7 +125,7 @@ export class GitWorkspaces implements Workspaces {
   }
 
   private async create(project: ProjectConfig, stream: StreamId, path: string): Promise<Bound> {
-    await rm(path, { recursive: true, force: true });
+    await removeFolder(path);
     await mkdir(this.workspacesDir, { recursive: true });
     await git(project.repository, ["worktree", "prune"]);
     const branch = `${BRANCH_PREFIX}${stream}`;

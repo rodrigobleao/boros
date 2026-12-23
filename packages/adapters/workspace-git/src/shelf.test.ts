@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -9,7 +9,7 @@ import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { git, gitOutput } from "./git.ts";
 import { GitWorkspaces } from "./git-workspaces.ts";
-import { commitAt, commitLikeARun, createRepository, messageAt, watchingGit } from "./testing/index.ts";
+import { commitAt, createRepository, messageAt, watchingGit } from "./testing/index.ts";
 
 const root = mkdtempSync(join(tmpdir(), "boros-shelf-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -188,82 +188,91 @@ describe("the workspace of a stream that is shelved", () => {
   });
 });
 
-describe("a workspace that is not shelved, and says why", () => {
-  it("is one where a git is at work, started by a boros that lives", async () => {
+describe("a workspace with a folder in it that nobody may write in", () => {
+  /** A folder two levels down that holds a file and lets nobody write in it, as the store of a package manager is. */
+  function closedFolder(): string {
+    const closed = join(path, "notes", "closed");
+    mkdirSync(closed);
+    writeFileSync(join(closed, "kept.txt"), "read only\n");
+    chmodSync(closed, 0o555);
+    return closed;
+  }
+
+  it("is shelved all the same: the folder is made writable and removed, and comes back with what it held", async () => {
     await midway();
-    const record = join(data, "boros-at-work", `12345.${process.pid}`);
-    writeFileSync(record, "");
+    closedFolder();
 
-    await expect(workspaces.shelve(project, first)).rejects.toThrow(
-      new RegExp(
-        `^The workspace ${path} is not shelved: a git is at work in it, on record as 12345\\.${process.pid}\\.$`,
-      ),
-    );
-    expect(await leftOf()).toEqual(IN_ITS_FOLDER);
-    expect(await looseIn()).toEqual(MIDWAY);
-
-    rmSync(record);
     await workspaces.shelve(project, first);
     expect(await leftOf()).toEqual(SHELVED);
+    await workspaces.reopen(project, first);
+    expect(readFileSync(join(path, "notes", "closed", "kept.txt"), "utf8")).toBe("read only\n");
   });
 
-  it.each([
-    ["MERGE_HEAD"],
-    ["CHERRY_PICK_HEAD"],
-    ["REVERT_HEAD"],
-    ["BISECT_LOG"],
-    ["rebase-merge"],
-    ["rebase-apply"],
-    ["modules"],
-  ])(
-    "is one whose data holds %s: something is half done there, which a shelf does not keep",
-    async (name) => {
-      await midway();
-      writeFileSync(join(data, name), "");
+  it("is made again from the shelf when a boros died before it removed the folder", async () => {
+    await midway();
+    const closed = closedFolder();
+    unwatch = watchingGit(join(folder, "watching"), {
+      after: 'case "$*" in *"update-ref refs/boros/shelved/"*) exit 128 ;; esac',
+    });
+    await expect(workspaces.shelve(project, first)).rejects.toThrow(/failed in/);
+    unwatch();
+    expect(existsSync(closed)).toBe(true);
 
+    await new GitWorkspaces(join(folder, "workspaces")).reopen(project, first);
+    expect(await leftOf()).toEqual(IN_ITS_FOLDER);
+    expect(readFileSync(join(closed, "kept.txt"), "utf8")).toBe("read only\n");
+  });
+
+  it("fails the order with the path and what to do when the folder still does not go, and loses nothing", async () => {
+    await midway();
+    // Nothing may be removed from the folder that holds the workspaces: the folder of the stream stays.
+    chmodSync(join(folder, "workspaces"), 0o555);
+    try {
       await expect(workspaces.shelve(project, first)).rejects.toThrow(
         new RegExp(
-          `^The workspace ${path} is not shelved: its data holds ${name}, which a shelf does not keep\\.$`,
+          `^The folder ${path} could not be removed, also with everything in it made writable\\. Remove it by hand, and give the order again\\. The system said: Error: E[A-Z]+: .*${path}'$`,
         ),
       );
-      expect(await leftOf()).toEqual(IN_ITS_FOLDER);
-      expect(await looseIn()).toEqual(MIDWAY);
-    },
-  );
+    } finally {
+      chmodSync(join(folder, "workspaces"), 0o755);
+    }
+    expect(await holds(SHELF)).toBe(true);
 
-  it("is one that holds a repository which a run made inside it: a commit would keep its name and none of its files", async () => {
-    await midway();
-    const inside = join(path, "tools", "inside");
-    mkdirSync(inside, { recursive: true });
-    await gitOutput(inside, ["init", "--quiet"]);
-    writeFileSync(join(inside, "work.txt"), "committed only there\n");
-    await commitLikeARun(inside, "Work that no commit of the stream holds");
-
-    await expect(workspaces.shelve(project, first)).rejects.toThrow(
-      new RegExp(
-        `^The workspace ${path} is not shelved: it holds a repository of its own, whose files no commit keeps: 160000 commit [0-9a-f]{40}\\ttools/inside$`,
-      ),
-    );
+    await workspaces.reopen(project, first);
     expect(await leftOf()).toEqual(IN_ITS_FOLDER);
-    expect(readFileSync(join(inside, "work.txt"), "utf8")).toBe("committed only there\n");
+    expect(await looseIn()).toEqual(MIDWAY);
   });
 });
 
-describe("a project that holds a repository inside it, as its trunk has it", () => {
-  it("has the workspaces of its streams shelved and brought back like any other", async () => {
-    const copy = join(folder, "copy");
-    const trunk = await commitAt(project.repository, "refs/heads/main");
-    await gitOutput(folder, ["clone", "--quiet", project.repository, copy]);
-    await gitOutput(copy, ["update-index", "--add", "--cacheinfo", `160000,${trunk},vendor/library`]);
-    await gitOutput(copy, ["commit", "--quiet", "--message", "Add a library"]);
-    await gitOutput(copy, ["push", "--quiet", "origin", "HEAD:refs/heads/main"]);
+describe("the workspace of another stream, while one is shelved", () => {
+  it("is not forgotten by the repository when its run removed the file that ties it to its data, and keeps its work", async () => {
+    await midway();
     const { path: other } = await workspaces.prepare(project, second);
-    writeFileSync(join(other, "README.md"), "A shop, with a library.\n");
+    writeFileSync(join(other, "loose.txt"), "in no commit\n");
+    rmSync(join(other, ".git"));
+    const kept = join(project.repository, "worktrees", second);
 
-    await workspaces.shelve(project, second);
-    expect(existsSync(other)).toBe(false);
+    await workspaces.shelve(project, first);
+    expect(await leftOf()).toEqual(SHELVED);
+    expect(existsSync(join(kept, "gitdir"))).toBe(true);
     await workspaces.reopen(project, second);
-    expect(await gitOutput(other, ["status", "--porcelain"])).toBe("M README.md");
-    expect(readFileSync(join(other, "README.md"), "utf8")).toBe("A shop, with a library.\n");
+    expect(readFileSync(join(other, "loose.txt"), "utf8")).toBe("in no commit\n");
+  });
+});
+
+describe("the gits that bring a shelved workspace back", () => {
+  it("are on record in its data while they run, from the first one", async () => {
+    await midway();
+    await workspaces.shelve(project, first);
+    const seen = join(folder, "on-record");
+    // The record is written right after git starts: it is looked for a few times before it is said not to be there.
+    const looked = `for try in 1 2 3 4 5 6 7 8 9 10; do ls "$GIT_DIR/boros-at-work" 2>/dev/null | grep -q . && touch '${seen}' && break; sleep 0.05; done`;
+    unwatch = watchingGit(join(folder, "watching"), {
+      before: `case "$*" in *"read-tree --reset"*) ${looked} ;; esac`,
+    });
+
+    await workspaces.reopen(project, first);
+    expect(existsSync(seen)).toBe(true);
+    expect(await looseIn()).toEqual(MIDWAY);
   });
 });
