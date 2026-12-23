@@ -57,19 +57,6 @@ describe("the world in memory, asked what git would refuse too", () => {
   });
 });
 
-describe("the world in memory, where it keeps what the port promises and git does not yet", () => {
-  // The same case is skipped, as a finding, in the tests of the adapter of git: `contract.test.ts` there.
-  it("seals a step that changed nothing once, whatever was written before the seal is asked again", async () => {
-    const world = worldWith(STARTING_FILES);
-    const { path } = await world.prepare(TEST_PROJECT, first);
-    const sealed = await world.seal(TEST_PROJECT, first, labelOf(1));
-
-    world.memory.write(path, "late.txt", "written after the seal\n");
-    expect(await world.seal(TEST_PROJECT, first, labelOf(1))).toBe(sealed);
-    expect(sealed).toBe(world.trunk);
-  });
-});
-
 describe("a run of the world in memory", () => {
   it("writes ten lines in a file of its stream, so that it leaves work to commit and clashes with no other stream", async () => {
     const world = worldWith(STARTING_FILES);

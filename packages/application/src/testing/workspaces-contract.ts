@@ -98,6 +98,21 @@ export function describeWorkspaces(name: string, make: MakeWorkspaces): void {
       expect(await workspaces.seal(project, first, labelOf(3))).toBe(commit);
     });
 
+    it("seals a step that changed nothing once as well: asked again, it commits nothing of what was written since", async () => {
+      const under = await make(STARTING_FILES);
+      const { workspaces, project } = under;
+      const { path } = await workspaces.prepare(project, first);
+      const commit = await workspaces.seal(project, first, labelOf(1));
+
+      await under.write(path, "late.txt", "written after the seal\n");
+      expect(await workspaces.seal(project, first, labelOf(1))).toBe(commit);
+      expect(await under.read(path, "late.txt")).toBeUndefined();
+      // The step after it is sealed as any other, and holds its own work alone.
+      const next = await sealed(under, first, { "model.txt": "a book\n" }, 2);
+      expect(next).not.toBe(commit);
+      expect((await workspaces.changes(project, first, next)).paths).toEqual(["model.txt"]);
+    });
+
     it("makes one commit for each step, each on top of the one before", async () => {
       const under = await make(STARTING_FILES);
       const { workspaces, project } = under;

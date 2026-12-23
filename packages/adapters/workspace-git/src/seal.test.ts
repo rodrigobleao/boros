@@ -2,9 +2,9 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
-import { StreamIdSchema } from "@boros/kernel";
+import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { gitOutput } from "./git.ts";
+import { git, gitOutput } from "./git.ts";
 import { GitWorkspaces } from "./git-workspaces.ts";
 import {
   commitAt,
@@ -188,5 +188,90 @@ describe("a run that committed its work by itself", () => {
     });
     expect(await workspaces.integrate(project, first, sealed)).toEqual({ kind: "merged", commit: sealed });
     expect(await subjectsOf(project.repository, "main")).toEqual(["Add the book model", "Start the project"]);
+  });
+});
+
+const MARK = "refs/boros/sealed/boros/stream-1";
+
+/** Whether the repository keeps the mark of a seal that left no commit. */
+async function marked(): Promise<boolean> {
+  return (await git(project.repository, ["rev-parse", "--verify", "--quiet", MARK])).ok;
+}
+
+describe("a step that changed nothing", () => {
+  it("is sealed once: asked again, it commits nothing of what was written since, however often", async () => {
+    const { path } = await workspaces.prepare(project, first);
+    const sealed = await workspaces.seal(project, first, label);
+
+    for (const late of ["late.txt", "later.txt"]) {
+      writeFileSync(join(path, late), "written after the seal\n");
+      expect(await workspaces.seal(project, first, label)).toBe(sealed);
+      expect(await commitAt(project.repository, "boros/stream-1")).toBe(sealed);
+      expect(existsSync(join(path, late))).toBe(false);
+    }
+  });
+
+  it("leaves a mark beside its branch: a commit of no branch, on the commit where the step ended, that names the seal", async () => {
+    await workspaces.prepare(project, first);
+    const sealed = await workspaces.seal(project, first, label);
+    const treeOf = (commit: string) => gitOutput(project.repository, ["rev-parse", `${commit}^{tree}`]);
+
+    expect(await commitAt(project.repository, `${MARK}^`)).toBe(sealed);
+    expect(await treeOf(MARK)).toBe(await treeOf(sealed));
+    expect(await messageAt(project.repository, MARK)).toBe(
+      "Add the book model\n\nBoros-Run: stream-1 step 0 attempt 1 ask 1",
+    );
+    expect(await subjectsOf(project.repository, "boros/stream-1")).toEqual(["Start the project"]);
+  });
+
+  it("does not answer for the step after it: one that has work is committed, and the mark is forgotten", async () => {
+    const { path } = await workspaces.prepare(project, first);
+    const before = await workspaces.seal(project, first, label);
+    writeFileSync(join(path, "model.txt"), "a book\n");
+    const next = await workspaces.seal(project, first, { ...label, ask: 2, step: 1 });
+
+    expect(next).not.toBe(before);
+    expect(await fileAt(project.repository, next, "model.txt")).toBe("a book");
+    expect(await marked()).toBe(false);
+  });
+
+  it("does not answer for the step after it that changed nothing either: the mark is the one of that step then", async () => {
+    await workspaces.prepare(project, first);
+    const sealed = await workspaces.seal(project, first, label);
+
+    expect(await workspaces.seal(project, first, { ...label, ask: 2, step: 1 })).toBe(sealed);
+    expect(await messageAt(project.repository, MARK)).toBe(
+      "Add the book model\n\nBoros-Run: stream-1 step 1 attempt 1 ask 2",
+    );
+  });
+
+  it("is told by the mark of its own branch, whatever the repository keeps of another stream", async () => {
+    const other = StreamIdSchema.parse("stream-2");
+    const sealed = await work(first, "model.txt", "a book\n");
+    // The candidate of the other stream stands on the trunk, which is not where this branch is.
+    await workspaces.prepare(project, other);
+    await workspaces.candidate(project, other, EffectIdSchema.parse("round-1"));
+    const later = { ...label, ask: 2, step: 1 };
+    expect(await workspaces.seal(project, first, later)).toBe(sealed);
+
+    const { path } = await workspaces.locate(project, first);
+    writeFileSync(join(path, "late.txt"), "written after the seal\n");
+    expect(await workspaces.seal(project, first, later)).toBe(sealed);
+    expect(existsSync(join(path, "late.txt"))).toBe(false);
+  });
+
+  it("is told by its mark only while the branch is where the step ended: what was committed since is sealed as any work", async () => {
+    const { path } = await workspaces.prepare(project, first);
+    await workspaces.seal(project, first, label);
+    writeFileSync(join(path, "model.txt"), "a book\n");
+    await commitLikeARun(path, "I committed this myself");
+
+    const sealed = await workspaces.seal(project, first, label);
+    expect(await commitAt(project.repository, "boros/stream-1")).toBe(sealed);
+    expect(await subjectsOf(project.repository, "boros/stream-1")).toEqual([
+      "Add the book model",
+      "Start the project",
+    ]);
+    expect(await marked()).toBe(false);
   });
 });

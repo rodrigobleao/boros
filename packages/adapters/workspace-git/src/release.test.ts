@@ -103,6 +103,17 @@ describe("a stream that reaches the trunk", () => {
     expect(await commitAt(project.repository, "main")).toBe(sealed);
   });
 
+  it("gives back the mark of a seal that left no commit, when its last step changed nothing", async () => {
+    const mark = "refs/boros/sealed/boros/stream-1";
+    const sealed = await work(first, "model.txt");
+    expect(await workspaces.seal(project, first, { ...label, ask: 2, step: 1 })).toBe(sealed);
+    expect(await holds(mark)).toBe(true);
+
+    expect(await workspaces.integrate(project, first, sealed)).toEqual({ kind: "merged", commit: sealed });
+    expect(await holds(mark)).toBe(false);
+    expect(await leftOf(first)).toEqual(NOTHING);
+  });
+
   it("gives back what a boros left behind when it died right after it moved the trunk", async () => {
     const sealed = await work(first, "model.txt");
     await judged(first);

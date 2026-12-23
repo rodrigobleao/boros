@@ -21,7 +21,7 @@ import { writePatch } from "./patch.ts";
 import { REBASE_RETRIES, type Retries } from "./rebase.ts";
 import { followRemote, REMOTE_RETRIES, remoteOf } from "./remote.ts";
 import { replantOn } from "./replant.ts";
-import { sealOn, settled } from "./seal.ts";
+import { isSealed, sealOn, settled } from "./seal.ts";
 import { trackedFiles } from "./tracked.ts";
 
 /** Every stream works on its own branch, under this prefix. */
@@ -241,9 +241,9 @@ export class GitWorkspaces implements Workspaces {
     const checkout = await this.existing(project, stream);
     const branch = `${BRANCH_PREFIX}${stream}`;
     const trailer = trailerOf(stream, label);
-    const lastMessage = await outputInside(checkout, ["log", "-1", "--format=%B"]);
     // The boros that sealed it may have died right after, before it left the workspace as a seal does.
-    if (lastMessage.split("\n").includes(trailer)) return settled(checkout, project.repository, branch);
+    const done = await isSealed(checkout, project.repository, branch, trailer);
+    if (done) return settled(checkout, project.repository, branch);
     // A step ends in one commit, which boros makes, where the step began: a commit that the run made
     // by itself is folded in, and so is the commit of this same step from before a review.
     const base = await this.baseOf(checkout, project, stream, label.step);

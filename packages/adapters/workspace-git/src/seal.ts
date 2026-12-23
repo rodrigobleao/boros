@@ -12,11 +12,60 @@ export type Sealing = {
 };
 
 /**
+ * Where the repository keeps the mark of a seal that left no commit, one for each branch. Outside
+ * the branches, so that no stream and no command about branches takes it for one.
+ */
+const MARK_PREFIX = "refs/boros/sealed/";
+
+/** The name under which the mark of a branch is kept. */
+export function sealedRef(branch: string): string {
+  return `${MARK_PREFIX}${branch}`;
+}
+
+/**
+ * The mark that is kept of a branch: the commit it stands on, and the lines of its message. A step
+ * that changed nothing has no commit to say that it was sealed, so a commit that is part of no
+ * branch says it: it stands on the commit where the step ended, and bears the message that the
+ * commit of the step would have borne. With no mark kept, it stands on nothing and says nothing.
+ */
+async function markOf(repository: string, branch: string) {
+  const asked = ["for-each-ref", "--format=%(parent)%0a%(contents)", sealedRef(branch)];
+  const [on, ...message] = (await gitOutput(repository, asked)).split("\n");
+  return { on, message };
+}
+
+/** Forgets the mark that is kept of a branch. There may be none: it may be asked twice. */
+export async function forgetSealed(repository: string, branch: string): Promise<void> {
+  await git(repository, ["update-ref", "-d", sealedRef(branch)]);
+}
+
+/**
+ * Whether the seal that a line names was already made: its line is in the message of the last
+ * commit of the branch, or in the mark that is kept, when the step changed nothing. The mark counts
+ * only while the branch is on the commit that the mark stands on. Once the branch is elsewhere,
+ * the step that ended there is behind it, and the mark says nothing of where the branch is now.
+ */
+export async function isSealed(
+  checkout: Bound,
+  repository: string,
+  branch: string,
+  trailer: string,
+): Promise<boolean> {
+  const last = await outputInside(checkout, ["log", "-1", "--format=%B"]);
+  if (last.split("\n").includes(trailer)) return true;
+  const mark = await markOf(repository, branch);
+  return mark.message.includes(trailer) && mark.on === (await headOf(checkout));
+}
+
+/**
  * Leaves a workspace whose step is sealed holding that commit and nothing else, forgets the
  * candidate of the step, and answers the commit. What was written in the workspace after the
  * candidate was taken is no part of the work: a change to a file of the commit is undone, and a
  * file that the commit does not hold is removed. What the project ignores stays, such as the
  * packages that were installed there, the way a workspace that is prepared keeps it.
+ *
+ * A mark that does not stand on the commit the branch is at is forgotten too: it is the one of an
+ * earlier step, and the branch has moved on.
  *
  * A seal that finds its step sealed already does this too, so a boros that died right after the
  * branch moved ends the same.
@@ -26,7 +75,9 @@ export async function settled(checkout: Bound, repository: string, branch: strin
   // Twice forced: a repository that a gate created inside the workspace goes too.
   await outputInside(checkout, ["clean", "-ffd"]);
   await forget(repository, branch);
-  return headOf(checkout);
+  const head = await headOf(checkout);
+  if ((await markOf(repository, branch)).on !== head) await forgetSealed(repository, branch);
+  return head;
 }
 
 /**
@@ -41,16 +92,19 @@ export async function settled(checkout: Bound, repository: string, branch: strin
  * beyond the commit thrown away. The files are not moved with the branch, so that a file which the
  * project ignores is never taken for one that the commit lost.
  *
- * A step that changes nothing gets no commit: the branch ends where the step began.
+ * A step that changes nothing gets no commit on its branch: the branch ends where the step began,
+ * and the commit is kept beside it as the mark of the seal. The step is sealed from the moment the
+ * mark is kept and the branch is where the step began, whichever comes last, and it is one move
+ * too. Asked again, the seal finds the mark and commits nothing, whatever the workspace holds by
+ * then.
  */
 export async function sealOn(checkout: Bound, repository: string, sealing: Sealing): Promise<CommitId> {
   const { branch, base, message } = sealing;
   const kept = await git(repository, ["rev-parse", `${candidateRef(branch)}^{tree}`]);
   const tree = kept.ok ? kept.output : await heldBy(checkout);
   const unchanged = tree === (await gitOutput(repository, ["rev-parse", `${base}^{tree}`]));
-  const sealed = unchanged
-    ? base
-    : await gitOutput(repository, ["commit-tree", tree, "-p", base, "-m", message]);
-  await outputInside(checkout, ["reset", sealed]);
+  const made = await gitOutput(repository, ["commit-tree", tree, "-p", base, "-m", message]);
+  if (unchanged) await gitOutput(repository, ["update-ref", sealedRef(branch), made]);
+  await outputInside(checkout, ["reset", unchanged ? base : made]);
   return settled(checkout, repository, branch);
 }
