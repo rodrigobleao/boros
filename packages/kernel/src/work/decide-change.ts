@@ -1,4 +1,5 @@
 import { type Policy, reviewerOf } from "../policy/policy.ts";
+import type { Held } from "../policy/request.ts";
 import { accept } from "../shared/result.ts";
 import { askedAgain } from "./decide-step.ts";
 import { type CommandOf, type Decision, reject, type StateIn } from "./decision.ts";
@@ -19,12 +20,16 @@ const CUT_MARK = "...";
  * the work was asked, by the request or else by the policy, so nobody is asked now. Whoever answers
  * for the work may still let that commit in afterwards. The reason keeps the name it has in the
  * logs that exist. What set the tier is cut when it would make the detail longer than an event holds.
+ * Work that boros asked of itself has nobody to ask for it again, so it is told the one way in.
  */
-function endedAbove(tier: Tier, because: string, policy: Policy): StreamEvent[] {
+function endedAbove(tier: Tier, because: string, policy: Held): StreamEvent[] {
   const { autonomy } = policy.risk;
   if (isAtLeast(autonomy, tier)) return [];
+  const way = policy.own
+    ? "Let this one in"
+    : `Ask again with \`autonomy\` ${tier} to let it in, or let this one in`;
   const said = (why: string) =>
-    `The change is ${tier}, above the ${autonomy} that this request lets into the trunk by itself. ${why} Ask again with \`autonomy\` ${tier} to let it in, or let this one in with \`boros authorize\`.`;
+    `The change is ${tier}, above the ${autonomy} that this request lets into the trunk by itself. ${why} ${way} with \`boros authorize\`.`;
   const room = MAX_SUMMARY_CHARS - said("").length;
   const why = because.length > room ? `${because.slice(0, room - CUT_MARK.length)}${CUT_MARK}` : because;
   return [{ type: "StreamParked", reason: "needs_authorization", detail: said(why) }];
@@ -38,7 +43,7 @@ function endedAbove(tier: Tier, because: string, policy: Policy): StreamEvent[] 
 export function onChangeReport(
   state: StreamState,
   command: CommandOf<"ReportChange">,
-  policy: Policy,
+  policy: Held,
 ): Decision {
   if (state.status !== "assessing") return reject(state, "stale_report");
   const { tier, because, judges } = assess(command.change, policy.risk);
@@ -70,7 +75,7 @@ function afterNoVerdict(state: StateIn<"reviewing">, policy: Policy): StreamEven
 export function onReviewReport(
   state: StreamState,
   command: CommandOf<"ReportReview">,
-  policy: Policy,
+  policy: Held,
 ): Decision {
   if (state.status !== "reviewing") return reject(state, "stale_report");
   const { usage, outcome } = command;

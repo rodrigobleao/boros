@@ -30,6 +30,13 @@ function ending(limits: Policy, changed: Change | undefined): StreamState {
   return assessed.status === "reviewing" ? told(limits, assessed, approved).after : assessed;
 }
 
+/** What a stream says once its change ended above what its request lets in, given the way to let it in. */
+function parkedAbove(held: Policy, changed: Change, way: string) {
+  const { tier, because } = assess(changed, held.risk);
+  const detail = `The change is ${tier}, above the ${held.risk.autonomy} that this request lets into the trunk by itself. ${because} ${way}`;
+  return { status: "parked", reason: "needs_authorization", detail };
+}
+
 /** The highest tier that work boros asked of itself enters the trunk on, by the decision that holds it tighter. */
 const CAP_OF_OWN_WORK: Tier = "T2";
 
@@ -59,10 +66,11 @@ describe("the policy that one stream is held to", () => {
     );
   });
 
-  it("is the policy of work that boros asked of itself for such work, whatever tier is named", async () => {
+  it("is the policy of work that boros asked of itself, marked as such, for such work, whatever tier is named", async () => {
     await fc.assert(
       fc.property(policy, named, (owner, autonomy) => {
-        expect(policyOfStream(owner, { own: true, autonomy })).toStrictEqual(policyOfOwnWork(owner));
+        const held = policyOfStream(owner, { own: true, autonomy });
+        expect(held).toStrictEqual({ ...policyOfOwnWork(owner), own: true });
       }),
     );
   });
@@ -149,6 +157,34 @@ describe("the change of a stream that boros opened for itself, whatever tier its
           held = turn.events.reduce(aboveTheCap, held);
           if (held) expect(TOWARDS_THE_TRUNK).not.toContain(turn.after.status);
         }
+      }),
+    );
+  });
+});
+
+describe("the way into the trunk that a stream names when its change ended above what its request lets in", () => {
+  it("is to ask again with the tier of the change, or to let this one in, when somebody asked for the work", async () => {
+    await fc.assert(
+      fc.property(withJudges, named, change, (owner, autonomy, changed) => {
+        const held = policyOfStream(owner, { own: false, autonomy });
+        const { tier } = assess(changed, held.risk);
+        const end = ending(held, changed);
+        const way = `Ask again with \`autonomy\` ${tier} to let it in, or let this one in with \`boros authorize\`.`;
+        if (isAtLeast(held.risk.autonomy, tier)) expect(end.status).toBe("integrating");
+        else expect(end).toMatchObject(parkedAbove(held, changed, way));
+      }),
+    );
+  });
+
+  it("is only to let this one in when boros asked the work of itself: nobody can ask for it again", async () => {
+    await fc.assert(
+      fc.property(withJudges, named, change, (owner, autonomy, changed) => {
+        const held = policyOfStream(owner, { own: true, autonomy });
+        const { tier } = assess(changed, held.risk);
+        const end = ending(held, changed);
+        const way = "Let this one in with `boros authorize`.";
+        if (isAtLeast(held.risk.autonomy, tier)) expect(end.status).toBe("integrating");
+        else expect(end).toMatchObject(parkedAbove(held, changed, way));
       }),
     );
   });

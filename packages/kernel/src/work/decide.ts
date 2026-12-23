@@ -1,4 +1,5 @@
 import { type Policy, plannerOf, routeOf } from "../policy/policy.ts";
+import type { Held } from "../policy/request.ts";
 import { accept } from "../shared/result.ts";
 import type { StreamCommand } from "./commands.ts";
 import {
@@ -54,7 +55,7 @@ function onStart(state: StreamState, policy: Policy): Decision {
  * The rules of a stream: given its state and what is asked of it, the events that happen.
  * A pure function. It reads no clock and calls nothing, so the same input always decides the same.
  */
-export function decide(state: StreamState, command: StreamCommand, policy: Policy): Decision {
+export function decide(state: StreamState, command: StreamCommand, policy: Held): Decision {
   if ("ask" in command && !isAwaited(state, command.ask)) return reject(state, "stale_report");
   if ("ask" in command && state.status === "stopping") return onLastWord(state, command);
   switch (command.type) {

@@ -11,6 +11,12 @@ export type Opening = {
 };
 
 /**
+ * What one stream is held to: a policy and, when boros opened the stream for itself, the mark of
+ * that. Nobody asked for such work, so what is said of it never sends anyone to ask for it again.
+ */
+export type Held = Policy & { readonly own?: true };
+
+/**
  * The policy that one stream is held to, made from the policy of the owner and from how the stream
  * was opened. What may enter the trunk by itself is said before the work, never during it:
  * - A request that names a tier is held to that one, lower or higher than the tier of the policy:
@@ -19,7 +25,7 @@ export type Opening = {
  * - Work that boros asked of itself is held to the policy of such work, whatever it names: boros
  *   never says how far its own change may go.
  */
-export function policyOfStream(policy: Policy, opening: Opening): Policy {
-  if (opening.own) return policyOfOwnWork(policy);
+export function policyOfStream(policy: Policy, opening: Opening): Held {
+  if (opening.own) return { ...policyOfOwnWork(policy), own: true };
   return { ...policy, risk: { ...policy.risk, autonomy: opening.autonomy ?? policy.risk.autonomy } };
 }

@@ -54,7 +54,7 @@ describe("a stream that boros opened for itself", () => {
       status: "parked",
       reason: "needs_authorization",
       detail:
-        "The change is T3, above the T2 that this request lets into the trunk by itself. package.json decides how a change is judged. Ask again with `autonomy` T3 to let it in, or let this one in with `boros authorize`.",
+        "The change is T3, above the T2 that this request lets into the trunk by itself. package.json decides how a change is judged. Let this one in with `boros authorize`.",
     });
 
     expect((await tell(app, own, { type: "AuthorizeStream" })).kind).toBe("accepted");
