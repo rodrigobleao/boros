@@ -1,7 +1,7 @@
+import { MAX_ENDING_CHARS, RunReportSchema } from "@boros/application";
 import { NO_USAGE } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { RunObserver } from "./observer.ts";
-import { cannotTakeWork, isQuotaRefusal } from "./refusal.ts";
 import { readSessionRef, writeSessionRef } from "./session-ref.ts";
 import { assistant, init, QUOTA_REFUSAL, rateLimit, result, SESSION, totals } from "./testing/messages.ts";
 
@@ -96,6 +96,57 @@ describe("the report of a run of Claude Code", () => {
     });
     expect(report.usage).toEqual({ ...NO_USAGE, durationMs: 1_000 });
     expect(readSessionRef(report.session ?? "").id).toBe(SESSION);
+  });
+});
+
+describe("a session of Claude Code that never said anything", () => {
+  it("puts the run off as one whose program did not open, with the words of the system", () => {
+    const observer = new RunObserver(undefined, 10_000, limits);
+    observer.broke(new Error("spawn /nowhere/claude ENOENT"));
+    const report = observer.report(11_000);
+
+    expect(report.ending).toEqual({
+      kind: "postponed",
+      why: "Claude Code could not be started: spawn /nowhere/claude ENOENT",
+      unopened: true,
+    });
+    expect(report.usage).toEqual({ ...NO_USAGE, durationMs: 1_000 });
+    expect(report).not.toHaveProperty("session");
+  });
+
+  it("says so too when it ended without a word and without an error", () => {
+    expect(new RunObserver(undefined, 0, limits).report(1).ending).toEqual({
+      kind: "postponed",
+      why: "Claude Code could not be started: it ended before it said anything.",
+      unopened: true,
+    });
+  });
+
+  it("cuts what the system said to what an ending carries", () => {
+    const observer = new RunObserver(undefined, 0, limits);
+    observer.broke("x".repeat(MAX_ENDING_CHARS));
+    const { ending } = observer.report(1);
+    expect(ending.kind === "postponed" ? ending.why : "").toHaveLength(MAX_ENDING_CHARS);
+    expect(RunReportSchema.safeParse(observer.report(1)).success).toBe(true);
+  });
+
+  it("is a failure of the run once the session said a message of any kind", () => {
+    for (const first of [init, { type: "something_new" }]) {
+      const observer = new RunObserver(undefined, 0, limits);
+      observer.see(first);
+      observer.broke(new Error("the process exited with code 1"));
+      expect(observer.report(1).ending.kind).toBe("failed");
+    }
+  });
+
+  it("is a failure of the run when the run was told to stop before the session spoke", () => {
+    const observer = new RunObserver(undefined, 0, limits);
+    observer.stop();
+    observer.broke(new Error("The operation was aborted"));
+    expect(observer.report(1).ending).toEqual({
+      kind: "failed",
+      why: "Claude Code ended without a result. The operation was aborted",
+    });
   });
 });
 
@@ -209,26 +260,6 @@ describe("a run that Claude could not take", () => {
   it("is not put off when the agent itself quotes the refusal in an answer that ended well", () => {
     const quoting = result({ result: QUOTA_REFUSAL });
     expect(reportOf([init, assistant(QUOTA_REFUSAL), quoting]).ending.kind).toBe("answered");
-  });
-});
-
-describe("the words of a refusal", () => {
-  it("are recognized as a whole short sentence, and not inside a longer text", () => {
-    expect(isQuotaRefusal(QUOTA_REFUSAL)).toBe(true);
-    expect(isQuotaRefusal("You’ve hit your weekly limit · resets 9pm (America/Fortaleza)")).toBe(true);
-    expect(isQuotaRefusal("You've hit your limit")).toBe(true);
-    expect(isQuotaRefusal(`The log says: ${QUOTA_REFUSAL}`)).toBe(false);
-    expect(isQuotaRefusal(`${QUOTA_REFUSAL} ${"and then the agent went on explaining. ".repeat(8)}`)).toBe(
-      false,
-    );
-    expect(isQuotaRefusal("Prompt is too long")).toBe(false);
-  });
-
-  it("tell an error about the account or the service from an error about the work", () => {
-    expect(cannotTakeWork("rate_limit")).toBe("Claude is out of quota.");
-    expect(cannotTakeWork("invalid_request")).toBeUndefined();
-    expect(cannotTakeWork("model_not_found")).toBeUndefined();
-    expect(cannotTakeWork(undefined)).toBeUndefined();
   });
 });
 

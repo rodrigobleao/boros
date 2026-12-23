@@ -23,7 +23,7 @@ const MAX_DOMAIN_CHARS = 253;
 const MAX_BRIEF_CHARS = 40_000;
 
 /** What a runtime says about how a run ended. It is clipped again before it becomes an event. */
-const MAX_ENDING_CHARS = 10_000;
+export const MAX_ENDING_CHARS = 10_000;
 
 const PathSchema = z.string().min(1).max(MAX_PATH_CHARS);
 

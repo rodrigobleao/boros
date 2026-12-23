@@ -55,17 +55,25 @@ export function limitsOf(app: Pick<Application, "policy">): RunLimits {
   };
 }
 
+/** A text on one line: what a program wrote over several lines, joined. */
+function oneLine(text: string): string {
+  return text.replaceAll(/\s+/g, " ").trim();
+}
+
 /**
  * Whether a runtime opened for a run that was started, said as a trouble of that runtime. One that
  * did not open fails no work of its own: its runs wait, as for a runtime out of quota, and whoever
- * runs boros is the one who can mend it. The trouble is over at the next run that opens it.
+ * runs boros is the one who can mend it. The trouble is over at the next run that opens it. What the
+ * system said comes from a program, over as many lines as it wrote: the trouble is one short line.
  */
 function tellOpening(app: Pick<Application, "troubles">, runtime: string, ending: RunEnding): void {
   const about = `the runtime ${runtime}`;
   const unopened = ending.kind === "postponed" && ending.unopened === true;
   app.troubles.tell(
     about,
-    unopened ? [`The runtime ${runtime} could not be opened, and its runs wait: ${ending.why}`] : [],
+    unopened
+      ? [clip(`The runtime ${runtime} could not be opened, and its runs wait: ${oneLine(ending.why)}`)]
+      : [],
   );
 }
 

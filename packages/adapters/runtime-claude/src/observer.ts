@@ -1,4 +1,4 @@
-import type { RunEnding, RunLimits, RunReport } from "@boros/application";
+import { MAX_ENDING_CHARS, type RunEnding, type RunLimits, type RunReport } from "@boros/application";
 import { type Instant, InstantSchema, MICRO_USD_PER_USD, NO_USAGE, type RunUsage } from "@boros/kernel";
 import { MS_PER_RESET_UNIT } from "./constants.ts";
 import { AssistantSchema, InitSchema, RateLimitSchema, type Result, ResultSchema } from "./messages.ts";
@@ -83,6 +83,8 @@ export class RunObserver {
   private refusal: Refusal | undefined;
   private result: Result | undefined;
   private breakage: string | undefined;
+  private spoke = false;
+  private stopped = false;
 
   /** `before` is the session that this run picks up, with what it had consumed, when there is one. */
   constructor(before: SessionRef | undefined, startedAtMs: number, limits: RunLimits) {
@@ -94,6 +96,7 @@ export class RunObserver {
 
   /** Takes in one message. Answers whether the turn is over. */
   see(message: unknown): "going" | "ended" {
+    this.spoke = true;
     const init = InitSchema.safeParse(message);
     if (init.success) this.session = init.data.session_id;
 
@@ -120,6 +123,11 @@ export class RunObserver {
     this.breakage = error instanceof Error ? error.message : String(error);
   }
 
+  /** Notes that the run was told to stop: a session cut short before it spoke still opened. */
+  stop(): void {
+    this.stopped = true;
+  }
+
   /** A message in the voice of the agent. When the request to the model failed, it says why. */
   private heard(said: ReturnType<typeof AssistantSchema.parse>): void {
     const why = cannotTakeWork(said.error);
@@ -138,10 +146,21 @@ export class RunObserver {
     return { kind: "postponed", ...refusal };
   }
 
+  /**
+   * A session that said nothing at all: the program of Claude Code could not be started, or it ended
+   * at once. That is no failure of the work, and whoever runs boros reads what the system said.
+   */
+  private unopened(): RunEnding {
+    const said = this.breakage ?? "it ended before it said anything.";
+    const why = `Claude Code could not be started: ${said}`.slice(0, MAX_ENDING_CHARS);
+    return { kind: "postponed", why, unopened: true };
+  }
+
   private ending(): RunEnding {
     const { result } = this;
     if (!result) {
       if (this.refusal) return this.postponed(this.refusal);
+      if (!this.spoke && !this.stopped) return this.unopened();
       return { kind: "failed", why: `Claude Code ended without a result. ${this.breakage ?? ""}`.trim() };
     }
     const endedWell = result.subtype === "success" && !result.is_error;

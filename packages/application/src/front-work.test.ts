@@ -147,7 +147,7 @@ describe("a failure of the work", () => {
 
       await expect(working).rejects.toThrow("The store is gone.");
       expect(waits).toEqual([]);
-      expect(troubles.besidesRuntimes).toEqual([]);
+      expect(troubles.told).toEqual([]);
     },
   );
 
@@ -175,7 +175,7 @@ describe("a failure of the work", () => {
       });
 
       // Both halves of the round failed, and the round that follows the mending says that all is well.
-      expect(troubles.besidesRuntimes).toEqual([
+      expect(troubles.told).toEqual([
         { about: "the work", wrong: [heard, heard] },
         { about: "the work", wrong: [] },
       ]);

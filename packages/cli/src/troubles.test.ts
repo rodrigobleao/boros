@@ -99,6 +99,31 @@ describe("the troubles of boros, as they are said", () => {
   });
 });
 
+describe("a trouble that quotes a program", () => {
+  it("is said on one line, whatever the program wrote over several", () => {
+    const { said, troubles } = listening();
+    troubles.tell(MAP_OF_SHOP, ["git failed: fatal: no repository\n  at the top\r\n\tand below\n"]);
+    expect(said).toEqual(["git failed: fatal: no repository at the top and below"]);
+  });
+
+  it("is cut when it is longer than a person reads at a glance, with a mark where it was cut", () => {
+    const { said, troubles } = listening();
+    troubles.tell(MAP_OF_SHOP, ["x".repeat(999)]);
+    troubles.tell(MAP_OF_BLOG, ["y".repeat(1_000)]);
+    troubles.tell(MAP_OF_BLOG, ["y".repeat(1_001)]);
+    expect(said.map((words) => words.length)).toEqual([999, 1_000, 1_000]);
+    expect(said[1]).toBe("y".repeat(1_000));
+    expect(said[2]).toBe(`${"y".repeat(994)} [cut]`);
+  });
+
+  it("is said once while it lasts, though the program wrote it apart each time", () => {
+    const { said, troubles } = listening();
+    troubles.tell(MAP_OF_SHOP, ["no git\n"]);
+    troubles.tell(MAP_OF_SHOP, ["no  git"]);
+    expect(said).toEqual(["no git"]);
+  });
+});
+
 describe("what boros writes on its error output, word for word", () => {
   const mapped = ProjectConfigSchema.parse({ ...TEST_PROJECT, codeMap: "builtin" });
 

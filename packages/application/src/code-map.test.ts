@@ -33,7 +33,7 @@ async function delivered(project = mapped, onMap?: FakeWorld["onMap"]) {
   if (onMap) app.world.onMap = onMap;
   await open(app, stream);
   await runUntilIdle(app);
-  return { ...app, told: troubles.besidesRuntimes };
+  return { ...app, told: troubles.told };
 }
 
 describe("a project that asks for a map", () => {

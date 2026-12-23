@@ -331,7 +331,7 @@ for a runtime out of quota, and what the system said is told as a trouble of tha
 opens it again. It tells everything that is wrong with one thing at that moment, at
 every pass, and nothing when all is well with it again. One adapter stands behind it, in the command
 line: it writes each trouble on the error output of boros once for as long as it lasts, and again when
-it was over and came back. It is not a log: what went well, and what boros is doing, are not said there.
+it was over and came back, as one short line even when it quotes a program that wrote many. It is not a log: what went well, and what boros is doing, are not said there.
 
 ## Before the trunk
 

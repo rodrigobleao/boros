@@ -113,7 +113,7 @@ describe("where the record of a change is seen", () => {
 
       expect(await statusOf(app, stream)).toStrictEqual({ status: "merged", commit: app.world.trunk });
       expect(await recordedIn(app)).toEqual([]);
-      expect(troubles.besidesRuntimes).toEqual([
+      expect(troubles.told).toEqual([
         {
           about: ABOUT,
           wrong: [

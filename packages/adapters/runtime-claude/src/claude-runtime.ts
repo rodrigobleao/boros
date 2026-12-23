@@ -47,6 +47,21 @@ class OneMessage implements AsyncIterable<SDKUserMessage> {
   }
 }
 
+/** A session that breaks before its first message, in place of one that could not even be started. */
+function brokenSession(error: unknown): Session {
+  const messages: AsyncIterator<unknown> = { next: () => Promise.reject(error) };
+  return { [Symbol.asyncIterator]: () => messages, interrupt: async () => undefined, close: () => {} };
+}
+
+/** The session that `start` began, or one that breaks at once when `start` threw. */
+function opened(start: () => Session): Session {
+  try {
+    return start();
+  } catch (error) {
+    return brokenSession(error);
+  }
+}
+
 /** Whether a run left no trace of work, as when the session it meant to pick up could not be found. */
 function consumedNothing(report: RunReport): boolean {
   const { inputTokens, cacheReadTokens, cacheWriteTokens, outputTokens } = report.usage;
@@ -95,11 +110,12 @@ export class ClaudeRuntime implements VendorRuntime {
       guide: request.purpose === "review" ? undefined : guideIn(request.workspace.path),
       resume: before?.id,
     });
-    const session = this.startSession({ prompt: input, options });
+    const session = opened(() => this.startSession({ prompt: input, options }));
 
     let lastResort: NodeJS.Timeout | undefined;
     const end = () => {
       // Asked to end, the session still says what it consumed. One that does not answer is ended.
+      observer.stop();
       void session.interrupt().catch(() => undefined);
       lastResort = setTimeout(() => abort.abort(), INTERRUPT_GRACE_MS);
       lastResort.unref();

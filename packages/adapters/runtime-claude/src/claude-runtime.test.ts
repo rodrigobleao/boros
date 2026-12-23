@@ -1,7 +1,8 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Options } from "@anthropic-ai/claude-agent-sdk";
+import { type Options, query } from "@anthropic-ai/claude-agent-sdk";
+import type { RunReport } from "@boros/application";
 import { describeVendorRuntime, runRequest } from "@boros/application/testing";
 import { NO_USAGE } from "@boros/kernel";
 import { afterAll, describe, expect, it } from "vitest";
@@ -57,6 +58,29 @@ const request = runRequest({
   brief: { opening: "The whole brief.", followUp: "Only the news." },
 });
 
+/** The real sessions of the Claude Agent SDK, started with the program at `path` in place of Claude Code. */
+function sdkWith(path: string): StartSession {
+  return ({ prompt, options }) =>
+    query({ prompt, options: { ...options, pathToClaudeCodeExecutable: path } });
+}
+
+const NOWHERE = join(workspace, "no-such-folder", "claude");
+
+/** A program that ends at once, with an error and without a word. */
+const SILENT = join(workspace, "silent-claude");
+writeFileSync(SILENT, "#!/bin/sh\nexit 1\n");
+chmodSync(SILENT, 0o755);
+
+/** The runs that end as runs whose program did not open: what the system said, and nothing consumed. */
+function expectUnopened(report: RunReport): void {
+  expect(report.ending).toMatchObject({ kind: "postponed", unopened: true });
+  expect(report.ending).not.toHaveProperty("until");
+  expect(report.ending.kind === "postponed" ? report.ending.why : "").toMatch(
+    /^Claude Code could not be started: ./,
+  );
+  expect(report.usage).toEqual({ ...NO_USAGE, durationMs: report.usage.durationMs });
+}
+
 /** A runtime whose one session says these messages, with the request that starts it. */
 function runThatSays(script: unknown[]) {
   return { runtime: new ClaudeRuntime({ startSession: sessionsThatSay(script).startSession }), request };
@@ -65,6 +89,7 @@ function runThatSays(script: unknown[]) {
 describeVendorRuntime("the Claude runtime", {
   answered: () => runThatSays([init, result()]),
   lasting: () => runThatSays([init]),
+  unopened: () => ({ runtime: new ClaudeRuntime({ startSession: sdkWith(NOWHERE) }), request }),
   order: () => new AbortController(),
 });
 
@@ -136,7 +161,7 @@ describe("a run with Claude Code", () => {
     expect(report.usage.costMicroUsd).toBe(42_100);
   });
 
-  it("fails the run when Claude Code cannot even start", async () => {
+  it("puts the run off, as one that did not open, when Claude Code broke before it said anything", async () => {
     const startSession: StartSession = () => {
       async function* broken(): AsyncGenerator<unknown> {
         yield* [];
@@ -146,9 +171,60 @@ describe("a run with Claude Code", () => {
     };
     const report = await new ClaudeRuntime({ startSession }).start(request);
     expect(report.ending).toEqual({
-      kind: "failed",
-      why: "Claude Code ended without a result. Claude Code is not installed",
+      kind: "postponed",
+      why: "Claude Code could not be started: Claude Code is not installed",
+      unopened: true,
     });
+  });
+
+  it("puts the run off in the same way when the session could not even be started", async () => {
+    const startSession: StartSession = () => {
+      throw new Error("spawn claude EACCES");
+    };
+    const report = await new ClaudeRuntime({ startSession }).start({ ...request, session: SESSION });
+    expectUnopened(report);
+    expect(report.ending).toMatchObject({ why: "Claude Code could not be started: spawn claude EACCES" });
+  });
+
+  it("does not try a new session after a session it picked up did not open", async () => {
+    let tries = 0;
+    const startSession: StartSession = () => {
+      tries += 1;
+      throw new Error("spawn claude ENOENT");
+    };
+    await new ClaudeRuntime({ startSession }).start({ ...request, session: SESSION });
+    expect(tries).toBe(1);
+  });
+
+  it.each([
+    ["is not there", NOWHERE],
+    ["ends at once without a word", SILENT],
+  ])("puts the run off, without throwing, when the program of Claude Code %s", async (_, path) => {
+    expectUnopened(await new ClaudeRuntime({ startSession: sdkWith(path) }).start(request));
+  });
+
+  it("fails the run that was told to stop before the session said anything", async () => {
+    const startSession: StartSession = ({ options }) => {
+      async function* aborted(): AsyncGenerator<unknown> {
+        yield* [];
+        throw new Error("The operation was aborted");
+      }
+      const session = aborted();
+      return Object.assign(session, {
+        interrupt: async () => options.abortController?.abort(),
+        close: () => {},
+      });
+    };
+    const stop = new AbortController();
+    stop.abort();
+    const report = await new ClaudeRuntime({ startSession }).start(request, stop.signal);
+    expect(report.ending.kind).toBe("failed");
+
+    const neverStarted: StartSession = () => {
+      throw new Error("spawn claude ENOENT");
+    };
+    const cut = await new ClaudeRuntime({ startSession: neverStarted }).start(request, stop.signal);
+    expect(cut.ending.kind).toBe("failed");
   });
 
   it("hands the guide of the repository to the session, and nothing when the repository has none", async () => {

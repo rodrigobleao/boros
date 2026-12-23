@@ -1,4 +1,4 @@
-import { MS_PER_MINUTE, PolicySchema } from "@boros/kernel";
+import { MAX_SUMMARY_CHARS, MS_PER_MINUTE, PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { nextWake, runUntilIdle } from "./run.ts";
 import { handClock, sequentialIds } from "./testing/clocks.ts";
@@ -68,7 +68,33 @@ describe("a run whose runtime did not open", () => {
     await plan(app, stream, oneStep);
     await runUntilIdle(app);
 
-    expect(troubles.told).toEqual([{ about: ABOUT, wrong: [TOLD] }]);
+    expect(troubles.ofRuntimes).toEqual([{ about: ABOUT, wrong: [TOLD] }]);
+  });
+
+  it("is told on one short line, whatever the system wrote over many", async () => {
+    const troubles = new RecordedTroubles();
+    const app = testApplication({ clock: handClock(), troubles });
+    const stderr = `exited with code 3. stderr: line one\n  line two\n${"more of it ".repeat(100)}`;
+    app.world.onRun = () => ({ kind: "postponed", why: stderr, unopened: true });
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    const [told] = troubles.ofRuntimes.flatMap((each) => each.wrong);
+    expect(told).toMatch(
+      /^The runtime fake could not be opened, and its runs wait: exited with code 3\. stderr: line one line two more of it /,
+    );
+    expect(told).toMatch(/ \[cut\]$/);
+    expect(told).toHaveLength(MAX_SUMMARY_CHARS);
+  });
+
+  it("is told without the line break that ends what the system wrote", async () => {
+    const troubles = new RecordedTroubles();
+    const app = testApplication({ clock: handClock(), troubles });
+    app.world.onRun = () => ({ kind: "postponed", why: `\n${SAID}\n`, unopened: true });
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    expect(troubles.ofRuntimes).toEqual([{ about: ABOUT, wrong: [TOLD] }]);
   });
 
   it("is told as over by the next run that opens the runtime", async () => {
@@ -80,7 +106,7 @@ describe("a run whose runtime did not open", () => {
     clock.advance(RETRY_MS);
     await runUntilIdle(app);
 
-    expect(troubles.told).toEqual([
+    expect(troubles.ofRuntimes).toEqual([
       { about: ABOUT, wrong: [TOLD] },
       { about: ABOUT, wrong: [] },
     ]);
@@ -93,7 +119,7 @@ describe("a run whose runtime did not open", () => {
     await open(app, stream);
     await runUntilIdle(app);
 
-    expect(troubles.told).toEqual([{ about: ABOUT, wrong: [TOLD] }]);
+    expect(troubles.ofRuntimes).toEqual([{ about: ABOUT, wrong: [TOLD] }]);
     expect(app.world.log).toEqual(["plan stream-1"]);
   });
 });
@@ -107,7 +133,7 @@ describe("a run whose runtime opened and refused the work for its quota", () => 
     await runUntilIdle(app);
 
     expect((await statusOf(app, stream)).status).toBe("ready");
-    expect(troubles.told).toEqual([{ about: ABOUT, wrong: [] }]);
+    expect(troubles.ofRuntimes).toEqual([{ about: ABOUT, wrong: [] }]);
   });
 });
 
@@ -124,7 +150,7 @@ describe("a run whose runtime opened and then failed", () => {
       "run stream-1 step 0 attempt 1",
       "run stream-1 step 0 attempt 2",
     ]);
-    expect(troubles.told).toEqual([
+    expect(troubles.ofRuntimes).toEqual([
       { about: ABOUT, wrong: [] },
       { about: ABOUT, wrong: [] },
     ]);
@@ -173,7 +199,7 @@ describe("the process dying at any call, with a runtime that did not open", () =
       await runUntilIdle(survivor);
 
       expect(world.requests).toHaveLength(1);
-      expect(second.told).toEqual(startedBefore === 0 ? [{ about: ABOUT, wrong: [TOLD] }] : []);
+      expect(second.ofRuntimes).toEqual(startedBefore === 0 ? [{ about: ABOUT, wrong: [TOLD] }] : []);
       expect(await statusOf(survivor, stream)).toMatchObject({
         status: "ready",
         attempt: 1,
