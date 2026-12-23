@@ -33,6 +33,7 @@ import {
 } from "../run-contract.ts";
 import { FakeCandidates } from "./candidates.ts";
 import { APPROVED, DIAGNOSED, endingOf, type FakeEnding, ONE_STEP } from "./endings.ts";
+import { type OnGate, RememberedGates } from "./gate-rounds.ts";
 import { MemoryRepository } from "./memory-repository.ts";
 import { MemoryWorkspaces } from "./memory-workspaces.ts";
 
@@ -98,7 +99,13 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
    * its runs wrote: ordinary code, which the usual policy does not send to review.
    */
   onChange: ((stream: StreamId) => Change) | undefined = undefined;
-  onGates: (request: GateRequest) => GateOutcome = () => ({ kind: "passed" });
+  /** What each gate of a round does, given what its command would see: it passes, unless a test says otherwise. */
+  onGate: OnGate = () => ({ kind: "passed" });
+  /**
+   * What a round answers: its gates in order through `onGate`, each run once for what it is asked,
+   * unless a test scripts the whole round, which then answers every ask itself.
+   */
+  onGates: (request: GateRequest) => GateOutcome = (request) => this.answered.walk(request, this.onGate);
   /** What the trunk answers a stream, when a test says so in place of the repository. */
   onIntegrate: (stream: StreamId) => IntegrationOutcome | undefined = () => undefined;
   /** The marks of a clash that are left, when a test says so in place of the files of the workspace. */
@@ -108,6 +115,7 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   /** Whether a run that ended is found again, as with a runtime that keeps its reports on disk. */
   remembers = true;
   private readonly reports = new Map<string, RunReport>();
+  private readonly answered = new RememberedGates();
   /** Whether a run that is told to stop says what it consumed first, as a runtime that listens does. */
   listens = true;
   /** The runs that are under way, each with the way to end it: with a last word, or as a process that was killed. */

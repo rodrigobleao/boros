@@ -12,6 +12,7 @@ export {
   type TestApplication,
   testApplication,
 } from "./fakes.ts";
+export { describeGateRunner, type GatesUnderTest } from "./gates-contract.ts";
 export { FakeInbox, waitingRequest } from "./inbox.ts";
 export { describeInbox, type InboxUnderTest } from "./inbox-contract.ts";
 export { MemoryStore } from "./memory-store.ts";
