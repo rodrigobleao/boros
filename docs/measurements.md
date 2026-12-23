@@ -186,7 +186,8 @@ The linter, the type check and the repository rules pass in both.
 ## After the phases: boros checks itself in a container
 
 Record 0019 has the rule. The same check as above, with the gate in a Linux container on the same Mac:
-the files of the working copy as sealing would commit them, the image of `tools/container`, no network.
+the files of the working copy as sealing would commit them, the image that the repository had then, no
+network. The folder of that image was removed since, on 2026-12-23.
 
 | Where the gate runs                | Tests that pass | Tests that fail | Tests skipped |
 | ---------------------------------- | --------------- | --------------- | ------------- |
