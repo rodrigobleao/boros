@@ -47,6 +47,14 @@ describe("a look at the runtimes of the routes", () => {
     ]);
   });
 
+  it("passes over a route that a policy made by hand holds with nothing in it", async () => {
+    const { runtimes } = runtimesOfATest();
+    const read = policyWith({});
+    // A schema leaves out a route that is not named. A policy built in code may hold the key all the same.
+    const policy = { ...read, routes: { ...read.routes, review: undefined } };
+    expect(await new RuntimesCheckup(runtimes).examine({ projects: [], policy })).toEqual([PLAIN]);
+  });
+
   it("lets the adapter of a runtime look at what it needs, once, whatever the number of routes that name it", async () => {
     const { runtimes, part } = runtimesOfATest();
     const policy = policyWith({ plan: { runtime: "vendor" }, review: { runtime: "vendor" } });
