@@ -1,15 +1,6 @@
 import type { Policy } from "@boros/kernel";
 import type { Inbox } from "../inbox.ts";
-import type {
-  AgentRuntime,
-  Application,
-  Clock,
-  CodeMap,
-  GateRunner,
-  IdSource,
-  WorkStore,
-  Workspaces,
-} from "../ports.ts";
+import type { Application, Clock, IdSource, WorkStore } from "../ports.ts";
 import type { ProjectConfig } from "../project.ts";
 import type { RemoteChecks } from "../remote-checks.ts";
 import { IsolationSchema } from "../run-contract.ts";
@@ -32,25 +23,23 @@ export function testApplication(parts: {
   ids?: IdSource;
   clock?: Clock;
   project?: ProjectConfig;
-  ports?: AgentRuntime & Workspaces & GateRunner & CodeMap;
   inbox?: Inbox;
   checks?: RemoteChecks;
   troubles?: Troubles;
 }): TestApplication {
   const world = parts.world ?? new FakeWorld();
-  const ports = parts.ports ?? world;
   return {
     store: parts.store ?? new MemoryStore(),
     clock: parts.clock ?? tickingClock(),
     ids: parts.ids ?? sequentialIds(),
     policy: parts.policy ?? TEST_POLICY,
     projects: directoryOf(parts.project ?? TEST_PROJECT),
-    runtime: ports,
-    workspaces: ports,
-    gates: ports,
+    runtime: world,
+    workspaces: world,
+    gates: world,
     underWay: world,
     notifier: world,
-    codeMap: ports,
+    codeMap: world,
     inbox: parts.inbox ?? new FakeInbox(),
     checks: parts.checks ?? new FakeChecks(),
     troubles: parts.troubles ?? new RecordedTroubles(),

@@ -1,6 +1,8 @@
+import { EffectIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { mortal } from "./deaths.ts";
-import { FakeWorld, TEST_PROJECT } from "./fakes.ts";
+import { callsIn, everyDeath, mortal } from "./deaths.ts";
+import { TEST_PROJECT, type TestApplication, testApplication } from "./fakes.ts";
+import { waitingRequest } from "./inbox.ts";
 import { stream } from "./requests.ts";
 import { runRequest } from "./runtime-contract.ts";
 
@@ -10,64 +12,181 @@ import { runRequest } from "./runtime-contract.ts";
  */
 async function outcomeOf(call: Promise<unknown>): Promise<"returned" | "never returned"> {
   let returned = false;
-  void call.then(() => {
-    returned = true;
-  });
+  void call.then(
+    () => {
+      returned = true;
+    },
+    () => {
+      returned = true;
+    },
+  );
   for (let turn = 0; turn < 100; turn++) await Promise.resolve();
   return returned ? "returned" : "never returned";
 }
 
 const label = { ask: 1, step: 0, attempt: 1, title: "Add the model" };
+const round = EffectIdSchema.parse("round-1");
+const AT_THE_FIRST_CALL = { atCall: 1, moment: "before" } as const;
+
+type Call = (app: TestApplication) => Promise<unknown>;
+
+/** Every call of every port that the application has today and that changes the world. */
+const counted: [string, Call][] = [
+  ["starting a run", (app) => app.runtime.start(runRequest({ path: "/w" }))],
+  ["making a workspace ready", (app) => app.workspaces.prepare(TEST_PROJECT, stream)],
+  ["opening a workspace again", (app) => app.workspaces.reopen(TEST_PROJECT, stream)],
+  ["replanting a stream", (app) => app.workspaces.replant(TEST_PROJECT, stream)],
+  ["taking a candidate", (app) => app.workspaces.candidate(TEST_PROJECT, stream, round)],
+  ["copying a candidate", (app) => app.workspaces.export(TEST_PROJECT, stream, app.world.trunk)],
+  ["offering a candidate", (app) => app.workspaces.offer(TEST_PROJECT, stream, app.world.trunk)],
+  ["sealing a step", (app) => app.workspaces.seal(TEST_PROJECT, stream, label)],
+  ["entering the trunk", (app) => app.workspaces.integrate(TEST_PROJECT, stream, app.world.trunk)],
+  ["running the gates", (app) => app.gates.run(gatesOf(app))],
+  ["ending a piece of work", (app) => app.underWay.stop({ kind: "run", ref: { stream, id: round } })],
+  ["telling that a stream is over", (app) => app.notifier.announce(TEST_PROJECT, noticeOf(app))],
+  ["telling that a request was taken", (app) => app.inbox.acknowledge(TEST_PROJECT, waitingRequest(1))],
+  ["asking the checks at the remote", (app) => app.checks.judge(TEST_PROJECT, app.world.trunk)],
+];
+
+/** The calls that are no moment of death: the ones that only read, and a transaction of the store. */
+const notCounted: [string, Call][] = [
+  ["a transaction of the store", (app) => app.store.transaction((tx) => tx.streams())],
+  ["asking whether a run started", (app) => app.runtime.resume({ stream, id: round })],
+  ["locating a workspace", (app) => app.workspaces.locate(TEST_PROJECT, stream)],
+  ["reading the marks that are left", (app) => app.workspaces.marksLeft(TEST_PROJECT, stream)],
+  ["reading what a commit changed", (app) => app.workspaces.changes(TEST_PROJECT, stream, app.world.trunk)],
+  ["making a map", (app) => app.codeMap.describe(mapOf())],
+  ["listing what is under way", (app) => app.underWay.list()],
+  ["reading the inbox", (app) => app.inbox.waiting(TEST_PROJECT)],
+];
+
+function gatesOf(app: TestApplication) {
+  const ref = { stream, id: round };
+  return {
+    ref,
+    workspace: { stream, path: "/w" },
+    gates: [],
+    environment: app.projects.all()[0]?.environment ?? {},
+  };
+}
+
+function mapOf() {
+  return { project: TEST_PROJECT, workspace: { stream, path: "/w" }, maxChars: 100 };
+}
+
+function noticeOf(app: TestApplication) {
+  return {
+    id: round,
+    organization: TEST_PROJECT.organization,
+    project: TEST_PROJECT.id,
+    stream,
+    ending: "merged" as const,
+    sessions: 1,
+    usage: app.world.usage,
+    at: app.clock.now(),
+  };
+}
 
 describe("a process that dies at a call to the outside world", () => {
   it("never gets the answer of that call, and the world saw it only if it died after", async () => {
-    const before = new FakeWorld();
-    const dyingBefore = mortal(before, { atCall: 1, moment: "before" });
-    expect(await outcomeOf(dyingBefore.ports.start(runRequest({ path: "/w" })))).toBe("never returned");
-    expect(before.requests).toHaveLength(0);
+    const before = mortal(testApplication({}), { atCall: 1, moment: "before" });
+    expect(await outcomeOf(before.app.runtime.start(runRequest({ path: "/w" })))).toBe("never returned");
+    expect(before.app.world.requests).toHaveLength(0);
 
-    const after = new FakeWorld();
-    const dyingAfter = mortal(after, { atCall: 1, moment: "after" });
-    expect(await outcomeOf(dyingAfter.ports.start(runRequest({ path: "/w" })))).toBe("never returned");
-    expect(after.requests).toHaveLength(1);
+    const after = mortal(testApplication({}), { atCall: 1, moment: "after" });
+    expect(await outcomeOf(after.app.runtime.start(runRequest({ path: "/w" })))).toBe("never returned");
+    expect(after.app.world.requests).toHaveLength(1);
   });
 
-  it("calls nothing more once it is dead: not what it was counting, and not anything else", async () => {
-    const world = new FakeWorld();
-    const dying = mortal(world, { atCall: 1, moment: "before" });
-    void dying.ports.seal(TEST_PROJECT, stream, label);
+  it.each(counted)("may die at %s", async (_what, call) => {
+    const dying = mortal(testApplication({}), AT_THE_FIRST_CALL);
+    expect(await outcomeOf(call(dying.app))).toBe("never returned");
+  });
+
+  it.each(notCounted)("does not die at %s, which is no moment of death", async (_what, call) => {
+    const dying = mortal(testApplication({}), AT_THE_FIRST_CALL);
+    expect(await outcomeOf(call(dying.app))).toBe("returned");
+    // The first call that counts is still to come.
+    expect(await outcomeOf(dying.app.workspaces.prepare(TEST_PROJECT, stream))).toBe("never returned");
+  });
+
+  it("may die at a method that a port got since, and at a port that the application got, with nobody naming them", async () => {
+    const app = testApplication({});
+    const sent: string[] = [];
+    const grown = {
+      ...app,
+      checks: { judge: app.checks.judge, forget: async (what: string) => sent.push(`forgot ${what}`) },
+      mail: { send: async (what: string) => sent.push(`sent ${what}`) },
+    };
+
+    const atAMethod = mortal(grown, { atCall: 1, moment: "after" });
+    expect(await outcomeOf(atAMethod.app.checks.forget("a check"))).toBe("never returned");
+    const atAPort = mortal(grown, AT_THE_FIRST_CALL);
+    expect(await outcomeOf(atAPort.app.mail.send("a letter"))).toBe("never returned");
+    expect(sent).toEqual(["forgot a check"]);
+  });
+
+  it("calls nothing more once it is dead, counted or not, and records nothing more", async () => {
+    const app = testApplication({});
+    const dying = mortal(app, AT_THE_FIRST_CALL);
+    void dying.app.workspaces.seal(TEST_PROJECT, stream, label);
     await dying.died;
 
-    expect(await outcomeOf(dying.ports.prepare(TEST_PROJECT, stream))).toBe("never returned");
-    expect(await outcomeOf(dying.ports.start(runRequest({ path: "/w" })))).toBe("never returned");
-    expect(await outcomeOf(dying.ports.integrate(TEST_PROJECT, stream, world.trunk))).toBe("never returned");
-    expect(world.opened).toEqual([]);
-    expect(world.requests).toEqual([]);
+    for (const [, call] of [...counted, ...notCounted]) {
+      expect(await outcomeOf(call(dying.app))).toBe("never returned");
+    }
+    expect(app.world.opened).toEqual([]);
+    expect(app.world.requests).toEqual([]);
+    expect(app.world.maps).toEqual([]);
   });
 
-  it("may die at the making of a map, which counts as a call though it changes nothing", async () => {
-    const asked = { project: TEST_PROJECT, workspace: { stream, path: "/w" }, maxChars: 100 };
-    const before = new FakeWorld();
-    const dyingBefore = mortal(before, { atCall: 1, moment: "before" });
-    expect(await outcomeOf(dyingBefore.ports.describe(asked))).toBe("never returned");
-    expect(before.maps).toEqual([]);
+  it("still reads its clock, its ids and its projects, which answer at once from its own memory", async () => {
+    const app = testApplication({});
+    const dying = mortal(app, AT_THE_FIRST_CALL);
+    void dying.app.workspaces.seal(TEST_PROJECT, stream, label);
+    await dying.died;
 
-    const after = new FakeWorld();
-    const dyingAfter = mortal(after, { atCall: 1, moment: "after" });
-    expect(await outcomeOf(dyingAfter.ports.describe(asked))).toBe("never returned");
-    expect(after.maps).toEqual([asked]);
-
-    const later = new FakeWorld();
-    const dyingLater = mortal(later, { atCall: 2, moment: "before" });
-    expect(await outcomeOf(dyingLater.ports.describe(asked))).toBe("returned");
-    expect(await outcomeOf(dyingLater.ports.start(runRequest({ path: "/w" })))).toBe("never returned");
+    expect(dying.app.clock.now()).toBe(1_000);
+    expect(dying.app.ids.next()).toBe("id-1");
+    expect(dying.app.projects.find(TEST_PROJECT.id)).toBe(TEST_PROJECT);
+    expect(dying.app.policy).toEqual(app.policy);
+    expect(dying.app.world.log).toBe(app.world.log);
   });
 
-  it("goes on as usual until the call it dies at", async () => {
-    const world = new FakeWorld();
-    const dying = mortal(world, { atCall: 2, moment: "before" });
-    expect(await outcomeOf(dying.ports.prepare(TEST_PROJECT, stream))).toBe("returned");
-    expect(await outcomeOf(dying.ports.start(runRequest({ path: "/w" })))).toBe("returned");
-    expect(await outcomeOf(dying.ports.seal(TEST_PROJECT, stream, label))).toBe("never returned");
+  it("goes on as usual until the call it dies at, and gives each call what it was called with", async () => {
+    const dying = mortal(testApplication({}), { atCall: 3, moment: "before" });
+    expect(await dying.app.workspaces.prepare(TEST_PROJECT, stream)).toEqual({
+      stream,
+      path: "memory://stream-1",
+    });
+    const report = await dying.app.runtime.start(runRequest({ path: "/w", id: "run-7" }));
+    expect(report.session).toBe("session-of-run-7");
+    expect(await outcomeOf(dying.app.workspaces.seal(TEST_PROJECT, stream, label))).toBe("never returned");
+  });
+});
+
+describe("the moments at which a process may die", () => {
+  it("are two for each call of the work: before it took effect, and after", () => {
+    expect(everyDeath(2)).toEqual([
+      { atCall: 1, moment: "before" },
+      { atCall: 1, moment: "after" },
+      { atCall: 2, moment: "before" },
+      { atCall: 2, moment: "after" },
+    ]);
+  });
+
+  it("are counted by living through the work: the calls that count, and no other", async () => {
+    const app = testApplication({});
+    const calls = await callsIn(app, async (living) => {
+      await living.workspaces.prepare(TEST_PROJECT, stream);
+      await living.workspaces.locate(TEST_PROJECT, stream);
+      await living.store.transaction((tx) => tx.streams());
+      await living.workspaces.seal(TEST_PROJECT, stream, label);
+      await living.notifier.announce(TEST_PROJECT, noticeOf(living));
+    });
+
+    expect(calls).toBe(3);
+    expect(app.world.opened).toEqual(["prepare stream-1"]);
+    expect(app.world.notices).toHaveLength(1);
   });
 });

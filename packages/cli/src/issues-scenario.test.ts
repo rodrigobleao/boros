@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { AccessFileSchema } from "@boros/api";
 import { NoticeSchema, type ProjectConfig, ProjectConfigSchema } from "@boros/application";
-import { mortalInbox } from "@boros/application/testing";
+import { mortal } from "@boros/application/testing";
 import {
   type CredentialProgram,
   credentialProgram,
@@ -240,8 +240,9 @@ describe("with a real database and the issues of a server, the process dying as 
     async (death) => {
       const asked = github.open(REPOSITORY, { title: writing("model.txt", "a book\n") });
       const first = compose({ ...installed, project });
-      const dying = mortalInbox(first.inbox, death);
-      await Promise.race([new Readings({ ...first, inbox: dying.inbox }).read(), dying.died]);
+      // Reading the issues is no moment of death: the first call that counts is the comment.
+      const dying = mortal(first, death);
+      await Promise.race([new Readings(dying.app).read(), dying.died]);
       await first.store.close();
       expect(asked.comments).toEqual(death.moment === "after" ? [taken("issue-1")] : []);
 

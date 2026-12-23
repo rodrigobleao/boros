@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest";
 import { ProjectConfigSchema } from "./project.ts";
 import { runUntilIdle } from "./run.ts";
 import { FakeChecks } from "./testing/checks.ts";
-import { TEST_POLICY, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
+import { sequentialIds } from "./testing/clocks.ts";
+import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
+import { FakeWorld, TEST_POLICY, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
+import { MemoryStore } from "./testing/memory-store.ts";
 import { historyOf, oneStep, plan, statusOf, stream } from "./testing/requests.ts";
 
 const remote = { url: "https://github.com/acme/shop.git", credentials: ["hand-it-over"] };
@@ -109,6 +112,82 @@ describe("the checks of a project that run where its remote is", () => {
     expect(failed.detail.startsWith("[the start of the output is not shown]")).toBe(true);
   });
 });
+
+/** A refusal counts at once, so that the round after it follows another run and takes another candidate. */
+const believedAtOnce = PolicySchema.parse({ ...TEST_POLICY, gates: { rerunsOnFailure: 0 } });
+
+/**
+ * The work on one step of a project with checks at its remote, and where in its calls to the
+ * outside world each round of gates offers its candidate and asks the checks about it.
+ *
+ * A round is: the workspace made ready, the run, the candidate, the gates of this machine, the
+ * offer and the checks. When the checks pass, the commit, the trunk and the notice follow. When
+ * they refuse the first candidate, a second round comes first, the same six calls again.
+ */
+const passing = { checks: "pass", calls: 9, offers: [5], judgments: [6] };
+const refusedOnce = { checks: "refuse the first candidate", calls: 15, offers: [5, 11], judgments: [6, 12] };
+
+/** The world and the checks of such work. The checks say the same of a commit every time they are asked. */
+function checkedWorld(refusals: number) {
+  const world = new FakeWorld();
+  const checks = new FakeChecks();
+  checks.onChecks = (commit) =>
+    world.candidates.taken.findIndex((taken) => taken.commit === commit) < refusals
+      ? { kind: "failed", gate: "verify", detail: "2 tests failed" }
+      : { kind: "passed" };
+  return { world, checks };
+}
+
+describe.each([passing, refusedOnce])(
+  "the process dying at any call, with checks at the remote that $checks",
+  ({ calls, offers, judgments }) => {
+    const rounds = judgments.length;
+
+    it("dies at every call that the work makes: none is left out", async () => {
+      const app = testApplication({ ...checkedWorld(rounds - 1), project: checked, policy: believedAtOnce });
+      const made = await callsIn(app, async (living) => {
+        await plan(living, stream, oneStep);
+        await runUntilIdle(living);
+      });
+      expect(made).toBe(calls);
+    });
+
+    it.each(everyDeath(calls))(
+      "at call $atCall, $moment it took effect: a new process takes the stream to the trunk once, each round with one candidate",
+      async (death) => {
+        const store = new MemoryStore();
+        const { world, checks } = checkedWorld(rounds - 1);
+        const parts = { store, world, checks, project: checked, policy: believedAtOnce };
+        const dying = mortal(testApplication({ ...parts, ids: sequentialIds("first") }), death);
+        await plan(dying.app, stream, oneStep);
+        await Promise.race([runUntilIdle(dying.app), dying.died]);
+
+        const survivor = testApplication({ ...parts, ids: sequentialIds("second") });
+        await runUntilIdle(survivor);
+
+        expect(await statusOf(survivor, stream)).toEqual({ status: "merged", commit: world.trunk });
+        expect(world.log.filter((line) => line.startsWith("merge"))).toHaveLength(1);
+        const kinds = (await historyOf(survivor, stream)).map((event) => event.body.type);
+        expect(kinds.filter((kind) => kind === "GatesFailed")).toHaveLength(rounds - 1);
+
+        // A round that is carried out again reads the candidate it took the first time.
+        const candidates = world.candidates.taken.map((taken) => taken.commit);
+        expect(candidates).toHaveLength(rounds);
+        expect(new Set(candidates).size).toBe(rounds);
+        // A candidate is offered again only by a process that finds its round still to be reported,
+        // and judged again only when the first answer reached nobody.
+        const diedAfter = (call: number | undefined) => death.atCall === call && death.moment === "after";
+        const offeredAgain = (round: number) => diedAfter(offers[round]) || death.atCall === judgments[round];
+        expect(world.candidates.offered).toEqual(
+          candidates.flatMap((commit, round) => (offeredAgain(round) ? [commit, commit] : [commit])),
+        );
+        expect(checks.judged).toEqual(
+          candidates.flatMap((commit, round) => (diedAfter(judgments[round]) ? [commit, commit] : [commit])),
+        );
+      },
+    );
+  },
+);
 
 describe("a project file that names checks at its remote", () => {
   it("has an hour for them and no check that is certain, unless it says otherwise", () => {

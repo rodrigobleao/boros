@@ -1,6 +1,7 @@
 import { EffectIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { runUntilIdle, startReadyStreams } from "./run.ts";
+import { mortal } from "./testing/deaths.ts";
 import { type FakeEnding, testApplication } from "./testing/fakes.ts";
 import { oneStep, plan, statusOf, stream, tell, until } from "./testing/requests.ts";
 import { stopStrays } from "./work.ts";
@@ -20,12 +21,10 @@ describe("work that a boros that died left going", () => {
     await plan(app, stream, oneStep);
     void runUntilIdle(app);
     await until(() => app.world.requests.length === 1);
-    // The process dies right after it recorded the cancel: it never gets to stop the run.
-    const dying = {
-      ...app,
-      underWay: { stop: () => new Promise<void>(() => {}), list: () => app.world.list() },
-    };
-    void tell(dying, stream, cancel);
+    // The process dies right after it recorded the cancel: stopping the run is its first call outside, and it never makes it.
+    const dying = mortal(app, { atCall: 1, moment: "before" });
+    void tell(dying.app, stream, cancel);
+    await dying.died;
     await until(async () => (await statusOf(app, stream)).status === "stopping");
     expect(app.world.stopped).toEqual([]);
 

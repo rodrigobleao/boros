@@ -5,7 +5,7 @@ import type { RecordedCommand, WorkStore } from "./ports.ts";
 import { ProjectConfigSchema } from "./project.ts";
 import { runUntilIdle } from "./run.ts";
 import { handClock, sequentialIds } from "./testing/clocks.ts";
-import { type Death, mortalInbox } from "./testing/deaths.ts";
+import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { TEST_PROJECT, testApplication } from "./testing/fakes.ts";
 import { FakeInbox, waitingRequest } from "./testing/inbox.ts";
 import { describeInbox } from "./testing/inbox-contract.ts";
@@ -201,21 +201,23 @@ describe("an inbox that fails", () => {
 });
 
 const all = [books, maps, pens];
-const everyDeath: Death[] = all.flatMap((_, index) => [
-  { atCall: index + 1, moment: "before" as const },
-  { atCall: index + 1, moment: "after" as const },
-]);
 
 describe("the process dying at any moment it tells the inbox that a request was taken", () => {
-  it.each(everyDeath)(
+  it("dies at every call that taking them in makes, one for each request: reading the inbox is not one", async () => {
+    const inbox = new FakeInbox();
+    inbox.ask(TEST_PROJECT, ...all);
+    const calls = await callsIn(testApplication({ inbox }), (app) => takeIn(app, TEST_PROJECT));
+    expect(calls).toBe(all.length);
+  });
+
+  it.each(everyDeath(all.length))(
     "at call $atCall, $moment it took effect: a new process takes every request once, and tells each once",
     async (death) => {
       const store = new MemoryStore();
       const inbox = new FakeInbox();
       inbox.ask(TEST_PROJECT, ...all);
-      const dying = mortalInbox(inbox, death);
-      const doomed = testApplication({ store, inbox: dying.inbox, ids: sequentialIds("first") });
-      await Promise.race([takeIn(doomed, TEST_PROJECT), dying.died]);
+      const dying = mortal(testApplication({ store, inbox, ids: sequentialIds("first") }), death);
+      await Promise.race([takeIn(dying.app, TEST_PROJECT), dying.died]);
 
       const survivor = testApplication({ store, inbox, ids: sequentialIds("second") });
       const intake = await takeIn(survivor, TEST_PROJECT);

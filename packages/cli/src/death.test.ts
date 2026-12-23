@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Application } from "@boros/application";
-import { type Death, mortal } from "@boros/application/testing";
+import { callsIn, type Death, everyDeath, mortal } from "@boros/application/testing";
 import { fileAt, subjectsOf } from "@boros/workspace-git/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { overview, type Request, submit, work } from "./commands.ts";
@@ -11,14 +11,12 @@ import { installTestProject, requestOf, type TestInstallation } from "./testing/
 
 const TIMEOUT_MS = 30_000;
 
-/** Every call to the outside world in a run of two steps: three per step, and the merge. */
-const CALLS_IN_A_FULL_RUN = 7;
-const everyDeath: Death[] = Array.from({ length: CALLS_IN_A_FULL_RUN }, (_, index) => index + 1).flatMap(
-  (atCall) => [
-    { atCall, moment: "before" as const },
-    { atCall, moment: "after" as const },
-  ],
-);
+/**
+ * Every call to the outside world in a run of two steps. For each step: its workspace made ready,
+ * its run, the candidate of its gates, the gates and the commit. Then the trunk, and the notice
+ * that the stream is over.
+ */
+const CALLS_IN_A_FULL_RUN = 12;
 
 const books = requestOf(
   "books",
@@ -32,39 +30,31 @@ beforeEach(async () => {
 });
 afterEach(() => installed.remove());
 
-/** The same application, with the calls to the outside world going through ports that will die. */
-function doomedBy(app: Application, death: Death): { app: Application; died: Promise<void> } {
-  const real = {
-    resume: app.runtime.resume.bind(app.runtime),
-    describe: app.codeMap.describe.bind(app.codeMap),
-    start: app.runtime.start.bind(app.runtime),
-    run: app.gates.run.bind(app.gates),
-    prepare: app.workspaces.prepare.bind(app.workspaces),
-    reopen: app.workspaces.reopen.bind(app.workspaces),
-    replant: app.workspaces.replant.bind(app.workspaces),
-    locate: app.workspaces.locate.bind(app.workspaces),
-    marksLeft: app.workspaces.marksLeft.bind(app.workspaces),
-    candidate: app.workspaces.candidate.bind(app.workspaces),
-    export: app.workspaces.export.bind(app.workspaces),
-    offer: app.workspaces.offer.bind(app.workspaces),
-    seal: app.workspaces.seal.bind(app.workspaces),
-    changes: app.workspaces.changes.bind(app.workspaces),
-    integrate: app.workspaces.integrate.bind(app.workspaces),
-  };
-  const { ports, died } = mortal(real, death);
-  return { app: { ...app, runtime: ports, workspaces: ports, gates: ports, codeMap: ports }, died };
+/** Submits the requests and works as the only process of the data folder, until there is nothing left or the process dies. */
+async function submitAndWork(app: Application, requests: readonly Request[]): Promise<void> {
+  for (const request of requests) await submit(app, installed.project, request);
+  await work(app, installed.dataDir);
 }
 
 /** Submits the requests and works until the process dies at the given call. */
 async function workUntilDeath(death: Death, ...requests: Request[]): Promise<void> {
   const first = compose(installed);
-  const doomed = doomedBy(first, death);
-  for (const request of requests) await submit(doomed.app, installed.project, request);
-  await Promise.race([work(doomed.app, installed.dataDir).catch(() => {}), doomed.died]);
+  const doomed = mortal(first, death);
+  await Promise.race([submitAndWork(doomed.app, requests).catch(() => {}), doomed.died]);
   await first.store.close();
   // The dead process never released its lock, and its process id is ours. The test removes the lock,
   // which is what the next process does when it finds the lock of a process that is gone.
   rmSync(join(installed.dataDir, LOCK_FILE), { force: true });
+}
+
+/** How many calls to the outside world the work on the requests makes, when the process lives through it. */
+async function callsToDeliver(...requests: Request[]): Promise<number> {
+  const first = compose(installed);
+  try {
+    return await callsIn(first, (app) => submitAndWork(app, requests));
+  } finally {
+    await first.store.close();
+  }
 }
 
 /** A new process over the same data folder works until idle. Answers the overview. */
@@ -79,7 +69,13 @@ async function surviveAndFinish(): Promise<string[]> {
 }
 
 describe("with real git and a real database, the process dying at any call to the outside world", () => {
-  it.each(everyDeath)(
+  it(
+    "dies at every call that the work makes: none is left out",
+    async () => expect(await callsToDeliver(books)).toBe(CALLS_IN_A_FULL_RUN),
+    TIMEOUT_MS,
+  );
+
+  it.each(everyDeath(CALLS_IN_A_FULL_RUN))(
     "at call $atCall, $moment it took effect: a new process delivers the request once",
     async (death) => {
       await workUntilDeath(death, books);
@@ -107,20 +103,21 @@ const left = requestOf("left", { title: "Add the left half", path: "left.txt", c
 const right = requestOf("right", { title: "Add the right half", path: "right.txt", content: "right\n" });
 
 /**
- * Four calls for the request that gets there first, and six for the other: its run, gates, commit,
- * rebase, the gates again, and the gates once more because they refused it.
+ * Seven calls for the request that gets there first: its workspace made ready, its run, the
+ * candidate of its gates, the gates, the commit, the trunk and the notice. Eleven for the other:
+ * the same up to the trunk, which rebases it; then the candidate and the gates again, and once
+ * more because they refused it; and the notice that it is parked.
  */
-const CALLS_WITH_A_REBASE = 10;
-const everyDeathWithARebase: Death[] = Array.from(
-  { length: CALLS_WITH_A_REBASE },
-  (_, index) => index + 1,
-).flatMap((atCall) => [
-  { atCall, moment: "before" as const },
-  { atCall, moment: "after" as const },
-]);
+const CALLS_WITH_A_REBASE = 18;
 
 describe("a request that breaks on top of the trunk, the process dying at any call", () => {
-  it.each(everyDeathWithARebase)(
+  it(
+    "dies at every call that the work makes: none is left out",
+    async () => expect(await callsToDeliver(left, right)).toBe(CALLS_WITH_A_REBASE),
+    TIMEOUT_MS,
+  );
+
+  it.each(everyDeath(CALLS_WITH_A_REBASE))(
     "at call $atCall, $moment it took effect: the trunk never takes what did not pass the gate again",
     async (death) => {
       await workUntilDeath(death, left, right);

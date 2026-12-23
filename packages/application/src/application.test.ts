@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { handleCommand } from "./handle-command.ts";
 import { runUntilIdle } from "./run.ts";
 import { sequentialIds } from "./testing/clocks.ts";
-import { type Death, mortal } from "./testing/deaths.ts";
+import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { FakeWorld, TEST_POLICY, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
 import { fromOwner, historyOf, plan, statusOf, stream, twoSteps } from "./testing/requests.ts";
@@ -217,29 +217,36 @@ describe("the application, with several streams", () => {
   });
 });
 
-/** Every call to the outside world in a run of `twoSteps`: three per step, and the merge. */
-const CALLS_IN_A_FULL_RUN = 7;
-const everyDeath: Death[] = Array.from({ length: CALLS_IN_A_FULL_RUN }, (_, index) => index + 1).flatMap(
-  (atCall) => [
-    { atCall, moment: "before" as const },
-    { atCall, moment: "after" as const },
-  ],
-);
+/**
+ * Every call to the outside world in a run of `twoSteps`. For each step: its workspace made ready,
+ * its run, the candidate of its gates, the gates and the commit. Then the trunk, and the notice
+ * that the stream is over.
+ */
+const CALLS_IN_A_FULL_RUN = 12;
 
 describe.each([
   { remembers: true, runtime: "a runtime that finds its runs again" },
   { remembers: false, runtime: "a runtime that forgets its runs" },
 ])("the process dying at any call to the outside world, with $runtime", ({ remembers }) => {
-  it.each(everyDeath)(
+  it("dies at every call that the work makes: none is left out", async () => {
+    const world = new FakeWorld();
+    world.remembers = remembers;
+    const calls = await callsIn(testApplication({ world }), async (app) => {
+      await plan(app, stream, twoSteps);
+      await runUntilIdle(app);
+    });
+    expect(calls).toBe(CALLS_IN_A_FULL_RUN);
+  });
+
+  it.each(everyDeath(CALLS_IN_A_FULL_RUN))(
     "at call $atCall, $moment it took effect: a new process finishes the stream once",
     async (death) => {
       const store = new MemoryStore();
       const world = new FakeWorld();
       world.remembers = remembers;
-      const dying = mortal(world, death);
-      const doomed = testApplication({ store, world, ports: dying.ports, ids: sequentialIds("first") });
-      await plan(doomed, stream, twoSteps);
-      await Promise.race([runUntilIdle(doomed), dying.died]);
+      const dying = mortal(testApplication({ store, world, ids: sequentialIds("first") }), death);
+      await plan(dying.app, stream, twoSteps);
+      await Promise.race([runUntilIdle(dying.app), dying.died]);
 
       const survivor = testApplication({ store, world, ids: sequentialIds("second") });
       await runUntilIdle(survivor);
@@ -252,6 +259,8 @@ describe.each([
       expect(world.log.filter((line) => line.startsWith("merge"))).toHaveLength(1);
       // A run that ended is paid once when the runtime finds it again. One that forgets pays at most one more.
       expect(runs.length).toBeLessThanOrEqual(twoSteps.length + (remembers ? 0 : 1));
+      // The end is told at least once, and under one id however many times it is told.
+      expect(new Set(world.notices.map((notice) => notice.id)).size).toBe(1);
     },
   );
 });

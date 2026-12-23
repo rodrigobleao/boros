@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ProjectConfigSchema } from "./project.ts";
 import { runUntilIdle } from "./run.ts";
 import { sequentialIds } from "./testing/clocks.ts";
-import { type Death, mortal } from "./testing/deaths.ts";
+import { callsIn, type Death, everyDeath, mortal } from "./testing/deaths.ts";
 import { FakeWorld, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
 import { open, statusOf, stream } from "./testing/requests.ts";
@@ -129,29 +129,21 @@ describe("a project that asks for no map", () => {
   });
 });
 
-/** The map, the planning, the run, the gates, the commit and the trunk. */
-const CALLS_WITH_A_MAP = 6;
-const everyDeath: Death[] = Array.from({ length: CALLS_WITH_A_MAP }, (_, index) => index + 1).flatMap(
-  (atCall) => [
-    { atCall, moment: "before" as const },
-    { atCall, moment: "after" as const },
-  ],
-);
+/**
+ * The calls to the outside world of a stream that boros plans. The making of the map is not one
+ * of them: it only reads, between the workspace made ready for the planner, which is the first
+ * call, and the planning, which is the second.
+ */
+const CALLS_WITH_A_MAP = 10;
 
 /** A process that dies at a call, and the one that takes its place over the same store and the same world. */
 async function diedAndSurvived(death: Death) {
   const store = new MemoryStore();
   const world = new FakeWorld();
-  const dying = mortal(world, death);
-  const doomed = testApplication({
-    store,
-    world,
-    ports: dying.ports,
-    project: mapped,
-    ids: sequentialIds("first"),
-  });
-  await open(doomed, stream);
-  await Promise.race([runUntilIdle(doomed), dying.died]);
+  const first = testApplication({ store, world, project: mapped, ids: sequentialIds("first") });
+  const dying = mortal(first, death);
+  await open(dying.app, stream);
+  await Promise.race([runUntilIdle(dying.app), dying.died]);
 
   const survivor = testApplication({ store, world, project: mapped, ids: sequentialIds("second") });
   await runUntilIdle(survivor);
@@ -159,7 +151,15 @@ async function diedAndSurvived(death: Death) {
 }
 
 describe("the process dying at any call, with a stream whose planner gets a map", () => {
-  it.each(everyDeath)(
+  it("dies at every call that the work makes: none is left out", async () => {
+    const calls = await callsIn(testApplication({ project: mapped }), async (app) => {
+      await open(app, stream);
+      await runUntilIdle(app);
+    });
+    expect(calls).toBe(CALLS_WITH_A_MAP);
+  });
+
+  it.each(everyDeath(CALLS_WITH_A_MAP))(
     "at call $atCall, $moment it took effect: a new process finishes the stream, planned once and with the map",
     async (death) => {
       const { survivor, world } = await diedAndSurvived(death);
@@ -173,9 +173,9 @@ describe("the process dying at any call, with a stream whose planner gets a map"
   );
 
   it.each([
-    ["before the map was made", { atCall: 1, moment: "before" }, 1],
-    ["after the map was made and before the planner was asked", { atCall: 1, moment: "after" }, 2],
-    ["as the planner was about to be asked", { atCall: 2, moment: "before" }, 2],
+    ["before the workspace of the planner was made ready", { atCall: 1, moment: "before" }, 1],
+    ["after the workspace was made ready and before the map was made", { atCall: 1, moment: "after" }, 1],
+    ["after the map was made and before the planner was asked", { atCall: 2, moment: "before" }, 2],
     ["after the planner answered", { atCall: 2, moment: "after" }, 1],
   ] as const)(
     "%s: the map is made again only when the planner still has to be asked",

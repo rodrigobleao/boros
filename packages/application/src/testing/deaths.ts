@@ -1,13 +1,61 @@
-import type { Inbox } from "../inbox.ts";
-import type { AgentRuntime, CodeMap, GateRunner, Workspaces } from "../ports.ts";
-
-type Ports = AgentRuntime & Workspaces & GateRunner & CodeMap;
+import type { Application } from "../ports.ts";
 
 /** When the process dies around a call to the outside world: before it had any effect, or right after. */
 export type Death = { readonly atCall: number; readonly moment: "before" | "after" };
 
-/** The life of a process that dies at one call: what its calls go through, and the moment it died. */
-function lifeUntil(death: Death) {
+/** Every moment at which a process may die in work that makes this many calls to the outside world. */
+export function everyDeath(calls: number): Death[] {
+  return Array.from({ length: calls }, (_, index) => index + 1).flatMap((atCall) => [
+    { atCall, moment: "before" as const },
+    { atCall, moment: "after" as const },
+  ]);
+}
+
+/** A call to a port: the part of the application that holds the port, and the method that is called. */
+type Call = {
+  [Part in keyof Application]: `${Part}.${keyof Application[Part] & string}`;
+}[keyof Application];
+
+/**
+ * The calls that are no moment of death, each with the reason. A call is counted unless it is
+ * here: a method that a port gets tomorrow, and a port that the application gets, are died at with
+ * nobody naming them.
+ *
+ * A call that only reads changes nothing. A process that dies before or after it leaves the same
+ * world and the same store as one that dies at the call that comes next, so dying there proves
+ * nothing that the next call does not.
+ */
+const NOT_COUNTED: ReadonlySet<string> = new Set<Call>([
+  // Records all of a transaction or none of it, which the contract of the store holds it to. What it
+  // leaves is where any process starts, and the call outside that follows is died at.
+  "store.transaction",
+  // Asks whether a run already started, and waits for one that did. The run goes on by itself.
+  "runtime.resume",
+  // Answers where the workspace of a stream is.
+  "workspaces.locate",
+  // Reads the files that a replanting left marked.
+  "workspaces.marksLeft",
+  // Compares two commits.
+  "workspaces.changes",
+  // Reads the files of a workspace into a text.
+  "codeMap.describe",
+  // Lists what goes on outside. Ending a piece of it is another call, and is counted.
+  "underWay.list",
+  // Lists what is asked. Saying there that a request was taken is another call, and is counted.
+  "inbox.waiting",
+]);
+
+/**
+ * The parts of an application that answer at once, from what the process holds in memory: the
+ * time, a new id, a project. There is no wait in them for the process to die in.
+ */
+const WITHIN: ReadonlySet<string> = new Set<keyof Application>(["clock", "ids", "projects"]);
+
+/**
+ * The life of a process: what its calls go through, how many of them counted, and the moment it
+ * died. With no death, it lives through everything.
+ */
+function lifeUntil(death: Death | undefined) {
   let calls = 0;
   let dead = false;
   let announce: () => void = () => {};
@@ -16,7 +64,7 @@ function lifeUntil(death: Death) {
   });
   const never = new Promise<never>(() => {});
 
-  /** A call that changes nothing lasting: it happens while the process lives. */
+  /** A call that is no moment of death: it happens while the process lives. */
   function alive<Value>(real: () => Promise<Value>): Promise<Value> {
     return dead ? never : real();
   }
@@ -24,70 +72,66 @@ function lifeUntil(death: Death) {
   async function guarded<Value>(real: () => Promise<Value>): Promise<Value> {
     if (dead) return never;
     calls += 1;
-    if (calls !== death.atCall) return real();
+    if (calls !== death?.atCall) return real();
     if (death.moment === "after") await real();
     dead = true;
     announce();
     return never;
   }
 
-  return { alive, guarded, died };
+  return { alive, guarded, died, counted: () => calls };
+}
+
+type Life = ReturnType<typeof lifeUntil>;
+
+/** A port whose every method goes through the life of a process, whatever the port and the method are. */
+function mortalPort<Port extends object>(part: string, port: Port, life: Life): Port {
+  return new Proxy(port, {
+    get(target, name) {
+      const member: unknown = Reflect.get(target, name);
+      if (typeof member !== "function") return member;
+      const through = NOT_COUNTED.has(`${part}.${String(name)}`) ? life.alive : life.guarded;
+      return (...given: unknown[]) => through(() => member.apply(target, given));
+    },
+  });
+}
+
+/** The same application, with every call to the outside world going through the life of a process. */
+function livedBy<App extends Application>(app: App, life: Life): App {
+  const outside = Object.entries(app)
+    .filter(([part]) => !WITHIN.has(part))
+    .map(([part, port]) => [part, mortalPort(part, port, life)]);
+  return { ...app, ...Object.fromEntries(outside) };
 }
 
 /**
- * Wraps the ports so that the process "dies" at one call: the call never returns, exactly as when
- * the process is killed while it waits. Nothing is thrown and nothing more is written by the dead
- * instance. `died` resolves at that moment, so a test can abandon the instance and start another
- * one over the same store and the same world.
+ * The same application, whose process "dies" at one call to the outside world: the call never
+ * returns, exactly as when the process is killed while it waits. Nothing is thrown and nothing more
+ * is written by the dead instance. `died` resolves at that moment, so a test can abandon the
+ * instance and start another one over the same store and the same world.
  *
- * The calls that count are the ones that change the world: starting a run, the gates, the commit
- * and the trunk. Opening a workspace, taking the candidate of a round and asking whether a run
- * already happened change nothing that a repetition would not redo, so they are not counted. The
- * making of a map changes nothing either, and is counted all the same, so that a test can have the
- * process die there: it is the one call that reads a whole project, between making the workspace
- * ready and asking the planner. Only a project that asks for a map has that call, so the calls of
- * every other project count as before.
+ * Every method of every port of the application is a call that counts, except the ones that
+ * `NOT_COUNTED` names. Nothing here names a port or a method that counts.
  *
- * A dead process calls nothing more, counted or not. Streams work at the same time, and without
- * this the dead instance would go on with the work of another stream, side by side with the
- * process that took its place. What it had already asked for when it died may still finish, as a
- * program that it started would.
+ * A dead process calls nothing more, counted or not, and records nothing more. Streams work at the
+ * same time, and without this the dead instance would go on with the work of another stream, side
+ * by side with the process that took its place. What it had already asked for when it died may
+ * still finish, as a program that it started would.
  */
-export function mortal(ports: Ports, death: Death): { ports: Ports; died: Promise<void> } {
-  const { alive, guarded, died } = lifeUntil(death);
-  return {
-    died,
-    ports: {
-      resume: (run) => alive(() => ports.resume(run)),
-      describe: (request) => guarded(() => ports.describe(request)),
-      start: (request) => guarded(() => ports.start(request)),
-      run: (request) => guarded(() => ports.run(request)),
-      prepare: (project, stream) => alive(() => ports.prepare(project, stream)),
-      reopen: (project, stream) => alive(() => ports.reopen(project, stream)),
-      replant: (project, stream) => alive(() => ports.replant(project, stream)),
-      locate: (project, stream) => alive(() => ports.locate(project, stream)),
-      marksLeft: (project, stream) => alive(() => ports.marksLeft(project, stream)),
-      candidate: (project, stream, round) => alive(() => ports.candidate(project, stream, round)),
-      export: (project, stream, candidate) => alive(() => ports.export(project, stream, candidate)),
-      offer: (project, stream, candidate) => alive(() => ports.offer(project, stream, candidate)),
-      seal: (project, stream, label) => guarded(() => ports.seal(project, stream, label)),
-      changes: (project, stream, head) => alive(() => ports.changes(project, stream, head)),
-      integrate: (project, stream, verified) => guarded(() => ports.integrate(project, stream, verified)),
-    },
-  };
+export function mortal<App extends Application>(app: App, death: Death): { app: App; died: Promise<void> } {
+  const life = lifeUntil(death);
+  return { app: livedBy(app, life), died: life.died };
 }
 
 /**
- * The same for the place where work is asked. Reading what waits there changes nothing, so it is
- * not counted. Saying there that a request was taken does, and is the call that the process dies at.
+ * How many calls to the outside world a piece of work makes when the process lives through it. A
+ * test that dies at every call names that number, and this tells it when the work makes one more.
  */
-export function mortalInbox(inbox: Inbox, death: Death): { inbox: Inbox; died: Promise<void> } {
-  const { alive, guarded, died } = lifeUntil(death);
-  return {
-    died,
-    inbox: {
-      waiting: (project) => alive(() => inbox.waiting(project)),
-      acknowledge: (project, request) => guarded(() => inbox.acknowledge(project, request)),
-    },
-  };
+export async function callsIn<App extends Application>(
+  app: App,
+  work: (app: App) => Promise<unknown>,
+): Promise<number> {
+  const life = lifeUntil(undefined);
+  await work(livedBy(app, life));
+  return life.counted();
 }

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { MarkLeft } from "./ports.ts";
 import { runUntilIdle } from "./run.ts";
 import { sequentialIds } from "./testing/clocks.ts";
-import { type Death, mortal } from "./testing/deaths.ts";
+import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { FakeWorld, TEST_POLICY, type TestApplication, testApplication } from "./testing/fakes.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
 import { historyOf, oneStep, plan, statusOf, stream } from "./testing/requests.ts";
@@ -138,35 +138,35 @@ describe("a replanted stream whose files still hold the marks of the clash", () 
 });
 
 /**
- * The calls to the outside world from the first run to the end: the run, its gates, its commit and
- * the trunk that refuses it; the run after the replanting, which the marks refuse with no gate and
- * no commit; then the run that settles them, its gates, its commit and the trunk.
+ * The calls to the outside world from the first run to the end. The first run: its workspace, the
+ * run, the candidate, the gates, the commit, and the trunk that refuses it. The run after the
+ * replanting: the replanting and the run, which the marks refuse with no candidate, no gate and no
+ * commit. Then the run that settles them: its workspace, the run, the candidate, the gates, the
+ * commit, the trunk and the notice.
  */
-const CALLS_TO_THE_END = 9;
-const everyDeath: Death[] = Array.from({ length: CALLS_TO_THE_END }, (_, index) => index + 1).flatMap(
-  (atCall) => [
-    { atCall, moment: "before" as const },
-    { atCall, moment: "after" as const },
-  ],
-);
+const CALLS_TO_THE_END = 15;
 
 describe("the process dying between the replanting and the check of the marks", () => {
-  it.each(everyDeath)(
+  it("dies at every call that the work makes: none is left out", async () => {
+    const world = new FakeWorld();
+    leavingMarksOnce(world);
+    const calls = await callsIn(testApplication({ world, policy: THREE_TRIES }), async (app) => {
+      await plan(app, stream, oneStep);
+      await runUntilIdle(app);
+    });
+    expect(calls).toBe(CALLS_TO_THE_END);
+  });
+
+  it.each(everyDeath(CALLS_TO_THE_END))(
     "at call $atCall, $moment it took effect: the marks are refused once",
     async (death) => {
       const store = new MemoryStore();
       const world = new FakeWorld();
       leavingMarksOnce(world);
-      const dying = mortal(world, death);
-      const doomed = testApplication({
-        store,
-        world,
-        policy: THREE_TRIES,
-        ports: dying.ports,
-        ids: sequentialIds("first"),
-      });
-      await plan(doomed, stream, oneStep);
-      await Promise.race([runUntilIdle(doomed), dying.died]);
+      const first = testApplication({ store, world, policy: THREE_TRIES, ids: sequentialIds("first") });
+      const dying = mortal(first, death);
+      await plan(dying.app, stream, oneStep);
+      await Promise.race([runUntilIdle(dying.app), dying.died]);
 
       const survivor = testApplication({ store, world, policy: THREE_TRIES, ids: sequentialIds("second") });
       await runUntilIdle(survivor);

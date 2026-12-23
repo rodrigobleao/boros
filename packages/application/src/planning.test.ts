@@ -2,7 +2,7 @@ import { InstantSchema, MS_PER_MINUTE, PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { nextWake, runUntilIdle } from "./run.ts";
 import { handClock, sequentialIds } from "./testing/clocks.ts";
-import { type Death, mortal } from "./testing/deaths.ts";
+import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { FakeWorld, TEST_POLICY, testApplication } from "./testing/fakes.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
 import { historyOf, open, statusOf, stream } from "./testing/requests.ts";
@@ -159,25 +159,30 @@ describe("a request that says only what is wanted", () => {
   });
 });
 
-/** Every call that changes the world for one planned step: the planning, the run, the gates, the commit and the trunk. */
-const CALLS_WITH_A_PLANNING = 5;
-const everyDeath: Death[] = Array.from({ length: CALLS_WITH_A_PLANNING }, (_, index) => index + 1).flatMap(
-  (atCall) => [
-    { atCall, moment: "before" as const },
-    { atCall, moment: "after" as const },
-  ],
-);
+/**
+ * Every call to the outside world for one step that boros plans: the workspace made ready for the
+ * planner, the planning, and the workspace cleaned after it; then the workspace made ready for the
+ * run, the run, the candidate of the gates, the gates, the commit, the trunk and the notice.
+ */
+const CALLS_WITH_A_PLANNING = 10;
 
 describe("the process dying at any call, with a stream that boros plans", () => {
-  it.each(everyDeath)(
+  it("dies at every call that the work makes: none is left out", async () => {
+    const calls = await callsIn(testApplication({}), async (app) => {
+      await open(app, stream);
+      await runUntilIdle(app);
+    });
+    expect(calls).toBe(CALLS_WITH_A_PLANNING);
+  });
+
+  it.each(everyDeath(CALLS_WITH_A_PLANNING))(
     "at call $atCall, $moment it took effect: a new process finishes the stream, planned once",
     async (death) => {
       const store = new MemoryStore();
       const world = new FakeWorld();
-      const dying = mortal(world, death);
-      const doomed = testApplication({ store, world, ports: dying.ports, ids: sequentialIds("first") });
-      await open(doomed, stream);
-      await Promise.race([runUntilIdle(doomed), dying.died]);
+      const dying = mortal(testApplication({ store, world, ids: sequentialIds("first") }), death);
+      await open(dying.app, stream);
+      await Promise.race([runUntilIdle(dying.app), dying.died]);
 
       const survivor = testApplication({ store, world, ids: sequentialIds("second") });
       await runUntilIdle(survivor);

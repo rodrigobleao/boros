@@ -2,7 +2,7 @@ import { InstantSchema, MS_PER_MINUTE, PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { nextWake, runUntilIdle } from "./run.ts";
 import { handClock, sequentialIds } from "./testing/clocks.ts";
-import { type Death, mortal } from "./testing/deaths.ts";
+import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { FakeWorld, TEST_POLICY, testApplication } from "./testing/fakes.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
 import { historyOf, oneStep, plan, statusOf, stream } from "./testing/requests.ts";
@@ -244,32 +244,34 @@ describe("a change that the policy wants reviewed", () => {
   });
 });
 
-/** Every call that changes the world for one reviewed step: the run, the gates, the commit, the review and the trunk. */
-const CALLS_WITH_A_REVIEW = 5;
-const everyDeath: Death[] = Array.from({ length: CALLS_WITH_A_REVIEW }, (_, index) => index + 1).flatMap(
-  (atCall) => [
-    { atCall, moment: "before" as const },
-    { atCall, moment: "after" as const },
-  ],
-);
+/**
+ * Every call to the outside world for one reviewed step: the workspace made ready, the run, the
+ * candidate of the gates, the gates and the commit; then the review, the workspace cleaned after
+ * it, the trunk and the notice.
+ */
+const CALLS_WITH_A_REVIEW = 9;
 
 describe("the process dying at any call, with a change that is reviewed", () => {
-  it.each(everyDeath)(
+  it("dies at every call that the work makes: none is left out", async () => {
+    const world = new FakeWorld();
+    world.onChange = risky;
+    const calls = await callsIn(testApplication({ world, policy: withReviewer }), async (app) => {
+      await plan(app, stream, oneStep);
+      await runUntilIdle(app);
+    });
+    expect(calls).toBe(CALLS_WITH_A_REVIEW);
+  });
+
+  it.each(everyDeath(CALLS_WITH_A_REVIEW))(
     "at call $atCall, $moment it took effect: a new process finishes the stream, reviewed once",
     async (death) => {
       const store = new MemoryStore();
       const world = new FakeWorld();
       world.onChange = risky;
-      const dying = mortal(world, death);
-      const doomed = testApplication({
-        store,
-        world,
-        ports: dying.ports,
-        policy: withReviewer,
-        ids: sequentialIds("first"),
-      });
-      await plan(doomed, stream, oneStep);
-      await Promise.race([runUntilIdle(doomed), dying.died]);
+      const first = testApplication({ store, world, policy: withReviewer, ids: sequentialIds("first") });
+      const dying = mortal(first, death);
+      await plan(dying.app, stream, oneStep);
+      await Promise.race([runUntilIdle(dying.app), dying.died]);
 
       const survivor = testApplication({ store, world, policy: withReviewer, ids: sequentialIds("second") });
       await runUntilIdle(survivor);

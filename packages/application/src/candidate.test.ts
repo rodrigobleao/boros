@@ -78,11 +78,13 @@ describe("a round of gates", () => {
     const store = new MemoryStore();
     const world = new FakeWorld();
     const checks = new FakeChecks();
-    // The run is the first call that changes the world, and the gates are the second.
-    const dying = mortal(world, { atCall: 2, moment: "after" });
-    const doomed = testApplication({ store, world, project, checks, ports: dying.ports });
-    await plan(doomed, stream, oneStep);
-    await Promise.race([runUntilIdle(doomed), dying.died]);
+    // The workspace made ready, the run, the candidate and its copy for the container: the gates are the fifth call.
+    const first = testApplication({ store, world, project, checks });
+    const dying = mortal(first, { atCall: 5, moment: "after" });
+    await plan(dying.app, stream, oneStep);
+    await Promise.race([runUntilIdle(dying.app), dying.died]);
+    expect(world.rounds).toHaveLength(1);
+    expect(checks.judged).toEqual([]);
 
     const survivor = testApplication({ store, world, project, checks, ids: sequentialIds("second") });
     await runUntilIdle(survivor);
