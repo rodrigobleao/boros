@@ -127,4 +127,10 @@ describe("a line that gives the reason held by a test", () => {
 
     expect(linesOfRefusedComments("fixture/reasons.ts", text)).toEqual([]);
   });
+
+  it("is refused when it is written as a block, which the check of such lines does not read", () => {
+    const text = '/* why: a reason; held by "a test" */\nconst one = 1;\n';
+
+    expect(linesOfRefusedComments("fixture/reasons.ts", text)).toEqual(["fixture/reasons.ts:1"]);
+  });
 });
