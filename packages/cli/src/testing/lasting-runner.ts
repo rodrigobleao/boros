@@ -1,0 +1,24 @@
+import { setTimeout as sleep } from "node:timers/promises";
+import type { VendorRuntime } from "@boros/application";
+import { MS_PER_MINUTE, NO_USAGE } from "@boros/kernel";
+import { runAsJob } from "@boros/runtime-process";
+
+/**
+ * The process of a run that goes on until it is told to stop, for the tests of what is under way:
+ * `node lasting-runner.ts <folder of the run>`. It needs no vendor and no network.
+ */
+
+/** Longer than any test waits: the run ends because it is told to, or at the time limit of its request. */
+const LASTING_MS = 10 * MS_PER_MINUTE;
+
+/** A run that was told to stop has nothing to finish, so it is given little time to say so. */
+const GRACE_MS = 500;
+
+const lasting: VendorRuntime = {
+  async start(_request, stop) {
+    await sleep(LASTING_MS, undefined, { signal: stop }).catch(() => undefined);
+    return { ending: { kind: "failed", why: "The run was stopped." }, usage: NO_USAGE };
+  },
+};
+
+await runAsJob(process.argv.at(-1) ?? "", () => lasting, GRACE_MS);

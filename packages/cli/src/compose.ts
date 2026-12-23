@@ -34,7 +34,7 @@ function skill(name: string): string {
 }
 
 /** The runs and the gates as one list of what is under way, each ended by the adapter that started it. */
-function underWayOf(runtime: ProcessRuntime, gates: CommandGates): UnderWay {
+export function underWayOf(runtime: ProcessRuntime, gates: CommandGates): UnderWay {
   return {
     stop: (work) => (work.kind === "run" ? runtime.stop(work.ref) : gates.stop(work.ref)),
     list: async () => [

@@ -30,6 +30,7 @@ export {
 export { describeAgentRuntime, type RuntimeUnderTest, runRequest } from "./runtime-contract.ts";
 export { describeWorkStore } from "./store-contract.ts";
 export { RecordedTroubles } from "./troubles.ts";
+export { describeUnderWay, type UnderWayUnderTest } from "./under-way-contract.ts";
 export { describeVendorRuntime } from "./vendor-runtime-contract.ts";
 export { describeWorkspaces } from "./workspaces-contract.ts";
 export type { WorkspacesUnderTest } from "./workspaces-under-test.ts";

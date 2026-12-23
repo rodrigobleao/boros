@@ -39,6 +39,9 @@ import { MemoryWorkspaces } from "./memory-workspaces.ts";
 /** How many lines a run of this world writes: enough to be work, and too few to be a large change. */
 const LINES_OF_A_RUN = 10;
 
+/** A piece of work is named by its stream and its id together: the same id may come again in another stream. */
+const keyOf = (ref: EffectRef) => `${ref.stream}/${ref.id}`;
+
 /**
  * A world in memory behind the ports that carry out effects. Like the real adapters, every
  * operation may be repeated and gives the same answer. Tests can script what a run, a review, a
@@ -154,39 +157,43 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
 
   /** Like the real adapters: work that was told to stop never starts. */
   private refuseIfStopped(kind: Work["kind"], ref: EffectRef): void {
-    const stopped = this.stopped.some((work) => work.kind === kind && work.ref.id === ref.id);
+    const stopped = this.stopped.some((work) => work.kind === kind && keyOf(work.ref) === keyOf(ref));
     if (stopped) throw new Error(`The ${kind} ${ref.id} was stopped and does not start.`);
   }
 
   async start(request: RunRequest): Promise<RunReport> {
     this.refuseIfStopped("run", request.run);
     this.requests.push(request);
-    const stopped = new Promise<RunEnding>((say, kill) => this.inFlight.set(request.run.id, { say, kill }));
+    const stopped = new Promise<RunEnding>((say, kill) =>
+      this.inFlight.set(keyOf(request.run), { say, kill }),
+    );
     try {
       const ending = await Promise.race([this.endingOf(request), stopped]);
       const report = { ending, usage: this.usage, session: `session-of-${request.run.id}` };
       this.reports.set(request.run.id, report);
       return report;
     } finally {
-      this.inFlight.delete(request.run.id);
+      this.inFlight.delete(keyOf(request.run));
     }
   }
 
   /**
    * A run that is stopped says that it was, with what it consumed, and ends. One that does not
-   * listen ends without a report, as a process that was killed does.
+   * listen ends without a report, as a process that was killed does. Either way it is no longer
+   * under way once this returns, as with the real adapters, which wait for the process to end.
    */
   async stop(work: Work): Promise<void> {
     this.stopped.push(work);
-    this.left = this.left.filter((each) => each.kind !== work.kind || each.ref.id !== work.ref.id);
-    const run = work.kind === "run" ? this.inFlight.get(work.ref.id) : undefined;
+    this.left = this.left.filter((each) => each.kind !== work.kind || keyOf(each.ref) !== keyOf(work.ref));
+    const run = work.kind === "run" ? this.inFlight.get(keyOf(work.ref)) : undefined;
+    if (work.kind === "run") this.inFlight.delete(keyOf(work.ref));
     if (this.listens) run?.say({ kind: "failed", why: "The run was stopped." });
     else run?.kill(new Error("The run ended without a report."));
   }
 
   async list(): Promise<Work[]> {
     const runs = [...this.requests]
-      .filter((request) => this.inFlight.has(request.run.id))
+      .filter((request) => this.inFlight.has(keyOf(request.run)))
       .map((request): Work => ({ kind: "run", ref: request.run }));
     return [...runs, ...this.left];
   }
