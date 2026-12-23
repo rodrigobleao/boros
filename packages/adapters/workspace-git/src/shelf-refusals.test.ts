@@ -117,8 +117,9 @@ describe("a workspace that is not shelved, and says why", () => {
     writeFileSync(join(inside, "work.txt"), "committed only there\n");
     await commitLikeARun(inside, "Work that no commit of the stream holds");
 
+    // What a workspace holds is never read into a commit while a run's own repository sits in it.
     await expect(workspaces.shelve(project, first)).rejects.toThrow(
-      notShelved("it holds a repository of its own, whose files no commit keeps, at tools/inside\\."),
+      /^A run made a repository inside the workspace, at tools\/inside\. boros does not commit a repository inside the work of a stream\./,
     );
     expect((await leftOf()).shelf).toBe(false);
     expect(readFileSync(join(inside, "work.txt"), "utf8")).toBe("committed only there\n");
