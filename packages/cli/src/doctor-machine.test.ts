@@ -111,6 +111,7 @@ describe("a look at the files of boros itself", () => {
       "the skill implement",
       "the skill review",
       "the skill propose",
+      "the skill diagnose",
       "the entry of a run",
     ]);
   });
@@ -132,6 +133,16 @@ describe("a look at the files of boros itself", () => {
         advice:
           "Put the checkout of boros back as its repository has it: `git status` in its folder shows what is gone or changed.",
       },
+    ]);
+  });
+});
+
+describe("a look at a file of boros that is there and closed", () => {
+  it.runIf(mayBeRefused)("is wrong when the file cannot be read, as when it is gone", async () => {
+    const closed = join(root, "closed.md");
+    writeFileSync(closed, "A skill.\n", { mode: 0o000 });
+    expect(await new OwnFilesCheckup({ "the skill plan": closed }).examine()).toMatchObject([
+      { status: "wrong", seen: "boros cannot read files of its own: the skill plan.", said: closed },
     ]);
   });
 });

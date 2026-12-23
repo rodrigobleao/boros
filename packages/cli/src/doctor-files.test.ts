@@ -83,7 +83,7 @@ describe("reading the project files that the command line names", () => {
       NO_POLICY,
     ]);
     expect(read.installed.projects).toEqual([]);
-    expect(read.installed.policy?.routes).toEqual(DEFAULT_ROUTES);
+    expect(read.installed.policy?.routes).toMatchObject(DEFAULT_ROUTES);
   });
 
   it("makes a finding of a file that is not there, and goes on with the others", () => {

@@ -81,7 +81,7 @@ type Machine = { readonly home: string; readonly execPath: string };
 function policyAt(
   { dataDir, policyFile }: FilesNamed,
   machine: Machine,
-): Pick<FilesRead, "findings"> & Installed {
+): Pick<FilesRead, "findings"> & Omit<Installed, "projects"> {
   const where = resolve(policyFile ?? join(dataDir, POLICY_FILE));
   const about = { name: "policy file" };
   const absent = policyFile === undefined && !existsSync(where);
@@ -98,15 +98,12 @@ function policyAt(
           seen: "No policy file is named and the data folder holds none: boros works under its defaults.",
         }
       : { ...about, where, status: "ok", seen: "The policy file reads as a policy." };
-    return { findings: [finding], projects: [], policy, isolation: onThisMachine };
+    return { findings: [finding], policy, isolation: onThisMachine };
   } catch (failure) {
     const seen = "The policy file does not read as a policy.";
     const advice =
       "Correct what is named. A key that boros does not know is refused, so check how each one is spelled.";
-    return {
-      findings: [{ ...about, where, status: "wrong", seen, said: saidOf(failure), advice }],
-      projects: [],
-    };
+    return { findings: [{ ...about, where, status: "wrong", seen, said: saidOf(failure), advice }] };
   }
 }
 

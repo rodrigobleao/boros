@@ -2,16 +2,32 @@ import type { Examinable, Finding, Installed } from "@boros/application";
 import type { Policy } from "@boros/kernel";
 import { RUNTIMES, type Runtimes } from "./runtimes.ts";
 
-/** The routes of a policy, in the order their runtimes are looked at: who implements first, since every stream needs it. */
-const ROUTES = ["implement", "plan", "review", "rescue", "propose"] as const;
+/** One route of a policy: what it is called in a sentence, where it is written in the policy file, and its runtime. */
+type Routed = { readonly called: string; readonly written: string; readonly runtime: string };
+
+/**
+ * Every route of a policy, in the order the policy holds them, which starts with who implements:
+ * each route that is named by itself, and each of the routes that a list holds, counted from one
+ * as a person counts them. Nothing here names a route, so one that the policy gains is walked too.
+ */
+function routesOf(policy: Policy): Routed[] {
+  return Object.entries(policy.routes).flatMap(([name, held]): Routed[] => {
+    if (held === undefined) return [];
+    if ("runtime" in held)
+      return [{ called: name, written: `\`routes.${name}.runtime\``, runtime: held.runtime }];
+    return held.map(({ runtime }, index) => ({
+      called: `${name} ${index + 1}`,
+      written: `the runtime of entry ${index + 1} of \`routes.${name}\``,
+      runtime,
+    }));
+  });
+}
 
 /** The runtimes that the routes of a policy name, each once, with the routes that name it. */
-function namedBy(policy: Policy): Map<string, string[]> {
-  const named = new Map<string, string[]>();
-  for (const route of ROUTES) {
-    const runtime = policy.routes[route]?.runtime;
-    if (runtime !== undefined) named.set(runtime, [...(named.get(runtime) ?? []), route]);
-  }
+function namedBy(policy: Policy): Map<string, Routed[]> {
+  const named = new Map<string, Routed[]>();
+  for (const route of routesOf(policy))
+    named.set(route.runtime, [...(named.get(route.runtime) ?? []), route]);
   return named;
 }
 
@@ -42,7 +58,7 @@ export class RuntimesCheckup implements Examinable {
     return (await Promise.all(looks)).flat();
   }
 
-  private async of(runtime: string, routes: readonly string[], installed: Installed): Promise<Finding[]> {
+  private async of(runtime: string, routes: readonly Routed[], installed: Installed): Promise<Finding[]> {
     const name = `${this.about} ${runtime}`;
     const parts = this.runtimes[runtime];
     if (parts === undefined) {
@@ -51,8 +67,8 @@ export class RuntimesCheckup implements Examinable {
         {
           name,
           status: "wrong",
-          seen: `The policy names the runtime ${runtime} for ${routes.join(", ")}, and there is none by that name. The ones that exist are: ${known}.`,
-          advice: `Name one that exists in \`routes.${routes[0]}.runtime\` of the policy file.`,
+          seen: `The policy names the runtime ${runtime} for ${routes.map((route) => route.called).join(", ")}, and there is none by that name. The ones that exist are: ${known}.`,
+          advice: `Name one that exists in ${routes[0]?.written} of the policy file.`,
         },
       ];
     }

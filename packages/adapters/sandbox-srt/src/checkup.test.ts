@@ -7,12 +7,13 @@ const PROJECT = ProjectConfigSchema.parse({ id: "shop", organization: "acme", re
 const CONTAINED = ProjectConfigSchema.parse({ ...PROJECT, container: { image: "node:24" } });
 
 /** A policy whose routes name these runtimes: who implements, who plans and who rescues. */
-const policyWith = (implement: string, plan?: string, rescue?: string) => ({
+const policyWith = (implement: string, plan?: string, rescue?: string, ...contenders: string[]) => ({
   ...TEST_POLICY,
   routes: {
     implement: { runtime: implement },
     ...(plan === undefined ? {} : { plan: { runtime: plan } }),
     ...(rescue === undefined ? {} : { rescue: { runtime: rescue } }),
+    compete: contenders.map((runtime) => ({ runtime })),
   },
 });
 
@@ -58,6 +59,13 @@ describe("a look at the sandbox", () => {
   it("counts a runtime that is fenced on any route, not only the first", async () => {
     const policy = policyWith("scripted", "scripted", "claude");
     expect(await look({ projects: [PROJECT], policy, isolation: OPEN })).toEqual([WORKS]);
+  });
+
+  it("counts a runtime that is fenced among the contenders, which the policy holds as a list", async () => {
+    const policy = policyWith("scripted", undefined, undefined, "scripted", "claude");
+    expect(await look({ projects: [PROJECT], policy, isolation: OPEN })).toEqual([WORKS]);
+    const none = policyWith("scripted", undefined, undefined, "scripted", "scripted");
+    expect(await look({ projects: [PROJECT], policy: none, isolation: OPEN })).toEqual([NOT_ASKED]);
   });
 
   it("is ok for the gates alone, when the policy holds them and a project names no container", async () => {

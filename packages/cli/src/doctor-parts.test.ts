@@ -1,0 +1,149 @@
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { credentialProgram, FakeGitHub, reachOnly } from "@boros/issues-github/testing";
+import { createRemote, createRepository } from "@boros/workspace-git/testing";
+import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
+import { compose } from "./compose.ts";
+import { doctor } from "./doctor.ts";
+import { partsOf } from "./doctor-parts.ts";
+import { acquireInstanceLock } from "./instance-lock.ts";
+import { GITHUB_API_VARIABLE } from "./issues.ts";
+import { TEST_POLICY_FILE } from "./testing/installation.ts";
+import { serviceBench } from "./testing/service-bench.ts";
+
+const bench = serviceBench();
+/** Runs the command in this process with the parts that a test gives, and answers what it said and how it ended. */
+async function run(
+  parts: Parameters<typeof doctor>[2],
+  more: { json?: boolean; projectFiles?: string[] } = {},
+) {
+  const said: string[] = [];
+  const asked = {
+    dataDir: join(bench.folder, "data"),
+    projectFiles: [join(bench.folder, "shop.json")],
+    policyFile: join(bench.folder, "policy.yaml"),
+    json: false,
+    ...more,
+  };
+  const code = await doctor(asked, (line) => said.push(line), parts);
+  return { code, said };
+}
+
+/** Writes the file of a shop whose repository is there, and the policy of the tests. Answers the repository. */
+async function shop(more: object = {}): Promise<string> {
+  const repository = await createRepository(bench.folder, { "README.md": "A shop.\n" });
+  const project = { id: "shop", organization: "acme", repository, ...more };
+  writeFileSync(join(bench.folder, "shop.json"), JSON.stringify(project));
+  writeFileSync(join(bench.folder, "policy.yaml"), TEST_POLICY_FILE);
+  return repository;
+}
+
+describe("the parts of an installation", () => {
+  const ABOUTS = [
+    "node",
+    "installation",
+    "git",
+    "data folder",
+    "database",
+    "lock",
+    "runtime",
+    "sandbox",
+    "container",
+    "GitHub",
+    "notices",
+    "service",
+  ];
+  let github: FakeGitHub | undefined;
+  afterEach(() => github?.close());
+
+  it("are told in one order, and making them looks at nothing and makes nothing", () => {
+    const dataDir = join(bench.folder, "data");
+    expect(partsOf(dataDir).map((part) => part.about)).toEqual(ABOUTS);
+    expect(existsSync(dataDir)).toBe(false);
+    expect(bench.calls()).toEqual([]);
+  });
+
+  it("are the ones that the application of a boros that works is given", async () => {
+    const repository = await shop();
+    const app = compose({
+      dataDir: join(bench.folder, "data"),
+      project: z.any().parse({ id: "shop", organization: "acme", repository, trunk: "main" }),
+    });
+    try {
+      expect(app.parts.map((part) => part.about)).toEqual(ABOUTS);
+      const database = app.parts.find((part) => part.about === "database");
+      expect(await database?.examine({ projects: [] })).toMatchObject([
+        { status: "ok", where: join(bench.folder, "data", "boros.db") },
+      ]);
+    } finally {
+      await app.store.close();
+    }
+  });
+
+  it("read the GitHub that the environment names, the data folder they were given, and this machine's service", async () => {
+    github = await FakeGitHub.start();
+    const helper = credentialProgram(join(bench.folder, "helper"), github.token);
+    const repository = await shop();
+    const remote = { url: await createRemote(bench.folder, repository), credentials: helper.program };
+    const issues = { repository: "acme/shop", label: "boros", authors: ["ana"] };
+    const asking = { id: "shop", organization: "acme", repository, remote, issues };
+    writeFileSync(join(bench.folder, "shop.json"), JSON.stringify(asking));
+    mkdirSync(join(bench.folder, "data"));
+    writeFileSync(
+      join(bench.folder, "data", "boros.db"),
+      "This is no database, whatever its name says of it.\n",
+    );
+    const home = join(bench.folder, "a-home-of-its-own");
+    const environment = { ...process.env, HOME: home, [GITHUB_API_VARIABLE]: github.url };
+
+    // Wiring that is wrong fails here, and never asks the real GitHub.
+    const undo = reachOnly(github.url);
+    const { said } = await run(
+      partsOf(join(bench.folder, "data"), bench.machine({}, "linux"), environment),
+    ).finally(undo);
+
+    const marked = said.map((line) => line.slice(0, 35).trimEnd());
+    expect(marked).toContain("ok     GitHub (shop)");
+    expect(marked).toContain("ok     remote (shop)");
+    expect(marked).toContain("WRONG  database");
+    expect(marked).toContain("--     service");
+    expect(marked).toContain("ok     data folder");
+    expect(github.calls.length).toBeGreaterThan(0);
+    expect(github.calls.every((call) => call.method === "GET")).toBe(true);
+    expect(said.join("\n")).not.toContain(github.token);
+    expect(helper.seen().home).toBe(home);
+  });
+
+  it("read the environment they were given for what signs the notices, and the lock of their data folder", async () => {
+    const repository = await shop();
+    const notices = { url: "https://example.test/hook", secretVariable: "SHOP_NOTICE_SECRET" };
+    writeFileSync(
+      join(bench.folder, "shop.json"),
+      JSON.stringify({ id: "shop", organization: "acme", repository, notices }),
+    );
+    const dataDir = join(bench.folder, "data");
+    mkdirSync(dataDir);
+    const lock = await acquireInstanceLock(dataDir);
+    try {
+      const signed = await run(partsOf(dataDir, bench.machine(), { SHOP_NOTICE_SECRET: "set" }));
+      expect(signed.said).toContain(
+        "ok     notices (shop)               The variable SHOP_NOTICE_SECRET, which signs the notices, is set.",
+      );
+      expect(signed.said).toContain(
+        `ok     lock                         A boros is working in the data folder now: process ${process.pid}.`,
+      );
+      const unsigned = await run(partsOf(dataDir, bench.machine(), {}));
+      expect(unsigned.said.some((line) => line.startsWith("WRONG  notices (shop)"))).toBe(true);
+    } finally {
+      lock.release();
+    }
+  });
+
+  it("send the secret of a project to this machine or to GitHub, and nowhere else", () => {
+    const elsewhere = { [GITHUB_API_VARIABLE]: "https://example.test" };
+    expect(() => partsOf(join(bench.folder, "data"), bench.machine(), elsewhere)).toThrow(
+      GITHUB_API_VARIABLE,
+    );
+  });
+});

@@ -37,7 +37,9 @@ export class SandboxCheckup implements Examinable {
    */
   private asked({ projects, policy, isolation }: Installed): boolean {
     if (policy === undefined || isolation === undefined) return true;
-    const routed = Object.values(policy.routes).some((route) => this.fenced.includes(route?.runtime ?? ""));
+    // Every route, also each of those that a list of the policy holds.
+    const routes = Object.values(policy.routes).flat();
+    const routed = routes.some((route) => route !== undefined && this.fenced.includes(route.runtime));
     const gatesHeld = isolation.gates === "sandboxed" && !projects.every((project) => project.container);
     return routed || gatesHeld;
   }

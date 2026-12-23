@@ -2,17 +2,13 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type Finding, FindingSchema } from "@boros/application";
 import { partThatFails, partThatFinds } from "@boros/application/testing";
-import { credentialProgram, FakeGitHub } from "@boros/issues-github/testing";
 import { ProjectIdSchema } from "@boros/kernel";
-import { createRemote, createRepository } from "@boros/workspace-git/testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { createRepository } from "@boros/workspace-git/testing";
+import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { compose } from "./compose.ts";
 import { EXIT_FAILED, EXIT_OK } from "./constants.ts";
 import { doctor, doctorLines } from "./doctor.ts";
 import { partsOf } from "./doctor-parts.ts";
-import { acquireInstanceLock } from "./instance-lock.ts";
-import { GITHUB_API_VARIABLE } from "./issues.ts";
 import { TEST_POLICY_FILE } from "./testing/installation.ts";
 import { serviceBench } from "./testing/service-bench.ts";
 
@@ -189,110 +185,5 @@ describe("the doctor command", () => {
     expect(said[at + 1]).toMatch(/^ {7}do: Read service\.log in the data folder/);
     expect(said.at(-1)).toMatch(/ 1 wrong, .*boros cannot work here until what is WRONG is put right\.$/);
     expect(existsSync(join(bench.folder, "data"))).toBe(false);
-  });
-});
-
-describe("the parts of an installation", () => {
-  const ABOUTS = [
-    "node",
-    "installation",
-    "git",
-    "data folder",
-    "database",
-    "lock",
-    "runtime",
-    "sandbox",
-    "container",
-    "GitHub",
-    "notices",
-    "service",
-  ];
-  let github: FakeGitHub | undefined;
-  afterEach(() => github?.close());
-
-  it("are told in one order, and making them looks at nothing and makes nothing", () => {
-    const dataDir = join(bench.folder, "data");
-    expect(partsOf(dataDir).map((part) => part.about)).toEqual(ABOUTS);
-    expect(existsSync(dataDir)).toBe(false);
-    expect(bench.calls()).toEqual([]);
-  });
-
-  it("are the ones that the application of a boros that works is given", async () => {
-    const repository = await shop();
-    const app = compose({
-      dataDir: join(bench.folder, "data"),
-      project: z.any().parse({ id: "shop", organization: "acme", repository, trunk: "main" }),
-    });
-    try {
-      expect(app.parts.map((part) => part.about)).toEqual(ABOUTS);
-      const database = app.parts.find((part) => part.about === "database");
-      expect(await database?.examine({ projects: [] })).toMatchObject([
-        { status: "ok", where: join(bench.folder, "data", "boros.db") },
-      ]);
-    } finally {
-      await app.store.close();
-    }
-  });
-
-  it("read the GitHub that the environment names, the data folder they were given, and this machine's service", async () => {
-    github = await FakeGitHub.start();
-    const helper = credentialProgram(join(bench.folder, "helper"), github.token);
-    const repository = await shop();
-    const remote = { url: await createRemote(bench.folder, repository), credentials: helper.program };
-    const issues = { repository: "acme/shop", label: "boros", authors: ["ana"] };
-    const asking = { id: "shop", organization: "acme", repository, remote, issues };
-    writeFileSync(join(bench.folder, "shop.json"), JSON.stringify(asking));
-    mkdirSync(join(bench.folder, "data"));
-    writeFileSync(
-      join(bench.folder, "data", "boros.db"),
-      "This is no database, whatever its name says of it.\n",
-    );
-    const home = join(bench.folder, "a-home-of-its-own");
-    const environment = { ...process.env, HOME: home, [GITHUB_API_VARIABLE]: github.url };
-
-    const { said } = await run(partsOf(join(bench.folder, "data"), bench.machine({}, "linux"), environment));
-
-    const marked = said.map((line) => line.slice(0, 35).trimEnd());
-    expect(marked).toContain("ok     GitHub (shop)");
-    expect(marked).toContain("ok     remote (shop)");
-    expect(marked).toContain("WRONG  database");
-    expect(marked).toContain("--     service");
-    expect(marked).toContain("ok     data folder");
-    expect(github.calls.length).toBeGreaterThan(0);
-    expect(github.calls.every((call) => call.method === "GET")).toBe(true);
-    expect(said.join("\n")).not.toContain(github.token);
-    expect(helper.seen().home).toBe(home);
-  });
-
-  it("read the environment they were given for what signs the notices, and the lock of their data folder", async () => {
-    const repository = await shop();
-    const notices = { url: "https://example.test/hook", secretVariable: "SHOP_NOTICE_SECRET" };
-    writeFileSync(
-      join(bench.folder, "shop.json"),
-      JSON.stringify({ id: "shop", organization: "acme", repository, notices }),
-    );
-    const dataDir = join(bench.folder, "data");
-    mkdirSync(dataDir);
-    const lock = await acquireInstanceLock(dataDir);
-    try {
-      const signed = await run(partsOf(dataDir, bench.machine(), { SHOP_NOTICE_SECRET: "set" }));
-      expect(signed.said).toContain(
-        "ok     notices (shop)               The variable SHOP_NOTICE_SECRET, which signs the notices, is set.",
-      );
-      expect(signed.said).toContain(
-        `ok     lock                         A boros is working in the data folder now: process ${process.pid}.`,
-      );
-      const unsigned = await run(partsOf(dataDir, bench.machine(), {}));
-      expect(unsigned.said.some((line) => line.startsWith("WRONG  notices (shop)"))).toBe(true);
-    } finally {
-      lock.release();
-    }
-  });
-
-  it("send the secret of a project to this machine or to GitHub, and nowhere else", () => {
-    const elsewhere = { [GITHUB_API_VARIABLE]: "https://example.test" };
-    expect(() => partsOf(join(bench.folder, "data"), bench.machine(), elsewhere)).toThrow(
-      GITHUB_API_VARIABLE,
-    );
   });
 });
