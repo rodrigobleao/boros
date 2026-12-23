@@ -111,6 +111,17 @@ const DEFAULT_REPLANS = 1;
 /** A second new plan would be a third reading of the same request, and that is for whoever asked. */
 const MAX_REPLANS = 1;
 
+const MIN_SHELVE_DAYS = 0;
+
+/**
+ * A stream that someone means to take up again is taken up within days. After three it is waiting for
+ * a decision, and the packages installed in its folder, most of a gigabyte, are made again by the setup.
+ */
+const DEFAULT_SHELVE_DAYS = 3;
+
+/** A year. A folder kept longer than this is kept for ever, which zero already says. */
+const MAX_SHELVE_DAYS = 365;
+
 const GatesSchema = z
   .strictObject({
     /** How many times gates that refuse the work are asked again, on the same work, before that counts. */
@@ -226,6 +237,16 @@ const QuotaSchema = z
   })
   .readonly();
 
+const WorkspacesSchema = z
+  .strictObject({
+    /**
+     * After how many days a parked stream gives the folder of its workspace back. What the folder held
+     * is kept in the repository, and comes back when the stream is taken up again. Zero never does it.
+     */
+    shelveAfterDays: z.number().int().min(MIN_SHELVE_DAYS).max(MAX_SHELVE_DAYS).default(DEFAULT_SHELVE_DAYS),
+  })
+  .readonly();
+
 /**
  * What the owner may tune without programming. Every value has a declared range, and boros stays
  * correct for any value inside it. A key that is not declared here is refused, so a typing mistake
@@ -255,6 +276,7 @@ export const PolicySchema = z
     gates: GatesSchema.default(GatesSchema.parse({})),
     review: ReviewSchema.default(ReviewSchema.parse({})),
     replan: ReplanSchema.default(ReplanSchema.parse({})),
+    workspaces: WorkspacesSchema.default(WorkspacesSchema.parse({})),
   })
   .readonly();
 export type Policy = z.infer<typeof PolicySchema>;
