@@ -13,7 +13,7 @@ import {
  * The second stream lowers the price and adds a note, and other work raises the price in the trunk
  * first: the trunk refuses the stream. Answers the commit that it refused.
  */
-async function clashing(under: WorkspacesUnderTest) {
+export async function clashing(under: WorkspacesUnderTest) {
   const lowered = await sealed(under, second, { "prices.txt": "8\n", "notes.txt": "cheaper\n" });
   await under.moveTrunk("prices.txt", "12\n");
   await under.moveTrunk("README.md", "A shop, with maps.\n");

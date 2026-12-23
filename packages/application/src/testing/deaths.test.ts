@@ -46,6 +46,7 @@ const counted: [string, Call][] = [
   ["offering a candidate", (app) => app.workspaces.offer(TEST_PROJECT, stream, app.world.trunk)],
   ["sealing a step", (app) => app.workspaces.seal(TEST_PROJECT, stream, label)],
   ["entering the trunk", (app) => app.workspaces.integrate(TEST_PROJECT, stream, app.world.trunk)],
+  ["shelving a workspace", (app) => app.workspaces.shelve(TEST_PROJECT, stream)],
   ["running the gates", (app) => app.gates.run(gatesOf(app))],
   ["ending a piece of work", (app) => app.underWay.stop({ kind: "run", ref: { stream, id: round } })],
   ["telling that a stream is over", (app) => app.notifier.announce(TEST_PROJECT, noticeOf(app))],

@@ -31,9 +31,10 @@ const NOT_COUNTED: ReadonlySet<string> = new Set<Call>([
   "store.transaction",
   // Asks whether a run already started, and waits for one that did. The run goes on by itself.
   "runtime.resume",
-  // Answers where the workspace of a stream is.
+  // Answers where the workspace of a stream is. A folder that was shelved comes back for it as it
+  // was, which the application cannot tell from a folder that never left.
   "workspaces.locate",
-  // Reads the files that a replanting left marked.
+  // Reads the files that a replanting left marked, in a folder that comes back the same way.
   "workspaces.marksLeft",
   // Compares two commits.
   "workspaces.changes",

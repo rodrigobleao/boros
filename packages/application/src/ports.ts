@@ -242,6 +242,14 @@ export interface Workspaces {
    * entered gives its workspace back: it never works again, and can no longer be located.
    */
   integrate(project: ProjectConfig, stream: StreamId, verified: CommitId): Promise<IntegrationOutcome>;
+  /**
+   * Gives back the folder of the workspace of a stream that stopped for long, and loses nothing: what
+   * the folder held that sealing would commit is kept, and every other operation that needs the folder
+   * brings it back first, as it was, with what no commit holds still loose. What the project ignores
+   * is not kept, as the packages that its setup installs. A stream that is shelved or has no workspace
+   * is left as it is. It fails, and changes nothing, for a workspace where something is at work.
+   */
+  shelve(project: ProjectConfig, stream: StreamId): Promise<void>;
 }
 
 /**

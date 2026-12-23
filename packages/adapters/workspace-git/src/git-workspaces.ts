@@ -25,6 +25,7 @@ import { followRemote, REMOTE_RETRIES, remoteOf } from "./remote.ts";
 import { replantedWhole, replantOn } from "./replant.ts";
 import { isSealed, sealOn, settled } from "./seal.ts";
 import { messageOf, ownMark, trailerOf } from "./seal-message.ts";
+import { bringBack, isShelved, shelve } from "./shelf.ts";
 import { trackedFiles } from "./tracked.ts";
 
 /** Every stream works on its own branch, under this prefix. */
@@ -142,9 +143,25 @@ export class GitWorkspaces implements Workspaces {
     return created;
   }
 
+  /**
+   * The checkout of a stream as the repository knows it, where nothing of an earlier boros is at
+   * work. A stream that was shelved gets its folder back first, in the place of what is left of it.
+   * Every order that needs the folder asks here, so none of them meets a shelf.
+   */
+  private async found(project: ProjectConfig, stream: StreamId): Promise<Bound | undefined> {
+    await this.repositoryReady(project);
+    const shelf = { repository: project.repository, branch: `${BRANCH_PREFIX}${stream}` };
+    const left = await checkoutAt(project.repository, this.pathOf(stream));
+    if (left) await this.workspaceReady(project, stream, left);
+    if (!(await isShelved(shelf))) return left;
+    const remake = () => this.create(project, stream, this.pathOf(stream));
+    await this.inTurn(project.repository, () => bringBack(shelf, remake));
+    return checkoutAt(project.repository, this.pathOf(stream));
+  }
+
   /** The workspace of a stream as an existing checkout, where nothing of an earlier boros is at work. */
   private async existing(project: ProjectConfig, stream: StreamId): Promise<Bound> {
-    const checkout = await checkoutAt(project.repository, this.pathOf(stream));
+    const checkout = await this.found(project, stream);
     if (!checkout) throw new Error(`The workspace of the stream ${stream} is missing.`);
     await this.workspaceReady(project, stream, checkout);
     return checkout;
@@ -153,9 +170,8 @@ export class GitWorkspaces implements Workspaces {
   /** The workspace of a stream, created if it is missing, ready for a run to work in it. */
   private async opened(project: ProjectConfig, stream: StreamId): Promise<Bound> {
     const path = this.pathOf(stream);
-    await this.repositoryReady(project);
     const checkout =
-      (await checkoutAt(project.repository, path)) ??
+      (await this.found(project, stream)) ??
       (await this.inTurn(project.repository, () => this.create(project, stream, path)));
     await this.workspaceReady(project, stream, checkout);
     await restoreLink(checkout);
@@ -193,11 +209,8 @@ export class GitWorkspaces implements Workspaces {
   }
 
   async locate(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef> {
-    const path = this.pathOf(stream);
-    if (!(await checkoutAt(project.repository, path))) {
-      throw new Error(`The workspace of the stream ${stream} is missing.`);
-    }
-    return { stream, path };
+    const checkout = await this.existing(project, stream);
+    return { stream, path: checkout.workTree };
   }
 
   /**
@@ -284,9 +297,17 @@ export class GitWorkspaces implements Workspaces {
   }
 
   async integrate(project: ProjectConfig, stream: StreamId, verified: CommitId): Promise<IntegrationOutcome> {
-    // Before its turn: making the repository ready takes a turn of its own.
-    await this.repositoryReady(project);
+    // Before its turn: making the repository ready, and bringing a folder back, take turns of their own.
+    await this.found(project, stream);
     return this.inTurn(project.repository, () => this.integrateInTurn(project, stream, verified));
+  }
+
+  async shelve(project: ProjectConfig, stream: StreamId): Promise<void> {
+    await this.repositoryReady(project);
+    const checkout = await checkoutAt(project.repository, this.pathOf(stream));
+    if (checkout) await this.workspaceReady(project, stream, checkout);
+    const shelf = { repository: project.repository, branch: `${BRANCH_PREFIX}${stream}` };
+    await this.inTurn(project.repository, () => shelve(shelf, this.pathOf(stream), checkout));
   }
 
   private async integrateInTurn(

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { describeOnTrunk } from "./on-trunk-contract.ts";
+import { describeShelving } from "./shelving-contract.ts";
 import { describeTheWayIntoTheTrunk } from "./trunk-contract.ts";
 import {
   first,
@@ -209,5 +210,6 @@ export function describeWorkspaces(name: string, make: MakeWorkspaces): void {
   });
 
   describeOnTrunk(name, make);
+  describeShelving(name, make);
   describeTheWayIntoTheTrunk(name, make);
 }

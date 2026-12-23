@@ -23,6 +23,8 @@ type Workspace = {
   replanted?: CommitId;
   /** The files that the last replanting left marked. */
   marked: readonly string[];
+  /** What the folder held when the stream was shelved, until something that needs the folder brings it back. */
+  shelf?: Files | undefined;
 };
 
 /**
@@ -81,8 +83,23 @@ export class MemoryWorkspaces {
     return this.existing(stream).head;
   }
 
+  /** Whether a stream gave its folder back, and what the folder held is kept. */
+  isShelved(stream: StreamId): boolean {
+    return this.streams.get(stream)?.shelf !== undefined;
+  }
+
+  /** The workspace of a stream, if it has one. One that was shelved gets its folder back first, as it was. */
+  private found(stream: StreamId): Workspace | undefined {
+    const workspace = this.streams.get(stream);
+    if (workspace?.shelf) {
+      this.hold(stream, workspace.shelf);
+      workspace.shelf = undefined;
+    }
+    return workspace;
+  }
+
   private existing(stream: StreamId): Workspace {
-    const found = this.streams.get(stream);
+    const found = this.found(stream);
     if (!found) throw new Error(`The workspace of the stream ${stream} is missing.`);
     return found;
   }
@@ -99,7 +116,7 @@ export class MemoryWorkspaces {
 
   /** The workspace of a stream, created on the trunk as it is now when it is missing. */
   private opened(stream: StreamId): Workspace {
-    const found = this.streams.get(stream);
+    const found = this.found(stream);
     if (found) return found;
     const { trunk } = this.repository;
     const created = { head: trunk, marked: [] };
@@ -188,6 +205,19 @@ export class MemoryWorkspaces {
     return workspace.head;
   }
 
+  /**
+   * A stream that is shelved has no folder, and what the folder held is kept for when it is needed
+   * again. One that has no workspace, or is shelved already, is left as it is.
+   */
+  shelve(stream: StreamId): void {
+    const workspace = this.streams.get(stream);
+    const folder = MemoryWorkspaces.refOf(stream).path;
+    const held = this.folders.get(folder);
+    if (!workspace || !held) return;
+    workspace.shelf = held;
+    this.folders.delete(folder);
+  }
+
   /** A stream that is in the trunk gives its workspace back, as with git: it never works again. */
   private inTheTrunk(stream: StreamId, commit: CommitId): IntegrationOutcome {
     this.streams.delete(stream);
@@ -197,7 +227,7 @@ export class MemoryWorkspaces {
 
   integrate(stream: StreamId, verified: CommitId): IntegrationOutcome {
     const { repository } = this;
-    const workspace = this.streams.get(stream);
+    const workspace = this.found(stream);
     if (!workspace) {
       if (repository.isAncestor(verified, repository.trunk)) return { kind: "merged", commit: verified };
       throw new Error(`The workspace of the stream ${stream} is missing.`);

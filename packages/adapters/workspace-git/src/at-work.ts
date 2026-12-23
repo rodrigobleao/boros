@@ -7,6 +7,7 @@ import { AT_WORK, branchRef, STARTED_BY } from "./git.ts";
 import type { Retries } from "./rebase.ts";
 import { keptOf } from "./replant.ts";
 import { sealedRef } from "./seal.ts";
+import { shelfRef } from "./shelf.ts";
 
 /** The program that says what a process is. */
 const PS = "/bin/ps";
@@ -95,7 +96,7 @@ export function repositoryLocks(repository: string, trunk: string): string[] {
 
 /** The locks that a git which was ended may have left in the data of a workspace, and on what the repository keeps of its stream. */
 export function workspaceLocks(repository: string, gitDir: string, branch: string): string[] {
-  const kept = [branchRef(branch), candidateRef(branch), sealedRef(branch), keptOf(branch)];
+  const kept = [branchRef(branch), candidateRef(branch), sealedRef(branch), keptOf(branch), shelfRef(branch)];
   return [
     ...["index", "HEAD"].map((held) => join(gitDir, `${held}${LOCK_SUFFIX}`)),
     join(gitDir, CANDIDATE_INDEX_LOCK),

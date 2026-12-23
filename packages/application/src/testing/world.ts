@@ -111,6 +111,8 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   onGates: (request: GateRequest) => GateOutcome = (request) => this.answered.walk(request, this.onGate);
   /** What the trunk answers a stream, when a test says so in place of the repository. */
   onIntegrate: (stream: StreamId) => IntegrationOutcome | undefined = () => undefined;
+  /** What shelving a workspace does first: nothing, unless a test makes it refuse, as where a git is at work. */
+  onShelve: (stream: StreamId) => void = () => {};
   /** The marks of a clash that are left, when a test says so in place of the files of the workspace. */
   onMarksLeft: ((stream: StreamId) => MarkLeft[]) | undefined = undefined;
   /** What every run consumes. */
@@ -164,6 +166,11 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   offer = async (_project: ProjectConfig, stream: StreamId, candidate: CommitId) => {
     this.candidates.offering(stream, candidate);
     this.memory.offer(stream, candidate);
+  };
+
+  shelve = async (_project: ProjectConfig, stream: StreamId) => {
+    this.onShelve(stream);
+    this.memory.shelve(stream);
   };
 
   resume = async (run: EffectRef) => (this.remembers ? this.reports.get(run.id) : undefined);

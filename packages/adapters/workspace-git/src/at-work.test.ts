@@ -154,6 +154,7 @@ describe("a git that a dead boros left at work in a workspace", () => {
         join(repository, "refs", "boros", "candidate", "boros", `${second}.lock`),
         join(repository, "refs", "boros", "sealed", "boros", `${second}.lock`),
         join(repository, "refs", "boros", "replanted", "boros", `${second}.lock`),
+        join(repository, "refs", "boros", "shelved", "boros", `${second}.lock`),
       ]);
       const beside = watchingBeside(record);
       const ended = once(orphan, "exit");
@@ -221,6 +222,7 @@ const inARepository = {
   onTrunk: (boros: GitWorkspaces) => boros.onTrunk(project, second, sealed),
   offer: (boros: GitWorkspaces) => boros.offer(project, second, sealed),
   integrate: (boros: GitWorkspaces) => boros.integrate(project, second, sealed),
+  "the shelving of a stream that has no workspace": (boros: GitWorkspaces) => boros.shelve(project, third),
 };
 
 describe("a git that a dead boros left at work in a repository", () => {

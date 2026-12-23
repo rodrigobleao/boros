@@ -32,7 +32,8 @@ const ENTRY_END = "\0";
 /** What separates the name of a file from what git says about it before. */
 const PATH_START = "\t";
 
-const RecordSchema = z.array(z.string());
+/** What the record holds: the paths of those files. */
+export const MarkedSchema = z.array(z.string());
 
 /** Where the record of a checkout is. Git says it, inside the data of that checkout. */
 async function recordOf(checkout: Bound): Promise<string> {
@@ -73,10 +74,18 @@ export async function hasMarkedRecord(checkout: Bound): Promise<boolean> {
   return (await textOf(await recordOf(checkout))) !== undefined;
 }
 
+/**
+ * The files that the record names, or nothing when there is no record: a workspace that is shelved
+ * keeps the one apart from the other, since a record that names no file still says a replanting ended.
+ */
+export async function markedRecord(checkout: Bound): Promise<string[] | undefined> {
+  const record = await textOf(await recordOf(checkout));
+  return record === undefined ? undefined : MarkedSchema.parse(JSON.parse(record));
+}
+
 /** The files that the record names, or none when there is no record. */
 async function markedIn(checkout: Bound): Promise<string[]> {
-  const record = await textOf(await recordOf(checkout));
-  return record === undefined ? [] : RecordSchema.parse(JSON.parse(record));
+  return (await markedRecord(checkout)) ?? [];
 }
 
 /** The text of a file of the working tree, or nothing when it is no longer a file there. */
