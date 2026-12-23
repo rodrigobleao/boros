@@ -3,6 +3,17 @@ export type { ChangeRecord, ChangeRecords } from "./change-record.ts";
 export { type Cursor, CursorSchema, type PlacedEvent, START_OF_LOG } from "./cursor.ts";
 export { type Board, boardOf, endOfLog, eventsAfter } from "./follow.ts";
 export {
+  canWork,
+  checkUp,
+  type Examinable,
+  type Finding,
+  FindingSchema,
+  type Installed,
+  type PublicFinding,
+  PublicFindingSchema,
+  publicOf,
+} from "./checkup.ts";
+export {
   type Asked,
   type Asker,
   askForWork,

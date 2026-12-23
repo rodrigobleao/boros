@@ -1,0 +1,113 @@
+import type { Finding, Installed } from "@boros/application";
+import { partThatFinds, TEST_POLICY, TEST_PROJECT } from "@boros/application/testing";
+import { ClaudeCheckup } from "@boros/runtime-claude";
+import { describe, expect, it } from "vitest";
+import { RuntimesCheckup, sandboxedAmong } from "./doctor-runtimes.ts";
+import { RUNTIMES, type Runtimes } from "./runtimes.ts";
+
+const SIGNED_IN: Finding = { name: "runtime vendor", status: "ok", seen: "The vendor is signed in." };
+
+/** Two runtimes of a test: one with something outside boros to look at, and one with nothing. */
+function runtimesOfATest() {
+  const part = partThatFinds("runtime vendor", [SIGNED_IN]);
+  const never = async () => {
+    throw new Error("A look starts no runtime.");
+  };
+  const runtimes: Runtimes = {
+    vendor: { runtime: never, checkup: async () => part, sandboxed: true },
+    plain: { runtime: never },
+  };
+  return { runtimes, part };
+}
+
+const policyWith = (routes: Record<string, { runtime: string }>) => ({
+  ...TEST_POLICY,
+  routes: { implement: { runtime: "plain" }, ...routes },
+});
+
+const PLAIN: Finding = {
+  name: "runtime plain",
+  status: "ok",
+  seen: "The runtime plain is part of boros, and needs no program and no sign-in outside it.",
+};
+
+describe("a look at the runtimes of the routes", () => {
+  it("names itself, and has nothing to look at when the policy could not be read", async () => {
+    const { runtimes, part } = runtimesOfATest();
+    const looked = new RuntimesCheckup(runtimes);
+    expect(looked.about).toBe("runtime");
+    expect(await looked.examine({ projects: [TEST_PROJECT] })).toEqual([]);
+    expect(part.asked).toEqual([]);
+  });
+
+  it("is ok with a runtime that needs nothing outside boros", async () => {
+    const { runtimes } = runtimesOfATest();
+    expect(await new RuntimesCheckup(runtimes).examine({ projects: [], policy: policyWith({}) })).toEqual([
+      PLAIN,
+    ]);
+  });
+
+  it("lets the adapter of a runtime look at what it needs, once, whatever the number of routes that name it", async () => {
+    const { runtimes, part } = runtimesOfATest();
+    const policy = policyWith({ plan: { runtime: "vendor" }, review: { runtime: "vendor" } });
+    const installed: Installed = { projects: [TEST_PROJECT], policy };
+
+    expect(await new RuntimesCheckup(runtimes).examine(installed)).toEqual([PLAIN, SIGNED_IN]);
+    expect(part.asked).toEqual([installed]);
+  });
+
+  it("looks at the runtime that implements first, then at the others in the order of the routes", async () => {
+    const { runtimes } = runtimesOfATest();
+    const policy = policyWith({
+      propose: { runtime: "fifth" },
+      rescue: { runtime: "fourth" },
+      review: { runtime: "third" },
+      plan: { runtime: "second" },
+    });
+    const found = await new RuntimesCheckup(runtimes).examine({ projects: [], policy });
+    expect(found.map((finding) => finding.name)).toEqual([
+      "runtime plain",
+      "runtime second",
+      "runtime third",
+      "runtime fourth",
+      "runtime fifth",
+    ]);
+  });
+
+  it("is wrong with a runtime that does not exist, names the routes and says where to correct the first", async () => {
+    const { runtimes } = runtimesOfATest();
+    const policy = policyWith({ review: { runtime: "nobody" }, rescue: { runtime: "nobody" } });
+    expect(await new RuntimesCheckup(runtimes).examine({ projects: [], policy })).toEqual([
+      PLAIN,
+      {
+        name: "runtime nobody",
+        status: "wrong",
+        seen: "The policy names the runtime nobody for review, rescue, and there is none by that name. The ones that exist are: vendor, plain.",
+        advice: "Name one that exists in `routes.review.runtime` of the policy file.",
+      },
+    ]);
+  });
+});
+
+describe("the runtimes of boros, as a look knows them", () => {
+  it("looks at Claude with what its adapter offers, and has nothing to look at of a script", async () => {
+    expect(await RUNTIMES["claude"]?.checkup?.()).toBeInstanceOf(ClaudeCheckup);
+    expect(RUNTIMES["scripted"]?.checkup).toBeUndefined();
+  });
+
+  it("knows that the runs of Claude are held in the sandbox, and those of a script are not", () => {
+    expect(sandboxedAmong()).toEqual(["claude"]);
+    expect(sandboxedAmong(runtimesOfATest().runtimes)).toEqual(["vendor"]);
+  });
+
+  it("finds the runtime that follows a script, of the real ones, with no program started", async () => {
+    const policy = { ...TEST_POLICY, routes: { implement: { runtime: "scripted" } } };
+    expect(await new RuntimesCheckup().examine({ projects: [], policy })).toEqual([
+      {
+        name: "runtime scripted",
+        status: "ok",
+        seen: "The runtime scripted is part of boros, and needs no program and no sign-in outside it.",
+      },
+    ]);
+  });
+});

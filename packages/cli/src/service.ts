@@ -209,19 +209,35 @@ function remove(machine: Machine): number {
   return EXIT_OK;
 }
 
+/** How the service is: whether its file is there, whether launchd runs it, and as which process when it says. */
+export type ServiceState = {
+  readonly installed: boolean;
+  readonly running: boolean;
+  readonly pid: string | undefined;
+};
+
+/** How the service is, as its file and launchd say it. It only reads. */
+export function stateOf(machine: Machine): ServiceState {
+  if (!existsSync(agentFile(machine))) return { installed: false, running: false, pid: undefined };
+  const printed = launchctl(machine, ["print", target(machine)]);
+  if (printed.status !== 0 || !/\bstate = running\b/.test(printed.output)) {
+    return { installed: true, running: false, pid: undefined };
+  }
+  return { installed: true, running: true, pid: /\bpid = (\d+)/.exec(printed.output)?.[1] };
+}
+
 function status(machine: Machine): number {
   const file = agentFile(machine);
-  if (!existsSync(file)) {
+  const { installed, running, pid } = stateOf(machine);
+  if (!installed) {
     machine.say("the service is not installed");
     return EXIT_OK;
   }
-  const printed = launchctl(machine, ["print", target(machine)]);
-  if (printed.status !== 0 || !/\bstate = running\b/.test(printed.output)) {
+  if (!running) {
     machine.say("the service is installed and not running");
     return EXIT_OK;
   }
   machine.say("the service is installed and running");
-  const pid = /\bpid = (\d+)/.exec(printed.output)?.[1];
   if (pid !== undefined) {
     machine.say(`pid: ${pid}`);
     const uptime = uptimeLine(machine.ps, pid);

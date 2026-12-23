@@ -1,5 +1,6 @@
 import type { Policy } from "@boros/kernel";
 import type { ChangeRecords } from "../change-record.ts";
+import type { Examinable } from "../checkup.ts";
 import type { Inbox } from "../inbox.ts";
 import type { Application, Clock, IdSource, WorkStore } from "../ports.ts";
 import type { ProjectConfig } from "../project.ts";
@@ -16,7 +17,12 @@ import { FakeRecords } from "./records.ts";
 import { RecordedTroubles } from "./troubles.ts";
 import { FakeWorld } from "./world.ts";
 
-export type TestApplication = Application & { readonly store: WorkStore; readonly world: FakeWorld };
+export type TestApplication = Application & {
+  readonly store: WorkStore;
+  readonly world: FakeWorld;
+  /** The parts that look at themselves. There is none until a test adds one. */
+  readonly parts: Examinable[];
+};
 
 /** An application over a store and a fake world, with a repeatable clock and repeatable ids. */
 export function testApplication(parts: {
@@ -59,6 +65,7 @@ export function testApplication(parts: {
       diagnose: "Say the cause, and show it.",
     },
     isolation: IsolationSchema.parse({}),
+    parts: [],
     world,
   };
 }

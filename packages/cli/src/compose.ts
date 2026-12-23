@@ -15,6 +15,7 @@ import { sandboxFor } from "@boros/sandbox-srt";
 import { SqliteStore } from "@boros/store-sqlite";
 import { GitWorkspaces } from "@boros/workspace-git";
 import { DATABASE_FILE, EVIDENCE_FOLDER, RUNS_FOLDER, WORKSPACES_FOLDER } from "./constants.ts";
+import { partsOf } from "./doctor-parts.ts";
 import { withGitHub } from "./issues.ts";
 import { keptFor, quotasFrom } from "./quota.ts";
 import {
@@ -103,5 +104,6 @@ export function compose({ dataDir, project, others, settings }: Installation): A
       diagnose: skill("diagnose"),
     },
     isolation,
+    parts: partsOf(dataDir),
   };
 }

@@ -18,6 +18,7 @@ import type {
 } from "@boros/kernel";
 import type { Candidate } from "./candidate.ts";
 import type { ChangeRecords } from "./change-record.ts";
+import type { Examinable } from "./checkup.ts";
 import type { Cursor, PlacedEvent } from "./cursor.ts";
 import type { Inbox } from "./inbox.ts";
 import type { Notice } from "./notice.ts";
@@ -328,4 +329,6 @@ export type Application = {
   readonly skills: Skills;
   /** What every run may touch besides its own workspace. */
   readonly isolation: Isolation;
+  /** The parts of the installation that can look at themselves, in the order their findings are told. */
+  readonly parts: readonly Examinable[];
 };

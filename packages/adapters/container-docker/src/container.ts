@@ -21,10 +21,10 @@ const CONTAINER_MAIN = fileURLToPath(new URL("./container-main.ts", import.meta.
 /** What separates the parts of a mount as Docker reads them. A folder with one in its name cannot be told to it. */
 const MOUNT_SEPARATORS = /[,"]/;
 
-type Answered = { readonly ok: boolean; readonly said: string };
+export type Answered = { readonly ok: boolean; readonly said: string };
 
 /** Asks Docker something, and answers whether it succeeded and the last line of what it said. */
-function docker(args: readonly string[]): Promise<Answered> {
+export function docker(args: readonly string[]): Promise<Answered> {
   return new Promise((resolve) => {
     execFile(DOCKER, [...args], { timeout: DOCKER_TIMEOUT_MS }, (error, stdout, stderr) => {
       const said = `${stdout}\n${stderr}\n${error?.message ?? ""}`.trim().split("\n").at(-1) ?? "";

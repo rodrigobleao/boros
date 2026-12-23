@@ -7,6 +7,7 @@ import {
 } from "@boros/application";
 import { EventMetaSchema, StreamEventSchema } from "@boros/kernel";
 import { z } from "zod";
+import { CheckupSchema, checkInstallation } from "./checkup.ts";
 import { ACCEPTED, OK } from "./constants.ts";
 import { FeedQuerySchema, followProject } from "./feed.ts";
 import {
@@ -168,5 +169,15 @@ export const ROUTES: readonly Route[] = [
     status: OK,
     answers: WorkSummarySchema,
     handle: summarizeWork,
+  },
+  {
+    method: "GET",
+    path: "/checkup",
+    id: "checkInstallation",
+    summary:
+      "Looks at the machine and at every project, and says of each part whether boros has what it needs there and what to do about what is wrong. It changes nothing and spends nothing.",
+    status: OK,
+    answers: CheckupSchema,
+    handle: checkInstallation,
   },
 ];

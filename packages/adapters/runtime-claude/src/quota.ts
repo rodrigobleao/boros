@@ -44,7 +44,7 @@ const WINDOWS = [
 ] as const;
 
 /** The input of a session that asks nothing of the model: it brings no message, and ends when told. */
-function noMessage(done: Promise<void>): AsyncIterable<SDKUserMessage> {
+export function noMessage(done: Promise<void>): AsyncIterable<SDKUserMessage> {
   return {
     [Symbol.asyncIterator]: () => ({
       next: async () => {

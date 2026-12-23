@@ -64,6 +64,10 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
                           request lets in; with --commit, only if that is the commit that the
                           stream keeps; boros never waits for this
   quota                   say how much of the plan of the runtime is used, without spending any
+  doctor [--json]         look at this machine and this installation, and say of each part whether
+                          boros has what it needs there and what to do about what is wrong; it
+                          changes nothing, spends nothing, and ends with 0 when nothing is wrong;
+                          --project may be given several times, or not at all
   serve                   serve the API and work on what it is asked, until it is told to end
                             [--listen <host:port>] [--access <access.yaml>]
                             --project may be given several times, once for each project

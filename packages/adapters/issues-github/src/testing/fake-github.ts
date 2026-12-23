@@ -33,6 +33,8 @@ export type FakeAnswer =
 const LISTED = /^\/repos\/([^/]+\/[^/]+)\/issues$/;
 const COMMENTS = /^\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/comments$/;
 const ONE = /^\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)$/;
+const REPOSITORY = /^\/repos\/([^/]+\/[^/]+)$/;
+const CHECK_RUNS = /^\/repos\/([^/]+\/[^/]+)\/commits\/[^/]+\/check-runs$/;
 
 /** What GitHub gives of a list when the call does not say how much. */
 const DEFAULT_PAGE_SIZE = 30;
@@ -59,6 +61,13 @@ export class FakeGitHub {
   answer: (call: FakeCall) => FakeAnswer | undefined = () => undefined;
   /** Whether the server gives only the issues it is asked for. One that does not gives them all. */
   filters = true;
+  /**
+   * The scopes of the secret, as GitHub says them in a header of every answer to a token of the
+   * older kind. Nothing, for a token of a kind that GitHub says no scopes of.
+   */
+  scopes: string | null = "repo";
+  /** What the account of the secret may do in a repository, as GitHub says it there. Nothing, when it does not say. */
+  permissions: Readonly<Record<string, boolean>> | undefined = { pull: true, triage: true, push: true };
   /** The pull requests of the repositories, and what a test says of the branches they come from. */
   readonly pulls = new FakePulls();
   private readonly repositories = new Map<string, FakeIssue[]>();
@@ -133,7 +142,8 @@ export class FakeGitHub {
 
   private reply(response: ServerResponse, answer: FakeAnswer): void {
     if (answer === "silence") return;
-    response.writeHead(answer.status, { "content-type": "application/json", ...answer.headers });
+    const scopes = this.scopes === null ? {} : { "x-oauth-scopes": this.scopes };
+    response.writeHead(answer.status, { "content-type": "application/json", ...scopes, ...answer.headers });
     response.end(typeof answer.body === "string" ? answer.body : JSON.stringify(answer.body ?? {}));
   }
 
@@ -147,11 +157,23 @@ export class FakeGitHub {
     if (pulls) return pulls;
     const listed = LISTED.exec(url.pathname);
     if (listed && call.method === "GET") return this.list(listed[1] ?? "", url.searchParams);
+    const read = call.method === "GET" ? this.about(url.pathname) : undefined;
+    if (read) return read;
     const one = COMMENTS.exec(url.pathname) ?? ONE.exec(url.pathname);
     const issue = this.issuesOf(one?.[1] ?? "").find((each) => each.number === Number(one?.[2]));
     if (!issue) return NOT_FOUND;
     if (COMMENTS.test(url.pathname)) return this.comments(issue, call, url.searchParams);
     return call.method === "PATCH" ? this.change(issue, call) : NOT_FOUND;
+  }
+
+  /** What is read of a repository itself, and of the checks of a commit: none was started, unless a test says otherwise. */
+  private about(path: string): FakeAnswer | undefined {
+    const repository = REPOSITORY.exec(path)?.[1];
+    if (repository !== undefined) {
+      const permissions = this.permissions === undefined ? {} : { permissions: this.permissions };
+      return { status: 200, body: { full_name: repository, ...permissions } };
+    }
+    return CHECK_RUNS.test(path) ? { status: 200, body: { total_count: 0, check_runs: [] } } : undefined;
   }
 
   private list(repository: string, asked: URLSearchParams): FakeAnswer {

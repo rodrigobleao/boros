@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach } from "vitest";
 import { DEFAULT_LISTEN } from "../serve.ts";
-import { SERVICE_LABEL, type ServiceSettings, service } from "../service.ts";
+import { type Machine, SERVICE_LABEL, type ServiceSettings, service } from "../service.ts";
 
 export const UID = 501;
 
@@ -52,6 +52,8 @@ export type ServiceBench = {
   /** The arguments of every call of the fake ps. */
   psCalls(): string[];
   agent(): string;
+  /** The machine of the bench, with a launchctl that answers as told: for what reads the service without being a command of it. */
+  machine(answers?: Answers, platform?: string, path?: string | null): Machine;
   run(
     action: string | undefined,
     settings?: Partial<ServiceSettings>,
@@ -83,7 +85,7 @@ export function serviceBench(): ServiceBench {
       writeFileSync(file, JSON.stringify({ repository }));
       return file;
     },
-    run(action, settings = {}, answers = {}, platform = "darwin", path = "/usr/bin:/bin") {
+    machine(answers = {}, platform = "darwin", path = "/usr/bin:/bin") {
       const given = Object.entries({ print: UNKNOWN_TO_LAUNCHD, ...answers });
       // Each run counts from its first call, since the answers are given per run.
       for (const [verb] of given) rmSync(join(bench.folder, `count-${verb}`), { force: true });
@@ -98,6 +100,21 @@ export function serviceBench(): ServiceBench {
       const ps = join(bench.folder, "fake-ps");
       writeFileSync(ps, `#!/bin/sh\necho "$*" >> "${join(bench.folder, "ps.log")}"\n${reply(bench.ps)}\n`);
       chmodSync(ps, 0o755);
+      return {
+        platform,
+        home: bench.home,
+        uid: UID,
+        program,
+        ps,
+        execPath: "/opt/node/bin/node",
+        execArgv: ["--disable-warning=ExperimentalWarning"],
+        path: path ?? undefined,
+        say: (line) => bench.said.push(line),
+        complain: (line) => bench.complained.push(line),
+        pause: (ms) => bench.paused.push(ms),
+      };
+    },
+    run(action, settings = {}, answers = {}, platform = "darwin", path = "/usr/bin:/bin") {
       return service(
         action,
         {
@@ -107,19 +124,7 @@ export function serviceBench(): ServiceBench {
           listen: DEFAULT_LISTEN,
           ...settings,
         },
-        {
-          platform,
-          home: bench.home,
-          uid: UID,
-          program,
-          ps,
-          execPath: "/opt/node/bin/node",
-          execArgv: ["--disable-warning=ExperimentalWarning"],
-          path: path ?? undefined,
-          say: (line) => bench.said.push(line),
-          complain: (line) => bench.complained.push(line),
-          pause: (ms) => bench.paused.push(ms),
-        },
+        bench.machine(answers, platform, path),
       );
     },
   };

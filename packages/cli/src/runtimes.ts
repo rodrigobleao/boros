@@ -1,4 +1,4 @@
-import type { RunRequest, VendorRuntime } from "@boros/application";
+import type { Examinable, RunRequest, VendorRuntime } from "@boros/application";
 import { NO_USAGE } from "@boros/kernel";
 import type { ClaudeQuota } from "@boros/runtime-claude";
 
@@ -8,6 +8,10 @@ export type RuntimeParts = {
   readonly runtime: () => Promise<VendorRuntime>;
   /** What reads the quota of the runtime without spending any of it, when it has limits by plan. */
   readonly quota?: () => Promise<Pick<ClaudeQuota, "read">>;
+  /** What looks at what the runtime needs outside boros: its program, and its sign-in. One that needs nothing has none. */
+  readonly checkup?: () => Promise<Examinable>;
+  /** Said of a runtime whose runs are held in the sandbox, and refused where the sandbox cannot run. */
+  readonly sandboxed?: boolean;
 };
 
 export type Runtimes = Readonly<Record<string, RuntimeParts>>;
@@ -20,6 +24,8 @@ export const RUNTIMES: Runtimes = {
   claude: {
     runtime: async () => new (await import("@boros/runtime-claude")).ClaudeRuntime(),
     quota: async () => new (await import("@boros/runtime-claude")).ClaudeQuota(),
+    checkup: async () => new (await import("@boros/runtime-claude")).ClaudeCheckup(),
+    sandboxed: true,
   },
   scripted: {
     runtime: async () => new (await import("@boros/runtime-scripted")).ScriptedRuntime(),

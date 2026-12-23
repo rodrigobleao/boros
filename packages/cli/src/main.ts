@@ -26,6 +26,7 @@ import {
   MAX_TOKEN_DAYS,
   USAGE,
 } from "./constants.ts";
+import { doctor } from "./doctor.ts";
 import { historyLines } from "./history.ts";
 import { initialize } from "./init.ts";
 import { quotaLines } from "./quota.ts";
@@ -263,6 +264,8 @@ async function main(): Promise<number> {
   if (asked.command === "service") {
     return service(asked.argument, asked, thisMachine());
   }
+  // A look comes before any project is read: a project file that is wrong is the first thing it has to say.
+  if (asked.command === "doctor") return doctor(asked, say);
   const [project, ...others] = asked.projectFiles.map(projectFrom);
   // A restore runs before there is a database to open.
   if (asked.command === "restore") {
