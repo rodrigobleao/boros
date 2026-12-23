@@ -307,7 +307,7 @@ export class GitWorkspaces implements Workspaces {
     const checkout = await checkoutAt(project.repository, this.pathOf(stream));
     if (checkout) await this.workspaceReady(project, stream, checkout);
     const shelf = { repository: project.repository, branch: `${BRANCH_PREFIX}${stream}` };
-    await this.inTurn(project.repository, () => shelve(shelf, this.pathOf(stream), checkout));
+    await this.inTurn(project.repository, () => shelve(shelf, checkout));
   }
 
   private async integrateInTurn(

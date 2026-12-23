@@ -124,15 +124,16 @@ async function keep({ repository, branch }: Shelf, checkout: Bound): Promise<voi
  *    folder makes it again from the shelf.
  *
  * So a stream that is shelved already is never shelved again from what is left of its folder: half
- * a folder would be kept in the place of a whole one. One that has no workspace is left as it is.
+ * a folder would be kept in the place of a whole one. A stream with no folder that the repository
+ * knows is left as it is: it has no workspace, or it is shelved and nothing is left to remove. The
+ * repository is told to forget only when a folder was removed, since it then forgets every folder
+ * that is not there at that moment.
  */
-export async function shelve(shelf: Shelf, path: string, checkout: Bound | undefined): Promise<void> {
-  if (checkout) await mustBeAtRest(checkout);
-  if (!(await isShelved(shelf))) {
-    if (!checkout) return;
-    await keep(shelf, checkout);
-  }
-  await rm(path, { recursive: true, force: true });
+export async function shelve(shelf: Shelf, checkout: Bound | undefined): Promise<void> {
+  if (!checkout) return;
+  await mustBeAtRest(checkout);
+  if (!(await isShelved(shelf))) await keep(shelf, checkout);
+  await rm(checkout.workTree, { recursive: true });
   await gitOutput(shelf.repository, ["worktree", "prune"]);
 }
 

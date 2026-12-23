@@ -118,16 +118,16 @@ describe("a boros that dies while it shelves a workspace", () => {
     expect(await found()).toEqual({ ...WHOLE, shelf: false });
   });
 
-  it("before the repository forgot the folder leaves the stream shelved: the order given again ends it, and the folder comes back", async () => {
+  it("before the repository forgot the folder leaves the stream shelved, and the folder comes back for the order that needs it", async () => {
     await midway();
     dyingBefore('*"worktree prune"');
     await expect(boros().shelve(project, first)).rejects.toThrow(/worktree prune failed in/);
     unwatch();
     expect(existsSync(path)).toBe(false);
-    expect(await gitOutput(project.repository, ["worktree", "list", "--porcelain"])).toContain(path);
 
+    // Nothing is left to remove, so the order given again leaves all as it is.
     await boros().shelve(project, first);
-    expect(await gitOutput(project.repository, ["worktree", "list", "--porcelain"])).not.toContain(path);
+    expect((await git(project.repository, ["rev-parse", "--verify", "--quiet", SHELF])).ok).toBe(true);
     await boros().reopen(project, first);
     expect(await found()).toEqual({ ...WHOLE, shelf: false });
   });

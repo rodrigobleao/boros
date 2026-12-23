@@ -3,12 +3,13 @@ import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
 import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { git, gitOutput } from "./git.ts";
 import { GitWorkspaces } from "./git-workspaces.ts";
-import { commitAt, commitLikeARun, createRepository, messageAt } from "./testing/index.ts";
+import { commitAt, commitLikeARun, createRepository, messageAt, watchingGit } from "./testing/index.ts";
 
 const root = mkdtempSync(join(tmpdir(), "boros-shelf-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -26,6 +27,9 @@ let workspaces: GitWorkspaces;
 /** The folder of the workspace of the first stream, and the data that git keeps of it. */
 let path: string;
 let data: string;
+/** Takes away the program that a test put before git. */
+let unwatch = () => {};
+afterEach(() => unwatch());
 
 beforeEach(async () => {
   folder = join(root, `case-${++cases}`);
@@ -153,6 +157,26 @@ describe("the workspace of a stream that is shelved", () => {
     expect(reopened).toEqual({ stream: first, path });
     expect(await leftOf()).toEqual(IN_ITS_FOLDER);
     expect(await looseIn()).toEqual(MIDWAY);
+  });
+
+  it("is asked about without the turn of the repository, so a stream that has its folder waits for no other", async () => {
+    await midway();
+    const { path: other } = await workspaces.prepare(project, second);
+    writeFileSync(join(other, "endpoint.txt"), "GET /books\n");
+    const sealed = await workspaces.seal(project, second, label);
+    // The way of the other stream into the trunk holds the turn, and stands still until it is let go on.
+    const [held, go] = [join(folder, "held"), join(folder, "go")];
+    // It also goes on once the folder of the test is gone, so that it never outlives a test that failed.
+    const standing = `touch '${held}'; while [ -e '${held}' ] && [ ! -e '${go}' ]; do sleep 0.05; done`;
+    unwatch = watchingGit(join(folder, "watching"), {
+      before: `case "$*" in *"rev-parse refs/heads/main") ${standing} ;; esac`,
+    });
+    const entering = workspaces.integrate(project, second, sealed);
+    while (!existsSync(held)) await sleep(10);
+
+    expect(await workspaces.locate(project, first)).toEqual({ stream: first, path });
+    writeFileSync(go, "");
+    expect(await entering).toEqual({ kind: "merged", commit: sealed });
   });
 
   it("is made ready first: what a boros that is gone left on record there does not keep it from being shelved", async () => {
