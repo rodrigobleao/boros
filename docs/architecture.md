@@ -140,14 +140,15 @@ themselves. They say who asks and of which project, and call the front of the ap
   reads what is asked outside and opens its door, and then boros works until nothing is left to do
   now, waits, and works again. The application has no timer: the entry point hands it the wait, and
   the wait says when to stop. `boros run` stops the first time nothing is left to do, `boros run --wait`
-  sleeps until a runtime on hold takes work again, and `boros serve` waits for that or for something
-  new, until it is closed.
+  sleeps until a runtime on hold takes work again or an effect that failed is tried again, and
+  `boros serve` waits for that or for something new, until it is closed.
 
 Work that is asked while other work is under way does not wait for it. The boros that serves raises a
 signal after each command that its API took and after its inbox took a request in, and the work that
 is under way looks at once at what is new. The effects of one stream are still carried out one after
-the other, and those of different streams at the same time. `boros run` has no such signal: it looks
-again each time an effect ends.
+the other, in the order they were asked for, and those of different streams at the same time. One that
+waits for its next try after a failed one holds back the effects of its stream asked for after it.
+`boros run` has no such signal: it looks again each time an effect ends.
 
 ## The API
 
@@ -320,10 +321,10 @@ the policy names has a line, also one that no step reached.
 
 ## What goes wrong and stops no work
 
-Some things go wrong and stop no work: a notice that nobody received after three tries, a map that
-could not be made, a place where work is asked that could not be read, a pull request that could not
-be opened, a failure of the work of a boros that serves. No stream waits for them and no event tells
-of them, so the application says them through
+Some things go wrong and stop no work: a notice that nobody received after three tries, which wait
+for each other longer each time, a map that could not be made, a place where work is asked that could
+not be read, a pull request that could not be opened, a failure of the work of a boros that serves. No
+stream waits for them and no event tells of them, so the application says them through
 a port of their own, `Troubles`. It tells everything that is wrong with one thing at that moment, at
 every pass, and nothing when all is well with it again. One adapter stands behind it, in the command
 line: it writes each trouble on the error output of boros once for as long as it lasts, and again when
@@ -583,8 +584,9 @@ orders, on the command line and in the API.
 
 - **Cancel** parks a stream where it is. What it was waiting for is given up in the same transaction,
   and the gates under way are ended. A stream that an agent works for is told to stop first: the run
-  says what it consumed and ends, and that last word is what parks the stream. A stream that is
-  entering the trunk is not cancelled.
+  says what it consumed and ends, and that last word is what parks the stream. A run that ends with
+  no word, or that waited for its next try after a failed one, is not tried after a pause: its
+  failure is that last word at once. A stream that is entering the trunk is not cancelled.
 - **Resume** takes a parked stream up again. It keeps where it stopped: work that was refused is done
   again with what was found, a run that was stopped midway goes on from its work, and anything else is
   asked for again as it was. It spends nothing while the budget of the stream is spent.
@@ -599,7 +601,11 @@ either. A boros that starts ends whatever no pending effect waits for.
 A stream that stopped for a reason that is not in its work is taken up again by boros itself: an effect
 that failed, a planning or a review that gave no answer. Something outside failed, and it is usually
 back. boros waits as long as the policy says, ten minutes unless told otherwise, and does this twice
-before it leaves the stream to its owner. A stream that stopped for what its work was judged to be, or
+before it leaves the stream to its owner. The two are counted since the stream last made progress: a
+new plan, a step sealed, or its owner taking it up starts the count over, so an outage today does not
+use up what answers an outage next week. What a revisit repeats without moving the work, such as the
+gates or a rebase on the way into the trunk, does not, or a forge that stays away would have the stream
+taken up for ever. A stream that stopped for what its work was judged to be, or
 by a word of its owner, is never taken up that way: waiting changes neither.
 
 A stream that the trunk refuses because other work changed the same lines first is not stopped either.

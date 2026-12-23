@@ -16,6 +16,7 @@ describe("the policy", () => {
       budget: { runUsd: 10, streamUsd: 50, runMinutes: 30 },
       quota: { retryMinutes: 10 },
       revisit: { times: 2, afterMinutes: 10 },
+      effectTries: { firstPauseSeconds: 60, maxPauseSeconds: 900 },
       risk: expect.objectContaining({ otherwise: "T1", largeChangeLines: 400, autonomy: "T2" }),
       gates: { rerunsOnFailure: 1 },
       review: { fromTier: "T2", maxRounds: 2 },
@@ -41,6 +42,14 @@ describe("the policy", () => {
     refuses({ replan: { times: -1 } });
     refuses({ replan: { times: 2 } });
     refuses({ replan: { times: 0.5 } });
+    refuses({ effectTries: { firstPauseSeconds: -1 } });
+    refuses({ effectTries: { firstPauseSeconds: 3_601, maxPauseSeconds: 3_600 } });
+    refuses({ effectTries: { firstPauseSeconds: 0.5 } });
+    refuses({ effectTries: { maxPauseSeconds: 0 } });
+    refuses({ effectTries: { maxPauseSeconds: 3_601 } });
+    refuses({ effectTries: { maxPauseSeconds: 59 } });
+    refuses({ effectTries: { firstPauseSeconds: 120, maxPauseSeconds: 119 } });
+    refuses({ effectTries: { pauseSeconds: 60 } });
     refuses({
       routes: {
         ...routes,
@@ -49,6 +58,19 @@ describe("the policy", () => {
     });
     refuses({ routes: { implement: { runtime: "Not A Name" } } });
     refuses({ routes: { implement: { runtime: "claude", effort: "extreme" } } });
+  });
+
+  it("says, at the longest pause, that it cannot be shorter than the first", () => {
+    const parsed = PolicySchema.safeParse({
+      routes,
+      effectTries: { firstPauseSeconds: 120, maxPauseSeconds: 119 },
+    });
+    expect(parsed.error?.issues).toEqual([
+      expect.objectContaining({
+        path: ["effectTries", "maxPauseSeconds"],
+        message: "The longest pause between the tries of an effect cannot be shorter than the first.",
+      }),
+    ]);
   });
 
   it("accepts the edges of each range", () => {
@@ -60,6 +82,9 @@ describe("the policy", () => {
     accepts({ gates: { rerunsOnFailure: 3 } });
     accepts({ replan: { times: 0 } });
     accepts({ replan: { times: 1 } });
+    accepts({ effectTries: { firstPauseSeconds: 0, maxPauseSeconds: 1 } });
+    accepts({ effectTries: { firstPauseSeconds: 3_600, maxPauseSeconds: 3_600 } });
+    accepts({ effectTries: { firstPauseSeconds: 120, maxPauseSeconds: 120 } });
     accepts({ routes: { ...routes, compete: [routes.implement, routes.implement, routes.implement] } });
     accepts({ routes: { implement: { runtime: "claude", model: "claude-sonnet-5-5", effort: "medium" } } });
   });

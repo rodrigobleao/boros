@@ -1,7 +1,7 @@
 export { FakeChecks, type RanCheck } from "./checks.ts";
 export { type ChecksUnderTest, describeRemoteChecks } from "./checks-contract.ts";
 export { partThatFails, partThatFinds } from "./checkup.ts";
-export { handClock, sequentialIds, tickingClock } from "./clocks.ts";
+export { type HandClock, handClock, sequentialIds, tickingClock } from "./clocks.ts";
 export { type CodeMapUnderTest, describeCodeMap, type MakeCodeMap } from "./code-map-contract.ts";
 export { callsIn, type Death, everyDeath, mortal } from "./deaths.ts";
 export {
@@ -19,6 +19,7 @@ export { describeInbox, type InboxUnderTest } from "./inbox-contract.ts";
 export { MemoryStore } from "./memory-store.ts";
 export { describeNotifier, type NotifierUnderTest } from "./notifier-contract.ts";
 export { openOwn } from "./own.ts";
+export { runPastPauses } from "./pauses.ts";
 export { measured, proposal } from "./proposing.ts";
 export { FakeRecords } from "./records.ts";
 export {

@@ -1,0 +1,119 @@
+import {
+  EffectIdSchema,
+  InstantSchema,
+  OrganizationIdSchema,
+  ProjectIdSchema,
+  StreamIdSchema,
+} from "@boros/kernel";
+import { describe, expect, it } from "vitest";
+import type { Awaitable, PendingEffect, WorkStore } from "../ports.ts";
+
+const origin = {
+  organization: OrganizationIdSchema.parse("acme"),
+  project: ProjectIdSchema.parse("shop"),
+};
+
+/** An effect that waits for gates, of a stream of the project that the cases record in. */
+export function effect(id: string, stream: string): PendingEffect {
+  return {
+    id: EffectIdSchema.parse(id),
+    stream: StreamIdSchema.parse(stream),
+    origin,
+    effect: { kind: "RunGates", ask: 1, purpose: "step" },
+  };
+}
+
+/** Two instants of a next try, the second after the first. */
+const SOON = InstantSchema.parse(60_000);
+const LATER = InstantSchema.parse(120_000);
+
+/**
+ * What the application relies on from the effects in any store of the work: they are handed out in
+ * order until completed, their failures are counted, and a failed one keeps the instant of its next
+ * try, across a restart. Part of `describeWorkStore`, with the same `open` and `again`.
+ */
+export function describeEffectsInStore(
+  name: string,
+  open: () => Awaitable<WorkStore>,
+  again: (store: WorkStore) => Awaitable<WorkStore>,
+): void {
+  describe(`${name}, as the effects to carry out`, () => {
+    it("hands out pending effects oldest first, and never one that was completed", async () => {
+      const store = await open();
+      const first = effect("effect-1", "stream-a");
+      const second = effect("effect-2", "stream-b");
+      await store.transaction((tx) => tx.enqueue([first, second]));
+      expect(await store.transaction((tx) => tx.pendingEffects())).toEqual([first, second]);
+      await store.transaction((tx) => tx.completeEffect(first.id));
+      expect(await store.transaction((tx) => tx.pendingEffects())).toEqual([second]);
+      await store.transaction((tx) => tx.completeEffect(second.id));
+      expect(await store.transaction((tx) => tx.pendingEffects())).toEqual([]);
+      await store.close();
+    });
+
+    it("counts the failures of an effect, one by one", async () => {
+      const store = await open();
+      const pending = effect("effect-1", "stream-a");
+      await store.transaction((tx) => tx.enqueue([pending]));
+      expect(await store.transaction((tx) => tx.countEffectFailure(pending.id))).toBe(1);
+      expect(await store.transaction((tx) => tx.countEffectFailure(pending.id))).toBe(2);
+      expect(await store.transaction((tx) => tx.pendingEffects())).toEqual([pending]);
+      await store.close();
+    });
+
+    it("has no instant for the next try of an effect that was never postponed", async () => {
+      const store = await open();
+      await store.transaction((tx) => tx.enqueue([effect("effect-1", "stream-a")]));
+      await store.transaction((tx) => tx.countEffectFailure(EffectIdSchema.parse("effect-1")));
+      const [pending] = await store.transaction((tx) => tx.pendingEffects());
+      expect(pending).toBeDefined();
+      expect(pending).not.toHaveProperty("retryAt");
+      await store.close();
+    });
+
+    it("still hands out a postponed effect, with the instant of its next try, and only that one has it", async () => {
+      const store = await open();
+      const first = effect("effect-1", "stream-a");
+      const second = effect("effect-2", "stream-b");
+      await store.transaction((tx) => tx.enqueue([first, second]));
+      await store.transaction((tx) => tx.postponeEffect(first.id, LATER));
+      expect(await store.transaction((tx) => tx.pendingEffects())).toEqual([
+        { ...first, retryAt: LATER },
+        second,
+      ]);
+      await store.close();
+    });
+
+    it("takes a later postponement in place of an earlier one, and the same one twice as once", async () => {
+      const store = await open();
+      const pending = effect("effect-1", "stream-a");
+      await store.transaction((tx) => tx.enqueue([pending]));
+      await store.transaction((tx) => tx.postponeEffect(pending.id, SOON));
+      await store.transaction((tx) => tx.postponeEffect(pending.id, LATER));
+      expect(await store.transaction((tx) => tx.pendingEffects())).toEqual([{ ...pending, retryAt: LATER }]);
+      await store.transaction((tx) => tx.postponeEffect(pending.id, LATER));
+      expect(await store.transaction((tx) => tx.pendingEffects())).toEqual([{ ...pending, retryAt: LATER }]);
+      await store.close();
+    });
+
+    it("keeps a completed effect completed when it is postponed, as a process that died in between does", async () => {
+      const store = await open();
+      const pending = effect("effect-1", "stream-a");
+      await store.transaction((tx) => tx.enqueue([pending]));
+      await store.transaction((tx) => tx.completeEffect(pending.id));
+      await store.transaction((tx) => tx.postponeEffect(pending.id, LATER));
+      expect(await store.transaction((tx) => tx.pendingEffects())).toEqual([]);
+      await store.close();
+    });
+
+    it("still has the instant of the next try after a process starts again", async () => {
+      const first = await open();
+      const pending = effect("effect-1", "stream-a");
+      await first.transaction((tx) => tx.enqueue([pending]));
+      await first.transaction((tx) => tx.postponeEffect(pending.id, LATER));
+      const store = await again(first);
+      expect(await store.transaction((tx) => tx.pendingEffects())).toEqual([{ ...pending, retryAt: LATER }]);
+      await store.close();
+    });
+  });
+}

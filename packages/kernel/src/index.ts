@@ -10,8 +10,9 @@ export {
 export { policyOfOwnWork } from "./policy/own-work.ts";
 export { type Policy, PolicySchema, proposerOf } from "./policy/policy.ts";
 export { type Opening, policyOfStream } from "./policy/request.ts";
+export { nextEffectTryAt } from "./scheduling/effect-tries.ts";
 export { isOpen } from "./scheduling/open.ts";
-export { revisitAt, type Stopped } from "./scheduling/revisit.ts";
+export { type Happened, revisitAt, revisitsSinceProgress, type Stopped } from "./scheduling/revisit.ts";
 export { nextRelease, type StreamSnapshot, selectStartable } from "./scheduling/schedule.ts";
 export {
   type ActorId,

@@ -5,6 +5,7 @@ import { ProjectConfigSchema } from "./project.ts";
 import { nextWake, runUntilIdle } from "./run.ts";
 import { handClock } from "./testing/clocks.ts";
 import { TEST_POLICY, TEST_PROJECT, type TestApplication, testApplication } from "./testing/fakes.ts";
+import { runPastPauses } from "./testing/pauses.ts";
 import { historyOf, oneStep, open, plan, statusOf, stream, twoSteps } from "./testing/requests.ts";
 
 describe("a run", () => {
@@ -200,10 +201,11 @@ describe("a project whose workspace has to be made ready", () => {
   });
 
   it("starts no run in a workspace that could not be made ready, and parks the stream saying why", async () => {
-    const app = testApplication({ project });
+    const clock = handClock();
+    const app = testApplication({ clock, project });
     app.world.onGates = () => ({ kind: "failed", gate: "install", detail: "the registry is unreachable" });
     await plan(app, stream, oneStep);
-    await runUntilIdle(app);
+    await runPastPauses(app, clock);
 
     expect(app.world.requests).toEqual([]);
     expect(await statusOf(app, stream)).toMatchObject({

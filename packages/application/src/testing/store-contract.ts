@@ -2,7 +2,6 @@ import {
   ActorSchema,
   CommandIdSchema,
   type CommandMeta,
-  EffectIdSchema,
   EventIdSchema,
   InstantSchema,
   OrganizationIdSchema,
@@ -12,7 +11,8 @@ import {
 } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { START_OF_LOG } from "../cursor.ts";
-import type { Awaitable, PendingEffect, RecordedCommand, StoredEvent, WorkStore } from "../ports.ts";
+import type { Awaitable, RecordedCommand, StoredEvent, WorkStore } from "../ports.ts";
+import { describeEffectsInStore, effect } from "./store-effects-contract.ts";
 import { describeOpenStreams } from "./store-open-contract.ts";
 
 const organization = OrganizationIdSchema.parse("acme");
@@ -67,15 +67,6 @@ function event(stream: string, sequence: number): StoredEvent {
       occurredAt: InstantSchema.parse(sequence),
     },
     body: { type: "RunStarted", step: sequence, attempt: 1, route: { runtime: "fake" } },
-  };
-}
-
-function effect(id: string, stream: string): PendingEffect {
-  return {
-    id: EffectIdSchema.parse(id),
-    stream: StreamIdSchema.parse(stream),
-    origin,
-    effect: { kind: "RunGates", ask: 1, purpose: "step" },
   };
 }
 
@@ -194,6 +185,8 @@ export function describeWorkStore(
     });
   });
 
+  describeEffectsInStore(name, open, again);
+
   describe(`${name}, as a store of the work`, () => {
     it("gives back the events of a stream in order, exactly as they were given", async () => {
       const store = await open();
@@ -275,29 +268,6 @@ export function describeWorkStore(
       const store = await open();
       await store.transaction((tx) => tx.recordCommand(recorded(1, "accepted")));
       await expect(store.transaction((tx) => tx.recordCommand(recorded(1, "accepted")))).rejects.toThrow();
-      await store.close();
-    });
-
-    it("hands out pending effects oldest first, and never one that was completed", async () => {
-      const store = await open();
-      const first = effect("effect-1", "stream-a");
-      const second = effect("effect-2", "stream-b");
-      await store.transaction((tx) => tx.enqueue([first, second]));
-      expect(await store.transaction((tx) => tx.pendingEffects())).toEqual([first, second]);
-      await store.transaction((tx) => tx.completeEffect(first.id));
-      expect(await store.transaction((tx) => tx.pendingEffects())).toEqual([second]);
-      await store.transaction((tx) => tx.completeEffect(second.id));
-      expect(await store.transaction((tx) => tx.pendingEffects())).toEqual([]);
-      await store.close();
-    });
-
-    it("counts the failures of an effect, one by one", async () => {
-      const store = await open();
-      const pending = effect("effect-1", "stream-a");
-      await store.transaction((tx) => tx.enqueue([pending]));
-      expect(await store.transaction((tx) => tx.countEffectFailure(pending.id))).toBe(1);
-      expect(await store.transaction((tx) => tx.countEffectFailure(pending.id))).toBe(2);
-      expect(await store.transaction((tx) => tx.pendingEffects())).toEqual([pending]);
       await store.close();
     });
   });

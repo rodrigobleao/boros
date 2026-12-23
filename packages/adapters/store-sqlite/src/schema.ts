@@ -96,6 +96,15 @@ create index events_of_project_in_order on events (organization, project, positi
 `;
 
 /**
+ * An effect that failed waits before it is tried again, and the instant it waits for is kept with
+ * it, in milliseconds since the epoch like every instant: a boros that starts again does not try
+ * it any sooner. An effect that never failed has none, and neither has one of an earlier version.
+ */
+const A_FAILED_EFFECT_WAITS = `
+alter table effects add column retry_at integer;
+`;
+
+/**
  * Every change the tables went through, in order. A database is at the version that is the number
  * of changes applied to it, and opening it applies the ones it lacks, each in a transaction with
  * its new version. A change is never edited once it was released: a new one is added after it.
@@ -106,6 +115,7 @@ export const MIGRATIONS: readonly string[] = [
   NO_REASON_WITH_AN_EFFECT,
   A_PROJECT_IN_THE_ORDER_IT_WAS_RECORDED,
   THE_OPEN_STREAMS,
+  A_FAILED_EFFECT_WAITS,
 ];
 
 /** The version of the tables this program reads and writes. A database written by a newer one is refused. */

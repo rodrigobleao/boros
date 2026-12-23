@@ -3,10 +3,11 @@ import { describe, expect, it } from "vitest";
 import { closingOf } from "./change-record.ts";
 import { ProjectConfigSchema } from "./project.ts";
 import { runUntilIdle } from "./run.ts";
-import { sequentialIds } from "./testing/clocks.ts";
+import { handClock, sequentialIds } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { FakeWorld, TEST_POLICY, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
+import { runPastPauses } from "./testing/pauses.ts";
 import { FakeRecords } from "./testing/records.ts";
 import { oneStep, plan, statusOf, stream, tell } from "./testing/requests.ts";
 import { RecordedTroubles } from "./testing/troubles.ts";
@@ -126,14 +127,15 @@ describe("the record of a stream that is over without being in the trunk", () =>
       if (closings++ === 0) throw new Error(REFUSED);
     };
     const troubles = new RecordedTroubles();
-    const app = testApplication({ project: recorded, policy: ONE_TRY, records, troubles });
+    const clock = handClock();
+    const app = testApplication({ clock, project: recorded, policy: ONE_TRY, records, troubles });
     app.world.onIntegrate = () => ({ kind: "conflict" });
     let notices = 0;
     app.world.onNotice = () => {
       if (notices++ === 0) throw new Error("The hook is away.");
     };
     await plan(app, stream, oneStep);
-    await runUntilIdle(app);
+    await runPastPauses(app, clock);
 
     expect(records.closings).toEqual([
       { head: BRANCH, reason: CLASHED },
@@ -190,12 +192,13 @@ describe("the sentence that closes the record of a parked stream", () => {
 
   it("says that the work kept failing, and no clash, when taking the stream into the trunk kept failing", async () => {
     const records = new FakeRecords();
-    const app = testApplication({ project: recorded, records });
+    const clock = handClock();
+    const app = testApplication({ clock, project: recorded, records });
     app.world.onIntegrate = () => {
       throw new Error("The trunk is away.");
     };
     await plan(app, stream, oneStep);
-    await runUntilIdle(app);
+    await runPastPauses(app, clock);
 
     expect(await statusOf(app, stream)).toMatchObject({
       status: "parked",
