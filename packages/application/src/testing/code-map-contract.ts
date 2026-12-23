@@ -83,11 +83,19 @@ export function describeCodeMap(name: string, make: MakeCodeMap): void {
       expect(await mapOf(under, whole.length - 1)).toMatch(SAYS_CUT);
     });
 
-    // Finding: the builtin map only cuts its text short when the size has no room for its first two
-    // lines, so at a size of a hundred characters or fewer it does not say that it was cut.
-    it.skip("says that it was cut also at a size too small for the whole first line of the map", async () => {
+    it("says that it was cut also at a size too small for the whole first line of the map", async () => {
       const under = await make(PROJECT_FILES);
       for (const size of [FEW, 100]) expect(await mapOf(under, size)).toMatch(SAYS_CUT);
+    });
+
+    it("is the empty text, which is no map, when the size cannot hold even that it was cut, and never looks whole", async () => {
+      const under = await make(PROJECT_FILES);
+      const whole = await mapOf(under, ROOMY);
+      for (let size = 0; size < whole.length; size += 1) {
+        const text = await mapOf(under, size);
+        if (text !== "") expect(text).toMatch(SAYS_CUT);
+      }
+      expect(await mapOf(under, 0)).toBe("");
     });
 
     it("names every file of the workspace when it fits", async () => {

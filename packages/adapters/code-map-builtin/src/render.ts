@@ -51,8 +51,19 @@ function legendOf(modules: readonly Module[]): string {
 }
 
 function noticeOf(maxChars: number, left: LeftOut): string {
-  return `Cut to fit in ${maxChars} characters. The names that files export are not given. Modules listed without their files: ${left.files}. Modules not listed: ${left.modules}.`;
+  return `${briefOf(maxChars)} The names that files export are not given. Modules listed without their files: ${left.files}. Modules not listed: ${left.modules}.`;
 }
+
+/** The notice without what was left out: for a size that holds the sentence that the map was cut, and no more. */
+function briefOf(maxChars: number): string {
+  return `Cut to fit in ${maxChars} characters.`;
+}
+
+/**
+ * The shortest way to say that the map was cut, for a size too small for anything else: at most five
+ * characters, since the suite of the port asks for the word at that size.
+ */
+const CUT_SHORTEST = "Cut.";
 
 /** The room that a text takes in the map after the first line: its own length, and the joint before it. */
 function costOf(text: string): number {
@@ -89,7 +100,10 @@ function fitted(shapes: readonly Shapes[], room: number): string[] {
  * each module with its files. When the whole map does not fit, detail is left out in a fixed order,
  * and the second line says that the map was cut and what is missing: first the names that files
  * export, all of them, then the files of the modules that have no room, and the modules stay. A
- * module that is listed with nothing under it is one whose files were left out.
+ * module that is listed with nothing under it is one whose files were left out. A size too small
+ * for the first two lines gets only a sentence that says the map was cut, the longest that fits,
+ * and one too small even for the shortest gets the empty text, which is no map: never a text cut in
+ * the middle, that could pass for a whole map.
  */
 export function mapText(modules: readonly Module[], maxChars: number): string {
   const shapes = modules.map(shapesOf);
@@ -103,6 +117,8 @@ export function mapText(modules: readonly Module[], maxChars: number): string {
     files: shapes.filter((shape, at) => parts[at] === shape.bare).length,
     modules: shapes.length - parts.length,
   };
-  // A size too small for the first two lines is kept all the same: the text ends where it has to.
-  return [legend, noticeOf(maxChars, left), ...parts].join(JOINT).slice(0, maxChars);
+  const headed = [legend, noticeOf(maxChars, left), ...parts].join(JOINT);
+  if (headed.length <= maxChars) return headed;
+  const sayings = [noticeOf(maxChars, left), briefOf(maxChars), CUT_SHORTEST];
+  return sayings.find((saying) => saying.length <= maxChars) ?? "";
 }

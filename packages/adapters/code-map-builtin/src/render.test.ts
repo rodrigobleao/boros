@@ -75,12 +75,27 @@ function cut(maxChars: number, left: { files: number; modules: number }, ...modu
   return [LEGEND, notice, ...modules].join("\n");
 }
 
+/** The size that a text made for it fills to the last character. */
+function filledBy(textAt: (maxChars: number) => string): number {
+  for (let maxChars = 0; maxChars < 10_000; maxChars += 1) {
+    if (textAt(maxChars).length === maxChars) return maxChars;
+  }
+  throw new Error("No size is filled exactly by this text.");
+}
+
 /** The size that a cut map of these modules fills to the last character. */
 function exactly(left: { files: number; modules: number }, ...modules: string[]): number {
-  for (let maxChars = 0; maxChars < 10_000; maxChars += 1) {
-    if (cut(maxChars, left, ...modules).length === maxChars) return maxChars;
-  }
-  throw new Error("No size is filled exactly by these modules.");
+  return filledBy((maxChars) => cut(maxChars, left, ...modules));
+}
+
+/** The notice of a cut map alone, for these modules when none of them is listed. */
+function noticeAt(maxChars: number): string {
+  return `Cut to fit in ${maxChars} characters. The names that files export are not given. Modules listed without their files: 0. Modules not listed: 4.`;
+}
+
+/** The sentence alone that the map was cut, and to what size. */
+function briefAt(maxChars: number): string {
+  return `Cut to fit in ${maxChars} characters.`;
 }
 
 describe("the map of a project that fits", () => {
@@ -170,11 +185,39 @@ describe("the map of a project that does not fit", () => {
     expect(mapText(project, two - 1)).toBe(cut(two - 1, { files: 1, modules: 3 }, TOP));
   });
 
-  it("ends where it has to when the size is too small even to say what was left out", () => {
-    const none = cut(40, { files: 0, modules: 4 });
-    expect(mapText(project, 40)).toBe(none.slice(0, 40));
-    expect(mapText(project, 40)).toBe("Map of the project. Modules: 4. Files: 1");
+  it("says only what was left out when the size has no room for the first line with it", () => {
+    const none = { files: 0, modules: 4 };
+    const both = exactly(none);
+    expect(mapText(project, both)).toBe(cut(both, none));
+    expect(mapText(project, both - 1)).toBe(noticeAt(both - 1));
+
+    const alone = filledBy(noticeAt);
+    expect(mapText(project, alone)).toBe(noticeAt(alone));
+  });
+
+  it("says only that it was cut, and to what size, when the size has no room for what was left out", () => {
+    const alone = filledBy(noticeAt);
+    expect(mapText(project, alone - 1)).toBe(briefAt(alone - 1));
+    expect(mapText(project, 40)).toBe("Cut to fit in 40 characters.");
+
+    const brief = filledBy(briefAt);
+    expect(mapText(project, brief)).toBe(briefAt(brief));
+    expect(mapText(project, brief - 1)).toBe("Cut.");
+  });
+
+  it("says it in one word at the smallest size that holds it, and is empty below, which is no map", () => {
+    expect(mapText(project, 5)).toBe("Cut.");
+    expect(mapText(project, 4)).toBe("Cut.");
+    expect(mapText(project, 3)).toBe("");
     expect(mapText(project, 0)).toBe("");
+  });
+
+  it("is empty or says that it was cut at every size that the whole map does not fit in", () => {
+    for (let maxChars = 0; maxChars < WHOLE.length; maxChars += 1) {
+      const text = mapText(project, maxChars);
+      if (text !== "") expect(text).toMatch(/\bcut\b/i);
+      expect(text.length).toBeLessThanOrEqual(maxChars);
+    }
   });
 
   it("is never longer than the size it was asked for, whatever the size", () => {

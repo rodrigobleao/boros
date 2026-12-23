@@ -5,6 +5,9 @@ import { changeBetween, type Files, MemoryRepository, said } from "./memory-repo
 /** What a map of a folder in memory says first when it was cut: a map that is cut says so, as the port asks. */
 const CUT_NOTICE = "Cut to fit:";
 
+/** What a map of a folder in memory says when it has no room for its notice: five characters at most, as the port asks. */
+const CUT_SHORTEST = "Cut.";
+
 /** The start of a line that git writes before or after the two versions of a clash. */
 const MARK_LINE = /^(<{7}|>{7}) /;
 
@@ -55,14 +58,17 @@ export class MemoryWorkspaces {
 
   /**
    * The map of a project as a folder in memory gives it: a line that names the project, and a line
-   * for each file of the folder. A map that does not fit is cut, and says so first. It fails for a
-   * folder that is not there.
+   * for each file of the folder. A map that does not fit is cut, and says so first: with its notice
+   * when there is room for it, else in one word, else it is the empty text, which is no map. It fails
+   * for a folder that is not there.
    */
   mapOf({ project, workspace, maxChars }: CodeMapRequest): string {
     const files = this.filesIn(workspace.path);
     if (!files) throw new Error(`The workspace ${workspace.path} is not there.`);
     const whole = [`The project ${project.id} is one module.`, ...files.keys()].join("\n");
-    return (whole.length <= maxChars ? whole : `${CUT_NOTICE} ${whole}`).slice(0, maxChars);
+    if (whole.length <= maxChars) return whole;
+    if (CUT_NOTICE.length <= maxChars) return `${CUT_NOTICE} ${whole}`.slice(0, maxChars);
+    return CUT_SHORTEST.length <= maxChars ? CUT_SHORTEST : "";
   }
 
   /** The candidate of a stream that the remote holds for its checks, or nothing. */

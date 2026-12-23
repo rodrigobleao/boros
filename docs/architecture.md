@@ -247,7 +247,8 @@ workspace: the modules of the project, which are its packages and its top folder
 with their number of lines, and the names that the TypeScript and JavaScript files export. No model
 makes it, and the same files give the same text. It has a size that it never passes. What does not
 fit is left out in a fixed order, first the names and then the files of the modules with the fewest
-lines, and the text says what is missing. The map is behind a port of its own, with one adapter. A
+lines, and the text says what is missing. At a size too small for that, it says only that it was
+cut, and at one too small even for a word of it, the map is empty, which the planner reads as none. The map is behind a port of its own, with one adapter. A
 map that cannot be made stops nothing: the planner goes without it, and boros says why on its error
 output.
 

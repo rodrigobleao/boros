@@ -331,7 +331,11 @@ export type CodeMapRequest = {
   readonly project: ProjectConfig;
   /** The folder that holds the project as its stream has it now. */
   readonly workspace: WorkspaceRef;
-  /** The most characters that the map may have. What does not fit is left out, and the map says so. */
+  /**
+   * The most characters that the map may have. What does not fit is left out, and a map that does
+   * not fit always says that it was cut. When the size cannot hold even that, the map is the empty
+   * text, which means no map.
+   */
   readonly maxChars: number;
 };
 
