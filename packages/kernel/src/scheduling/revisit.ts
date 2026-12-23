@@ -10,6 +10,11 @@ import type { ParkReason } from "../work/plan.ts";
  */
 const PASSING: ReadonlySet<ParkReason> = new Set(["effect_failed", "planning_failed", "review_failed"]);
 
+/** Whether a stream that stopped for this reason may go on once what failed is back: the reason says nothing of its work. */
+export function isPassing(reason: ParkReason): boolean {
+  return PASSING.has(reason);
+}
+
 /** A stream that stopped: why, when, and how many times boros already took it up again by itself. */
 export type Stopped = {
   readonly reason: ParkReason;
@@ -24,7 +29,7 @@ export type Stopped = {
  * why in the summary of the work.
  */
 export function revisitAt(stopped: Stopped, policy: Policy): Instant | undefined {
-  if (!PASSING.has(stopped.reason)) return undefined;
+  if (!isPassing(stopped.reason)) return undefined;
   if (stopped.revisits >= policy.revisit.times) return undefined;
   return InstantSchema.parse(stopped.at + policy.revisit.afterMinutes * MS_PER_MINUTE);
 }
