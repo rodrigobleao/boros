@@ -91,14 +91,42 @@ describe("a boros that serves", () => {
     expect(existsSync(join(dataDir, LOCK_FILE))).toBe(false);
   });
 
-  it("works on what a reading of its inbox took in", async () => {
+  it("ends at once when it is closed, also while a call waits for its answer, and listens no more", async () => {
+    const store = new MemoryStore();
+    const state = { stuck: false };
+    const sticking: WorkStore = {
+      close: () => {},
+      transaction: (work) => (state.stuck ? new Promise(() => {}) : store.transaction(work)),
+    };
+    const open = await serve(testApplication({ store: sticking }), dataDir, access, "127.0.0.1:0");
+    serving = open;
+    state.stuck = true;
+    const unanswered = ask("books").then(
+      () => "answered",
+      () => "cut",
+    );
+    await sleep(10 * POLL_MS);
+
+    await open.close();
+    serving = undefined;
+    expect(await unanswered).toBe("cut");
+    await expect(fetch(`${open.url}/healthz`)).rejects.toThrow();
+  });
+
+  it("works on what a reading of its inbox took in, and reads no more once it is closed", async () => {
     const inbox = new FakeInbox();
     const app = testApplication({ inbox, clock: CLOCK });
-    serving = await serve(app, dataDir, access, "127.0.0.1:0", POLL_MS);
+    const open = await serve(app, dataDir, access, "127.0.0.1:0", POLL_MS);
+    serving = open;
     await sleep(POLL_MS);
     inbox.ask(TEST_PROJECT, waitingRequest(1, "Sell maps"));
-
     await until(() => merged(app, "asked-1"));
+
+    await open.close();
+    serving = undefined;
+    const read = inbox.readings;
+    await sleep(10 * POLL_MS);
+    expect(inbox.readings).toBe(read);
   });
 
   it("carries out what its API is asked while the run of another stream goes on", async () => {
