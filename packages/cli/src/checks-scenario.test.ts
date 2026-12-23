@@ -7,7 +7,7 @@ import {
   reachOnly,
 } from "@boros/issues-github/testing";
 import { StreamIdSchema } from "@boros/kernel";
-import { commitAt, createRemote, fileAt } from "@boros/workspace-git/testing";
+import { branchesOf, commitAt, createRemote, fileAt } from "@boros/workspace-git/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { overview, submit, work } from "./commands.ts";
 import { compose } from "./compose.ts";
@@ -88,9 +88,10 @@ describe("a project whose checks run at its remote", () => {
 
       expect(lines).toEqual([expect.stringMatching(/^books {2}merged at /)]);
       expect(judged).toHaveLength(1);
-      const offered = await commitAt(remote, "refs/heads/boros/checks/books");
-      expect(judged[0]).toBe(offered);
-      expect(await fileAt(remote, offered, "model.txt")).toBe("a book");
+      // The remote held what was judged, on a branch of boros that is gone now that the stream is in.
+      expect(await fileAt(remote, judged[0] ?? "", "model.txt")).toBe("a book");
+      expect(await branchesOf(remote, "boros/checks/*")).toBe("");
+      expect(await commitAt(remote, "main")).toBe(await commitAt(installed.project.repository, "main"));
       expect(await fileAt(remote, "main", "model.txt")).toBe("a book");
       expect(helper.times()).toBeGreaterThan(0);
     },

@@ -118,6 +118,17 @@ describe("what a stream offers to the checks at its remote", () => {
     expect(await commitAt(remote, OFFERED)).toBe(sealed);
   });
 
+  it("is taken away from the remote once the stream is in the trunk, and the trunk there is left alone", async () => {
+    const { path } = await workspaces.prepare(project, stream);
+    writeFileSync(join(path, "model.txt"), "a book\n");
+    await workspaces.offer(project, stream);
+    const sealed = await workspaces.seal(project, stream, label);
+
+    expect(await workspaces.integrate(project, stream, sealed)).toEqual({ kind: "merged", commit: sealed });
+    expect(await gitOutput(remote, ["branch", "--list", "boros/checks/*"])).toBe("");
+    expect(await commitAt(remote, "main")).toBe(sealed);
+  });
+
   it("is refused, saying so, for a project with no remote", async () => {
     const alone = ProjectConfigSchema.parse({
       id: "shop",

@@ -1,9 +1,10 @@
 import type { CommitId, IntegrationOutcome, StreamId } from "@boros/kernel";
 import { headOf, isAncestor } from "./checkout.ts";
 import { type Bound, branchRef, git, gitOutput } from "./git.ts";
+import { offeredBranch } from "./offer.ts";
 import { backOnBranch, type Retries, rebaseOn } from "./rebase.ts";
 import { type Leftovers, release } from "./release.ts";
-import { followRemote, publish, type Remote } from "./remote.ts";
+import { followRemote, publish, type Remote, withdraw } from "./remote.ts";
 
 /** What taking a stream to the trunk needs to know. */
 export type Integration = {
@@ -22,6 +23,9 @@ export type Integration = {
 /** A stream that is in the trunk gives back what it worked in, and the answer is that it merged. */
 async function inTheTrunk(at: Integration, commit: CommitId): Promise<IntegrationOutcome> {
   await release(at.repository, at.leftovers);
+  // What the stream offered to the checks at the remote goes too. It may never have offered anything.
+  // unobservable: only the types need it, since nothing waits for the answer of a remote that is not there
+  if (at.remote) await withdraw(at.repository, { ...at.remote, branch: offeredBranch(at.stream) });
   return { kind: "merged", commit };
 }
 

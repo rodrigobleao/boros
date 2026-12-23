@@ -499,3 +499,20 @@ refuses a change that names its owner, and room for two streams.
 - **The gate that tries a change wrong** refused the first answer of each of the last three requests,
   for 38, 13 and 6 lines that no test held. It is told to be certain now, so its refusal is not asked
   again, which had cost one request twenty minutes.
+
+## After the phases: the checks of a stream run at the forge
+
+On 2026-12-23 the installation that works on this repository stopped running its whole verification
+and the gate that tries a change wrong on its own machine. It keeps one gate there, which refuses a
+change that names its owner, and takes the two others from the workflow of the forge, on the commit
+that it offers there. The steps were given to the stronger model the same day.
+
+- The first request under both, to refuse a project file with a key that boros does not know, reached
+  the trunk in 9 minutes from the moment it was asked: 3 sessions, 2.0 million tokens, 1.85 dollars.
+  It passed its checks at the first round and was approved at its first reading, which none of the
+  eight requests before it had been.
+- From the end of the run to the answer of the checks took 4 minutes 39 seconds, the wait in the
+  queue of the forge included. The machine was idle meanwhile: its load was about one, where two
+  streams with their gates on it had kept it above twenty.
+- One request does not make a median. What it shows is that the two things that were changed are the
+  two that the eight requests pointed at, and that neither made this one worse.

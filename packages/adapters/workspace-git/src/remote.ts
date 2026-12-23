@@ -123,6 +123,17 @@ export function replace(repository: string, commit: string, remote: Remote): Pro
   ]);
 }
 
+/** Takes a branch away from the remote. For a branch that is boros's own there, and never for a trunk. */
+export function withdraw(repository: string, remote: Remote): Promise<GitResult> {
+  return reaching(repository, remote, [
+    "push",
+    // unobservable: without it git still fails on such an address, since nothing is left to push to
+    "--",
+    remote.url,
+    `:${branchRef(remote.branch)}`,
+  ]);
+}
+
 /**
  * Makes the trunk of boros what the branch of the remote holds now. The branch of the remote is the
  * trunk of the project, and the one of boros is its copy: it moves when the remote is read, and
