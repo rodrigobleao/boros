@@ -45,6 +45,11 @@ export class MemoryWorkspaces {
     return this.heldIn(folder).get(path);
   }
 
+  /** Every file that a folder holds now, path and content, or nothing for a folder that is not there. */
+  filesIn(folder: string): Files | undefined {
+    return this.folders.get(folder);
+  }
+
   /** The candidate of a stream that the remote holds for its checks, or nothing. */
   offered(stream: StreamId): CommitId | undefined {
     return this.offers.get(stream);

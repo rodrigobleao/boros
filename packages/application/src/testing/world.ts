@@ -39,6 +39,9 @@ import { MemoryWorkspaces } from "./memory-workspaces.ts";
 /** How many lines a run of this world writes: enough to be work, and too few to be a large change. */
 const LINES_OF_A_RUN = 10;
 
+/** What a map of this world says first when it was cut: a map that is cut says so, as the port asks. */
+const CUT_NOTICE = "Cut to fit:";
+
 /**
  * A world in memory behind the ports that carry out effects. Like the real adapters, every
  * operation may be repeated and gives the same answer. Tests can script what a run, a review, a
@@ -71,8 +74,17 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   readonly madeBy: (string | undefined)[] = [];
   /** Every map that was asked for, as it was asked. A map that was made twice is here twice. */
   readonly maps: CodeMapRequest[] = [];
-  /** The map of a project: one line that names it, unless a test says otherwise or makes it fail. */
-  onMap: (request: CodeMapRequest) => string = ({ project }) => `The project ${project.id} is one module.`;
+  /**
+   * The map of a project: a line that names it, and a line for each file of its workspace, unless a
+   * test says otherwise or makes it fail. A map that does not fit is cut, and says so first. It
+   * fails for a workspace that is not there.
+   */
+  onMap: (request: CodeMapRequest) => string = ({ project, workspace, maxChars }) => {
+    const files = this.memory.filesIn(workspace.path);
+    if (!files) throw new Error(`The workspace ${workspace.path} is not there.`);
+    const whole = [`The project ${project.id} is one module.`, ...files.keys()].join("\n");
+    return (whole.length <= maxChars ? whole : `${CUT_NOTICE} ${whole}`).slice(0, maxChars);
+  };
   onRun: (request: RunRequest) => FakeEnding | Promise<FakeEnding> = () => ({
     kind: "succeeded",
     summary: "done",
