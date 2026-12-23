@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { InstantSchema } from "../shared/instant.ts";
 import { diagnosisOf, foundBy, replanningOf } from "./effects-ladder.ts";
+import { ReviewChangeSchema, review } from "./effects-review.ts";
 import type { StreamEvent } from "./events.ts";
 import { evolve } from "./evolve.ts";
 import {
@@ -15,13 +16,11 @@ import {
   StepIndexSchema,
   TitleSchema,
 } from "./plan.ts";
-import { JudgesSchema, TierSchema } from "./risk.ts";
 import {
   type Continuation,
   ContinuationSchema,
   DiagnosisSchema,
   FeedbackSchema,
-  GateFailureSchema,
   RouteSchema,
 } from "./run.ts";
 import type { StreamState } from "./state.ts";
@@ -100,23 +99,7 @@ export const EffectSchema = z.discriminatedUnion("kind", [
   }),
   /** Asks what the stream changed, compared with the trunk. */
   z.object({ kind: z.literal("AssessChange"), ...asked, head: CommitIdSchema }),
-  z.object({
-    kind: z.literal("ReviewChange"),
-    ...asked,
-    head: CommitIdSchema,
-    round: z.number().int().positive(),
-    tier: TierSchema,
-    route: RouteSchema,
-    /** What the stream is for and what its steps were, so the review reads the change against them. */
-    intent: IntentSchema,
-    steps: z.array(TitleSchema),
-    /** What of its own judges the change touches, which the reviewer is told to look at. */
-    judges: JudgesSchema.optional(),
-    /** A refusal of the gates that did not repeat when they were asked again, which the reviewer is told of. */
-    flaked: GateFailureSchema.optional(),
-    /** Not to be carried out before this instant, when the reviewer could not take the work. */
-    notBefore: InstantSchema.optional(),
-  }),
+  ReviewChangeSchema,
   z.object({ kind: z.literal("Integrate"), ...asked, head: CommitIdSchema }),
   /**
    * Says that the stream is over, to whoever wants to hear of it. It is the one effect that asks
@@ -180,26 +163,6 @@ function afterGates(after: StreamState, purpose: GatePurpose): Wanted[] {
   const step = after.plan[after.step];
   if (!step) return [];
   return [{ kind: "SealStep", step: after.step, attempt: after.attempt, title: step.title }];
-}
-
-/** A review that was put off waits for the instant its runtime gave. */
-function review(after: StreamState): Wanted[] {
-  if (after.status !== "reviewing") return [];
-  const { head, tier, reviewer, intent, plan, reviewRound, hold, judges, flaked } = after;
-  const steps = plan.map((step) => step.title);
-  const wanted: Wanted = {
-    kind: "ReviewChange",
-    head,
-    round: reviewRound,
-    tier,
-    route: reviewer,
-    intent,
-    steps,
-    ...(judges ? { judges } : {}),
-    ...(flaked ? { flaked } : {}),
-    ...(hold ? { notBefore: hold.until } : {}),
-  };
-  return [wanted];
 }
 
 function integrate(after: StreamState): Wanted[] {

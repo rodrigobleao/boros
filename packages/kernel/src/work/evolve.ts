@@ -124,6 +124,7 @@ function afterPlanned(state: StreamState, event: EventOf<"StreamPlanned">): Stre
     status: "ready",
     intent: event.intent,
     plan: event.plan,
+    assumptions: event.assumptions ?? [],
     step: FIRST_STEP,
     attempt: FIRST_ATTEMPT,
     spentMicroUsd: planned.spentMicroUsd + (event.usage?.costMicroUsd ?? 0),

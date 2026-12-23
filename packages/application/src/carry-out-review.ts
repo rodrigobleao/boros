@@ -72,6 +72,7 @@ async function requestOf(
   const opening = reviewBriefOf({
     intent: effect.intent,
     steps: effect.steps,
+    assumptions: effect.assumptions,
     tier: effect.tier,
     trunk: project.trunk,
     gates: project.gates,

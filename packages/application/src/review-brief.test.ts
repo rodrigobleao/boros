@@ -4,11 +4,11 @@ import { GateSpecSchema } from "./project.ts";
 import { type ReviewBriefInput, reviewBriefOf } from "./review-brief.ts";
 import { runUntilIdle } from "./run.ts";
 import { TEST_POLICY, testApplication } from "./testing/fakes.ts";
-import { oneStep, plan, statusOf, stream } from "./testing/requests.ts";
+import { oneStep, open, plan, statusOf, stream } from "./testing/requests.ts";
 
 const change: ReviewBriefInput = {
   intent: "Let readers search the catalogue by author.",
-  steps: ["Add the search endpoint"],
+  steps: [{ title: "Add the search endpoint" }],
   tier: "T0",
   trunk: "main",
   gates: [GateSpecSchema.parse({ name: "tests", command: ["pnpm", "test"] })],
@@ -139,5 +139,99 @@ describe("the reviewer of a change that changes no file", () => {
     const [review] = app.world.requests.filter((request) => request.purpose === "review");
     expect(review?.brief.opening).toContain("Its risk tier is T2.");
     expect(review?.brief.opening).not.toContain(EMPTY_DIFF);
+  });
+});
+
+const input: ReviewBriefInput = {
+  intent: "Sell books.",
+  steps: [
+    { title: "Add the model", instructions: "Keep the price in cents.\nTest the model." },
+    { title: "Add the endpoint", instructions: "Answer GET /books with every book." },
+  ],
+  tier: "T2",
+  trunk: "main",
+  gates: [],
+  guidance: "Leave style to the linter.",
+};
+
+const ASSUMED = "What the planner took for granted, where the request did not say:";
+
+describe("the steps in the brief of a review", () => {
+  it("shows each step under its number and title, with what it asked under it", () => {
+    const brief = reviewBriefOf(input);
+    expect(brief).toContain(
+      "1. Add the model\nKeep the price in cents.\nTest the model.\n\n2. Add the endpoint\nAnswer GET /books with every book.",
+    );
+  });
+
+  it("shows the steps before the line that shows the change", () => {
+    const brief = reviewBriefOf(input);
+    const diff = brief.indexOf("git diff main...HEAD");
+    expect(diff).toBeGreaterThan(brief.indexOf("2. Add the endpoint\nAnswer GET /books with every book."));
+    expect(brief.indexOf("1. Add the model")).toBeGreaterThan(brief.indexOf("Sell books."));
+  });
+
+  it("shows what the planner took for granted after the steps and before the change, when there is any", () => {
+    const brief = reviewBriefOf({
+      ...input,
+      assumptions: ["Prices are in cents.", "A book has one author."],
+    });
+    const assumed = brief.indexOf(`${ASSUMED}\n- Prices are in cents.\n- A book has one author.`);
+    expect(assumed).toBeGreaterThan(brief.indexOf("Answer GET /books with every book."));
+    expect(brief.indexOf("git diff main...HEAD")).toBeGreaterThan(assumed);
+  });
+
+  it("says nothing of what was taken for granted when nothing was", () => {
+    expect(reviewBriefOf(input)).not.toContain(ASSUMED);
+    expect(reviewBriefOf({ ...input, assumptions: [] })).not.toContain(ASSUMED);
+  });
+
+  it("says under a step whose instructions were cut how much of them is not shown", () => {
+    const brief = reviewBriefOf({
+      ...input,
+      steps: [
+        {
+          title: "Add the model",
+          instructions: "Keep the price in cents.\nTest the model.",
+          omittedChars: 120,
+        },
+        { title: "Add the endpoint", instructions: "Answer GET /books with every book." },
+      ],
+    });
+    expect(brief).toContain(
+      "1. Add the model\nKeep the price in cents.\nTest the model.\n[The rest of what this step asked, 120 more characters, is not shown. Do not take work that it could have asked for as work beyond the request.]\n\n2. Add the endpoint\nAnswer GET /books with every book.\n\n",
+    );
+  });
+
+  it("says nothing of a cut under steps that are shown whole", () => {
+    expect(reviewBriefOf(input)).not.toContain("is not shown");
+  });
+
+  it("shows a step that kept only its title alone, as a review asked for before did", () => {
+    const brief = reviewBriefOf({
+      ...input,
+      steps: [{ title: "Add the model" }, { title: "Add the endpoint" }],
+    });
+    expect(brief).toContain(
+      "The steps it was meant to carry out, with what each one asked:\n\n1. Add the model\n\n2. Add the endpoint\n\nSee the whole change with: git diff main...HEAD",
+    );
+  });
+});
+
+describe("the reviewer of a stream that boros planned", () => {
+  it("is told what each step asked and what the planner took for granted", async () => {
+    const routes = { ...TEST_POLICY.routes, plan: { runtime: "fake", model: "the-planner" } };
+    const app = testApplication({
+      policy: PolicySchema.parse({ ...TEST_POLICY, routes: { ...routes, review: { runtime: "fake" } } }),
+    });
+    app.world.onPlan = () => ({ steps: input.steps, assumptions: ["Prices are in cents."] });
+    app.world.onChange = () => ({ paths: ["src/model.ts", "package.json"], lines: 12 });
+    await open(app, stream);
+    await runUntilIdle(app);
+
+    const review = app.world.requests.find((request) => request.purpose === "review");
+    expect(review?.brief.opening).toContain(
+      `1. Add the model\nKeep the price in cents.\nTest the model.\n\n2. Add the endpoint\nAnswer GET /books with every book.\n\n${ASSUMED}\n- Prices are in cents.`,
+    );
   });
 });

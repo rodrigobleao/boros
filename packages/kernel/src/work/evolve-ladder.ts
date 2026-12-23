@@ -1,5 +1,5 @@
 import { type EventOf, inconsistent, isIn } from "./evolution.ts";
-import { FIRST_ATTEMPT } from "./plan.ts";
+import { FIRST_ATTEMPT, MAX_ASSUMPTIONS } from "./plan.ts";
 import { type Diagnosed, progressOf, type StreamState } from "./state.ts";
 
 /** What becomes of a stream on each rung of the ladder that its step climbs when it keeps failing. */
@@ -64,7 +64,8 @@ function afterReplanningStarted(state: StreamState, event: EventOf<"ReplanningSt
 /**
  * A planning again costs like a run does. With a new plan the stream goes on at the same step,
  * which is now the first of the new ones, and that step starts as a first step does: nothing of the
- * ladder it climbed is carried into it, except that the stream was planned again. Without one the
+ * ladder it climbed is carried into it, except that the stream was planned again. What the new plan
+ * takes for granted comes after what the earlier ones did, which are kept first. Without one the
  * stream stays where it is: it waits for the planner, or the next event parks it.
  */
 function afterReplanning(state: StreamState, event: ReplanningEnded): StreamState {
@@ -79,6 +80,7 @@ function afterReplanning(state: StreamState, event: ReplanningEnded): StreamStat
     ...progressOf(state),
     status: "ready",
     plan: [...state.plan.slice(0, event.step), ...event.steps],
+    assumptions: [...state.assumptions, ...event.assumptions].slice(0, MAX_ASSUMPTIONS),
     attempt: FIRST_ATTEMPT,
     spentMicroUsd,
     session: undefined,

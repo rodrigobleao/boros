@@ -2,9 +2,19 @@ import type { Finding, GateFailure, Judges, Tier } from "@boros/kernel";
 import { listed } from "./brief.ts";
 import type { GateSpec } from "./project.ts";
 
+/** A step as the reviewer is shown it. A review asked for before it was told the instructions has its title alone. */
+export type ReviewedStep = {
+  readonly title: string;
+  readonly instructions?: string | undefined;
+  /** How many characters were cut off the end of the instructions, when they were too long to show whole. */
+  readonly omittedChars?: number | undefined;
+};
+
 export type ReviewBriefInput = {
   readonly intent: string;
-  readonly steps: readonly string[];
+  readonly steps: readonly ReviewedStep[];
+  /** What the planners took for granted where the request did not say, when they recorded any. */
+  readonly assumptions?: readonly string[] | undefined;
   readonly tier: Tier;
   /** The branch that the change will enter, to compare the change with. */
   readonly trunk: string;
@@ -118,6 +128,35 @@ function frameOf(again: boolean, changedNothing: boolean): { frame: string; answ
   return again ? { frame: AGAIN_FRAME, answer: AGAIN_ANSWER } : { frame: FRAME, answer: ANSWER };
 }
 
+/**
+ * What the reviewer is told under a step whose instructions were cut. Not seeing the rest, it could
+ * take what the rest asked for as work beyond the request, or a sentence of it as never asked.
+ */
+function cutNote(omittedChars: number): string {
+  return `[The rest of what this step asked, ${omittedChars} more characters, is not shown. Do not take work that it could have asked for as work beyond the request.]`;
+}
+
+/** What a step asked, as the reviewer is shown it, saying so when it is not all of it. */
+function asked({ instructions, omittedChars }: ReviewedStep): string[] {
+  if (instructions === undefined) return [];
+  return omittedChars === undefined ? [instructions] : [instructions, cutNote(omittedChars)];
+}
+
+/** Each step under its number and title, with what its planner asked of it below. */
+function numbered(steps: readonly ReviewedStep[]): string {
+  return steps.map((step, index) => [`${index + 1}. ${step.title}`, ...asked(step)].join("\n")).join("\n\n");
+}
+
+/**
+ * What the planners took for granted. A change can follow every step and still miss the request
+ * where a planner understood it wrongly, so the reviewer is shown how it was understood.
+ */
+function assumed(assumptions: readonly string[]): string {
+  if (assumptions.length === 0) return "";
+  const lines = assumptions.map((assumption) => `- ${assumption}`).join("\n");
+  return `What the planner took for granted, where the request did not say:\n${lines}`;
+}
+
 function checked(gates: readonly GateSpec[]): string {
   if (gates.length === 0) return "No automatic check ran on this change.";
   const names = gates.map((gate) => gate.name).join(", ");
@@ -134,11 +173,11 @@ export function reviewBriefOf(input: ReviewBriefInput): string {
   const again = earlier.length > 0;
   const changedNothing = input.changedNothing === true;
   const { frame, answer } = frameOf(again, changedNothing);
-  const numbered = steps.map((title, index) => `${index + 1}. ${title}`).join("\n");
   return [
     frame,
     `What the change is for:\n${intent}`,
-    `The steps it was meant to carry out:\n${numbered}`,
+    `The steps it was meant to carry out, with what each one asked:\n\n${numbered(steps)}`,
+    assumed(input.assumptions ?? []),
     `See the whole change with: git diff ${trunk}...HEAD\nIts risk tier is ${tier}.`,
     changedNothing ? CHANGED_NOTHING : "",
     checked(gates),
