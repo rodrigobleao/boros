@@ -725,12 +725,13 @@ named there: a method that a port gets is died at from then on, and the only cal
 are the ones that read, as the exception, each with its reason. A test that dies at every call says
 how many calls its work makes, so that a call that is added is not left out.
 
-The store, the workspaces, what starts a run, what carries one out, the inbox, what is under way and
-the checks at the remote each have one contract suite, which the adapter and the fake of the tests
-both pass: `describeWorkStore`, `describeWorkspaces`, `describeAgentRuntime`, `describeVendorRuntime`,
-`describeInbox`, `describeUnderWay` and `describeRemoteChecks`. So a use case that works against the
-world in memory is not contradicted by git, by GitHub, by the database or by the processes of the
-machine. `GateRunner`, `Notifier`, `CodeMap` and `ChangeRecords` have one adapter and a double each,
-and no contract suite yet: nothing holds those doubles to what the adapter does.
+The store, the workspaces, what starts a run, what carries one out, the inbox, what is under way,
+the checks at the remote and the map of a project each have one contract suite, which the adapter and
+the fake of the tests both pass: `describeWorkStore`, `describeWorkspaces`, `describeAgentRuntime`,
+`describeVendorRuntime`, `describeInbox`, `describeUnderWay`, `describeRemoteChecks` and
+`describeCodeMap`. So a use case that works against the world in memory is not contradicted by git,
+by GitHub, by the database or by the processes of the machine. `GateRunner`, `Notifier` and
+`ChangeRecords` have one adapter and a double each, and no contract suite yet: nothing holds those
+doubles to what the adapter does.
 
 `docs/adr/0009-effects-run-at-least-once.md` has the reasons and the case that led to the last rule.

@@ -74,8 +74,8 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   readonly madeBy: (string | undefined)[] = [];
   /** Every map that was asked for, as it was asked. A map that was made twice is here twice. */
   readonly maps: CodeMapRequest[] = [];
-  /** The map of a project: one line that names it, unless a test says otherwise or makes it fail. */
-  onMap: (request: CodeMapRequest) => string = ({ project }) => `The project ${project.id} is one module.`;
+  /** The map of a project, made from its folder in memory, unless a test says otherwise or makes it fail. */
+  onMap: (request: CodeMapRequest) => string = (request) => this.memory.mapOf(request);
   onRun: (request: RunRequest) => FakeEnding | Promise<FakeEnding> = () => ({
     kind: "succeeded",
     summary: "done",

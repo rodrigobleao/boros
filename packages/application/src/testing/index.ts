@@ -2,6 +2,7 @@ export { FakeChecks, type RanCheck } from "./checks.ts";
 export { type ChecksUnderTest, describeRemoteChecks } from "./checks-contract.ts";
 export { partThatFails, partThatFinds } from "./checkup.ts";
 export { handClock, sequentialIds, tickingClock } from "./clocks.ts";
+export { type CodeMapUnderTest, describeCodeMap, type MakeCodeMap } from "./code-map-contract.ts";
 export { callsIn, type Death, everyDeath, mortal } from "./deaths.ts";
 export {
   directoryOf,
