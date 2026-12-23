@@ -131,7 +131,10 @@ themselves. They say who asks and of which project, and call the front of the ap
   stream of another project, or one that does not exist, is not found, and nothing is recorded.
 - **Read.** One stream of a project or all of them, each with its events, its state, its sessions and
   what they consumed, and the report and the summary of a project. A number of days is counted back
-  from now in one place.
+  from now in one place. Beside it, in files of their own: the streams of a project with the cursor to
+  follow them from and the events after a cursor (`follow.ts`), the title of a stream and who asked
+  (`label.ts`), what is shown of a project (`outline.ts`), what this boros is and how its work stands
+  (`service.ts`), and the quota of the runtimes, behind a port (`quota.ts`).
 - **Work until told to stop.** boros ends what a boros that died left under way, then the entry point
   reads what is asked outside and opens its door, and then boros works until nothing is left to do
   now, waits, and works again. The application has no timer: the entry point hands it the wait, and
@@ -144,6 +147,79 @@ signal after each command that its API took and after its inbox took a request i
 is under way looks at once at what is new. The effects of one stream are still carried out one after
 the other, and those of different streams at the same time. `boros run` has no such signal: it looks
 again each time an effect ends.
+
+## The API
+
+Every path is under `/v1`, takes the token in the `Authorization` header, and answers JSON. The list of
+routes in `packages/api/src/routes.ts` is what the server answers from and what `/v1/openapi.json`
+describes, so the document says nothing that the server does not do. A handler reads and writes nothing
+by itself: it calls the front of the application.
+
+| Route                                                     | What it answers                                                          |
+| --------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `GET /service`                                            | The version and the commit of the code, since when it serves, the bounds |
+| `GET /quota`                                              | How much of the plan of each runtime of the policy is used               |
+| `GET /projects`                                           | The projects, each with what a screen draws with                         |
+| `POST /projects/{project}/requests`                       | Asks for work, and names the stream it became                            |
+| `GET /projects/{project}/streams`                         | The streams as cards, and the cursor to follow them from                 |
+| `GET /projects/{project}/feed`                            | Every event of the project as it is recorded, on a line that stays open  |
+| `GET /projects/{project}/streams/{stream}`                | One stream, as its card                                                  |
+| `GET /projects/{project}/streams/{stream}/events`         | Every event of a stream: all that `boros history` shows                  |
+| `POST .../streams/{stream}/cancel`, `resume`, `authorize` | The three orders, each answering the stream as it is afterwards          |
+| `GET /projects/{project}/report`, `summary`               | How the work went, and what happened over the last days                  |
+
+- **What is shown of a project** is its name, its organization, its trunk, the names of its gates,
+  whether it follows a remote and tells the end of a stream somewhere, and where its issues, its checks
+  and its pull requests are when it names them. Nothing of the machine leaves: no folder, no command,
+  no variable, no address that takes a secret, no program that hands one over, and no name of who may
+  ask in issues.
+- **A card** is a stream of the list: a title, which is the first line of what was asked, who asked,
+  which is a person or boros itself, its status with its step and its attempt, why it is parked and
+  where it stopped, what it consumed, and when it began and last moved. The address of a pull request
+  or of an issue is not there: no event records one. boros may come to say a status that a client does
+  not know, and a client shows it as it is.
+- **A request that cannot be served** is answered with a problem document: a `type` that names the kind
+  of problem and never changes, such as `urn:boros:problem:not-found`, a `title`, the `status` and a
+  `detail`. The `type` is a name to tell the kinds apart by, not an address.
+- **The quota** is read at most once in half a minute for each runtime, since reading it starts the
+  program of the vendor. `/service` counts the streams as the first line of `boros status` does.
+
+### The feed
+
+`GET /v1/projects/{project}/feed` answers `text/event-stream`. Every event of the project is one
+message, in the order it was recorded across the streams: `id` is a cursor and `data` is the event as
+the events of a stream give it. A line that starts with a colon is a comment that carries nothing.
+
+- **A cursor is the place of an event in the log.** The store keeps it with the event, so it grows
+  with every event of any project and means the same after boros starts again or is restored from a
+  backup. A client that names one gets what came after it, and then what happens: in the header
+  `Last-Event-ID`, as a client sends when it comes back, or in the address as `?after=`. The header
+  counts when both are there. A client that names none gets only what happens from now on.
+- **The store is asked again every half second** when nothing is new, because another process may
+  write to it, such as `boros submit` in a terminal. A reading gives at most two hundred events, and
+  one that came back full is followed by the next at once. A client that reads slower than boros
+  writes is waited for.
+- **A comment is sent when the line opens and after fifteen quiet seconds,** so that a proxy does not
+  cut a line that says nothing.
+- **Sixteen clients may follow at once.** The next is answered 503 with a problem document. A client
+  that goes away frees its place at once. A line ends when its token stops working, when the store
+  cannot be read, and when the server closes, which ends them all.
+
+The token goes in the header here too, and is never taken from the address, where a proxy would log
+it. The `EventSource` of a browser sends no header, so a front reads the feed with `fetch` and a
+reader of the body. The API sends no header that lets a page of another origin call it, sets no
+cookie and keeps no session: a front is served from the same origin as the API, or through a proxy of
+its own that adds the token. A page of any other site that the owner visits then cannot call boros.
+
+### For whoever builds a front
+
+- **To draw the board,** call `GET /v1/service` and `GET /v1/projects` once, and
+  `GET /v1/projects/{project}/streams` for each project: every stream comes as a card, with a `cursor`.
+- **To follow it live,** open `GET /v1/projects/{project}/feed?after=<that cursor>` with `fetch`. For
+  each message, read again the card of `meta.stream`, and keep the `id`: when the line ends, open it
+  again with that id in `Last-Event-ID`. Nothing is missed and an event may come twice.
+- **To ask and to steer,** `POST` a request or an order with an `Idempotency-Key` header of your own,
+  so that sending it twice is taking it once, and tell the kinds of refusal apart by `type`.
 
 ## The life of a request
 
