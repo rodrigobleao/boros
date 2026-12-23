@@ -202,8 +202,9 @@ describe("the candidate of a round of gates", () => {
     writeFileSync(join(path, "model.txt"), "another book\n");
 
     const { commit } = await workspaces.candidate(project, stream, round);
-    const committed = "2021-06-07T08:09:10Z";
-    expect(await gitOutput(project.repository, ["log", "-1", "--format=%aI %cI", commit])).toBe(
+    // The instant, in seconds: how git writes a date out is not the same in every git.
+    const committed = Date.parse(long.GIT_COMMITTER_DATE) / 1000;
+    expect(await gitOutput(project.repository, ["log", "-1", "--format=%at %ct", commit])).toBe(
       `${committed} ${committed}`,
     );
     // A boros that died before the repository kept the candidate takes it again, and it is the same.
