@@ -51,6 +51,7 @@ export { decide, type Rejection } from "./work/decide.ts";
 export { type Effect, EffectSchema, effectsAfter } from "./work/effects.ts";
 export { type StreamEvent, StreamEventSchema } from "./work/events.ts";
 export { evolve } from "./work/evolve.ts";
+export { type Place, PlaceSchema } from "./work/place.ts";
 export {
   AssumptionsSchema,
   type CommitId,

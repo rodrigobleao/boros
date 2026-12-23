@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { InstantSchema } from "../shared/instant.ts";
+import { PlaceSchema } from "./place.ts";
 import {
   AssumptionsSchema,
   AttemptSchema,
@@ -44,6 +45,8 @@ export const StreamEventSchema = z.discriminatedUnion("type", [
     evidence: EvidenceSchema.optional(),
     /** Up to which tier the request lets its change into the trunk by itself, when it says. */
     autonomy: TierSchema.optional(),
+    /** Where the request was asked, when that was a place outside boros, such as an issue. */
+    askedIn: PlaceSchema.optional(),
   }),
   z.object({ type: z.literal("PlanningStarted"), route: RouteSchema }),
   z.object({ type: z.literal("PlanningFailed"), why: SummarySchema, usage: RunUsageSchema }),
@@ -199,5 +202,10 @@ export const StreamEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("StreamResumed") }),
   /** Whoever answers for the work let this commit into the trunk afterwards: its tier is above what its request lets in. */
   z.object({ type: z.literal("StreamAuthorized"), head: CommitIdSchema }),
+  /**
+   * The change of the stream has a record where its project is read, such as a pull request, and
+   * this is where it is seen. It is said again only when the record is somewhere else.
+   */
+  z.object({ type: z.literal("ChangeRecorded"), record: PlaceSchema }),
 ]);
 export type StreamEvent = z.infer<typeof StreamEventSchema>;

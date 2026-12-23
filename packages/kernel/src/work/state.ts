@@ -1,5 +1,6 @@
 import type { Instant } from "../shared/instant.ts";
 import type { StreamEvent } from "./events.ts";
+import type { Place } from "./place.ts";
 import type { CommitId, ParkReason, Plan } from "./plan.ts";
 import type { Judges, Tier } from "./risk.ts";
 import type { Diagnosis, Feedback, GateFailure, Route, RuntimeName } from "./run.ts";
@@ -150,14 +151,14 @@ export type Stopping = {
 export type Unfinished = Steady | Stopping;
 
 /**
- * The state of a stream. Besides the statuses of a stream with work ahead of it:
+ * What a stream is doing. Besides the statuses of a stream with work ahead of it:
  * - `absent`: nothing. It has no event yet.
  * - `merged`: nothing. Its change is in the trunk.
  * - `parked`: nothing. It is over, unless whoever answers for it takes it up again or lets its
  *   change in. Nothing is asked on its behalf, and nobody is asked.
  * - `inconsistent`: nothing. Its log holds an event that could not follow the previous ones.
  */
-export type StreamState =
+type Doing =
   | { readonly status: "absent" }
   | Unfinished
   | { readonly status: "merged"; readonly commit: CommitId }
@@ -173,6 +174,16 @@ export type StreamState =
       readonly event: StreamEvent["type"];
       readonly previous: StreamStatus;
     };
+
+/**
+ * Where the record of the change of a stream is seen, where its project is read: the last place
+ * that the log names. A stream keeps it whatever becomes of it, and one whose change has no record
+ * has none.
+ */
+type Recorded = { readonly record?: Place };
+
+/** The state of a stream: what it is doing, and where the record of its change is seen. */
+export type StreamState = Doing & Recorded;
 
 export type StreamStatus = StreamState["status"];
 

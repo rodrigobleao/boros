@@ -145,3 +145,15 @@ export function onIntegrationReport(
       return accept(climb(state, state.spentMicroUsd, policy, { kind: "conflict" }));
   }
 }
+
+/**
+ * Where the record of the change is seen is said while the trunk is asked to take the stream,
+ * which is when the record is opened, found or opened again. The stream waits for none of it and
+ * goes on as it was. Said again of the same address, as by a process that died before it knew it
+ * had said so, it adds nothing: the log holds each address of the record once in a row.
+ */
+export function onRecord(state: StreamState, command: CommandOf<"RecordChange">): Decision {
+  if (state.status !== "integrating") return reject(state, "unexpected_command");
+  if (state.record?.address === command.record.address) return accept([]);
+  return accept([{ type: "ChangeRecorded", record: command.record }]);
+}

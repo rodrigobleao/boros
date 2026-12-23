@@ -252,6 +252,8 @@ function said(event: StoredEvent["body"], actor: Actor): string {
       return "stream resumed";
     case "StreamAuthorized":
       return `stream authorized at ${short(event.head)}`;
+    case "ChangeRecorded":
+      return `change recorded at ${event.record.address}`;
   }
 }
 

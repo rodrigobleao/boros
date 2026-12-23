@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { InstantSchema } from "../shared/instant.ts";
+import { PlaceSchema } from "./place.ts";
 import {
   AskSchema,
   AssumptionsSchema,
@@ -95,7 +96,8 @@ const answering = { ask: AskSchema };
  * the work, the first with an intent that boros plans and the second with the steps already
  * written. A request that boros makes for itself says what it measured that the request rests on.
  * Either may say up to which tier its change enters the trunk by itself: what the owner says of
- * that one task, when asking. Left out, the policy says it.
+ * that one task, when asking. Left out, the policy says it. A request that was asked in a place
+ * outside boros, such as an issue, says where.
  * `StartWork` comes from the scheduler, and the reports from whatever carried out an effect.
  * `ReportPlan` answers the planning of a stream and also a new plan of what is left of one.
  *
@@ -104,6 +106,9 @@ const answering = { ask: AskSchema };
  * `AuthorizeStream` lets into the trunk, afterwards, a change that ended above what its request
  * lets in. It may name the commit that was looked at, and then counts only if that is the commit
  * that the stream keeps.
+ *
+ * `RecordChange` comes from whoever opened the record of the change of a stream where its project
+ * is read, and says where the record is seen. The stream never waits for it either.
  */
 export const StreamCommandSchema = z.discriminatedUnion("type", [
   z.object({
@@ -111,6 +116,7 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
     intent: IntentSchema,
     evidence: EvidenceSchema.optional(),
     autonomy: TierSchema.optional(),
+    askedIn: PlaceSchema.optional(),
   }),
   z.object({
     type: z.literal("PlanStream"),
@@ -152,6 +158,7 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("CancelStream"), why: SummarySchema.min(1).optional() }),
   z.object({ type: z.literal("ResumeStream") }),
   z.object({ type: z.literal("AuthorizeStream"), head: CommitIdSchema.optional() }),
+  z.object({ type: z.literal("RecordChange"), record: PlaceSchema }),
 ]);
 export type StreamCommand = z.infer<typeof StreamCommandSchema>;
 

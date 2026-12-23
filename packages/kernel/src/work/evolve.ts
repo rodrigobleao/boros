@@ -257,6 +257,8 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
       return afterResumed(state, event);
     case "StreamAuthorized":
       return afterAuthorized(state, event);
+    case "ChangeRecorded":
+      return from(state, "integrating", event, (integrating) => ({ ...integrating, record: event.record }));
   }
 }
 
@@ -285,11 +287,23 @@ const ASKS: ReadonlySet<StreamEvent["type"]> = new Set([
 ]);
 
 /**
- * Applies one event to the state of a stream. The state of a stream is its events applied in order,
- * starting from `ABSENT`. The switch above has no default: a new kind of event does not compile
- * until it is handled there.
+ * What an event makes of what a stream is doing. The switch above has no default: a new kind of
+ * event does not compile until it is handled there.
  */
-export function evolve(state: StreamState, event: StreamEvent): StreamState {
+function moved(state: StreamState, event: StreamEvent): StreamState {
   const next = applied(state, event);
   return ASKS.has(event.type) && isInFlight(next) && "ask" in next ? { ...next, ask: next.ask + 1 } : next;
+}
+
+/**
+ * Applies one event to the state of a stream. The state of a stream is its events applied in order,
+ * starting from `ABSENT`.
+ *
+ * Where the record of the change is seen is no part of what the stream is doing, so no rule above
+ * reads it or carries it on: it is put aside here, and put back unless the event names another.
+ */
+export function evolve(state: StreamState, event: StreamEvent): StreamState {
+  const { record, ...doing } = state;
+  const next = moved(doing, event);
+  return record === undefined ? next : { record, ...next };
 }

@@ -27,10 +27,13 @@ describe("a stream that is told to stop, whatever it is doing", () => {
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         for (const { before, command, events, after } of walk(steps, limits, picks, true)) {
           if (command.type !== "CancelStream" || events.length === 0) continue;
+          // Where the record of its change is seen is no part of where it was: the stream keeps that beside it.
+          const { record, ...doing } = before;
           const expected = isAtWork(before)
-            ? { status: "stopping", at: before, ask: askOf(before) }
-            : { status: "parked", reason: "cancelled", at: before };
+            ? { status: "stopping", at: doing, ask: askOf(before) }
+            : { status: "parked", reason: "cancelled", at: doing };
           expect(after).toMatchObject(expected);
+          expect(after.record).toStrictEqual(record);
         }
       }),
     );

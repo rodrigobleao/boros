@@ -1,12 +1,19 @@
 import { type Policy, plannerOf, routeOf } from "../policy/policy.ts";
 import { accept } from "../shared/result.ts";
 import type { StreamCommand } from "./commands.ts";
-import { onChangeReport, onIntegrationGates, onIntegrationReport, onReviewReport } from "./decide-change.ts";
+import {
+  onChangeReport,
+  onIntegrationGates,
+  onIntegrationReport,
+  onRecord,
+  onReviewReport,
+} from "./decide-change.ts";
 import { onDiagnosisReport, onReplanReport } from "./decide-ladder.ts";
 import { onPlanReport } from "./decide-planning.ts";
 import { onAuthorize, onCancel, onLastWord, onResume } from "./decide-steering.ts";
 import { onRunReport, onSealReport, onStepGates } from "./decide-step.ts";
 import { type CommandOf, type Decision, reject } from "./decision.ts";
+import type { Place } from "./place.ts";
 import type { Tier } from "./risk.ts";
 import { isInFlight, type StreamState } from "./state.ts";
 
@@ -30,6 +37,11 @@ function autonomyOf({ autonomy }: CommandOf<"OpenStream" | "PlanStream">): { aut
   return autonomy === undefined ? {} : { autonomy };
 }
 
+/** Where a request was asked, when it says so: only one that was asked in a place outside boros does. */
+function askedInOf({ askedIn }: CommandOf<"OpenStream">): { askedIn?: Place } {
+  return askedIn === undefined ? {} : { askedIn };
+}
+
 /** The scheduler says go: a stream with no plan starts its planning, and one with a plan its next step. */
 function onStart(state: StreamState, policy: Policy): Decision {
   if (state.status === "queued") return accept([{ type: "PlanningStarted", route: plannerOf(policy) }]);
@@ -49,7 +61,13 @@ export function decide(state: StreamState, command: StreamCommand, policy: Polic
     case "OpenStream":
       if (state.status !== "absent") return reject(state, "already_planned");
       return accept([
-        { type: "StreamOpened", intent: command.intent, ...evidenceOf(command), ...autonomyOf(command) },
+        {
+          type: "StreamOpened",
+          intent: command.intent,
+          ...evidenceOf(command),
+          ...autonomyOf(command),
+          ...askedInOf(command),
+        },
       ]);
     case "PlanStream":
       if (state.status !== "absent") return reject(state, "already_planned");
@@ -86,5 +104,7 @@ export function decide(state: StreamState, command: StreamCommand, policy: Polic
       return onResume(state, policy);
     case "AuthorizeStream":
       return onAuthorize(state, command);
+    case "RecordChange":
+      return onRecord(state, command);
   }
 }

@@ -188,6 +188,11 @@ describe("what each kind of event says in the history of a stream", () => {
       { type: "StreamAuthorized", head: COMMIT },
       "stream authorized at 0123456789",
     ],
+    [
+      "where the record of a change is seen, by its address alone",
+      { type: "ChangeRecorded", record: { address: "https://github.com/acme/shop/pull/7", number: 7 } },
+      "change recorded at https://github.com/acme/shop/pull/7",
+    ],
   ])("says %s", (_what, body, expected) => {
     expect(saidBy(body)).toBe(expected);
   });

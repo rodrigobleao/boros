@@ -69,6 +69,15 @@ export const FINDING = {
   evidence: "priceOf(10.05, 0.5) gives 5.03 and the test expects 5.02.",
 };
 
+/** A walk knows this many places for the record of a change: a stream is told the same one again, and another one. */
+const RECORD_PLACES = 2;
+
+/** Where whoever opened the record of the change says it is seen, decided by the turn. */
+export function recordAt(turn: number): StreamCommand {
+  const number = (turn % RECORD_PLACES) + 1;
+  return { type: "RecordChange", record: { address: `https://forge.test/shop/pull/${number}`, number } };
+}
+
 /** The number of the last thing the stream asked for. */
 export function askOf(state: StreamState): number {
   return "ask" in state ? state.ask : NOTHING_ASKED;
@@ -150,6 +159,8 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
         { type: "ReportIntegration", ask, outcome: { kind: "merged", commit: state.head } },
         { type: "ReportIntegration", ask, outcome: { kind: "rebased", head: commitNumber(turn) } },
         { type: "ReportIntegration", ask, outcome: { kind: "conflict" } },
+        // The record of the change is opened while the trunk is asked, and the stream waits for none of it.
+        recordAt(turn),
       ];
     default:
       return [];
@@ -181,7 +192,8 @@ export function steering(): StreamCommand[] {
 /**
  * Commands that may arrive at any moment, whether the stream waits for them or not: the request
  * again, a start, the failure of what it waits for, a report of each kind for the ask it waits on,
- * reports of the ask before, and what whoever answers for the work may say.
+ * where the record of its change is, reports of the ask before, and what whoever answers for the
+ * work may say.
  */
 function noise(state: StreamState, plan: Plan, turn: number): StreamCommand[] {
   const ask = Math.max(askOf(state), 1);
@@ -198,6 +210,7 @@ function noise(state: StreamState, plan: Plan, turn: number): StreamCommand[] {
     { type: "ReportDiagnosis", ask, outcome: { kind: "diagnosed", ...DIAGNOSIS }, usage },
     { type: "ReportRun", ask, outcome: { kind: "succeeded", summary: "out of place" }, usage },
     { type: "ReportGates", ask, outcome: { kind: "passed" } },
+    recordAt(turn),
     ...lateAnswers(state, turn, plan),
     ...steering(),
   ];

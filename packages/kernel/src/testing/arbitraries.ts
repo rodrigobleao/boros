@@ -12,6 +12,7 @@ import {
   StreamIdSchema,
 } from "../shared/ids.ts";
 import { InstantSchema } from "../shared/instant.ts";
+import { PlaceSchema } from "../work/place.ts";
 import { CommitIdSchema, PlanSchema } from "../work/plan.ts";
 
 /** Generators of valid kernel values for property tests. Each one goes through the real schema. */
@@ -50,6 +51,15 @@ export const eventPlacement: fc.Arbitrary<EventPlacement> = fc.record({
 });
 
 export const commitId = fc.stringMatching(/^[0-9a-f]{40}$/).map((raw) => CommitIdSchema.parse(raw));
+
+/**
+ * A place outside boros as a forge names one: the address of a page of the web, with a number or
+ * without. An address that the schema would not take is not one that a stream is ever told.
+ */
+export const place = fc
+  .record({ address: fc.webUrl(), number: fc.integer({ min: 1 }) }, { requiredKeys: ["address"] })
+  .filter((raw) => PlaceSchema.safeParse(raw).success)
+  .map((raw) => PlaceSchema.parse(raw));
 
 export const step = fc.record({
   title: fc.string({ minLength: 1, maxLength: 40 }),
