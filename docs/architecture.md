@@ -530,11 +530,12 @@ named there: a method that a port gets is died at from then on, and the only cal
 are the ones that read, as the exception, each with its reason. A test that dies at every call says
 how many calls its work makes, so that a call that is added is not left out.
 
-The store, the workspaces, what starts a run, what carries one out and the inbox each have one
-contract suite, which the adapter and the fake of the tests both pass: `describeWorkStore`,
-`describeWorkspaces`, `describeAgentRuntime`, `describeVendorRuntime` and `describeInbox`. So a use
-case that works against the world in memory is not contradicted by git or by the database.
-`GateRunner`, `Notifier`, `CodeMap`, `UnderWay`, `RemoteChecks` and `ChangeRecords` have one adapter
-and a double each, and no contract suite yet: nothing holds those doubles to what the adapter does.
+The store, the workspaces, what starts a run, what carries one out, the inbox and the notifier each
+have one contract suite, which the adapter and the fake of the tests both pass: `describeWorkStore`,
+`describeWorkspaces`, `describeAgentRuntime`, `describeVendorRuntime`, `describeInbox` and
+`describeNotifier`. So a use case that works against the world in memory is not contradicted by git
+or by the database. `GateRunner`, `CodeMap`, `UnderWay`, `RemoteChecks` and `ChangeRecords` have one
+adapter and a double each, and no contract suite yet: nothing holds those doubles to what the adapter
+does.
 
 `docs/adr/0009-effects-run-at-least-once.md` has the reasons and the case that led to the last rule.
