@@ -30,7 +30,6 @@ CI also runs `pnpm run check:dependencies` and `pnpm run sbom`, in the workflow 
 | `packages/cli`         | The command line, and the only place that wires adapters together.              |
 | `tools/verify`         | Checks that a linter cannot express.                                            |
 | `tools/mutation`       | The gate that tries a change wrong, line by line.                               |
-| `tools/container`      | An image to run the gates of boros in a container. They run at the forge today. |
 | `lint-rules`           | Custom lint rules and their fixtures.                                           |
 | `docs`                 | Charter, architecture map, glossary, decisions, measurements, threats, parity.  |
 
@@ -85,7 +84,7 @@ events. The linter refuses the rest.
   makes a wrong change to each line you changed, one at a time (a condition turned around, a line or a
   field left out, a limit moved by one, a text cut), and refuses the work unless a test of the package
   fails for each. Only a line that no test can see go wrong may say so, right above it and with the
-  reason: `// unobservable: ...`. A reviewer reads every one. `--since newBoros` tries your own work.
+  reason: `// unobservable: ...`. A reviewer reads every one. `--since main` tries your own work.
 
 ## In a sandbox
 
@@ -105,9 +104,9 @@ after you, at the forge, which has what those tests need, and what it finds come
 
 ## Git
 
-- Work on `newBoros`. Never push to `main`, and never change the default branch: version 0.4 still
-  updates itself from them.
-- Never create a tag of the form `vX.Y.Z`. Version 0.4 would install it. Use `v0.5.0-alpha.N`.
+- The trunk is `main`. Version 0.4, the prototype that this code replaced, is kept on the branch `v0.4`.
+- Never create a tag of the form `vX.Y.Z`: an installation of version 0.4 would install it. Use
+  `v0.5.0-alpha.N`.
 - Version 1.0 is declared only by the owner, by hand. Never name a release, a tag or a document 1.0.
 - Commits follow Conventional Commits: `feat(kernel): ...`, `fix(verify): ...`, `docs: ...`.
 

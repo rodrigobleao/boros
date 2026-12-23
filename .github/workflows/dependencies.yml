@@ -5,7 +5,7 @@ name: dependencies
 # a flaw is found in a package long after the package was chosen.
 on:
   push:
-    branches: [newBoros]
+    branches: [main]
   schedule:
     - cron: "17 6 * * 1"
   workflow_dispatch:

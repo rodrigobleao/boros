@@ -32,10 +32,9 @@ is left open](docs/threat-model.md); [the scope, the targets and what is still o
 
 ## Status
 
-This branch, `newBoros`, is version 0.5: a rewrite of the prototype, version 0.4, which the `main` branch
-still holds until 0.5 takes over. To get this version, clone this branch:
-`git clone --branch newBoros <the address of this repository> boros`. Version 1.0 is the release that the
-owner declares stable, by hand, and nothing here is named 1.0 before that.
+This is version 0.5: a rewrite of the prototype, version 0.4, which is kept on the branch `v0.4`. To get
+this version, clone the repository: `git clone <the address of this repository> boros`. Version 1.0 is the
+release that the owner declares stable, by hand, and nothing here is named 1.0 before that.
 
 ## The life of a request
 
@@ -256,7 +255,6 @@ stops in the code and the documents that show it.
 | `packages/cli`         | The `boros` command, and the only place that wires adapters together                    |
 | `tools/verify`         | Repository rules that a linter cannot express, checked by program                       |
 | `tools/mutation`       | The gate that tries a change wrong, here or elsewhere: [how](tools/mutation/README.md)  |
-| `tools/container`      | An image to run the checks of this repository as gates, in a container with no network  |
 | `lint-rules`           | The project's own lint rules, each with fixtures that show what breaks it               |
 | `docs`                 | Charter, architecture map, measurements, threats, decisions, glossary, parity with 0.4  |
 

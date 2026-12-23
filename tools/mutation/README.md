@@ -27,7 +27,7 @@ The tool is not copied into the project and is not installed there. It is run fr
 boros, kept beside the project and never inside it, since the tool copies the folder of the project:
 
 ```sh
-git clone --branch newBoros <the address of boros> boros
+git clone <the address of boros> boros
 cd boros
 pnpm install --frozen-lockfile --filter @boros/mutation
 ```
@@ -84,7 +84,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: <owner>/boros
-          ref: <a commit of newBoros>
+          ref: <a commit of boros>
           path: boros
       - uses: pnpm/action-setup@v6
         with:
