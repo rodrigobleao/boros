@@ -29,23 +29,16 @@ export function clip(text: string): string {
 }
 
 /**
- * When a runtime said it takes work again: the instant it gave when it is still to come, a short
- * pause when that instant passed, and the interval of the policy when it said nothing at all.
- */
-function toldOrPause(app: Pick<Application, "policy">, now: Instant, told: Instant | undefined): number {
-  if (told === undefined) return now + app.policy.quota.retryMinutes * MS_PER_MINUTE;
-  return told > now ? told : now + SHORTEST_POSTPONEMENT_MS;
-}
-
-/**
- * Until when to wait for a runtime: what it said, but never past the longest hold of the policy,
- * since a limit may be lifted before the instant a runtime named, and the interval for a runtime
- * that said nothing may be set longer than that hold.
+ * Until when to wait for a runtime: the instant it gave when it is still to come, but never later
+ * than the longest hold of the policy from now, since a limit may be lifted before the instant a
+ * runtime named. Otherwise a pause, which is the interval of the policy when the runtime said
+ * nothing at all.
  */
 export function waitUntil(app: Pick<Application, "clock" | "policy">, told: Instant | undefined): Instant {
   const now = app.clock.now();
+  if (told === undefined) return InstantSchema.parse(now + app.policy.quota.retryMinutes * MS_PER_MINUTE);
   const longest = now + app.policy.quota.longestHoldMinutes * MS_PER_MINUTE;
-  return InstantSchema.parse(Math.min(toldOrPause(app, now, told), longest));
+  return InstantSchema.parse(told > now ? Math.min(told, longest) : now + SHORTEST_POSTPONEMENT_MS);
 }
 
 /**

@@ -192,7 +192,7 @@ const QuotaSchema = z
     /**
      * The longest that a runtime is held, counted from its refusal. A runtime that names a later
      * instant, as a weekly limit does, is asked again after this long, since its limit may be lifted
-     * before that instant. It bounds `retryMinutes` too, and a hold recorded under a longer value.
+     * before that instant.
      */
     longestHoldMinutes: z
       .number()

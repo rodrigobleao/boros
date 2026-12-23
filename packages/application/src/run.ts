@@ -1,5 +1,4 @@
 import {
-  heldBack,
   type Instant,
   InstantSchema,
   isInFlight,
@@ -11,10 +10,21 @@ import {
 } from "@boros/kernel";
 import { dispatch, systemCommandMeta } from "./dispatch.ts";
 import { handleCommand } from "./handle-command.ts";
-import { heldSinceOf, originOf, stoppedOf } from "./history.ts";
+import { originOf, stoppedOf } from "./history.ts";
 import { logOf } from "./log.ts";
 import type { Application, Origin, PendingEffect, StoredEvent, WorkTransaction } from "./ports.ts";
 import type { Troubles } from "./troubles.ts";
+
+/** The instant before which an effect is not carried out, when it has one. */
+function dueAt(pending: PendingEffect): Instant | undefined {
+  // unobservable: only the types need the question, since an effect that waits for no instant has none to read.
+  return "notBefore" in pending.effect ? pending.effect.notBefore : undefined;
+}
+
+function isDue(pending: PendingEffect, now: Instant): boolean {
+  const due = dueAt(pending);
+  return due === undefined || due <= now;
+}
 
 /** A stream that is open, as a pass reads it: its events, and the state that they give. */
 type OpenStream = StreamSnapshot & { readonly history: readonly StoredEvent[] };
@@ -31,42 +41,20 @@ async function openIn(tx: WorkTransaction, troubles?: Troubles): Promise<OpenStr
   const open: OpenStream[] = [];
   for (const id of await tx.openStreams()) {
     const { history, state } = await logOf(tx, id, troubles);
-    if (state.status !== "inconsistent") open.push({ id, history, state, heldSince: heldSinceOf(history) });
+    if (state.status !== "inconsistent") open.push({ id, history, state });
   }
   return open;
 }
 
-/** Starts the streams of a snapshot that the scheduler picks. Answers how many it started. */
-async function startIn(app: Application, tx: WorkTransaction, open: readonly OpenStream[], now: Instant) {
-  const startable = selectStartable(open, app.policy, now);
-  for (const id of startable) {
-    const origin = originOf(await tx.eventsOf(id));
-    // unobservable: only the types need the question, since a stream that may start has a first event to read its origin from.
-    if (origin) await handleCommand(app, tx, systemCommandMeta(app, origin), id, { type: "StartWork" });
-  }
-  return startable.length;
-}
-
 /** Starts the next step of every stream the scheduler picks. Answers how many it started. */
 export function startReadyStreams(app: Application): Promise<number> {
-  return app.store.transaction(async (tx) =>
-    startIn(app, tx, await openIn(tx, app.troubles), app.clock.now()),
-  );
-}
-
-/**
- * Starts what the scheduler picks, and answers the effects that may be carried out now: all those
- * that are pending, except the ones of streams that wait for a runtime on hold, which the kernel
- * holds back until that hold ends and until no other stream asks that runtime first. Both come from
- * one reading of the store, so an effect is never judged by a hold that has changed since.
- */
-function startAndCollect(app: Application): Promise<PendingEffect[]> {
   return app.store.transaction(async (tx) => {
-    const now = app.clock.now();
-    const open = await openIn(tx, app.troubles);
-    await startIn(app, tx, open, now);
-    const waiting = heldBack(open, app.policy, now);
-    return (await tx.pendingEffects()).filter((pending) => !waiting.has(pending.stream));
+    const startable = selectStartable(await openIn(tx, app.troubles), app.policy, app.clock.now());
+    for (const id of startable) {
+      const origin = originOf(await tx.eventsOf(id));
+      if (origin) await handleCommand(app, tx, systemCommandMeta(app, origin), id, { type: "StartWork" });
+    }
+    return startable.length;
   });
 }
 
@@ -145,8 +133,10 @@ export async function runUntilIdle(app: Application, asked: () => Promise<unknow
   for (;;) {
     // Taken before the store is read: what is asked while it is read is then not missed.
     const news = asked();
-    for (const pending of await startAndCollect(app)) {
-      if (underWay.has(pending.stream)) continue;
+    await startReadyStreams(app);
+    const now = app.clock.now();
+    for (const pending of await app.store.transaction((tx) => tx.pendingEffects())) {
+      if (underWay.has(pending.stream) || !isDue(pending, now)) continue;
       const carried = dispatch(app, pending).finally(() => underWay.delete(pending.stream));
       underWay.set(pending.stream, carried);
     }
@@ -165,7 +155,7 @@ export function nextWake(app: Pick<Application, "store" | "clock" | "policy">): 
   const now = app.clock.now();
   return app.store.transaction(async (tx) => {
     const open = await openIn(tx);
-    const released = nextRelease(open, app.policy, now);
+    const released = nextRelease(open, now);
     const revisits = revisitsOf(app, open)
       .map(({ at }) => at)
       .filter((at) => at > now);

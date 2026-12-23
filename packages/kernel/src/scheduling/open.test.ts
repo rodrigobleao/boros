@@ -46,7 +46,7 @@ describe("the streams that are open", () => {
     await fc.assert(
       fc.property(streams, policy, now, (snapshots, limits, at) => {
         expect(selectStartable(open(snapshots), limits, at)).toEqual(selectStartable(snapshots, limits, at));
-        expect(nextRelease(open(snapshots), limits, at)).toBe(nextRelease(snapshots, limits, at));
+        expect(nextRelease(open(snapshots), at)).toBe(nextRelease(snapshots, at));
       }),
     );
   });

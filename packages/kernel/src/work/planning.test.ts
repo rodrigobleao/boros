@@ -104,7 +104,7 @@ describe("a stream that is opened with an intent alone", () => {
     });
 
     const snapshots = [{ id: StreamIdSchema.parse("books"), state: postponed.after }];
-    expect(holdsOf(snapshots, TEST_POLICY).get("scripted")).toBe(instantAt(60));
+    expect(holdsOf(snapshots).get("scripted")).toBe(instantAt(60));
     expect(selectStartable(snapshots, TEST_POLICY, instantAt(59))).toEqual([]);
     expect(selectStartable(snapshots, TEST_POLICY, instantAt(60))).toEqual([StreamIdSchema.parse("books")]);
   });
