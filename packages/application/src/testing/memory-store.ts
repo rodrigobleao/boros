@@ -1,4 +1,5 @@
 import type { CommandId, EffectId, StreamId } from "@boros/kernel";
+import { CursorSchema, type PlacedEvent } from "../cursor.ts";
 import type {
   Awaitable,
   Origin,
@@ -32,6 +33,11 @@ function streamsIn(events: readonly StoredEvent[], origin?: Origin): StreamId[] 
   const belongs = ({ meta }: StoredEvent) =>
     !origin || (meta.organization === origin.organization && meta.project === origin.project);
   return [...first.values()].filter(belongs).map((event) => event.meta.stream);
+}
+
+/** The place of an event is how many events were recorded up to it: the log in memory is one list. */
+function placed(events: readonly StoredEvent[]): PlacedEvent[] {
+  return events.map((event, index) => ({ cursor: CursorSchema.parse(index + 1), event }));
 }
 
 function transactionOver(draft: Tables): WorkTransaction {
@@ -69,6 +75,12 @@ function transactionOver(draft: Tables): WorkTransaction {
     },
     streams: () => streamsIn(draft.events),
     streamsOf: (origin) => streamsIn(draft.events, origin),
+    eventsAfter: ({ organization, project }, after, limit) =>
+      placed(draft.events)
+        .filter(({ cursor, event: { meta } }) => cursor > after && meta.organization === organization)
+        .filter(({ event }) => event.meta.project === project)
+        .slice(0, limit),
+    lastCursor: () => CursorSchema.parse(draft.events.length),
   };
 }
 

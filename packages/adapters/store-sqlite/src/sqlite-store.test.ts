@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { START_OF_LOG, type WorkStore } from "@boros/application";
 import { describeWorkStore } from "@boros/application/testing";
 import {
   CommandIdSchema,
@@ -38,7 +39,23 @@ create table effects (
 let files = 0;
 const newFile = () => join(folder, `store-${++files}.db`);
 
-describeWorkStore("the store on disk", () => new SqliteStore(newFile()));
+/** The file of each store that the suite opened, to open the same one as a process that starts again would. */
+const fileOf = new WeakMap<WorkStore, string>();
+
+function openIn(file: string): SqliteStore {
+  const store = new SqliteStore(file);
+  fileOf.set(store, file);
+  return store;
+}
+
+describeWorkStore(
+  "the store on disk",
+  () => openIn(newFile()),
+  async (store) => {
+    await store.close();
+    return openIn(fileOf.get(store) ?? newFile());
+  },
+);
 
 describe("the store on disk", () => {
   it("still has what was recorded after it is closed and opened again", async () => {
@@ -117,7 +134,7 @@ describe("the store on disk", () => {
     store.close();
 
     const reopened = new DatabaseSync(file);
-    expect(reopened.prepare("pragma user_version").get()).toEqual({ user_version: 3 });
+    expect(reopened.prepare("pragma user_version").get()).toEqual({ user_version: 4 });
     // Why an effect failed is no longer kept with it.
     const columns = reopened.prepare("select name from pragma_table_info('effects')").all();
     expect(columns.map((column) => column["name"])).toEqual([
@@ -132,7 +149,7 @@ describe("the store on disk", () => {
     reopened.close();
 
     // The database as it was is kept beside it, for the program that wrote it.
-    const kept = new DatabaseSync(`${file}.before-version-3`);
+    const kept = new DatabaseSync(`${file}.before-version-4`);
     expect(kept.prepare("pragma user_version").get()).toEqual({ user_version: 1 });
     expect(kept.prepare("select count(*) as events from events").get()).toEqual({ events: 1 });
     expect(kept.prepare("select last_failure from effects").all()).toEqual([{ last_failure: "no disk" }]);
@@ -163,7 +180,7 @@ describe("the store on disk", () => {
     store.close();
 
     // The database as it was is kept beside it, with the reasons that it held.
-    const kept = new DatabaseSync(`${file}.before-version-3`);
+    const kept = new DatabaseSync(`${file}.before-version-4`);
     expect(kept.prepare("pragma user_version").get()).toEqual({ user_version: 2 });
     expect(kept.prepare("select last_failure from effects order by position").all()).toEqual([
       { last_failure: "no disk" },
@@ -173,11 +190,57 @@ describe("the store on disk", () => {
     kept.close();
   });
 
+  it("brings a database of the third version up to date: the events of a project are found in the order they were recorded", async () => {
+    const file = newFile();
+    const old = new DatabaseSync(file);
+    old.exec(MIGRATIONS.slice(0, 3).join("\n"));
+    const insert = old.prepare(
+      "insert into events (stream, sequence, organization, project, meta, body) values (?, ?, ?, ?, ?, ?)",
+    );
+    const metaOf = (stream: string, project: string) => ({
+      id: `${stream}-event-1`,
+      organization: "acme",
+      project,
+      actor: { kind: "person", id: "ana" },
+      stream,
+      sequence: 1,
+      causedBy: "command-1",
+      occurredAt: 5,
+    });
+    const body = JSON.stringify({ type: "StreamOpened", intent: "Sell books." });
+    for (const [stream, project] of [
+      ["stream-1", "shop"],
+      ["stream-2", "blog"],
+      ["stream-3", "shop"],
+    ] as const) {
+      insert.run(stream, 1, "acme", project, JSON.stringify(metaOf(stream, project)), body);
+    }
+    old.exec("pragma user_version = 3");
+    old.close();
+
+    const store = new SqliteStore(file);
+    const shop = { organization: OrganizationIdSchema.parse("acme"), project: ProjectIdSchema.parse("shop") };
+    const read = await store.transaction((tx) => tx.eventsAfter(shop, START_OF_LOG, 10));
+    // The places are the ones that the events had before the tables changed.
+    expect(read.map(({ cursor, event }) => [cursor, event.meta.stream])).toEqual([
+      [1, "stream-1"],
+      [3, "stream-3"],
+    ]);
+    store.close();
+
+    const reopened = new DatabaseSync(file);
+    expect(reopened.prepare("pragma user_version").get()).toEqual({ user_version: 4 });
+    const indexed = reopened.prepare("select name from pragma_index_info('events_of_project_in_order')");
+    expect(indexed.all().map((column) => column["name"])).toEqual(["organization", "project", "position"]);
+    reopened.close();
+    expect(existsSync(`${file}.before-version-4`)).toBe(true);
+  });
+
   it("keeps no copy when there is nothing to change, or nothing to lose", () => {
     const file = newFile();
     new SqliteStore(file).close();
     new SqliteStore(file).close();
-    expect(existsSync(`${file}.before-version-3`)).toBe(false);
+    expect(existsSync(`${file}.before-version-4`)).toBe(false);
   });
 
   it("writes a copy of itself that is a whole database, while it stays open", async () => {

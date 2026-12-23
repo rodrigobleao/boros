@@ -18,9 +18,11 @@ import type {
 } from "@boros/kernel";
 import type { Candidate } from "./candidate.ts";
 import type { ChangeRecords } from "./change-record.ts";
+import type { Cursor, PlacedEvent } from "./cursor.ts";
 import type { Inbox } from "./inbox.ts";
 import type { Notice } from "./notice.ts";
 import type { Container, GateSpec, ProjectConfig } from "./project.ts";
+import type { Quotas } from "./quota.ts";
 import type { RemoteChecks } from "./remote-checks.ts";
 import type { EffectRef, Isolation, RunReport, RunRequest } from "./run-contract.ts";
 import type { Troubles } from "./troubles.ts";
@@ -85,6 +87,10 @@ export interface WorkTransaction {
   streams(): Awaitable<StreamId[]>;
   /** The streams of one project, in the order they were created. */
   streamsOf(origin: Origin): Awaitable<StreamId[]>;
+  /** The events of one project after a cursor, in the order they were recorded across its streams, at most `limit`. */
+  eventsAfter(origin: Origin, after: Cursor, limit: number): Awaitable<PlacedEvent[]>;
+  /** The cursor of the last event that was recorded, of any project. The start of the log when there is none. */
+  lastCursor(): Awaitable<Cursor>;
 }
 
 /**
@@ -317,6 +323,8 @@ export type Application = {
   readonly records: ChangeRecords;
   /** Where boros says what went wrong and stopped no work. */
   readonly troubles: Troubles;
+  /** How much of the plan of each runtime is used. */
+  readonly quotas: Quotas;
   readonly skills: Skills;
   /** What every run may touch besides its own workspace. */
   readonly isolation: Isolation;

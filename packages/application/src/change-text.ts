@@ -38,8 +38,11 @@ function shown(text: string): string {
   return `${CODE_MARK}${oneLine}${CODE_MARK}`;
 }
 
-/** The title of a record: the first line of what was asked, or the name of the stream when that line says nothing. */
-function titleOf(stream: StreamId, intent: string): string {
+/**
+ * The title of a record: the first line of what was asked, or the name of the stream when that line
+ * says nothing. A list of streams names each one by the same line.
+ */
+export function titleOf(stream: StreamId, intent: string): string {
   const first = intent.trim().split("\n", 1).join("").trim();
   return first === "" ? `The stream ${stream}` : clipTo(first, MAX_RECORD_TITLE_CHARS);
 }

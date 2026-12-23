@@ -7,8 +7,8 @@ import {
   type CommandResult,
   type ProjectConfig,
   type Steering,
+  standingOf,
   streamsOf,
-  summaryOver,
   tellStream,
   type WorkReport,
   WorkRequestSchema,
@@ -150,18 +150,12 @@ export async function overview(app: Application): Promise<string[]> {
 /**
  * What `boros status` prints: how many streams of the project are under way, neither merged nor parked,
  * and how many reached the trunk in the days that `boros summary` reads by default; then the overview.
- * The merged ones are counted by the summary itself, so that the two commands never disagree.
+ * The two numbers are the ones that the API gives of the whole boros, counted in the same place.
  */
 export async function status(app: Application, project: ProjectConfig): Promise<string[]> {
-  const underWay = (await streamsOf(app, project)).filter(
-    ({ state }) => state.status !== "merged" && state.status !== "parked",
-  ).length;
-  const { merged } = await summaryOver(app, project, DEFAULT_SUMMARY_DAYS);
+  const { underWay, merged } = await standingOf(app, project, DEFAULT_SUMMARY_DAYS);
   const hours = DEFAULT_SUMMARY_DAYS * HOURS_PER_DAY;
-  return [
-    `${underWay} under way, ${merged.length} merged in the last ${hours} hours`,
-    ...(await overview(app)),
-  ];
+  return [`${underWay} under way, ${merged} merged in the last ${hours} hours`, ...(await overview(app))];
 }
 
 const shown = (value: number | undefined, show: (value: number) => string) =>

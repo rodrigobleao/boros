@@ -85,11 +85,25 @@ alter table effects drop column last_failure;
 `;
 
 /**
+ * Whoever follows the work of a project asks, again and again, for its events after the last one
+ * it saw, in the order they were recorded. This index takes that reading straight to that place,
+ * however much the other projects recorded since.
+ */
+const A_PROJECT_IN_THE_ORDER_IT_WAS_RECORDED = `
+create index events_of_project_in_order on events (organization, project, position);
+`;
+
+/**
  * Every change the tables went through, in order. A database is at the version that is the number
  * of changes applied to it, and opening it applies the ones it lacks, each in a transaction with
  * its new version. A change is never edited once it was released: a new one is added after it.
  */
-export const MIGRATIONS: readonly string[] = [FIRST_TABLES, WHO_ASKED_WHAT, NO_REASON_WITH_AN_EFFECT];
+export const MIGRATIONS: readonly string[] = [
+  FIRST_TABLES,
+  WHO_ASKED_WHAT,
+  NO_REASON_WITH_AN_EFFECT,
+  A_PROJECT_IN_THE_ORDER_IT_WAS_RECORDED,
+];
 
 /** The version of the tables this program reads and writes. A database written by a newer one is refused. */
 export const SCHEMA_VERSION = MIGRATIONS.length;

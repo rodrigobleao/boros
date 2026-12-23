@@ -16,6 +16,7 @@ import { SqliteStore } from "@boros/store-sqlite";
 import { GitWorkspaces } from "@boros/workspace-git";
 import { DATABASE_FILE, EVIDENCE_FOLDER, RUNS_FOLDER, WORKSPACES_FOLDER } from "./constants.ts";
 import { withGitHub } from "./issues.ts";
+import { keptFor, quotasFrom } from "./quota.ts";
 import {
   deniedOnThisMachine,
   isolationOn,
@@ -93,6 +94,7 @@ export function compose({ dataDir, project, others, settings }: Installation): A
     ...withGitHub(new WebhookNotifier()),
     codeMap,
     troubles: new TroublesSaidOnce(),
+    quotas: keptFor(quotasFrom(), CLOCK),
     skills: {
       plan: skill("plan"),
       implement: skill("implement"),

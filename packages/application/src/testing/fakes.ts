@@ -3,6 +3,7 @@ import type { ChangeRecords } from "../change-record.ts";
 import type { Inbox } from "../inbox.ts";
 import type { Application, Clock, IdSource, WorkStore } from "../ports.ts";
 import type { ProjectConfig } from "../project.ts";
+import type { Quotas } from "../quota.ts";
 import type { RemoteChecks } from "../remote-checks.ts";
 import { IsolationSchema } from "../run-contract.ts";
 import type { Troubles } from "../troubles.ts";
@@ -29,6 +30,7 @@ export function testApplication(parts: {
   checks?: RemoteChecks;
   records?: ChangeRecords;
   troubles?: Troubles;
+  quotas?: Quotas;
 }): TestApplication {
   const world = parts.world ?? new FakeWorld();
   return {
@@ -47,6 +49,8 @@ export function testApplication(parts: {
     checks: parts.checks ?? new FakeChecks(),
     records: parts.records ?? new FakeRecords(),
     troubles: parts.troubles ?? new RecordedTroubles(),
+    // The runtime of these tests has no quota that anything reads, unless a test hands one in.
+    quotas: parts.quotas ?? { read: async () => undefined },
     skills: {
       plan: "Use as few steps as the work has.",
       implement: "Leave your changes uncommitted.",

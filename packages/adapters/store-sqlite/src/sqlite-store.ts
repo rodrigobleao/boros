@@ -2,8 +2,11 @@ import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import {
   type Awaitable,
+  type Cursor,
+  CursorSchema,
   type Origin,
   type PendingEffect,
+  type PlacedEvent,
   type RecordedCommand,
   type StoredEvent,
   Turns,
@@ -34,6 +37,7 @@ const EffectRowSchema = z.object({
   body: z.string(),
 });
 const StreamRowSchema = z.object({ stream: z.string() });
+const PlaceRowSchema = z.object({ position: z.number() });
 
 const CountRowSchema = z.object({ failures: z.number() });
 const VersionRowSchema = z.object({ user_version: z.number() });
@@ -42,6 +46,11 @@ const VersionRowSchema = z.object({ user_version: z.number() });
 function toStoredEvent(row: unknown): StoredEvent {
   const { meta, body } = EventRowSchema.parse(row);
   return { meta: EventMetaSchema.parse(JSON.parse(meta)), body: StreamEventSchema.parse(JSON.parse(body)) };
+}
+
+/** The place of a row in the log is the cursor to go on from once it was read. */
+function toCursor(row: unknown): Cursor {
+  return CursorSchema.parse(PlaceRowSchema.parse(row).position);
 }
 
 function toPendingEffect(row: unknown): PendingEffect {
@@ -138,6 +147,19 @@ class SqliteTransaction implements WorkTransaction {
       )
       .all(organization, project)
       .map((row) => StreamIdSchema.parse(StreamRowSchema.parse(row).stream));
+  }
+
+  eventsAfter({ organization, project }: Origin, after: Cursor, limit: number): PlacedEvent[] {
+    return this.db
+      .prepare(
+        "select position, meta, body from events where organization = ? and project = ? and position > ? order by position limit ?",
+      )
+      .all(organization, project, after, limit)
+      .map((row) => ({ cursor: toCursor(row), event: toStoredEvent(row) }));
+  }
+
+  lastCursor(): Cursor {
+    return toCursor(this.db.prepare("select coalesce(max(position), 0) as position from events").get());
   }
 }
 

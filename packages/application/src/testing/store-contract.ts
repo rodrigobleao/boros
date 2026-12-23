@@ -11,6 +11,7 @@ import {
   StreamIdSchema,
 } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import { START_OF_LOG } from "../cursor.ts";
 import type { Awaitable, PendingEffect, RecordedCommand, StoredEvent, WorkStore } from "../ports.ts";
 
 const organization = OrganizationIdSchema.parse("acme");
@@ -37,6 +38,14 @@ function recorded(
 }
 
 const rival = OrganizationIdSchema.parse("rival");
+
+const blog = ProjectIdSchema.parse("blog");
+
+/** An event of another project of the same organization. */
+function blogEvent(stream: string, sequence: number): StoredEvent {
+  const own = event(stream, sequence);
+  return { ...own, meta: { ...own.meta, project: blog } };
+}
 
 /** An event of another organization, in a project that happens to have the same name. */
 function rivalEvent(stream: string, sequence: number): StoredEvent {
@@ -72,11 +81,116 @@ function effect(id: string, stream: string): PendingEffect {
 const streamA = StreamIdSchema.parse("stream-a");
 const streamB = StreamIdSchema.parse("stream-b");
 
+/** More than any of these cases records: a reading that asks for this many is not cut short. */
+const PLENTY = 100;
+
 /**
  * What the application relies on from any store of the work. Every implementation runs this suite:
- * the one in memory used by tests, and the one on disk.
+ * the one in memory used by tests, and the one on disk. `again` answers the store as a process that
+ * starts again finds it: what was recorded in the one it is given, and nothing kept in memory.
  */
-export function describeWorkStore(name: string, open: () => Awaitable<WorkStore>): void {
+export function describeWorkStore(
+  name: string,
+  open: () => Awaitable<WorkStore>,
+  again: (store: WorkStore) => Awaitable<WorkStore>,
+): void {
+  describe(`${name}, as a log that is followed`, () => {
+    it("gives the events of a project after a cursor, in the order they were recorded across its streams", async () => {
+      const store = await open();
+      await store.transaction((tx) => tx.append([event("stream-b", 1), event("stream-a", 1)]));
+      await store.transaction((tx) => tx.append([event("stream-b", 2)]));
+      const all = await store.transaction((tx) => tx.eventsAfter(origin, START_OF_LOG, PLENTY));
+      expect(all.map((placed) => placed.event)).toEqual([
+        event("stream-b", 1),
+        event("stream-a", 1),
+        event("stream-b", 2),
+      ]);
+      const [first, second, third] = all.map((placed) => placed.cursor);
+      expect(first).toBeGreaterThan(START_OF_LOG);
+      expect(second).toBeGreaterThan(first ?? Number.NaN);
+      expect(third).toBeGreaterThan(second ?? Number.NaN);
+      const later = await store.transaction((tx) => tx.eventsAfter(origin, first ?? START_OF_LOG, PLENTY));
+      expect(later).toEqual(all.slice(1));
+      await store.close();
+    });
+
+    it("gives at most as many as it is asked for, and the rest after the cursor of the last one it gave", async () => {
+      const store = await open();
+      await store.transaction((tx) =>
+        tx.append([event("stream-a", 1), event("stream-a", 2), event("stream-a", 3)]),
+      );
+      const some = await store.transaction((tx) => tx.eventsAfter(origin, START_OF_LOG, 2));
+      expect(some.map((placed) => placed.event)).toEqual([event("stream-a", 1), event("stream-a", 2)]);
+      const last = some.at(-1)?.cursor ?? START_OF_LOG;
+      const rest = await store.transaction((tx) => tx.eventsAfter(origin, last, 2));
+      expect(rest.map((placed) => placed.event)).toEqual([event("stream-a", 3)]);
+      await store.close();
+    });
+
+    it("gives nothing after the cursor of the last event until something is recorded, and then only that", async () => {
+      const store = await open();
+      await store.transaction((tx) => tx.append([event("stream-a", 1)]));
+      const [read] = await store.transaction((tx) => tx.eventsAfter(origin, START_OF_LOG, PLENTY));
+      const seen = read?.cursor ?? START_OF_LOG;
+      expect(await store.transaction((tx) => tx.eventsAfter(origin, seen, PLENTY))).toEqual([]);
+      await store.transaction((tx) => tx.append([event("stream-a", 2)]));
+      const next = await store.transaction((tx) => tx.eventsAfter(origin, seen, PLENTY));
+      expect(next.map((placed) => placed.event)).toEqual([event("stream-a", 2)]);
+      await store.close();
+    });
+
+    it("gives nothing of another project or of another organization, whatever was recorded in between", async () => {
+      const store = await open();
+      await store.transaction((tx) =>
+        tx.append([
+          event("stream-a", 1),
+          rivalEvent("stream-r", 1),
+          blogEvent("stream-c", 1),
+          event("stream-a", 2),
+        ]),
+      );
+      const eventsOf = async (of: typeof origin) =>
+        (await store.transaction((tx) => tx.eventsAfter(of, START_OF_LOG, PLENTY))).map(
+          (placed) => placed.event,
+        );
+      expect(await eventsOf(origin)).toEqual([event("stream-a", 1), event("stream-a", 2)]);
+      expect(await eventsOf({ organization, project: blog })).toEqual([blogEvent("stream-c", 1)]);
+      expect(await eventsOf({ organization: rival, project })).toEqual([rivalEvent("stream-r", 1)]);
+      expect(await eventsOf({ organization: rival, project: blog })).toEqual([]);
+      await store.close();
+    });
+
+    it("says where the log ends: at its start when nothing was recorded, then at the last event of any project", async () => {
+      const store = await open();
+      expect(await store.transaction((tx) => tx.lastCursor())).toBe(START_OF_LOG);
+      await store.transaction((tx) => tx.append([event("stream-a", 1), event("stream-a", 2)]));
+      const own = await store.transaction((tx) => tx.eventsAfter(origin, START_OF_LOG, PLENTY));
+      expect(await store.transaction((tx) => tx.lastCursor())).toBe(own.at(-1)?.cursor);
+      await store.transaction((tx) => tx.append([blogEvent("stream-c", 1)]));
+      const end = await store.transaction((tx) => tx.lastCursor());
+      expect(end).toBeGreaterThan(own.at(-1)?.cursor ?? Number.NaN);
+      expect(await store.transaction((tx) => tx.eventsAfter(origin, end, PLENTY))).toEqual([]);
+      await store.close();
+    });
+
+    it("names the same places after a process starts again, and goes on from them", async () => {
+      const first = await open();
+      await first.transaction((tx) => tx.append([event("stream-a", 1), blogEvent("stream-c", 1)]));
+      await first.transaction((tx) => tx.append([event("stream-a", 2)]));
+      const before = await first.transaction((tx) => tx.eventsAfter(origin, START_OF_LOG, PLENTY));
+      const end = await first.transaction((tx) => tx.lastCursor());
+
+      const store = await again(first);
+      expect(await store.transaction((tx) => tx.eventsAfter(origin, START_OF_LOG, PLENTY))).toEqual(before);
+      expect(await store.transaction((tx) => tx.lastCursor())).toBe(end);
+      await store.transaction((tx) => tx.append([event("stream-a", 3)]));
+      const after = await store.transaction((tx) => tx.eventsAfter(origin, end, PLENTY));
+      expect(after.map((placed) => placed.event)).toEqual([event("stream-a", 3)]);
+      expect(after[0]?.cursor).toBeGreaterThan(end);
+      await store.close();
+    });
+  });
+
   describe(`${name}, as a store of the work`, () => {
     it("gives back the events of a stream in order, exactly as they were given", async () => {
       const store = await open();

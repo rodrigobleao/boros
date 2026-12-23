@@ -1,5 +1,7 @@
 export type { Candidate } from "./candidate.ts";
 export type { ChangeRecord, ChangeRecords } from "./change-record.ts";
+export { type Cursor, CursorSchema, type PlacedEvent, START_OF_LOG } from "./cursor.ts";
+export { type Board, boardOf, endOfLog, eventsAfter } from "./follow.ts";
 export {
   type Asked,
   type Asker,
@@ -19,7 +21,9 @@ export {
 export type { CommandResult } from "./handle-command.ts";
 export { stateOf } from "./history.ts";
 export { type Inbox, takeIn, type WaitingRequest } from "./inbox.ts";
+export { type Label, labelOf } from "./label.ts";
 export { type Notice, NoticeSchema } from "./notice.ts";
+export { outlineOf, outlinesOf, type ProjectOutline, ProjectOutlineSchema } from "./outline.ts";
 export type {
   AgentRuntime,
   Application,
@@ -53,6 +57,14 @@ export {
   ProjectConfigSchema,
 } from "./project.ts";
 export { type Proposed, propose } from "./propose.ts";
+export {
+  type Quotas,
+  type QuotaWindow,
+  QuotaWindowSchema,
+  quotasOf,
+  type RuntimeQuota,
+  RuntimeQuotaSchema,
+} from "./quota.ts";
 export type { RemoteChecks } from "./remote-checks.ts";
 export { reportOf, type WorkReport, WorkReportSchema } from "./report.ts";
 export { reviewBriefOf } from "./review-brief.ts";
@@ -73,6 +85,14 @@ export {
   RunRequestSchema,
   RunVerdictSchema,
 } from "./run-contract.ts";
+export {
+  type Running,
+  type Service,
+  ServiceSchema,
+  type Standing,
+  serviceOf,
+  standingOf,
+} from "./service.ts";
 export type { Steering } from "./steer.ts";
 export { type WorkSummary, WorkSummarySchema } from "./summary.ts";
 export { saidBy, type Troubles } from "./troubles.ts";

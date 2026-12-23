@@ -6,6 +6,7 @@ import {
   type CommandResult,
   type ProjectConfig,
   ProjectConfigSchema,
+  quotasOf,
   reportOn,
   type Steering,
   streamOf,
@@ -188,7 +189,7 @@ const COMMANDS: Readonly<Record<string, (asked: Asked) => Promise<number>>> = {
     return EXIT_OK;
   },
   async quota({ app }) {
-    for (const line of await quotaLines(app.policy.routes.implement.runtime)) say(line);
+    for (const line of quotaLines(await quotasOf(app))) say(line);
     return EXIT_OK;
   },
   serve: ({ asked, app }) => serveUntilTold(asked, app),
