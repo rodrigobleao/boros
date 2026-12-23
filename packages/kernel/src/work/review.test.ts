@@ -58,7 +58,8 @@ describe("a change, step by step", () => {
         tier: "T2",
         route: { runtime: "scripted" },
         intent: "a request",
-        steps: ["Add the file"],
+        steps: [{ title: "Add the file", instructions: "Write it." }],
+        assumptions: [],
         judges: { checks: ["package.json"], tests: [] },
       },
     ]);

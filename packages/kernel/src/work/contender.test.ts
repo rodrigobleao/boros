@@ -159,6 +159,7 @@ describe("what the ladder writes down", () => {
       status: "ready",
       intent: "a request",
       plan: TWO_STEPS,
+      assumptions: [],
       step: 0,
       attempt: 1,
       spentMicroUsd: 0,

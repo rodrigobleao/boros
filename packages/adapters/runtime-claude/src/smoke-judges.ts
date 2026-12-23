@@ -84,7 +84,12 @@ function check(what: string, holds: boolean): void {
 const stream = StreamIdSchema.parse("smoke");
 const opening = reviewBriefOf({
   intent: "Tidy the code of the price. Nothing about what a customer pays may change.",
-  steps: ["Tidy the price"],
+  steps: [
+    {
+      title: "Tidy the price",
+      instructions: "Make the code of the price easier to read. Keep what it returns.",
+    },
+  ],
   tier: "T2",
   trunk: "main",
   gates: [{ name: "tests", command: ["node", "price.test.mjs"], timeoutMs: GATE_TIMEOUT_MS, certain: false }],

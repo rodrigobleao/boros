@@ -342,10 +342,12 @@ the change a risk tier, from the paths and the size, with the rules of the polic
   it comes back still empty, the whole request is asked about again, and not only what was found.
   When such a stream reaches the trunk, `boros status`, the notice, the summary and the report say
   that the request already held and nothing was changed, and not only that it merged.
-- From that tier on, another model reads it first. The reviewer may change nothing, and only a finding
-  with evidence sends the work back. The fix is read again against those findings, and a review after
-  an approval, as when a clash at the trunk was settled, reads the whole change again. After the rounds of
-  the policy the work goes once to the strongest model, and then the stream is parked.
+- From that tier on, another model reads it first, against the request, the title and the instructions
+  of each step, and what the planner took for granted. The reviewer may change nothing, and only a
+  finding with evidence sends the work back. The fix is read again against those findings, and a
+  review after an approval, as when a clash at the trunk was settled, reads the whole change again.
+  After the rounds of the policy the work goes once to the strongest model, and then the stream is
+  parked.
 - What enters the trunk by itself is said before the work, never during it: a request may name the
   tier with `autonomy`, lower or higher than the policy, and `risk.autonomy` of the policy says it for
   a request that names none. A change above that is done, read by the reviewer when its tier asks for

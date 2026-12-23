@@ -13,7 +13,12 @@ import {
 } from "../shared/ids.ts";
 import { InstantSchema } from "../shared/instant.ts";
 import { PlaceSchema } from "../work/place.ts";
-import { CommitIdSchema, PlanSchema } from "../work/plan.ts";
+import {
+  CommitIdSchema,
+  MAX_REVIEWED_INSTRUCTIONS_CHARS,
+  MAX_TITLE_CHARS,
+  PlanSchema,
+} from "../work/plan.ts";
 
 /** Generators of valid kernel values for property tests. Each one goes through the real schema. */
 
@@ -67,6 +72,23 @@ export const step = fc.record({
 });
 
 export const plan = fc.array(step, { minLength: 1, maxLength: 4 }).map((steps) => PlanSchema.parse(steps));
+
+/** Instructions around what a review is shown of them: one shorter, as long, one longer, or far longer. */
+const aroundTheCut = fc.oneof(
+  fc.integer({ min: -1, max: 1 }).map((by) => "x".repeat(MAX_REVIEWED_INSTRUCTIONS_CHARS + by)),
+  fc.string({ minLength: MAX_REVIEWED_INSTRUCTIONS_CHARS, maxLength: 2 * MAX_REVIEWED_INSTRUCTIONS_CHARS }),
+);
+
+/** A plan whose steps may ask more than a review is shown of them, with titles as long as they may be. */
+export const wordyPlan = fc
+  .array(
+    fc.record({
+      title: fc.string({ minLength: 1, maxLength: MAX_TITLE_CHARS }),
+      instructions: fc.oneof(fc.string({ minLength: 1, maxLength: 80 }), aroundTheCut),
+    }),
+    { minLength: 1, maxLength: 4 },
+  )
+  .map((steps) => PlanSchema.parse(steps));
 
 /** A policy with the defaults, and a runtime that exists only in tests. */
 export const TEST_POLICY = PolicySchema.parse({ routes: { implement: { runtime: "scripted" } } });
