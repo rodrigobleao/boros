@@ -10,6 +10,14 @@ export const READING_EVERY_MS = MS_PER_MINUTE;
 /** What the trouble of a reading that failed outright is about: the readings, whatever the project. */
 const THE_READINGS = "the readings of what is asked";
 
+/**
+ * A problem of one project, as it is told: the project is named inside the sentence. A bare
+ * `<id>: ` before it would read as the name of the program, and the id of a project may be boros.
+ */
+export function inTheProject(project: { readonly id: string }, problem: string): string {
+  return `In the project ${project.id}: ${problem}`;
+}
+
 /** How often a round comes, and who is told when one opened streams, so that the work on them starts. */
 export type Pace = { readonly everyMs: number; readonly onOpened: () => void };
 
@@ -64,7 +72,7 @@ export class Readings {
     for (const project of this.app.projects.all()) {
       const intake = await takeIn(this.app, project);
       opened += intake.opened.length;
-      const wrong = intake.problems.map((problem) => `${project.id}: ${problem}`);
+      const wrong = intake.problems.map((problem) => inTheProject(project, problem));
       this.app.troubles.tell(`what is asked of the project ${project.id}`, wrong);
     }
     return opened;

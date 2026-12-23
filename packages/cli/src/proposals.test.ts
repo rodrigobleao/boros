@@ -6,7 +6,8 @@ import { PROPOSING_EVERY_MS, Proposals } from "./proposals.ts";
 
 const PARKED = "parked: broken, attempts_exhausted, 1 time. The last time: The gate tests failed.";
 const one = [proposal("one", [PARKED]), proposal("opinion", [])];
-const DROPPED = "shop: The proposal improve-opinion was dropped: it quotes no fact of what boros measured.";
+const DROPPED =
+  "In the project shop: The proposal improve-opinion was dropped: it quotes no fact of what boros measured.";
 
 /** An application that works on the shop, whose log tells of a parked stream, and on a blog that asks for nothing. */
 async function staged(proposals: unknown[] = one) {
@@ -48,7 +49,7 @@ describe("a look of boros at the work of its projects", () => {
       expect(troubles.told).toEqual([
         {
           about: "what boros proposes for the project shop",
-          wrong: [`shop: No proposal was made. ${heard}`],
+          wrong: [`In the project shop: No proposal was made. ${heard}`],
         },
         { about: "what boros proposes for the project blog", wrong: [] },
       ]);

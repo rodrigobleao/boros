@@ -223,7 +223,7 @@ describe("a project whose work is asked in the issues of its repository", () => 
       }
 
       expect(said.mock.calls.map(([line]) => line)).toEqual([
-        `boros: shop: What is asked of the project could not be read. GitHub answered 401 to GET /repos/${REPOSITORY}/issues?state=open&labels=boros&sort=created&direction=desc&per_page=100&page=1: Bad credentials\n`,
+        `boros: In the project shop: What is asked of the project could not be read. GitHub answered 401 to GET /repos/${REPOSITORY}/issues?state=open&labels=boros&sort=created&direction=desc&per_page=100&page=1: Bad credentials\n`,
       ]);
       expect(await fileAt(remote, "main", "page.txt")).toBe("a page");
     },

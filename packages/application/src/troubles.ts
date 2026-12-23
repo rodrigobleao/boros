@@ -8,7 +8,8 @@
 export interface Troubles {
   /**
    * Takes everything that is wrong right now with one thing, each trouble in words that stand by
-   * themselves, and nothing when all is well with it again. `about` names the thing, the same way
+   * themselves, and nothing when all is well with it again. The words never start with the name of
+   * the program: whoever stands behind the port puts it there. `about` names the thing, the same way
    * every time: the map of a project, the work of this boros. It is told again at every pass,
    * whether or not anything changed, and whoever stands behind the port says each trouble once
    * for as long as it lasts, and again when it was over and came back. Telling never fails.

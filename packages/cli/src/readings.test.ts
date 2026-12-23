@@ -48,7 +48,7 @@ describe("a reading of what is asked of the projects", () => {
     };
 
     expect(await readings.read()).toBe(1);
-    expect(said).toEqual([`shop: ${AWAY}`]);
+    expect(said).toEqual([`In the project shop: ${AWAY}`]);
   });
 
   it("says once what stays wrong, and says it again when it went away and came back", async () => {
@@ -59,13 +59,13 @@ describe("a reading of what is asked of the projects", () => {
     };
     await readings.read();
     await readings.read();
-    expect(said).toEqual([`shop: ${AWAY}`]);
+    expect(said).toEqual([`In the project shop: ${AWAY}`]);
 
     away = false;
     await readings.read();
     away = true;
     await readings.read();
-    expect(said).toEqual([`shop: ${AWAY}`, `shop: ${AWAY}`]);
+    expect(said).toEqual([`In the project shop: ${AWAY}`, `In the project shop: ${AWAY}`]);
   });
 
   it("says what is newly wrong while something else stays wrong", async () => {
@@ -79,7 +79,7 @@ describe("a reading of what is asked of the projects", () => {
     await readings.read();
     await readings.read();
 
-    expect(said).toEqual([`shop: ${AWAY}`, `blog: ${AWAY}`]);
+    expect(said).toEqual([`In the project shop: ${AWAY}`, `In the project blog: ${AWAY}`]);
   });
 });
 
@@ -204,7 +204,7 @@ describe("readings at a pace", () => {
     pace.stop();
 
     expect(troubles.told).toEqual([
-      { about: "what is asked of the project shop", wrong: [`shop: ${AWAY}`] },
+      { about: "what is asked of the project shop", wrong: [`In the project shop: ${AWAY}`] },
       { about: "what is asked of the project blog", wrong: [] },
       { about: "the readings of what is asked", wrong: [] },
     ]);

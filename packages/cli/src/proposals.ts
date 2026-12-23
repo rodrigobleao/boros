@@ -1,6 +1,6 @@
 import { type Application, propose, saidBy } from "@boros/application";
 import { MINUTES_PER_HOUR, MS_PER_MINUTE } from "@boros/kernel";
-import { atAPace } from "./readings.ts";
+import { atAPace, inTheProject } from "./readings.ts";
 
 /**
  * How often boros looks at the work of its projects while it serves, to propose what to improve. A
@@ -34,7 +34,7 @@ export class Proposals {
         problems: [`No proposal was made. ${saidBy(failure)}`],
       }));
       opened += proposed.opened.length;
-      const wrong = proposed.problems.map((problem) => `${project.id}: ${problem}`);
+      const wrong = proposed.problems.map((problem) => inTheProject(project, problem));
       this.app.troubles.tell(`what boros proposes for the project ${project.id}`, wrong);
     }
     return opened;

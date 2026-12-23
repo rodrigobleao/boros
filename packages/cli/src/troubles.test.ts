@@ -133,7 +133,25 @@ describe("what boros writes on its error output, word for word", () => {
     await readings.read();
 
     expect(written).toEqual([
-      "boros: shop: What is asked of the project could not be read. The place is away.\n",
+      "boros: In the project shop: What is asked of the project could not be read. The place is away.\n",
     ]);
+  });
+
+  it("for a project whose id is boros: the line starts with the name of boros once", async () => {
+    const written = errorOutput();
+    const inbox = new FakeInbox();
+    inbox.onWaiting = () => {
+      throw new Error("The place is away.");
+    };
+    const project = ProjectConfigSchema.parse({ ...TEST_PROJECT, id: "boros" });
+    await new Readings(testApplication({ project, inbox, troubles: new TroublesSaidOnce() })).read();
+
+    expect(written).toEqual([
+      "boros: In the project boros: What is asked of the project could not be read. The place is away.\n",
+    ]);
+    for (const line of written) {
+      expect(String(line).startsWith("boros: ")).toBe(true);
+      expect(String(line).startsWith("boros: boros: ")).toBe(false);
+    }
   });
 });
