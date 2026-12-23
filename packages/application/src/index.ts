@@ -73,5 +73,6 @@ export {
 } from "./run-contract.ts";
 export type { Steering } from "./steer.ts";
 export { type WorkSummary, WorkSummarySchema } from "./summary.ts";
+export { saidBy, type Troubles } from "./troubles.ts";
 export { Turns } from "./turns.ts";
 export type { VendorRuntime } from "./vendor-runtime.ts";

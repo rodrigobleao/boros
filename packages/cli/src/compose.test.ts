@@ -86,7 +86,7 @@ describe("a project that asks for the map that boros makes, with real git", () =
   );
 
   it(
-    "says on the error output why a map could not be made, once, and fails for whoever asked",
+    "says on the error output why a map could not be made, once, and its planner goes without one",
     async () => {
       const written: unknown[] = [];
       vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
@@ -94,22 +94,26 @@ describe("a project that asks for the map that boros makes, with real git", () =
         return true;
       });
       const project = ProjectConfigSchema.parse({ ...installed.project, codeMap: "builtin" });
-      const app = compose({ ...installed, project });
+      const real = compose({ ...installed, project });
+      // A maker of maps that finds no workspace, as when the folder of the stream is gone.
+      const ghost = StreamIdSchema.parse("ghost");
+      const codeMap: Application["codeMap"] = {
+        describe: (asked) =>
+          real.codeMap.describe({ ...asked, workspace: { ...asked.workspace, stream: ghost } }),
+      };
+      const { app, requests } = watched({ ...real, codeMap });
       try {
-        // A stream that boros never made a workspace for, in a folder that is there.
-        const workspace = { stream: StreamIdSchema.parse("ghost"), path: installed.folder };
-        const asked = { project, workspace, maxChars: 6_000 };
-        await expect(app.codeMap.describe(asked)).rejects.toThrow(
-          "The workspace of the stream ghost is missing.",
-        );
-        await expect(app.codeMap.describe(asked)).rejects.toThrow(
-          "The workspace of the stream ghost is missing.",
-        );
+        for (const name of ["books", "maps"]) {
+          await submit(app, project, RequestSchema.parse({ stream: name, intent }));
+          await work(app, installed.dataDir);
+        }
+        expect(requests.filter((request) => request.purpose === "plan")).toHaveLength(2);
+        for (const request of requests) expect(request.brief.opening).not.toContain("A map of the project");
         expect(written).toEqual([
           "boros: the map of the project shop could not be made, and its planner goes without one: The workspace of the stream ghost is missing.\n",
         ]);
       } finally {
-        await app.store.close();
+        await real.store.close();
       }
     },
     TIMEOUT_MS,

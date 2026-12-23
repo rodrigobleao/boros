@@ -3,6 +3,7 @@ import { clipTo } from "./ask-runtime.ts";
 import { type Asker, recordRequest } from "./front.ts";
 import type { Application, WorkTransaction } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
+import { saidBy } from "./troubles.ts";
 
 /**
  * A request for work as it waits in a place outside boros, such as an issue of a repository. It is
@@ -71,11 +72,6 @@ export function intentOf(request: Pick<WaitingRequest, "title" | "body">): strin
   const title = request.title.trim();
   const whole = body === "" ? title : `${title}${AFTER_TITLE}${body}`;
   return IntentSchema.parse(clipTo(whole, MAX_INTENT_CHARS));
-}
-
-/** What a failure said, whatever was thrown. */
-function saidBy(failure: unknown): string {
-  return failure instanceof Error ? failure.message : String(failure);
 }
 
 /** What became of a request: whether its stream is the one it opened, and whether it opened it just now. */

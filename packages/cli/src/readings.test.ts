@@ -3,12 +3,14 @@ import {
   directoryOf,
   FakeInbox,
   historyOf,
+  RecordedTroubles,
   TEST_PROJECT,
   testApplication,
   waitingRequest,
 } from "@boros/application/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { READING_EVERY_MS, Readings } from "./readings.ts";
+import { TroublesSaidOnce } from "./troubles.ts";
 
 const BLOG = ProjectConfigSchema.parse({ ...TEST_PROJECT, id: "blog" });
 const books = waitingRequest(1, "Sell books");
@@ -18,9 +20,10 @@ const posts = waitingRequest(3, "Write posts");
 /** An application that works on the shop and on the blog, the inbox they are asked in, and what was said. */
 function staged() {
   const inbox = new FakeInbox();
-  const app = { ...testApplication({ inbox }), projects: directoryOf(TEST_PROJECT, BLOG) };
   const said: string[] = [];
-  return { inbox, app, said, readings: new Readings(app, (line) => said.push(line)) };
+  const troubles = new TroublesSaidOnce((line) => said.push(line));
+  const app = { ...testApplication({ inbox, troubles }), projects: directoryOf(TEST_PROJECT, BLOG) };
+  return { inbox, app, said, readings: new Readings(app) };
 }
 
 const AWAY = "What is asked of the project could not be read. The place is away.";
@@ -175,7 +178,7 @@ describe("readings at a pace", () => {
         },
       };
       let told = 0;
-      const pace = new Readings({ ...app, store }, (line) => said.push(line)).every(1_000, () => {
+      const pace = new Readings({ ...app, store }).every(1_000, () => {
         told += 1;
       });
       await vi.advanceTimersByTimeAsync(0);
@@ -189,6 +192,44 @@ describe("readings at a pace", () => {
     },
   );
 
+  it("tell at each reading what is wrong with what is asked of each project, and then with the readings", async () => {
+    const inbox = new FakeInbox();
+    inbox.onWaiting = (project) => {
+      if (project.id === "shop") throw new Error("The place is away.");
+    };
+    const troubles = new RecordedTroubles();
+    const app = { ...testApplication({ inbox, troubles }), projects: directoryOf(TEST_PROJECT, BLOG) };
+    const pace = new Readings(app).every(1_000, () => {});
+    await vi.advanceTimersByTimeAsync(0);
+    pace.stop();
+
+    expect(troubles.told).toEqual([
+      { about: "what is asked of the project shop", wrong: [`shop: ${AWAY}`] },
+      { about: "what is asked of the project blog", wrong: [] },
+      { about: "the readings of what is asked", wrong: [] },
+    ]);
+  });
+
+  it("say once that the readings fail outright for as long as they do, and again when they went well in between", async () => {
+    const { inbox, app, said } = staged();
+    inbox.ask(TEST_PROJECT, books);
+    let broken = true;
+    const store: WorkStore = {
+      close: () => {},
+      transaction: (work) => (broken ? Promise.reject(new Error("locked")) : app.store.transaction(work)),
+    };
+    const pace = new Readings({ ...app, store }).every(1_000, () => {});
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(said).toEqual(["locked"]);
+
+    broken = false;
+    await vi.advanceTimersByTimeAsync(1_000);
+    broken = true;
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(said).toEqual(["locked", "locked"]);
+    pace.stop();
+  });
+
   it("say nothing of a reading that failed after they were stopped", async () => {
     const { inbox, app, said } = staged();
     inbox.ask(TEST_PROJECT, books);
@@ -200,7 +241,7 @@ describe("readings at a pace", () => {
           fail = reject;
         }),
     };
-    const pace = new Readings({ ...app, store }, (line) => said.push(line)).every(1_000, () => {});
+    const pace = new Readings({ ...app, store }).every(1_000, () => {});
     await vi.advanceTimersByTimeAsync(0);
     pace.stop();
     fail("The database was closed.");

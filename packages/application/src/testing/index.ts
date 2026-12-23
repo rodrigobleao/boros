@@ -26,4 +26,5 @@ export {
 } from "./requests.ts";
 export { describeAgentRuntime, type RuntimeUnderTest, runRequest } from "./runtime-contract.ts";
 export { describeWorkStore } from "./store-contract.ts";
+export { RecordedTroubles } from "./troubles.ts";
 export { describeVendorRuntime } from "./vendor-runtime-contract.ts";

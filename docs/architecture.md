@@ -182,6 +182,16 @@ being wrong, and it should cost a stream neither an attempt nor, after a rebase,
 trunk. A refusal that did not repeat stays in the log with what the check printed, is counted by the
 report, and is shown to whoever reviews the change, who judges whether the change is behind it.
 
+## What goes wrong and stops no work
+
+Some things go wrong and stop no work: a notice that nobody received after three tries, a map that
+could not be made, a place where work is asked that could not be read, a failure of the work of a boros
+that serves. No stream waits for them and no event tells of them, so the application says them through
+a port of their own, `Troubles`. It tells everything that is wrong with one thing at that moment, at
+every pass, and nothing when all is well with it again. One adapter stands behind it, in the command
+line: it writes each trouble on the error output of boros once for as long as it lasts, and again when
+it was over and came back. It is not a log: what went well, and what boros is doing, are not said there.
+
 ## Before the trunk
 
 When the last step of a stream is committed, boros lists what the stream changed and the kernel gives

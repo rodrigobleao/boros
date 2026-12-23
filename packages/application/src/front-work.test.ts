@@ -8,6 +8,7 @@ import { type FakeEnding, TEST_POLICY, TEST_PROJECT, testApplication } from "./t
 import { FakeInbox, waitingRequest } from "./testing/inbox.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
 import { oneStep, until } from "./testing/requests.ts";
+import { RecordedTroubles } from "./testing/troubles.ts";
 
 const ana: Asker = { project: TEST_PROJECT, actor: { kind: "person", id: ActorIdSchema.parse("ana") } };
 
@@ -118,56 +119,70 @@ describe("working until told to stop", () => {
   });
 });
 
-/** An application whose store fails for as long as a test says it is broken. */
-function breakable() {
+/** An application whose store fails for as long as a test says it is broken, and the troubles it tells. */
+function breakable(gone: unknown = new Error("The store is gone.")) {
   const store = new MemoryStore();
   const state = { broken: false };
   const breaking: WorkStore = {
     close: nothing,
-    transaction: (work) =>
-      state.broken ? Promise.reject(new Error("The store is gone.")) : store.transaction(work),
+    transaction: (work) => (state.broken ? Promise.reject(gone) : store.transaction(work)),
   };
-  return { app: testApplication({ store: breaking }), state };
+  const troubles = new RecordedTroubles();
+  return { app: testApplication({ store: breaking, troubles }), state, troubles };
 }
 
 describe("a failure of the work", () => {
-  it("ends the work, with what failed, when nobody is told of failures", async () => {
-    const { app, state } = breakable();
-    const waits: unknown[] = [];
-    const working = workUntilTold(app, {
-      before: () => {
-        state.broken = true;
-      },
-      wait: (ms) => waits.push(ms) < 0,
-    });
+  it.each([[undefined], ["ends" as const]])(
+    "ends the work, with what failed, when it is not said to go on (%s): no trouble is told",
+    async (afterFailure) => {
+      const { app, state, troubles } = breakable();
+      const waits: unknown[] = [];
+      const working = workUntilTold(app, {
+        before: () => {
+          state.broken = true;
+        },
+        wait: (ms) => waits.push(ms) < 0,
+        ...(afterFailure === undefined ? {} : { afterFailure }),
+      });
 
-    await expect(working).rejects.toThrow("The store is gone.");
-    expect(waits).toEqual([]);
-  });
+      await expect(working).rejects.toThrow("The store is gone.");
+      expect(waits).toEqual([]);
+      expect(troubles.told).toEqual([]);
+    },
+  );
 
-  it("is told, and the work goes on to the next wait and works again when it is said to", async () => {
-    const { app, state } = breakable();
-    await askForWork(app, ana, requestFor(books));
-    const failures: unknown[] = [];
-    const waits: unknown[] = [];
+  it.each([
+    ["an error", new Error("The store is gone."), "The store is gone."],
+    ["something that is no error", "gone", "gone"],
+  ])(
+    "that is %s is told as a trouble of the work, which goes on to the next wait and works again when it is said to",
+    async (_what, gone, heard) => {
+      const { app, state, troubles } = breakable(gone);
+      await askForWork(app, ana, requestFor(books));
+      const waits: unknown[] = [];
 
-    await workUntilTold(app, {
-      before: () => {
-        state.broken = true;
-      },
-      wait: (ms) => {
-        waits.push(ms);
-        const mended = state.broken;
-        state.broken = false;
-        return mended;
-      },
-      onFailure: (failure) => failures.push(failure),
-    });
+      await workUntilTold(app, {
+        before: () => {
+          state.broken = true;
+        },
+        wait: (ms) => {
+          waits.push(ms);
+          const mended = state.broken;
+          state.broken = false;
+          return mended;
+        },
+        afterFailure: "goesOn",
+      });
 
-    expect(failures).toEqual([new Error("The store is gone."), new Error("The store is gone.")]);
-    expect(waits).toEqual([undefined, undefined]);
-    expect(await statusOf(app)).toBe("merged");
-  });
+      // Both halves of the round failed, and the round that follows the mending says that all is well.
+      expect(troubles.told).toEqual([
+        { about: "the work", wrong: [heard, heard] },
+        { about: "the work", wrong: [] },
+      ]);
+      expect(waits).toEqual([undefined, undefined]);
+      expect(await statusOf(app)).toBe("merged");
+    },
+  );
 });
 
 /** A signal as an entry point hands one: what it answered settles each time it is raised. */

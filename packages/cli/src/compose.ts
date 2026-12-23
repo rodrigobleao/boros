@@ -14,7 +14,6 @@ import { ProcessRuntime } from "@boros/runtime-process";
 import { sandboxFor } from "@boros/sandbox-srt";
 import { SqliteStore } from "@boros/store-sqlite";
 import { GitWorkspaces } from "@boros/workspace-git";
-import { sayingWhy } from "./code-map.ts";
 import { DATABASE_FILE, EVIDENCE_FOLDER, RUNS_FOLDER, WORKSPACES_FOLDER } from "./constants.ts";
 import { withGitHub } from "./issues.ts";
 import {
@@ -24,6 +23,7 @@ import {
   readableOnThisMachine,
   type Settings,
 } from "./settings.ts";
+import { TroublesSaidOnce } from "./troubles.ts";
 
 /** The entry point of the process that carries out one run. */
 const RUNNER_MAIN = fileURLToPath(new URL("./runner-main.ts", import.meta.url));
@@ -91,7 +91,8 @@ export function compose({ dataDir, project, others, settings }: Installation): A
     gates,
     underWay: underWayOf(runtime, gates),
     ...withGitHub(new WebhookNotifier()),
-    codeMap: sayingWhy(codeMap),
+    codeMap,
+    troubles: new TroublesSaidOnce(),
     skills: { plan: skill("plan"), implement: skill("implement"), review: skill("review") },
     isolation,
   };

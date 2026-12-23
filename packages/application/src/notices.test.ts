@@ -3,6 +3,7 @@ import { NoticeSchema } from "./notice.ts";
 import { runUntilIdle } from "./run.ts";
 import { testApplication } from "./testing/fakes.ts";
 import { oneStep, open, plan, statusOf, stream, tell } from "./testing/requests.ts";
+import { RecordedTroubles } from "./testing/troubles.ts";
 
 describe("the end of a stream", () => {
   it("is told to the outside once, with what was asked, the commit and what the work consumed", async () => {
@@ -37,8 +38,9 @@ describe("the end of a stream", () => {
     expect(app.world.notices[0]).not.toHaveProperty("commit");
   });
 
-  it("is told again when the telling fails, under the same id, until it gets through", async () => {
-    const app = testApplication({});
+  it("is told again when the telling fails, under the same id, until it gets through: no trouble is told", async () => {
+    const troubles = new RecordedTroubles();
+    const app = testApplication({ troubles });
     let attempts = 0;
     app.world.onNotice = () => {
       if (++attempts < 3) throw new Error("the receiver is down");
@@ -48,6 +50,7 @@ describe("the end of a stream", () => {
 
     expect(attempts).toBe(3);
     expect(app.world.notices).toHaveLength(1);
+    expect(troubles.told).toEqual([]);
   });
 
   it("is given up after three tries, and changes nothing of the stream: the work is in the trunk", async () => {
@@ -64,6 +67,28 @@ describe("the end of a stream", () => {
     expect(app.world.notices).toEqual([]);
     expect(await statusOf(app, stream)).toEqual({ status: "merged", commit: app.world.trunk });
     expect(await app.store.transaction((tx) => tx.pendingEffects())).toEqual([]);
+  });
+
+  it("is said as a trouble when it is given up, once: of that one notice, with the stream and the last reason", async () => {
+    const troubles = new RecordedTroubles();
+    const app = testApplication({ troubles });
+    const ids: string[] = [];
+    app.world.onNotice = (notice) => {
+      ids.push(notice.id);
+      throw new Error(`the receiver is gone, try ${ids.length}`);
+    };
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    expect(ids).toHaveLength(3);
+    expect(troubles.told).toEqual([
+      {
+        about: `the effect ${ids[0]}`,
+        wrong: [
+          "The notice that the stream stream-1 is over was given up after 3 tries: the receiver is gone, try 3",
+        ],
+      },
+    ]);
   });
 
   it("is a document that its schema reads back whole, with the command that opened the stream", async () => {

@@ -6,6 +6,7 @@ import { type Death, mortal } from "./testing/deaths.ts";
 import { FakeWorld, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
 import { open, statusOf, stream } from "./testing/requests.ts";
+import { RecordedTroubles } from "./testing/troubles.ts";
 
 /** The project of the tests, asking for the map that boros makes by itself. */
 const mapped = ProjectConfigSchema.parse({ ...TEST_PROJECT, codeMap: "builtin" });
@@ -25,13 +26,14 @@ function briefWith(map: readonly string[]): string {
   ].join("\n\n");
 }
 
-/** Plans and delivers one request of a project, and answers the application it was done with. */
+/** Plans and delivers one request of a project, and answers the application it was done with and the troubles it told. */
 async function delivered(project = mapped, onMap?: FakeWorld["onMap"]) {
-  const app = testApplication({ project });
+  const troubles = new RecordedTroubles();
+  const app = testApplication({ project, troubles });
   if (onMap) app.world.onMap = onMap;
   await open(app, stream);
   await runUntilIdle(app);
-  return app;
+  return { ...app, told: troubles.told };
 }
 
 describe("a project that asks for a map", () => {
@@ -45,13 +47,15 @@ describe("a project that asks for a map", () => {
   });
 
   it("has it made once, from the workspace that was made ready for the planner, within a size", async () => {
-    const { world } = await delivered();
+    const { world, told } = await delivered();
 
     expect(world.maps).toEqual([
       { project: mapped, workspace: { stream, path: "memory://stream-1" }, maxChars: 6_000 },
     ]);
     expect(world.opened[0]).toBe("prepare stream-1");
     expect(world.log.slice(0, 3)).toEqual(["map stream-1", "plan stream-1", "run stream-1 step 0 attempt 1"]);
+    // A map that was made says that the trouble of the map of this project, if there was one, is over.
+    expect(told).toEqual([{ about: "the map of the project shop", wrong: [] }]);
   });
 
   it("has it given to the planner alone: not to whoever carries out a step", async () => {
@@ -89,6 +93,21 @@ describe("a map that cannot be made", () => {
     expect((await statusOf(app, stream)).status).toBe("merged");
   });
 
+  it("is said as a trouble of the map of that project, with why", async () => {
+    const { told } = await delivered(mapped, () => {
+      throw new Error("git is not there");
+    });
+
+    expect(told).toEqual([
+      {
+        about: "the map of the project shop",
+        wrong: [
+          "the map of the project shop could not be made, and its planner goes without one: git is not there",
+        ],
+      },
+    ]);
+  });
+
   it.each([
     ["nothing", ""],
     ["only empty space", " \n\t\n"],
@@ -103,6 +122,7 @@ describe("a project that asks for no map", () => {
     const app = await delivered(TEST_PROJECT);
 
     expect(app.world.maps).toEqual([]);
+    expect(app.told).toEqual([]);
     expect(app.world.log[0]).toBe("plan stream-1");
     expect(app.world.requests[0]?.brief.opening).toBe(briefWith([]));
     expect((await statusOf(app, stream)).status).toBe("merged");

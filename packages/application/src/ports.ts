@@ -22,6 +22,7 @@ import type { Notice } from "./notice.ts";
 import type { Container, GateSpec, ProjectConfig } from "./project.ts";
 import type { RemoteChecks } from "./remote-checks.ts";
 import type { EffectRef, Isolation, RunReport, RunRequest } from "./run-contract.ts";
+import type { Troubles } from "./troubles.ts";
 
 /** The clock, as a port: the application asks for the time and never reads it by itself. */
 export interface Clock {
@@ -78,7 +79,7 @@ export interface WorkTransaction {
   pendingEffects(): Awaitable<PendingEffect[]>;
   completeEffect(id: EffectId): Awaitable<void>;
   /** Notes that carrying out the effect failed, and answers how many times it has failed so far. */
-  countEffectFailure(id: EffectId, why: string): Awaitable<number>;
+  countEffectFailure(id: EffectId): Awaitable<number>;
   /** Every stream, in the order they were created. */
   streams(): Awaitable<StreamId[]>;
   /** The streams of one project, in the order they were created. */
@@ -303,6 +304,8 @@ export type Application = {
   readonly inbox: Inbox;
   /** The checks of a project that run where its remote is. */
   readonly checks: RemoteChecks;
+  /** Where boros says what went wrong and stopped no work. */
+  readonly troubles: Troubles;
   readonly skills: Skills;
   /** What every run may touch besides its own workspace. */
   readonly isolation: Isolation;

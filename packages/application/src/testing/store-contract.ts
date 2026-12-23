@@ -181,8 +181,8 @@ export function describeWorkStore(name: string, open: () => Awaitable<WorkStore>
       const store = await open();
       const pending = effect("effect-1", "stream-a");
       await store.transaction((tx) => tx.enqueue([pending]));
-      expect(await store.transaction((tx) => tx.countEffectFailure(pending.id, "no disk"))).toBe(1);
-      expect(await store.transaction((tx) => tx.countEffectFailure(pending.id, "no disk"))).toBe(2);
+      expect(await store.transaction((tx) => tx.countEffectFailure(pending.id))).toBe(1);
+      expect(await store.transaction((tx) => tx.countEffectFailure(pending.id))).toBe(2);
       expect(await store.transaction((tx) => tx.pendingEffects())).toEqual([pending]);
       await store.close();
     });

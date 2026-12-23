@@ -15,6 +15,7 @@ import { planBriefOf } from "./plan-brief.ts";
 import type { Application, PendingEffect, WorkspaceRef } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 import { PLAN_JSON_SCHEMA, PlanAnswerSchema, type RunEnding, type RunRequest } from "./run-contract.ts";
+import { saidBy } from "./troubles.ts";
 
 type PlanEffect = Extract<Effect, { kind: "PlanWork" }>;
 
@@ -66,21 +67,27 @@ function outcomeOf(app: Pick<Application, "clock" | "policy">, ending: RunEnding
 /**
  * The map of a project for its planner, when the project asks for one: made now, from the workspace
  * that the planner is about to read, and held to the size that was asked. A map that cannot be
- * made stops nothing. The planner goes without it, as for a project that asks for none, and
- * whoever stands behind the port says why: the application has nowhere to say it.
+ * made stops nothing. The planner goes without it, as for a project that asks for none, and why is
+ * said as a trouble of the map of that project, which is over once a map of it is made.
  */
 async function mapOf(
-  app: Pick<Application, "codeMap">,
+  app: Pick<Application, "codeMap" | "troubles">,
   project: ProjectConfig,
   workspace: WorkspaceRef,
 ): Promise<string | undefined> {
   if (project.codeMap === undefined) return undefined;
+  const about = `the map of the project ${project.id}`;
+  let map: string;
   try {
-    const map = (await app.codeMap.describe({ project, workspace, maxChars: MAX_MAP_CHARS })).trim();
-    return map === "" ? undefined : clipTo(map, MAX_MAP_CHARS);
-  } catch {
+    map = (await app.codeMap.describe({ project, workspace, maxChars: MAX_MAP_CHARS })).trim();
+  } catch (failure) {
+    app.troubles.tell(about, [
+      `${about} could not be made, and its planner goes without one: ${saidBy(failure)}`,
+    ]);
     return undefined;
   }
+  app.troubles.tell(about, []);
+  return map === "" ? undefined : clipTo(map, MAX_MAP_CHARS);
 }
 
 /** The request of a planning. The planner reads the repository in the workspace of the stream, as the trunk has it. */

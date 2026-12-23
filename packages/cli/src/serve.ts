@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import { type AccessFile, AccessFileSchema, createApi, mintToken, TokenAccess } from "@boros/api";
-import { type Application, type Clock, workUntilTold } from "@boros/application";
+import { type Application, type Clock, saidBy, workUntilTold } from "@boros/application";
 import { InstantSchema, MS_PER_DAY } from "@boros/kernel";
 import { parse, stringify } from "yaml";
 import { VERSION } from "./constants.ts";
@@ -11,6 +11,9 @@ import { Wakes } from "./wakes.ts";
 
 /** Only the owner of the file reads and writes it: it says who may call the API. */
 const ACCESS_FILE_MODE = 0o600;
+
+/** What the trouble of a request that boros failed to serve is about. */
+const THE_API = "the API";
 
 /** The address the API listens on when none is given: this machine only. */
 export const DEFAULT_LISTEN = "127.0.0.1:8787";
@@ -80,16 +83,18 @@ export async function serve(
     throw new Error(`The address to listen on is a host and a port, as in ${DEFAULT_LISTEN}.`);
   }
   const lock = await acquireInstanceLock(dataDir);
-  const report = (error: unknown) => {
-    process.stderr.write(`boros: ${error instanceof Error ? error.message : String(error)}\n`);
-  };
   const wakes = new Wakes();
   const server = createApi({
     app,
     access: new TokenAccess(access, app.clock),
     version: VERSION,
     onWork: () => wakes.wake(),
-    onFailure: report,
+    // Whoever asked is told nothing of why, so each request that failed is said: its trouble is
+    // over as soon as it is answered, and the next one is another.
+    onFailure: (failure) => {
+      app.troubles.tell(THE_API, [saidBy(failure)]);
+      app.troubles.tell(THE_API, []);
+    },
   });
   const door = Promise.withResolvers<Serving>();
   const working = workUntilTold(app, {
@@ -111,7 +116,8 @@ export async function serve(
     },
     wait: (ms) => wakes.wait(ms),
     asked: () => wakes.asked(),
-    onFailure: report,
+    // A boros that serves goes on after a failure of its work, which is told as a trouble.
+    afterFailure: "goesOn",
   });
   working.catch(door.reject);
   try {

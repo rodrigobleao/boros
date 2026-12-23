@@ -9,6 +9,7 @@ import {
   type FakeEnding,
   FakeInbox,
   MemoryStore,
+  RecordedTroubles,
   TEST_PROJECT,
   type TestApplication,
   testApplication,
@@ -19,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CLOCK } from "./compose.ts";
 import { LOCK_FILE } from "./constants.ts";
 import { type Serving, serve } from "./serve.ts";
+import { TroublesSaidOnce } from "./troubles.ts";
 
 /** How long a runtime of these tests is on hold, and how often a test looks whether something happened. */
 const HOLD_MS = 300;
@@ -58,9 +60,12 @@ function ask(stream: string): Promise<Response> {
 
 const merged = (app: TestApplication, stream: string) => app.world.log.includes(`merge ${stream}`);
 
-/** An application on the clock of the machine, whose first run finds its runtime on hold for a moment. */
+/**
+ * An application on the clock of the machine, whose first run finds its runtime on hold for a
+ * moment. It says its troubles as boros does, on the error output.
+ */
 function onHold(store: WorkStore = new MemoryStore()): TestApplication {
-  const app = testApplication({ store, clock: CLOCK });
+  const app = testApplication({ store, clock: CLOCK, troubles: new TroublesSaidOnce() });
   app.world.onRun = () =>
     app.world.requests.length > 1
       ? done
@@ -165,6 +170,40 @@ describe("a boros that serves", () => {
     await ask("maps");
     await until(() => merged(app, "books") && merged(app, "maps"));
   });
+
+  it("says on its error output each request that it failed to serve, and answers that it failed", async () => {
+    const said: string[] = [];
+    vi.spyOn(process.stderr, "write").mockImplementation((line) => said.push(String(line)) > 0);
+    // Only a request asks for an id here: the work, which has nothing to do, fails at nothing.
+    const ids = {
+      next: (): string => {
+        throw new Error("There are no ids left.");
+      },
+    };
+    // The troubles are said as boros says them, and written down as they were told.
+    const written = new RecordedTroubles();
+    const spoken = new TroublesSaidOnce();
+    const troubles = {
+      tell: (about: string, wrong: readonly string[]) => {
+        written.tell(about, wrong);
+        spoken.tell(about, wrong);
+      },
+    };
+    serving = await serve(testApplication({ ids, troubles }), dataDir, access, "127.0.0.1:0");
+
+    expect((await ask("books")).status).toBe(500);
+    expect(said).toEqual(["boros: There are no ids left.\n"]);
+    expect((await ask("books")).status).toBe(500);
+    expect(said).toEqual(["boros: There are no ids left.\n", "boros: There are no ids left.\n"]);
+    // Each request that failed is a trouble of the API that is over as soon as it is answered.
+    const failed = { about: "the API", wrong: ["There are no ids left."] };
+    expect(written.told.filter(({ about }) => about === "the API")).toEqual([
+      failed,
+      { about: "the API", wrong: [] },
+      failed,
+      { about: "the API", wrong: [] },
+    ]);
+  });
 });
 
 describe("a failure of the API of a boros that serves", () => {
@@ -178,7 +217,8 @@ describe("a failure of the API of a boros that serves", () => {
     };
     const said: string[] = [];
     vi.spyOn(process.stderr, "write").mockImplementation((line) => said.push(String(line)) > 0);
-    const app = testApplication({ store: breaking, clock: CLOCK });
+    // The troubles are said as boros says them: on its error output.
+    const app = testApplication({ store: breaking, clock: CLOCK, troubles: new TroublesSaidOnce() });
     serving = await serve(app, dataDir, access, "127.0.0.1:0");
     // Nothing was asked yet, so boros waits and its work reads no store: only the API can fail here.
     await sleep(10 * POLL_MS);

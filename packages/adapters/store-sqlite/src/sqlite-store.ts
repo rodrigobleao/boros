@@ -117,8 +117,8 @@ class SqliteTransaction implements WorkTransaction {
     this.db.prepare("update effects set done = 1 where id = ?").run(id);
   }
 
-  countEffectFailure(id: EffectId, why: string): number {
-    this.db.prepare("update effects set failures = failures + 1, last_failure = ? where id = ?").run(why, id);
+  countEffectFailure(id: EffectId): number {
+    this.db.prepare("update effects set failures = failures + 1 where id = ?").run(id);
     const row = this.db.prepare("select failures from effects where id = ?").get(id);
     return CountRowSchema.parse(row).failures;
   }

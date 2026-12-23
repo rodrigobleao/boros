@@ -1,4 +1,4 @@
-import { type Application, takeIn } from "@boros/application";
+import { type Application, saidBy, takeIn } from "@boros/application";
 import { MS_PER_MINUTE } from "@boros/kernel";
 
 /**
@@ -7,44 +7,30 @@ import { MS_PER_MINUTE } from "@boros/kernel";
  */
 export const READING_EVERY_MS = MS_PER_MINUTE;
 
-type Say = (line: string) => void;
-
-function toErrorOutput(line: string): void {
-  process.stderr.write(`boros: ${line}\n`);
-}
-
-/** What a failure said, whatever was thrown. */
-function saidBy(failure: unknown): string {
-  return failure instanceof Error ? failure.message : String(failure);
-}
+/** What the trouble of a reading that failed outright is about: the readings, whatever the project. */
+const THE_READINGS = "the readings of what is asked";
 
 /**
  * The readings of the places where work is asked of the projects of one boros. A reading takes in
- * what waits there. One that fails stops nothing and parks nothing: what went wrong is said on the
- * error output, once for as long as it stays wrong, and the next reading tries again.
+ * what waits there. One that fails stops nothing and parks nothing: what went wrong is told as a
+ * trouble, which is said once for as long as it stays wrong, and the next reading tries again.
  */
 export class Readings {
   private readonly app: Application;
-  private readonly say: Say;
-  /** What the last reading found wrong. It was said, and is not said again while it lasts. */
-  private said: ReadonlySet<string> = new Set();
 
-  constructor(app: Application, say: Say = toErrorOutput) {
+  constructor(app: Application) {
     this.app = app;
-    this.say = say;
   }
 
   /** Reads what is asked of every project, once. Answers how many streams that opened. */
   async read(): Promise<number> {
     let opened = 0;
-    const problems = new Set<string>();
     for (const project of this.app.projects.all()) {
       const intake = await takeIn(this.app, project);
       opened += intake.opened.length;
-      for (const problem of intake.problems) problems.add(`${project.id}: ${problem}`);
+      const wrong = intake.problems.map((problem) => `${project.id}: ${problem}`);
+      this.app.troubles.tell(`what is asked of the project ${project.id}`, wrong);
     }
-    for (const problem of problems) if (!this.said.has(problem)) this.say(problem);
-    this.said = problems;
     return opened;
   }
 
@@ -57,11 +43,13 @@ export class Readings {
     let timer: NodeJS.Timeout | undefined;
     let stopped = false;
     const round = async (): Promise<void> => {
+      const wrong: string[] = [];
       const opened = await this.read().catch((failure: unknown) => {
-        if (!stopped) this.say(saidBy(failure));
+        wrong.push(saidBy(failure));
         return 0;
       });
       if (stopped) return;
+      this.app.troubles.tell(THE_READINGS, wrong);
       if (opened > 0) onOpened();
       timer = setTimeout(() => void round(), everyMs);
     };

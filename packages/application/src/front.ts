@@ -23,6 +23,7 @@ import { reportOf, type WorkReport } from "./report.ts";
 import { nextWake, runUntilIdle } from "./run.ts";
 import { type Steering, steer } from "./steer.ts";
 import { summaryOf, type WorkSummary } from "./summary.ts";
+import { saidBy } from "./troubles.ts";
 import { stopStrays } from "./work.ts";
 
 /**
@@ -254,9 +255,16 @@ export type Shift = {
    * for the work of another to end. Without it, what is asked meanwhile waits for an effect to end.
    */
   readonly asked?: () => Promise<unknown>;
-  /** Told of a failure of the work, which then goes on to the next wait. Without it, a failure ends the work. */
-  readonly onFailure?: (failure: unknown) => void;
+  /**
+   * What a failure of the work does. Left out, it ends the work, with what failed. With `goesOn`
+   * it is told as a trouble of the work, and the work goes on to the next wait: for a boros that
+   * serves, which a failure must not end.
+   */
+  readonly afterFailure?: "ends" | "goesOn";
 };
+
+/** What the troubles of the work are about: the working of this boros, whatever the stream. */
+const THE_WORK = "the work";
 
 /**
  * Works until it is told to stop, as the one boros of its store. The order is the same for every
@@ -266,13 +274,16 @@ export type Shift = {
 export async function workUntilTold(app: Application, shift: Shift): Promise<void> {
   await stopStrays(app);
   await shift.before();
-  const told = (failure: unknown): undefined => {
-    if (!shift.onFailure) throw failure;
-    shift.onFailure(failure);
-  };
   for (;;) {
-    await runUntilIdle(app, shift.asked).catch(told);
-    const wake = await nextWake(app).catch(told);
+    const wrong: string[] = [];
+    const noted = (failure: unknown): undefined => {
+      if (shift.afterFailure !== "goesOn") throw failure;
+      wrong.push(saidBy(failure));
+    };
+    await runUntilIdle(app, shift.asked).catch(noted);
+    const wake = await nextWake(app).catch(noted);
+    // Told each time, also when nothing failed: that is how a trouble of the work is known to be over.
+    app.troubles.tell(THE_WORK, wrong);
     const ms = wake === undefined ? undefined : Math.max(0, wake - app.clock.now());
     if (!(await shift.wait(ms))) return;
   }

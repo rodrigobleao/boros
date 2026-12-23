@@ -17,6 +17,7 @@ import { madeBy } from "./history.ts";
 import { noticeOf } from "./notice.ts";
 import type { Application, Origin, PendingEffect } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
+import { saidBy } from "./troubles.ts";
 
 /**
  * How many times carrying out an effect may fail before boros gives it up and tells the stream.
@@ -132,7 +133,7 @@ async function attempt(app: Application, pending: PendingEffect): Promise<Attemp
   try {
     return { kind: "done", answer: await perform(app, pending) };
   } catch (error) {
-    return { kind: "failed", why: error instanceof Error ? error.message : String(error) };
+    return { kind: "failed", why: saidBy(error) };
   }
 }
 
@@ -144,6 +145,17 @@ function reportOf(pending: PendingEffect, result: Attempt): StreamCommand | unde
     return { type: "ReportEffectFailure", ask: effect.ask, why: result.why.slice(0, MAX_SUMMARY_CHARS) };
   }
   return result.answer === undefined ? undefined : { ...result.answer, ask: effect.ask };
+}
+
+/**
+ * Says that an effect was given up which asked nothing, so that no stream is told of it: the
+ * notice that a stream is over. Nothing else would ever say that nobody received it, or why. It is
+ * a trouble of that one effect, which stays given up: it is said once.
+ */
+function tellLost(app: Pick<Application, "troubles">, pending: PendingEffect, why: string): void {
+  app.troubles.tell(`the effect ${pending.id}`, [
+    `The notice that the stream ${pending.stream} is over was given up after ${MAX_EFFECT_ATTEMPTS} tries: ${why}`,
+  ]);
 }
 
 /** Whether an effect still waits to be carried out. One that a cancelled stream gave up does not. */
@@ -159,17 +171,18 @@ function isWanted(app: Application, pending: PendingEffect): Promise<boolean> {
  * still pending and is asked for again: that is why every effect must give the same result when
  * repeated. The report names the ask of the effect, so the stream takes it only if it still waits
  * for it. An effect that keeps failing is given up, and the stream is told when it waits for it.
+ * When no stream waits for it, that is said as a trouble.
  */
 export async function dispatch(app: Application, pending: PendingEffect): Promise<void> {
   if (!(await isWanted(app, pending))) return;
   const result = await attempt(app, pending);
   await app.store.transaction(async (tx) => {
     const givenUp =
-      result.kind === "failed" &&
-      (await tx.countEffectFailure(pending.id, result.why)) >= MAX_EFFECT_ATTEMPTS;
+      result.kind === "failed" && (await tx.countEffectFailure(pending.id)) >= MAX_EFFECT_ATTEMPTS;
     if (result.kind === "failed" && !givenUp) return;
     const report = reportOf(pending, result);
     if (report) await handleCommand(app, tx, systemCommandMeta(app, pending.origin), pending.stream, report);
+    if (!report && result.kind === "failed") tellLost(app, pending, result.why);
     await tx.completeEffect(pending.id);
   });
 }

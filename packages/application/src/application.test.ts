@@ -14,6 +14,7 @@ import { type Death, mortal } from "./testing/deaths.ts";
 import { FakeWorld, TEST_POLICY, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
 import { fromOwner, historyOf, plan, statusOf, stream, twoSteps } from "./testing/requests.ts";
+import { RecordedTroubles } from "./testing/troubles.ts";
 
 describe("a planned stream", () => {
   it("runs each step, passes the gates, commits and enters the trunk", async () => {
@@ -121,8 +122,9 @@ describe("an adapter that fails", () => {
     expect((await statusOf(app, stream)).status).toBe("merged");
   });
 
-  it("parks the stream after failing three times in a row", async () => {
-    const app = testApplication({});
+  it("parks the stream after failing three times in a row: the stream is told, so no trouble is", async () => {
+    const troubles = new RecordedTroubles();
+    const app = testApplication({ troubles });
     let calls = 0;
     app.world.seal = async () => {
       calls += 1;
@@ -137,6 +139,7 @@ describe("an adapter that fails", () => {
       reason: "effect_failed",
       detail: "the disk is full",
     });
+    expect(troubles.told).toEqual([]);
   });
 });
 
