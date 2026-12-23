@@ -73,12 +73,14 @@ export function tell(app: TestApplication, id: StreamId, command: Steering): Pro
 
 /**
  * Lets everything go on that needs nothing from outside, until something holds. The world of these
- * tests answers without waiting, so what has not happened after this many turns never will.
+ * tests answers without waiting, so what has not happened after this many turns never will. The
+ * wait then fails and says what it waited for, as the test wrote it: a wait that ended quietly
+ * would let the test go on as if it had happened.
  */
 export async function until(holds: () => boolean | Promise<boolean>): Promise<void> {
   for (let turn = 0; turn < 10_000; turn++) {
     if (await holds()) return;
     await Promise.resolve();
   }
-  throw new Error("What the test waited for did not happen.");
+  throw new Error(`What the test waited for did not happen in 10000 turns: ${holds.toString()}`);
 }
