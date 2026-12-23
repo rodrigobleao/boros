@@ -17,11 +17,12 @@ some paths and not in others.
 - A runtime that cannot take work ends the run as `postponed`, with the instant it takes work again when
   it knows it. That is not a failure: the attempt is not spent, and the next run of the step goes on
   from what the postponed one left.
-- The stream that was refused holds the runtime until that instant. The scheduler starts nothing on a
-  runtime that any stream holds. So a runtime is asked again once, at the instant it gave, and not once
-  per waiting stream.
-- There is one rule about low quota: none. boros works until a runtime refuses, and waits for exactly
-  what the runtime said. When it said nothing, it asks again after an interval set in policy.
+- The stream that was refused holds the runtime until that instant, but never longer than the longest
+  hold of the policy. The scheduler starts nothing on a runtime that any stream holds. So a runtime is
+  asked again when its hold ends, and not before by any stream that waits for it.
+- There is one rule about low quota: none. boros works until a runtime refuses, and waits for what the
+  runtime said, up to the longest hold of the policy, since a limit may be lifted before the instant
+  the runtime gave. When it said nothing, it asks again after an interval set in policy.
 - The budget of a stream is a rule of the kernel: when a run would be needed and the stream has spent
   what it may, it is parked with what it proved on its branch.
 - Which runtime and model carry out a run is a route in policy, recorded in the event that starts the
@@ -32,8 +33,12 @@ some paths and not in others.
 - Cost, tokens and time per stream, per run and per model come from the log alone, and so does the
   comparison with version 0.4.
 - The wait for quota is a state that a property test covers, with a clock that the test moves.
-- A runtime that gives a wrong instant makes boros wait for the wrong time. An instant that is already
-  past becomes a pause of one minute, so a mistake never becomes a loop.
+- A runtime that gives a wrong instant makes boros wait for the wrong time, never longer than the
+  longest hold of the policy. An instant that is already past becomes a pause of one minute, so a
+  mistake never becomes a loop.
+- A runtime that still refuses when its hold ends refuses each stream that asks it then. Under a limit
+  that lasts days, that is one wasted request per stream that asks for each longest hold, at most as
+  many as the policy allows at once, and no attempt spent.
 - The cost is the estimate of the runtime at list prices. On a subscription it measures use, not money.
 - Parallel streams started before the first refusal each get their own refusal. That is one wasted
   request per stream in flight, at most as many as the policy allows at once.
