@@ -11,6 +11,7 @@ import { oneStep, plan, statusOf, stream, tell, twoSteps } from "./testing/reque
 
 const cancel = { type: "CancelStream", why: "The feature was dropped." } as const;
 const resume = { type: "ResumeStream" } as const;
+const authorize = { type: "AuthorizeStream" } as const;
 const other = StreamIdSchema.parse("stream-2");
 
 const openIn = (app: TestApplication) => app.store.transaction((tx) => tx.openStreams());
@@ -78,7 +79,7 @@ describe("whether a stream is open, as the store is told with its events", () =>
     await plan(app, stream, oneStep);
     await plan(app, other, oneStep);
     await tell(app, stream, cancel);
-    expect(await tell(app, stream, cancel)).toMatchObject({ kind: "rejected" });
+    expect(await tell(app, stream, authorize)).toMatchObject({ kind: "rejected" });
     expect(await tell(app, other, resume)).toMatchObject({ kind: "rejected" });
     expect(await openIn(app)).toEqual([other]);
   });

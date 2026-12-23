@@ -1,5 +1,5 @@
 import { FIRST_ATTEMPT, type ParkReason } from "./plan.ts";
-import { type Progress, progressOf, type Steady, type StreamState } from "./state.ts";
+import { type Progress, progressOf, type Steady, type StreamState, stoppedFor } from "./state.ts";
 
 type Parked = Extract<StreamState, { status: "parked" }>;
 
@@ -68,9 +68,12 @@ function toBePlanned(at: Extract<Steady, { status: "queued" | "planning" }>, afr
  * Where a parked stream goes on from when it is taken up again. Work that was refused is done
  * again, with what was found. A run that was stopped midway goes on from what it left. Anything
  * else is asked for again as it was: the stream stopped for a reason that was not in its work.
- * What the stream spent stays spent.
+ * What the stream spent stays spent. A stream that was cancelled once it was parked goes on as it
+ * would have without the cancel.
  */
-export function resumed({ at, reason }: Parked): Steady {
+export function resumed(parked: Parked): Steady {
+  const { at } = parked;
+  const reason = stoppedFor(parked);
   const refused = REFUSED.has(reason);
   const afresh = OUT_OF_TRIES.has(reason);
   switch (at.status) {

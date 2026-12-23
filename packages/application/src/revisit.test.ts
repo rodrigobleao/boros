@@ -176,6 +176,20 @@ describe("the revisits of a stream that stopped outside its work", () => {
   });
 });
 
+describe("a stream that stopped for a reason outside its work and that its owner cancelled", () => {
+  it("is never taken up again by boros, and says it was cancelled", async () => {
+    const { app, clock } = await stoppedOutside();
+    const cancel = { type: "CancelStream", why: "The feature was dropped." } as const;
+    expect(await tell(app, stream, cancel)).toMatchObject({ kind: "accepted" });
+    expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "cancelled" });
+
+    clock.advance(100 * WAIT_MS);
+    await runUntilIdle(app);
+    expect(await resumes(app)).toEqual([]);
+    expect(await nextWake(app)).toBeUndefined();
+  });
+});
+
 describe("a stream that stopped for what its work was judged to be", () => {
   it("is not taken up by boros, however long it waits", async () => {
     const clock = handClock();

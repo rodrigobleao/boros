@@ -1,13 +1,16 @@
 import {
+  ABSENT,
   AssumptionsSchema,
   addUsage,
   CommitIdSchema,
+  evolve,
   type Instant,
   InstantSchema,
   NO_USAGE,
   ParkReasonSchema,
   RunUsageSchema,
   StreamIdSchema,
+  type StreamState,
   TierSchema,
 } from "@boros/kernel";
 import { z } from "zod";
@@ -139,13 +142,27 @@ function assumedIn(history: readonly StoredEvent[], inWindow: Window): WorkSumma
 }
 
 /**
+ * The event that parked the stream the last time it stopped. A parked stream that is cancelled
+ * stopped before, when it was parked: the cancel does not stop it again.
+ */
+function parkingOf(history: readonly StoredEvent[]): StoredEvent | undefined {
+  let state: StreamState = ABSENT;
+  let parking: StoredEvent | undefined;
+  for (const event of history) {
+    if (event.body.type === "StreamParked" && state.status !== "parked") parking = event;
+    state = evolve(state, event.body);
+  }
+  return parking;
+}
+
+/**
  * A stream that is parked now and stopped inside the window: among the stopped, or apart when its
  * change is above what its request lets into the trunk. Such a stream is over like any other parked
  * one, so it is told in the window it ended in and not again: a summary reminds nobody of it.
  */
 function parkedNow(history: readonly StoredEvent[], inWindow: Window) {
   const state = stateOf(history);
-  const parked = history.findLast((event) => event.body.type === "StreamParked");
+  const parked = parkingOf(history);
   if (state.status !== "parked" || parked === undefined || !inWindow(parked)) return {};
   const { stream: id, occurredAt: at } = parked.meta;
   const intent = intentOf(history);
