@@ -10,7 +10,8 @@ import {
   type PlanningOutcome,
   PlanSchema,
 } from "@boros/kernel";
-import { clip, clipTo, isolationFor, limitsOf, reportOf, waitUntil } from "./ask-runtime.ts";
+import { z } from "zod";
+import { clip, clipTo, isolationFor, limitsOf, refusalOf, reportOf, waitUntil } from "./ask-runtime.ts";
 import { planBriefOf } from "./plan-brief.ts";
 import type { Application, PendingEffect, WorkspaceRef } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
@@ -20,6 +21,9 @@ import { saidBy } from "./troubles.ts";
 type PlanEffect = Extract<Effect, { kind: "PlanWork" }>;
 
 const NO_PLAN = "The planner ended without the plan that was asked.";
+
+/** A plan fitted to its limits, under the same name as in the answer, so a refusal names `steps.0.title`. */
+const FittedSchema = z.object({ steps: PlanSchema });
 
 /**
  * The most characters of a map that a planner is given: some two thousand tokens, which is room
@@ -37,20 +41,24 @@ function oneLine(text: string): string {
  */
 export function planOf(answer: unknown): PlanningOutcome {
   const read = PlanAnswerSchema.safeParse(answer);
-  if (!read.success) return { kind: "failed", why: NO_PLAN };
+  if (!read.success) return { kind: "failed", why: refusalOf(NO_PLAN, read.error) };
   const { steps, assumptions } = read.data;
   if (steps.length > MAX_STEPS) {
     const why = `The plan has ${steps.length} steps, and a stream holds ${MAX_STEPS}. The work is more than one stream.`;
     return { kind: "failed", why };
   }
-  const plan = PlanSchema.safeParse(
-    steps.map((step) => ({
+  const fitted = FittedSchema.safeParse({
+    steps: steps.map((step) => ({
       title: clipTo(oneLine(step.title), MAX_TITLE_CHARS),
       instructions: clipTo(step.instructions, MAX_INSTRUCTIONS_CHARS),
     })),
-  );
-  if (!plan.success) return { kind: "failed", why: NO_PLAN };
-  return { kind: "planned", plan: plan.data, assumptions: assumptions.slice(0, MAX_ASSUMPTIONS).map(clip) };
+  });
+  if (!fitted.success) return { kind: "failed", why: refusalOf(NO_PLAN, fitted.error) };
+  return {
+    kind: "planned",
+    plan: fitted.data.steps,
+    assumptions: assumptions.slice(0, MAX_ASSUMPTIONS).map(clip),
+  };
 }
 
 export function planningOutcomeOf(

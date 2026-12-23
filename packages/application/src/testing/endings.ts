@@ -3,10 +3,9 @@ import type { PlanAnswer, ReviewVerdict, RunEnding } from "../run-contract.ts";
 
 /**
  * How a run of a step ends, in the words of a test. A run that succeeded is an agent that answered
- * that the step is done.
+ * that the step is done. One that answered something else says what it answered.
  */
-export type FakeEnding =
-  { readonly kind: "succeeded"; readonly summary: string } | Exclude<RunEnding, { kind: "answered" }>;
+export type FakeEnding = { readonly kind: "succeeded"; readonly summary: string } | RunEnding;
 
 export function endingOf(fake: FakeEnding): RunEnding {
   if (fake.kind !== "succeeded") return fake;

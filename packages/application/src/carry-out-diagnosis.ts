@@ -6,7 +6,7 @@ import {
   MAX_DIAGNOSIS_CAUSE_CHARS,
   MAX_DIAGNOSIS_EVIDENCE_CHARS,
 } from "@boros/kernel";
-import { clip, clipTo, isolationFor, limitsOf, reportOf, waitUntil } from "./ask-runtime.ts";
+import { clip, clipTo, isolationFor, limitsOf, refusalOf, reportOf, waitUntil } from "./ask-runtime.ts";
 import { diagnoseBriefOf } from "./diagnose-brief.ts";
 import { DIAGNOSIS_JSON_SCHEMA, DiagnosisAnswerSchema } from "./diagnosis-answer.ts";
 import { failedAttempts } from "./history.ts";
@@ -21,7 +21,7 @@ const NO_DIAGNOSIS = "The diagnosis ended without the answer that was asked.";
 /** What was answered, read as a diagnosis and cut to the sizes of one. */
 function diagnosisOf(answer: unknown): DiagnosisOutcome {
   const read = DiagnosisAnswerSchema.safeParse(answer);
-  if (!read.success) return { kind: "failed", why: NO_DIAGNOSIS };
+  if (!read.success) return { kind: "failed", why: refusalOf(NO_DIAGNOSIS, read.error) };
   return {
     kind: "diagnosed",
     cause: clipTo(read.data.cause, MAX_DIAGNOSIS_CAUSE_CHARS),

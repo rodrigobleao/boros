@@ -11,7 +11,7 @@ import {
   type StreamId,
   StreamIdSchema,
 } from "@boros/kernel";
-import { clip, isolationFor, limitsOf } from "./ask-runtime.ts";
+import { clip, isolationFor, limitsOf, refusalOf } from "./ask-runtime.ts";
 import { evidenceOf } from "./evidence.ts";
 import { recordRequest, streamsOf } from "./front.ts";
 import { ownOpening, restingOn, stateOf } from "./history.ts";
@@ -247,7 +247,7 @@ export async function propose(app: Proposer, project: ProjectConfig): Promise<Pr
   if (ending.kind !== "answered")
     return { opened: [], problems: [`No proposal was made. ${clip(ending.why)}`] };
   const read = ProposalsAnswerSchema.safeParse(ending.answer);
-  if (!read.success) return { opened: [], problems: [NO_ANSWER] };
+  if (!read.success) return { opened: [], problems: [refusalOf(NO_ANSWER, read.error)] };
   const { fit, problems } = fitted(read.data.proposals, evidence.facts, usedBy(own));
   const opened = await open(app, project, fit.slice(0, room), problems);
   return { opened, problems };

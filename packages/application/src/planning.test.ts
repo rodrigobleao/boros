@@ -94,10 +94,27 @@ describe("a request that says only what is wanted", () => {
   });
 
   it.each([
-    ["an answer that is not a plan", { opinion: "it is easy" }],
-    ["a plan with no step", { steps: [], assumptions: [] }],
-    ["a step with no instructions", { steps: [{ title: "Do it", instructions: "" }], assumptions: [] }],
-  ])("counts %s as no plan", async (_what, answer) => {
+    [
+      "an answer that is not a plan",
+      { opinion: "it is easy" },
+      "steps (Invalid input: expected array, received undefined)",
+    ],
+    [
+      "a plan with no step",
+      { steps: [], assumptions: [] },
+      "steps (Too small: expected array to have >=1 items)",
+    ],
+    [
+      "a step with no instructions",
+      { steps: [{ title: "Do it", instructions: "" }], assumptions: [] },
+      "steps.0.instructions (Too small: expected string to have >=1 characters)",
+    ],
+    [
+      "a step whose title is only spaces",
+      { steps: [{ title: " \n ", instructions: "Do it." }], assumptions: [] },
+      "steps.0.title (Too small: expected string to have >=1 characters)",
+    ],
+  ])("counts %s as no plan, and says which field was wrong", async (_what, answer, wrong) => {
     const app = testApplication({});
     let asked = 0;
     app.world.onPlan = () => (++asked === 1 ? answer : twoSteps);
@@ -105,7 +122,9 @@ describe("a request that says only what is wanted", () => {
     await runUntilIdle(app);
 
     const failed = (await historyOf(app, stream)).find((event) => event.body.type === "PlanningFailed");
-    expect(failed?.body).toMatchObject({ why: "The planner ended without the plan that was asked." });
+    expect(failed?.body).toMatchObject({
+      why: `The planner ended without the plan that was asked. What was wrong: ${wrong}.`,
+    });
     expect((await statusOf(app, stream)).status).toBe("merged");
   });
 

@@ -33,6 +33,7 @@ const gaveUp: FakeEnding = { kind: "failed", why: "it does not build" };
 const openings = (app: TestApplication) =>
   app.world.opened.filter((line) => !line.startsWith("export")).map((line) => line.split(" ")[0]);
 
+const MISSING = "Invalid input: expected string, received undefined";
 const eventsOf = async (app: TestApplication) => (await historyOf(app, stream)).map((event) => event.body);
 
 /**
@@ -177,12 +178,12 @@ describe("the diagnosis of a step", () => {
     [
       "an answer that is not a diagnosis",
       () => ({ opinion: "it is hard" }),
-      "The diagnosis ended without the answer that was asked.",
+      `The diagnosis ended without the answer that was asked. What was wrong: cause (${MISSING}); evidence (${MISSING}); advice (${MISSING}).`,
     ],
     [
       "a diagnosis with no evidence",
       () => ({ ...DIAGNOSED, evidence: "" }),
-      "The diagnosis ended without the answer that was asked.",
+      "The diagnosis ended without the answer that was asked. What was wrong: evidence (Too small: expected string to have >=1 characters).",
     ],
     ["a diagnoser that fails", () => ({ kind: "failed", why: "the model crashed" }), "the model crashed"],
   ])("goes on to the rescue without one after %s, and says why there is none", async (_what, answer, why) => {

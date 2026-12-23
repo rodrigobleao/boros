@@ -23,9 +23,9 @@ read the change from the start and found something new, and 58% of what they fou
 - **From the tier the policy names, one reviewer reads the change.** It is another model, it starts with
   no memory of the work, and it may change nothing: its runtime gives it no tool that writes, and its
   workspace is put back as it was afterwards.
-- **Only a finding with evidence sends work back.** A rejection that names no problem, an answer that is
-  not a verdict and a reviewer that fails are all the same thing: no review happened. The change is read
-  again, a limited number of times, and is never approved by default.
+- **Only a finding with evidence sends work back.** A rejection that names no problem, an approval that
+  lists findings, an answer that is not a verdict and a reviewer that fails are all the same thing: no
+  review happened. The change is read again, a limited number of times, and is never approved by default.
 - **A second reading checks the first.** It gets the earlier findings and judges whether they were
   answered. It does not start over.
 - **The rounds are few, and then one thing changes.** After the rounds of the policy the work goes once

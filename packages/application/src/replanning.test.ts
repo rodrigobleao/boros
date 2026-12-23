@@ -138,7 +138,7 @@ describe("a stream whose step nothing finished", () => {
     [
       "an answer that is not a plan",
       { opinion: "it is hard" },
-      "The planner ended without the plan that was asked.",
+      "The planner ended without the plan that was asked. What was wrong: steps (Invalid input: expected array, received undefined).",
     ],
     ["a planner that fails", { kind: "failed", why: "the model crashed" }, "the model crashed"],
     [

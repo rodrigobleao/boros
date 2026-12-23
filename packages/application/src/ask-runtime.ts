@@ -1,4 +1,5 @@
 import { type Instant, InstantSchema, MAX_SUMMARY_CHARS, MS_PER_MINUTE } from "@boros/kernel";
+import type { z } from "zod";
 import type { Application, PendingEffect } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 import type { Isolation, RunEnding, RunLimits, RunReport, RunRequest } from "./run-contract.ts";
@@ -26,6 +27,32 @@ export function clipTo(text: string, length: number): string {
 
 export function clip(text: string): string {
   return clipTo(text, MAX_SUMMARY_CHARS);
+}
+
+/**
+ * How many of the problems of an answer that failed its schema are told. Three say what to fix,
+ * and the reason of an event holds a few hundred characters: more would be cut in the middle.
+ */
+const MAX_TOLD_ISSUES = 3;
+
+/** What a problem with an empty path is about. */
+const WHOLE_ANSWER = "the answer as a whole";
+
+function fieldOf(path: readonly PropertyKey[]): string {
+  return path.length === 0 ? WHOLE_ANSWER : path.map(String).join(".");
+}
+
+/**
+ * Why an answer that failed its schema was refused: the sentence that says so, and which fields
+ * were wrong and how, so that whoever is asked again knows what to answer differently.
+ */
+export function refusalOf(opening: string, error: z.ZodError): string {
+  const told = error.issues
+    .slice(0, MAX_TOLD_ISSUES)
+    .map((issue) => `${fieldOf(issue.path)} (${issue.message})`);
+  const untold = error.issues.length - told.length;
+  const listed = untold > 0 ? [...told, `and ${untold} more`] : told;
+  return clip(`${opening} What was wrong: ${listed.join("; ")}.`);
 }
 
 /**

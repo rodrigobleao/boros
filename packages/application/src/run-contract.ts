@@ -192,21 +192,28 @@ export const RUN_VERDICT_JSON_SCHEMA = {
 
 /**
  * What a reviewer answers. The findings are read leniently and cut to size afterwards: a review
- * that found problems must not be lost because it wrote too much about one of them.
+ * that found problems must not be lost because it wrote too much about one of them. An approval
+ * that names problems contradicts itself, and would lose them: it is refused like any answer that
+ * is not what was asked, so the reviewer is asked again.
  */
-export const ReviewVerdictSchema = z.object({
-  verdict: z.enum(["approve", "reject"]),
-  findings: z
-    .array(
-      z.object({
-        path: z.string().min(1),
-        line: z.number().int().positive().optional(),
-        problem: z.string().min(1),
-        evidence: z.string().min(1),
-      }),
-    )
-    .default([]),
-});
+export const ReviewVerdictSchema = z
+  .object({
+    verdict: z.enum(["approve", "reject"]),
+    findings: z
+      .array(
+        z.object({
+          path: z.string().min(1),
+          line: z.number().int().positive().optional(),
+          problem: z.string().min(1),
+          evidence: z.string().min(1),
+        }),
+      )
+      .default([]),
+  })
+  .refine((answer) => answer.verdict === "reject" || answer.findings.length === 0, {
+    path: ["findings"],
+    message: "An approval lists no findings: answer reject with them, or approve with none",
+  });
 export type ReviewVerdict = z.infer<typeof ReviewVerdictSchema>;
 
 export const REVIEW_VERDICT_JSON_SCHEMA = {
@@ -215,11 +222,13 @@ export const REVIEW_VERDICT_JSON_SCHEMA = {
     verdict: {
       type: "string",
       enum: ["approve", "reject"],
-      description: "approve when you found no problem that has evidence; reject otherwise",
+      description:
+        "approve when you found no problem that has evidence, with an empty list of findings; reject otherwise",
     },
     findings: {
       type: "array",
-      description: "One entry for each problem. Empty when you approve.",
+      description:
+        "One entry for each problem. Empty when you approve: an approval that lists one is refused.",
       items: {
         type: "object",
         properties: {

@@ -1,5 +1,5 @@
 import type { Answer, Continuation, Effect, GateFailure, RunOutcome, StreamId } from "@boros/kernel";
-import { clip, isolationFor, limitsOf, reportOf, waitUntil } from "./ask-runtime.ts";
+import { clip, isolationFor, limitsOf, refusalOf, reportOf, waitUntil } from "./ask-runtime.ts";
 import { briefOf } from "./brief.ts";
 import { failedAttempts, refusalsOf } from "./history.ts";
 import type { Application, PendingEffect, WorkspaceRef } from "./ports.ts";
@@ -21,7 +21,7 @@ function outcomeOf(app: Pick<Application, "clock" | "policy">, ending: RunEnding
   switch (ending.kind) {
     case "answered": {
       const verdict = RunVerdictSchema.safeParse(ending.answer);
-      if (!verdict.success) return { kind: "failed", why: NO_REPORT };
+      if (!verdict.success) return { kind: "failed", why: refusalOf(NO_REPORT, verdict.error) };
       const { status, summary } = verdict.data;
       return status === "done"
         ? { kind: "succeeded", summary: clip(summary) }
