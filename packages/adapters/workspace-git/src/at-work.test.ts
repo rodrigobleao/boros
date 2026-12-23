@@ -218,6 +218,7 @@ const inARepository = {
   "the first workspace of a stream": (boros: GitWorkspaces) => boros.prepare(project, third),
   seal: (boros: GitWorkspaces) => boros.seal(project, second, label),
   changes: (boros: GitWorkspaces) => boros.changes(project, second, sealed),
+  onTrunk: (boros: GitWorkspaces) => boros.onTrunk(project, second, sealed),
   offer: (boros: GitWorkspaces) => boros.offer(project, second, sealed),
   integrate: (boros: GitWorkspaces) => boros.integrate(project, second, sealed),
 };

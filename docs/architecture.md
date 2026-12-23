@@ -412,6 +412,13 @@ what it printed, and the agent answers it like any gate. A project says which of
 The machine that boros runs on is free meanwhile, so streams that work at once do not wait for each
 other's checks.
 
+What goes to the remote is the candidate as it would be in the trunk: put on top of the trunk as the
+remote holds it at that moment, as one commit that is part of no branch here, and that is the same
+commit when it is asked again. So a check that the trunk cured while the stream was at work, or was
+parked, does not refuse the stream for it. When the two changed the same lines the candidate goes as
+it is, and the way into the trunk finds the clash and tells it. The workspace, its branch and the
+candidate that sealing commits are left as they are.
+
 ## A pull request as the record of a change
 
 A project may ask for a pull request for each stream, with `pullRequests` in its file and the
