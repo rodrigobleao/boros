@@ -58,6 +58,8 @@ export function branchRef(name: string): string {
 export type GitResult = {
   readonly ok: boolean;
   readonly output: string;
+  /** The status that git ended with when it failed. Nothing when it succeeded, or was ended before it said one. */
+  readonly status: number | string | null | undefined;
 };
 
 /**
@@ -76,7 +78,8 @@ export function git(
   const options = { cwd, env, timeout: timeoutMs, maxBuffer: MAX_OUTPUT_BYTES };
   return new Promise((resolve) => {
     execFile("git", [...NO_PROGRAMS, ...args], options, (error, stdout, stderr) => {
-      resolve({ ok: !error, output: error ? `${stdout}${stderr}`.trim() : stdout.trim() });
+      const status = error?.code;
+      resolve({ ok: !error, output: error ? `${stdout}${stderr}`.trim() : stdout.trim(), status });
     });
   });
 }

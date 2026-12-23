@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { gitOutput } from "../git.ts";
@@ -95,4 +97,48 @@ export async function commitLikeARun(path: string, message: string): Promise<voi
     "-m",
     message,
   ]);
+}
+
+/**
+ * Puts a program named `git` before the real one, for every call that boros makes until it is taken
+ * away. The program runs a piece of shell before the real git and another after it, and ends the
+ * way the real git ended, unless the piece before ends the call itself. A piece reads what git was
+ * asked as `$*`, reaches the real git as `$REAL_GIT`, and has the variables that boros gave the
+ * call: it is how a test does, at one exact moment, what another git would do there. What a piece
+ * prints is taken for what git printed. Answers how to take the program away again.
+ */
+export function watchingGit(folder: string, pieces: { before?: string; after?: string }): () => void {
+  const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  const path = process.env["PATH"] ?? "";
+  mkdirSync(folder, { recursive: true });
+  const lines = [
+    "#!/bin/sh",
+    `REAL_GIT='${real}'`,
+    pieces.before ?? "",
+    '"$REAL_GIT" "$@"',
+    "status=$?",
+    pieces.after ?? "",
+    "exit $status",
+  ];
+  writeFileSync(join(folder, "git"), `${lines.join("\n")}\n`, { mode: 0o755 });
+  process.env["PATH"] = `${folder}:${path}`;
+  return () => {
+    process.env["PATH"] = path;
+  };
+}
+
+/**
+ * The commits of a range, oldest first, each as its lines: who wrote it, when it was written, when
+ * it was committed, and its message. What a commit stands on is not among them.
+ */
+export async function writtenIn(repository: string, range: string): Promise<string[][]> {
+  const asked = ["log", "--reverse", "--format=%an <%ae>%n%aI%n%cI%n%B%x00", range];
+  const entries = (await gitOutput(repository, asked)).split("\0");
+  return entries.map((entry) => entry.trim().split("\n")).filter(([by]) => by !== "");
+}
+
+/** The commits of a range, oldest first, each with the commits it stands on after it. */
+export async function parentsIn(repository: string, range: string): Promise<string[][]> {
+  const listed = await gitOutput(repository, ["rev-list", "--reverse", "--parents", range]);
+  return listed.split("\n").map((line) => line.split(" "));
 }

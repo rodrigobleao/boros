@@ -126,8 +126,10 @@ export class GitWorkspaces implements Workspaces {
   }
 
   /**
-   * Removes the locks that a dead process left behind. One process works on a data folder at a time,
-   * so a lock found before an operation starts belongs to nobody.
+   * Removes the locks that a dead process left behind. One boros works on a data folder at a time,
+   * so a lock found before an operation starts is taken to belong to nobody. A git that the dead
+   * boros started may still hold it for a moment: each is one short command. The lock of the branch
+   * of a stream is never removed, since the one move of a rebase is safe only while git holds it.
    */
   private async clearStaleLocks(project: ProjectConfig, checkout: Bound): Promise<void> {
     const locks = [

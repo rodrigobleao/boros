@@ -1,8 +1,8 @@
 import type { CommitId, IntegrationOutcome, StreamId } from "@boros/kernel";
-import { headOf, isAncestor } from "./checkout.ts";
+import { branchHead, isAncestor } from "./checkout.ts";
 import { type Bound, branchRef, git, gitOutput } from "./git.ts";
 import { offeredBranch } from "./offer.ts";
-import { backOnBranch, type Retries, rebaseOn } from "./rebase.ts";
+import { backOnBranch, mustBeOnBranch, type Retries, rebaseOn } from "./rebase.ts";
 import { type Leftovers, release } from "./release.ts";
 import { followRemote, publish, type Remote, withdraw } from "./remote.ts";
 
@@ -58,6 +58,16 @@ async function advance(at: Integration, head: CommitId, trunk: string): Promise<
 }
 
 /**
+ * The answer for a stream whose branch is not at the commit that passed the gates: where it is now,
+ * for the gates to judge it there. They read the folder, so it is made sure first that the folder
+ * holds that commit and nothing else. When it does not, the order fails, and nothing is judged.
+ */
+async function backToTheGates(at: Integration, checkout: Bound): Promise<IntegrationOutcome> {
+  await mustBeOnBranch(checkout, at.leftovers.branch);
+  return { kind: "rebased", head: await branchHead(at.repository, at.leftovers.branch) };
+}
+
+/**
  * Takes the verified commit of a stream to the trunk, or says why it is not there yet. The trunk
  * moves only forward, to a commit that passed the gates, and only if nobody moved it in the
  * meantime. A stream that the trunk left behind is put on top of it and goes back to the gates.
@@ -74,17 +84,17 @@ export async function integrateStream(at: Integration, verified: CommitId): Prom
     if (await isAncestor(repository, verified, trunk)) return inTheTrunk(at, verified);
     throw new Error(`The workspace of the stream ${at.stream} is missing.`);
   }
-  // A rebase that a dead process left half done, or done and off its branch, would make every
-  // later step fail or speak of a commit that the branch does not have.
+  // The folder is made right before anything reads or writes it. Nothing is decided by where it is:
+  // a git that a dead boros left running may move it at any moment, and never the branch.
   await backOnBranch(checkout, at.leftovers.branch);
-  const head = await headOf(checkout);
+  const head = await branchHead(repository, at.leftovers.branch);
   if (await isAncestor(repository, head, trunk)) return inTheTrunk(at, head);
   // The branch moved after it was verified, as when a process died right after a rebase.
   // What is there now did not pass the gates, so it goes back to them instead of into the trunk.
-  if (head !== verified) return { kind: "rebased", head };
+  if (head !== verified) return backToTheGates(at, checkout);
   if ((await isAncestor(repository, trunk, head)) && (await advance(at, head, trunk))) {
     return inTheTrunk(at, head);
   }
   const outcome = await rebaseOn(checkout, at.leftovers.branch, branchRef(at.trunk), at.retries);
-  return outcome === "conflict" ? { kind: "conflict" } : { kind: "rebased", head: await headOf(checkout) };
+  return outcome === "conflict" ? { kind: "conflict" } : backToTheGates(at, checkout);
 }

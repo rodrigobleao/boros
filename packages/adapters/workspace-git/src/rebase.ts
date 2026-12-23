@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { type Bound, branchRef, gitOutput, inside } from "./git.ts";
+import { type Bound, branchRef, gitOutput, inside, outputInside } from "./git.ts";
 
 /**
  * How a rebase that git could not carry out is tried again: how long to wait before each new try,
@@ -11,24 +11,32 @@ export type Retries = {
 };
 
 /**
- * Another git that works in the same folder is done in less than a second, and three more tries
- * tell that from a folder that will not work at all.
+ * Another git that works on the same branch is done in less than a second, and three more tries
+ * tell that from a branch that will not move at all.
  */
 export const REBASE_RETRIES: Retries = { pausesMs: [200, 500, 1_000], pause: (ms) => sleep(ms) };
 
-/** Whether git stopped on files that the stream and the trunk both changed, which it leaves marked. */
-async function leftUnmerged(checkout: Bound): Promise<boolean> {
-  return (await gitOutput(checkout.workTree, ["ls-files", "--unmerged"], checkout)) !== "";
-}
+/** What ends each entry when git is asked for a list that a program reads. */
+const ENTRY_END = "\0";
+
+/**
+ * What is asked about each commit of a stream, a line for each: its name, when it was written and
+ * when it was committed, who wrote it, and then its message. No date is ever empty, so the entry
+ * of a commit whose author has no name still starts with something.
+ */
+const AS_WRITTEN = "--format=%H%n%aI%n%cI%n%an%n%ae%n%B%x00";
+
+/** How `git merge-tree` ends when both sides changed the same lines. It ends otherwise when it could not work. */
+const CLASH_STATUS = 1;
 
 /**
  * Puts a workspace back on the branch of its stream, with the files of the last commit of that
- * branch and nothing else. A rebase that stopped midway is given up first. One that failed at its
- * last move leaves the folder on no branch at all, which giving it up does not undo, so the folder
- * is told its branch again. A file that the commit does not hold and the project does not ignore
- * is removed: what a gate left there is no part of the stream, and at a path that the trunk adds
- * it would stop the rebase. Each of the four may have nothing to do, and none of them is trusted
- * to succeed: whoever calls this goes on, and finds out from what it does next.
+ * branch and nothing else. boros runs no `git rebase`, but an older boros did, and anyone may: one
+ * that stopped midway is given up first. One that failed at its last move leaves the folder on no
+ * branch at all, which giving it up does not undo, so the folder is told its branch again. A file
+ * that the commit does not hold and the project does not ignore is removed: what a gate left there
+ * is no part of the stream. Each of the four may have nothing to do, and none of them is trusted
+ * to succeed. Nothing is decided by what they leave: what a stream holds is read from its branch.
  */
 export async function backOnBranch(checkout: Bound, branch: string): Promise<void> {
   await inside(checkout, ["rebase", "--abort"]);
@@ -39,16 +47,76 @@ export async function backOnBranch(checkout: Bound, branch: string): Promise<voi
 }
 
 /**
- * Puts the commits of the branch of a workspace on top of the trunk, and answers `conflict` when
- * they cannot be. Either way the workspace ends on its branch, with nothing loose.
+ * Fails unless a workspace is on the branch of its stream, with the files of the last commit of
+ * that branch and nothing else that the project does not ignore. The gates that judge a stream
+ * after its branch moved read the folder, and the trunk then takes the commit of the branch: this
+ * is what holds the two to be the same. Putting the folder right is not trusted to have worked,
+ * as when a file in it could not be written.
+ */
+export async function mustBeOnBranch(checkout: Bound, branch: string): Promise<void> {
+  // The branch on a first line, and after it a line for each file that is not as the commit has it.
+  const found = await outputInside(checkout, ["status", "--porcelain", "--branch"]);
+  if (found !== `## ${branch}`) {
+    throw new Error(`The workspace is not on ${branch} with nothing loose. Git said: ${found}`);
+  }
+}
+
+/**
+ * The commits that a stream made since it left the trunk, made again on top of the trunk, each on
+ * the one before. Answers the last of them, or nothing when one of them and the trunk changed the
+ * same lines. Only commits are written: no branch moves, and the folder is not touched.
  *
- * A rebase stops for two kinds of reason, and only one of them says anything about the stream. The
- * stream and the trunk changed the same lines: that is a conflict, and git leaves those files marked.
- * Or git could not work in the folder at all, as when another git still holds it: the one that a
- * boros started a moment before it died goes on by itself. That is tried again, since it passes. When
- * the other git finished the same rebase in the meantime, the new try finds nothing left to do. A
- * rebase that goes on failing for no conflict is an error that says what git said. It is never
- * called a conflict.
+ * A commit is the change from its first parent, whatever else it grew from. Git merges it into what
+ * was made so far through a commit of that parent which holds the files made so far: the parent is
+ * then what both sides are compared with. A commit that leaves those files as they are brings
+ * nothing that the trunk does not hold, and is left out.
+ *
+ * Each new commit says what the one it stands for said, by the same author, and bears both its
+ * dates. So the same commits on the same trunk give the same commits, whoever makes them and
+ * whenever: a rebase that is done again ends where the first one did.
+ */
+async function madeAgain(checkout: Bound, from: string, trunk: string): Promise<string | undefined> {
+  const fork = await outputInside(checkout, ["merge-base", from, trunk]);
+  const listed = ["log", "--reverse", "--first-parent", AS_WRITTEN, `${fork}..${from}`];
+  let onto = trunk;
+  let held = await outputInside(checkout, ["rev-parse", `${trunk}^{tree}`]);
+  for (const entry of (await outputInside(checkout, listed)).split(ENTRY_END)) {
+    const lines = entry.trim().split("\n");
+    const [commit = "", written = "", committed = "", name = "", email = "", ...message] = lines;
+    // The list ends with an empty entry.
+    if (commit === "") continue;
+    const ours = await outputInside(checkout, ["commit-tree", held, "-p", `${commit}^`, "-m", commit]);
+    const merged = await inside(checkout, ["merge-tree", ours, commit]);
+    if (merged.status === CLASH_STATUS) return undefined;
+    if (!merged.ok) {
+      throw new Error(`The commit ${commit} could not be made again on ${onto}. Git said: ${merged.output}`);
+    }
+    if (merged.output === held) continue;
+    const by = { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_AUTHOR_DATE: written };
+    const same = ["commit-tree", merged.output, "-p", onto, "-m", message.join("\n")];
+    onto = await gitOutput(checkout.workTree, same, checkout, { ...by, GIT_COMMITTER_DATE: committed });
+    held = merged.output;
+  }
+  return onto;
+}
+
+/**
+ * Puts the commits of the branch of a workspace on top of the trunk, and answers `conflict` when
+ * they cannot be. A conflict leaves the branch and the folder as they were. Otherwise the folder
+ * is put on the branch with nothing loose, which whoever calls this makes sure of.
+ *
+ * It is not done with `git rebase`, which works in the folder for a while, off the branch, and
+ * moves the branch at its end: a boros that dies leaves it running, and what it does then meets
+ * what the next boros does. Here the commits are made beside the branch, and the branch goes to
+ * them in one move, which git refuses when the branch is not where it was read. Whatever another
+ * git does in the meantime, the branch is never put where nobody meant it to be. The folder is
+ * made to follow only after that.
+ *
+ * The move may be refused for two reasons. Another git made the same move first, as the one that a
+ * boros started a moment before it died: the branch is on top of the trunk, and there is nothing
+ * left to do. Or another git holds the branch, or took it somewhere else: that passes, so it is
+ * all done again from where the branch is by then. A move that goes on being refused is an error
+ * that says what git said. It is never called a conflict.
  */
 export async function rebaseOn(
   checkout: Bound,
@@ -60,13 +128,17 @@ export async function rebaseOn(
   // The first try waits for nothing. Each of the others comes after its wait.
   for (const wait of [undefined, ...retries.pausesMs]) {
     if (wait !== undefined) await retries.pause(wait);
-    await backOnBranch(checkout, branch);
-    const rebased = await inside(checkout, ["rebase", "--quiet", trunk]);
-    if (rebased.ok) return "rebased";
-    said = rebased.output;
-    const conflict = await leftUnmerged(checkout);
-    await backOnBranch(checkout, branch);
-    if (conflict) return "conflict";
+    const was = await outputInside(checkout, ["rev-parse", branchRef(branch)]);
+    const top = await outputInside(checkout, ["rev-parse", trunk]);
+    const made = await madeAgain(checkout, was, top);
+    if (made === undefined) return "conflict";
+    const moved = await inside(checkout, ["update-ref", branchRef(branch), made, was]);
+    const onTop = ["merge-base", "--is-ancestor", top, branchRef(branch)];
+    if (moved.ok || (await inside(checkout, onTop)).ok) {
+      await backOnBranch(checkout, branch);
+      return "rebased";
+    }
+    said = moved.output;
   }
   throw new Error(
     `The stream could not be put on top of ${trunk}, and not for a conflict. Git said: ${said}`,

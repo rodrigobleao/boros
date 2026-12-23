@@ -2,7 +2,7 @@ import { existsSync, lstatSync } from "node:fs";
 import { readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { type CommitId, CommitIdSchema } from "@boros/kernel";
-import { type Bound, git, gitOutput } from "./git.ts";
+import { type Bound, branchRef, git, gitOutput } from "./git.ts";
 
 /** The file that ties a workspace to its data in the repository. */
 const LINK = ".git";
@@ -53,6 +53,14 @@ export async function restoreLink(checkout: Bound): Promise<void> {
 /** The commit that a checkout is on. */
 export async function headOf(checkout: Bound): Promise<CommitId> {
   return CommitIdSchema.parse(await gitOutput(checkout.workTree, ["rev-parse", "HEAD"], checkout));
+}
+
+/**
+ * The commit that the branch of a stream is at. It is what the stream holds: the folder of its
+ * workspace may be on another commit, when a git that nobody waits for any more left it there.
+ */
+export async function branchHead(repository: string, branch: string): Promise<CommitId> {
+  return CommitIdSchema.parse(await gitOutput(repository, ["rev-parse", branchRef(branch)]));
 }
 
 /** Whether one commit of a repository has another among the commits it grew from, or is that commit. */

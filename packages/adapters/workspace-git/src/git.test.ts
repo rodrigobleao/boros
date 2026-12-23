@@ -14,4 +14,14 @@ describe("a call to git", () => {
     expect(big.ok).toBe(true);
     expect(big.output).toHaveLength(3_000_000);
   });
+
+  it("answers what git printed when it succeeded, without what it said beside that", async () => {
+    const both = await git(tmpdir(), ["-c", "alias.both=!echo printed; echo said beside >&2", "both"]);
+    expect(both).toEqual({ ok: true, output: "printed", status: undefined });
+  });
+
+  it("answers the status that git ended with when it failed, and everything it printed and said", async () => {
+    const failed = await git(tmpdir(), ["-c", "alias.fail=!echo printed; echo said >&2; exit 3", "fail"]);
+    expect(failed).toEqual({ ok: false, output: "printed\nsaid", status: 3 });
+  });
 });
