@@ -46,8 +46,7 @@ async function tell(call: Call, command: Steering): Promise<Reply> {
 }
 
 export function cancelStream(call: Call): Promise<Reply> {
-  const { why } = CancelSchema.parse(call.body);
-  return tell(call, { type: "CancelStream", ...(why === undefined ? {} : { why }) });
+  return tell(call, { type: "CancelStream", ...CancelSchema.parse(call.body) });
 }
 
 export function resumeStream(call: Call): Promise<Reply> {

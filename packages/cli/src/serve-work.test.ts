@@ -167,6 +167,31 @@ describe("a boros that serves", () => {
   });
 });
 
+describe("a failure of the API of a boros that serves", () => {
+  it("is said on its error output, and boros goes on serving and working", async () => {
+    const store = new MemoryStore();
+    const state = { broken: false };
+    const breaking: WorkStore = {
+      close: () => {},
+      transaction: (work) =>
+        state.broken ? Promise.reject(new Error("The store is gone.")) : store.transaction(work),
+    };
+    const said: string[] = [];
+    vi.spyOn(process.stderr, "write").mockImplementation((line) => said.push(String(line)) > 0);
+    const app = testApplication({ store: breaking, clock: CLOCK });
+    serving = await serve(app, dataDir, access, "127.0.0.1:0");
+    // Nothing was asked yet, so boros waits and its work reads no store: only the API can fail here.
+    await sleep(10 * POLL_MS);
+
+    state.broken = true;
+    expect((await ask("books")).status).toBe(500);
+    expect(said).toEqual(["boros: The store is gone.\n"]);
+    state.broken = false;
+    expect((await ask("books")).status).toBe(202);
+    await until(() => merged(app, "books"));
+  });
+});
+
 describe("a boros that cannot start to serve", () => {
   let taken: Server;
   beforeEach(async () => {

@@ -273,7 +273,9 @@ describe("what a caller gets", () => {
     expect((await served.call("ana", "GET", "/v1/nowhere")).status).toBe(404);
     expect((await served.call("ana", "GET", "/v1/audit/events")).status).toBe(404);
     expect((await served.call("ana", "DELETE", `${shop}/streams`)).status).toBe(405);
-    expect((await served.call("ana", "GET", `${shop}/streams/no-such-stream`)).status).toBe(404);
+    const missing = await served.call("ana", "GET", `${shop}/streams/no-such-stream`);
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toMatchObject({ title: "Not found", detail: "There is no stream here." });
     expect((await served.call("ana", "GET", "/v1/projects/no-such-project/streams")).status).toBe(404);
   });
 });

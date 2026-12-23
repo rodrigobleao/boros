@@ -168,11 +168,13 @@ export type StreamReading = {
 /** What each history tells of its stream. A history with no event is of no stream, and tells nothing. */
 function readingsOf(histories: readonly (readonly StoredEvent[])[]): StreamReading[] {
   return histories.flatMap((history) => {
-    const first = history[0]?.meta;
-    const last = history.at(-1)?.meta;
-    if (!first || !last) return [];
+    const [first, ...later] = history;
+    if (!first) return [];
+    // The last event of a stream that has one event is its first.
+    const last = later.at(-1) ?? first;
     const told = { state: stateOf(history), sessions: sessionsOf(history), usage: usageOf(history) };
-    return [{ id: first.stream, history, ...told, createdAt: first.occurredAt, updatedAt: last.occurredAt }];
+    const times = { createdAt: first.meta.occurredAt, updatedAt: last.meta.occurredAt };
+    return [{ id: first.meta.stream, history, ...told, ...times }];
   });
 }
 

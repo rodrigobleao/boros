@@ -66,6 +66,21 @@ describe("reading the streams of a project", () => {
     expect(reading?.updatedAt).toBeGreaterThan(reading?.createdAt ?? 0);
   });
 
+  it("tells of a stream that has one event that it began and last moved at that event", async () => {
+    const store = new MemoryStore();
+    const app = testApplication({ store });
+    await askForWork(app, ana, named);
+
+    const [only, ...others] = store.eventsOf(books);
+    expect(others).toEqual([]);
+    expect(await streamOf(app, TEST_PROJECT, books)).toMatchObject({
+      id: books,
+      history: [only],
+      createdAt: only?.meta.occurredAt,
+      updatedAt: only?.meta.occurredAt,
+    });
+  });
+
   it("does not find a stream that has no events, nor one of another project or organization", async () => {
     const { app } = standing();
     await askForWork(app, person("ana", BLOG), named);
