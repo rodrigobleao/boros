@@ -106,6 +106,26 @@ describe("a stream of a project that is kept somewhere else", () => {
     ]);
   });
 
+  it("reads the remote before it is put on top of a trunk that left it behind, and so goes on what the remote holds", async () => {
+    const verified = await work("model.txt", "a book");
+    // Another stream enters first: the trunk of boros and the remote both move, and leave this one behind.
+    const second = StreamIdSchema.parse("stream-2");
+    const { path } = await workspaces.prepare(project, second);
+    writeFileSync(join(path, "terms.txt"), "thirty days");
+    const other = await workspaces.seal(project, second, { ...label, title: "Add the terms" });
+    expect(await workspaces.integrate(project, second, other)).toMatchObject({ kind: "merged" });
+    // Then the owner writes to the remote, which the trunk of boros has not read yet.
+    const theirs = await pushedElsewhere(folder, remote, "notes.txt", "from the owner");
+    expect(await commitAt(project.repository, "main")).toBe(other);
+
+    const outcome = await workspaces.integrate(project, first, verified);
+    if (outcome.kind !== "rebased") throw new Error(`Expected a rebase, got ${outcome.kind}.`);
+    // One rebase, onto what the remote holds: not onto the trunk as boros last knew it, and then again.
+    expect(await commitAt(project.repository, "main")).toBe(theirs);
+    expect(await gitOutput(project.repository, ["rev-parse", `${outcome.head}~1`])).toBe(theirs);
+    expect(await workspaces.integrate(project, first, outcome.head)).toMatchObject({ kind: "merged" });
+  });
+
   it("goes on top of what someone put in the remote at the moment it was sent", async () => {
     const verified = await work("model.txt", "a book");
     // The remote was read, and then someone else got in first: it moves, and takes nothing of boros.
