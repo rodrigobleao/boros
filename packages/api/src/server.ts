@@ -1,5 +1,4 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { setTimeout as sleep } from "node:timers/promises";
 import type { Application } from "@boros/application";
 import type { Instant } from "@boros/kernel";
 import { z } from "zod";
@@ -14,7 +13,7 @@ import {
   PROBLEM_TYPE,
   REQUEST_TIMEOUT_MS,
 } from "./constants.ts";
-import { Feeds } from "./feed.ts";
+import { Feeds, type Pause, timedPause } from "./feed.ts";
 import { openApiOf } from "./openapi.ts";
 import {
   failed,
@@ -39,7 +38,7 @@ export type ApiParts = {
   /** When this boros began to serve. */
   readonly since: Instant;
   /** The wait between two readings of the store by a feed. A timer, unless a test hands in its own. */
-  readonly pause?: (ms: number) => Promise<unknown>;
+  readonly pause?: Pause;
   /** Called when a request left something to do. */
   readonly onWork?: () => void;
   /** Where a failure that is not the fault of the caller is written. */
@@ -105,6 +104,7 @@ function keyOf(request: IncomingMessage): string | undefined {
 /** The cursor that a client sends when it comes back to a feed, as browsers do: one text, or nothing. */
 function lastEventIdOf(request: IncomingMessage): string | undefined {
   const id = request.headers["last-event-id"];
+  // unobservable: only the types need it, since Node joins a header that was sent twice into one text
   return typeof id === "string" ? id : undefined;
 }
 
@@ -161,9 +161,6 @@ function send(response: ServerResponse, status: number, type: string, text: stri
   response.end(text);
 }
 
-/** A wait that keeps no process alive: a feed that still waits when boros ends does not hold it back. */
-const unheldPause = (ms: number) => sleep(ms, undefined, { ref: false });
-
 /**
  * The HTTP server of the API. The caller chooses where it listens and when it closes. Closing it
  * ends every feed first: a line that stays open would keep the server from ever closing.
@@ -171,7 +168,7 @@ const unheldPause = (ms: number) => sleep(ms, undefined, { ref: false });
 export function createApi(parts: ApiParts): Server {
   const feeds = new Feeds({
     app: parts.app,
-    pause: parts.pause ?? unheldPause,
+    pause: parts.pause ?? timedPause,
     onFailure: (error) => parts.onFailure?.(error),
   });
   const server = createServer(async (request, response) => {

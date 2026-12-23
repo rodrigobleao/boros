@@ -1,4 +1,5 @@
 import type { ServerResponse } from "node:http";
+import { setTimeout as sleep } from "node:timers/promises";
 import { type Application, CursorSchema, endOfLog, eventsAfter, type PlacedEvent } from "@boros/application";
 import { z } from "zod";
 import {
@@ -10,7 +11,7 @@ import {
   OK,
 } from "./constants.ts";
 import { projectOf } from "./handlers.ts";
-import { tooManyFollowers } from "./problem.ts";
+import { conflict, tooManyFollowers } from "./problem.ts";
 import type { Call, Following, Reply } from "./route.ts";
 
 /**
@@ -34,13 +35,22 @@ export const FeedQuerySchema = z.strictObject({
 
 /**
  * Follows the work of a project from where the client says it stopped reading: by the header that
- * a client sends when it comes back, or else by the address, or else from the end of the log.
+ * a client sends when it comes back, or else by the address, or else from the end of the log. A
+ * cursor after the end of the log is refused.
  */
 export async function followProject(call: Call): Promise<Reply> {
   const project = projectOf(call);
   const { after } = FeedQuerySchema.parse(call.query);
   const named = call.lastEventId === undefined ? after : CursorTextSchema.parse(call.lastEventId);
-  return { status: OK, follow: { project, after: named ?? (await endOfLog(call.app)) } };
+  const end = await endOfLog(call.app);
+  // A cursor that the log never reached is of a log that was put back as it was earlier: what the
+  // client drew is no longer what happened, and following from there would show it nothing.
+  if (named !== undefined && named > end) {
+    throw conflict(
+      "The cursor is after the end of the log. Read the streams again, and follow from their cursor.",
+    );
+  }
+  return { follow: { project, after: named ?? end } };
 }
 
 /** A line that carries nothing, which is a comment to whoever reads the feed: it says the line is alive. */
@@ -51,10 +61,19 @@ function messageOf({ cursor, event }: PlacedEvent): string {
   return `id: ${cursor}\ndata: ${JSON.stringify(event)}\n\n`;
 }
 
+/**
+ * The wait of a feed between two readings of the store: so many milliseconds, and no longer than
+ * the feed lasts. It may end by failing once the feed ended, which nobody is told.
+ */
+export type Pause = (ms: number, ended: AbortSignal) => Promise<unknown>;
+
+/** A wait on the clock of the machine. It is over as soon as its feed ended, so a feed that ended holds no process back. */
+export const timedPause: Pause = (ms, ended) => sleep(ms, undefined, { signal: ended });
+
 export type FeedParts = {
   readonly app: Application;
-  /** Waits that many milliseconds. A test hands in its own, so that it does not wait. */
-  readonly pause: (ms: number) => Promise<unknown>;
+  /** A test hands in its own wait, so that it does not wait. */
+  readonly pause: Pause;
   /** Where a failure of a line that is already open is written: its client can be told nothing more. */
   readonly onFailure: (error: unknown) => void;
 };
@@ -80,10 +99,12 @@ export class Feeds {
    * holds, when reading the store fails, or when every line is ended.
    */
   open(response: ServerResponse, following: Following, allowed: () => boolean): void {
+    // A client that went away while its request was read is told nothing, and would never free a place.
+    if (response.destroyed) return;
     if (this.lines.size >= MAX_FEED_CLIENTS) throw tooManyFollowers();
-    const line = { over: false };
+    const ending = new AbortController();
     const end = () => {
-      line.over = true;
+      ending.abort();
       this.lines.delete(end);
       response.end();
     };
@@ -98,9 +119,10 @@ export class Feeds {
     });
     // Said at once, so that the client and whatever stands between know that the line is open.
     response.write(HEARTBEAT);
-    const carried = this.carry(response, following, () => !line.over && allowed());
-    // A failure after the line ended is of a reading that nobody waits for any more.
-    carried.catch((error) => line.over || this.parts.onFailure(error)).finally(end);
+    const { signal } = ending;
+    const carried = this.carry(response, following, signal, () => !signal.aborted && allowed());
+    // A failure after the line ended is of a wait or of a reading that nobody waits for any more.
+    carried.catch((error) => signal.aborted || this.parts.onFailure(error)).finally(end);
   }
 
   /** Ends every line, as when the server closes: a line that stayed open would keep it from closing. */
@@ -109,7 +131,12 @@ export class Feeds {
   }
 
   /** Sends what is recorded for as long as the line is open, a turn at a time. */
-  private async carry(response: ServerResponse, following: Following, open: () => boolean): Promise<void> {
+  private async carry(
+    response: ServerResponse,
+    following: Following,
+    ended: AbortSignal,
+    open: () => boolean,
+  ): Promise<void> {
     const { app, pause } = this.parts;
     let cursor = following.after;
     let quietMs = 0;
@@ -127,7 +154,7 @@ export class Feeds {
         quietMs = 0;
       }
       // A reading that came back full has more behind it, which is read at once.
-      await pause(batch.length === MAX_FEED_BATCH_EVENTS ? 0 : FEED_POLL_MS);
+      await pause(batch.length === MAX_FEED_BATCH_EVENTS ? 0 : FEED_POLL_MS, ended);
     }
   }
 }

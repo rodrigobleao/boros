@@ -46,8 +46,27 @@ describe("who may follow", () => {
     }
     const inHeader = await served.call("ana", "GET", `${shop}/feed`, undefined, { "last-event-id": "x" });
     expect(inHeader.status).toBe(400);
-    const longest = await follow(`${shop}/feed?after=123456789012345`);
-    expect(longest.response.status).toBe(200);
+  });
+
+  it("is told to read the streams again when its cursor is after the end of the log, in the address or in the header", async () => {
+    await ask("first");
+    const atTheEnd = await follow(`${shop}/feed?after=1`);
+    expect(atTheEnd.response.status).toBe(200);
+    const refusal = {
+      type: "urn:boros:problem:conflict",
+      title: "The request conflicts with what exists",
+      status: 409,
+      detail: "The cursor is after the end of the log. Read the streams again, and follow from their cursor.",
+    };
+    // The longest cursor that is read is one of fifteen digits.
+    for (const cursor of ["2", "123456789012345"]) {
+      const inAddress = await served.call("ana", "GET", `${shop}/feed?after=${cursor}`);
+      expect([inAddress.status, await inAddress.json()]).toEqual([409, refusal]);
+      const inHeader = await served.call("ana", "GET", `${shop}/feed`, undefined, {
+        "last-event-id": cursor,
+      });
+      expect([inHeader.status, await inHeader.json()]).toEqual([409, refusal]);
+    }
   });
 
   it("follows for as long as its token works: the line ends when the token stops working", async () => {
@@ -94,9 +113,43 @@ describe("how many may follow", () => {
       taken = await served.call("ana", "GET", `${shop}/feed`);
     }
     expect(taken.status).toBe(200);
+    // The wait of the one that went is over, and of no other: nothing of it is left behind.
+    expect(held.ended.filter((ended) => ended.aborted)).toHaveLength(1);
     // Only the place of the one that went is free.
     expect((await served.call("ana", "GET", `${shop}/feed`)).status).toBe(503);
     await taken.body?.cancel();
+  });
+});
+
+describe("a client that goes away before its feed opens", () => {
+  it("takes no place: as many as boros serves may still follow", async () => {
+    const { store } = served.app;
+    const whole = store.transaction.bind(store);
+    const reading = Promise.withResolvers<void>();
+    const started = Promise.withResolvers<void>();
+    store.transaction = async (work) => {
+      started.resolve();
+      await reading.promise;
+      return whole(work);
+    };
+    // The feed is asked for from the end of the log, which is read first: the client leaves meanwhile.
+    const leaving = new AbortController();
+    const asked = fetch(`${served.url}${shop}/feed`, {
+      headers: { authorization: `Bearer ${served.tokens.ana}` },
+      signal: leaving.signal,
+    }).catch(() => "left");
+    await started.promise;
+    leaving.abort();
+    expect(await asked).toBe("left");
+    await sleep(50);
+    store.transaction = whole;
+    reading.resolve();
+    await sleep(20);
+
+    expect(held.asked).toEqual([]);
+    for (let client = 1; client <= 16; client++) {
+      expect([client, (await follow(`${shop}/feed`)).response.status]).toEqual([client, 200]);
+    }
   });
 });
 
@@ -106,9 +159,12 @@ describe("a feed that ends", () => {
     expect(await line.next()).toEqual(COMMENT);
     await held.reached(1);
 
+    expect(held.ended.map((ended) => ended.aborted)).toEqual([false]);
     const closed = await Promise.race([served.close().then(() => "closed"), sleep(2_000, "still open")]);
     expect(closed).toBe("closed");
     expect(await line.next()).toBeUndefined();
+    // The wait that the line was in is over with it, so nothing of the line holds boros back from ending.
+    expect(held.ended.map((ended) => ended.aborted)).toEqual([true]);
   });
 
   it("ends, and tells boros why, when the store cannot be read", async () => {

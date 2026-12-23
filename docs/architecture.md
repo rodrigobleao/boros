@@ -194,7 +194,9 @@ the events of a stream give it. A line that starts with a colon is a comment tha
   with every event of any project and means the same after boros starts again or is restored from a
   backup. A client that names one gets what came after it, and then what happens: in the header
   `Last-Event-ID`, as a client sends when it comes back, or in the address as `?after=`. The header
-  counts when both are there. A client that names none gets only what happens from now on.
+  counts when both are there. A client that names none gets only what happens from now on. A cursor
+  after the end of the log is answered 409: the log was put back as it was earlier, and the client
+  reads the streams again.
 - **The store is asked again every half second** when nothing is new, because another process may
   write to it, such as `boros submit` in a terminal. A reading gives at most two hundred events, and
   one that came back full is followed by the next at once. A client that reads slower than boros

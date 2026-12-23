@@ -7,15 +7,15 @@ import { RecordedTroubles } from "./testing/troubles.ts";
 const resetsAt = InstantSchema.parse(1_800_000_000_000);
 const WINDOWS = [{ name: "5 hours", usedPercent: 41.6, resetsAt }, { name: "7 days" }];
 
-/** A policy that gives its work to several runtimes, and to some of them twice. */
+/** A policy that gives each kind of work to another runtime. */
 const SEVERAL = PolicySchema.parse({
   ...TEST_POLICY,
   routes: {
     implement: { runtime: "limited" },
     plan: { runtime: "broken" },
     review: { runtime: "free" },
-    rescue: { runtime: "limited", model: "strongest" },
-    propose: { runtime: "plain" },
+    rescue: { runtime: "plain" },
+    propose: { runtime: "other" },
   },
 });
 
@@ -32,7 +32,7 @@ function quotas(asked: string[] = []): Quotas {
 }
 
 describe("the quota of the runtimes", () => {
-  it("is read for every runtime that the policy gives work to, each once, whoever implements first", async () => {
+  it("is read for every runtime that the policy gives work to, whoever implements first", async () => {
     const asked: string[] = [];
     const troubles = new RecordedTroubles();
 
@@ -42,8 +42,24 @@ describe("the quota of the runtimes", () => {
       { runtime: "broken", kind: "failed" },
       { runtime: "free", kind: "read", windows: [] },
       { runtime: "plain", kind: "unreadable" },
+      { runtime: "other", kind: "unreadable" },
     ]);
-    expect(asked).toEqual(["limited", "broken", "free", "plain"]);
+    expect(asked).toEqual(["limited", "broken", "free", "plain", "other"]);
+  });
+
+  it("is read once for a runtime that the policy gives several kinds of work to", async () => {
+    const asked: string[] = [];
+    const routes = {
+      implement: { runtime: "limited" },
+      review: { runtime: "limited", model: "reader" },
+      rescue: { runtime: "free" },
+      propose: { runtime: "limited" },
+    };
+    const policy = PolicySchema.parse({ ...TEST_POLICY, routes });
+
+    const found = await quotasOf({ policy, quotas: quotas(asked), troubles: new RecordedTroubles() });
+    expect(found.map((quota) => quota.runtime)).toEqual(["limited", "free"]);
+    expect(asked).toEqual(["limited", "free"]);
   });
 
   it("is read for the one runtime of a policy that names only who implements", async () => {
@@ -63,6 +79,7 @@ describe("the quota of the runtimes", () => {
       },
       { about: "the quota of free", wrong: [] },
       { about: "the quota of plain", wrong: [] },
+      { about: "the quota of other", wrong: [] },
     ]);
   });
 

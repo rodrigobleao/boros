@@ -14,6 +14,7 @@ export type Label = {
 export function labelOf({ id, history }: StreamReading): Label {
   const opened = history[0];
   const said = opened?.body;
+  // unobservable: only the types need it, since one of these two events begins every stream, and both say what was asked
   const intent = said?.type === "StreamOpened" || said?.type === "StreamPlanned" ? said.intent : "";
   return { title: titleOf(id, intent), askedBy: opened?.meta.actor };
 }

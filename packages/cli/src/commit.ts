@@ -15,8 +15,7 @@ const GIT = "git";
  * that were changed since and not committed are not told by it.
  */
 export function commitOf(folder: string = THIS_BOROS, git: string = GIT): string | undefined {
-  const asked = spawnSync(git, ["-C", folder, "rev-parse", "HEAD"], { encoding: "utf8" });
+  const asked = spawnSync(git, ["-C", folder, "rev-parse", "HEAD"]);
   // A git that failed, or that is not there, printed nothing that reads as a commit.
-  const commit = CommitIdSchema.safeParse(String(asked.stdout).trim());
-  return commit.success ? commit.data : undefined;
+  return CommitIdSchema.safeParse(String(asked.stdout).trim()).data;
 }

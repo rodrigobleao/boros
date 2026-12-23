@@ -10,6 +10,7 @@ import {
 } from "@boros/application/testing";
 import type { Instant } from "@boros/kernel";
 import { type AccessFile, mintToken, TokenAccess } from "../access.ts";
+import type { Pause } from "../feed.ts";
 import { createApi } from "../server.ts";
 import { follow, type Line } from "./following.ts";
 
@@ -69,7 +70,7 @@ export type Setting = {
   /** Where the clock of the application starts, for what depends on how old the work is. */
   readonly startMs?: number;
   /** The wait of the feeds, when a test holds it. */
-  readonly pause?: (ms: number) => Promise<unknown>;
+  readonly pause?: Pause;
   readonly quotas?: Quotas;
   /** The commit that this boros says it runs. */
   readonly commit?: string;

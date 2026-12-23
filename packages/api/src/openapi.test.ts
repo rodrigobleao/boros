@@ -53,6 +53,13 @@ describe("the document of the API", () => {
     });
   });
 
+  it("says of the feed every problem that any route may answer, and the one of its own", () => {
+    const paths: unknown = Reflect.get(Object(document), "paths");
+    const feed: unknown = Reflect.get(Object(paths), "/v1/projects/{project}/feed");
+    const responses: unknown = Reflect.get(Object(Reflect.get(Object(feed), "get")), "responses");
+    expect(Object.keys(Object(responses)).sort()).toEqual(["200", "400", "401", "404", "409", "503"]);
+  });
+
   it("answers JSON, and no 503, on every route that is not a feed", () => {
     const feeds = ROUTES.filter((route) => route.feed).map((route) => route.id);
     expect(feeds).toEqual(["followProject"]);

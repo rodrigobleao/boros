@@ -28,9 +28,7 @@ export type Following = { readonly project: ProjectConfig; readonly after: Curso
  * What a handler answers: a status and one JSON value, or a feed, which is a line that stays open
  * and carries each event of what is followed as it is recorded.
  */
-export type Reply =
-  | { readonly status: number; readonly body: unknown }
-  | { readonly status: number; readonly follow: Following };
+export type Reply = { readonly status: number; readonly body: unknown } | { readonly follow: Following };
 
 /**
  * One operation of the API. The server and the document that describes the API are both made from

@@ -65,7 +65,7 @@ describe("the outline of a project", () => {
   });
 
   it("leaves out what a project does not name, and says that it follows no remote and tells nobody", () => {
-    expect(outlineOf(TEST_PROJECT)).toEqual({
+    expect(outlineOf(TEST_PROJECT)).toStrictEqual({
       id: "shop",
       organization: "acme",
       trunk: "main",

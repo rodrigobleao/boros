@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -52,7 +52,14 @@ describe("the commit that boros runs", () => {
   });
 
   it("is asked of the folder of this copy of boros when no other is given", () => {
-    const here = commitOf();
-    expect(here === undefined || /^[0-9a-f]{40}$/.test(here)).toBe(true);
+    // A program in the place of git, which keeps what it was asked and answers a commit.
+    const program = join(folder, "git-that-tells");
+    const commit = "0123456789abcdef0123456789abcdef01234567";
+    writeFileSync(program, `#!/bin/sh\nprintf '%s\\n' "$@" > "$0.asked"\necho ${commit}\n`, { mode: 0o755 });
+
+    expect(commitOf(undefined, program)).toBe(commit);
+    const asked = readFileSync(`${program}.asked`, "utf8").trim().split("\n");
+    // This test is kept in the folder of the code that asks.
+    expect(asked).toEqual(["-C", `${import.meta.dirname}/`, "rev-parse", "HEAD"]);
   });
 });

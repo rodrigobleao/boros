@@ -54,10 +54,11 @@ describe("a client that reads slower than boros writes", () => {
     );
     try {
       await held.reached(1);
-      expect(readings).toBe(1);
+      // The end of the log was read to open the line, and then the first two hundred events.
+      expect(readings).toBe(2);
       await held.turn();
       await held.turn();
-      expect(readings).toBe(1);
+      expect(readings).toBe(2);
 
       // It starts to read, and every event reaches it once, in the order it was recorded.
       const ids: number[] = [];
@@ -78,7 +79,7 @@ describe("a client that reads slower than boros writes", () => {
         await sleep(5);
       }
       expect(ids).toEqual(Array.from({ length: EVENTS }, (_, index) => index + 1));
-      expect(readings).toBeGreaterThan(1);
+      expect(readings).toBeGreaterThan(2);
     } finally {
       socket.destroy();
     }

@@ -88,3 +88,21 @@ describe("a request that cannot be served", () => {
     );
   });
 });
+
+describe("a page of another origin", () => {
+  it("is given no leave to call the API, and no cookie: its asking for one is refused like any other method", async () => {
+    const origin = { origin: "https://elsewhere.example" };
+    const read = await served.call("ana", "GET", `${shop}/streams`, undefined, origin);
+    expect(read.status).toBe(200);
+    const asked = await fetch(`${served.url}${shop}/requests`, {
+      method: "OPTIONS",
+      headers: { ...origin, "access-control-request-method": "POST" },
+    });
+    expect(asked.status).toBe(405);
+    for (const response of [read, asked]) {
+      const names = [...response.headers.keys()];
+      expect(names.filter((name) => name.startsWith("access-control-"))).toEqual([]);
+      expect(names).not.toContain("set-cookie");
+    }
+  });
+});

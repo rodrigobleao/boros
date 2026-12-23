@@ -119,12 +119,19 @@ describe("the feed of a project", () => {
     await held.turn();
     expect((await messages(line, 1))[0]?.stream).toBe("second");
 
-    // Thirty quiet turns bring one comment, and the count starts again after it.
-    for (let turn = 1; turn <= 31; turn++) await held.turn();
+    // The thirtieth quiet turn brings a comment: it is there before the event of the turn after it.
+    for (let turn = 1; turn <= 30; turn++) await held.turn();
     await ask("third");
     await held.turn();
     expect(await line.next()).toEqual(COMMENT);
     expect((await messages(line, 1))[0]?.stream).toBe("third");
+
+    // The count starts again after a comment too: thirty-one quiet turns bring one comment, not two.
+    for (let turn = 1; turn <= 31; turn++) await held.turn();
+    await ask("fourth");
+    await held.turn();
+    expect(await line.next()).toEqual(COMMENT);
+    expect((await messages(line, 1))[0]?.stream).toBe("fourth");
     expect(new Set(held.asked)).toEqual(new Set([500]));
   });
 

@@ -54,7 +54,9 @@ export async function follow(url: string, headers: Record<string, string>): Prom
 export type HeldPause = {
   /** How long each wait was asked to last, in the order they were asked. */
   readonly asked: number[];
-  readonly pause: (ms: number) => Promise<void>;
+  /** What tells each wait that its feed ended, in the same order. */
+  readonly ended: AbortSignal[];
+  readonly pause: (ms: number, ended: AbortSignal) => Promise<void>;
   /** Answers once so many waits were asked in all. */
   reached(count: number): Promise<void>;
   /** Lets go every wait that is held now. */
@@ -66,6 +68,7 @@ export type HeldPause = {
 /** A wait that lasts until the test lets it go, so that a test decides when a feed takes each of its turns. */
 export function heldPause(): HeldPause {
   const asked: number[] = [];
+  const ended: AbortSignal[] = [];
   let held: (() => void)[] = [];
   let watching: (() => void)[] = [];
   const reached = async (count: number) => {
@@ -78,9 +81,11 @@ export function heldPause(): HeldPause {
   };
   return {
     asked,
-    pause: (ms) =>
+    ended,
+    pause: (ms, signal) =>
       new Promise<void>((resolve) => {
         asked.push(ms);
+        ended.push(signal);
         held.push(resolve);
         const told = watching;
         watching = [];
