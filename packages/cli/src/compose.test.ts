@@ -11,7 +11,6 @@ import { installTestProject, type TestInstallation } from "./testing/installatio
  * is made by one adapter from what another one reads in git. These tests run real git, a real
  * database and real commands. Each one may take a few seconds.
  */
-const TIMEOUT_MS = 30_000;
 
 let installed: TestInstallation;
 beforeEach(async () => {
@@ -70,67 +69,55 @@ const MAP = [
 ].join("\n");
 
 describe("a project that asks for the map that boros makes, with real git", () => {
-  it(
-    "has its planner told what git tracks in the workspace, and nobody else",
-    async () => {
-      const project = ProjectConfigSchema.parse({ ...installed.project, codeMap: "builtin" });
-      const [planning, ...others] = await delivered(project);
+  it("has its planner told what git tracks in the workspace, and nobody else", async () => {
+    const project = ProjectConfigSchema.parse({ ...installed.project, codeMap: "builtin" });
+    const [planning, ...others] = await delivered(project);
 
-      expect(planning?.purpose).toBe("plan");
-      expect(planning?.workspace.path).toBe(join(installed.dataDir, "workspaces", "books"));
-      expect(planning?.brief.opening).toContain(`\n\n${MAP}\n\n`);
-      expect(others.map((request) => request.purpose)).toEqual(["implement"]);
-      for (const request of others) expect(request.brief.opening).not.toContain("A map of the project");
-    },
-    TIMEOUT_MS,
-  );
+    expect(planning?.purpose).toBe("plan");
+    expect(planning?.workspace.path).toBe(join(installed.dataDir, "workspaces", "books"));
+    expect(planning?.brief.opening).toContain(`\n\n${MAP}\n\n`);
+    expect(others.map((request) => request.purpose)).toEqual(["implement"]);
+    for (const request of others) expect(request.brief.opening).not.toContain("A map of the project");
+  });
 
-  it(
-    "says on the error output why a map could not be made, once, and its planner goes without one",
-    async () => {
-      const written: unknown[] = [];
-      vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
-        written.push(chunk);
-        return true;
-      });
-      const project = ProjectConfigSchema.parse({ ...installed.project, codeMap: "builtin" });
-      const real = compose({ ...installed, project });
-      // A maker of maps that finds no workspace, as when the folder of the stream is gone.
-      const ghost = StreamIdSchema.parse("ghost");
-      const codeMap: Application["codeMap"] = {
-        describe: (asked) =>
-          real.codeMap.describe({ ...asked, workspace: { ...asked.workspace, stream: ghost } }),
-      };
-      const { app, requests } = watched({ ...real, codeMap });
-      try {
-        for (const name of ["books", "maps"]) {
-          await submit(app, project, RequestSchema.parse({ stream: name, intent }));
-          await work(app, installed.dataDir);
-        }
-        expect(requests.filter((request) => request.purpose === "plan")).toHaveLength(2);
-        for (const request of requests) expect(request.brief.opening).not.toContain("A map of the project");
-        expect(written).toEqual([
-          "boros: the map of the project shop could not be made, and its planner goes without one: The workspace of the stream ghost is missing.\n",
-        ]);
-      } finally {
-        await real.store.close();
+  it("says on the error output why a map could not be made, once, and its planner goes without one", async () => {
+    const written: unknown[] = [];
+    vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+      written.push(chunk);
+      return true;
+    });
+    const project = ProjectConfigSchema.parse({ ...installed.project, codeMap: "builtin" });
+    const real = compose({ ...installed, project });
+    // A maker of maps that finds no workspace, as when the folder of the stream is gone.
+    const ghost = StreamIdSchema.parse("ghost");
+    const codeMap: Application["codeMap"] = {
+      describe: (asked) =>
+        real.codeMap.describe({ ...asked, workspace: { ...asked.workspace, stream: ghost } }),
+    };
+    const { app, requests } = watched({ ...real, codeMap });
+    try {
+      for (const name of ["books", "maps"]) {
+        await submit(app, project, RequestSchema.parse({ stream: name, intent }));
+        await work(app, installed.dataDir);
       }
-    },
-    TIMEOUT_MS,
-  );
+      expect(requests.filter((request) => request.purpose === "plan")).toHaveLength(2);
+      for (const request of requests) expect(request.brief.opening).not.toContain("A map of the project");
+      expect(written).toEqual([
+        "boros: the map of the project shop could not be made, and its planner goes without one: The workspace of the stream ghost is missing.\n",
+      ]);
+    } finally {
+      await real.store.close();
+    }
+  });
 });
 
 describe("a project that asks for no map, with real git", () => {
-  it(
-    "has its planner told nothing of one",
-    async () => {
-      const [planning] = await delivered(installed.project);
+  it("has its planner told nothing of one", async () => {
+    const [planning] = await delivered(installed.project);
 
-      expect(planning?.purpose).toBe("plan");
-      expect(planning?.brief.opening).not.toContain("map");
-    },
-    TIMEOUT_MS,
-  );
+    expect(planning?.purpose).toBe("plan");
+    expect(planning?.brief.opening).not.toContain("map");
+  });
 });
 
 describe("the quota of the runtimes, once the adapters are put together", () => {

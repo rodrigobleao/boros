@@ -6,9 +6,6 @@ import { checkContainer, containerFor, containersWork, userFor } from "./contain
 import { harness } from "./testing/harness.ts";
 import { TEST_IMAGE } from "./testing/image.ts";
 
-/** These tests run real containers. Each one takes about a second. */
-const _TIMEOUT_MS = 30_000;
-
 const { root, requestFor, newFolder, inContainer, remove } = harness();
 afterAll(remove);
 

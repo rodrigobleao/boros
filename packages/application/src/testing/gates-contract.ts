@@ -21,9 +21,6 @@ export type GatesUnderTest = {
   ran(name: string): number | Promise<number>;
 };
 
-/** Long enough for a few commands one after the other when the machine is busy, as in the tests of the adapter. */
-const CONTRACT_TIMEOUT_MS = 30_000;
-
 /** The shortest time limit a gate may have: the gate that goes on past it keeps the case short. */
 const LIMIT_MS = 1_000;
 
@@ -46,7 +43,7 @@ export function describeGateRunner(name: string, make: () => GatesUnderTest | Pr
     ...parts,
   });
 
-  describe(`${name}, as the gates of a project`, { timeout: CONTRACT_TIMEOUT_MS }, () => {
+  describe(`${name}, as the gates of a project`, () => {
     it("passes when every gate passes, and runs each once", async () => {
       const under = await make();
       const outcome = await under.gates.run(round(under, [under.passing("lint"), under.passing("tests")]));

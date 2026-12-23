@@ -15,9 +15,6 @@ import {
   type TestInstallation,
 } from "./testing/installation.ts";
 
-/** These tests run real git, a real database and real commands. Each one may take a few seconds. */
-const TIMEOUT_MS = 30_000;
-
 let installed: TestInstallation;
 beforeEach(async () => {
   installed = await installTestProject();
@@ -31,41 +28,37 @@ const books = requestOf(
 );
 
 describe("the report of a project, with real git and a real database", () => {
-  it(
-    "says how its work went",
-    async () => {
-      const { project } = installed;
-      const app = compose(installed);
-      try {
-        await submit(app, project, books);
-        await work(app, installed.dataDir);
-        expect(await overview(app)).toEqual([expect.stringMatching(/^books {2}merged at /)]);
-        expect(reportLines(await reportOn(app, project))).toEqual([
-          "streams   1: 1 merged, 0 under way, 0 parked",
-          expect.stringMatching(/^median {4}2 sessions, 0 tokens, \$0\.00, \d+s to the trunk$/),
-          "reviews   0 changes read, 0 approved at the first reading",
-          "steps     2 committed, 2 at their first run",
-          "attempts  2 steps tried, 2 finished by the hands that started them",
-          "diagnoses 0 asked, 0 answered, 0 steps finished after one",
-          "rescues   0 steps handed to the rescue, 0 finished by it",
-          "replans   0 new plans of what was left, 0 carried out to the last step",
-          "plans     0 streams planned by boros, 0 plannings that gave no plan",
-          "gates     0 refusals asked again, 0 of them did not repeat",
-          "spent     0 tokens, $0.00",
-        ]);
-        expect((await reportOn(app, project, 7)).streams).toBe(1);
-        const summarized = await summaryOver(app, project, 1);
-        expect(summarized.merged).toEqual([expect.objectContaining({ stream: "books" })]);
-        const [merged] = summarized.merged;
-        expect(summaryLines(summarized)).toContain(
-          `  books (Sell books in the shop.)  commit ${merged?.commit.slice(0, 10)}`,
-        );
-      } finally {
-        await app.store.close();
-      }
-    },
-    TIMEOUT_MS,
-  );
+  it("says how its work went", async () => {
+    const { project } = installed;
+    const app = compose(installed);
+    try {
+      await submit(app, project, books);
+      await work(app, installed.dataDir);
+      expect(await overview(app)).toEqual([expect.stringMatching(/^books {2}merged at /)]);
+      expect(reportLines(await reportOn(app, project))).toEqual([
+        "streams   1: 1 merged, 0 under way, 0 parked",
+        expect.stringMatching(/^median {4}2 sessions, 0 tokens, \$0\.00, \d+s to the trunk$/),
+        "reviews   0 changes read, 0 approved at the first reading",
+        "steps     2 committed, 2 at their first run",
+        "attempts  2 steps tried, 2 finished by the hands that started them",
+        "diagnoses 0 asked, 0 answered, 0 steps finished after one",
+        "rescues   0 steps handed to the rescue, 0 finished by it",
+        "replans   0 new plans of what was left, 0 carried out to the last step",
+        "plans     0 streams planned by boros, 0 plannings that gave no plan",
+        "gates     0 refusals asked again, 0 of them did not repeat",
+        "spent     0 tokens, $0.00",
+      ]);
+      expect((await reportOn(app, project, 7)).streams).toBe(1);
+      const summarized = await summaryOver(app, project, 1);
+      expect(summarized.merged).toEqual([expect.objectContaining({ stream: "books" })]);
+      const [merged] = summarized.merged;
+      expect(summaryLines(summarized)).toContain(
+        `  books (Sell books in the shop.)  commit ${merged?.commit.slice(0, 10)}`,
+      );
+    } finally {
+      await app.store.close();
+    }
+  });
 });
 
 describe("the report of a project, as a person reads it", () => {
@@ -88,39 +81,31 @@ describe("the report of a project, asked of the command line", () => {
     });
   }
 
-  it(
-    "covers all the work, or the streams that began in the last days when it is told how many",
-    async () => {
-      const { folder, project } = installed;
-      writeFileSync(join(folder, "project.json"), JSON.stringify({ ...project, repository: "project.git" }));
-      writeFileSync(join(folder, "policy.yaml"), TEST_POLICY_FILE);
-      // A stream that was asked for three days ago, by a boros whose clock says so.
-      const app = compose(installed);
-      const clock = { now: () => InstantSchema.parse(Date.now() - 3 * DAY_MS) };
-      await submit({ ...app, clock }, project, books);
-      await app.store.close();
+  it("covers all the work, or the streams that began in the last days when it is told how many", async () => {
+    const { folder, project } = installed;
+    writeFileSync(join(folder, "project.json"), JSON.stringify({ ...project, repository: "project.git" }));
+    writeFileSync(join(folder, "policy.yaml"), TEST_POLICY_FILE);
+    // A stream that was asked for three days ago, by a boros whose clock says so.
+    const app = compose(installed);
+    const clock = { now: () => InstantSchema.parse(Date.now() - 3 * DAY_MS) };
+    await submit({ ...app, clock }, project, books);
+    await app.store.close();
 
-      const streamsIn = (...days: string[]) =>
-        WorkReportSchema.parse(JSON.parse(boros("--json", ...days).stdout)).streams;
-      expect([streamsIn(), streamsIn("--days", "1"), streamsIn("--days", "7")]).toEqual([1, 0, 1]);
-      expect(boros().stdout.split("\n")[0]).toBe("streams   1: 0 merged, 1 under way, 0 parked");
-    },
-    TIMEOUT_MS,
-  );
+    const streamsIn = (...days: string[]) =>
+      WorkReportSchema.parse(JSON.parse(boros("--json", ...days).stdout)).streams;
+    expect([streamsIn(), streamsIn("--days", "1"), streamsIn("--days", "7")]).toEqual([1, 0, 1]);
+    expect(boros().stdout.split("\n")[0]).toBe("streams   1: 0 merged, 1 under way, 0 parked");
+  });
 
-  it(
-    "answers how it is used when the number of days is not whole, or not one at least",
-    () => {
-      const { folder, project } = installed;
-      writeFileSync(join(folder, "project.json"), JSON.stringify({ ...project, repository: "project.git" }));
-      writeFileSync(join(folder, "policy.yaml"), TEST_POLICY_FILE);
-      for (const days of ["0.5", "0"]) {
-        const wrong = boros(`--days=${days}`);
-        expect(wrong.status, days).toBe(EXIT_USAGE);
-        expect(wrong.stdout, days).toBe("");
-        expect(wrong.stderr.split("\n")[0], days).toBe(`boros: days: ${REPORT_DAYS_RULE}`);
-      }
-    },
-    TIMEOUT_MS,
-  );
+  it("answers how it is used when the number of days is not whole, or not one at least", () => {
+    const { folder, project } = installed;
+    writeFileSync(join(folder, "project.json"), JSON.stringify({ ...project, repository: "project.git" }));
+    writeFileSync(join(folder, "policy.yaml"), TEST_POLICY_FILE);
+    for (const days of ["0.5", "0"]) {
+      const wrong = boros(`--days=${days}`);
+      expect(wrong.status, days).toBe(EXIT_USAGE);
+      expect(wrong.stdout, days).toBe("");
+      expect(wrong.stderr.split("\n")[0], days).toBe(`boros: days: ${REPORT_DAYS_RULE}`);
+    }
+  });
 });

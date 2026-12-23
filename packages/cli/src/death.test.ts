@@ -9,8 +9,6 @@ import { compose } from "./compose.ts";
 import { LOCK_FILE } from "./constants.ts";
 import { installTestProject, requestOf, type TestInstallation } from "./testing/installation.ts";
 
-const TIMEOUT_MS = 30_000;
-
 /**
  * Every call to the outside world in a run of two steps. For each step: its workspace made ready,
  * its run, the candidate of its gates, the gates and the commit. Then the trunk, and the notice
@@ -72,11 +70,8 @@ async function surviveAndFinish(): Promise<string[]> {
 }
 
 describe("with real git and a real database, the process dying at any call to the outside world", () => {
-  it(
-    "dies at every call that the work makes: none is left out",
-    async () => expect(await callsToDeliver(books)).toBe(CALLS_IN_A_FULL_RUN),
-    TIMEOUT_MS,
-  );
+  it("dies at every call that the work makes: none is left out", async () =>
+    expect(await callsToDeliver(books)).toBe(CALLS_IN_A_FULL_RUN));
 
   it.each(everyDeath(CALLS_IN_A_FULL_RUN))(
     "at call $atCall, $moment it took effect: a new process delivers the request once",
@@ -94,7 +89,6 @@ describe("with real git and a real database, the process dying at any call to th
       expect(await fileAt(repository, "main", "model.txt")).toBe("a book");
       expect(await fileAt(repository, "main", "endpoint.txt")).toBe("GET /books");
     },
-    TIMEOUT_MS,
   );
 });
 
@@ -114,11 +108,8 @@ const right = requestOf("right", { title: "Add the right half", path: "right.txt
 const CALLS_WITH_A_REBASE = 18;
 
 describe("a request that breaks on top of the trunk, the process dying at any call", () => {
-  it(
-    "dies at every call that the work makes: none is left out",
-    async () => expect(await callsToDeliver(left, right)).toBe(CALLS_WITH_A_REBASE),
-    TIMEOUT_MS,
-  );
+  it("dies at every call that the work makes: none is left out", async () =>
+    expect(await callsToDeliver(left, right)).toBe(CALLS_WITH_A_REBASE));
 
   it.each(everyDeath(CALLS_WITH_A_REBASE))(
     "at call $atCall, $moment it took effect: the trunk never takes what did not pass the gate again",
@@ -139,6 +130,5 @@ describe("a request that breaks on top of the trunk, the process dying at any ca
         "parked: broken_after_rebase. The gate check failed.",
       ]);
     },
-    TIMEOUT_MS,
   );
 });

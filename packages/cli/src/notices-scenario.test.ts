@@ -12,8 +12,6 @@ import {
   withoutReplan,
 } from "./testing/installation.ts";
 
-/** These tests run real git, a real database, real commands and a real receiver of notices. */
-const TIMEOUT_MS = 30_000;
 const SECRET_VARIABLE = "BOROS_TEST_NOTICES_SECRET";
 
 type Received = { readonly body: string; readonly signature: string | undefined };
@@ -51,43 +49,39 @@ afterEach(async () => {
 });
 
 describe("a project that names where to be told", () => {
-  it(
-    "is told, signed, of the stream that reached the trunk and of the one that stopped",
-    async () => {
-      const project = ProjectConfigSchema.parse({
-        ...installed.project,
-        notices: { url, secretVariable: SECRET_VARIABLE },
-      });
-      const app = compose({ ...withoutReplan(installed), project });
-      try {
-        await submit(
-          app,
-          project,
-          requestOf("books", { title: "Add the model", path: "model.txt", content: "a book\n" }),
-        );
-        await submit(
-          app,
-          project,
-          requestOf("broken", { title: "Break it", path: "bad.txt", content: "BROKEN" }),
-        );
-        await work(app, installed.dataDir);
-      } finally {
-        await app.store.close();
-      }
+  it("is told, signed, of the stream that reached the trunk and of the one that stopped", async () => {
+    const project = ProjectConfigSchema.parse({
+      ...installed.project,
+      notices: { url, secretVariable: SECRET_VARIABLE },
+    });
+    const app = compose({ ...withoutReplan(installed), project });
+    try {
+      await submit(
+        app,
+        project,
+        requestOf("books", { title: "Add the model", path: "model.txt", content: "a book\n" }),
+      );
+      await submit(
+        app,
+        project,
+        requestOf("broken", { title: "Break it", path: "bad.txt", content: "BROKEN" }),
+      );
+      await work(app, installed.dataDir);
+    } finally {
+      await app.store.close();
+    }
 
-      expect(received).toHaveLength(2);
-      for (const { body, signature } of received)
-        expect(signature).toBe(signatureOf(body, "a secret of the test"));
-      const notices = received.map(({ body }) => NoticeSchema.parse(JSON.parse(body)));
-      const merged = notices.find((notice) => notice.stream === "books");
-      expect(merged).toMatchObject({ ending: "merged", project: "shop", intent: "Sell books in the shop." });
-      expect(merged?.commit).toBe(await commitAt(project.repository, "main"));
-      expect(notices.find((notice) => notice.stream === "broken")).toMatchObject({
-        ending: "parked",
-        reason: "attempts_exhausted",
-        detail: "The gate check failed.",
-      });
-    },
-    TIMEOUT_MS,
-  );
+    expect(received).toHaveLength(2);
+    for (const { body, signature } of received)
+      expect(signature).toBe(signatureOf(body, "a secret of the test"));
+    const notices = received.map(({ body }) => NoticeSchema.parse(JSON.parse(body)));
+    const merged = notices.find((notice) => notice.stream === "books");
+    expect(merged).toMatchObject({ ending: "merged", project: "shop", intent: "Sell books in the shop." });
+    expect(merged?.commit).toBe(await commitAt(project.repository, "main"));
+    expect(notices.find((notice) => notice.stream === "broken")).toMatchObject({
+      ending: "parked",
+      reason: "attempts_exhausted",
+      detail: "The gate check failed.",
+    });
+  });
 });

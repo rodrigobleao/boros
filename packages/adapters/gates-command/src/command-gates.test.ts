@@ -89,8 +89,7 @@ describe("gates that are commands", () => {
 
     const renamed = { ...request, ref: round([]).ref, environment: { BOROS_PATCH: "/somewhere/else" } };
     expect(await gates.run(renamed)).toEqual({ kind: "passed" });
-    // Four jobs one after the other: more than the default five seconds when the machine is busy.
-  }, 30_000);
+  });
 
   it("say nothing of a change to the commands of a round that has none", async () => {
     const untold = 'process.exit("BOROS_PATCH" in process.env ? 1 : 0)';

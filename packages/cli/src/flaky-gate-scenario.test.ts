@@ -10,9 +10,6 @@ import { historyLines } from "./history.ts";
 import { settingsFrom } from "./settings.ts";
 import { installTestProject, requestOf, type TestInstallation } from "./testing/installation.ts";
 
-/** These tests run real git, a real database and real commands. Each one may take a few seconds. */
-const TIMEOUT_MS = 30_000;
-
 /**
  * A check that does not always give the same answer: it fails the first time it runs, says why, and
  * passes ever after. What it remembers is kept beside it, outside the files that it judges.
@@ -63,51 +60,47 @@ function endingsOf(stream: string): number[] {
 }
 
 describe("a request whose project has a check that fails now and then, with real git and real commands", () => {
-  it(
-    "enters the trunk in one session: the check is asked again, and its refusal is kept and shown",
-    async () => {
-      const books = requestOf("books", {
-        title: "Add the book model",
-        path: "model.txt",
-        content: "a book\n",
-      });
-      const app = compose({ ...installed, settings });
-      try {
-        const { stream } = await submit(app, installed.project, books);
-        await work(app, installed.dataDir);
-        const history = await app.store.transaction((tx) => tx.eventsOf(stream));
+  it("enters the trunk in one session: the check is asked again, and its refusal is kept and shown", async () => {
+    const books = requestOf("books", {
+      title: "Add the book model",
+      path: "model.txt",
+      content: "a book\n",
+    });
+    const app = compose({ ...installed, settings });
+    try {
+      const { stream } = await submit(app, installed.project, books);
+      await work(app, installed.dataDir);
+      const history = await app.store.transaction((tx) => tx.eventsOf(stream));
 
-        const types = history.map((event) => event.body.type);
-        expect(types.filter((type) => type.startsWith("Gates"))).toEqual(["GatesAskedAgain", "GatesPassed"]);
-        expect(types).not.toContain("StepRetryGranted");
-        expect(await overview(app)).toEqual([
-          // One session wrote the file and one read the change. No other was needed.
-          expect.stringMatching(/^books {2}merged at [0-9a-f]{10} {2}\(2 sessions, /),
-        ]);
+      const types = history.map((event) => event.body.type);
+      expect(types.filter((type) => type.startsWith("Gates"))).toEqual(["GatesAskedAgain", "GatesPassed"]);
+      expect(types).not.toContain("StepRetryGranted");
+      expect(await overview(app)).toEqual([
+        // One session wrote the file and one read the change. No other was needed.
+        expect.stringMatching(/^books {2}merged at [0-9a-f]{10} {2}\(2 sessions, /),
+      ]);
 
-        // Both rounds are there to be looked at: the one that refused, and the one that let the work in.
-        expect(endingsOf("books")).toEqual([0, 1]);
-        const lines = historyLines(history);
-        const askedAt = lines.findIndex((line) =>
-          line.endsWith("gates failed (step), gate sometimes, asked again"),
-        );
-        expect(askedAt).toBeGreaterThanOrEqual(0);
-        expect(lines.slice(askedAt + 1, askedAt + 3)).toEqual([
-          "  FAIL store.test.ts: the hook timed out in 10000ms",
-          "  exit code 1",
-        ]);
+      // Both rounds are there to be looked at: the one that refused, and the one that let the work in.
+      expect(endingsOf("books")).toEqual([0, 1]);
+      const lines = historyLines(history);
+      const askedAt = lines.findIndex((line) =>
+        line.endsWith("gates failed (step), gate sometimes, asked again"),
+      );
+      expect(askedAt).toBeGreaterThanOrEqual(0);
+      expect(lines.slice(askedAt + 1, askedAt + 3)).toEqual([
+        "  FAIL store.test.ts: the hook timed out in 10000ms",
+        "  exit code 1",
+      ]);
 
-        const asked = askedOf("books");
-        expect(asked.filter(({ purpose }) => purpose === "implement")).toHaveLength(1);
-        const [reviewer] = asked.filter(({ purpose }) => purpose === "review");
-        expect(reviewer?.instructions).toContain(
-          "The check sometimes refused this change once, and passed when it ran again on the same files.",
-        );
-        expect(reviewer?.instructions).toContain("FAIL store.test.ts: the hook timed out in 10000ms");
-      } finally {
-        await app.store.close();
-      }
-    },
-    TIMEOUT_MS,
-  );
+      const asked = askedOf("books");
+      expect(asked.filter(({ purpose }) => purpose === "implement")).toHaveLength(1);
+      const [reviewer] = asked.filter(({ purpose }) => purpose === "review");
+      expect(reviewer?.instructions).toContain(
+        "The check sometimes refused this change once, and passed when it ran again on the same files.",
+      );
+      expect(reviewer?.instructions).toContain("FAIL store.test.ts: the hook timed out in 10000ms");
+    } finally {
+      await app.store.close();
+    }
+  });
 });

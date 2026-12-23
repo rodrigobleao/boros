@@ -32,8 +32,7 @@ const NOTHING = "0";
 
 const countingIn = (file: string) => `require("node:fs").appendFileSync(${JSON.stringify(file)}, "x")`;
 
-/** Each of these runs a few commands one after the other: more than the default five seconds when the machine is busy. */
-describe("a round of gates that is asked for again by a boros started after", { timeout: 30_000 }, () => {
+describe("a round of gates that is asked for again by a boros started after", () => {
   /** A gate that writes the id of its process in a file, by which it says it started, and then waits for a minute. */
   const waitingAfter = (file: string) =>
     `require("node:fs").writeFileSync(${JSON.stringify(file)}, String(process.pid)); setTimeout(() => {}, 60000)`;
