@@ -3,7 +3,7 @@ import { readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { heldBy } from "./candidate.ts";
 import { branchHead } from "./checkout.ts";
-import { AT_WORK, type Bound, git, gitOutput, outputInside } from "./git.ts";
+import { AT_WORK, type Bound, gitOutput, outputInside } from "./git.ts";
 import { MarkedSchema, markedRecord, recordMarked } from "./marks.ts";
 
 /**
@@ -50,9 +50,13 @@ export function shelfRef(branch: string): string {
 /**
  * Whether a stream is shelved. While it is, the shelf is what the stream holds beyond its commits,
  * and its folder is nothing: gone, half removed or half made again. While it is not, the folder is.
+ *
+ * Git is asked to list the name, which it does also when there is none: a git that could not answer
+ * fails this, and is never taken for a stream that is not shelved. Taken so, the folder would be
+ * worked in while the shelf is named, and the shelf would later be put in the place of that work.
  */
 export async function isShelved({ repository, branch }: Shelf): Promise<boolean> {
-  return (await git(repository, ["rev-parse", shelfRef(branch)])).ok;
+  return (await gitOutput(repository, ["for-each-ref", shelfRef(branch)])) !== "";
 }
 
 /**

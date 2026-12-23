@@ -186,6 +186,21 @@ describe("a boros that dies while it brings a shelved workspace back", () => {
   });
 });
 
+describe("a git that cannot say whether a stream is shelved", () => {
+  it("fails the order, and is not taken for a stream that is not shelved: no folder is made in the place of the shelf", async () => {
+    await midway();
+    await boros().shelve(project, first);
+    dyingBefore('*"for-each-ref refs/boros/shelved/"*');
+    await expect(boros().reopen(project, first)).rejects.toThrow(/for-each-ref .* failed in/);
+    await expect(boros().shelve(project, first)).resolves.toBeUndefined();
+    unwatch();
+    expect(existsSync(path)).toBe(false);
+
+    await boros().reopen(project, first);
+    expect(await found()).toEqual({ ...WHOLE, shelf: false });
+  });
+});
+
 describe("a replanting that began and did not end, in a workspace that is then shelved", () => {
   it("is done again when the stream goes on, as it would have been in its folder", async () => {
     const work = async (stream: typeof first, price: string) => {
