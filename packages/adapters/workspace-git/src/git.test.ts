@@ -1,6 +1,27 @@
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { describe, expect, it } from "vitest";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
 import { git } from "./git.ts";
+
+const root = mkdtempSync(join(tmpdir(), "boros-git-call-"));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+/** A folder that has the folder where a git leaves the file that says it is at work. Answers both. */
+function keeping(name: string) {
+  const place = join(root, name);
+  const atWork = join(place, "boros-at-work");
+  mkdirSync(atWork, { recursive: true });
+  return { place, atWork };
+}
+
+/** What a folder holds a moment from now, when a git that was just started is at work. */
+async function soon(folder: string): Promise<string[]> {
+  for (let tries = 0; tries < 200 && readdirSync(folder).length === 0; tries++) {
+    await new Promise((done) => setTimeout(done, 5));
+  }
+  return readdirSync(folder);
+}
 
 describe("a call to git", () => {
   it("is ended when it takes longer than it may, and answers that it failed", async () => {
@@ -23,5 +44,29 @@ describe("a call to git", () => {
   it("answers the status that git ended with when it failed, and everything it printed and said", async () => {
     const failed = await git(tmpdir(), ["-c", "alias.fail=!echo printed; echo said >&2; exit 3", "fail"]);
     expect(failed).toEqual({ ok: false, output: "printed\nsaid", status: 3 });
+  });
+
+  it("is on record where it runs for as long as it runs: its process, and the process that started it", async () => {
+    const { place, atWork } = keeping("a-repository");
+    // This command reads what it is given until that ends, and nothing ever ends it here.
+    const waiting = git(place, ["hash-object", "--stdin"], undefined, {}, 600);
+
+    const [record = "", ...others] = await soon(atWork);
+    expect(others).toEqual([]);
+    expect(record).toMatch(new RegExp(`^[1-9][0-9]*\\.${process.pid}$`));
+    expect((await waiting).ok).toBe(false);
+    expect(readdirSync(atWork)).toEqual([]);
+  });
+
+  it("is on record in the data of the checkout it is bound to, and not in the folder it runs in", async () => {
+    const data = keeping("data-of-a-checkout");
+    const folder = keeping("a-folder");
+    const bound = { gitDir: data.place, workTree: folder.place };
+    const waiting = git(folder.place, ["hash-object", "--stdin"], bound, {}, 600);
+
+    expect(await soon(data.atWork)).toHaveLength(1);
+    expect(readdirSync(folder.atWork)).toEqual([]);
+    await waiting;
+    expect(readdirSync(data.atWork)).toEqual([]);
   });
 });

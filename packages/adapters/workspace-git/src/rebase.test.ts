@@ -51,8 +51,8 @@ beforeEach(async () => {
 
 /**
  * The second stream, sealed, with the first one already in the trunk: its next step is a rebase.
- * `lock` is the lock of its branch. boros clears the locks that a dead git leaves in a workspace
- * before it works there, and this is not one of them: only a git that is alive would hold it.
+ * `lock` is the lock of its branch. boros removes the locks that a dead git left the first time it
+ * works in a workspace, and never after: a test puts this one there later, as a git that is alive would.
  */
 async function behindTheTrunk(retries?: Retries, file = "endpoint.txt", content = "GET /books") {
   const workspaces = new GitWorkspaces(join(folder, "workspaces"), retries);

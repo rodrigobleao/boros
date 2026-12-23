@@ -95,6 +95,40 @@ describe("the work of a stream that the trunk refused, put on top of the trunk",
     expect((await git(project.repository, ["rev-parse", "--verify", "--quiet", KEPT])).ok).toBe(false);
   });
 
+  it("is not said to be in the trunk when it seals nothing after that: none of its work is in a commit", async () => {
+    const { lowered, raised } = await clashing();
+    await workspaces.replant(project, second);
+    // What was put in the folder is lost before it is sealed, as when the run that settles it undoes it all.
+    await workspaces.prepare(project, second);
+    const nothing = await workspaces.seal(project, second, { ...label, attempt: 2, ask: 5 });
+    expect(nothing).toBe(raised);
+
+    await expect(workspaces.integrate(project, second, nothing)).rejects.toThrow(
+      `The stream stream-2 was put on top of the trunk again and sealed nothing: its work is in no commit of its branch, and is kept under ${KEPT}.`,
+    );
+    expect(await commitAt(project.repository, KEPT)).toBe(lowered);
+    expect(await commitAt(project.repository, "refs/heads/boros/stream-2")).toBe(raised);
+    expect((await workspaces.locate(project, second)).stream).toBe(second);
+  });
+
+  it("is in the trunk when the trunk took its commit and boros died before it gave the workspace back", async () => {
+    await clashing();
+    const { path } = await workspaces.replant(project, second);
+    writeFileSync(join(path, "prices.txt"), "9\n");
+    const settled = await workspaces.seal(project, second, { ...label, attempt: 2, ask: 5 });
+    await gitOutput(project.repository, ["update-ref", "refs/heads/main", settled]);
+
+    expect(await workspaces.integrate(project, second, settled)).toEqual({ kind: "merged", commit: settled });
+    expect((await git(project.repository, ["rev-parse", "--verify", "--quiet", KEPT])).ok).toBe(false);
+  });
+
+  it("is another matter than a stream that sealed nothing and was never put there again, which enters", async () => {
+    await workspaces.prepare(project, first);
+    const nothing = await workspaces.seal(project, first, label);
+
+    expect(await workspaces.integrate(project, first, nothing)).toEqual({ kind: "merged", commit: nothing });
+  });
+
   it("is the whole work of a stream of several steps", async () => {
     await work(second, { "prices.txt": "8\n" }, 0);
     const done = await work(second, { "notes.txt": "cheaper\n" }, 1);

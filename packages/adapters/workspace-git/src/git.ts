@@ -1,4 +1,6 @@
 import { execFile } from "node:child_process";
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { MS_PER_MINUTE } from "@boros/kernel";
 
 /** No git operation of boros on a local repository should take longer than this. */
@@ -8,6 +10,20 @@ const MAX_OUTPUT_BYTES = 10_000_000;
 /** The author of the commits that boros makes. */
 const AUTHOR_NAME = "boros";
 const AUTHOR_EMAIL = "boros@localhost";
+
+/**
+ * The folder, in the data of a workspace or of a repository, where every git that boros starts
+ * there leaves a file for as long as it runs. A boros that dies leaves its gits running, and the
+ * next one finds there which they are. boros makes the folder the first time it works in a place:
+ * where there is none, as in a folder that is no repository of boros, nothing is left.
+ */
+export const AT_WORK = "boros-at-work";
+
+/**
+ * What stands, in the name of such a file, between the process of the git and the process that
+ * started it. The name says both, and the file holds nothing: a name cannot be half written.
+ */
+export const STARTED_BY = ".";
 
 /**
  * Settings given on every call, which no file can override. Git runs programs that a repository
@@ -65,7 +81,8 @@ export type GitResult = {
 /**
  * Runs git and answers whether it succeeded. For questions whose answer is the exit status. `more`
  * are variables for this one call, such as an index other than the one of the checkout. `timeoutMs`
- * is how long the call may take, for the few that work with another machine.
+ * is how long the call may take, for the few that work with another machine. While it runs, it is
+ * on record in the data of the checkout, or of the repository when it is bound to no checkout.
  */
 export function git(
   cwd: string,
@@ -77,10 +94,17 @@ export function git(
   const env = environment(bound, more);
   const options = { cwd, env, timeout: timeoutMs, maxBuffer: MAX_OUTPUT_BYTES };
   return new Promise((resolve) => {
-    execFile("git", [...NO_PROGRAMS, ...args], options, (error, stdout, stderr) => {
+    const child = execFile("git", [...NO_PROGRAMS, ...args], options, (error, stdout, stderr) => {
+      rmSync(record, { force: true });
       const status = error?.code;
       resolve({ ok: !error, output: error ? `${stdout}${stderr}`.trim() : stdout.trim(), status });
     });
+    const record = join(bound?.gitDir ?? cwd, AT_WORK, `${child.pid}${STARTED_BY}${process.pid}`);
+    try {
+      writeFileSync(record, "");
+    } catch {
+      // No folder for it: this is not a place where boros keeps what is at work.
+    }
   });
 }
 

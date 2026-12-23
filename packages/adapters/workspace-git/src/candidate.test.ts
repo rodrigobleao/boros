@@ -231,7 +231,9 @@ describe("the candidate of a round of gates", () => {
     const data = await gitOutput(path, ["rev-parse", "--absolute-git-dir"]);
     writeFileSync(join(data, "candidate.index.lock"), "");
 
-    const { commit } = await workspaces.candidate(project, stream, round);
+    // By the boros that takes the place of the one that died: a lock is removed the first time it works there.
+    const next = new GitWorkspaces(join(root, `case-${cases}`, "workspaces"));
+    const { commit } = await next.candidate(project, stream, round);
     expect(await fileAt(project.repository, commit, "model.txt")).toBe("a book");
     expect(existsSync(join(data, "candidate.index.lock"))).toBe(false);
   });

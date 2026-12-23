@@ -73,8 +73,10 @@ describe("a workspace", () => {
     writeFileSync(join(project.repository, "refs", "heads", "main.lock"), "");
     writeFileSync(join(path, "model.txt"), "a book");
 
-    const commit = await workspaces.seal(project, first, label);
-    expect(await workspaces.integrate(project, first, commit)).toEqual({ kind: "merged", commit });
+    // The boros that takes the place of the dead one removes them, the first time it works there.
+    const next = new GitWorkspaces(join(root, `case-${cases}`, "workspaces"));
+    const commit = await next.seal(project, first, label);
+    expect(await next.integrate(project, first, commit)).toEqual({ kind: "merged", commit });
   });
 
   it("cannot be located before it was prepared", async () => {

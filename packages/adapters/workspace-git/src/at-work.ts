@@ -1,0 +1,123 @@
+import { execFile } from "node:child_process";
+import { mkdir, readdir, rm } from "node:fs/promises";
+import { basename, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { CANDIDATE_INDEX_LOCK, candidateRef } from "./candidate.ts";
+import { AT_WORK, branchRef, STARTED_BY } from "./git.ts";
+import type { Retries } from "./rebase.ts";
+import { keptOf } from "./replant.ts";
+import { sealedRef } from "./seal.ts";
+
+/** The program that says what a process is. */
+const PS = "/bin/ps";
+
+/** How the system names git when it is asked what a process is: by this name, or by a path that ends in it. */
+const GIT = "git";
+
+/** The signal that ends a process whatever it is doing. Nobody waits for what such a git would answer. */
+const ENDED_AT_ONCE = "SIGKILL";
+
+/** What git adds to the name of a file while it holds it. A git that was ended leaves it behind. */
+const LOCK_SUFFIX = ".lock";
+
+/**
+ * How long a git that was ended is waited for until the system no longer knows it. It is gone in a
+ * few milliseconds, and two seconds in all tell that from one that will not go.
+ */
+export const ENDING_WAITS: Retries = { pausesMs: [20, 100, 400, 1_500], pause: (ms) => sleep(ms) };
+
+/** Whether a process is there. A number that names no process is not. */
+function isThere(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether a process is a git that runs now. The system is asked what program the process is: its
+ * number may have been given to something else since the file that names it was written.
+ */
+function isGit(pid: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    execFile(PS, ["-o", "comm=", "-p", pid], (_error, named) => resolve(basename(named.trim()) === GIT));
+  });
+}
+
+/** Ends a git that nobody waits for, and answers once the system no longer knows it. Fails when it does not go. */
+async function end(place: string, pid: string, waits: Retries): Promise<void> {
+  try {
+    process.kill(Number(pid), ENDED_AT_ONCE);
+  } catch {
+    // It ended by itself in the meantime.
+  }
+  for (const wait of waits.pausesMs) {
+    await waits.pause(wait);
+    if (!(await isGit(pid))) return;
+  }
+  throw new Error(`A git that an earlier boros left at work in ${place} could not be ended: process ${pid}.`);
+}
+
+/**
+ * Ends every git that a boros which is gone left at work in a place, the data of a workspace or a
+ * repository, and forgets them. A git whose boros is still there is left alone, with its file: it
+ * is this boros's own, or the one of a command that works beside it, as a backup does. From here
+ * on the place has the folder where this boros leaves its own.
+ */
+async function endLeftAtWork(place: string, waits: Retries): Promise<void> {
+  const records = join(place, AT_WORK);
+  for (const record of await readdir(records).catch(() => [])) {
+    const [pid = "", starter = ""] = record.split(STARTED_BY);
+    if (isThere(Number(starter))) continue;
+    if (await isGit(pid)) await end(place, pid, waits);
+    await rm(join(records, record));
+  }
+  await mkdir(records, { recursive: true });
+}
+
+/** The locks that a git which was ended may have left on what the workspaces of a repository share. */
+export function repositoryLocks(repository: string, trunk: string): string[] {
+  return ["packed-refs", branchRef(trunk)].map((held) => join(repository, `${held}${LOCK_SUFFIX}`));
+}
+
+/** The locks that a git which was ended may have left in the data of a workspace, and on what the repository keeps of its stream. */
+export function workspaceLocks(repository: string, gitDir: string, branch: string): string[] {
+  const kept = [branchRef(branch), candidateRef(branch), sealedRef(branch), keptOf(branch)];
+  return [
+    ...["index", "HEAD"].map((held) => join(gitDir, `${held}${LOCK_SUFFIX}`)),
+    join(gitDir, CANDIDATE_INDEX_LOCK),
+    ...kept.map((ref) => join(repository, `${ref}${LOCK_SUFFIX}`)),
+  ];
+}
+
+/**
+ * Makes a place ready for a boros that works there for the first time: what an earlier boros left
+ * at work is ended, and then the locks are removed. Only then does a lock that is found belong to
+ * nobody, so this is done once, and never again while the boros lives.
+ */
+export async function madeReady(place: string, locks: readonly string[], waits: Retries): Promise<void> {
+  await endLeftAtWork(place, waits);
+  await Promise.all(locks.map((lock) => rm(lock, { force: true })));
+}
+
+/** The places that one boros made ready, each once. */
+export class Readied {
+  private readonly places = new Map<string, Promise<void>>();
+
+  /** Makes a place ready unless it was, and answers when it is. One that could not be is tried again by whoever asks next. */
+  once(place: string, ready: () => Promise<void>): Promise<void> {
+    const before = this.places.get(place);
+    if (before) return before;
+    const mine = ready();
+    this.places.set(place, mine);
+    mine.catch(() => this.forget(place));
+    return mine;
+  }
+
+  /** A place that was made anew, such as the workspace of a stream that starts again, is made ready again. */
+  forget(place: string): void {
+    this.places.delete(place);
+  }
+}

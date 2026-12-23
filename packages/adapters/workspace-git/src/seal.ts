@@ -34,6 +34,14 @@ async function markOf(repository: string, branch: string) {
   return { on, message };
 }
 
+/**
+ * Whether the last seal of a branch left no commit on it: the mark of that seal stands on the
+ * commit that the branch is at.
+ */
+export async function sealedNothing(repository: string, branch: string, head: string): Promise<boolean> {
+  return (await markOf(repository, branch)).on === head;
+}
+
 /** Forgets the mark that is kept of a branch. There may be none: it may be asked twice. */
 export async function forgetSealed(repository: string, branch: string): Promise<void> {
   await git(repository, ["update-ref", "-d", sealedRef(branch)]);

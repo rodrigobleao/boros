@@ -9,6 +9,7 @@ import type {
   Workspaces,
 } from "@boros/application";
 import type { Change, CommitId, EffectId, IntegrationOutcome, StreamId } from "@boros/kernel";
+import { ENDING_WAITS, madeReady, Readied, repositoryLocks, workspaceLocks } from "./at-work.ts";
 import { candidateOf } from "./candidate.ts";
 import { changeSince } from "./changes.ts";
 import { checkoutAt, restoreLink } from "./checkout.ts";
@@ -44,9 +45,6 @@ const EXPORTS_FOLDER = ".exports";
 
 /** How the file that holds the change of a stream is named, beside the copy of its files. */
 const PATCH_SUFFIX = ".patch";
-
-/** Lock files that git creates in the data of a workspace while it writes. */
-const WORKSPACE_LOCKS = ["index.lock", "HEAD.lock"];
 
 /** The start of the line that boros writes in every commit it makes for a stream. */
 function ownMark(stream: StreamId): string {
@@ -88,22 +86,27 @@ export class GitWorkspaces implements Workspaces {
   private readonly workspacesDir: string;
   private readonly retries: Retries;
   private readonly remoteRetries: Retries;
+  private readonly endingWaits: Retries;
+  /** The repositories and the workspaces that this boros already made ready. */
+  private readonly readied = new Readied();
   /** The last operation on each repository that the others must not overlap. */
   private readonly turns = new Map<string, Promise<unknown>>();
 
   /**
    * `workspacesDir` is the folder that holds one workspace per stream. `retries` says how a rebase
-   * that git could not carry out is tried again, and `remoteRetries` how a remote that did not
-   * answer is asked again.
+   * that git could not carry out is tried again, `remoteRetries` how a remote that did not answer
+   * is asked again, and `endingWaits` how long a git that an earlier boros left is waited for.
    */
   constructor(
     workspacesDir: string,
     retries: Retries = REBASE_RETRIES,
     remoteRetries: Retries = REMOTE_RETRIES,
+    endingWaits: Retries = ENDING_WAITS,
   ) {
     this.workspacesDir = resolve(workspacesDir);
     this.retries = retries;
     this.remoteRetries = remoteRetries;
+    this.endingWaits = endingWaits;
   }
 
   private pathOf(stream: StreamId): string {
@@ -126,18 +129,24 @@ export class GitWorkspaces implements Workspaces {
   }
 
   /**
-   * Removes the locks that a dead process left behind. One boros works on a data folder at a time,
-   * so a lock found before an operation starts is taken to belong to nobody. A git that the dead
-   * boros started may still hold it for a moment: each is one short command. The lock of the branch
-   * of a stream is never removed, since the one move of a rebase is safe only while git holds it.
+   * Makes the repository of a project ready the first time this boros works in it: in a turn of
+   * its own, before any stream works there. A git that an earlier boros left at work in it is
+   * ended, and the locks on what its workspaces share are removed. Never again after that: a lock
+   * that is found later is held by a git of this boros, as when two streams work at once.
    */
-  private async clearStaleLocks(project: ProjectConfig, checkout: Bound): Promise<void> {
-    const locks = [
-      ...WORKSPACE_LOCKS.map((name) => join(checkout.gitDir, name)),
-      join(project.repository, "packed-refs.lock"),
-      join(project.repository, "refs", "heads", `${project.trunk}.lock`),
-    ];
-    await Promise.all(locks.map((lock) => rm(lock, { force: true })));
+  private repositoryReady(project: ProjectConfig): Promise<void> {
+    const { repository, trunk } = project;
+    const locks = repositoryLocks(repository, trunk);
+    return this.readied.once(repository, () =>
+      this.inTurn(repository, () => madeReady(repository, locks, this.endingWaits)),
+    );
+  }
+
+  /** The same for the workspace of a stream, the first time this boros works in it, after its repository. */
+  private async workspaceReady(project: ProjectConfig, stream: StreamId, checkout: Bound): Promise<void> {
+    await this.repositoryReady(project);
+    const locks = workspaceLocks(project.repository, checkout.gitDir, `${BRANCH_PREFIX}${stream}`);
+    await this.readied.once(checkout.gitDir, () => madeReady(checkout.gitDir, locks, this.endingWaits));
   }
 
   private async create(project: ProjectConfig, stream: StreamId, path: string): Promise<Bound> {
@@ -155,26 +164,29 @@ export class GitWorkspaces implements Workspaces {
     await gitOutput(project.repository, add);
     const created = await checkoutAt(project.repository, path);
     if (!created) throw new Error(`The workspace of the stream ${stream} could not be created at ${path}.`);
+    // Its data is new, also when a stream of that name had a workspace before.
+    this.readied.forget(created.gitDir);
     return created;
   }
 
-  /** The workspace of a stream as an existing checkout that nothing holds locked. */
+  /** The workspace of a stream as an existing checkout, where nothing of an earlier boros is at work. */
   private async existing(project: ProjectConfig, stream: StreamId): Promise<Bound> {
     const checkout = await checkoutAt(project.repository, this.pathOf(stream));
     if (!checkout) throw new Error(`The workspace of the stream ${stream} is missing.`);
-    await this.clearStaleLocks(project, checkout);
+    await this.workspaceReady(project, stream, checkout);
     return checkout;
   }
 
   /** The workspace of a stream, created if it is missing, ready for a run to work in it. */
   private async opened(project: ProjectConfig, stream: StreamId): Promise<Bound> {
     const path = this.pathOf(stream);
+    await this.repositoryReady(project);
     const checkout =
       (await checkoutAt(project.repository, path)) ??
       (await this.inTurn(project.repository, () => this.create(project, stream, path)));
-    await this.clearStaleLocks(project, checkout);
+    await this.workspaceReady(project, stream, checkout);
     await restoreLink(checkout);
-    // A rebase that a dead process left half done. Nothing to abort is the usual case.
+    // A rebase that an older boros left half done. Nothing to abort is the usual case.
     await inside(checkout, ["rebase", "--abort"]);
     return checkout;
   }
@@ -200,11 +212,9 @@ export class GitWorkspaces implements Workspaces {
     return { stream, path: checkout.workTree };
   }
 
-  /** It reads only, so it clears no lock and waits for no turn. */
+  /** It reads only, so it waits for no turn. */
   async marksLeft(project: ProjectConfig, stream: StreamId): Promise<MarkLeft[]> {
-    const checkout = await checkoutAt(project.repository, this.pathOf(stream));
-    if (!checkout) throw new Error(`The workspace of the stream ${stream} is missing.`);
-    return marksLeftIn(checkout);
+    return marksLeftIn(await this.existing(project, stream));
   }
 
   async locate(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef> {
@@ -270,6 +280,7 @@ export class GitWorkspaces implements Workspaces {
     const remote = remoteOf(project);
     if (!remote)
       throw new Error(`The project ${project.id} has no remote to offer the work of ${stream} to.`);
+    await this.repositoryReady(project);
     await offerTo(project.repository, remote, stream, candidate);
   }
 
@@ -280,19 +291,20 @@ export class GitWorkspaces implements Workspaces {
   /**
    * The files that git tracks in the workspace of a stream, as paths from its top. It is not a
    * question of the port: whatever makes the map of a project asks it, through the entry point.
-   * It reads only, so it clears no lock and waits for no turn.
+   * It reads only, so it waits for no turn.
    */
   async tracked(project: ProjectConfig, stream: StreamId): Promise<string[]> {
-    const checkout = await checkoutAt(project.repository, this.pathOf(stream));
-    if (!checkout) throw new Error(`The workspace of the stream ${stream} is missing.`);
-    return trackedFiles(checkout);
+    return trackedFiles(await this.existing(project, stream));
   }
 
-  changes(project: ProjectConfig, _stream: StreamId, head: CommitId): Promise<Change> {
+  async changes(project: ProjectConfig, _stream: StreamId, head: CommitId): Promise<Change> {
+    await this.repositoryReady(project);
     return changeSince(project.repository, trunkOf(project), head);
   }
 
-  integrate(project: ProjectConfig, stream: StreamId, verified: CommitId): Promise<IntegrationOutcome> {
+  async integrate(project: ProjectConfig, stream: StreamId, verified: CommitId): Promise<IntegrationOutcome> {
+    // Before its turn: making the repository ready takes a turn of its own.
+    await this.repositoryReady(project);
     return this.inTurn(project.repository, () => this.integrateInTurn(project, stream, verified));
   }
 
@@ -302,7 +314,7 @@ export class GitWorkspaces implements Workspaces {
     verified: CommitId,
   ): Promise<IntegrationOutcome> {
     const checkout = await checkoutAt(project.repository, this.pathOf(stream));
-    if (checkout) await this.clearStaleLocks(project, checkout);
+    if (checkout) await this.workspaceReady(project, stream, checkout);
     const leftovers = {
       workspace: this.pathOf(stream),
       exported: join(this.workspacesDir, EXPORTS_FOLDER, stream),

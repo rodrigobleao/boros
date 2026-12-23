@@ -17,8 +17,11 @@ const ROUND_TRAILER = "Boros-Round";
 /** The index in which a candidate is worked out, in the data that git keeps of the workspace: one for each stream. */
 const INDEX_FILE = "candidate.index";
 
-/** The lock that git holds beside an index while it writes it. A git that was killed leaves it behind. */
-const LOCK_SUFFIX = ".lock";
+/**
+ * The lock that git holds beside that index while it writes it. A git that was ended leaves it
+ * behind, and it is removed with the other locks the first time a boros works in the workspace.
+ */
+export const CANDIDATE_INDEX_LOCK = `${INDEX_FILE}.lock`;
 
 /** The name under which the candidate of a branch is kept. */
 export function candidateRef(branch: string): string {
@@ -36,8 +39,6 @@ export function candidateRef(branch: string): string {
 export async function heldBy(checkout: Bound): Promise<string> {
   const index = join(checkout.gitDir, INDEX_FILE);
   const own = { [INDEX_VARIABLE]: index };
-  // One process works on a data folder at a time, so a lock that is there belongs to nobody.
-  await rm(`${index}${LOCK_SUFFIX}`, { force: true });
   await gitOutput(checkout.workTree, ["read-tree", "HEAD"], checkout, own);
   await gitOutput(checkout.workTree, ["add", "--all"], checkout, own);
   const tree = await gitOutput(checkout.workTree, ["write-tree"], checkout, own);

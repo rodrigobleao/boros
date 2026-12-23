@@ -501,9 +501,22 @@ Everything boros knows is in the store, so the process may be killed and started
   branch and nothing else, since the gates read the folder and the trunk takes the commit.
 - Only commits that clash with the trunk are a conflict, and a conflict changes nothing. A move that
   goes on being refused, or a folder that cannot follow, fails the order, and says what git said.
-- What a dead boros leaves at work is one short command of git at most. boros removes the locks it
-  finds in a workspace before it works there, so that command and the next boros may write the same
-  folder for a moment. No test makes that happen: the two checks above are what stands against it.
+- Every git that boros starts leaves a file for as long as it runs, in the data of the workspace or
+  of the repository it works in, named by its process and by the boros that started it. The first
+  time a boros works in a repository, and in each workspace, it reads those files. A git whose boros
+  is gone is ended and waited for, until the system no longer knows it, and only then are the locks
+  removed that such a git may have left. One that will not end fails the order, which names the place
+  and the process: boros does not work beside it. A git whose boros is still there is left alone, as
+  the one of a backup that runs meanwhile.
+- That is done once for each place. A lock that is found later is held by a git of this boros, as
+  when two streams work at once, and is never removed: the order that meets it fails or tries again,
+  as git says.
+- A git that is ended midway may leave a folder half written. Every order that writes a folder is
+  asked again after a death and starts by putting the folder right, and the ones that only read it
+  come after one that did.
+- A stream that was put on top of the trunk again holds its work in its folder until it is sealed. If
+  it then seals nothing, none of that work is in a commit of its branch, and the order to enter the
+  trunk fails instead of answering that it entered: the commits it had are still kept aside.
 
 The tests hold boros to this, with nothing kept in step by hand. `mortal`, in the testing support of
 the application, lets the process die before and after every call of every port, and a new process go

@@ -5,6 +5,8 @@ import { offeredBranch } from "./offer.ts";
 import { backOnBranch, mustBeOnBranch, type Retries, rebaseOn } from "./rebase.ts";
 import { type Leftovers, release } from "./release.ts";
 import { followRemote, publish, type Remote, withdraw } from "./remote.ts";
+import { keptOf } from "./replant.ts";
+import { sealedNothing } from "./seal.ts";
 
 /** What taking a stream to the trunk needs to know. */
 export type Integration = {
@@ -58,6 +60,23 @@ async function advance(at: Integration, head: CommitId, trunk: string): Promise<
 }
 
 /**
+ * Fails for a stream that was put on top of the trunk again and sealed nothing since. Its work was
+ * then only in its folder, with the commits it had kept aside, and none of it is in a commit of its
+ * branch: the branch is at the trunk. Said to be in the trunk, it would give back what it worked in,
+ * and the kept commits with it. So the order fails instead, and everything stays for someone to see.
+ */
+async function mustHoldItsWork(at: Integration, head: CommitId): Promise<void> {
+  const { repository, stream } = at;
+  const kept = keptOf(at.leftovers.branch);
+  const aside = await git(repository, ["rev-parse", kept]);
+  if (aside.ok && (await sealedNothing(repository, at.leftovers.branch, head))) {
+    throw new Error(
+      `The stream ${stream} was put on top of the trunk again and sealed nothing: its work is in no commit of its branch, and is kept under ${kept}.`,
+    );
+  }
+}
+
+/**
  * The answer for a stream whose branch is not at the commit that passed the gates: where it is now,
  * for the gates to judge it there. They read the folder, so it is made sure first that the folder
  * holds that commit and nothing else. When it does not, the order fails, and nothing is judged.
@@ -88,7 +107,10 @@ export async function integrateStream(at: Integration, verified: CommitId): Prom
   // a git that a dead boros left running may move it at any moment, and never the branch.
   await backOnBranch(checkout, at.leftovers.branch);
   const head = await branchHead(repository, at.leftovers.branch);
-  if (await isAncestor(repository, head, trunk)) return inTheTrunk(at, head);
+  if (await isAncestor(repository, head, trunk)) {
+    await mustHoldItsWork(at, head);
+    return inTheTrunk(at, head);
+  }
   // The branch moved after it was verified, as when a process died right after a rebase.
   // What is there now did not pass the gates, so it goes back to them instead of into the trunk.
   if (head !== verified) return backToTheGates(at, checkout);
