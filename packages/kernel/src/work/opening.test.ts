@@ -3,6 +3,7 @@ import { TEST_POLICY } from "../testing/arbitraries.ts";
 import { apply } from "../testing/walk.ts";
 import { StreamCommandSchema } from "./commands.ts";
 import { StreamEventSchema } from "./events.ts";
+import { IntentSchema } from "./plan.ts";
 import { ABSENT } from "./state.ts";
 
 const lines = (count: number) =>
@@ -20,6 +21,18 @@ describe("a request that boros made for itself", () => {
   it("is the only one that says so: a request that rests on nothing opens a stream that names nothing", () => {
     const turn = apply(ABSENT, { type: "OpenStream", intent: "Sell books." }, TEST_POLICY);
     expect(turn.events).toStrictEqual([{ type: "StreamOpened", intent: "Sell books." }]);
+  });
+
+  it("asks for something, like any request: an intent of one character at least and of no more than an intent holds", () => {
+    const asked = (request: object) =>
+      StreamCommandSchema.safeParse({ type: "OpenStream", ...request }).success;
+    const longest = IntentSchema.maxLength ?? 0;
+    expect(longest).toBeGreaterThan(0);
+    expect(asked({ intent: "x".repeat(longest) })).toBe(true);
+    expect(asked({ intent: "x".repeat(longest + 1) })).toBe(false);
+    expect(asked({ intent: "" })).toBe(false);
+    expect(asked({ evidence: ["a fact"] })).toBe(false);
+    expect(asked({ intent: 7, evidence: ["a fact"] })).toBe(false);
   });
 
   it("rests on one line at least and on five at most, none of them empty or longer than a summary", () => {

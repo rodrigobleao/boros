@@ -2,7 +2,7 @@ import { InstantSchema, PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { ownOpening } from "./history.ts";
 import { runUntilIdle } from "./run.ts";
-import { summaryOf } from "./summary.ts";
+import { summaryOf, WorkSummarySchema } from "./summary.ts";
 import { handClock } from "./testing/clocks.ts";
 import { TEST_POLICY, testApplication } from "./testing/fakes.ts";
 import { openOwn } from "./testing/own.ts";
@@ -108,6 +108,44 @@ describe("the summary of what boros asked for itself", () => {
     ]);
     expect(summaryOf(histories, at(5_031), at(1_000_000)).proposed).toEqual([]);
   });
+
+  it("is read back as it was made, field for field, by whatever takes a summary as JSON", async () => {
+    const app = testApplication({ clock: handClock(5_000) });
+    await openOwn(app, id("improve-dropped"), ["a fact", "another fact"], "Drop it.");
+    await tell(app, id("improve-dropped"), { type: "CancelStream" });
+    const made = summaryOf([await historyOf(app, id("improve-dropped"))], ...window);
+    const sent: unknown = JSON.parse(JSON.stringify(made));
+
+    expect(made.proposed).toHaveLength(1);
+    expect(Object.keys(made.proposed[0] ?? {}).sort()).toEqual([
+      "at",
+      "evidence",
+      "intent",
+      "reason",
+      "status",
+      "stream",
+    ]);
+    expect(WorkSummarySchema.parse(sent)).toStrictEqual(made);
+  });
+
+  it.each(["stream", "evidence", "status", "at"])(
+    "is not read when a stream of it has no %s, and is read as none when a summary names none",
+    (field) => {
+      const proposal: Record<string, unknown> = {
+        stream: "improve-a",
+        evidence: ["a fact"],
+        status: "queued",
+        at: 5_000,
+      };
+      const { [field]: _left, ...without } = proposal;
+      const empty = summaryOf([], ...window);
+      const { proposed: _none, ...older } = empty;
+
+      expect(WorkSummarySchema.safeParse({ ...empty, proposed: [proposal] }).success).toBe(true);
+      expect(WorkSummarySchema.safeParse({ ...empty, proposed: [without] }).success).toBe(false);
+      expect(WorkSummarySchema.parse(older)).toStrictEqual(empty);
+    },
+  );
 
   it("is empty for work that only others asked for", async () => {
     const app = testApplication({});

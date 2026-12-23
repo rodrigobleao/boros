@@ -40,7 +40,8 @@ function oneLine(text: string): string {
   return text.replaceAll(/\s+/g, " ").trim();
 }
 
-type Seen = { readonly what: string; readonly stream: string; readonly said?: string };
+/** One thing that was seen: what, in which stream when its fact names the streams, and what it said when it said something. */
+type Seen = { readonly what: string; readonly stream?: string; readonly said?: string };
 
 /** What was seen more than once, counted: how many times, in which streams, and what the first of them said. */
 function counted(seen: readonly Seen[]) {
@@ -63,9 +64,8 @@ function toldBy(events: readonly StoredEvent[]): string[] {
   for (const { body, meta } of events) {
     const { stream } = meta;
     if (body.type === "GatesFailed") refused.push({ what: body.gate, stream });
-    if (body.type === "StepRetryGranted")
-      repeated.push({ what: `${stream} after ${body.feedback.kind}`, stream });
-    if (body.type === "StepRetryGranted" && body.rescue) rescued.push({ what: stream, stream });
+    if (body.type === "StepRetryGranted") repeated.push({ what: `${stream} after ${body.feedback.kind}` });
+    if (body.type === "StepRetryGranted" && body.rescue) rescued.push({ what: stream });
     if (body.type !== "ReviewRejected") continue;
     for (const finding of body.findings) found.push({ what: finding.path, stream, said: finding.problem });
   }
