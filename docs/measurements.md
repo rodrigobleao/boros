@@ -516,3 +516,106 @@ that it offers there. The steps were given to the stronger model the same day.
   streams with their gates on it had kept it above twenty.
 - One request does not make a median. What it shows is that the two things that were changed are the
   two that the eight requests pointed at, and that neither made this one worse.
+
+## After the phases: the map of a project, with and without
+
+On 2026-12-23 the map that a planner is given (`codeMap: "builtin"`) was measured against no map, to
+decide whether a second, heavier adapter is worth building.
+
+### What was run
+
+- **The requests.** Twelve requests that boros had already carried out on this repository. Each was
+  planned again on the trunk as it was right before its work was merged, twice with the map and twice
+  without. That is 48 plannings and nothing else: no step was carried out.
+- **The installation.** Each planning ran in an installation made for it and thrown away: a bare
+  repository that holds the history up to that commit, the project file of the real installation
+  without its remote, its checks and its issues, with `codeMap` set or left out, and the planner of
+  the real installation, Claude Opus 5.5 at medium effort.
+- **The order.** The two arms of a request started two seconds apart, taking turns to be first, two
+  plannings at a time. Neither arm had a better hour or a quieter machine.
+- **Quality, without a judge.** A program takes the files that a plan names in its steps and compares
+  them with the files that the real work changed. It counts how many named files were really changed,
+  how many changed files were named, and how many named paths are no file of the commit.
+
+All 48 gave a plan at the first try, and none waited for quota. Together they cost 19.74 dollars at
+list price and 11.8 million tokens, and took 29 minutes.
+
+### What the map was
+
+- At each of the twelve commits the map filled its room: 5,969 to 5,998 of 6,000 characters. Whole,
+  it would have been 24,000 to 29,400 characters, so a quarter to a fifth of it fitted, and the names
+  that files export were never given.
+- All 22 or 23 modules were named, each with its number of files and lines. Only 4 to 7 of them listed
+  their files: 172 to 190 of the 336 to 461 files that git tracked.
+- In the brief the map is 2,877 tokens. Of the 33 source files that the real work changed and that
+  existed before it, the map listed 25 by name.
+
+### What came out
+
+Each cell is the median of 24 plannings, with the least and the most. The paired difference is, for
+each request, the mean of its two plannings with the map minus the mean of its two without, averaged
+over the twelve requests, with the interval that holds it 19 times in 20.
+
+| Per planning                         | With the map         | Without              | Paired difference         | Requests lower / higher / equal with the map |
+| ------------------------------------ | -------------------- | -------------------- | ------------------------- | -------------------------------------------- |
+| Cost, dollars                        | 0.371 [0.218, 0.753] | 0.361 [0.255, 0.779] | +0.009 (-0.011 to +0.029) | 6 / 6 / 0                                    |
+| Duration, seconds                    | 54 [26, 147]         | 53 [41, 124]         | -5 (-10 to +1)            | 10 / 2 / 0                                   |
+| Turns                                | 9 [4, 21]            | 10.5 [7, 29]         | -2.3 (-3.7 to -0.8)       | 9 / 1 / 2                                    |
+| Times a folder was listed            | 1 [0, 3]             | 2 [0, 4]             | -0.8 (-1.4 to -0.2)       | 9 / 1 / 2                                    |
+| Tokens, all                          | 183k [76k, 603k]     | 205k [99k, 754k]     | -41k (-70k to -13k)       | 9 / 3 / 0                                    |
+| Tokens read new                      | 4,864 [4,786, 5,054] | 1,980 [1,907, 2,164] | +2,876 (+2,865 to +2,887) | 0 / 12 / 0                                   |
+| Tokens read from the cache           | 142k [49k, 533k]     | 171k [66k, 687k]     | -47k (-74k to -19k)       | 9 / 3 / 0                                    |
+| Steps of the plan                    | 1 [1, 2]             | 1 [1, 2]             | +0.1 (-0.0 to +0.2)       | 0 / 2 / 10                                   |
+| Assumptions                          | 5.5 [4, 8]           | 6 [3, 9]             | -0.4 (-0.9 to +0.1)       | 7 / 2 / 3                                    |
+| Named files that were changed        | 0.54 [0.09, 0.83]    | 0.62 [0.13, 0.80]    | -0.07 (-0.11 to -0.03)    | 11 / 1 / 0                                   |
+| Changed source files that were named | 0.94 [0.20, 1.00]    | 1.00 [0.60, 1.00]    | -0.07 (-0.15 to +0.01)    | 3 / 0 / 9                                    |
+| Named paths that are no file         | 1 [0, 4]             | 1 [0, 3]             | -0.0 (-0.4 to +0.3)       | 2 / 3 / 7                                    |
+
+### How much of it is noise
+
+A planner is not the same twice. Two plannings of the same request in the same arm were apart by 2.6
+cents, 5 seconds, 1 turn and 32,000 tokens at the median, and by up to 8 cents, 26 seconds, 10 turns
+and 197,000 tokens. For one request, a difference between the arms is of the size of that noise. What
+can be read is the direction over the twelve requests.
+
+- **Cost: no difference.** Higher with the map in six requests and lower in six. The map is 2,877 new
+  tokens in every planning and causes some 2,800 more to be written to the cache, and those are the
+  two dear kinds. What it saves is read from the cache, the cheap kind.
+- **The work of the planner: less, probably.** With the map the planner took fewer turns in nine
+  requests of twelve, about two of twelve, listed a folder once where it had listed twice, and read
+  about 15% fewer tokens. If the map changed nothing, a mean this far from zero would come up about
+  once in a hundred tries. About twenty metrics were looked at, so that is a strong hint and not a
+  proof.
+- **Time: perhaps five seconds of sixty.** Lower in ten requests of twelve, but the interval reaches
+  zero.
+- **The plans: not better.** They have the same number of steps, the same length and about as many
+  assumptions. A plan named every changed source file 12 times of 24 with the map and 16 of 24
+  without. The share of named files that were really changed was a little lower with the map in
+  eleven requests of twelve. A file that is named and not changed is often a place to copy from, so
+  this is not a defect by itself. It does say that the map did not make the plans point better.
+- **No plan invented a path, in either arm.** Every named path that was no file of the commit was a
+  file to be made.
+
+### What this cannot tell
+
+- Whether a step written from a plan with the map does better at its gates or its review. Nothing was
+  carried out.
+- Anything about another project. This is one repository of some 450 files, whose guide for agents
+  already says where things are, and a planner gets that guide in both arms.
+- A small difference. With two plannings per arm and twelve requests, a difference in cost under
+  about 7%, or in the share of changed files named under about 0.15, would not be seen.
+- The plannings ran with the code, the skill text and the gates of the day of the measurement on the
+  trees of earlier days, in installations with no remote.
+
+### What follows
+
+- The map does not make planning cheaper, and by this measure it does not make the plans better. It
+  saves the planner about two turns and perhaps five seconds, in a planning that takes a minute and
+  costs forty cents.
+- A second adapter is not built on this evidence. Without any map the planner already named every
+  changed source file in two plans of three: there is little left for a better map to win, and a
+  larger map would be more tokens at full price in every planning.
+- Between keeping the map that exists and turning it off, the measurement cannot tell. The setting
+  stays as it is, since changing it buys nothing that was measured.
+- What would settle it is a measure further down: the same requests carried out to the end with and
+  without the map, counting the steps approved at their first reading.
