@@ -141,7 +141,10 @@ describe("a project that asks for a pull request for each stream", () => {
           merged: true,
         },
       ]);
-      expect(github.asked().filter((asked) => asked.includes("/pulls"))).toEqual([`POST ${PULLS}`]);
+      expect(github.asked().filter((asked) => asked.includes("/pulls"))).toEqual([
+        `GET ${PULLS}?head=acme%3Aboros%2Fchecks%2Fbooks&state=all&sort=created&direction=desc&per_page=100&page=1`,
+        `POST ${PULLS}`,
+      ]);
       // The branch that the pull request came from is gone, now that the stream is in.
       expect(await branchesOf(remote, "boros/checks/*")).toBe("");
     },

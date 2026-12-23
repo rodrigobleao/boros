@@ -11,7 +11,8 @@ const OF_THE_BRANCH = `GET ${PULLS}?head=acme%3Aboros%2Fchecks%2Fbooks&state=all
 
 /** What GitHub lists of a pull request, as a test says it. */
 function listed(number: number, state: string, ref: string, sha: string) {
-  return { number, state, html_url: `https://github.com/${REPOSITORY}/pull/${number}`, head: { ref, sha } };
+  const html_url = `https://github.com/${REPOSITORY}/pull/${number}`;
+  return { number, state, html_url, body: null, merged_at: null, head: { ref, sha } };
 }
 
 describe("the pull request that records a change", () => {
@@ -20,8 +21,8 @@ describe("the pull request that records a change", () => {
     const { project, records } = recording(opened);
 
     expect(await records.open(project, recordOf())).toBe(`https://github.com/${REPOSITORY}/pull/1`);
-    expect(opened.github.asked()).toEqual([`POST ${PULLS}`]);
-    expect(JSON.parse(opened.github.calls[0]?.body ?? "")).toEqual({
+    expect(opened.github.asked()).toEqual([OF_THE_BRANCH, `POST ${PULLS}`]);
+    expect(JSON.parse(opened.github.calls[1]?.body ?? "")).toEqual({
       title: "Sell books",
       head: BRANCH,
       base: "main",
@@ -50,8 +51,8 @@ describe("the pull request that records a change", () => {
     const again = recordOf({ commit: LATER, title: "Sell books and music", body: "With music." });
 
     expect(await records.open(project, again)).toBe(`https://github.com/${REPOSITORY}/pull/1`);
-    expect(opened.github.asked()).toEqual([`POST ${PULLS}`, OF_THE_BRANCH, `PATCH ${PULLS}/1`]);
-    expect(JSON.parse(opened.github.calls[2]?.body ?? "")).toEqual({
+    expect(opened.github.asked()).toEqual([OF_THE_BRANCH, `PATCH ${PULLS}/1`]);
+    expect(JSON.parse(opened.github.calls[1]?.body ?? "")).toEqual({
       title: "Sell books and music",
       body: "With music.",
     });
@@ -72,7 +73,7 @@ describe("the pull request that records a change", () => {
     expect(await records.open(project, recordOf({ title: "Another title" }))).toBe(
       `https://github.com/${REPOSITORY}/pull/1`,
     );
-    expect(opened.github.asked()).toEqual([`POST ${PULLS}`, OF_THE_BRANCH]);
+    expect(opened.github.asked()).toEqual([OF_THE_BRANCH]);
     expect(opened.github.pulls.of(REPOSITORY)).toMatchObject([
       { title: "Sell books", state: "closed", merged: true },
     ]);
@@ -138,15 +139,16 @@ describe("the pull request that records a change", () => {
     expect(opened.github.pulls.of(REPOSITORY)).toMatchObject([{ number: 1, title: "Sell more books" }]);
   });
 
-  it("looks for no other when GitHub refuses for a reason of its own, and fails with what it said", async () => {
+  it("fails with what GitHub said when it refuses a new one for a reason of its own", async () => {
     const opened = await stage.open();
     const { project, records } = recording(opened);
-    opened.github.answer = () => ({ status: 403, body: { message: "Resource not accessible" } });
+    opened.github.answer = (call) =>
+      call.method === "POST" ? { status: 403, body: { message: "Resource not accessible" } } : undefined;
 
     await expect(records.open(project, recordOf())).rejects.toThrow(
       new Error(`GitHub answered 403 to POST ${PULLS}: Resource not accessible`),
     );
-    expect(opened.github.asked()).toEqual([`POST ${PULLS}`]);
+    expect(opened.github.asked()).toEqual([OF_THE_BRANCH, `POST ${PULLS}`]);
   });
 
   it("is given up when GitHub does not answer in time", async () => {
@@ -155,9 +157,9 @@ describe("the pull request that records a change", () => {
     opened.github.answer = () => "silence";
 
     await expect(records.open(project, recordOf())).rejects.toThrow(
-      new Error(`GitHub gave no answer to POST ${PULLS}: The operation was aborted due to timeout`),
+      new Error(`GitHub gave no answer to ${OF_THE_BRANCH}: The operation was aborted due to timeout`),
     );
-    expect(opened.github.asked()).toEqual([`POST ${PULLS}`]);
+    expect(opened.github.asked()).toEqual([OF_THE_BRANCH]);
   });
 
   it("is an error when GitHub answers a new one, or a changed one, with something that is none", async () => {

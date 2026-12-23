@@ -6,20 +6,29 @@ import { attempt, call, listOf, type Paging, type Reach } from "./rest.ts";
 import { tokenFrom } from "./token.ts";
 
 /**
- * The status with which GitHub refuses what it was sent. For a new pull request it means, among
- * other things, that the branch has one already, or that the branch holds nothing that its base
- * does not.
+ * The status with which GitHub refuses what it was sent. For a closed pull request that is asked
+ * to be open again it means that GitHub cannot: its branch is gone, or was pushed over while it
+ * was closed, or another is open from that branch.
  */
 const UNPROCESSABLE = 422;
 
-/** The state of a pull request that nobody closed and that did not enter its base. */
+/** The state of a pull request that nobody closed and that did not enter its base, and of one that is over. */
 const OPEN = "open";
+const CLOSED = "closed";
 
-/** A pull request as GitHub answers one, down to what boros reads of it. */
+/** What stands between the text of a pull request and the sentence that says why it was closed. */
+const PARAGRAPH = "\n\n";
+
+/**
+ * A pull request as GitHub answers one, down to what boros reads of it. GitHub shows an empty text
+ * as none, and a pull request that is over as merged only when its change entered the base.
+ */
 const PullSchema = z.object({
   number: z.number().int(),
   state: z.string(),
   html_url: z.string(),
+  body: z.string().nullable(),
+  merged_at: z.string().nullable(),
   head: z.object({ ref: z.string(), sha: z.string() }),
 });
 type Pull = z.infer<typeof PullSchema>;
@@ -59,22 +68,21 @@ function closing(project: ProjectConfig, repository: string, record: ChangeRecor
 }
 
 /**
- * The pull request of a branch that a new one could not be opened for: the one that is open, or
- * else one that is over and was of this very commit, which is the record of a change that is
- * already in. GitHub is asked for the pull requests of the branch only, the newest first, and its
- * answer is not taken on trust.
+ * The pull requests of a branch, the newest first. GitHub is asked for the ones of the branch
+ * only, and its answer is not taken on trust.
  */
-async function standing(
-  reach: Reach & Paging,
-  repository: string,
-  record: ChangeRecord,
-): Promise<Pull | undefined> {
+async function ofTheBranch(reach: Reach & Paging, repository: string, head: string): Promise<Pull[]> {
   const owner = repository.split("/", 1).join("");
-  const filters = { head: `${owner}:${record.head}`, state: "all", sort: "created", direction: "desc" };
+  const filters = { head: `${owner}:${head}`, state: "all", sort: "created", direction: "desc" };
   const listed = await listOf(reach, `/repos/${repository}/pulls`, filters, PullsSchema);
-  const ofTheBranch = listed.filter((pull) => pull.head.ref === record.head);
-  const open = ofTheBranch.find((pull) => pull.state === OPEN);
-  return open ?? ofTheBranch.find((pull) => pull.head.sha === record.commit);
+  return listed.filter((pull) => pull.head.ref === head);
+}
+
+/** The repository whose pull requests a project asks for. */
+function repositoryOf(project: ProjectConfig): string {
+  const asked = project.pullRequests;
+  if (asked === undefined) throw new Error(`The project ${project.id} asks for no pull requests.`);
+  return asked.repository;
 }
 
 /**
@@ -82,8 +90,13 @@ async function standing(
  * boros opens one for a stream from the branch that holds its verified commit, and GitHub marks it
  * as merged by itself once the trunk holds that commit. Nobody is asked to approve it.
  *
- * Opening may be asked any number of times. A branch has one open pull request: GitHub refuses a
- * second, and then the one that is there gets the title and the text of this asking.
+ * Opening may be asked any number of times, and keeps the first pull request of a stream. A branch
+ * has one open pull request, which gets the title and the text of this asking. One that was closed
+ * and did not enter is opened again, and only when GitHub cannot do that is a new one opened
+ * beside it. One that entered at this very commit is left as it is.
+ *
+ * Closing, for a stream that will not enter, may be asked any number of times too: it closes the
+ * open pull request of the branch and adds why to its text, in one call, and finds none open after.
  */
 export class GitHubPullRequests implements ChangeRecords {
   private readonly api: string;
@@ -113,22 +126,48 @@ export class GitHubPullRequests implements ChangeRecords {
   }
 
   async open(project: ProjectConfig, record: ChangeRecord): Promise<string> {
-    const asked = project.pullRequests;
-    if (asked === undefined) throw new Error(`The project ${project.id} asks for no pull requests.`);
-    const { repository } = asked;
+    const repository = repositoryOf(project);
     const reach = await this.reach(project);
     const place = `/repos/${repository}/pulls`;
     const { title, head, base } = record;
     const body = `${record.body}${closing(project, repository, record)}`;
-    const made = await attempt(reach, "POST", place, JSON.stringify({ title, head, base, body }));
-    if (made.kind === "answered") return pullFrom(made.body, `POST ${place}`).html_url;
-    if (made.status !== UNPROCESSABLE) throw made.failure;
-    const there = await standing(reach, repository, record);
-    // Nothing stands for this branch and this commit: what GitHub said of the new one is the answer.
-    if (there === undefined) throw made.failure;
-    if (there.state !== OPEN) return there.html_url;
-    const one = `${place}/${there.number}`;
-    const changed = await call(reach, "PATCH", one, JSON.stringify({ title, body }));
-    return pullFrom(changed, `PATCH ${one}`).html_url;
+    const listed = await ofTheBranch(reach, repository, head);
+    const open = listed.find((pull) => pull.state === OPEN);
+    if (open !== undefined) {
+      const one = `${place}/${open.number}`;
+      const changed = await call(reach, "PATCH", one, JSON.stringify({ title, body }));
+      return pullFrom(changed, `PATCH ${one}`).html_url;
+    }
+    const entered = listed.find((pull) => pull.merged_at !== null && pull.head.sha === record.commit);
+    if (entered !== undefined) return entered.html_url;
+    const [newest] = listed;
+    if (newest !== undefined && newest.merged_at === null) {
+      const one = `${place}/${newest.number}`;
+      const again = await attempt(reach, "PATCH", one, JSON.stringify({ state: OPEN, title, body }));
+      if (again.kind === "answered") return pullFrom(again.body, `PATCH ${one}`).html_url;
+      if (again.status !== UNPROCESSABLE) throw again.failure;
+    }
+    const made = await call(reach, "POST", place, JSON.stringify({ title, head, base, body }));
+    return pullFrom(made, `POST ${place}`).html_url;
+  }
+
+  /**
+   * Closes the open pull request of a branch, with a sentence that says why after its text. A
+   * branch that has none open, because none was opened, or it was closed, or it entered, is left
+   * as it is.
+   */
+  async close(project: ProjectConfig, head: string, reason: string): Promise<void> {
+    const repository = repositoryOf(project);
+    const reach = await this.reach(project);
+    const listed = await ofTheBranch(reach, repository, head);
+    const open = listed.find((pull) => pull.state === OPEN);
+    if (open === undefined) return;
+    const body = open.body ? `${open.body}${PARAGRAPH}${reason}` : reason;
+    await call(
+      reach,
+      "PATCH",
+      `/repos/${repository}/pulls/${open.number}`,
+      JSON.stringify({ state: CLOSED, body }),
+    );
   }
 }

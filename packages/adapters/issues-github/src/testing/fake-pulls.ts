@@ -30,14 +30,22 @@ function invalid(...errors: object[]): Answer {
 
 /**
  * The pull requests of the server that plays GitHub: opening one, listing the ones of a branch,
- * and changing the title and the text of one. Like GitHub, it opens no second pull request for a
- * branch that has one open, and none for a branch that holds nothing its base does not.
+ * changing the title and the text of one, closing one and opening it again. Like GitHub, it opens
+ * no second pull request for a branch that has one open, and none for a branch that holds nothing
+ * its base does not, and it shows an empty text as none.
+ *
+ * Closing one leaves it not merged and at the commit it had, and closing one that is closed
+ * already answers as it is. Like GitHub, it opens a closed one again only when it is not merged,
+ * its branch is still there, no other is open from that branch, and the branch was not pushed
+ * over while it was closed: the commit of the branch has to come after the one the pull request
+ * had. A call that is refused changes nothing, not even the title or the text it carried.
  *
  * It sees no repository of git. A test says which commit a branch holds, with `put` or by naming
- * its own way to tell in `commitAt`, and says that a base took a commit with `land` or by naming
- * its own way to tell in `holds`. Like GitHub, it shows a pull request as merged once its base
- * holds its commit. It does not play what GitHub does to an open pull request whose branch is
- * taken away, nor the order in which GitHub notices what it is sent.
+ * its own way to tell in `commitAt`, says that a base took a commit with `land` or by naming its
+ * own way to tell in `holds`, and says which commit comes after which in `follows`. Like GitHub,
+ * it shows a pull request as merged once its base holds its commit. It does not play what GitHub
+ * does to an open pull request whose branch is taken away, nor the order in which GitHub notices
+ * what it is sent.
  */
 export class FakePulls {
   /** The commit that a branch of a repository holds, or nothing for a branch that is not there. */
@@ -48,6 +56,12 @@ export class FakePulls {
   holds: (repository: string, base: string, commit: string) => boolean = (_repository, _base, commit) =>
     this.entered.has(commit);
   private readonly entered = new Set<string>();
+  /** Whether a commit comes after another one, as a branch that only moved forward does. Here, only a commit after itself. */
+  follows: (repository: string, commit: string, earlier: string) => boolean = (
+    _repository,
+    commit,
+    earlier,
+  ) => commit === earlier;
   private readonly repositories = new Map<string, FakePull[]>();
 
   /** Someone pushes a commit to a branch of a repository. */
@@ -99,7 +113,7 @@ export class FakePulls {
       number: pull.number,
       state: pull.state,
       title: pull.title,
-      body: pull.body,
+      body: pull.body === "" ? null : pull.body,
       html_url: `https://github.com/${repository}/pull/${pull.number}`,
       head: { ref: pull.head, sha: pull.sha },
       base: { ref: pull.base },
@@ -152,9 +166,28 @@ export class FakePulls {
   }
 
   private change(repository: string, pull: FakePull, call: Asked): Answer {
-    const { title, body } = call.written ?? {};
+    const { title, body, state } = call.written ?? {};
+    const reopened = state === "open" && pull.state !== "open";
+    const refused = reopened ? this.reopening(repository, pull) : undefined;
+    if (refused !== undefined) return refused;
     if (typeof title === "string") pull.title = title;
     if (typeof body === "string") pull.body = body;
-    return { status: 200, body: this.shown(repository, pull) };
+    if (state === "closed") pull.state = "closed";
+    if (reopened) pull.state = "open";
+    return { status: 200, body: this.shown(repository, this.current(repository, pull)) };
+  }
+
+  /** Why GitHub would not open a closed pull request again, or nothing when it would. */
+  private reopening(repository: string, pull: FakePull): Answer | undefined {
+    const refused = (why: string) =>
+      invalid({ code: "custom", field: "state", message: `state cannot be changed. ${why}` });
+    if (pull.merged) return refused("The pull request has been merged.");
+    const sha = this.commitAt(repository, pull.head);
+    if (sha === undefined) return refused(`The ${pull.head} branch has been deleted.`);
+    if (!this.follows(repository, sha, pull.sha))
+      return refused(`The ${pull.head} branch was force-pushed or recreated.`);
+    const others = this.of(repository).filter((each) => each.head === pull.head && each.state === "open");
+    if (others.length > 0) return refused(`A pull request already exists for ${pull.head}.`);
+    return undefined;
   }
 }

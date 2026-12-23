@@ -38,7 +38,8 @@ describe("the line that closes the issue of a stream", () => {
       opened.github.pulls.put("Acme/Shop", BRANCH, COMMIT);
       await records.open(project, ofTheIssue(REPOSITORY));
 
-      expect(JSON.parse(opened.github.calls[0]?.body ?? "")).toMatchObject({
+      const made = opened.github.calls.find((call) => call.method === "POST");
+      expect(JSON.parse(made?.body ?? "")).toMatchObject({
         body: `${TEXT}\n\nCloses #12`,
       });
     },
