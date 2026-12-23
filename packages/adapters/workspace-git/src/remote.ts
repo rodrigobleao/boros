@@ -2,7 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { ProjectConfig } from "@boros/application";
 import { MS_PER_MINUTE } from "@boros/kernel";
 import { isAncestor } from "./checkout.ts";
-import { type GitResult, git, gitOutput } from "./git.ts";
+import { branchRef, type GitResult, git, gitOutput } from "./git.ts";
 import type { Retries } from "./rebase.ts";
 
 /** Where a project is kept besides the repository of boros: the address, and the branch that is the trunk there. */
@@ -80,7 +80,7 @@ function reaching(repository: string, remote: Remote, args: readonly string[]): 
 async function read(repository: string, trunk: string, remote: Remote, retries: Retries): Promise<string> {
   const kept = `${READ_PREFIX}${trunk}`;
   // The plus: what is kept is what the remote holds now, also when its history was written again.
-  const wanted = `+refs/heads/${remote.branch}:${kept}`;
+  const wanted = `+${branchRef(remote.branch)}:${kept}`;
   let said = "";
   // The first try waits for nothing. Each of the others comes after its wait.
   for (const wait of [undefined, ...retries.pausesMs]) {
@@ -98,7 +98,7 @@ async function read(repository: string, trunk: string, remote: Remote, retries: 
  * what the branch holds, so nothing that someone else put there is ever lost.
  */
 export function publish(repository: string, commit: string, remote: Remote): Promise<GitResult> {
-  const where = `${commit}:refs/heads/${remote.branch}`;
+  const where = `${commit}:${branchRef(remote.branch)}`;
   return reaching(repository, remote, [
     "push",
     // unobservable: without it git still fails on such an address, since nothing is left to push to
@@ -125,7 +125,7 @@ export async function followRemote(
   retries: Retries = REMOTE_RETRIES,
 ): Promise<void> {
   const theirs = await read(repository, trunk, remote, retries);
-  const trunkRef = `refs/heads/${trunk}`;
+  const trunkRef = branchRef(trunk);
   const found = await git(repository, ["rev-parse", trunkRef]);
   const ours = found.ok ? found.output : "";
   if (ours === "" || (await isAncestor(repository, ours, theirs))) {

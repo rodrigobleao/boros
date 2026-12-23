@@ -112,7 +112,6 @@ export type RunLimits = z.infer<typeof RunLimitsSchema>;
 
 /** What a run is for. A runtime with a model needs only the brief; logs and stand-ins read this. */
 export const RunPurposeSchema = z.enum(["plan", "implement", "review"]);
-export type RunPurpose = z.infer<typeof RunPurposeSchema>;
 
 export const RunRequestSchema = z
   .object({
@@ -166,7 +165,6 @@ export const RunVerdictSchema = z.object({
   status: z.enum(["done", "blocked"]),
   summary: z.string().min(1).max(MAX_ENDING_CHARS),
 });
-export type RunVerdict = z.infer<typeof RunVerdictSchema>;
 
 /**
  * The same answer as a JSON Schema, for runtimes that hold the model to one. It carries no length

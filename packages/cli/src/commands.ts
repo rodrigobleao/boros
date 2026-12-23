@@ -22,6 +22,7 @@ import {
   type Hold,
   InstantSchema,
   IntentSchema,
+  MS_PER_DAY,
   PlanSchema,
   type StreamCommand,
   type StreamId,
@@ -35,8 +36,6 @@ import { OWNER, SHORT_COMMIT_CHARS } from "./constants.ts";
 import { costShown, durationShown, tokensShown, usageShown } from "./format.ts";
 import { acquireInstanceLock } from "./instance-lock.ts";
 import { Readings } from "./readings.ts";
-
-const MS_PER_DAY = 86_400_000;
 
 /**
  * A step as it is written in a request: what an agent is asked to do, in words. A step may bring a

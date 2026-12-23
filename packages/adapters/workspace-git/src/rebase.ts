@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { type Bound, git, gitOutput } from "./git.ts";
+import { type Bound, branchRef, git, gitOutput } from "./git.ts";
 
 /**
  * How a rebase that git could not carry out is tried again: how long to wait before each new try,
@@ -34,7 +34,7 @@ async function leftUnmerged(checkout: Bound): Promise<boolean> {
  */
 export async function backOnBranch(checkout: Bound, branch: string): Promise<void> {
   await inside(checkout, ["rebase", "--abort"]);
-  await inside(checkout, ["symbolic-ref", "HEAD", `refs/heads/${branch}`]);
+  await inside(checkout, ["symbolic-ref", "HEAD", branchRef(branch)]);
   await inside(checkout, ["reset", "--hard", "--quiet"]);
 }
 

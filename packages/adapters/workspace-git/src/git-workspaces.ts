@@ -5,7 +5,7 @@ import type { Change, CommitId, IntegrationOutcome, StreamId } from "@boros/kern
 import { changeSince } from "./changes.ts";
 import { checkoutAt, headOf, restoreLink } from "./checkout.ts";
 import { exportTree } from "./export.ts";
-import { type Bound, git, gitOutput } from "./git.ts";
+import { type Bound, branchRef, git, gitOutput } from "./git.ts";
 import { integrateStream } from "./integrate.ts";
 import { writePatch } from "./patch.ts";
 import { REBASE_RETRIES, type Retries } from "./rebase.ts";
@@ -62,7 +62,7 @@ function messageOf(label: SealLabel, trailer: string): string {
 
 /** The trunk of a project by its whole name, so that no tag of the same name is taken for it. */
 function trunkOf(project: ProjectConfig): string {
-  return `refs/heads/${project.trunk}`;
+  return branchRef(project.trunk);
 }
 
 /** Git in a workspace, told by boros where the data of the workspace is. */
@@ -141,9 +141,7 @@ export class GitWorkspaces implements Workspaces {
     await mkdir(this.workspacesDir, { recursive: true });
     await git(project.repository, ["worktree", "prune"]);
     const branch = `${BRANCH_PREFIX}${stream}`;
-    const hasBranch = (
-      await git(project.repository, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])
-    ).ok;
+    const hasBranch = (await git(project.repository, ["rev-parse", branchRef(branch)])).ok;
     // A stream that starts now starts from what the remote holds now.
     const remote = hasBranch ? undefined : remoteOf(project);
     if (remote) await followRemote(project.repository, project.trunk, remote, this.remoteRetries);

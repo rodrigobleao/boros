@@ -18,7 +18,6 @@ export const RuntimeNameSchema = z
 export type RuntimeName = z.infer<typeof RuntimeNameSchema>;
 
 export const EffortSchema = z.enum(["low", "medium", "high", "xhigh", "max"]);
-export type Effort = z.infer<typeof EffortSchema>;
 
 /** Who carries out a run: a runtime, with the model and the effort when the runtime has them. */
 export const RouteSchema = z

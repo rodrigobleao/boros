@@ -1,6 +1,6 @@
 import type { CommitId, IntegrationOutcome, StreamId } from "@boros/kernel";
 import { headOf, isAncestor } from "./checkout.ts";
-import { type Bound, git, gitOutput } from "./git.ts";
+import { type Bound, branchRef, git, gitOutput } from "./git.ts";
 import { backOnBranch, type Retries, rebaseOn } from "./rebase.ts";
 import { type Leftovers, release } from "./release.ts";
 import { followRemote, publish, type Remote } from "./remote.ts";
@@ -37,7 +37,7 @@ async function inTheTrunk(at: Integration, commit: CommitId): Promise<Integratio
  */
 async function advance(at: Integration, head: CommitId, trunk: string): Promise<boolean> {
   const { repository, remote } = at;
-  const trunkRef = `refs/heads/${at.trunk}`;
+  const trunkRef = branchRef(at.trunk);
   // Moves the trunk only if it is still where it was read. Otherwise someone else got in first.
   // unobservable: only another process moves the trunk between the reading and this line
   if (!remote) return (await git(repository, ["update-ref", trunkRef, head, trunk])).ok;
@@ -65,7 +65,7 @@ async function advance(at: Integration, head: CommitId, trunk: string): Promise<
  */
 export async function integrateStream(at: Integration, verified: CommitId): Promise<IntegrationOutcome> {
   const { repository, checkout } = at;
-  const trunk = await gitOutput(repository, ["rev-parse", `refs/heads/${at.trunk}`]);
+  const trunk = await gitOutput(repository, ["rev-parse", branchRef(at.trunk)]);
   if (!checkout) {
     if (await isAncestor(repository, verified, trunk)) return inTheTrunk(at, verified);
     throw new Error(`The workspace of the stream ${at.stream} is missing.`);
@@ -81,6 +81,6 @@ export async function integrateStream(at: Integration, verified: CommitId): Prom
   if ((await isAncestor(repository, trunk, head)) && (await advance(at, head, trunk))) {
     return inTheTrunk(at, head);
   }
-  const outcome = await rebaseOn(checkout, at.leftovers.branch, `refs/heads/${at.trunk}`, at.retries);
+  const outcome = await rebaseOn(checkout, at.leftovers.branch, branchRef(at.trunk), at.retries);
   return outcome === "conflict" ? { kind: "conflict" } : { kind: "rebased", head: await headOf(checkout) };
 }

@@ -47,6 +47,14 @@ function environment(
   };
 }
 
+/**
+ * A branch by its whole name. Git takes a short name too, and then a tag of the same name is taken
+ * for the branch: the whole name is the one that means one thing.
+ */
+export function branchRef(name: string): string {
+  return `refs/heads/${name}`;
+}
+
 export type GitResult = {
   readonly ok: boolean;
   readonly output: string;

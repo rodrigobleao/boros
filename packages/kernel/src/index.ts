@@ -1,26 +1,15 @@
 export { type Actor, ActorSchema } from "./envelope/actor.ts";
-export { type CommandMeta, CommandMetaSchema } from "./envelope/command.ts";
+export type { CommandMeta } from "./envelope/command.ts";
 export {
   type EventMeta,
   EventMetaSchema,
-  type EventPlacement,
-  EventPlacementSchema,
   eventMetaFor,
   FIRST_SEQUENCE,
-  type Sequence,
   SequenceSchema,
 } from "./envelope/event.ts";
-export {
-  type Policy,
-  PolicySchema,
-  plannerOf,
-  reviewerOf,
-  routeOf,
-  streamBudgetMicroUsd,
-} from "./policy/policy.ts";
+export { type Policy, PolicySchema } from "./policy/policy.ts";
 export { revisitAt, type Stopped } from "./scheduling/revisit.ts";
-export { holdsOf, nextRelease, type StreamSnapshot, selectStartable } from "./scheduling/schedule.ts";
-export { matchesAny, matchesGlob } from "./shared/glob.ts";
+export { nextRelease, type StreamSnapshot, selectStartable } from "./scheduling/schedule.ts";
 export {
   type ActorId,
   ActorIdSchema,
@@ -28,7 +17,6 @@ export {
   CommandIdSchema,
   type EffectId,
   EffectIdSchema,
-  type EventId,
   EventIdSchema,
   type OrganizationId,
   OrganizationIdSchema,
@@ -46,19 +34,17 @@ export {
   MS_PER_SECOND,
   SECONDS_PER_MINUTE,
 } from "./shared/units.ts";
-export {
-  type Answer,
-  type GateOutcome,
-  type IntegrationOutcome,
-  type PlanningOutcome,
-  type Report,
-  type ReviewOutcome,
-  type RunOutcome,
-  type StreamCommand,
-  StreamCommandSchema,
+export type {
+  Answer,
+  GateOutcome,
+  IntegrationOutcome,
+  PlanningOutcome,
+  ReviewOutcome,
+  RunOutcome,
+  StreamCommand,
 } from "./work/commands.ts";
 export { decide, type Rejection } from "./work/decide.ts";
-export { type AskedEffect, type Effect, EffectSchema, effectsAfter, effectsOf } from "./work/effects.ts";
+export { type Effect, EffectSchema, effectsAfter } from "./work/effects.ts";
 export { type StreamEvent, StreamEventSchema } from "./work/events.ts";
 export { evolve } from "./work/evolve.ts";
 export {
@@ -68,7 +54,6 @@ export {
   FIRST_ATTEMPT,
   FIRST_STEP,
   GateNameSchema,
-  type GatePurpose,
   IntentSchema,
   MAX_ASSUMPTIONS,
   MAX_INSTRUCTIONS_CHARS,
@@ -84,52 +69,28 @@ export {
   SummarySchema,
 } from "./work/plan.ts";
 export {
-  type Assessment,
-  assess,
   type Change,
-  ChangeSchema,
-  isAtLeast,
   type Judges,
-  JudgesSchema,
   MAX_CHANGED_PATH_CHARS,
   MAX_CHANGED_PATHS,
-  type Risk,
-  RiskSchema,
   type Tier,
   TierSchema,
 } from "./work/risk.ts";
 export {
   addUsage,
   type Continuation,
-  type Effort,
-  EffortSchema,
   type Feedback,
   type Finding,
-  FindingSchema,
   FindingsSchema,
   type GateFailure,
   MAX_GATE_DETAIL_CHARS,
   NO_USAGE,
   type Route,
   RouteSchema,
-  type RuntimeName,
   RuntimeNameSchema,
   type RunUsage,
   RunUsageSchema,
   SessionRefSchema,
   totalTokens,
 } from "./work/run.ts";
-export {
-  ABSENT,
-  type AtWork,
-  type Hold,
-  isAtWork,
-  isInFlight,
-  isOver,
-  isUnfinished,
-  type Progress,
-  type Steady,
-  type StreamState,
-  type StreamStatus,
-  type Unfinished,
-} from "./work/state.ts";
+export { ABSENT, type Hold, isInFlight, type StreamState } from "./work/state.ts";

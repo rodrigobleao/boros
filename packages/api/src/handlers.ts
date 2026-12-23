@@ -4,6 +4,7 @@ import {
   CommandIdSchema,
   InstantSchema,
   IntentSchema,
+  MS_PER_DAY,
   PlanSchema,
   type StreamCommand,
   type StreamId,
@@ -107,7 +108,6 @@ export async function listEvents(call: Call): Promise<Reply> {
   return { status: OK, body: { events: await historyIn(call, streamIn(call)) } };
 }
 
-const MS_PER_DAY = 86_400_000;
 const MAX_REPORT_DAYS = 3_650;
 
 export const ReportQuerySchema = z.strictObject({
