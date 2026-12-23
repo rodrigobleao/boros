@@ -1,0 +1,28 @@
+or {
+  `expect($measured).$bound($limit)` as $claim where {
+    $bound <: r"^toBeLessThan(?:OrEqual)?$",
+    or {
+      $measured <: contains or {
+        `Date.now()`,
+        `performance.now()`
+      },
+      $claim <: within JsFunctionBody() as $body where {
+        $body <: contains `const $measured = $taken` where {
+          $taken <: contains or {
+            `Date.now() - $from`,
+            `performance.now() - $from`
+          }
+        }
+      }
+    }
+  },
+  `expect($limit).$bound($measured)` where {
+    $bound <: r"^toBeGreaterThan(?:OrEqual)?$",
+    $measured <: contains or {
+      `Date.now()`,
+      `performance.now()`
+    }
+  }
+} as $claim where {
+  register_diagnostic(span=$claim, message="boros/no-clock-bound: a test that says how long work may take on the clock of the machine fails when the machine is loaded. Show what happened instead: the order of events, a count of calls, or a clock or a pause that the test controls. Where only a hang would show the fault, leave it to the time limit of the test, and say so in a comment.", severity="error")
+}

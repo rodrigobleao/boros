@@ -96,6 +96,7 @@ describe("the lint rules", () => {
     const tested = new Set(expectedFindings().map((finding) => finding.split(" ")[1]));
     expect([...tested].sort()).toEqual([
       "boros/no-ambient-randomness",
+      "boros/no-clock-bound",
       "boros/no-loose-number",
       "boros/no-type-assertion",
       "lint/style/noRestrictedGlobals",
