@@ -22,7 +22,8 @@ An issue is also text from the internet. In a public repository anyone opens one
   stream is the one of an issue when the command that opened it is the command of that issue.
 - **What boros writes can be said twice.** One comment when it takes the issue, one for each end of
   its stream, and the issue is closed when the work is in the trunk. A comment carries a mark that a
-  reader does not see, and is not written where its mark is.
+  reader does not see, and is not written where its mark is. The pull request of a stream that an
+  issue opened names that issue, so the forge links the two.
 - **The end of a stream is told through the port that tells every end.** The notice names the command
   that opened the stream, and a stream that only has the name of an issue is told in no issue.
 - **The issues are read, not pushed, with the secret that git already uses.** They are read when
@@ -41,5 +42,5 @@ An issue is also text from the internet. In a public repository anyone opens one
 - The name of a stream is one in the whole store, so two projects of one boros cannot both take the
   issue of the same number. The second is not taken, and boros says so.
 - The comment about an end is tried as any notice is, three times in a row, and then given up.
-- What is not built: a GitHub App, calls from GitHub, pull requests, the issues of another forge,
-  comments read as orders, and a longer wait when GitHub asks for one.
+- What is not built: a GitHub App, calls from GitHub, the issues of another forge, comments read as
+  orders, and a longer wait when GitHub asks for one.

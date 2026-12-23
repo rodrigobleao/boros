@@ -22,7 +22,8 @@ was not seen until someone fetched it by hand. A project that people use lives i
 - **When each holds what the other does not, it is an error and nothing moves.** Someone wrote the
   history of the remote again, and nothing here can tell which of the two is right. A copy that is
   only ahead holds work from before the project had a remote, and that work goes there.
-- **boros writes to the branch itself, with no pull request.** A remote that takes no direct push
+- **boros writes to the branch itself, with no pull request.** A pull request that the project asks
+  for is a record of the change, and the push is still boros's own. A remote that takes no direct push
   answers with an error that says what it said.
 - **The secret of the remote is written nowhere.** The project names a program, and git asks it as it
   asks a credential helper, for the calls that reach the remote only. Those calls also get the folder
@@ -40,5 +41,5 @@ was not seen until someone fetched it by hand. A project that people use lives i
 - What boros verified is where everybody reads it as soon as it enters. Whatever must not be published
   has to be refused by a gate of the project, which is told what the stream changes.
 - Changing this later means choosing again who holds the trunk, with streams under way on both sides.
-- What is not built: pull requests and the checks of a forge, tags, more than one remote, and a command
-  that makes the repository of boros from an address.
+- What is not built: tags, more than one remote, and a command that makes the repository of boros from
+  an address.
