@@ -22,9 +22,13 @@ const LOCK_SUFFIX = ".lock";
 
 /**
  * How long a git that was ended is waited for until the system no longer knows it. It is gone in a
- * few milliseconds, and two seconds in all tell that from one that will not go.
+ * few milliseconds, so the first wait is short. Four waits, each longer than the one before and two
+ * seconds in all, tell that from one that will not go.
  */
-export const ENDING_WAITS: Retries = { pausesMs: [20, 100, 400, 1_500], pause: (ms) => sleep(ms) };
+export const ENDING_WAITS: Retries = {
+  pausesMs: [20, 80, 400, 1_500],
+  pause: (ms) => sleep(ms),
+};
 
 /** Whether a process is there. A number that names no process is not. */
 function isThere(pid: number): boolean {
@@ -41,8 +45,15 @@ function isThere(pid: number): boolean {
  * number may have been given to something else since the file that names it was written.
  */
 function isGit(pid: string): Promise<boolean> {
+  const asked = [
+    "-o",
+    "comm=",
+    // unobservable: the system takes a bare number for a process as well, and boros names no other
+    "-p",
+    pid,
+  ];
   return new Promise((resolve) => {
-    execFile(PS, ["-o", "comm=", "-p", pid], (_error, named) => resolve(basename(named.trim()) === GIT));
+    execFile(PS, asked, (_error, named) => resolve(basename(named.trim()) === GIT));
   });
 }
 
