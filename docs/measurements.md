@@ -705,3 +705,33 @@ proof.
 - A contender that succeeds where the rescue failed for a reason in the work: it was never seen.
 - A review that sends work back in the middle of a climb, a budget reached in it, a boros killed in
   it: none was exercised here. Each scenario ran once.
+
+## After the phases: why a review sends work back
+
+On 2026-12-23 every review of the installation that works on this repository was read from its log:
+27 changes read by the reviewer, of 30 streams.
+
+| Who wrote the steps       | Streams read | Approved at the first reading | Rounds sent back | Sessions a stream |
+| ------------------------- | ------------ | ----------------------------- | ---------------- | ----------------- |
+| Claude Sonnet 5.5, medium | 8            | 0                             | 10               | 6.9               |
+| Claude Opus 5.5, high     | 19           | 9                             | 11               | 5.0               |
+
+The reviewer was the same model throughout, Claude Opus 5.5 at high effort. The two rows are not
+the same requests, and the checks moved to the forge between them, so the difference is not the
+writer's alone.
+
+The thirteen findings on work that the stronger model wrote were read one by one. Each was a real
+gap, shown with the lines that held it, and none was a matter of taste:
+
+- **A sentence of the request that was passed over: 6.** The request said that a stream of boros's
+  own never has a key, that every claim no test holds is listed, that the double is made to keep a
+  promise. The work did the rest and left that one out.
+- **Two sides that were to answer the same and did not: 4.** All four in requests for a contract
+  suite, where a double and an adapter are held to one promise.
+- **A text cut by a limit that loses what matters: 2.**
+- **A document that the change made untrue: 2.** One finding may be of two kinds.
+
+So most of what is sent back is one sentence of the step that was not read twice. The words that
+whoever carries out a step is given now end by asking for that reading, sentence by sentence, and
+for a look at the documents that the change made untrue. Whether it moves the share that is
+approved at the first reading is not known yet: it is counted again after the next twenty streams.
