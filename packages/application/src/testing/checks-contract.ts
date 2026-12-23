@@ -1,5 +1,6 @@
-import type { CommitId, GateOutcome } from "@boros/kernel";
+import { type CommitId, GateNameSchema, type GateOutcome, MAX_GATE_NAME_CHARS } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import { clipTo } from "../ask-runtime.ts";
 import type { ProjectConfig } from "../project.ts";
 import type { RemoteChecks } from "../remote-checks.ts";
 import type { RanCheck } from "./checks.ts";
@@ -16,6 +17,9 @@ export type ChecksUnderTest = {
 
 /** The why of a refusal, the way a check would print it. */
 const WHY = "3 tests failed in the cart";
+
+/** The name of a job of a matrix, as a forge gives them: far longer than a gate name holds. */
+const LONG_NAME = "build / test (ubuntu-latest, node 22, pnpm 9, postgres 16) / ".padEnd(200, "x");
 
 /** The detail of a refusal, which only says something of a gate that refused. */
 function refusalOf(outcome: GateOutcome): { gate: string; detail: string } {
@@ -130,6 +134,19 @@ export function describeRemoteChecks(
       expect(refusing.kind).toBe("failed");
       expect(await checks.judge(project, refused)).toEqual(refusing);
       if (startedOver) expect(await startedOver()).toBe(0);
+    });
+
+    it("refuse under the start of its name, and say the name whole, a check whose name no gate name holds", async () => {
+      // The log of a stream holds no longer name: one that was written there could never be read again.
+      const { checks, project, commit } = await make();
+      const refused = await commit([{ kind: "refused", name: LONG_NAME, why: WHY }]);
+      const endless = await commit([{ kind: "never-ends", name: LONG_NAME }]);
+      for (const judged of [refused, endless]) {
+        const { gate, detail } = refusalOf(await checks.judge(project, judged));
+        expect(gate).toBe(clipTo(LONG_NAME, MAX_GATE_NAME_CHARS));
+        expect(GateNameSchema.safeParse(gate).success).toBe(true);
+        expect(detail).toContain(LONG_NAME);
+      }
     });
 
     it("refuse by its name a check that does not end in time, among checks that ended well", async () => {

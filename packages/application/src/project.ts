@@ -235,9 +235,10 @@ export const ProjectConfigSchema = z
      * run on every commit they are sent. When a project names them, the work of a stream is taken
      * to the remote after its own gates passed, and has to pass there too. `certain` names the
      * checks that answer the same whenever they are asked about the same work: their refusal counts
-     * at once. `reruns` is how many times the forge is asked to run again a check that it ended
-     * without judging the work, as one that was cancelled: 0 never asks. Like the issues, they need
-     * the program of `remote.credentials`.
+     * at once, and a check with a name longer than a gate name holds is named there as boros names
+     * it, by its start and a mark. `reruns` is how many times the forge is asked to run again a
+     * check that it ended without judging the work, as one that was cancelled: 0 never asks. Like
+     * the issues, they need the program of `remote.credentials`.
      */
     checks: z
       .strictObject({

@@ -2,6 +2,7 @@ import {
   type CommandMeta,
   decide,
   EffectIdSchema,
+  EffectSchema,
   EventIdSchema,
   effectsAfter,
   eventMetaFor,
@@ -12,9 +13,11 @@ import {
   SequenceSchema,
   type StreamCommand,
   type StreamEvent,
+  StreamEventSchema,
   type StreamId,
   type StreamState,
 } from "@boros/kernel";
+import type { z } from "zod";
 import { openedAs, originOf, stateOf } from "./history.ts";
 import type { Application, PendingEffect, StoredEvent, WorkTransaction } from "./ports.ts";
 
@@ -69,9 +72,54 @@ function record(
 }
 
 /**
+ * What the log of a stream could not give back. The store parses whatever it reads, so an event or
+ * an effect that its own schema refuses could be written and never read again, and a pass of the
+ * work reads every open stream. Such a value is therefore refused here, before anything of its
+ * command is written, and the error is of this kind so that whoever asked can tell it from a store
+ * that failed.
+ */
+export class NotRecorded extends Error {}
+
+/** The fields of a value that its schema refuses, each with the reason. None for a value that is read again. */
+function refusedIn(schema: z.ZodType, value: unknown): string[] {
+  const read = schema.safeParse(value);
+  if (read.success) return [];
+  return read.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`);
+}
+
+/**
+ * Refuses a decision that holds an event or an effect that could not be read again, naming the
+ * stream, the event or the effect, and the field. The rules of the kernel fit every text in its
+ * field. This is the net under them, and it holds also what an adapter hands in.
+ */
+function mustBeReadable(
+  stream: StreamId,
+  events: readonly StoredEvent[],
+  effects: readonly PendingEffect[],
+): void {
+  for (const { body } of events) {
+    const refused = refusedIn(StreamEventSchema, body);
+    if (refused.length > 0) {
+      throw new NotRecorded(
+        `The stream ${stream} cannot record the event ${body.type}: ${refused.join("; ")}`,
+      );
+    }
+  }
+  for (const { effect } of effects) {
+    const refused = refusedIn(EffectSchema, effect);
+    if (refused.length > 0) {
+      throw new NotRecorded(
+        `The stream ${stream} cannot ask for the effect ${effect.kind}: ${refused.join("; ")}`,
+      );
+    }
+  }
+}
+
+/**
  * Takes one command to one stream, inside a transaction of the store. The command, the events it
  * produced, whether they leave the stream open and the effects they call for are recorded together,
- * so a crash never leaves one without the others.
+ * so a crash never leaves one without the others. An event or an effect that could not be read
+ * again is not written: the command fails with `NotRecorded`, and nothing of it is recorded.
  */
 export async function handleCommand(
   app: Recorder,
@@ -96,6 +144,8 @@ export async function handleCommand(
     return { kind: "rejected", rejection: decision.refusal };
   }
   const { events, effects, after } = record(app, meta, stream, history, before, decision.value);
+  // Before the first write of this command, so that a refusal leaves nothing of it behind.
+  mustBeReadable(stream, events, effects);
   await tx.recordCommand({ meta, stream, type, disposition: "accepted" });
   await tx.append(events);
   // Said with the events, in their transaction: the work reads the open streams only, so a stream

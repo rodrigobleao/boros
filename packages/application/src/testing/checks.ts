@@ -1,4 +1,5 @@
-import type { CommitId, GateOutcome } from "@boros/kernel";
+import { type CommitId, type GateOutcome, MAX_GATE_NAME_CHARS } from "@boros/kernel";
+import { clipTo } from "../ask-runtime.ts";
 import type { ProjectConfig } from "../project.ts";
 import type { RemoteChecks } from "../remote-checks.ts";
 
@@ -18,6 +19,11 @@ function notJudged(commit: CommitId, how: string): Error {
   return new Error(`The checks at the remote did not judge the commit ${commit}: ${how}`);
 }
 
+/** The name of a check as a gate: its start, with a mark, when it is longer than a gate name holds. */
+function gateOf(check: RanCheck): string {
+  return clipTo(check.name, MAX_GATE_NAME_CHARS);
+}
+
 /**
  * What the port promises of checks that ended as they did. A check that never ends is refused at
  * once: the double has no clock to wait on, and waiting longer would not end it. A check that was
@@ -31,14 +37,14 @@ function outcomeOf(commit: CommitId, checks: readonly RanCheck[]): GateOutcome {
     if (check.kind === "refused") {
       return {
         kind: "failed",
-        gate: check.name,
+        gate: gateOf(check),
         detail: `The check ${check.name} refused the work:\n${check.why}`,
       };
     }
   }
   const endless = named.find((check) => check.kind === "never-ends");
   if (endless)
-    return { kind: "failed", gate: endless.name, detail: `The check ${endless.name} never ended.` };
+    return { kind: "failed", gate: gateOf(endless), detail: `The check ${endless.name} never ended.` };
   const dropped = named.find((check) => check.kind === "not-judged");
   if (dropped) throw notJudged(commit, `the check ${dropped.name} was ended before it judged the work.`);
   return { kind: "passed" };

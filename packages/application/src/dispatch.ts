@@ -16,7 +16,7 @@ import { carryOutReplanning } from "./carry-out-replanning.ts";
 import { carryOutReview } from "./carry-out-review.ts";
 import { carryOutRun } from "./carry-out-run.ts";
 import { closeRecord, recordChange } from "./change-record.ts";
-import { type CommandResult, handleCommand } from "./handle-command.ts";
+import { type CommandResult, handleCommand, NotRecorded } from "./handle-command.ts";
 import { madeBy } from "./history.ts";
 import { noticeOf } from "./notice.ts";
 import type { Application, Origin, PendingEffect } from "./ports.ts";
@@ -192,17 +192,11 @@ function isWanted(app: Application, pending: PendingEffect): Promise<boolean> {
 }
 
 /**
- * Carries out one pending effect. The report and the completion of the effect are recorded in one
- * transaction. If the process dies after the effect ran and before that transaction, the effect is
- * still pending and is asked for again: that is why every effect must give the same result when
- * repeated. The report names the ask of the effect, so the stream takes it only if it still waits
- * for it. An effect that keeps failing is given up, and the stream is told when it waits for it.
- * When no stream waits for it, that is said as a trouble.
+ * Records what came of carrying out an effect: the report, and that the effect is done, in one
+ * transaction. A failure is counted, and the effect stays pending until it failed too many times.
  */
-export async function dispatch(app: Application, pending: PendingEffect): Promise<void> {
-  if (!(await isWanted(app, pending))) return;
-  const result = await attempt(app, pending);
-  await app.store.transaction(async (tx) => {
+function settle(app: Application, pending: PendingEffect, result: Attempt): Promise<void> {
+  return app.store.transaction(async (tx) => {
     const givenUp =
       result.kind === "failed" && (await tx.countEffectFailure(pending.id)) >= MAX_EFFECT_ATTEMPTS;
     if (result.kind === "failed" && !givenUp) return;
@@ -211,4 +205,27 @@ export async function dispatch(app: Application, pending: PendingEffect): Promis
     if (!report && result.kind === "failed") tellLost(app, pending, result.why);
     await tx.completeEffect(pending.id);
   });
+}
+
+/**
+ * Carries out one pending effect. The report and the completion of the effect are recorded in one
+ * transaction. If the process dies after the effect ran and before that transaction, the effect is
+ * still pending and is asked for again: that is why every effect must give the same result when
+ * repeated. The report names the ask of the effect, so the stream takes it only if it still waits
+ * for it. An effect that keeps failing is given up, and the stream is told when it waits for it.
+ * When no stream waits for it, that is said as a trouble.
+ *
+ * An answer that the log of the stream cannot hold, such as a name longer than its field, is a
+ * failure of the effect like any other: nothing of it was recorded, so it is counted, and the
+ * stream is told why when it lasts. Left as an error, the effect would be carried out for ever.
+ */
+export async function dispatch(app: Application, pending: PendingEffect): Promise<void> {
+  if (!(await isWanted(app, pending))) return;
+  const result = await attempt(app, pending);
+  try {
+    await settle(app, pending, result);
+  } catch (error) {
+    if (!(error instanceof NotRecorded)) throw error;
+    await settle(app, pending, { kind: "failed", why: error.message });
+  }
 }

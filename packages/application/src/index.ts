@@ -1,3 +1,4 @@
+export { clipTo } from "./ask-runtime.ts";
 export type { Candidate } from "./candidate.ts";
 export type { ChangeRecord, ChangeRecords } from "./change-record.ts";
 export {
