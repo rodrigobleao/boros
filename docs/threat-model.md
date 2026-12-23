@@ -95,9 +95,10 @@ Each of these is a decision to take before boros works for people who do not tru
   reviewed, and the reviewer is told which tests lost lines and which files that decide the checks
   changed. Nothing runs the tests of the trunk against the code of the stream, and a check that lives in
   a file the policy does not name is not seen.
-- **Nothing of boros looks for a mark of a conflict that an agent left in a file.** A stream that
-  clashed with the trunk is settled by an agent, and what it leaves is judged like any other work: by
-  the gates of the project and, from the tier that is read, by the reviewer.
+- **boros looks for a mark of a conflict only where it left one itself.** A stream that clashed with
+  the trunk is settled by an agent, and a step is refused while a file that the replanting left marked
+  still holds a mark. A mark anywhere else is judged like any other work: by the gates of the project
+  and, from the tier that is read, by the reviewer.
 - **A check that fails now and then may let in what it would have refused on another day.** Gates
   that refuse the work are asked again on the same work before the refusal counts, once unless the
   policy says otherwise: a check that fails by chance should not cost a stream its attempts. The price
