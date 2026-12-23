@@ -1,4 +1,4 @@
-import type { Application, Notifier } from "@boros/application";
+import type { Application, Notifier, Troubles } from "@boros/application";
 import { GITHUB_API, GitHubChecks, GitHubIssues, GitHubPullRequests } from "@boros/issues-github";
 
 /**
@@ -41,14 +41,15 @@ export function toEvery(notifiers: readonly Notifier[]): Notifier {
  * What GitHub is to boros, beside what already tells the end of a stream: its issues are the place
  * where work is asked of a project and one more place where its end is told, its workflows are
  * the checks of a project that run where its remote is, and its pull requests are the record of
- * what enters the trunk of a project.
+ * what enters the trunk of a project. An issue that is read wrong is told among the troubles.
  */
 export function withGitHub(
   notifier: Notifier,
+  troubles: Troubles,
   environment: Readonly<Record<string, string | undefined>> = process.env,
 ): Pick<Application, "notifier" | "inbox" | "checks" | "records"> {
   const api = apiFrom(environment);
-  const issues = new GitHubIssues({ api });
+  const issues = new GitHubIssues({ api, troubles });
   return {
     notifier: toEvery([notifier, issues]),
     inbox: issues,

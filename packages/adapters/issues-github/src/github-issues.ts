@@ -1,4 +1,4 @@
-import type { Inbox, Notice, Notifier, ProjectConfig, WaitingRequest } from "@boros/application";
+import type { Inbox, Notice, Notifier, ProjectConfig, Troubles, WaitingRequest } from "@boros/application";
 import { ActorIdSchema, type Tier, TierSchema } from "@boros/kernel";
 import { z } from "zod";
 import { markOf, overComment, TAKEN_MARK, takenComment } from "./comments.ts";
@@ -47,9 +47,11 @@ export type GitHubIssuesOptions = {
   readonly maxPages?: number;
   /** The variables of the machine, of which the credential program gets two. */
   readonly machine?: Readonly<Record<string, string | undefined>>;
+  /** Where an issue that is read wrong is told: a label that names no tier, a title that is empty. */
+  readonly troubles?: Troubles;
 };
 
-type Ways = Required<GitHubIssuesOptions>;
+type Ways = Required<Omit<GitHubIssuesOptions, "troubles">>;
 
 /**
  * Whether an issue asks for work: it is open, it is no pull request, and it carries the label of
@@ -60,19 +62,41 @@ function asks(issue: Issue, label: string): boolean {
   return issue.state === "open" && issue.pull_request === undefined && carried;
 }
 
+/** What a label that starts like the ones of autonomy but names no tier holds a change at: nothing enters by itself. */
+const MISSPELT_TIER: Tier = TierSchema.enum.T0;
+
+/** Up to which tier an issue lets its change into the trunk by itself, and the labels it read wrong. */
+type Autonomy = { readonly tier: Tier | undefined; readonly misspelt: readonly string[] };
+
 /**
  * Up to which tier an issue lets its change into the trunk by itself: what a second label says,
- * beside the one that makes the issue a request, in letters of any case. A label of that form that
- * names no tier says nothing, and an issue with no such label names none: the policy says it then.
- * When several name a tier the lowest holds, which the tiers are listed from: of two words, the
- * one that lets in less.
+ * beside the one that makes the issue a request, in letters of any case. A label that starts that
+ * way but names no tier names T0, so that a slip of the owner lets in less and never more, and it is
+ * handed back as GitHub gave it, to be told. An issue with no such label names none: the policy
+ * says it then. When several name a tier the lowest holds, which the tiers are listed from: of two
+ * words, the one that lets in less.
  */
-function autonomyOf(issue: Issue): Tier | undefined {
-  const named = issue.labels
-    .map(({ name }) => name.trim().toLowerCase())
-    .filter((label) => label.startsWith(AUTONOMY_LABEL))
-    .map((label) => label.slice(AUTONOMY_LABEL.length).trim().toUpperCase());
-  return TierSchema.options.find((tier) => named.includes(tier));
+function autonomyOf(issue: Issue): Autonomy {
+  const named: Tier[] = [];
+  const misspelt: string[] = [];
+  for (const { name } of issue.labels) {
+    const label = name.trim().toLowerCase();
+    if (!label.startsWith(AUTONOMY_LABEL)) continue;
+    const tier = TierSchema.safeParse(label.slice(AUTONOMY_LABEL.length).trim().toUpperCase());
+    if (!tier.success) misspelt.push(name);
+    named.push(tier.success ? tier.data : MISSPELT_TIER);
+  }
+  return { tier: TierSchema.options.find((tier) => named.includes(tier)), misspelt };
+}
+
+/** What is told of an issue that would be a request, when it is read wrong. */
+function wrongWith(repository: string, issue: Issue, misspelt: readonly string[]): string[] {
+  const where = `The issue ${issue.number} of ${repository}`;
+  if (issue.title.trim() === "") return [`${where} was skipped: its title is empty.`];
+  return misspelt.map(
+    (label) =>
+      `${where} carries the label \`${label}\`, which names no tier, and is held at ${MISSPELT_TIER}: nothing of its change enters the trunk by itself.`,
+  );
 }
 
 /**
@@ -101,6 +125,7 @@ async function say(reach: Reach & Paging, place: string, mark: string, text: str
  */
 export class GitHubIssues implements Inbox, Notifier {
   private readonly ways: Ways;
+  private readonly troubles: Troubles | undefined;
   /** The issues that are known to say that they were taken. GitHub is not asked about them again. */
   private readonly told = new Set<string>();
 
@@ -111,8 +136,10 @@ export class GitHubIssues implements Inbox, Notifier {
     pageSize = PAGE_SIZE,
     maxPages = MAX_PAGES,
     machine = process.env,
+    troubles,
   }: GitHubIssuesOptions = {}) {
     this.ways = { api, timeoutMs, credentialTimeoutMs, pageSize, maxPages, machine };
+    this.troubles = troubles;
   }
 
   /**
@@ -139,19 +166,25 @@ export class GitHubIssues implements Inbox, Notifier {
     const listed = await listOf(reach, `/repos/${repository}/issues`, filters, IssuesSchema);
     const mayAsk = new Map(asked.authors.map((login) => [login.toLowerCase(), login]));
     const requests = new Map<number, WaitingRequest>();
+    // By number, so that an issue that two pages list is told once.
+    const wrong = new Map<number, string[]>();
     for (const issue of listed) {
       const by = mayAsk.get(issue.user?.login.toLowerCase() ?? "");
-      if (by === undefined || !asks(issue, label) || issue.title.trim() === "") continue;
+      if (by === undefined || !asks(issue, label)) continue;
+      const autonomy = autonomyOf(issue);
+      wrong.set(issue.number, wrongWith(repository, issue, autonomy.misspelt));
+      if (issue.title.trim() === "") continue;
       requests.set(issue.number, {
         stream: streamOf(issue.number),
         command: commandOf(repository, issue.number),
         by: ActorIdSchema.parse(by),
         title: issue.title,
         body: issue.body ?? "",
-        autonomy: autonomyOf(issue),
+        autonomy: autonomy.tier,
         askedIn: pageOf(issue),
       });
     }
+    this.troubles?.tell(`the issues of the project ${project.id}`, [...wrong.values()].flat());
     return [...requests.entries()].sort(([one], [other]) => one - other).map(([, request]) => request);
   }
 

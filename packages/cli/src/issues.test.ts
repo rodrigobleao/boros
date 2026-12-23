@@ -1,7 +1,15 @@
-import { type Notice, NoticeSchema, type Notifier } from "@boros/application";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type Notice, NoticeSchema, type Notifier, ProjectConfigSchema } from "@boros/application";
 import { TEST_PROJECT } from "@boros/application/testing";
-import { describe, expect, it } from "vitest";
-import { apiFrom, GITHUB_API_VARIABLE, toEvery } from "./issues.ts";
+import { credentialProgram } from "@boros/issues-github/testing";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { apiFrom, GITHUB_API_VARIABLE, toEvery, withGitHub } from "./issues.ts";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 const notice: Notice = NoticeSchema.parse({
   id: "effect-1",
@@ -87,5 +95,42 @@ describe("the end of a stream, told in more than one place", () => {
     const [first, second] = [listening(), listening(away)];
     await expect(toEvery([first, second]).announce(TEST_PROJECT, notice)).rejects.toBe(away);
     expect(first.told).toEqual([notice]);
+  });
+});
+
+describe("the issues of GitHub, put together", () => {
+  it("tell an issue that they read wrong among the troubles that they are given", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "boros-issues-"));
+    try {
+      const helper = credentialProgram(folder, "a-secret");
+      const project = ProjectConfigSchema.parse({
+        ...TEST_PROJECT,
+        remote: { url: "https://github.com/acme/shop.git", credentials: helper.program },
+        issues: { repository: "acme/shop", label: "boros", authors: ["ana"] },
+      });
+      const issue = {
+        number: 7,
+        state: "open",
+        title: "Sell books",
+        user: { login: "ana" },
+        labels: [{ name: "boros" }, { name: "autonomy:TI" }],
+      };
+      vi.stubGlobal("fetch", async () => new Response(JSON.stringify([issue]), { status: 200 }));
+      const told: [string, readonly string[]][] = [];
+      const { inbox } = withGitHub(listening(), { tell: (about, wrong) => told.push([about, wrong]) }, {});
+      const [request] = await inbox.waiting(project);
+
+      expect(request?.autonomy).toBe("T0");
+      expect(told).toEqual([
+        [
+          `the issues of the project ${project.id}`,
+          [
+            "The issue 7 of acme/shop carries the label `autonomy:TI`, which names no tier, and is held at T0: nothing of its change enters the trunk by itself.",
+          ],
+        ],
+      ]);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 });

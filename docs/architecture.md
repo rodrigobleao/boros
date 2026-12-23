@@ -507,7 +507,8 @@ by a program that the project names, and is written nowhere. Record 0021 says wh
 A project may name the issues of a repository of GitHub as the place where its work is asked: the
 repository, a label, and the people who may ask. An issue that carries the label and was opened by one
 of them is a request. boros takes it as the stream `issue-<number>`, with its title and its text as
-the intent, and says so in the issue. Any other issue is ignored, and nothing is written in it.
+the intent, and says so in the issue. Any other issue is ignored, and nothing is written in it. One
+that would be a request but has an empty title is ignored too, and said once on the error output.
 
 - The issue is a way to ask and to follow, and holds no state. Whether an issue was taken is read
   from the log of boros, by the command that opened the stream, and nothing that is written in the
@@ -519,8 +520,8 @@ the intent, and says so in the issue. Any other issue is ignored, and nothing is
 - A second label on the issue, from `autonomy:T0` to `autonomy:T3`, says up to which tier its change
   enters the trunk by itself, as `autonomy` does in a request. It is read with the issue, once, and
   the comment that says the issue was taken repeats what was understood. Without it the policy says.
-  When several labels name a tier the lowest holds, and a label of that form that names no tier says
-  nothing.
+  When several labels name a tier the lowest holds. A label that starts with `autonomy:` and names no
+  tier, such as `autonomy:TI`, holds the change at T0, and is said once on the error output.
 - When the stream reaches the trunk, the issue gets a comment with the commit and is closed. When the
   stream is parked, the issue gets a comment with the reason and stays open. A comment carries a mark
   and is written once, and a stream that is taken up again says each of its ends.

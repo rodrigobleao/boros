@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { type Application, ProjectConfigSchema, type RunRequest } from "@boros/application";
+import { credentialProgram } from "@boros/issues-github/testing";
 import { StreamIdSchema } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { overview, RequestSchema, submit, work } from "./commands.ts";
@@ -18,6 +19,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   installed.remove();
 });
 
@@ -141,6 +143,44 @@ describe("how to work, as the command line gives it to the application", () => {
       expect(app.skills.diagnose).toContain("Do not write the code.");
       expect(app.skills.diagnose).toContain("Do not propose to rewrite the request");
       expect(app.skills.diagnose).not.toBe(app.skills.review);
+    } finally {
+      await app.store.close();
+    }
+  });
+});
+
+describe("the issues of a project, once the adapters are put together", () => {
+  it("say an issue that they read wrong on the error output, once, as the other troubles of boros", async () => {
+    const written: unknown[] = [];
+    vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+      written.push(chunk);
+      return true;
+    });
+    const issue = {
+      number: 7,
+      state: "open",
+      title: "Sell books",
+      user: { login: "ana" },
+      labels: [{ name: "boros" }, { name: "autonomy:TI" }],
+    };
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify([issue]), { status: 200 }));
+    const helper = credentialProgram(join(installed.folder, "credentials"), "a-secret");
+    const project = ProjectConfigSchema.parse({
+      ...installed.project,
+      remote: { url: "https://github.com/acme/shop.git", credentials: helper.program },
+      issues: { repository: "acme/shop", label: "boros", authors: ["ana"] },
+    });
+    const app = compose({ ...installed, project });
+    const words =
+      "The issue 7 of acme/shop carries the label `autonomy:TI`, which names no tier, and is held at T0: nothing of its change enters the trunk by itself.";
+    try {
+      await app.inbox.waiting(project);
+      await app.inbox.waiting(project);
+      expect(written).toEqual([`boros: ${words}\n`]);
+
+      // The same troubles as the rest of boros: what the issues told is known there, and not said again.
+      app.troubles.tell("the issues of the project shop", [words]);
+      expect(written).toHaveLength(1);
     } finally {
       await app.store.close();
     }

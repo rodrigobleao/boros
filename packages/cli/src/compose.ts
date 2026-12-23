@@ -82,6 +82,8 @@ export function compose({ dataDir, project, others, settings }: Installation): A
   // A project that names a container has its gates run in it, whatever holds the gates of the others.
   const inContainer = { check: checkContainer, wrap: containerFor };
   const gates = new CommandGates(join(dataDir, EVIDENCE_FOLDER), { ...held, inContainer });
+  // One for all: the troubles of the issues are said on the error output with the others, each once.
+  const troubles = new TroublesSaidOnce();
   return {
     store: new SqliteStore(join(dataDir, DATABASE_FILE)),
     clock: CLOCK,
@@ -92,9 +94,9 @@ export function compose({ dataDir, project, others, settings }: Installation): A
     workspaces,
     gates,
     underWay: underWayOf(runtime, gates),
-    ...withGitHub(new WebhookNotifier()),
+    ...withGitHub(new WebhookNotifier(), troubles),
     codeMap,
-    troubles: new TroublesSaidOnce(),
+    troubles,
     quotas: keptFor(quotasFrom(), CLOCK),
     skills: {
       plan: skill("plan"),
