@@ -1,7 +1,7 @@
 import type { Instant } from "../shared/instant.ts";
 import type { StreamEvent } from "./events.ts";
 import type { Place } from "./place.ts";
-import type { CommitId, ParkReason, Plan } from "./plan.ts";
+import type { Assumptions, CommitId, ParkReason, Plan } from "./plan.ts";
 import type { Judges, Tier } from "./risk.ts";
 import type { Diagnosis, Feedback, GateFailure, Route, RuntimeName } from "./run.ts";
 
@@ -16,6 +16,11 @@ export type Diagnosed = ({ readonly kind: "found" } & Diagnosis) | { readonly ki
 export type Progress = {
   readonly intent: string;
   readonly plan: Plan;
+  /**
+   * What its planners took for granted where the intent did not say, the first plan's before those
+   * of each new plan. Empty when nobody recorded any: its author wrote the steps, or its log is older.
+   */
+  readonly assumptions: Assumptions;
   readonly step: number;
   readonly attempt: number;
   /** What the runs of the stream cost so far, in millionths of a dollar. */
@@ -242,11 +247,12 @@ export function isAtWork(state: StreamState): state is AtWork {
 
 /** The progress of a stream, without what belongs to one status only. */
 export function progressOf(state: Progress): Progress {
-  const { intent, plan, step, attempt, spentMicroUsd, session, feedback, interrupted } = state;
+  const { intent, plan, assumptions, step, attempt, spentMicroUsd, session, feedback, interrupted } = state;
   const { rescued, reviewRound, flaked, diagnosis, contender, startsClean, replans, allSealed, ask } = state;
   return {
     intent,
     plan,
+    assumptions,
     step,
     attempt,
     spentMicroUsd,

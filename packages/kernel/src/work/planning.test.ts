@@ -60,10 +60,16 @@ describe("a stream that is opened with an intent alone", () => {
     ]);
     expect(planned.after).toMatchObject({ status: "ready", step: 0, attempt: 1, plan: twoSteps });
 
-    // Apart from what the planning cost and asked, it is the stream that its author would have planned.
+    // Apart from what the planning cost, asked and took for granted, it is the stream that its author would have planned.
     const written = apply(ABSENT, { type: "PlanStream", intent: "Sell books.", plan: twoSteps }, TEST_POLICY);
     const cost = usageAt(1).costMicroUsd;
-    expect(planned.after).toEqual({ ...written.after, spentMicroUsd: cost, ask: askOf(planning) });
+    expect(written.after).toMatchObject({ assumptions: [] });
+    expect(planned.after).toEqual({
+      ...written.after,
+      spentMicroUsd: cost,
+      ask: askOf(planning),
+      assumptions: ["Prices are in cents."],
+    });
   });
 
   it("pays for its planning out of the money of the stream", () => {
