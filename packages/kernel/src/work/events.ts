@@ -4,6 +4,7 @@ import {
   AssumptionsSchema,
   AttemptSchema,
   CommitIdSchema,
+  EvidenceSchema,
   GatePurposeSchema,
   IntentSchema,
   ParkReasonSchema,
@@ -35,7 +36,12 @@ const ranFields = {
  * and the state of a stream is nothing more than its events applied in order.
  */
 export const StreamEventSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("StreamOpened"), intent: IntentSchema }),
+  z.object({
+    type: z.literal("StreamOpened"),
+    intent: IntentSchema,
+    /** What boros measured that the request rests on, when boros made the request for itself. */
+    evidence: EvidenceSchema.optional(),
+  }),
   z.object({ type: z.literal("PlanningStarted"), route: RouteSchema }),
   z.object({ type: z.literal("PlanningFailed"), why: SummarySchema, usage: RunUsageSchema }),
   z.object({

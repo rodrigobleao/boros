@@ -7,7 +7,8 @@ export {
   FIRST_SEQUENCE,
   SequenceSchema,
 } from "./envelope/event.ts";
-export { type Policy, PolicySchema } from "./policy/policy.ts";
+export { policyOfOwnWork } from "./policy/own-work.ts";
+export { type Policy, PolicySchema, proposerOf } from "./policy/policy.ts";
 export { revisitAt, type Stopped } from "./scheduling/revisit.ts";
 export { nextRelease, type StreamSnapshot, selectStartable } from "./scheduling/schedule.ts";
 export {
@@ -52,11 +53,13 @@ export {
   AssumptionsSchema,
   type CommitId,
   CommitIdSchema,
+  EvidenceSchema,
   FIRST_ATTEMPT,
   FIRST_STEP,
   GateNameSchema,
   IntentSchema,
   MAX_ASSUMPTIONS,
+  MAX_EVIDENCE_LINES,
   MAX_INSTRUCTIONS_CHARS,
   MAX_STEPS,
   MAX_SUMMARY_CHARS,
@@ -95,4 +98,4 @@ export {
   SessionRefSchema,
   totalTokens,
 } from "./work/run.ts";
-export { ABSENT, type Hold, isInFlight, type StreamState } from "./work/state.ts";
+export { ABSENT, type Hold, isInFlight, isOver, type StreamState } from "./work/state.ts";

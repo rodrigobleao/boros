@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PolicySchema, reviewerOf, routeOf, streamBudgetMicroUsd } from "./policy.ts";
+import { PolicySchema, proposerOf, reviewerOf, routeOf, streamBudgetMicroUsd } from "./policy.ts";
 
 const routes = { implement: { runtime: "scripted" } };
 
@@ -65,6 +65,15 @@ describe("the policy", () => {
       strong,
       routes.implement,
     ]);
+  });
+
+  it("sends a proposal to whoever plans, and so to the usual route, when no route is named for it", () => {
+    const planner = { runtime: "claude", model: "planner" };
+    const proposer = { runtime: "claude", model: "proposer" };
+    expect(proposerOf(PolicySchema.parse({ routes }))).toEqual(routes.implement);
+    expect(proposerOf(PolicySchema.parse({ routes: { ...routes, plan: planner } }))).toEqual(planner);
+    const named = PolicySchema.parse({ routes: { ...routes, plan: planner, propose: proposer } });
+    expect(proposerOf(named)).toEqual(proposer);
   });
 
   it("refuses a review with no round, and a tier that does not exist", () => {

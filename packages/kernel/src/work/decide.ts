@@ -5,7 +5,7 @@ import { onChangeReport, onIntegrationGates, onIntegrationReport, onReviewReport
 import { onPlanReport } from "./decide-planning.ts";
 import { onAuthorize, onCancel, onLastWord, onResume } from "./decide-steering.ts";
 import { onRunReport, onSealReport, onStepGates } from "./decide-step.ts";
-import { type Decision, reject } from "./decision.ts";
+import { type CommandOf, type Decision, reject } from "./decision.ts";
 import { isInFlight, type StreamState } from "./state.ts";
 
 export type { Rejection } from "./decision.ts";
@@ -16,6 +16,11 @@ export type { Rejection } from "./decision.ts";
  */
 function isAwaited(state: StreamState, ask: number): boolean {
   return isInFlight(state) && "ask" in state && state.ask === ask;
+}
+
+/** What a request rests on, when it says so: only a request that boros made for itself does. */
+function evidenceOf({ evidence }: CommandOf<"OpenStream">): { evidence?: string[] } {
+  return evidence === undefined ? {} : { evidence };
 }
 
 /** The scheduler says go: a stream with no plan starts its planning, and one with a plan its next step. */
@@ -36,7 +41,7 @@ export function decide(state: StreamState, command: StreamCommand, policy: Polic
   switch (command.type) {
     case "OpenStream":
       if (state.status !== "absent") return reject(state, "already_planned");
-      return accept([{ type: "StreamOpened", intent: command.intent }]);
+      return accept([{ type: "StreamOpened", intent: command.intent, ...evidenceOf(command) }]);
     case "PlanStream":
       if (state.status !== "absent") return reject(state, "already_planned");
       return accept([{ type: "StreamPlanned", intent: command.intent, plan: command.plan }]);

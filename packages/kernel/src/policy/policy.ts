@@ -111,6 +111,8 @@ const RoutesSchema = z
     review: RouteSchema.optional(),
     /** Who takes over a step that the usual route could not finish: the strongest model there is. */
     rescue: RouteSchema.optional(),
+    /** Who reads what boros measured in its own work and proposes what to improve. Whoever plans, when not named. */
+    propose: RouteSchema.optional(),
   })
   .readonly();
 
@@ -194,6 +196,11 @@ export function routeOf(policy: Policy, rescued = false): Route {
 /** Who plans a stream: the route named for it, or the one that implements when there is no other. */
 export function plannerOf(policy: Policy): Route {
   return policy.routes.plan ?? policy.routes.implement;
+}
+
+/** Who proposes what boros improves by itself: the route named for it, or whoever plans when there is no other. */
+export function proposerOf(policy: Policy): Route {
+  return policy.routes.propose ?? plannerOf(policy);
 }
 
 /** Who reviews a change: the route named for it, or the one that implements when there is no other. */

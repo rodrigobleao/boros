@@ -4,6 +4,7 @@ import {
   AskSchema,
   AssumptionsSchema,
   CommitIdSchema,
+  EvidenceSchema,
   IntentSchema,
   PlanSchema,
   SummarySchema,
@@ -75,7 +76,8 @@ const answering = { ask: AskSchema };
 /**
  * Everything that can be asked of a stream. `OpenStream` and `PlanStream` come from whoever wants
  * the work, the first with an intent that boros plans and the second with the steps already
- * written. `StartWork` comes from the scheduler, and the reports from whatever carried out an effect.
+ * written. A request that boros makes for itself says what it measured that the request rests on.
+ * `StartWork` comes from the scheduler, and the reports from whatever carried out an effect.
  *
  * The last three come from whoever answers for the work, at the moment they choose: boros never
  * waits for one of them. `CancelStream` stops a stream. `ResumeStream` takes a parked one up again.
@@ -83,7 +85,7 @@ const answering = { ask: AskSchema };
  * name the commit that was looked at, and then counts only if that is the commit that waits.
  */
 export const StreamCommandSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("OpenStream"), intent: IntentSchema }),
+  z.object({ type: z.literal("OpenStream"), intent: IntentSchema, evidence: EvidenceSchema.optional() }),
   z.object({ type: z.literal("PlanStream"), intent: IntentSchema, plan: PlanSchema }),
   z.object({ type: z.literal("StartWork") }),
   z.object({

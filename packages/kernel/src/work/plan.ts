@@ -46,6 +46,18 @@ export const MAX_ASSUMPTIONS = 10;
  */
 export const AssumptionsSchema = z.array(z.string().min(1).max(MAX_SUMMARY_CHARS)).max(MAX_ASSUMPTIONS);
 
+/** A request that boros makes for itself rests on a few lines of what it measured, not on all of it. */
+export const MAX_EVIDENCE_LINES = 5;
+
+/**
+ * What a request that boros made for itself rests on: lines of what it measured in the work of the
+ * project, word for word. The kernel carries them and never reads them.
+ */
+export const EvidenceSchema = z
+  .array(z.string().min(1).max(MAX_SUMMARY_CHARS))
+  .min(1)
+  .max(MAX_EVIDENCE_LINES);
+
 export const StepIndexSchema = z.number().int().min(FIRST_STEP);
 
 /**
