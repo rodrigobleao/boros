@@ -33,10 +33,10 @@ async function staged(policy = TEST_POLICY) {
   world.onRun = (request) => (request.run.stream === done ? succeeded : new Promise<FakeEnding>(() => {}));
   world.onChange = (stream) => ({ paths: [stream === held ? ".env.production" : "src/model.ts"], lines: 1 });
   await plan(app, cut, oneStep);
-  void runUntilIdle(app);
+  const working = runUntilIdle(app);
   await until(() => world.requests.length === 1);
   await tell(app, cut, cancel);
-  await until(async () => (await statusOf(app, cut)).status === "parked");
+  await working;
   world.onRun = () => succeeded;
   await plan(app, held, oneStep);
   await plan(app, done, oneStep);

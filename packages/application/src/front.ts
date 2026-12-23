@@ -265,6 +265,13 @@ export type Shift = {
    */
   readonly asked?: () => Promise<unknown>;
   /**
+   * Called each time nothing is left to do now, once the work ended well and before the wait: no
+   * effect is carried out meanwhile, so here the entry point does what must meet no work, as giving
+   * back the folders of streams that stopped long ago. It answers the instant from which it wants to
+   * be called again, when it does, and the wait is no longer than until then.
+   */
+  readonly whenIdle?: () => Awaitable<Instant | undefined>;
+  /**
    * What a failure of the work does. Left out, it ends the work, with what failed. With `goesOn`
    * it is told as a trouble of the work, and the work goes on to the next wait: for a boros that
    * serves, which a failure must not end.
@@ -274,6 +281,12 @@ export type Shift = {
 
 /** What the troubles of the work are about: the working of this boros, whatever the stream. */
 const THE_WORK = "the work";
+
+/** The first of the instants that are given, or nothing when none is. */
+function earliest(...instants: (Instant | undefined)[]): number | undefined {
+  const given = instants.filter((instant) => instant !== undefined);
+  return given.length === 0 ? undefined : Math.min(...given);
+}
 
 /**
  * Works until it is told to stop, as the one boros of its store. The order is the same for every
@@ -289,8 +302,10 @@ export async function workUntilTold(app: Application, shift: Shift): Promise<voi
       if (shift.afterFailure !== "goesOn") throw failure;
       wrong.push(saidBy(failure));
     };
-    await runUntilIdle(app, shift.asked).catch(noted);
-    const wake = await nextWake(app).catch(noted);
+    // Work that failed may have left an effect going: the entry point gets its idle moment only after work that ended well.
+    const idle = runUntilIdle(app, shift.asked).then(() => shift.whenIdle?.());
+    const again = await idle.catch(noted);
+    const wake = earliest(await nextWake(app).catch(noted), again);
     // Told each time, also when nothing failed: that is how a trouble of the work is known to be over.
     app.troubles.tell(THE_WORK, wrong);
     const ms = wake === undefined ? undefined : Math.max(0, wake - app.clock.now());
