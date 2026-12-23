@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { commentFindings } from "./checks/comments.ts";
+import { canFileDeclareTests } from "./checks/file-kinds.ts";
 import { functionNameFindings, functionNameTakenFindings } from "./checks/function-names.ts";
 import { BIOME_CONFIGURATION_PATH, functionSizeListFindings } from "./checks/function-size-list.ts";
 import { isPathUnderSweptPrefix, PLANNED_SWEEP_ORDER, sweptListFindings } from "./checks/swept.ts";
-import { canFileDeclareTests, titlesOfTestsThatRun } from "./checks/test-titles.ts";
+import { titlesOfTestsThatRun } from "./checks/test-titles.ts";
 import { whyLineFindings } from "./checks/why-lines.ts";
 import type { Finding } from "./finding.ts";
 import { withTypeScriptParser } from "./typescript-parser.ts";

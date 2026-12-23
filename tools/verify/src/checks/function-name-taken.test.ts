@@ -80,3 +80,35 @@ describe("a function name that no other file takes", () => {
     expect(findings).toEqual([]);
   });
 });
+
+describe("the files that the rule of one name leaves out", () => {
+  it.each([
+    ["two test files", "fixture/gate.test.ts", "fixture/door.test.ts"],
+    ["a test file and a source file", "fixture/gate.test.ts", "fixture/door.ts"],
+    ["a source file and a test file", "fixture/gate.ts", "fixture/door.test.ts"],
+    ["two files of folders named testing", "fixture/testing/gate.ts", "other/testing/gate.ts"],
+    ["a file of a folder named testing and a source file", "fixture/testing/gate.ts", "fixture/gate.ts"],
+    ["two fixtures of lint rules", "lint-rules/fixtures/gate.good.ts", "lint-rules/fixtures/gate.bad.ts"],
+    ["a fixture of a lint rule and a source file", "lint-rules/fixtures/gate.good.ts", "fixture/gate.ts"],
+  ])("let %s declare a function of the same name", (_which, onePath, otherPath) => {
+    const findings = findingsAcrossFiles({
+      [onePath]: "function openGate() {}\n",
+      [otherPath]: "const openGate = () => 1;\n",
+    });
+
+    expect(findings).toEqual([]);
+  });
+
+  it("still hold two source files to one name when a test file declares it too", () => {
+    const findings = findingsAcrossFiles({
+      "fixture/gate.ts": "function openGate() {}\n",
+      "fixture/gate.test.ts": "function openGate() {}\n",
+      "fixture/door.ts": "function openGate() {}\n",
+    });
+
+    expect(findings.map((finding) => `${finding.where}: ${finding.problem}`)).toEqual([
+      "fixture/gate.ts:1: The function name openGate is also declared at fixture/door.ts:1.",
+      "fixture/door.ts:1: The function name openGate is also declared at fixture/gate.ts:1.",
+    ]);
+  });
+});

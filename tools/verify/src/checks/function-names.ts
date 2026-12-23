@@ -11,6 +11,7 @@ import {
 } from "typescript/ast";
 import type { Finding } from "../finding.ts";
 import type { ParsedSourceFile } from "../typescript-parser.ts";
+import { canFileDeclareTests, FOLDER_OF_LINT_RULES } from "./file-kinds.ts";
 import { NAMES_NOT_COMMENTS_SKILL_PATH } from "./skill.ts";
 import { lineOfPosition } from "./source-tokens.ts";
 
@@ -190,8 +191,12 @@ function functionsDeclaredAtTopLevel(file: ParsedSourceFile): NamedFunction[] {
     .map((name) => describeNamedPlace(file, name));
 }
 
+function isSourceHeldToOneName(file: ParsedSourceFile): boolean {
+  return !canFileDeclareTests(file.path) && !file.path.startsWith(FOLDER_OF_LINT_RULES);
+}
+
 export function functionNameTakenFindings(files: readonly ParsedSourceFile[]): Finding[] {
-  const declaredAtTopLevel = files.flatMap(functionsDeclaredAtTopLevel);
+  const declaredAtTopLevel = files.filter(isSourceHeldToOneName).flatMap(functionsDeclaredAtTopLevel);
   return declaredAtTopLevel.flatMap((declared) => {
     const sameNameElsewhere = declaredAtTopLevel
       .filter((other) => other.name === declared.name && other.path !== declared.path)

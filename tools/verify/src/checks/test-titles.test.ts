@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { startTypeScriptParser } from "../typescript-parser.ts";
-import { canFileDeclareTests, titlesOfTestsThatRun } from "./test-titles.ts";
+import { titlesOfTestsThatRun } from "./test-titles.ts";
 
 const parser = startTypeScriptParser();
 afterAll(() => parser.stopCompiler());
@@ -82,21 +82,5 @@ describe("what is no title of a test that runs", () => {
     ].join("\n");
 
     expect(titlesFoundIn(text)).toEqual(["the title"]);
-  });
-});
-
-describe("a file that can declare tests", () => {
-  it("is a test file, or a file of a folder of contract suites", () => {
-    const paths = [
-      "packages/kernel/src/work/risk.test.ts",
-      "packages/application/src/testing/work-store-contract.ts",
-      "packages/kernel/src/work/risk.ts",
-      "packages/kernel/src/testing.ts",
-    ];
-
-    expect(paths.filter(canFileDeclareTests)).toEqual([
-      "packages/kernel/src/work/risk.test.ts",
-      "packages/application/src/testing/work-store-contract.ts",
-    ]);
   });
 });

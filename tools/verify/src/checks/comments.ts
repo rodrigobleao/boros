@@ -1,11 +1,11 @@
 import type { Finding } from "../finding.ts";
 import type { ParsedSourceFile } from "../typescript-parser.ts";
+import { FOLDER_OF_LINT_RULES } from "./file-kinds.ts";
 import { NAMES_NOT_COMMENTS_SKILL_PATH } from "./skill.ts";
 import { isCommentToken, lineOfPosition, scanTokensKeepingComments } from "./source-tokens.ts";
 
 const MARK_THE_MUTATION_GATE_READS = "// unobservable: ";
 const MARK_THE_LINT_FIXTURE_TEST_READS = "// expect: ";
-const FOLDER_OF_LINT_FIXTURES = "lint-rules/";
 
 export const WHY_LINE_OPENING = "// why:";
 
@@ -16,7 +16,7 @@ function isMarkFollowedByText(commentText: string, mark: string): boolean {
 function isCommentReadByProgram(commentText: string, path: string): boolean {
   return (
     isMarkFollowedByText(commentText, MARK_THE_MUTATION_GATE_READS) ||
-    (path.startsWith(FOLDER_OF_LINT_FIXTURES) &&
+    (path.startsWith(FOLDER_OF_LINT_RULES) &&
       isMarkFollowedByText(commentText, MARK_THE_LINT_FIXTURE_TEST_READS))
   );
 }
