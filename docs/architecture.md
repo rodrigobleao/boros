@@ -669,8 +669,15 @@ the project still makes the workspace ready for the agent, and the container mak
 
 Nothing found in a workspace may choose a program that boros runs. No settings or hooks are loaded from
 it, and git is told where the data of a workspace is instead of believing the `.git` file of the
-folder, and runs no hook and no watcher. What boros itself reads in a workspace, to make the map of a
-project, it reads only where the path says it is: a path that goes through a link is not read.
+folder, and runs no hook and no watcher. A repository that a run makes inside a workspace has a
+configuration of its own, so boros commits none and starts no git in one: the step is refused, in words
+for the run, until the repository is gone. Git itself is found once, by its whole path, in the folders
+of the `PATH` that are named from the root, which a folder of a workspace is not. What boros itself reads
+in a workspace, to make the map of a project, it reads only where the path says it is: a path that goes
+through a link is not read.
+
+The patch that the gates are told of compares every file line by line, so no file of the workspace can
+say that one of them is no text and keep its lines from a gate.
 
 `docs/adr/0013-fences-around-the-work-of-an-agent.md` has the reasons, and says what these fences are
 not. `docs/adr/0019-the-gates-of-a-project-may-run-in-a-container.md` has the ones of the container.
