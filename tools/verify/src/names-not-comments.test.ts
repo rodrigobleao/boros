@@ -12,7 +12,7 @@ const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
   "biome.json": JSON.stringify({
     overrides: [
       {
-        includes: ["tools/verify/**"],
+        includes: ["tools/verify/**", "!**/*.test.ts", "!**/testing/**"],
         linter: { rules: { complexity: { noExcessiveLinesPerFunction: "error" } } },
       },
     ],

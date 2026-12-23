@@ -164,7 +164,7 @@
       }
     },
     {
-      "includes": [],
+      "includes": ["!**/*.test.ts", "!**/testing/**"],
       "linter": {
         "rules": {
           "complexity": {
