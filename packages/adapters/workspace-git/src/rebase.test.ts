@@ -3,17 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
 import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { type Bound, git, gitOutput } from "./git.ts";
 import { GitWorkspaces } from "./git-workspaces.ts";
 import { type Retries, rebaseOn } from "./rebase.ts";
 import { commitAt, createRepository } from "./testing/index.ts";
-
-/**
- * Each of these tests runs a real git a few dozen times, and the whole suite runs beside them: the
- * time a test gets by default is too short for the slowest of them on a busy machine.
- */
-vi.setConfig({ testTimeout: 30_000 });
 
 const root = mkdtempSync(join(tmpdir(), "boros-rebase-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));

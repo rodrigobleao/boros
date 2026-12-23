@@ -3,14 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
 import { StreamIdSchema } from "@boros/kernel";
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Bound, gitOutput } from "./git.ts";
 import { GitWorkspaces } from "./git-workspaces.ts";
 import type { Retries } from "./rebase.ts";
 import { commitAt, createRepository, fileAt, subjectsOf, watchingGit } from "./testing/index.ts";
-
-/** Each of these tests runs a real git a few dozen times, beside the whole suite. */
-vi.setConfig({ testTimeout: 30_000 });
 
 const root = mkdtempSync(join(tmpdir(), "boros-orphan-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));

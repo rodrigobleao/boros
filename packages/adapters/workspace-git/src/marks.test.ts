@@ -3,14 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
 import { StreamIdSchema } from "@boros/kernel";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { gitOutput } from "./git.ts";
 import { GitWorkspaces } from "./git-workspaces.ts";
 import { MAX_MARK_TEXT_CHARS, MAX_MARKS_LEFT } from "./marks.ts";
 import { createRepository } from "./testing/index.ts";
-
-/** Each of these tests runs a real git a few dozen times, beside the whole suite. */
-vi.setConfig({ testTimeout: 30_000 });
 
 const root = mkdtempSync(join(tmpdir(), "boros-marks-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));

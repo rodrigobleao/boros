@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ProjectConfigSchema } from "@boros/application";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { gitOutput } from "./git.ts";
 import type { Retries } from "./rebase.ts";
 import { credentialSettings, followRemote, publish, type Remote, reachOf, remoteOf } from "./remote.ts";
@@ -16,9 +16,6 @@ import {
   pushedElsewhere,
   receivingWith,
 } from "./testing/index.ts";
-
-/** Each of these tests runs a real git a few dozen times, beside the whole suite. */
-vi.setConfig({ testTimeout: 30_000 });
 
 const root = mkdtempSync(join(tmpdir(), "boros-remote-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));

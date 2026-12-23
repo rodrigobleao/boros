@@ -3,13 +3,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ProjectConfigSchema } from "@boros/application";
 import { describeWorkspaces } from "@boros/application/testing";
-import { afterAll, vi } from "vitest";
+import { afterAll } from "vitest";
 import { git } from "./git.ts";
 import { GitWorkspaces } from "./git-workspaces.ts";
 import { commitAt, createRemote, createRepository, pushedElsewhere } from "./testing/index.ts";
-
-/** Each of these tests runs a real git a few dozen times, beside the whole suite. */
-vi.setConfig({ testTimeout: 30_000 });
 
 const root = mkdtempSync(join(tmpdir(), "boros-contract-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
