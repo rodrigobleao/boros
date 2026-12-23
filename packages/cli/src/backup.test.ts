@@ -1,5 +1,6 @@
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { commitAt, fileAt } from "@boros/workspace-git/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { backup, rehearse, restore } from "./backup.ts";
@@ -118,6 +119,44 @@ describe("the rehearsal of a backup", () => {
       expect(problems).toEqual([
         expect.stringMatching(/^The stream books is merged at [0-9a-f]{40}, which is not in the trunk/),
       ]);
+    },
+    TIMEOUT_MS,
+  );
+});
+
+/**
+ * Writes after the last event of a stream one that this program cannot read, past boros, the way
+ * an earlier program could: a park whose detail is longer than an event holds.
+ */
+function spoil(database: string, stream: string): void {
+  const body = JSON.stringify({ type: "StreamParked", reason: "effect_failed", detail: "x".repeat(501) });
+  const db = new DatabaseSync(database);
+  db.prepare(
+    `insert into events (stream, sequence, organization, project, meta, body)
+     select stream, sequence + 1, organization, project,
+       json_set(meta, '$.sequence', sequence + 1, '$.id', 'event-past-boros'), ?
+     from events where stream = ? order by sequence desc limit 1`,
+  ).run(body, stream);
+  db.close();
+}
+
+describe("a backup of a database that holds an event this program cannot read", () => {
+  it(
+    "is made all the same, and its rehearsal names the stream: its work is no longer known to be in the trunk",
+    async () => {
+      await workDone();
+      const whole = await backup(installed.dataDir, [installed.project], join(installed.folder, "whole"));
+      spoil(join(installed.dataDir, "boros.db"), "books");
+
+      const manifest = await backup(installed.dataDir, [installed.project], copyAt());
+
+      // The events that were read are counted: all but the one that cannot be.
+      expect(manifest).toMatchObject({ streams: 2, events: whole.events });
+      expect(await rehearse(copyAt(), trunks)).toMatchObject({
+        streams: 2,
+        merged: 0,
+        problems: ["The events of the stream books cannot be replayed."],
+      });
     },
     TIMEOUT_MS,
   );

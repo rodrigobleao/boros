@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type ProjectConfig, stateOf } from "@boros/application";
+import { logOf, type ProjectConfig } from "@boros/application";
 import { SqliteStore } from "@boros/store-sqlite";
 import { git, gitOutput } from "@boros/workspace-git";
 import { z } from "zod";
@@ -53,9 +53,11 @@ async function contentsOf(
       let events = 0;
       const unreadable: string[] = [];
       for (const stream of streams) {
-        const history = await tx.eventsOf(stream);
+        // A row that this program cannot read is found here and counted against its stream. Thrown,
+        // it would keep the store that holds it from being backed up at all.
+        const { history, state } = await logOf(tx, stream);
         events += history.length;
-        if (stateOf(history).status === "inconsistent") unreadable.push(stream);
+        if (state.status === "inconsistent") unreadable.push(stream);
       }
       return { streams: streams.length, events, unreadable };
     });
@@ -126,8 +128,7 @@ async function mergedIn(database: string): Promise<{ stream: string; project: st
     return await store.transaction(async (tx) => {
       const merged = [];
       for (const stream of await tx.streams()) {
-        const history = await tx.eventsOf(stream);
-        const state = stateOf(history);
+        const { history, state } = await logOf(tx, stream);
         const project = history[0]?.meta.project;
         if (state.status === "merged" && project) merged.push({ stream, project, commit: state.commit });
       }
