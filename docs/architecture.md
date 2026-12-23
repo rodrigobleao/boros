@@ -340,12 +340,18 @@ changes that it carries out like any other request. A project that does not say 
 anything.
 
 - **What it looks at.** A program reads the log of the project over the last seven days and writes
-  what it finds as facts, one a line: the streams that were parked and why, the runs that were
-  repeated and after what, the streams handed to the rescue, the checks that refused work and the
-  ones that passed when asked again, what reviews found, by file, what the planners took for
-  granted, what boros asked for itself before, and the numbers of the report. No model writes any
-  of it. The same log gives the same text all through a day, and the text never passes its size.
-  Troubles are not among the facts: nothing keeps them.
+  what it finds as facts, one a line, kind by kind, what tells the most first: the streams that were
+  parked, why, and how often; the gates that refused work, by name, in how many streams, and the
+  first words of what each said the last time, with the ones that passed when asked again; what
+  reviews found, by file; the streams handed to the rescue; the streams that took more sessions
+  than their steps ask for; the runs that ended without their work, by what they said; what boros
+  asked for itself before; the numbers of the report; and last, a few lines of what planners took
+  for granted, only in streams that were then parked, sent back by a review or rescued. A run that
+  was repeated is no fact by itself: it is told with the gate or the file that caused it. Each kind
+  has its share of the text, so the kind with the most facts does not crowd out the others, and a
+  kind that does not use its share leaves it to the next. Within a kind the most frequent or the
+  most recent comes first. No model writes any of it. The same log gives the same text all through
+  a day, and the text never passes its size. Troubles are not among the facts: nothing keeps them.
 - **Who proposes.** One run, by the route `propose` of the policy, or whoever plans when none is
   named. It reads the repository of the project itself, where no file is checked out, and may
   write nowhere. It answers with requests, or with none: a name, an intent in the words a request

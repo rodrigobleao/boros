@@ -7,6 +7,7 @@ import { runUntilIdle } from "./run.ts";
 import { RunRequestSchema } from "./run-contract.ts";
 import { TEST_POLICY, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
 import {
+  COUNTED,
   DAY,
   EVIDENCE,
   id,
@@ -17,7 +18,6 @@ import {
   PARKED,
   proposal,
   REFUSED,
-  REPEATED,
   START_MS,
 } from "./testing/proposing.ts";
 import { historyOf, oneStep, plan, statusOf, tell } from "./testing/requests.ts";
@@ -128,7 +128,7 @@ describe("work in which nothing went wrong", () => {
 });
 
 describe("how much boros asks of a project by itself", () => {
-  const three = [proposal("one", [PARKED]), proposal("two", [REFUSED]), proposal("three", [REPEATED])];
+  const three = [proposal("one", [PARKED]), proposal("two", [REFUSED]), proposal("three", [COUNTED])];
 
   it("is never more requests in a day than the project allows: the first ones are opened, the rest dropped", async () => {
     const { app, project } = await measured({ perDay: 2, open: 4 }, three);

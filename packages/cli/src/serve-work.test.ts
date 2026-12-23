@@ -138,7 +138,7 @@ describe("a boros that serves", () => {
   });
 
   it("works on what a later look asked of a project by itself, and looks no more once it is closed", async () => {
-    const parked = "parked: broken, attempts_exhausted. The gate tests failed.";
+    const parked = "parked: broken, attempts_exhausted, 1 time. The last time: The gate tests failed.";
     const { app, asked } = await measured({ perDay: 6, open: 1 }, [proposal("one", [parked])]);
     // A stream of its own has work ahead, so the first look asks nothing: the request comes when it is in the trunk.
     await openOwn(app, StreamIdSchema.parse("improve-zero"), ["a fact"]);

@@ -1,7 +1,8 @@
 import { IntentSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { propose } from "./propose.ts";
-import { FACTS, id, measured, opened, PARKED, proposal, REFUSED, REPEATED } from "./testing/proposing.ts";
+import { openOwn } from "./testing/own.ts";
+import { COUNTED, id, measured, opened, PARKED, proposal, REFUSED } from "./testing/proposing.ts";
 import { historyOf, oneStep, plan } from "./testing/requests.ts";
 
 describe("a proposal that does not become a stream", () => {
@@ -37,7 +38,7 @@ describe("a proposal that does not become a stream", () => {
     const { app, project } = await measured({ perDay: 6, open: 4 }, [proposal("first", [PARKED, REFUSED])]);
     await propose(app, project);
     app.world.onPropose = () => ({
-      proposals: [proposal("again", [REFUSED, PARKED]), proposal("more", [REFUSED, REPEATED])],
+      proposals: [proposal("again", [REFUSED, PARKED]), proposal("more", [REFUSED, COUNTED])],
     });
 
     expect(await propose(app, project)).toEqual({
@@ -52,7 +53,7 @@ describe("a proposal that does not become a stream", () => {
     const { app, project } = await measured({ perDay: 6, open: 4 }, [
       proposal("taken", [PARKED]),
       proposal("twice", [REFUSED]),
-      proposal("Twice", [REPEATED]),
+      proposal("Twice", [COUNTED]),
     ]);
     await plan(app, id("improve-taken"), oneStep);
 
@@ -93,20 +94,29 @@ describe("a proposal that becomes a stream", () => {
   });
 
   it("rests on every fact that one of its quotes is found in, however the quote is spaced, and on five at most", async () => {
-    const { app, project } = await measured({}, [
+    const { app, project } = await measured({ perDay: 6, open: 4 }, [
       proposal("all", [
         "0 changes read",
-        " numbers:\n 1  streams ",
+        " numbers:\n 2  streams ",
         "0 steps committed",
-        "was repeated",
+        "asked for improve-old",
         "work 2 times",
-        "attempts_exhausted. The",
+        "attempts_exhausted, 1 time",
       ]),
     ]);
+    await openOwn(app, id("improve-old"), ["an old fact"]);
     await propose(app, project);
 
     const [first] = await historyOf(app, id("improve-all"));
-    expect(first?.body).toMatchObject({ evidence: FACTS.slice(0, 5) });
+    expect(first?.body).toMatchObject({
+      evidence: [
+        PARKED,
+        REFUSED,
+        "own: boros asked for improve-old by itself, and it is queued",
+        "numbers: 2 streams, 0 in the trunk, 1 under way",
+        COUNTED,
+      ],
+    });
   });
 
   it("asks as much as an intent holds, and is cut there with a mark", async () => {

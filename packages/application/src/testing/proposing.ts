@@ -15,17 +15,18 @@ export const START_MS = DAY * MS_PER_DAY + 5_000;
 
 export const improving = (improve: object = {}) => ProjectConfigSchema.parse({ ...TEST_PROJECT, improve });
 
-export const PARKED = "parked: broken, attempts_exhausted. The gate tests failed.";
-export const REFUSED = "gate: tests refused work 2 times, in broken";
-export const REPEATED = "again: a run of broken after gate_failed was repeated 1 times";
+export const PARKED = "parked: broken, attempts_exhausted, 1 time. The last time: The gate tests failed.";
+export const REFUSED = "gate: tests refused work 2 times in 1 stream. The last time: 1 failed";
+
+/** A fact that stays as it is while no step is committed, whatever boros opens for itself meanwhile. */
+export const COUNTED = "numbers: 0 steps committed, 0 at their first run";
 
 /** Every fact that is read from the log of `measured`, in the order of the text. */
 export const FACTS = [
-  REPEATED,
-  REFUSED,
   PARKED,
+  REFUSED,
   "numbers: 1 streams, 0 in the trunk, 0 under way",
-  "numbers: 0 steps committed, 0 at their first run",
+  COUNTED,
   "numbers: 0 changes read, 0 approved at the first reading",
 ];
 
