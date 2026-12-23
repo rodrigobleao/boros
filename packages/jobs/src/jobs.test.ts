@@ -163,6 +163,33 @@ describe("a job that was killed", () => {
   });
 });
 
+describe("a start that still waits for its process to say who it is", () => {
+  it("leaves the folder alone when that process ends after the folder was started again", async () => {
+    const dir = newFolder();
+    const pidFile = join(dir, "first.pid");
+    // The first process never says who it is as a job, so its start goes on waiting for it.
+    const unnamed = `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); ${WAIT_FOREVER}`;
+    const first = startJob(dir, { program: process.execPath, args: ["-e", unnamed] });
+    const firstPid = await pidIn(pidFile);
+
+    // The folder is started again with a job that names itself only when told, and then the first process is killed.
+    const lateToName = fileURLToPath(new URL("./testing/late-to-name.ts", import.meta.url));
+    const second = startJob(dir, nodeJob(lateToName, [dir]));
+    const killed = kill(firstPid);
+    await first;
+    // The end of the first process says nothing about the job that is starting now: no record of it is left.
+    const record = recordOf(dir);
+    const { state } = await inspectJob(dir);
+    writeFileSync(join(dir, "go"), "");
+    await second;
+
+    expect(killed).toBe(true);
+    expect(record).toBeUndefined();
+    expect(state).toBe("starting");
+    expect(await waitForJob(dir)).toEqual({ state: "ended", result: { exitCode: 0, timedOut: false } });
+  });
+});
+
 describe("a folder where nothing ran", () => {
   it("has no job, and nothing to end", async () => {
     const dir = newFolder();

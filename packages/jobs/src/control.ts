@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { closeSync, mkdirSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -22,6 +23,7 @@ import {
 import {
   isStopped,
   lastSignOfLife,
+  readJson,
   recordOf,
   resultOf,
   spawnedAt,
@@ -126,15 +128,24 @@ const NEVER_NAMED = "ended before naming itself";
 
 /**
  * Waits for a job that was spawned to name itself. If its process ends first, the folder is marked
- * so that nobody waits for a name that will not come.
+ * so that nobody waits for a name that will not come. `spawned` is what this start left in the
+ * folder to know its own spawn by.
  */
-async function named(dir: string, pid: number | undefined, ended: Promise<void>): Promise<void> {
+async function named(
+  dir: string,
+  spawned: string,
+  pid: number | undefined,
+  ended: Promise<void>,
+): Promise<void> {
   let over = false;
   void ended.then(() => {
     over = true;
   });
   const pause = pauses();
   while ((await inspectJob(dir)).state === "starting") {
+    // The folder was started again since: the job that is starting in it is another one, and the
+    // end of the process of this start says nothing about it. Marking it would call that job lost.
+    if (readJson(join(dir, SPAWNED_FILE)) !== spawned) return;
     if (over && pid !== undefined && !recordOf(dir) && !resultOf(dir)) {
       writeWhole(join(dir, JOB_FILE), { pid, startedAt: NEVER_NAMED });
       return;
@@ -156,7 +167,8 @@ export async function startJob(dir: string, command: JobCommand): Promise<void> 
   await reapJob(dir);
   mkdirSync(dir, { recursive: true });
   for (const file of FILES_OF_A_RUN) rmSync(join(dir, file), { force: true });
-  writeFileSync(join(dir, SPAWNED_FILE), "");
+  const spawned = randomUUID();
+  writeWhole(join(dir, SPAWNED_FILE), spawned);
   const output = openSync(join(dir, OUTPUT_FILE), "a");
   try {
     const child = spawn(command.program, [...command.args], {
@@ -177,7 +189,7 @@ export async function startJob(dir: string, command: JobCommand): Promise<void> 
       child.once("error", reject);
     });
     child.unref();
-    await named(dir, child.pid, ended);
+    await named(dir, spawned, child.pid, ended);
   } finally {
     closeSync(output);
   }
