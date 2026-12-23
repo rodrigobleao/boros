@@ -146,7 +146,7 @@ export const ContinuationSchema = z.object({
   feedback: FeedbackSchema.optional(),
   interrupted: z.boolean(),
   session: SessionRefSchema.optional(),
-  /** Set when the work that the feedback speaks of was put aside: this run starts in a clean workspace. */
+  /** Set when the work of the runs before was put aside: this run starts the step again in a clean workspace. */
   clean: z.boolean().optional(),
 });
 export type Continuation = z.infer<typeof ContinuationSchema>;

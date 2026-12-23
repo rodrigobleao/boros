@@ -146,12 +146,13 @@ describe("a step that keeps failing, under a policy that names every rung", () =
     expect(effectsOfTurn(first)).toMatchObject([
       { kind: "ExecuteRun", route: another, diagnosis: DIAGNOSIS },
     ]);
-    expect(effectsOfTurn(first)[0]).not.toHaveProperty("continues");
+    // It is told that others tried and that their work was put aside, and not what stopped them.
+    expect(effectsOfTurn(first)[0]).toHaveProperty("continues", { interrupted: false, clean: true });
 
     const second = told(EVERY_RUNG, first.after, ran, refusedByGate, start);
     expect(second.events).toEqual([{ type: "RunStarted", step: 0, attempt: 5, route: third }]);
     expect(second.after).toMatchObject({ contender: 1, rescued: true });
-    expect(effectsOfTurn(second)[0]).not.toHaveProperty("continues");
+    expect(effectsOfTurn(second)[0]).toHaveProperty("continues", { interrupted: false, clean: true });
   });
 
   it("stays with the contender whose work passes, which starts the next step as a first step is started", () => {

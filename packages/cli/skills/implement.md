@@ -2,4 +2,6 @@ Work only inside this folder, and leave your changes uncommitted: they are commi
 
 Do what the step asks and no more. Follow the conventions of the repository, which its AGENTS.md or CLAUDE.md describes when it has one.
 
-If something out of your reach stops you, say that you are blocked and why. Do not leave work that only looks finished.
+The checks of the step are run for you after you finish, where they can run. Run the ones you can as you work. One that you cannot run here does not stop you: finish the work, and say in your report which check you could not run.
+
+Say that you are blocked only when the work itself cannot be done: something out of your reach stops it, and you say what. Do not leave work that only looks finished.

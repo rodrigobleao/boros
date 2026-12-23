@@ -24,7 +24,9 @@ for a change that a review sent back.
   with what it cost. One that fails is recorded as failed, and the step goes on without it.
 - **The rescue and the contenders start again from the last commit that passed**, in a clean
   workspace and with no session to pick up. The rescue is told the last failure and the diagnosis. A
-  contender is told the step and the diagnosis, and nothing of what the others did or were told.
+  contender is told the step and the diagnosis, and nothing of what the others did, wrote or said.
+  Both are told what the gates answered to the earlier tries, each refusal once: an attempt is its
+  own when it shares no work, and the judges of a step are the same for everyone who tries it.
 - **Contenders try one after the other, each once, and the gates choose.** The first whose work passes
   goes on, and the others never run. A stream has one workspace: side by side would be faster by the
   clock, and would need a workspace for each and pay for the attempts that the first pass makes
@@ -48,6 +50,9 @@ for a change that a review sent back.
   `replan.times: 0` in the policy parks it there, as before.
 - The rescue no longer sees the failed work. It is told what stopped it, and why when a diagnosis is
   named. A policy that names a rescue and no diagnosis gives the rescue less to go on than it had.
+- The refusals of a step are read from the log when a brief is made, and the kernel keeps none. With
+  real models, seven contenders of seven that were not told them repeated the refusal that the
+  rescue had just got.
 - Nothing puts the workspace back after a diagnosis or a planning of what is left. Whoever comes next
   starts from a clean one, and a stream that stops there is taken up again from the failed work.
 - "Deliver what is proven and park the rest", the sixth rung of record 0006, is not built. A parked

@@ -271,8 +271,10 @@ does not name is skipped.
 1. The same hands try again, in the folder that holds the work, told what was wrong: as many attempts
    as `maxAttemptsPerStep` says.
 2. `routes.diagnose` says why the step keeps failing. It reads the folder as the last attempt left it
-   and may write nothing, and answers with a cause, what shows it and an advice. The stream is
-   `diagnosing` meanwhile. A diagnosis that fails is recorded, and the step goes on without one.
+   and may write nothing, and answers with a cause, what shows it and an advice. It is told that the
+   work it reads is put aside afterwards and what a run may do, so that its advice stands without
+   that work and asks for nothing a run cannot do. The stream is `diagnosing` meanwhile. A diagnosis
+   that fails is recorded, and the step goes on without one.
 3. `routes.rescue`, the strongest model, starts the step again from the last commit that passed, in a
    clean folder, told the last failure and the diagnosis.
 4. Each route of `routes.compete`, at most three, does the same in turn, told the diagnosis and
@@ -281,8 +283,16 @@ does not name is skipped.
 5. The planner plans again what is left: steps that take the place of the step that failed and of
    every step after it. The stream is `replanning` meanwhile. The steps that are sealed stay, and the
    first new step has every rung once more. `replan.times` says how many times, one or none.
+
+Whoever starts the step again, and whoever plans it again, is told what the gates answered to the
+earlier tries: each distinct refusal once, the gate and the end of what it printed, the latest when
+there are many. They are read from the log of the stream when the brief is made. Nothing of the work
+of the earlier tries is told with them: what an attempt wrote, did or reported stays its own.
+
+A run is told that the gates are run for it after it ends, where they can run. A gate that it cannot
+execute in its sandbox does not block it: it finishes the work and says which gate it could not run.
 6. The stream is parked for its attempts. Its sealed steps stay on its branch, and nothing of it
-   enters the trunk.
+enters the trunk.
 
 A diagnosis and a planning of what is left are sessions like a run: they hold one of the places of the
 policy, count against the budget of the stream, are stopped when the stream is cancelled, and wait
@@ -294,7 +304,9 @@ that sends the change back and a trunk that took the same lines first leave a co
 the folder that holds it: such a stream has its tries and the rescue, and then it is parked.
 
 `boros report` says how many steps reached each rung and how many it finished, so that a rung that
-solves nothing can be seen and left out of the policy.
+solves nothing can be seen and left out of the policy. A diagnosis finishes no step, so it has a
+count of its own: asked, answered, and the steps that were finished after one. Every contender that
+the policy names has a line, also one that no step reached.
 `docs/adr/0024-a-failing-step-climbs-a-fixed-ladder.md` has the reasons.
 
 ## What goes wrong and stops no work

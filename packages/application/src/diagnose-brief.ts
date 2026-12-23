@@ -26,7 +26,14 @@ const NO_CHECKS = "No automatic check runs on this step.";
 const CHECKS = "When a run of the step ends, these checks run on its work, and every one has to pass:";
 
 const HERE =
-  "The work of the last attempt is in this folder, not committed: `git status` and `git diff` show it.";
+  "The work of the last attempt is in this folder, not committed: `git status` and `git diff` show it. It will be put aside: whoever tries the step next starts it again from the last commit that passed, without this work, and is told what you answer.";
+
+/**
+ * What a run may do. A diagnosis that does not know it advises what no run can follow: one said to
+ * commit the step as a series of commits, and the two runs that followed it both stopped.
+ */
+const RUNS =
+  "A run of a step writes files in its folder and cannot commit. The checks are run on its work after it ends, and the step is committed as one commit when they pass. So advice that asks for a commit, or for anything else a run cannot do, cannot be followed. When the step cannot pass as it is asked, say so and say what it needs: a new plan of the step may follow.";
 
 const ANSWER =
   "Answer with the cause, in a sentence or two; the evidence, which is what you read or ran that shows it; and the advice for whoever tries the step next.";
@@ -50,9 +57,18 @@ function tried(attempts: readonly FailedAttempt[]): string {
 }
 
 /**
+ * The last failure, told whole, and where the failed work is. A run that stopped is already told
+ * whole in the list of what was tried, with what it said, and is not told a second time.
+ */
+function lastFailure(feedback: Feedback, attempts: readonly FailedAttempt[]): string {
+  const saidAbove = attempts.at(-1)?.stopped.kind === "run_failed";
+  return saidAbove ? HERE : `${failureTold(feedback)}\n${HERE}`;
+}
+
+/**
  * What whoever diagnoses a step is told: the step as it was asked, how each attempt at it ended,
- * the last failure whole, and where the failed work is. It is asked for a cause that can be
- * checked, not for the work.
+ * the last failure whole, where the failed work is and what becomes of it, and what a run may do.
+ * It is asked for a cause that can be checked, not for the work.
  */
 export function diagnoseBriefOf(input: DiagnoseBriefInput): string {
   const { intent, step, steps, title, instructions, gates, guidance, feedback, attempts } = input;
@@ -63,7 +79,8 @@ export function diagnoseBriefOf(input: DiagnoseBriefInput): string {
     `Step ${step + 1} of ${steps}: ${title}\n${instructions}`,
     checks,
     tried(attempts),
-    `${failureTold(feedback)}\n${HERE}`,
+    lastFailure(feedback, attempts),
+    RUNS,
     guidance.trim(),
     ANSWER,
   ]

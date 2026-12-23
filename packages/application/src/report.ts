@@ -10,7 +10,7 @@ import {
 import { z } from "zod";
 import { refusalsNotRepeated, stateOf, usageOf } from "./history.ts";
 import type { StoredEvent } from "./ports.ts";
-import { LadderReportSchema, ladderOf } from "./report-ladder.ts";
+import { climbsOf, LadderReportSchema, ladderOf } from "./report-ladder.ts";
 
 const count = z.number().int().nonnegative();
 const middle = z.number().nonnegative().optional();
@@ -76,14 +76,13 @@ function firstVerdict(history: readonly StoredEvent[]): "approved" | "rejected" 
   return first.body.type === "ReviewPassed" ? "approved" : "rejected";
 }
 
-/** The steps of a stream that were committed, each with whether a run of it ever had to be repeated. */
+/**
+ * The steps of a stream that were committed, and how many of them without a run having to be
+ * repeated. A step that a new plan replaced and the step that took its place are two steps: the
+ * retries of the first say nothing of the second.
+ */
 function stepsOf(history: readonly StoredEvent[]): { sealed: number; atFirstRun: number } {
-  const repeated = new Set<number>();
-  const sealed = new Set<number>();
-  for (const { body } of history) {
-    if (body.type === "StepRetryGranted") repeated.add(body.step);
-    if (body.type === "StepSealed") sealed.add(body.step);
-  }
+  const { sealed, repeated } = climbsOf(history);
   return { sealed: sealed.size, atFirstRun: [...sealed].filter((step) => !repeated.has(step)).length };
 }
 
@@ -101,11 +100,19 @@ function sessionsIn(history: readonly StoredEvent[]): number {
   return history.filter(({ body }) => "usage" in body && body.usage !== undefined).length;
 }
 
+/** How many contenders a report names when it is not told how many the policy names. */
+const NO_CONTENDER = 0;
+
 /**
  * The report of the streams whose first event is at or after `since`. Each history is the events of
- * one stream, in order.
+ * one stream, in order. `contenders` is how many contenders the policy names, so that one that no
+ * step reached is counted too, at zero.
  */
-export function reportOf(histories: readonly (readonly StoredEvent[])[], since?: Instant): WorkReport {
+export function reportOf(
+  histories: readonly (readonly StoredEvent[])[],
+  since?: Instant,
+  contenders = NO_CONTENDER,
+): WorkReport {
   const inTime = histories.filter((history) => {
     const first = history[0];
     return first !== undefined && (since === undefined || first.meta.occurredAt >= since);
@@ -137,7 +144,7 @@ export function reportOf(histories: readonly (readonly StoredEvent[])[], since?:
     usage: inTime.reduce((total, history) => addUsage(total, usageOf(history)), NO_USAGE),
     reviewed: verdicts.length,
     approvedAtFirstReading: verdicts.filter((verdict) => verdict === "approved").length,
-    ladder: ladderOf(inTime),
+    ladder: ladderOf(inTime, contenders),
     steps: sum(steps.map((each) => each.sealed)),
     stepsAtFirstRun: sum(steps.map((each) => each.atFirstRun)),
     planned: inTime.filter((history) => eventsOfType(history, "PlanningStarted") > 0).length,

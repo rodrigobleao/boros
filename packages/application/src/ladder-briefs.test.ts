@@ -17,6 +17,12 @@ const step: BriefInput = {
   guidance: "Leave your changes uncommitted.\n",
 };
 
+const HERE =
+  "The work of the last attempt is in this folder, not committed: `git status` and `git diff` show it. It will be put aside: whoever tries the step next starts it again from the last commit that passed, without this work, and is told what you answer.";
+const RUNS =
+  "A run of a step writes files in its folder and cannot commit. The checks are run on its work after it ends, and the step is committed as one commit when they pass. So advice that asks for a commit, or for anything else a run cannot do, cannot be followed. When the step cannot pass as it is asked, say so and say what it needs: a new plan of the step may follow.";
+const DIAGNOSED =
+  "Someone who read the work of the first tries at this step, and wrote none, says why they did not pass. It was said before any later try, and knows nothing of what the checks answered since:";
 const PUT_ASIDE =
   "That work was put aside. This folder is as it was before the step, and you start the step again.";
 const REPORT = "End with your report: whether the step is done or you are blocked";
@@ -93,7 +99,7 @@ describe("the brief of a run that starts a step again", () => {
       [
         PUT_ASIDE,
         "",
-        "This step was tried before and did not pass. Someone who read that work, and wrote none, says why:",
+        DIAGNOSED,
         "The cause: The step asks for cents and the model keeps dollars.",
         "What shows it: src/model.ts:12 multiplies by 100.",
         "The advice: Keep cents from the first line.",
@@ -125,9 +131,21 @@ describe("the brief of a diagnosis", () => {
       "these checks run on its work, and every one has to pass:\n- tests: `pnpm test`\n\n",
     );
     expect(told).toContain(
-      "\n\nThe last attempt at this step stopped and said: The schema file is missing.\nThe work of the last attempt is in this folder, not committed: `git status` and `git diff` show it.\n\nSay the cause, and show it.\n\nAnswer with the cause",
+      `\n\nThe last attempt at this step stopped and said: The schema file is missing.\n${HERE}\n\n${RUNS}\n\nSay the cause, and show it.\n\nAnswer with the cause`,
     );
     expect(told).not.toContain("What was tried");
+  });
+
+  it("tells a run that stopped once, in the list of what was tried, and not again as the last failure", () => {
+    const attempts: FailedAttempt[] = [
+      { attempt: 1, by: "fake", stopped: { kind: "gate_failed", gate: "lint", detail: "x" } },
+      { attempt: 2, by: "fake", stopped: { kind: "run_failed", why: "The schema file is missing." } },
+    ];
+    const told = diagnoseBriefOf({ ...failing, attempts });
+    expect(told).toContain(
+      `- Attempt 2, by fake: it stopped and said: The schema file is missing.\n\n${HERE}\n\n${RUNS}`,
+    );
+    expect(told.split("The schema file is missing.")).toHaveLength(2);
   });
 
   it("leaves no gap where it has nothing to say: with no attempt on record, the failure follows the checks", () => {
@@ -145,7 +163,7 @@ describe("the brief of a diagnosis", () => {
   it("says in one line how each attempt ended: what its run said, or which check refused its work", () => {
     const attempts: FailedAttempt[] = [
       { attempt: 1, by: "fake", stopped: { kind: "run_failed", why: "no schema" } },
-      { attempt: 2, by: "fake/strong", stopped: { kind: "gate_failed", gate: "lint" } },
+      { attempt: 2, by: "fake/strong", stopped: { kind: "gate_failed", gate: "lint", detail: "x" } },
     ];
     expect(diagnoseBriefOf({ ...failing, attempts })).toContain(
       [
@@ -203,7 +221,7 @@ describe("the brief of a new plan of what is left", () => {
   it("tells the diagnosis after the failure, and says so when the project has no check", () => {
     const told = replanBriefOf({ ...left, gates: [], diagnosis: { cause: "c", evidence: "e", advice: "a" } });
     expect(told).toContain(
-      "new steps starts.\n\nThis step was tried before and did not pass. Someone who read that work, and wrote none, says why:\nThe cause: c\nWhat shows it: e\nThe advice: a\n\nNo automatic check runs on the steps of this project.\n\nUse as few",
+      `new steps starts.\n\n${DIAGNOSED}\nThe cause: c\nWhat shows it: e\nThe advice: a\n\nNo automatic check runs on the steps of this project.\n\nUse as few`,
     );
   });
 

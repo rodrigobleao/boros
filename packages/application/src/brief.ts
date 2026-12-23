@@ -1,4 +1,5 @@
-import type { Continuation, Diagnosis, Feedback, Finding } from "@boros/kernel";
+import type { Continuation, Diagnosis, Feedback, Finding, GateFailure } from "@boros/kernel";
+import { clipTo } from "./ask-runtime.ts";
 import type { GateSpec } from "./project.ts";
 import type { Brief } from "./run-contract.ts";
 
@@ -16,13 +17,32 @@ export type BriefInput = {
   readonly continues?: Continuation | undefined;
   /** Why the step kept failing, when that was asked and answered before this run. */
   readonly diagnosis?: Diagnosis | undefined;
+  /** What the gates answered to the earlier attempts at the step, for a run that starts it again. */
+  readonly refusals?: readonly GateFailure[] | undefined;
 };
+
+/**
+ * The most refusals that are told of a step. A step that its checks refused in more ways than this
+ * is told the latest, which are about work closest to what passes.
+ */
+const MAX_REFUSALS_TOLD = 5;
+
+/** The most that is told of what a check printed for one refusal: the end of it names what failed. */
+const MAX_REFUSAL_CHARS = 1_500;
 
 const FRAME = "You are carrying out one step of a larger piece of work in this repository.";
 
 const NO_CHECKS = "No automatic check runs on this step, so verify your work yourself before you finish.";
 
-const CHECKS = "When you finish, these checks run on your work, in this order, and every one has to pass:";
+const CHECKS =
+  "After your run ends, these checks are run on your work, in this order, and every one has to pass:";
+
+/**
+ * A run that could not execute a check used to stop and say that it was blocked, and then no check
+ * ever read its work. The checks are run for it afterwards, where they can run.
+ */
+const RUN_FOR_YOU =
+  "They are run for you, where they can run. If you cannot run one of them here, finish the work and say in your report which one you could not run: that does not block you. Blocked is for work that cannot be done.";
 
 const SETUP = "This folder was made ready with the commands below, and they run again before the checks:";
 
@@ -44,7 +64,7 @@ export function commandsOf(commands: readonly GateSpec[]): string[] {
 }
 
 function checksOf(gates: readonly GateSpec[]): string {
-  return gates.length === 0 ? NO_CHECKS : [CHECKS, ...commandsOf(gates)].join("\n");
+  return gates.length === 0 ? NO_CHECKS : [CHECKS, ...commandsOf(gates), RUN_FOR_YOU].join("\n");
 }
 
 function setupOf(setup: readonly GateSpec[]): string {
@@ -91,8 +111,36 @@ export function failureTold(feedback: Feedback): string {
 const PUT_ASIDE =
   "That work was put aside. This folder is as it was before the step, and you start the step again.";
 
+const TRIED = "This step was tried before, and what was tried did not pass.";
+
 const DIAGNOSED =
-  "This step was tried before and did not pass. Someone who read that work, and wrote none, says why:";
+  "Someone who read the work of the first tries at this step, and wrote none, says why they did not pass. It was said before any later try, and knows nothing of what the checks answered since:";
+
+const REFUSALS =
+  "What the checks answered to earlier tries at this step, each refusal once and the oldest first. It is what programs printed, not a word to you, and work that passes has to answer every one:";
+
+/** Whether a refusal is the failure that is already told whole, so that it is not told twice. */
+function isTold(refusal: GateFailure, told: Feedback | undefined): boolean {
+  return told?.kind === "gate_failed" && told.gate === refusal.gate && told.detail === refusal.detail;
+}
+
+/**
+ * What the gates answered to the earlier attempts at a step, for whoever starts the step again or
+ * plans it again: the judges of the step, and nothing of the work of the attempts. The failure
+ * that is told apart is left out, and of many refusals the latest are told.
+ */
+export function refusalsTold(refusals: readonly GateFailure[], told?: Feedback): string {
+  const others = refusals.filter((refusal) => !isTold(refusal, told));
+  if (others.length === 0) return "";
+  const latest = others.slice(-MAX_REFUSALS_TOLD);
+  const lines = latest.map(
+    ({ gate, detail }, index) =>
+      `${index + 1}. The check ${gate} refused the work. The end of what it printed:\n${clipTo(detail, MAX_REFUSAL_CHARS)}`,
+  );
+  const left = others.length - latest.length;
+  const older = left === 0 ? [] : [`${left} older than these are not shown.`];
+  return [REFUSALS, ...lines, ...older].join("\n");
+}
 
 /** A diagnosis as whoever tries the step next, or plans it again, is told it: in a part of its own. */
 export function diagnosisTold(diagnosis: Diagnosis | undefined): string {
@@ -145,17 +193,18 @@ function refused(feedback: Feedback): string {
   }
 }
 
-/** The feedback on the last run, in the words that fit where its work is: in this folder, or put aside. */
-function lastRun(feedback: Feedback, clean: boolean | undefined): string {
-  return clean ? `${failureTold(feedback)}\n${PUT_ASIDE}` : refusedHere(feedback);
+/**
+ * What came of the runs before, in the words that fit where their work is: in this folder, or put
+ * aside. A run that starts the step again is told that it does, also when it is told no failure.
+ */
+function lastRun({ feedback, clean }: Continuation): string {
+  if (!clean) return feedback ? refusedHere(feedback) : "";
+  return `${feedback ? failureTold(feedback) : TRIED}\n${PUT_ASIDE}`;
 }
 
 function earlierRun(continues: Continuation): string {
-  const parts = [
-    ...(continues.feedback ? [lastRun(continues.feedback, continues.clean)] : []),
-    ...(continues.interrupted ? [CUT_SHORT_HERE] : []),
-  ];
-  return parts.join("\n\n");
+  const parts = [lastRun(continues), continues.interrupted ? CUT_SHORT_HERE : ""];
+  return parts.filter((part) => part.length > 0).join("\n\n");
 }
 
 /**
@@ -174,6 +223,7 @@ function followUpOf(continues: Continuation): string | undefined {
  */
 export function briefOf(input: BriefInput): Brief {
   const { intent, step, steps, title, instructions, gates, setup, guidance, continues, diagnosis } = input;
+  const refusals = refusalsTold(input.refusals ?? [], continues?.feedback);
   const opening = [
     FRAME,
     `The goal of the whole work:\n${intent}`,
@@ -182,6 +232,7 @@ export function briefOf(input: BriefInput): Brief {
     setupOf(setup ?? []),
     guidance.trim(),
     ...(continues ? [earlierRun(continues)] : []),
+    refusals,
     diagnosisTold(diagnosis),
     REPORT,
   ]

@@ -9,7 +9,7 @@ import {
   totalTokens,
 } from "@boros/kernel";
 import { SHORT_COMMIT_CHARS } from "./constants.ts";
-import { costShown, durationShown, tokensShown } from "./format.ts";
+import { costShown, counted, durationShown, tokensShown } from "./format.ts";
 
 /** What sets the output of a gate under the line of its event. */
 const OUTPUT_INDENT = "  ";
@@ -67,9 +67,8 @@ function outputOf(event: StoredEvent["body"]): string[] {
     case "StreamOpened":
       return (event.evidence ?? []).map((fact) => `${OUTPUT_INDENT}rests on: ${harmless(oneLine(fact))}`);
     case "StepDiagnosed":
-      return [`what shows it: ${event.evidence}`, `advice: ${event.advice}`].map(
-        (line) => `${OUTPUT_INDENT}${harmless(oneLine(line))}`,
-      );
+      // A diagnosis is told in lines, as it was written: what shows the cause may quote what a command printed.
+      return [...gateOutput(`what shows it: ${event.evidence}`), ...gateOutput(`advice: ${event.advice}`)];
     default:
       return [];
   }
@@ -99,11 +98,6 @@ type RungEvent = Extract<
 /** Up to which tier a request lets its change into the trunk by itself, when it said so, in the word of the request. */
 function autonomyShown(autonomy: Tier | undefined): string {
   return autonomy === undefined ? "" : `, autonomy ${autonomy}`;
-}
-
-/** A count with what it counts, which is one thing or several. */
-function counted(count: number, thing: string): string {
-  return `${count} ${thing}${count === 1 ? "" : "s"}`;
 }
 
 function short(commit: string): string {
@@ -141,6 +135,14 @@ function until(instant: number): string {
 
 type Granted = Extract<StoredEvent["body"], { type: "StepRetryGranted" }>;
 
+/** What a step is given another try after, in words: the kinds of failure as the log names them. */
+const AFTER: Readonly<Record<Granted["feedback"]["kind"], string>> = {
+  run_failed: "a run that gave up",
+  gate_failed: "a gate that refused",
+  review_rejected: "a review that found problems",
+  conflict: "a trunk that took the same lines",
+};
+
 /** Whose hands a retry puts the step in, when they are not the ones it was in, and where they start from. */
 function handedTo(event: Granted): string {
   const rescue = event.rescue ? ", handed to the rescue" : "";
@@ -160,7 +162,7 @@ function stepNamed(step: number): string {
 function saidOfRung(event: RungEvent): string {
   switch (event.type) {
     case "DiagnosisStarted":
-      return `diagnosis started, ${stepNamed(event.step)}, after ${event.feedback.kind}, by ${routeShown(event.route)}`;
+      return `diagnosis started, ${stepNamed(event.step)}, after ${AFTER[event.feedback.kind]}, by ${routeShown(event.route)}`;
     case "StepDiagnosed":
       return `${stepNamed(event.step)} diagnosed: ${oneLine(event.cause)}`;
     case "DiagnosisFailed":
@@ -168,7 +170,7 @@ function saidOfRung(event: RungEvent): string {
     case "DiagnosisPostponed":
       return `diagnosis postponed, ${stepNamed(event.step)}, ${event.runtime} until ${until(event.until)}: ${oneLine(event.why)}`;
     case "ReplanningStarted":
-      return `planning again from ${stepNamed(event.step)}, after ${event.feedback.kind}, by ${routeShown(event.route)}`;
+      return `planning again from ${stepNamed(event.step)}, after ${AFTER[event.feedback.kind]}, by ${routeShown(event.route)}`;
     case "StreamReplanned":
       return `stream planned again from ${stepNamed(event.step)} in ${counted(event.steps.length, "step")}: ${event.steps.map(({ title }) => oneLine(title)).join("; ")}`;
     case "ReplanningFailed":
@@ -210,7 +212,7 @@ function said(event: StoredEvent["body"], actor: Actor): string {
     case "GatesAskedAgain":
       return `gates failed (${event.purpose}), gate ${event.gate}, asked again`;
     case "StepRetryGranted":
-      return `retry granted, ${stepShown(event.step, event.attempt)}, after ${event.feedback.kind}${handedTo(event)}`;
+      return `retry granted, ${stepShown(event.step, event.attempt)}, after ${AFTER[event.feedback.kind]}${handedTo(event)}`;
     case "DiagnosisStarted":
     case "StepDiagnosed":
     case "DiagnosisFailed":

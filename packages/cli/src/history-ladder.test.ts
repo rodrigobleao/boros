@@ -34,7 +34,7 @@ describe("what each event of the ladder says in the history of a stream", () => 
         rescue: true,
         clean: true,
       },
-      "retry granted, step 1, attempt 3, after run_failed, handed to the rescue, from the last commit that passed",
+      "retry granted, step 1, attempt 3, after a run that gave up, handed to the rescue, from the last commit that passed",
     ],
     [
       "the attempt that goes to a contender, counted as a person counts",
@@ -46,12 +46,12 @@ describe("what each event of the ladder says in the history of a stream", () => 
         contender: 1,
         clean: true,
       },
-      "retry granted, step 2, attempt 5, after gate_failed, handed to contender 2, from the last commit that passed",
+      "retry granted, step 2, attempt 5, after a gate that refused, handed to contender 2, from the last commit that passed",
     ],
     [
       "a diagnosis that starts, after what and by whom",
       { type: "DiagnosisStarted", step: 1, feedback: { kind: "run_failed", why: "gave up" }, route: OPUS },
-      "diagnosis started, step 2, after run_failed, by claude opus high",
+      "diagnosis started, step 2, after a run that gave up, by claude opus high",
     ],
     [
       "a diagnosis, by its cause",
@@ -83,7 +83,7 @@ describe("what each event of the ladder says in the history of a stream", () => 
         feedback: { kind: "gate_failed", gate: "test", detail: "x" },
         route: SONNET,
       },
-      "planning again from step 2, after gate_failed, by claude sonnet medium fast",
+      "planning again from step 2, after a gate that refused, by claude sonnet medium fast",
     ],
     [
       "a new plan of one step",
@@ -129,6 +129,22 @@ describe("what each event of the ladder says in the history of a stream", () => 
     expect(lines.slice(1)).toEqual([
       "  what shows it: src/model.ts:12 multiplies by 100.",
       "  advice: Keep cents from the first line.",
+    ]);
+  });
+
+  it("keeps the lines of a diagnosis as they were written, each one indented, and leaves out the blank ones", () => {
+    const told = {
+      cause: "The price is kept in dollars.",
+      evidence: "pnpm test prints:\n  FAIL model.test.ts\n\n  expected 502, got 5.02",
+      advice: "Keep cents from the first line.\nConvert only where the price is shown.",
+    };
+    const lines = historyLines(listed([{ type: "StepDiagnosed", step: 0, ...told, usage: USAGE }]));
+    expect(lines.slice(1)).toEqual([
+      "  what shows it: pnpm test prints:",
+      "  FAIL model.test.ts",
+      "  expected 502, got 5.02",
+      "  advice: Keep cents from the first line.",
+      "  Convert only where the price is shown.",
     ]);
   });
 });

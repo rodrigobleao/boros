@@ -20,13 +20,17 @@ function runningUnder(limits = TEST_POLICY): StreamState {
   return apply(planned, { type: "StartWork" }, limits).after;
 }
 
-/** What the run asked for after `before` must go on from: nothing the first time, everything left otherwise. */
+/**
+ * What the run asked for after `before` must go on from: nothing the first time, everything left
+ * otherwise. A run that starts the step again after others is told so, whatever else it is told.
+ */
 function expectContinuation(before: Extract<StreamState, { status: "ready" }>, run: unknown): void {
-  const { feedback, interrupted, session } = before;
-  if (!feedback && !interrupted) {
+  const { feedback, interrupted, session, startsClean } = before;
+  if (!feedback && !interrupted && !startsClean) {
     expect(run).not.toHaveProperty("continues");
     return;
   }
+  expect(run).toMatchObject({ continues: startsClean ? { clean: true } : {} });
   expect(run).toMatchObject({ continues: { interrupted } });
   expect(run).toMatchObject({ continues: feedback ? { feedback } : {} });
   expect(run).toMatchObject({ continues: session === undefined ? {} : { session } });

@@ -1,6 +1,6 @@
-import { type Diagnosis, type Feedback, MAX_STEPS, type Plan } from "@boros/kernel";
+import { type Diagnosis, type Feedback, type GateFailure, MAX_STEPS, type Plan } from "@boros/kernel";
 import { clipTo } from "./ask-runtime.ts";
-import { commandsOf, diagnosisTold, failureTold } from "./brief.ts";
+import { commandsOf, diagnosisTold, failureTold, refusalsTold } from "./brief.ts";
 import type { GateSpec } from "./project.ts";
 
 export type ReplanBriefInput = {
@@ -15,6 +15,8 @@ export type ReplanBriefInput = {
   /** The failure that the step could not get past. */
   readonly feedback: Feedback;
   readonly diagnosis?: Diagnosis | undefined;
+  /** What the gates answered to the attempts at the step, each distinct refusal once. */
+  readonly refusals?: readonly GateFailure[] | undefined;
 };
 
 /**
@@ -79,6 +81,7 @@ export function replanBriefOf(input: ReplanBriefInput): string {
     `The step that failed was asked like this:\n${asked}`,
     laterTold(plan, step),
     `${failureTold(feedback)}\n${HERE}`,
+    refusalsTold(input.refusals ?? [], feedback),
     diagnosisTold(diagnosis),
     checks,
     guidance.trim(),

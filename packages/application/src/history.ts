@@ -4,6 +4,7 @@ import {
   type CommandId,
   evolve,
   type Finding,
+  type GateFailure,
   NO_USAGE,
   type Opening,
   type Route,
@@ -96,15 +97,14 @@ export function madeBy(history: readonly StoredEvent[], step: number): string | 
 
 /**
  * An attempt at a step that was not enough: which one, who made it, and what stopped it. Either its
- * run gave up and said why, or a gate refused its work. What the gate printed is not kept here: the
- * last failure of a step is told whole by the stream itself.
+ * run gave up and said why, or a gate refused its work and printed why.
  */
 export type FailedAttempt = {
   readonly attempt: number;
   readonly by: string;
   readonly stopped:
     | { readonly kind: "run_failed"; readonly why: string }
-    | { readonly kind: "gate_failed"; readonly gate: string };
+    | ({ readonly kind: "gate_failed" } & GateFailure);
 };
 
 /**
@@ -122,10 +122,27 @@ export function failedAttempts(history: readonly StoredEvent[], step: number): F
     }
     if (!run) continue;
     if (body.type === "RunFailed") failed.push({ ...run, stopped: { kind: "run_failed", why: body.why } });
-    if (body.type === "GatesFailed")
-      failed.push({ ...run, stopped: { kind: "gate_failed", gate: body.gate } });
+    if (body.type === "GatesFailed") {
+      failed.push({ ...run, stopped: { kind: "gate_failed", gate: body.gate, detail: body.detail } });
+    }
   }
   return failed;
+}
+
+/**
+ * What the gates answered to the attempts at a step: each distinct refusal once, in the order they
+ * first came. It is what the judges of the step said, and nothing of what an attempt did or wrote,
+ * so whoever tries the step next may be told it and still try on its own.
+ */
+export function refusalsOf(attempts: readonly FailedAttempt[]): GateFailure[] {
+  const refusals: GateFailure[] = [];
+  for (const { stopped } of attempts) {
+    if (stopped.kind !== "gate_failed") continue;
+    const { gate, detail } = stopped;
+    const known = refusals.some((each) => each.gate === gate && each.detail === detail);
+    if (!known) refusals.push({ gate, detail });
+  }
+  return refusals;
 }
 
 /** What the last review that sent the change back found. Nothing when no review did. */

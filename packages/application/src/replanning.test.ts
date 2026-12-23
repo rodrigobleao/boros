@@ -130,7 +130,7 @@ describe("a stream whose step nothing finished", () => {
     const app = await replanned(DIAGNOSED_FIRST);
     const asked = app.world.requests.find((request) => request.purpose === "replan");
     expect(asked?.brief.opening).toContain(
-      `\n\nThis step was tried before and did not pass. Someone who read that work, and wrote none, says why:\nThe cause: ${DIAGNOSED.cause}\n`,
+      `\n\nSomeone who read the work of the first tries at this step, and wrote none, says why they did not pass. It was said before any later try, and knows nothing of what the checks answered since:\nThe cause: ${DIAGNOSED.cause}\n`,
     );
   });
 

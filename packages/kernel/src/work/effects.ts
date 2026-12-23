@@ -58,7 +58,10 @@ export const EffectSchema = z.discriminatedUnion("kind", [
     intent: IntentSchema,
     steps: z.number().int().min(1),
     route: RouteSchema,
-    /** Present when the step already had a run: this one goes on from its work instead of starting clean. */
+    /**
+     * Present when the step already had a run. This one goes on from its work, unless `clean` says
+     * that the work was put aside and the step starts again.
+     */
     continues: ContinuationSchema.optional(),
     /** Why the step kept failing, when that was asked and answered, for whoever tries it after that. */
     diagnosis: DiagnosisSchema.optional(),
@@ -133,7 +136,8 @@ export type Wanted = Unnumbered<AskedEffect>;
 
 function continuationOf(state: Extract<StreamState, { status: "running" }>): Continuation | undefined {
   const { feedback, interrupted, session, startsClean } = state;
-  if (!feedback && !interrupted) return undefined;
+  // A contender is told no failure, and is still not the first to try the step: its folder was cleaned of work.
+  if (!feedback && !interrupted && !startsClean) return undefined;
   return {
     interrupted,
     ...(feedback ? { feedback } : {}),

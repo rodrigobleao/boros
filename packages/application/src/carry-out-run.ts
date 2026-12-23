@@ -1,6 +1,7 @@
-import type { Answer, Continuation, Effect, RunOutcome, StreamId } from "@boros/kernel";
+import type { Answer, Continuation, Effect, GateFailure, RunOutcome, StreamId } from "@boros/kernel";
 import { clip, isolationFor, limitsOf, reportOf, waitUntil } from "./ask-runtime.ts";
 import { briefOf } from "./brief.ts";
+import { failedAttempts, refusalsOf } from "./history.ts";
 import type { Application, PendingEffect, WorkspaceRef } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 import {
@@ -70,6 +71,17 @@ function opened(
   return clashed ? app.workspaces.replant(project, stream) : app.workspaces.reopen(project, stream);
 }
 
+/**
+ * What the gates answered to the earlier attempts at the step, read from the log, for a run that
+ * starts the step again. A run that goes on from the work of the last one is told that failure alone.
+ */
+function refusalsFor(app: Application, pending: PendingEffect, effect: RunEffect): Promise<GateFailure[]> {
+  if (!effect.continues?.clean) return Promise.resolve([]);
+  return app.store.transaction(async (tx) =>
+    refusalsOf(failedAttempts(await tx.eventsOf(pending.stream), effect.step)),
+  );
+}
+
 /** The request of a run, in a workspace opened the way that run needs it. */
 async function requestOf(
   app: Application,
@@ -92,6 +104,7 @@ async function requestOf(
     guidance: app.skills.implement,
     continues,
     diagnosis,
+    refusals: await refusalsFor(app, pending, effect),
   });
   return {
     run: { stream, id: pending.id },

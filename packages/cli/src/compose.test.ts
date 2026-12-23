@@ -150,9 +150,9 @@ describe("how to work, as the command line gives it to the application", () => {
     const app = compose(installed);
     try {
       expect(app.skills.diagnose).toMatch(/^Find out why this step keeps failing/);
-      expect(app.skills.diagnose).toContain(
-        "Do not write the code, and do not propose to rewrite the request",
-      );
+      expect(app.skills.diagnose).toContain("your advice has to stand by itself");
+      expect(app.skills.diagnose).toContain("Do not write the code.");
+      expect(app.skills.diagnose).toContain("Do not propose to rewrite the request");
       expect(app.skills.diagnose).not.toBe(app.skills.review);
     } finally {
       await app.store.close();

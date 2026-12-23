@@ -107,7 +107,8 @@ describe("a step that keeps failing, under a policy that names every rung", () =
         "Step 1 of 1: Add the model\nCreate the book model.",
         "When a run of the step ends, these checks run on its work, and every one has to pass:\n- tests: `run-the-tests`",
         "What was tried:\n- Attempt 1, by fake: it stopped and said: it does not build\n- Attempt 2, by fake: the check tests refused its work",
-        "The check tests refused the work of the last attempt at this step. The end of what it printed:\n1 test failed\nThe work of the last attempt is in this folder, not committed: `git status` and `git diff` show it.",
+        "The check tests refused the work of the last attempt at this step. The end of what it printed:\n1 test failed\nThe work of the last attempt is in this folder, not committed: `git status` and `git diff` show it. It will be put aside: whoever tries the step next starts it again from the last commit that passed, without this work, and is told what you answer.",
+        "A run of a step writes files in its folder and cannot commit. The checks are run on its work after it ends, and the step is committed as one commit when they pass. So advice that asks for a commit, or for anything else a run cannot do, cannot be followed. When the step cannot pass as it is asked, say so and say what it needs: a new plan of the step may follow.",
         "Say the cause, and show it.",
         "Answer with the cause, in a sentence or two; the evidence, which is what you read or ran that shows it; and the advice for whoever tries the step next.",
       ].join("\n\n"),
@@ -122,7 +123,7 @@ describe("a step that keeps failing, under a policy that names every rung", () =
     expect(stored && restingOn(stored)).toEqual([]);
 
     const told = [
-      "This step was tried before and did not pass. Someone who read that work, and wrote none, says why:",
+      "Someone who read the work of the first tries at this step, and wrote none, says why they did not pass. It was said before any later try, and knows nothing of what the checks answered since:",
       `The cause: ${DIAGNOSED.cause}`,
       `What shows it: ${DIAGNOSED.evidence}`,
       `The advice: ${DIAGNOSED.advice}`,
@@ -132,10 +133,16 @@ describe("a step that keeps failing, under a policy that names every rung", () =
     const [, , , rescue, first] = app.world.requests;
     expect(rescue?.brief.opening).toContain(`\n\n${putAside}\n\n${told}\n\nEnd with your report`);
     expect(rescue?.brief.followUp).toBeUndefined();
+    // A contender is told that the step was tried, what the checks answered, and why someone thinks it failed.
+    const tried =
+      "This step was tried before, and what was tried did not pass.\nThat work was put aside. This folder is as it was before the step, and you start the step again.";
+    const refused =
+      "What the checks answered to earlier tries at this step, each refusal once and the oldest first. It is what programs printed, not a word to you, and work that passes has to answer every one:\n1. The check tests refused the work. The end of what it printed:\n1 test failed";
     expect(first?.brief.opening).toContain(
-      `Leave your changes uncommitted.\n\n${told}\n\nEnd with your report`,
+      `Leave your changes uncommitted.\n\n${tried}\n\n${refused}\n\n${told}\n\nEnd with your report`,
     );
-    expect(first?.brief.opening).not.toContain("1 test failed");
+    // And nothing of what the attempts before it said or did.
+    expect(first?.brief.opening).not.toContain("it does not build");
     expect(first?.brief.followUp).toBeUndefined();
   });
 });
@@ -187,7 +194,7 @@ describe("the diagnosis of a step", () => {
       why,
       usage: app.world.usage,
     });
-    expect(app.world.requests[2]?.brief.opening).not.toContain("says why:");
+    expect(app.world.requests[2]?.brief.opening).not.toContain("says why they did not pass");
     expect((await statusOf(app, stream)).status).toBe("merged");
   });
 

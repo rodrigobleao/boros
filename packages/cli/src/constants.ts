@@ -32,6 +32,12 @@ export const MAX_TOKEN_DAYS = 36_500;
 /** How many characters of a commit id are shown to a person. */
 export const SHORT_COMMIT_CHARS = 10;
 
+/**
+ * The most that the status says of why a stream is parked: two lines of a terminal. A run that
+ * stopped may have said much more, and all of it is in the history of the stream.
+ */
+export const MAX_STATUS_DETAIL_CHARS = 160;
+
 export const USAGE = `usage: boros <command> --project <project.json> [--data <folder>] [--policy <policy.yaml>]
 
   submit <request.json>   record a request: an intent, and the steps to carry it out when the

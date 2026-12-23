@@ -42,7 +42,8 @@ describe("what a diagnosis is told was tried", () => {
       "- Attempt 1, by fake: it stopped and said: it does not build",
       "- Attempt 2, by fake: it stopped and said: it does not build",
       "",
-      "The last attempt",
+      // The last attempt is told in that list, with what it said, and is not told a second time.
+      "The work of the last attempt is in this folder",
     ].join("\n");
     expect(first?.brief.opening).toContain("Step 2 of 2: Add the endpoint\nExpose the books.");
     expect(first?.brief.opening).toContain(tried);
@@ -84,15 +85,19 @@ describe("a diagnosis and a new plan of what is left", () => {
     expect(DIAGNOSIS_JSON_SCHEMA).toEqual({
       type: "object",
       properties: {
-        cause: { type: "string", description: "Why the step keeps failing, in a sentence or two" },
+        cause: {
+          type: "string",
+          description: "Why the step keeps failing, in a sentence or two. At most 600 characters",
+        },
         evidence: {
           type: "string",
           description:
-            "What shows it: the lines you read, or a command you ran and the end of what it printed",
+            "What shows it: the lines you read, or a command you ran and the end of what it printed. At most 2000 characters",
         },
         advice: {
           type: "string",
-          description: "What whoever tries the step next should do differently, in a few sentences",
+          description:
+            "What whoever tries the step next should do differently, in a few sentences. At most 1000 characters",
         },
       },
       required: ["cause", "evidence", "advice"],

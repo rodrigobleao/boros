@@ -216,13 +216,13 @@ function daysBefore(now: Instant, days: number): Instant {
 
 /** How the work of a project went, over the last days when a number of them is given. */
 export async function reportOn(
-  app: Pick<Application, "store" | "clock">,
+  app: Pick<Application, "store" | "clock" | "policy">,
   project: ProjectConfig,
   days?: number,
 ): Promise<WorkReport> {
   const now = app.clock.now();
   const since = days === undefined ? undefined : daysBefore(now, days);
-  return reportOf(await historiesOf(app, project), since);
+  return reportOf(await historiesOf(app, project), since, app.policy.routes.compete.length);
 }
 
 /** What boros did in a project over the last days, for a person to read. */

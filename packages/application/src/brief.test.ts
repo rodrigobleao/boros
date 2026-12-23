@@ -19,7 +19,7 @@ describe("the brief of a run", () => {
         "You are carrying out one step of a larger piece of work in this repository.",
         "The goal of the whole work:\nLet readers search the catalogue by author.",
         "Step 1 of 1: Add the search endpoint\nExpose GET /books?author= and cover it with a test.",
-        'When you finish, these checks run on your work, in this order, and every one has to pass:\n- tests: `pnpm test --filter "my app"`',
+        'After your run ends, these checks are run on your work, in this order, and every one has to pass:\n- tests: `pnpm test --filter "my app"`\nThey are run for you, where they can run. If you cannot run one of them here, finish the work and say in your report which one you could not run: that does not block you. Blocked is for work that cannot be done.',
         "Leave your changes uncommitted.",
         "End with your report: whether the step is done or you are blocked, and one or two sentences about what you did or what stops you.",
       ].join("\n\n"),
@@ -29,7 +29,8 @@ describe("the brief of a run", () => {
   it("says so when the project has no check", async () => {
     const { opening } = briefOf({ ...step, gates: [] });
     expect(opening).toContain("No automatic check runs on this step");
-    expect(opening).not.toContain("these checks run");
+    expect(opening).not.toContain("these checks are run");
+    expect(opening).not.toContain("They are run for you");
   });
 
   it("says how the folder was made ready, when the project has commands for that", async () => {
@@ -87,7 +88,9 @@ describe("the brief of a run", () => {
 
   it("tells a run that follows one cut short to look at what is there, and its own agent just to go on", async () => {
     const { opening, followUp } = briefOf({ ...step, continues: { interrupted: true } });
-    expect(opening).toContain("An earlier run of this step was cut short.");
+    expect(opening).toContain(
+      "Leave your changes uncommitted.\n\nAn earlier run of this step was cut short.",
+    );
     expect(followUp).toMatch(/^You were cut short\. Go on with the step from where you stopped\./);
   });
 

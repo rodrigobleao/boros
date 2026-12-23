@@ -108,19 +108,20 @@ describe("a step that keeps failing, with real git and a real database", () => {
       expect(await messageAt(repository, "main")).toContain("Boros-Model: scripted/second");
 
       const said = history.join("\n");
-      expect(said).toContain("diagnosis started, step 1, after run_failed, by scripted finds");
+      expect(said).toContain("diagnosis started, step 1, after a run that gave up, by scripted finds");
       expect(said).toContain("step 1 diagnosed: The scripted diagnoser was told to find a cause.");
       expect(said).toContain(
-        "retry granted, step 1, attempt 3, after run_failed, handed to the rescue, from the last commit that passed",
+        "retry granted, step 1, attempt 3, after a run that gave up, handed to the rescue, from the last commit that passed",
       );
       expect(said).toContain(
-        "retry granted, step 1, attempt 5, after run_failed, handed to contender 2, from the last commit that passed",
+        "retry granted, step 1, attempt 5, after a run that gave up, handed to contender 2, from the last commit that passed",
       );
-      expect(report.slice(4, 9)).toEqual([
-        "attempts  1 steps tried, 0 finished by the hands that started them",
-        "rescues   1 steps diagnosed or handed to the rescue, 0 finished by it",
-        "compete 1 1 steps handed over, 0 finished there",
-        "compete 2 1 steps handed over, 1 finished there",
+      expect(report.slice(4, 10)).toEqual([
+        "attempts  1 step tried, 0 finished by the hands that started them",
+        "diagnoses 1 asked, 1 answered, 1 step finished after one",
+        "rescues   1 step handed to the rescue, 0 finished by it",
+        "contender 1  1 step handed over, 0 finished there",
+        "contender 2  1 step handed over, 1 finished there",
         "replans   0 new plans of what was left, 0 carried out to the last step",
       ]);
     },
@@ -197,14 +198,15 @@ describe("a step that keeps failing, with real git and a real database", () => {
       await expect(fileAt(repository, "main", "everything.txt")).rejects.toThrow();
 
       const said = history.join("\n");
-      expect(said).toContain("planning again from step 1, after run_failed, by scripted planner");
+      expect(said).toContain("planning again from step 1, after a run that gave up, by scripted planner");
       expect(said).toContain("stream planned again from step 1 in 2 steps: Add the model; Add the endpoint");
-      expect(report.slice(4, 9)).toEqual([
+      expect(report.slice(4, 10)).toEqual([
         "attempts  3 steps tried, 2 finished by the hands that started them",
-        "rescues   1 steps diagnosed or handed to the rescue, 0 finished by it",
-        "compete 1 1 steps handed over, 0 finished there",
-        "compete 2 1 steps handed over, 0 finished there",
-        "replans   1 new plans of what was left, 1 carried out to the last step",
+        "diagnoses 1 asked, 1 answered, 0 steps finished after one",
+        "rescues   1 step handed to the rescue, 0 finished by it",
+        "contender 1  1 step handed over, 0 finished there",
+        "contender 2  1 step handed over, 0 finished there",
+        "replans   1 new plan of what was left, 1 carried out to the last step",
       ]);
     },
     TIMEOUT_MS,

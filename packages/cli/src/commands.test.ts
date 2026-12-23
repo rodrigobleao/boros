@@ -14,6 +14,7 @@ import { InstantSchema, PolicySchema, StreamIdSchema } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { overview, RequestSchema, reportLines, submit, tell, work } from "./commands.ts";
 import { CLOCK } from "./compose.ts";
+import { shortened } from "./format.ts";
 
 const intent = "Sell books in the shop.";
 const steps = [{ title: "Add the model", instructions: "Create the book model." }];
@@ -148,9 +149,10 @@ describe("the overview of a stream whose step keeps failing", () => {
 });
 
 describe("the report as a person reads it", () => {
-  it("has a line for each rung of the ladder, and one for each contender that a step reached", () => {
+  it("has a line for each rung of the ladder, and one for each contender, in words that count one thing as one", () => {
     const ladder = {
       attempts: { reached: 12, solved: 9 },
+      diagnosis: { asked: 4, answered: 3, finished: 1 },
       rescue: { reached: 3, solved: 1 },
       contenders: [
         { reached: 2, solved: 1 },
@@ -159,19 +161,64 @@ describe("the report as a person reads it", () => {
       replan: { reached: 4, solved: 2 },
     };
     const lines = reportLines({ ...reportOf([]), ladder });
-    expect(lines.slice(4, 9)).toEqual([
+    expect(lines.slice(4, 10)).toEqual([
       "attempts  12 steps tried, 9 finished by the hands that started them",
-      "rescues   3 steps diagnosed or handed to the rescue, 1 finished by it",
-      "compete 1 2 steps handed over, 1 finished there",
-      "compete 2 1 steps handed over, 0 finished there",
+      "diagnoses 4 asked, 3 answered, 1 step finished after one",
+      "rescues   3 steps handed to the rescue, 1 finished by it",
+      "contender 1  2 steps handed over, 1 finished there",
+      "contender 2  1 step handed over, 0 finished there",
       "replans   4 new plans of what was left, 2 carried out to the last step",
     ]);
-    // Without a contender that a step reached, the report has one line for each of the other rungs.
-    expect(
-      reportLines(reportOf([]))
-        .slice(4, 7)
-        .map((line) => line.split(" ")[0]),
-    ).toEqual(["attempts", "rescues", "replans"]);
+  });
+
+  it("says one of each thing it counts as one, and has no line for a contender when the policy names none", () => {
+    const one = { reached: 1, solved: 1 };
+    const ladder = {
+      attempts: one,
+      diagnosis: { asked: 1, answered: 1, finished: 2 },
+      rescue: one,
+      contenders: [],
+      replan: one,
+    };
+    const counts = {
+      reviewed: 1,
+      planned: 1,
+      planningsFailed: 1,
+      gatesAskedAgain: 1,
+      merged: 1,
+      sessionsPerMerged: 1,
+    };
+    expect(reportLines({ ...reportOf([]), ...counts, ladder })).toEqual([
+      "streams   0: 1 merged, 0 under way, 0 parked",
+      "median    1 session, none yet, none yet, none yet",
+      "reviews   1 change read, 0 approved at the first reading",
+      "steps     0 committed, 0 at their first run",
+      "attempts  1 step tried, 1 finished by the hands that started them",
+      "diagnoses 1 asked, 1 answered, 2 steps finished after one",
+      "rescues   1 step handed to the rescue, 1 finished by it",
+      "replans   1 new plan of what was left, 1 carried out to the last step",
+      "plans     1 stream planned by boros, 1 planning that gave no plan",
+      "gates     1 refusal asked again, 0 of them did not repeat",
+      "spent     0 tokens, $0.00",
+    ]);
+    expect(reportLines(reportOf([], undefined, 2)).slice(7, 9)).toEqual([
+      "contender 1  0 steps handed over, 0 finished there",
+      "contender 2  0 steps handed over, 0 finished there",
+    ]);
+  });
+
+  it("says of a parked stream why in a few words, cut with a mark when a run said much more", async () => {
+    const app = testApplication({
+      policy: PolicySchema.parse({ ...TEST_POLICY, maxAttemptsPerStep: 1, replan: { times: 0 } }),
+    });
+    app.world.onRun = () => ({ kind: "failed", why: "w".repeat(400) });
+    await submit(app, TEST_PROJECT, RequestSchema.parse({ intent, stream: "books", steps }));
+    await work(app, dataDir);
+    expect(await overview(app)).toEqual([
+      expect.stringContaining(`books  parked: attempts_exhausted. ${"w".repeat(154)} [cut]  (1 session, `),
+    ]);
+    expect(shortened("w".repeat(160), 160)).toBe("w".repeat(160));
+    expect(shortened("w".repeat(161), 160)).toBe(`${"w".repeat(154)} [cut]`);
   });
 });
 

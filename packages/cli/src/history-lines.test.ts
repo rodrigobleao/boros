@@ -97,7 +97,22 @@ describe("what each kind of event says in the history of a stream", () => {
         attempt: 2,
         feedback: { kind: "gate_failed", gate: "test", detail: "x" },
       },
-      "retry granted, step 1, attempt 2, after gate_failed",
+      "retry granted, step 1, attempt 2, after a gate that refused",
+    ],
+    [
+      "one more attempt after a review, in the words of the history",
+      {
+        type: "StepRetryGranted",
+        step: 0,
+        attempt: 1,
+        feedback: { kind: "review_rejected", findings: [{ path: "a.ts", problem: "p", evidence: "e" }] },
+      },
+      "retry granted, step 1, attempt 1, after a review that found problems",
+    ],
+    [
+      "one more attempt after the trunk took the same lines",
+      { type: "StepRetryGranted", step: 0, attempt: 2, feedback: { kind: "conflict" } },
+      "retry granted, step 1, attempt 2, after a trunk that took the same lines",
     ],
     [
       "the attempt that goes to the rescue",
@@ -108,7 +123,7 @@ describe("what each kind of event says in the history of a stream", () => {
         feedback: { kind: "run_failed", why: "gave up" },
         rescue: true,
       },
-      "retry granted, step 1, attempt 3, after run_failed, handed to the rescue",
+      "retry granted, step 1, attempt 3, after a run that gave up, handed to the rescue",
     ],
     [
       "a step that was sealed",

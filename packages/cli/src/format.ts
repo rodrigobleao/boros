@@ -12,6 +12,20 @@ const MILLION = 1_000_000;
 /** Money is shown in dollars and cents. */
 const CENT_DIGITS = 2;
 
+/** What ends a text that was cut, so that whoever reads it knows there was more. */
+const CUT_MARK = " [cut]";
+
+/** A text held to a length, with a mark where it was cut. */
+export function shortened(text: string, length: number): string {
+  if (text.length <= length) return text;
+  return `${text.slice(0, length - CUT_MARK.length)}${CUT_MARK}`;
+}
+
+/** A count with what it counts, which is one thing or several. */
+export function counted(count: number, thing: string): string {
+  return `${count} ${thing}${count === 1 ? "" : "s"}`;
+}
+
 /** A count of tokens as a person reads it: 950, 14.2k, 2.8M. */
 export function tokensShown(tokens: number): string {
   if (tokens >= MILLION) return `${(tokens / MILLION).toFixed(1)}M`;

@@ -25,8 +25,8 @@ import {
 } from "@boros/kernel";
 import { ScriptSchema } from "@boros/runtime-scripted";
 import { z } from "zod";
-import { DEFAULT_SUMMARY_DAYS, OWNER, SHORT_COMMIT_CHARS } from "./constants.ts";
-import { costShown, durationShown, tokensShown, usageShown } from "./format.ts";
+import { DEFAULT_SUMMARY_DAYS, MAX_STATUS_DETAIL_CHARS, OWNER, SHORT_COMMIT_CHARS } from "./constants.ts";
+import { costShown, counted, durationShown, shortened, tokensShown, usageShown } from "./format.ts";
 import { acquireInstanceLock } from "./instance-lock.ts";
 import { Proposals } from "./proposals.ts";
 import { Readings } from "./readings.ts";
@@ -108,7 +108,7 @@ function describeState(state: StreamState): string {
     case "merged":
       return `merged at ${state.commit.slice(0, SHORT_COMMIT_CHARS)}`;
     case "parked":
-      return `parked: ${state.reason}. ${state.detail}`;
+      return `parked: ${state.reason}. ${shortened(state.detail, MAX_STATUS_DETAIL_CHARS)}`;
     case "ready":
       return `ready, step ${state.step + 1} of ${state.plan.length}, attempt ${state.attempt}${waiting(state.hold)}`;
     case "running":
@@ -162,15 +162,16 @@ const shown = (value: number | undefined, show: (value: number) => string) =>
   value === undefined ? "none yet" : show(value);
 
 /** The rungs of the ladder that a failing step climbs: how many steps reached each, and how many it finished. */
-function ladderLines({ attempts, rescue, contenders, replan }: WorkReport["ladder"]): string[] {
+function ladderLines({ attempts, diagnosis, rescue, contenders, replan }: WorkReport["ladder"]): string[] {
   return [
-    `attempts  ${attempts.reached} steps tried, ${attempts.solved} finished by the hands that started them`,
-    `rescues   ${rescue.reached} steps diagnosed or handed to the rescue, ${rescue.solved} finished by it`,
+    `attempts  ${counted(attempts.reached, "step")} tried, ${attempts.solved} finished by the hands that started them`,
+    `diagnoses ${diagnosis.asked} asked, ${diagnosis.answered} answered, ${counted(diagnosis.finished, "step")} finished after one`,
+    `rescues   ${counted(rescue.reached, "step")} handed to the rescue, ${rescue.solved} finished by it`,
     ...contenders.map(
       (each, place) =>
-        `compete ${place + 1} ${each.reached} steps handed over, ${each.solved} finished there`,
+        `contender ${place + 1}  ${counted(each.reached, "step")} handed over, ${each.solved} finished there`,
     ),
-    `replans   ${replan.reached} new plans of what was left, ${replan.solved} carried out to the last step`,
+    `replans   ${counted(replan.reached, "new plan")} of what was left, ${replan.solved} carried out to the last step`,
   ];
 }
 
@@ -179,7 +180,7 @@ export function reportLines(found: WorkReport): string[] {
   const parked = Object.entries(found.parked).map(([reason, count]) => `${count} ${reason}`);
   const stopped = parked.length === 0 ? "0 parked" : `parked: ${parked.join(", ")}`;
   const median = [
-    shown(found.sessionsPerMerged, (value) => `${value} sessions`),
+    shown(found.sessionsPerMerged, (value) => counted(value, "session")),
     shown(found.tokensPerMerged, (value) => `${tokensShown(value)} tokens`),
     shown(found.costMicroUsdPerMerged, costShown),
     shown(found.msToMerge, (value) => `${durationShown(value)} to the trunk`),
@@ -187,11 +188,11 @@ export function reportLines(found: WorkReport): string[] {
   return [
     `streams   ${found.streams}: ${found.merged} merged, ${found.open} under way, ${stopped}`,
     `median    ${found.merged === 0 ? "no stream reached the trunk yet" : median.join(", ")}`,
-    `reviews   ${found.reviewed} changes read, ${found.approvedAtFirstReading} approved at the first reading`,
+    `reviews   ${counted(found.reviewed, "change")} read, ${found.approvedAtFirstReading} approved at the first reading`,
     `steps     ${found.steps} committed, ${found.stepsAtFirstRun} at their first run`,
     ...ladderLines(found.ladder),
-    `plans     ${found.planned} streams planned by boros, ${found.planningsFailed} plannings that gave no plan`,
-    `gates     ${found.gatesAskedAgain} refusals asked again, ${found.gateRefusalsNotRepeated} of them did not repeat`,
+    `plans     ${counted(found.planned, "stream")} planned by boros, ${counted(found.planningsFailed, "planning")} that gave no plan`,
+    `gates     ${counted(found.gatesAskedAgain, "refusal")} asked again, ${found.gateRefusalsNotRepeated} of them did not repeat`,
     `spent     ${tokensShown(totalTokens(found.usage))} tokens, ${costShown(found.usage.costMicroUsd)}`,
   ];
 }

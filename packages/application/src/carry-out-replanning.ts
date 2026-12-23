@@ -1,6 +1,7 @@
 import { type Answer, type Effect, FIRST_ATTEMPT } from "@boros/kernel";
 import { isolationFor, limitsOf, reportOf } from "./ask-runtime.ts";
 import { planningOutcomeOf } from "./carry-out-planning.ts";
+import { failedAttempts, refusalsOf } from "./history.ts";
 import type { Application, PendingEffect } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 import { replanBriefOf } from "./replan-brief.ts";
@@ -21,6 +22,9 @@ async function requestOf(
   const { stream } = pending;
   const { intent, plan, step, feedback, diagnosis } = effect;
   const workspace = await app.workspaces.locate(project, stream);
+  const refusals = await app.store.transaction(async (tx) =>
+    refusalsOf(failedAttempts(await tx.eventsOf(stream), step)),
+  );
   const opening = replanBriefOf({
     intent,
     plan,
@@ -29,6 +33,7 @@ async function requestOf(
     guidance: app.skills.plan,
     feedback,
     diagnosis,
+    refusals,
   });
   return {
     run: { stream, id: pending.id },

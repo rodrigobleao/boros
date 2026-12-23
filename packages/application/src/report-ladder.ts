@@ -15,9 +15,17 @@ type RungCount = z.infer<typeof RungSchema>;
 export const LadderReportSchema = z.object({
   /** The steps that had a run, and the ones that the hands that started them finished. */
   attempts: RungSchema,
-  /** The steps that were diagnosed or handed to the rescue, and the ones that the rescue finished. */
+  /**
+   * The steps whose failure someone was asked to explain, the ones that got an answer, and of those
+   * the ones that were committed afterwards. A diagnosis finishes no step: this says what it was worth.
+   */
+  diagnosis: z.object({ asked: count, answered: count, finished: count }),
+  /** The steps that were handed to the rescue, and the ones that the rescue finished. */
   rescue: RungSchema,
-  /** The steps that each contender was handed, by its place in the policy, and the ones it finished. */
+  /**
+   * The steps that each contender was handed, by its place in the policy, and the ones it finished.
+   * A contender that the policy names is here also when no step reached it.
+   */
   contenders: z.array(RungSchema),
   /** The new plans of what was left that were asked for, and the ones whose steps were all committed. */
   replan: RungSchema,
@@ -28,18 +36,24 @@ export type LadderReport = z.infer<typeof LadderReportSchema>;
 type Rung = "attempts" | "rescue" | number;
 
 /** One step of one plan: the rungs it reached, the one it is on, and the one that finished it. */
-type Climb = { readonly reached: Set<Rung>; on: Rung; solvedOn: Rung | undefined };
+export type Climb = { readonly reached: Set<Rung>; on: Rung; solvedOn: Rung | undefined };
 
 /**
  * How the steps of one stream climbed, read from its events in order. A step that a new plan
  * replaced and the step that took its place are two steps, and a step that was committed and then
  * repaired for a review is one.
  */
-class Climbs {
+export class Climbs {
   readonly steps: Climb[] = [];
   /** The new plans that were asked for, and how many of them had every step committed afterwards. */
   replans = 0;
   replansCarriedOut = 0;
+  /** The steps whose failure someone was asked to explain, and the ones that got an answer. */
+  readonly asked = new Set<Climb>();
+  readonly answered = new Set<Climb>();
+  /** The steps that had a run repeated, and the ones that were committed, whatever came after. */
+  readonly repeated = new Set<Climb>();
+  readonly sealed = new Set<Climb>();
   private current = new Map<number, Climb>();
 
   private at(step: number): Climb {
@@ -66,12 +80,17 @@ class Climbs {
         this.at(body.step);
         return;
       case "DiagnosisStarted":
-        this.at(body.step).reached.add("rescue");
+        this.asked.add(this.at(body.step));
+        return;
+      case "StepDiagnosed":
+        this.answered.add(this.at(body.step));
         return;
       case "StepRetryGranted":
+        this.repeated.add(this.at(body.step));
         this.handed(body.step, body.rescue ? "rescue" : body.contender);
         return;
       case "StepSealed":
+        this.sealed.add(this.at(body.step));
         this.at(body.step).solvedOn = this.at(body.step).on;
         return;
       case "ReplanningStarted":
@@ -90,7 +109,8 @@ class Climbs {
   }
 }
 
-function climbsOf(history: readonly StoredEvent[]): Climbs {
+/** How the steps of a stream climbed, each step of each plan of the stream counted once. */
+export function climbsOf(history: readonly StoredEvent[]): Climbs {
   const climbs = new Climbs();
   for (const { body } of history) climbs.take(body);
   return climbs;
@@ -103,17 +123,26 @@ function rungCount(steps: readonly Climb[], rung: Rung): RungCount {
   };
 }
 
-/** The report of the ladder over the streams given, each as its events in order. */
-export function ladderOf(histories: readonly (readonly StoredEvent[])[]): LadderReport {
+/**
+ * The report of the ladder over the streams given, each as its events in order. `named` is how many
+ * contenders the policy names: each has its count, with zeros when no step reached it.
+ */
+export function ladderOf(histories: readonly (readonly StoredEvent[])[], named: number): LadderReport {
   const climbs = histories.map(climbsOf);
   const steps = climbs.flatMap((each) => each.steps);
   const sum = (counts: readonly number[]) => counts.reduce((total, each) => total + each, 0);
   const places = steps.flatMap((step) => [...step.reached].filter((rung) => typeof rung === "number"));
   // The places are counted from zero, so the one after the last that was reached says how many there are.
-  const length = Math.max(0, ...places.map((place) => place + 1));
+  const length = Math.max(named, ...places.map((place) => place + 1));
   const contenders = Array.from({ length }, (_, place) => rungCount(steps, place));
+  const answered = climbs.flatMap((each) => [...each.answered]);
   return {
     attempts: rungCount(steps, "attempts"),
+    diagnosis: {
+      asked: sum(climbs.map((each) => each.asked.size)),
+      answered: answered.length,
+      finished: answered.filter((step) => step.solvedOn !== undefined).length,
+    },
     rescue: rungCount(steps, "rescue"),
     contenders,
     replan: {
