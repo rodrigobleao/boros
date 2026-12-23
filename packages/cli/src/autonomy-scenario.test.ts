@@ -11,6 +11,7 @@ import { GITHUB_API_VARIABLE } from "./issues.ts";
 import {
   installTestProject,
   requestOf,
+  startInstallation,
   TEST_POLICY_FILE,
   type TestInstallation,
 } from "./testing/installation.ts";
@@ -109,6 +110,8 @@ describe("a request file that says up to which tier its change enters the trunk 
   it(
     "is refused, and opens no stream, when it names a tier that there is not",
     () => {
+      // An installation that is there: a request that is refused starts none, and status reads this one.
+      startInstallation(installed);
       writeFileSync(
         join(installed.folder, "wrong.json"),
         JSON.stringify({ ...requestOf("wrong", SETTINGS), autonomy: "T4" }),

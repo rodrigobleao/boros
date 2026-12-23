@@ -66,6 +66,17 @@ export type Serving = {
   close(): Promise<void>;
 };
 
+/** The host and the port of an address to listen on, or why it is not one. */
+export function addressOf(listen: string): { readonly host: string; readonly port: number } {
+  const separator = listen.lastIndexOf(":");
+  const host = listen.slice(0, separator);
+  const port = Number(listen.slice(separator + 1));
+  if (separator <= 0 || !Number.isInteger(port) || port < 0) {
+    throw new Error(`The address to listen on is a host and a port, as in ${DEFAULT_LISTEN}.`);
+  }
+  return { host, port };
+}
+
 /**
  * Serves the API and works, as the one boros of a data folder, until it is closed. The work that
  * was under way goes on in its own processes, and the next boros finds it again. What is asked of
@@ -80,12 +91,7 @@ export async function serve(
   readingEveryMs: number = READING_EVERY_MS,
   proposingEveryMs: number = PROPOSING_EVERY_MS,
 ): Promise<Serving> {
-  const separator = listen.lastIndexOf(":");
-  const host = listen.slice(0, separator);
-  const port = Number(listen.slice(separator + 1));
-  if (separator <= 0 || !Number.isInteger(port) || port < 0) {
-    throw new Error(`The address to listen on is a host and a port, as in ${DEFAULT_LISTEN}.`);
-  }
+  const { host, port } = addressOf(listen);
   const lock = await acquireInstanceLock(dataDir);
   const wakes = new Wakes();
   const server = createApi({

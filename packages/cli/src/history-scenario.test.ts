@@ -6,6 +6,7 @@ import { EXIT_FAILED, EXIT_OK, EXIT_USAGE } from "./constants.ts";
 import {
   installTestProject,
   requestOf,
+  startInstallation,
   TEST_POLICY_FILE,
   type TestInstallation,
 } from "./testing/installation.ts";
@@ -64,6 +65,7 @@ describe("the history of a stream, asked of the command line", () => {
   it(
     "says that a stream does not exist, and fails",
     () => {
+      startInstallation(installed);
       const history = boros("history", "nope", ...withProject);
       expect(history.status).toBe(EXIT_FAILED);
       expect(history.stdout).toBe("");

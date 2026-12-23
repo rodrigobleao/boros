@@ -1,10 +1,12 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
 import { PolicySchema } from "@boros/kernel";
+import { SqliteStore } from "@boros/store-sqlite";
 import { createRepository } from "@boros/workspace-git/testing";
 import { type Request, RequestSchema } from "../commands.ts";
+import { DATABASE_FILE } from "../constants.ts";
 import { type Settings, settingsFrom } from "../settings.ts";
 
 /**
@@ -71,6 +73,15 @@ export async function installTestProject(): Promise<TestInstallation> {
     settings: TEST_SETTINGS,
     remove: () => rmSync(folder, { recursive: true, force: true }),
   };
+}
+
+/**
+ * Starts the installation in its data folder, as a first submit would: a database that holds
+ * nothing yet. A command that only reads or steers refuses a folder without one.
+ */
+export function startInstallation(installed: TestInstallation): void {
+  mkdirSync(installed.dataDir, { recursive: true });
+  new SqliteStore(join(installed.dataDir, DATABASE_FILE)).close();
 }
 
 type FileToWrite = {

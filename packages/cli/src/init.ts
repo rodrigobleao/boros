@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ProjectConfig } from "@boros/application";
 import { gitOutput } from "@boros/workspace-git";
+import { EXIT_FAILED, EXIT_OK } from "./constants.ts";
 
 export type Initiation =
   | { readonly kind: "made"; readonly path: string }
@@ -30,4 +31,21 @@ export async function initialize(project: ProjectConfig): Promise<Initiation> {
     throw error;
   }
   return { kind: "made", path };
+}
+
+/** Makes the repository of a project, and says where it is, or why it did not. */
+export async function initiate(project: ProjectConfig, say: (line: string) => void): Promise<number> {
+  const made = await initialize(project);
+  if (made.kind === "no-remote") {
+    process.stderr.write(
+      "boros: a project that names no remote needs a repository that already holds its trunk; nothing was made\n",
+    );
+    return EXIT_FAILED;
+  }
+  if (made.kind === "not-empty") {
+    process.stderr.write(`boros: ${made.path} is not empty; nothing was changed\n`);
+    return EXIT_FAILED;
+  }
+  say(`made the repository at ${made.path}`);
+  return EXIT_OK;
 }

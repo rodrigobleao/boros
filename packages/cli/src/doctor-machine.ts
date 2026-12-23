@@ -130,6 +130,9 @@ function nearestAbove(path: string): string {
 
 const ANOTHER_FOLDER = "or name another folder with --data.";
 
+const DATA_FOLDER_ABSENT =
+  "The data folder is not there: submit, run or serve would start a new installation in it, and the other commands refuse it.";
+
 /** The data folder: it is there and can be written, or it is not there and can be made. Nothing is written to find out. */
 export class DataFolderCheckup implements Examinable {
   readonly about = "data folder";
@@ -144,9 +147,8 @@ export class DataFolderCheckup implements Examinable {
     const wrong = (seen: string, advice: string): Finding[] => [{ ...about, status: "wrong", seen, advice }];
     if (!existsSync(this.dataDir)) {
       if (writable(nearestAbove(this.dataDir))) {
-        const seen =
-          "The data folder is not there yet and can be made: boros makes it the first time it works.";
-        return [{ ...about, status: "ok", seen }];
+        // Absent, not ok: a folder that is missing is most often the wrong one named, or a volume not mounted.
+        return [{ ...about, status: "absent", seen: DATA_FOLDER_ABSENT }];
       }
       return wrong(
         "The data folder is not there and cannot be made: the folder above it cannot be written.",

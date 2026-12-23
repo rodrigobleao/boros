@@ -167,6 +167,10 @@ export function nextWake(app: Pick<Application, "store" | "clock" | "policy">): 
   const now = app.clock.now();
   return app.store.transaction(async (tx) => {
     const open = await openIn(tx);
+    // A hold that ended after the last pass looked for what to start is a wake now: without it,
+    // the work would end with that stream still waiting for a runtime that already takes work.
+    const startable = new Set(selectStartable(open, app.policy, now));
+    if (open.some(({ id, state }) => startable.has(id) && "hold" in state && state.hold)) return now;
     const released = nextRelease(open, now);
     const revisits = revisitsOf(app, open)
       .map(({ at }) => at)

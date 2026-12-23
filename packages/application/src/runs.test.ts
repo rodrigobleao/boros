@@ -140,6 +140,24 @@ describe("a runtime that cannot take work", () => {
     ]);
   });
 
+  it("wakes the work at once when the hold ended after the pass looked for what to start", async () => {
+    const clock = handClock();
+    const app = testApplication({ clock });
+    const resetsAt = clock.now() + 90 * MS_PER_MINUTE;
+    refuseOnce(app, resetsAt);
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    clock.advance(90 * MS_PER_MINUTE);
+    expect(await nextWake(app)).toBe(clock.now());
+    clock.advance(1);
+    expect(await nextWake(app)).toBe(clock.now());
+
+    await runUntilIdle(app);
+    expect((await statusOf(app, stream)).status).toBe("merged");
+    expect(await nextWake(app)).toBeUndefined();
+  });
+
   it("is asked again after the interval of the policy when it did not say until when", async () => {
     const clock = handClock();
     const app = testApplication({ clock });

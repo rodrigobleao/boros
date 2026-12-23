@@ -44,15 +44,15 @@ describe("a look at the database of the work", () => {
     expect(new DatabaseCheckup("/data/boros.db").about).toBe("database");
   });
 
-  it("says that boros makes the database when there is none, and makes none", async () => {
+  it("says that the database is absent when there is none, and makes none", async () => {
     const folder = newFolder();
     const path = join(folder, "boros.db");
     expect(await look(path)).toEqual([
       {
         name: "database",
         where: path,
-        status: "ok",
-        seen: "There is no database yet: boros makes it the first time it works.",
+        status: "absent",
+        seen: "There is no database yet, so this data folder holds no installation: the first command that starts one makes it, and the others refuse the folder.",
       },
     ]);
     expect(readdirSync(folder)).toEqual([]);

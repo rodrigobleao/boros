@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   installTestProject,
   requestOf,
+  startInstallation,
   TEST_POLICY_FILE,
   type TestInstallation,
 } from "./testing/installation.ts";
@@ -24,6 +25,12 @@ const STEP_PAUSE_MS = 120;
  * is busy with other tests. The tests do not wait this long: they wait for the run to be under way.
  */
 const LONG_PAUSE_MS = 8_000;
+
+/**
+ * For how long the runtime takes no work in the test that waits for it: long enough that a boros
+ * that did not wait would end, on any machine, before the runtime takes work again.
+ */
+const HOLD_MS = 3_000;
 
 /**
  * How long after the start each run is killed. The whole run takes about a second, so these land
@@ -81,6 +88,7 @@ describe("the boros command", () => {
   it(
     "says the quota of the runtimes of its policy: the scripted one has none to read",
     () => {
+      startInstallation(installed);
       const said = boros("quota", ...withProject);
       expect(said.stdout).toBe("scripted  has no quota that boros can read\n");
       expect(said.status).toBe(0);
@@ -104,6 +112,29 @@ describe("the boros command", () => {
   );
 
   it(
+    "waits for a runtime that takes no work now when it is told to, and then delivers",
+    async () => {
+      // The script refuses the first run of the step, and takes it when it is asked again later.
+      const actions = [
+        { kind: "postpone", ms: HOLD_MS, marker: "come-back.marker" },
+        { kind: "write", path: "late.txt", content: "done\n" },
+      ];
+      const later = {
+        stream: "later",
+        intent: "Sell books in the shop.",
+        steps: [{ title: "Add the late file", script: { actions } }],
+      };
+      writeFileSync(join(installed.folder, "later.json"), JSON.stringify(later));
+      expect(boros("submit", "later.json", ...withProject).stdout).toBe("later  accepted\n");
+
+      const run = boros("run", "--wait", ...withProject);
+      expect(run.status).toBe(0);
+      expect(run.stdout).toMatch(/^later {2}merged at [0-9a-f]{10} {2}\(2 sessions, /);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     "explains how to use it when the command is missing, and fails",
     async () => {
       const result = boros();
@@ -116,6 +147,8 @@ describe("the boros command", () => {
   it(
     "refuses a request it cannot read, says why, and records nothing",
     async () => {
+      // An installation that is there: a request that cannot be read starts none, and status reads this one.
+      startInstallation(installed);
       const noIntent = { steps: [{ title: "Add the model", instructions: "Create it." }] };
       writeFileSync(join(installed.folder, "bad.json"), JSON.stringify(noIntent));
       const result = boros("submit", "bad.json", ...withProject);

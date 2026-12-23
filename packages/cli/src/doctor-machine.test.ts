@@ -171,14 +171,14 @@ describe("a look at the data folder", () => {
     expect(readdirSync(dataDir)).toEqual([]);
   });
 
-  it("is ok with a folder that is not there and can be made, and does not make it", async () => {
+  it("says that a folder that is not there and can be made is absent, and does not make it", async () => {
     const dataDir = join(made("above"), "not", "yet", "data");
     expect(await look(dataDir)).toEqual([
       {
         name: "data folder",
         where: dataDir,
-        status: "ok",
-        seen: "The data folder is not there yet and can be made: boros makes it the first time it works.",
+        status: "absent",
+        seen: "The data folder is not there: submit, run or serve would start a new installation in it, and the other commands refuse it.",
       },
     ]);
     expect(existsSync(join(root, "above", "not"))).toBe(false);

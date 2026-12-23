@@ -16,6 +16,9 @@ const LAST_WRITES_SUFFIX = "-wal";
  */
 const AS_IT_LIES = "?immutable=1";
 
+const NO_DATABASE =
+  "There is no database yet, so this data folder holds no installation: the first command that starts one makes it, and the others refuse the folder.";
+
 /**
  * The version of the tables of a database, read without changing anything. A file with no last
  * writes beside it is read as it lies, and nothing is created. One that has them is being written,
@@ -50,8 +53,8 @@ export class DatabaseCheckup implements Examinable {
   async examine(): Promise<Finding[]> {
     const about = { name: this.about, where: this.path };
     if (!existsSync(this.path)) {
-      const seen = "There is no database yet: boros makes it the first time it works.";
-      return [{ ...about, status: "ok", seen }];
+      // Absent, not ok: a folder with no database is often the wrong one named, or a volume not mounted.
+      return [{ ...about, status: "absent", seen: NO_DATABASE }];
     }
     let version: number;
     try {

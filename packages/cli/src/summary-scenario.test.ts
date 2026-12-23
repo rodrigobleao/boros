@@ -7,6 +7,7 @@ import { EXIT_OK, EXIT_USAGE } from "./constants.ts";
 import {
   installTestProject,
   requestOf,
+  startInstallation,
   TEST_POLICY_FILE,
   type TestInstallation,
 } from "./testing/installation.ts";
@@ -71,6 +72,7 @@ describe("the summary of a project, asked of the command line", () => {
   it(
     "answers one line of JSON for a program when it is asked to",
     () => {
+      startInstallation(installed);
       const asked = boros("summary", "--json", "--days", "2", ...withProject);
       expect(asked.status).toBe(EXIT_OK);
       expect(asked.stdout.trimEnd().split("\n")).toHaveLength(1);

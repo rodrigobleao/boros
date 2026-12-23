@@ -750,10 +750,10 @@ The API has no such finding: a boros that serves read its files when it started.
 A finding is data: a name that is the same every time, the project it is of when it is of one, how
 the thing is, one sentence that boros wrote, and the advice when it is wrong. `ok` is as boros needs
 it. `wrong` is what keeps boros from working or will fail a stream, and makes `boros doctor` end
-with 1. `absent` is a part that the installation does not ask for. A finding may also hold a path of
-the machine and what a program or a file said, as it said it. Those two stay on the machine: the
-command line shows them under a finding that is wrong, `--json` gives them, and the API never sends
-them.
+with 1. `absent` is a part that the installation does not ask for, or a data folder or a database that
+is not there yet. A finding may also hold a path of the machine and what a program or a file said, as
+it said it. Those two stay on the machine: the command line shows them under a finding that is wrong,
+`--json` gives them, and the API never sends them.
 
 For whoever builds a front: `GET /v1/checkup` is the set-up screen. It is one call for the whole
 installation, since most of what is looked at is of no project: group the findings by `project`, and

@@ -48,8 +48,8 @@ const ALL_OK = [
   "ok     git",
   "ok     repository (shop)",
   "--     remote (shop)",
-  "ok     data folder",
-  "ok     database",
+  "--     data folder",
+  "--     database",
   "ok     lock",
   "ok     runtime scripted",
   "--     sandbox",
@@ -70,7 +70,7 @@ describe("boros doctor, from the command line", () => {
       expect(result.status).toBe(0);
       expect(marked(result.stdout)).toEqual(ALL_OK);
       expect(result.stdout).toMatch(
-        /\n\n16 looked at: 10 ok, 0 wrong, 6 absent\. boros has what it needs here\.\n$/,
+        /\n\n16 looked at: 8 ok, 0 wrong, 8 absent\. boros has what it needs here\.\n$/,
       );
       expect(result.stdout).toContain(
         "ok     repository (shop)            The repository is there and holds the trunk main.\n",
@@ -95,8 +95,8 @@ describe("boros doctor, from the command line", () => {
         "ok     node",
         "ok     installation",
         "ok     git",
-        "ok     data folder",
-        "ok     database",
+        "--     data folder",
+        "--     database",
         "ok     lock",
         "ok     runtime scripted",
         "--     sandbox",
@@ -105,7 +105,7 @@ describe("boros doctor, from the command line", () => {
       expect(result.stdout).toContain("The project file is not a JSON document.");
       expect(result.stdout).toContain(`       at: ${join(realpathSync(installed.folder), "project.json")}\n`);
       expect(result.stdout).toMatch(
-        /1 wrong, 2 absent\. boros cannot work here until what is WRONG is put right\.\n$/,
+        /1 wrong, 4 absent\. boros cannot work here until what is WRONG is put right\.\n$/,
       );
     },
     TIMEOUT_MS,
@@ -166,7 +166,11 @@ describe("boros doctor, from the command line", () => {
 
       expect(result.status).toBe(1);
       expect(marked(result.stdout)).toEqual(
-        ALL_OK.map((line) => line.replace("ok     database", "WRONG  database")),
+        ALL_OK.map((line) =>
+          line
+            .replace("--     database", "WRONG  database")
+            .replace("--     data folder", "ok     data folder"),
+        ),
       );
       expect(result.stdout).toMatch(
         /The database is at version 99, and this boros knows version \d+: a newer boros made it/,
