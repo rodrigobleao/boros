@@ -5,12 +5,14 @@ import { DatabaseSync } from "node:sqlite";
 import { describeWorkStore } from "@boros/application/testing";
 import {
   CommandIdSchema,
+  EffectIdSchema,
   InstantSchema,
   OrganizationIdSchema,
   ProjectIdSchema,
   StreamIdSchema,
 } from "@boros/kernel";
 import { afterAll, describe, expect, it } from "vitest";
+import { MIGRATIONS } from "./schema.ts";
 import { SqliteStore } from "./sqlite-store.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "boros-store-"));
@@ -83,6 +85,20 @@ describe("the store on disk", () => {
         "insert into commands (id, stream, organization, project, disposition, issued_at) values (?, ?, ?, ?, ?, ?)",
       )
       .run("command-1", "stream-1", "acme", "shop", "accepted", 5);
+    // An effect that failed twice, with the reason that the first versions kept beside the count.
+    const waiting = { kind: "RunGates", ask: 1, purpose: "step" };
+    old
+      .prepare(
+        "insert into effects (id, stream, origin, body, failures, last_failure) values (?, ?, ?, ?, ?, ?)",
+      )
+      .run(
+        "effect-1",
+        "stream-1",
+        JSON.stringify({ organization: "acme", project: "shop" }),
+        JSON.stringify(waiting),
+        2,
+        "no disk",
+      );
     old.exec("pragma user_version = 1");
     old.close();
 
@@ -94,17 +110,66 @@ describe("the store on disk", () => {
       expect(await tx.streamsOf(origin)).toEqual(["stream-1"]);
       // The old command still counts, so it is not taken twice.
       expect(await tx.hasCommand(CommandIdSchema.parse("command-1"))).toBe(true);
+      // The effect still waits, and its failures still count: the next one is the third.
+      expect(await tx.pendingEffects()).toMatchObject([{ id: "effect-1", effect: waiting }]);
+      expect(await tx.countEffectFailure(EffectIdSchema.parse("effect-1"))).toBe(3);
     });
     store.close();
 
     const reopened = new DatabaseSync(file);
-    expect(reopened.prepare("pragma user_version").get()).toEqual({ user_version: 2 });
+    expect(reopened.prepare("pragma user_version").get()).toEqual({ user_version: 3 });
+    // Why an effect failed is no longer kept with it.
+    const columns = reopened.prepare("select name from pragma_table_info('effects')").all();
+    expect(columns.map((column) => column["name"])).toEqual([
+      "position",
+      "id",
+      "stream",
+      "origin",
+      "body",
+      "done",
+      "failures",
+    ]);
     reopened.close();
 
     // The database as it was is kept beside it, for the program that wrote it.
-    const kept = new DatabaseSync(`${file}.before-version-2`);
+    const kept = new DatabaseSync(`${file}.before-version-3`);
     expect(kept.prepare("pragma user_version").get()).toEqual({ user_version: 1 });
     expect(kept.prepare("select count(*) as events from events").get()).toEqual({ events: 1 });
+    expect(kept.prepare("select last_failure from effects").all()).toEqual([{ last_failure: "no disk" }]);
+    kept.close();
+  });
+
+  it("brings a database of the second version up to date: an effect keeps its place and its count", async () => {
+    const file = newFile();
+    const old = new DatabaseSync(file);
+    old.exec(MIGRATIONS.slice(0, 2).join("\n"));
+    const insert = old.prepare(
+      "insert into effects (id, stream, origin, body, done, failures, last_failure) values (?, ?, ?, ?, ?, ?, ?)",
+    );
+    const origin = JSON.stringify({ organization: "acme", project: "shop" });
+    const body = JSON.stringify({ kind: "RunGates", ask: 1, purpose: "step" });
+    insert.run("effect-1", "stream-1", origin, body, 1, 3, "no disk");
+    insert.run("effect-2", "stream-2", origin, body, 0, 1, "no network");
+    insert.run("effect-3", "stream-3", origin, body, 0, 0, null);
+    old.exec("pragma user_version = 2");
+    old.close();
+
+    const store = new SqliteStore(file);
+    await store.transaction(async (tx) => {
+      expect((await tx.pendingEffects()).map((pending) => pending.id)).toEqual(["effect-2", "effect-3"]);
+      expect(await tx.countEffectFailure(EffectIdSchema.parse("effect-2"))).toBe(2);
+      expect(await tx.countEffectFailure(EffectIdSchema.parse("effect-3"))).toBe(1);
+    });
+    store.close();
+
+    // The database as it was is kept beside it, with the reasons that it held.
+    const kept = new DatabaseSync(`${file}.before-version-3`);
+    expect(kept.prepare("pragma user_version").get()).toEqual({ user_version: 2 });
+    expect(kept.prepare("select last_failure from effects order by position").all()).toEqual([
+      { last_failure: "no disk" },
+      { last_failure: "no network" },
+      { last_failure: null },
+    ]);
     kept.close();
   });
 
@@ -112,7 +177,7 @@ describe("the store on disk", () => {
     const file = newFile();
     new SqliteStore(file).close();
     new SqliteStore(file).close();
-    expect(existsSync(`${file}.before-version-2`)).toBe(false);
+    expect(existsSync(`${file}.before-version-3`)).toBe(false);
   });
 
   it("writes a copy of itself that is a whole database, while it stays open", async () => {

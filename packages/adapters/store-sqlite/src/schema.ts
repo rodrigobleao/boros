@@ -76,11 +76,20 @@ create index events_of_project on events (organization, project, stream, positio
 `;
 
 /**
+ * Why an effect failed the last time is no longer kept with it. Nothing ever read it there: a
+ * stream that waits for an effect is told why in an event, and what no stream waits for is said
+ * as a trouble. How many times it failed stays, which is what decides when it is given up.
+ */
+const NO_REASON_WITH_AN_EFFECT = `
+alter table effects drop column last_failure;
+`;
+
+/**
  * Every change the tables went through, in order. A database is at the version that is the number
  * of changes applied to it, and opening it applies the ones it lacks, each in a transaction with
  * its new version. A change is never edited once it was released: a new one is added after it.
  */
-export const MIGRATIONS: readonly string[] = [FIRST_TABLES, WHO_ASKED_WHAT];
+export const MIGRATIONS: readonly string[] = [FIRST_TABLES, WHO_ASKED_WHAT, NO_REASON_WITH_AN_EFFECT];
 
 /** The version of the tables this program reads and writes. A database written by a newer one is refused. */
 export const SCHEMA_VERSION = MIGRATIONS.length;
