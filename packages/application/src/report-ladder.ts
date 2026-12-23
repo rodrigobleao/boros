@@ -37,8 +37,9 @@ type Climb = { readonly reached: Set<Rung>; on: Rung; solvedOn: Rung | undefined
  */
 class Climbs {
   readonly steps: Climb[] = [];
-  /** The new plans that were asked for, each with whether every step was committed after it. */
-  readonly replans: { solved: boolean }[] = [];
+  /** The new plans that were asked for, and how many of them had every step committed afterwards. */
+  replans = 0;
+  replansCarriedOut = 0;
   private current = new Map<number, Climb>();
 
   private at(step: number): Climb {
@@ -74,13 +75,14 @@ class Climbs {
         this.at(body.step).solvedOn = this.at(body.step).on;
         return;
       case "ReplanningStarted":
-        this.replans.push({ solved: false });
+        this.replans += 1;
         return;
       case "StreamReplanned":
         this.current = new Map();
         return;
       case "ChangeAssessed":
-        for (const replan of this.replans) replan.solved = true;
+        // Every step is committed: each new plan that was asked for so far was carried out.
+        this.replansCarriedOut = this.replans;
         return;
       default:
         return;
@@ -105,15 +107,18 @@ function rungCount(steps: readonly Climb[], rung: Rung): RungCount {
 export function ladderOf(histories: readonly (readonly StoredEvent[])[]): LadderReport {
   const climbs = histories.map(climbsOf);
   const steps = climbs.flatMap((each) => each.steps);
-  const replans = climbs.flatMap((each) => each.replans);
+  const sum = (counts: readonly number[]) => counts.reduce((total, each) => total + each, 0);
   const places = steps.flatMap((step) => [...step.reached].filter((rung) => typeof rung === "number"));
-  // The places are counted from zero, so the last one that was reached says how many there are.
-  const length = places.length === 0 ? 0 : Math.max(...places) + 1;
+  // The places are counted from zero, so the one after the last that was reached says how many there are.
+  const length = Math.max(0, ...places.map((place) => place + 1));
   const contenders = Array.from({ length }, (_, place) => rungCount(steps, place));
   return {
     attempts: rungCount(steps, "attempts"),
     rescue: rungCount(steps, "rescue"),
     contenders,
-    replan: { reached: replans.length, solved: replans.filter((replan) => replan.solved).length },
+    replan: {
+      reached: sum(climbs.map((each) => each.replans)),
+      solved: sum(climbs.map((each) => each.replansCarriedOut)),
+    },
   };
 }

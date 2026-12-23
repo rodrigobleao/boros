@@ -138,22 +138,26 @@ function handedTo(event: Granted): string {
   return `${rescue}${contender}${event.clean ? ", from the last commit that passed" : ""}`;
 }
 
+/** The step an event is about, as a person counts it. */
+function stepNamed(step: number): string {
+  return `step ${step + FIRST_STEP_NUMBER_OFFSET}`;
+}
+
 /** What an event of a diagnosis or of a new plan of what is left says. */
 function saidOfRung(event: RungEvent): string {
-  const step = "step" in event ? `step ${event.step + FIRST_STEP_NUMBER_OFFSET}` : "";
   switch (event.type) {
     case "DiagnosisStarted":
-      return `diagnosis started, ${step}, after ${event.feedback.kind}, by ${routeShown(event.route)}`;
+      return `diagnosis started, ${stepNamed(event.step)}, after ${event.feedback.kind}, by ${routeShown(event.route)}`;
     case "StepDiagnosed":
-      return `${step} diagnosed: ${oneLine(event.cause)}`;
+      return `${stepNamed(event.step)} diagnosed: ${oneLine(event.cause)}`;
     case "DiagnosisFailed":
-      return `diagnosis failed, ${step}: ${oneLine(event.why)}`;
+      return `diagnosis failed, ${stepNamed(event.step)}: ${oneLine(event.why)}`;
     case "DiagnosisPostponed":
-      return `diagnosis postponed, ${step}, ${event.runtime} until ${until(event.until)}: ${oneLine(event.why)}`;
+      return `diagnosis postponed, ${stepNamed(event.step)}, ${event.runtime} until ${until(event.until)}: ${oneLine(event.why)}`;
     case "ReplanningStarted":
-      return `planning again from ${step}, after ${event.feedback.kind}, by ${routeShown(event.route)}`;
+      return `planning again from ${stepNamed(event.step)}, after ${event.feedback.kind}, by ${routeShown(event.route)}`;
     case "StreamReplanned":
-      return `stream planned again from ${step} in ${counted(event.steps.length, "step")}: ${event.steps.map(({ title }) => oneLine(title)).join("; ")}`;
+      return `stream planned again from ${stepNamed(event.step)} in ${counted(event.steps.length, "step")}: ${event.steps.map(({ title }) => oneLine(title)).join("; ")}`;
     case "ReplanningFailed":
       return `planning again failed: ${oneLine(event.why)}`;
     case "ReplanningPostponed":

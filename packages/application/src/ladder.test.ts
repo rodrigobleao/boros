@@ -1,5 +1,6 @@
 import { InstantSchema, MS_PER_MINUTE, PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import { restingOn } from "./history.ts";
 import { nextWake, runUntilIdle } from "./run.ts";
 import { handClock } from "./testing/clocks.ts";
 import { DIAGNOSED } from "./testing/endings.ts";
@@ -115,8 +116,10 @@ describe("a step that keeps failing, under a policy that names every rung", () =
 
   it("records the diagnosis with what it cost, and tells it to the rescue with the failure, and to a contender alone", async () => {
     const app = await climbed();
-    const diagnosed = (await eventsOf(app)).find((event) => event.type === "StepDiagnosed");
-    expect(diagnosed).toEqual({ type: "StepDiagnosed", step: 0, ...DIAGNOSED, usage: app.world.usage });
+    const stored = (await historyOf(app, stream)).find((event) => event.body.type === "StepDiagnosed");
+    expect(stored?.body).toEqual({ type: "StepDiagnosed", step: 0, ...DIAGNOSED, usage: app.world.usage });
+    // What shows a diagnosis is not what a request of boros itself rests on, though both are called evidence.
+    expect(stored && restingOn(stored)).toEqual([]);
 
     const told = [
       "This step was tried before and did not pass. Someone who read that work, and wrote none, says why:",

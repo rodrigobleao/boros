@@ -81,6 +81,28 @@ describe("a step that keeps failing, under a policy that names every rung", () =
     ]);
   });
 
+  it("is asked of the step the stream is at, and of no other step of its plan", () => {
+    const first = told(EVERY_RUNG, planned(EVERY_RUNG, TWO_STEPS), start, gaveUp, start, gaveUp);
+    expect(effectsOfTurn(first)).toMatchObject([
+      { kind: "DiagnoseStep", step: 0, title: "Add the file", instructions: "Write it.", steps: 2 },
+    ]);
+    const second = told(
+      EVERY_RUNG,
+      planned(EVERY_RUNG, TWO_STEPS),
+      start,
+      ran,
+      passed,
+      sealed,
+      start,
+      gaveUp,
+      start,
+      gaveUp,
+    );
+    expect(effectsOfTurn(second)).toMatchObject([
+      { kind: "DiagnoseStep", step: 1, title: "Use the file", instructions: "Call it.", steps: 2 },
+    ]);
+  });
+
   it("goes to the rescue with the diagnosis, in a clean workspace and with no session to pick up", () => {
     const handed = told(EVERY_RUNG, failing.after, diagnosed);
     expect(handed.events).toMatchObject([

@@ -63,8 +63,10 @@ function laterTold(plan: Plan, failed: number): string {
  */
 export function replanBriefOf(input: ReplanBriefInput): string {
   const { intent, plan, step, gates, guidance, feedback, diagnosis } = input;
-  const failed = plan[step];
-  const asked = failed ? `${failed.title}\n${clipTo(failed.instructions, MAX_FAILED_STEP_CHARS)}` : "";
+  // The first of the steps that are left is the one that failed.
+  const [asked] = plan
+    .slice(step)
+    .map(({ title, instructions }) => `${title}\n${clipTo(instructions, MAX_FAILED_STEP_CHARS)}`);
   const checks = gates.length === 0 ? NO_CHECKS : [CHECKS, ...commandsOf(gates)].join("\n");
   const sealed =
     step === 0

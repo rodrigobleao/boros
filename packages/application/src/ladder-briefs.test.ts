@@ -130,18 +130,22 @@ describe("the brief of a diagnosis", () => {
     expect(told).not.toContain("What was tried");
   });
 
+  it("leaves no gap where it has nothing to say: with no attempt on record, the failure follows the checks", () => {
+    const told = diagnoseBriefOf(failing);
+    expect(told).toContain("- tests: `pnpm test`\n\nThe last attempt at this step stopped and said:");
+    expect(told).not.toContain("\n\n\n");
+  });
+
   it("says so when the project has no check", () => {
     const told = diagnoseBriefOf({ ...failing, gates: [] });
     expect(told).toContain("\n\nNo automatic check runs on this step.\n\n");
     expect(told).not.toContain("these checks run");
   });
 
-  it("says in one line how each attempt ended, whatever stopped it", () => {
+  it("says in one line how each attempt ended: what its run said, or which check refused its work", () => {
     const attempts: FailedAttempt[] = [
-      { attempt: 1, by: "fake", failure: { kind: "run_failed", why: "no schema" } },
-      { attempt: 2, by: "fake/strong", failure: { kind: "gate_failed", gate: "lint", detail: "x" } },
-      { attempt: 3, by: "fake", failure: { kind: "review_rejected", findings: [finding] } },
-      { attempt: 4, by: "fake", failure: { kind: "conflict" } },
+      { attempt: 1, by: "fake", stopped: { kind: "run_failed", why: "no schema" } },
+      { attempt: 2, by: "fake/strong", stopped: { kind: "gate_failed", gate: "lint" } },
     ];
     expect(diagnoseBriefOf({ ...failing, attempts })).toContain(
       [
@@ -149,8 +153,6 @@ describe("the brief of a diagnosis", () => {
         "What was tried:",
         "- Attempt 1, by fake: it stopped and said: no schema",
         "- Attempt 2, by fake/strong: the check lint refused its work",
-        "- Attempt 3, by fake: a review found problems in its work",
-        "- Attempt 4, by fake: the trunk took other work that changed the same lines",
         "",
         "The last attempt at this step stopped",
       ].join("\n"),

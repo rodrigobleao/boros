@@ -3,7 +3,6 @@ import {
   addUsage,
   type CommandId,
   evolve,
-  type Feedback,
   type Finding,
   NO_USAGE,
   type Route,
@@ -75,14 +74,21 @@ function nameOf({ runtime, model }: Route): string {
 /** Who carried out the last run of a step, as the commit of the step will say: the runtime and its model. */
 export function madeBy(history: readonly StoredEvent[], step: number): string | undefined {
   const started = history.findLast((event) => event.body.type === "RunStarted" && event.body.step === step);
-  return started?.body.type === "RunStarted" ? nameOf(started.body.route) : undefined;
+  if (started?.body.type !== "RunStarted") return undefined;
+  return nameOf(started.body.route);
 }
 
-/** An attempt at a step that was not enough: which one, who made it, and what stopped it. */
+/**
+ * An attempt at a step that was not enough: which one, who made it, and what stopped it. Either its
+ * run gave up and said why, or a gate refused its work. What the gate printed is not kept here: the
+ * last failure of a step is told whole by the stream itself.
+ */
 export type FailedAttempt = {
   readonly attempt: number;
   readonly by: string;
-  readonly failure: Feedback;
+  readonly stopped:
+    | { readonly kind: "run_failed"; readonly why: string }
+    | { readonly kind: "gate_failed"; readonly gate: string };
 };
 
 /**
@@ -99,10 +105,9 @@ export function failedAttempts(history: readonly StoredEvent[], step: number): F
       run = body.step === step ? { attempt: body.attempt, by: nameOf(body.route) } : undefined;
     }
     if (!run) continue;
-    if (body.type === "RunFailed") failed.push({ ...run, failure: { kind: "run_failed", why: body.why } });
-    if (body.type === "GatesFailed") {
-      failed.push({ ...run, failure: { kind: "gate_failed", gate: body.gate, detail: body.detail } });
-    }
+    if (body.type === "RunFailed") failed.push({ ...run, stopped: { kind: "run_failed", why: body.why } });
+    if (body.type === "GatesFailed")
+      failed.push({ ...run, stopped: { kind: "gate_failed", gate: body.gate } });
   }
   return failed;
 }

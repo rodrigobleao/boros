@@ -103,6 +103,19 @@ describe("a stream that is opened with an intent alone", () => {
     expect(selectStartable(snapshots, TEST_POLICY, instantAt(60))).toEqual([StreamIdSchema.parse("books")]);
   });
 
+  it("is not taken up again to be planned with nothing left to spend, and is with a cent left", () => {
+    const tight = PolicySchema.parse({ ...TEST_POLICY, budget: { streamUsd: 1 } });
+    const failedFor = (costMicroUsd: number) =>
+      told(started(opened(tight), tight).after, noPlan, tight, { ...NO_USAGE, costMicroUsd }).after;
+    const broke = failedFor(1_000_000);
+    expect(broke).toMatchObject({ status: "parked", reason: "budget_exhausted", at: { status: "queued" } });
+    expect(apply(broke, { type: "ResumeStream" }, tight).events).toEqual([]);
+
+    const cancelled = apply(failedFor(999_999), { type: "CancelStream" }, tight).after;
+    expect(cancelled).toMatchObject({ status: "parked", at: { status: "queued" } });
+    expect(apply(cancelled, { type: "ResumeStream" }, tight).events).toEqual([{ type: "StreamResumed" }]);
+  });
+
   it("is parked when its planning spent what the stream may spend", () => {
     const tight = PolicySchema.parse({ ...TEST_POLICY, budget: { streamUsd: 1 } });
     const costly = { ...NO_USAGE, costMicroUsd: 1_500_000 };

@@ -14,6 +14,7 @@ export type StreamSnapshot = {
  * plan or its review.
  */
 function holdOf(state: StreamState): Hold | undefined {
+  // unobservable: only the types need the question, since a state that waits for no runtime has no hold to read.
   return "hold" in state ? state.hold : undefined;
 }
 

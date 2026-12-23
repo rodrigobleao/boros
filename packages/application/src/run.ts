@@ -15,6 +15,7 @@ import type { Application, Origin, PendingEffect, WorkTransaction } from "./port
 
 /** The instant before which an effect is not carried out, when it has one. */
 function dueAt(pending: PendingEffect): Instant | undefined {
+  // unobservable: only the types need the question, since an effect that waits for no instant has none to read.
   return "notBefore" in pending.effect ? pending.effect.notBefore : undefined;
 }
 

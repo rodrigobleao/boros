@@ -32,23 +32,19 @@ const ANSWER =
   "Answer with the cause, in a sentence or two; the evidence, which is what you read or ran that shows it; and the advice for whoever tries the step next.";
 
 /** How one attempt ended, in one line: the whole of the last failure is told apart. */
-function ended(failure: Feedback): string {
-  switch (failure.kind) {
+function ended(stopped: FailedAttempt["stopped"]): string {
+  switch (stopped.kind) {
     case "run_failed":
-      return `it stopped and said: ${failure.why}`;
+      return `it stopped and said: ${stopped.why}`;
     case "gate_failed":
-      return `the check ${failure.gate} refused its work`;
-    case "review_rejected":
-      return "a review found problems in its work";
-    case "conflict":
-      return "the trunk took other work that changed the same lines";
+      return `the check ${stopped.gate} refused its work`;
   }
 }
 
 function tried(attempts: readonly FailedAttempt[]): string {
   if (attempts.length === 0) return "";
   const lines = attempts.map(
-    ({ attempt, by, failure }) => `- Attempt ${attempt}, by ${by}: ${ended(failure)}`,
+    ({ attempt, by, stopped }) => `- Attempt ${attempt}, by ${by}: ${ended(stopped)}`,
   );
   return ["What was tried:", ...lines].join("\n");
 }

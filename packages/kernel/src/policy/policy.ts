@@ -224,7 +224,8 @@ export type Hands = { readonly rescued: boolean; readonly contender: number | un
  */
 export function routeOf(policy: Policy, hands: Hands): Route {
   const { implement, rescue, compete } = policy.routes;
-  const contender = hands.contender === undefined ? undefined : compete[hands.contender];
+  // No place is the place of a stream that no contender holds, or of one whose contender the policy no longer names.
+  const contender = compete.find((_, place) => place === hands.contender);
   return contender ?? (hands.rescued ? (rescue ?? implement) : implement);
 }
 

@@ -241,12 +241,12 @@ function wantedAfter(after: StreamState, event: StreamEvent): Wanted[] {
       return afterGates(after, event.purpose);
     case "GatesAskedAgain":
       return [{ kind: "RunGates", purpose: event.purpose }];
+    // A stream that climbs to a rung that only asks, or is told to wait there, asks as its status says.
     case "DiagnosisStarted":
     case "DiagnosisPostponed":
-      return diagnosisOf(after);
     case "ReplanningStarted":
     case "ReplanningPostponed":
-      return replanningOf(after);
+      return asBefore(after);
     case "StepSealed":
       return after.status === "assessing" ? [{ kind: "AssessChange", head: after.head }] : [];
     case "ChangeAssessed":
