@@ -29,14 +29,28 @@ describe("a text", () => {
     ]);
   });
 
-  it("is not cut where only marks would go, and not tried when it holds only marks or nothing", () => {
+  it("is not cut where only marks would go, and not tried when it holds only spaces or nothing", () => {
     expect(after('const x = ". Cost:";')).toEqual(['const x = ".";']);
-    expect(after(`const x = \`${value("a")}, ${value("b")}!\`;`)).toEqual([]);
-    expect(after('const x = ", ";')).toEqual([]);
     expect(after('const x = "";')).toEqual([]);
     expect(after('const x = "   ";')).toEqual([]);
     // One letter is enough for it to say something.
     expect(after('const x = "a,";')).toEqual(['const x = "";']);
+  });
+
+  it("of marks only is emptied whole, also between the values of a text", () => {
+    expect(after('const x = ", ";')).toEqual(['const x = "";']);
+    expect(after('const parts = path.split("/");')).toEqual(['const parts = path.split("");']);
+    expect(
+      tried('const a = b;\nconst parts = path.split("/");', [2]).map(({ line, kind }) => `${line} ${kind}`),
+    ).toEqual(["2 text"]);
+    expect(tried(`const x = \`${value("a")}, ${value("b")}!\`;`).map((mutant) => mutant.shown)).toEqual([
+      'the text "," emptied',
+      'the text "!" emptied',
+    ]);
+    expect(after(`const x = \`${value("a")}, ${value("b")}!\`;`)).toEqual([
+      `const x = \`${value("a")}${value("b")}!\`;`,
+      `const x = \`${value("a")}, ${value("b")}\`;`,
+    ]);
   });
 
   it("is not a value where it names a member, a module to load or an order to the compiler", () => {

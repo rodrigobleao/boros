@@ -96,15 +96,11 @@ const TEXT = new Set<SyntaxKind>([
 ]);
 
 /**
- * Values that stand for nothing. One of these after `??` is there because the compiler asks what
- * happens when a value is missing, also where it never is: no test can make it missing.
+ * The value that is used when another is missing, left out: `a ?? b` as `a`. An empty one is tried
+ * too: where no test can make the value missing, the line says so, or its type is made to say it.
  */
-const EMPTY = new Set(['""', "''", "``", "0", "[]", "{}", "undefined", "null", "false"]);
-
-/** The value that is used when another is missing, left out: `a ?? b` as `a`. */
 function withoutDefault({ node, source }: Site): Change[] {
   if (!isBinaryExpression(node) || node.operatorToken.kind !== SyntaxKind.QuestionQuestionToken) return [];
-  if (EMPTY.has(codeOf(source, node.right).replaceAll(/\s+/g, ""))) return [];
   const start = startOf(source, node);
   const kept = codeOf(source, node.left);
   const shown = `\`${clip(codeOf(source, node))}\` as \`${clip(kept)}\``;

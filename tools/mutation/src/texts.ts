@@ -62,16 +62,25 @@ function stretchesOf(node: Node, source: Source): Stretch[] {
   return [head, ...rest];
 }
 
+/** A mark that is not a space: what a text that says no word may still hold, such as the `/` of a path. */
+const MARK = /\S/;
+
 /**
  * The wrong changes to one stretch of text. A single word is taken away. Longer text is cut in
  * two, and each half is tried without the other: a test that looks for a few words of a message
  * still passes when the other half is gone, and that is what this shows. A cut that takes away
- * only marks, such as a comma, is not tried: it says too little to be worth a test.
+ * only marks, such as a comma, is not tried: it says too little to be worth a test. A text that is
+ * only marks, such as the `/` that a path is split at, is emptied whole.
  */
 function cuts(source: Source, { from, to }: Stretch): Change[] {
   const text = source.text.slice(from, to);
-  const words = [...text.matchAll(WORD)];
   const quoted = `"${clip(text)}"`;
+  if (!SAYS_SOMETHING.test(text) && MARK.test(text)) {
+    return [
+      { kind: "text", start: from, end: to, replacement: "", at: from, shown: `the text ${quoted} emptied` },
+    ];
+  }
+  const words = [...text.matchAll(WORD)];
   const cut = (start: number, end: number, kept: string): Change[] => {
     if (!SAYS_SOMETHING.test(source.text.slice(start, end))) return [];
     const shown = kept === "" ? `the text ${quoted} emptied` : `the text ${quoted} cut to "${clip(kept)}"`;

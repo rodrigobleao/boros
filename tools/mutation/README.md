@@ -184,11 +184,14 @@ wrong change, and two in a small change: with more, the change is refused.
 
 - **The wrong changes it makes.** A condition taken as always true and as always false. A limit moved
   by one (`<` for `<=`), `===` for `!==`, `&&` for `||`, `+` for `-`, `*` for `/`, a `!` left out, `true`
-  for `false`, `a ?? b` as `a`. A statement left out: a call, a `throw`. The last argument of a call,
-  a field of an object and an entry of a list left out. A `case` of a switch left out with its body,
-  and each of several labels that share a body left out alone. A text cut in half, or emptied when it
-  is one word. It makes no other: it does not change numbers, it does not swap two arguments, and it
-  does not touch types.
+  for `false`, `a ?? b` as `a`, whatever `b` is. A statement left out: a call, a `throw`. The last
+  argument of a call, a field of an object and an entry of a list left out. A `case` of a switch left
+  out with its body, and each of several labels that share a body left out alone. A constraint of a
+  schema of zod left out (`.min(1)`, `.regex(ID)`, `.refine(...)`), and `z.strictObject` as
+  `z.object`. The `^` or the `$` of a pattern left out, and a class of it turned around (`[a]` for
+  `[^a]`, `\d` for `\D`). A text cut in half, emptied when it is one word, and emptied when it is only
+  marks, such as `"/"`. It makes no other: it does not change numbers, it does not swap two arguments,
+  and it does not touch types.
 - **What it does not try.** Lines that the change did not touch. Tests, declarations of types, what
   `notTried` names, and every file outside `sources`. Code that is not in a `.ts` file. More than 600
   wrong changes in one round, unless `--most` says otherwise: the rest is counted and said.

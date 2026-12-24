@@ -56,11 +56,10 @@ describe("a sign between two values", () => {
     expect(after('const x = a ?? "none";', "logic")).toEqual(["const x = a;"]);
   });
 
-  it("keeps a stand-in that is empty: the compiler asks for it also where nothing is ever missing", () => {
+  it("leaves out a stand-in that is empty as well: a test may make the value missing", () => {
     for (const empty of ['""', "''", "``", "0", "[]", "{}", "{ }", "undefined", "null", "false"]) {
-      expect(after(`const x = a ?? ${empty};`, "logic")).toEqual([]);
+      expect(after(`const x = a ?? ${empty};`, "logic")).toEqual(["const x = a;"]);
     }
-    expect(after("const x = a ?? 1;", "logic")).toEqual(["const x = a;"]);
   });
 
   it("takes more for less, in sums and products and where a value is changed in place", () => {

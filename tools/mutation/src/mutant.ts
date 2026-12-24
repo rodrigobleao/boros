@@ -14,6 +14,8 @@ export type MutantKind =
   | "field"
   | "element"
   | "case"
+  | "schema"
+  | "pattern"
   | "text";
 
 /** A wrong change to a file: a piece of its text, and what stands in its place. */
