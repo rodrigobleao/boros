@@ -7,6 +7,7 @@ import { changedLines } from "./patch.ts";
 import { type Round, tryAll, type Ways } from "./round.ts";
 import { settingsOf } from "./settings.ts";
 import { addingAll, makeBare, makeShop, namesCode, namesTest, PRICE, PRICE_TEST } from "./testing/shop.ts";
+import { verdictOf } from "./verdict.ts";
 
 /** A round runs a real test runner a few dozen times. */
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
@@ -85,6 +86,31 @@ describe("a round of wrong changes, with a real test runner", () => {
       'Not noticed: packages/shop/src/price.ts:15 the text "never called" cut to "called"',
       'Not noticed: packages/shop/src/price.ts:15 the text "never called" cut to "never"',
     ]);
+  });
+
+  it("refuses a case that a change adds when no test drives a value through it", async () => {
+    const code = `export function legs(animal: string): number {
+  switch (animal) {
+    case "cat":
+      return 4;
+    case "bird":
+      return 2;
+  }
+  return 0;
+}
+`;
+    const test = `import { expect, it } from "vitest";
+import { legs } from "./price.ts";
+it("counts the legs of a cat", () => { expect(legs("cat")).toBe(4); });
+`;
+    const { round } = await roundIn(bare(code, { [PRICE_TEST]: test }));
+    expect(resultsOf(round)).toEqual({
+      '3 `case "cat": return 4;` left out': "noticed",
+      '3 the text "cat" emptied': "noticed",
+      '5 `case "bird": return 2;` left out': "unnoticed",
+      '5 the text "bird" emptied': "unnoticed",
+    });
+    expect(verdictOf({ ...round, excused: [], lines: 2, notTried: 0 }).passes).toBe(false);
   });
 
   it("waits for a run on a wrong change as many times as the tests took on the right code, when that is more", async () => {

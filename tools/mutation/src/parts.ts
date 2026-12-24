@@ -1,6 +1,10 @@
 import {
+  type CaseClause,
+  type CaseOrDefaultClause,
   isArrayLiteralExpression,
   isCallExpression,
+  isCaseBlock,
+  isDefaultClause,
   isExpressionStatement,
   isNewExpression,
   isObjectLiteralExpression,
@@ -96,4 +100,56 @@ export function fields({ node, source }: Site): Change[] {
 export function elements({ node, source }: Site): Change[] {
   if (!isArrayLiteralExpression(node)) return [];
   return placed([...node.elements]).map((one) => without(source, one, "element", "the list"));
+}
+
+/** The `case` labels of a switch that share one body: the first of them, and the one that holds the body. */
+type SharedBody = {
+  readonly labels: readonly CaseClause[];
+  readonly first: CaseClause;
+  readonly body: CaseClause;
+};
+
+/** The bodies of a switch, each with its labels. One that `default` takes too is left out: a label beside it changes nothing. */
+function labelsSharingEachBody(clauses: readonly CaseOrDefaultClause[]): SharedBody[] {
+  const bodies: SharedBody[] = [];
+  let waiting: CaseClause[] = [];
+  let withDefault = false;
+  for (const clause of clauses) {
+    if (isDefaultClause(clause)) {
+      withDefault = clause.statements.length === 0;
+      waiting = [];
+      continue;
+    }
+    waiting.push(clause);
+    if (clause.statements.length === 0) continue;
+    const [first = clause] = waiting;
+    if (!withDefault) bodies.push({ labels: waiting, first, body: clause });
+    waiting = [];
+    withDefault = false;
+  }
+  return bodies;
+}
+
+function labelLeftOut(source: Source, label: CaseClause): Change {
+  const start = startOf(source, label);
+  const end = label.statements.pos;
+  const shown = `\`${clip(source.text.slice(start, end))}\` left out of the labels that share a body`;
+  return { kind: "case", start, end, replacement: "", at: start, shown };
+}
+
+function bodyLeftOut(source: Source, { labels, first, body }: SharedBody): Change[] {
+  const start = startOf(source, first);
+  const shown = `\`${clip(source.text.slice(start, body.end))}\` left out`;
+  const whole: Change = { kind: "case", start, end: body.end, replacement: "", at: start, shown };
+  if (labels.length === 1) return [whole];
+  return [whole, ...labels.map((label) => labelLeftOut(source, label))];
+}
+
+/**
+ * A `case` of a switch left out, with its body, and each of several labels that share one body
+ * left out alone. It asks for the test that drives that value through the switch.
+ */
+export function cases({ node, source }: Site): Change[] {
+  if (!isCaseBlock(node)) return [];
+  return labelsSharingEachBody([...node.clauses]).flatMap((shared) => bodyLeftOut(source, shared));
 }
