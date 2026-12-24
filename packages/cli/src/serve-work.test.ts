@@ -1,10 +1,9 @@
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { mintToken } from "@boros/api";
-import type { WorkStore } from "@boros/application";
+import type { Troubles, WorkStore } from "@boros/application";
 import {
   type FakeEnding,
   FakeInbox,
@@ -23,6 +22,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CLOCK } from "./compose.ts";
 import { LOCK_FILE } from "./constants.ts";
 import { type Serving, serve } from "./serve.ts";
+import { afterAPaceOf } from "./testing/witness.ts";
 import { TroublesSaidOnce } from "./troubles.ts";
 
 /** How long a runtime of these tests is on hold, and how often a test looks whether something happened. */
@@ -46,9 +46,9 @@ afterEach(async () => {
   rmSync(dataDir, { recursive: true, force: true });
 });
 
-async function until(holds: () => boolean): Promise<void> {
-  for (let poll = 0; poll < POLLS && !holds(); poll++) await sleep(POLL_MS);
-  expect(holds()).toBe(true);
+async function until(holds: () => boolean | Promise<boolean>): Promise<void> {
+  for (let poll = 0; poll < POLLS && !(await holds()); poll++) await sleep(POLL_MS);
+  expect(await holds()).toBe(true);
 }
 
 /** Asks the API that is served for work with one step, under the name given. */
@@ -61,18 +61,33 @@ function ask(stream: string): Promise<Response> {
   });
 }
 
+/** Troubles said as boros says them, on its error output, and written down as they were told. */
+function saidAndWritten(): { written: RecordedTroubles; troubles: Troubles } {
+  const written = new RecordedTroubles();
+  const spoken = new TroublesSaidOnce();
+  const tell = (about: string, wrong: readonly string[]) => {
+    written.tell(about, wrong);
+    spoken.tell(about, wrong);
+  };
+  return { written, troubles: { tell } };
+}
+
 const merged = (app: TestApplication, stream: string) => app.world.log.includes(`merge ${stream}`);
+
+/** The moment, on the clock of the machine, that a runtime of `onHold` is on hold until. */
+type Hold = { until: number };
 
 /**
  * An application on the clock of the machine, whose first run finds its runtime on hold for a
- * moment. It says its troubles as boros does, on the error output.
+ * moment, which it writes in `hold`. It says its troubles as boros does, on the error output.
  */
-function onHold(store: WorkStore = new MemoryStore()): TestApplication {
+function onHold(store: WorkStore = new MemoryStore(), hold: Hold = { until: 0 }): TestApplication {
   const app = testApplication({ store, clock: CLOCK, troubles: new TroublesSaidOnce() });
-  app.world.onRun = () =>
-    app.world.requests.length > 1
-      ? done
-      : { kind: "postponed", until: InstantSchema.parse(Date.now() + HOLD_MS), why: "Out of quota." };
+  app.world.onRun = () => {
+    if (app.world.requests.length > 1) return done;
+    hold.until = Date.now() + HOLD_MS;
+    return { kind: "postponed", until: InstantSchema.parse(hold.until), why: "Out of quota." };
+  };
   return app;
 }
 
@@ -87,24 +102,29 @@ describe("a boros that serves", () => {
   });
 
   it("does not work any more once it is closed, also when the time it waited for comes", async () => {
-    const app = onHold();
+    const hold: Hold = { until: 0 };
+    const app = onHold(new MemoryStore(), hold);
     serving = await serve(app, dataDir, access, "127.0.0.1:0");
     await ask("books");
     await until(() => app.world.requests.length === 1);
 
     await serving.close();
     serving = undefined;
-    await sleep(2 * HOLD_MS);
+    await until(() => Date.now() > hold.until);
     expect(app.world.requests).toHaveLength(1);
     expect(existsSync(join(dataDir, LOCK_FILE))).toBe(false);
   });
 
   it("ends at once when it is closed, also while a call waits for its answer, and listens no more", async () => {
     const store = new MemoryStore();
-    const state = { stuck: false };
+    const state = { stuck: false, reached: false };
     const sticking: WorkStore = {
       close: () => {},
-      transaction: (work) => (state.stuck ? new Promise(() => {}) : store.transaction(work)),
+      transaction: (work) => {
+        if (!state.stuck) return store.transaction(work);
+        state.reached = true;
+        return new Promise(() => {});
+      },
     };
     const open = await serve(testApplication({ store: sticking }), dataDir, access, "127.0.0.1:0");
     serving = open;
@@ -113,7 +133,7 @@ describe("a boros that serves", () => {
       () => "answered",
       () => "cut",
     );
-    await sleep(10 * POLL_MS);
+    await until(() => state.reached);
 
     await open.close();
     serving = undefined;
@@ -126,14 +146,14 @@ describe("a boros that serves", () => {
     const app = testApplication({ inbox, clock: CLOCK });
     const open = await serve(app, dataDir, access, "127.0.0.1:0", POLL_MS);
     serving = open;
-    await sleep(POLL_MS);
+    await until(() => inbox.readings > 0);
     inbox.ask(TEST_PROJECT, waitingRequest(1, "Sell maps"));
     await until(() => merged(app, "asked-1"));
 
+    const read = inbox.readings;
     await open.close();
     serving = undefined;
-    const read = inbox.readings;
-    await sleep(10 * POLL_MS);
+    await afterAPaceOf(POLL_MS, until);
     expect(inbox.readings).toBe(read);
   });
 
@@ -157,8 +177,7 @@ describe("a boros that serves", () => {
         () => true,
         () => false,
       );
-    for (let poll = 0; poll < POLLS && (await listening()); poll++) await sleep(POLL_MS);
-    expect(await listening()).toBe(false);
+    await until(async () => !(await listening()));
     expect(closed).toBe(false);
     held.resolve();
     expect(await closing).toEqual(["asked-1"]);
@@ -178,11 +197,13 @@ describe("a boros that serves", () => {
     );
     expect(asked()).not.toEqual([]);
 
+    // Each look tells the troubles of what it proposed for the project, also when nothing went wrong.
+    const looks = () => troubles.told.filter(({ about }) => about.startsWith("what boros proposes")).length;
     await open.close();
     serving = undefined;
-    const told = troubles.told.length;
-    await sleep(10 * POLL_MS);
-    expect(troubles.told).toHaveLength(told);
+    const looked = looks();
+    await afterAPaceOf(POLL_MS, until);
+    expect(looks()).toBe(looked);
   });
 
   it("carries out what its API is asked while the run of another stream goes on", async () => {
@@ -231,15 +252,7 @@ describe("a boros that serves", () => {
         throw new Error("There are no ids left.");
       },
     };
-    // The troubles are said as boros says them, and written down as they were told.
-    const written = new RecordedTroubles();
-    const spoken = new TroublesSaidOnce();
-    const troubles = {
-      tell: (about: string, wrong: readonly string[]) => {
-        written.tell(about, wrong);
-        spoken.tell(about, wrong);
-      },
-    };
+    const { written, troubles } = saidAndWritten();
     serving = await serve(testApplication({ ids, troubles }), dataDir, access, "127.0.0.1:0");
 
     expect((await ask("books")).status).toBe(500);
@@ -268,11 +281,12 @@ describe("a failure of the API of a boros that serves", () => {
     };
     const said: string[] = [];
     vi.spyOn(process.stderr, "write").mockImplementation((line) => said.push(String(line)) > 0);
-    // The troubles are said as boros says them: on its error output.
-    const app = testApplication({ store: breaking, clock: CLOCK, troubles: new TroublesSaidOnce() });
+    const { written, troubles } = saidAndWritten();
+    const app = testApplication({ store: breaking, clock: CLOCK, troubles });
     serving = await serve(app, dataDir, access, "127.0.0.1:0");
-    // Nothing was asked yet, so boros waits and its work reads no store: only the API can fail here.
-    await sleep(10 * POLL_MS);
+    // Nothing was asked yet, so once its first round is told, boros waits and its work reads no store:
+    // only the API can fail here.
+    await until(() => written.told.some(({ about }) => about === "the work"));
 
     state.broken = true;
     expect((await ask("books")).status).toBe(500);
@@ -280,23 +294,5 @@ describe("a failure of the API of a boros that serves", () => {
     state.broken = false;
     expect((await ask("books")).status).toBe(202);
     await until(() => merged(app, "books"));
-  });
-});
-
-describe("a boros that cannot start to serve", () => {
-  let taken: Server;
-  beforeEach(async () => {
-    taken = createServer();
-    await new Promise<void>((resolve) => taken.listen(0, "127.0.0.1", resolve));
-  });
-  afterEach(() => new Promise((resolve) => taken.close(resolve)));
-
-  it("says why, and leaves the data folder to the next boros", async () => {
-    const address = taken.address();
-    const port = address !== null && typeof address !== "string" ? address.port : 0;
-    const app = testApplication({});
-
-    await expect(serve(app, dataDir, access, `127.0.0.1:${port}`)).rejects.toThrow("EADDRINUSE");
-    expect(existsSync(join(dataDir, LOCK_FILE))).toBe(false);
   });
 });

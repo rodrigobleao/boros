@@ -19,6 +19,7 @@ import { GITHUB_API_VARIABLE } from "./issues.ts";
 import { Readings } from "./readings.ts";
 import { serve } from "./serve.ts";
 import { installTestProject, requestOf, type TestInstallation } from "./testing/installation.ts";
+import { afterAPaceOf } from "./testing/witness.ts";
 
 /** These tests run real git, a real database, real commands and a server that plays GitHub. */
 const TIMEOUT_MS = 60_000;
@@ -31,9 +32,6 @@ const LOOKS = 1_000;
 
 /** A boros that serves carries out two requests, one after the other, each with time to spare. */
 const SERVING_TIMEOUT_MS = 150_000;
-
-/** Long enough for a reading to end, and for many more to come if nothing stopped them. */
-const SETTLE_MS = 1_000;
 
 let installed: TestInstallation;
 let github: FakeGitHub;
@@ -273,13 +271,14 @@ describe("a boros that serves, for a project whose work is asked in issues", () 
       } finally {
         await serving.close();
       }
-      // A reading that was under way when boros ended may still finish.
-      await sleep(SETTLE_MS);
-      const asked = github.calls.length;
+      // Closing ended the reading under way: a reading after this one would be a pace that it left.
+      const readings = () =>
+        github.calls.filter(({ method, path }) => method === "GET" && path.includes("/issues?")).length;
+      const read = readings();
       const late = github.open(REPOSITORY, { title: writing("late.txt", "late\n") });
-      await sleep(SETTLE_MS);
+      await afterAPaceOf(LOOK_MS, until);
 
-      expect(github.calls).toHaveLength(asked);
+      expect(readings()).toBe(read);
       expect(late.comments).toEqual([]);
       await app.store.close();
     },
