@@ -16,6 +16,7 @@
     "rules": "node tools/verify/src/cli.ts",
     "test": "node tools/verify/src/outside-a-run.ts && vitest run",
     "mutation": "node tools/mutation/src/cli.ts",
+    "sweep": "node tools/sweep/src/cli.ts",
     "check:dependencies": "pnpm audit --audit-level high",
     "sbom": "pnpm sbom --sbom-format cyclonedx --sbom-type application --out sbom.cdx.json"
   },

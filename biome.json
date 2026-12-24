@@ -164,6 +164,19 @@
       }
     },
     {
+      "includes": ["tools/sweep/**", "!**/*.test.ts", "!**/testing/**"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noExcessiveLinesPerFunction": {
+              "level": "off",
+              "options": { "maxLines": 40, "skipBlankLines": true }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": ["tools/verify/**", "!**/*.test.ts", "!**/testing/**"],
       "linter": {
         "rules": {

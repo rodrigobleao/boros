@@ -438,6 +438,18 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
 
+  tools/sweep:
+    dependencies:
+      '@boros/verify':
+        specifier: workspace:*
+        version: link:../verify
+      typescript:
+        specifier: 7.1.2
+        version: 7.1.2
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+
   tools/verify:
     dependencies:
       '@boros/kernel':

@@ -17,6 +17,7 @@ function listPackageFoldersOfRepository(): string[] {
 describe("the planned order of the sweep", () => {
   it("goes from what nothing depends on to what everything depends on, the smallest first among equals", () => {
     expect(PLANNED_SWEEP_ORDER).toEqual([
+      "tools/sweep/",
       "tools/verify/",
       "lint-rules/",
       "vitest.config.ts",
