@@ -1,5 +1,6 @@
 import { commentFindings } from "./checks/comments.ts";
 import { canFileDeclareTests } from "./checks/file-kinds.ts";
+import { functionBodyTakenFindings } from "./checks/function-bodies.ts";
 import { functionNameFindings, functionNameTakenFindings } from "./checks/function-names.ts";
 import { BIOME_CONFIGURATION_PATH, functionSizeListFindings } from "./checks/function-size-list.ts";
 import { anchorsOfMarkdownHeadings, MEASUREMENTS_PATH } from "./checks/measurement-anchors.ts";
@@ -46,6 +47,7 @@ function findingsOfSweptCode(repository: RepositoryFiles, sweptPathPrefixes: rea
       ),
       ...sweptFiles.flatMap(functionNameFindings),
       ...functionNameTakenFindings(sweptFiles),
+      ...functionBodyTakenFindings(sweptFiles),
     ];
   });
 }

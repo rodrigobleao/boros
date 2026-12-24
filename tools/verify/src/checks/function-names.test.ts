@@ -1,6 +1,15 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { startTypeScriptParser } from "../typescript-parser.ts";
-import { functionNameFindings, MAX_FUNCTION_NAME_WORDS } from "./function-names.ts";
+import {
+  functionNameFindings,
+  MAX_FUNCTION_NAME_WORDS,
+  ONE_WORD_NAMES_OF_THE_VOCABULARY,
+} from "./function-names.ts";
+
+const GLOSSARY_PATH = join(import.meta.dirname, "..", "..", "..", "..", "docs", "glossary.md");
+const HEADING_OF_TERM = /^## (\S+)$/;
 
 const parser = startTypeScriptParser();
 afterAll(() => parser.stopCompiler());
@@ -234,5 +243,55 @@ describe("a parameter named for no thing", () => {
     const text = "function openGate(path: string, { at, of }: Place, [it]: string[]) {}\n";
 
     expect(nameRulesRefusedIn(text)).toEqual([]);
+  });
+});
+
+describe("a function name of one word", () => {
+  it("is refused in a source file, and the refusal says what a name must say", () => {
+    const text = "export function clip(text: string): string {\n  return text;\n}\n";
+
+    expect(functionNameFindings(parser.parseSourceFile("fixture/gate.ts", text))).toEqual([
+      {
+        rule: "boros/function-name-one-word",
+        where: "fixture/gate.ts:1",
+        problem: "The function name clip is one word, so it does not say both what is done and to what.",
+        fix: 'Name the action and its object, as .claude/skills/names-not-comments/SKILL.md tells under "Naming a function". One word is a name only for a term of docs/glossary.md.',
+      },
+    ]);
+  });
+
+  it("is refused for a name bound to an arrow, and a run of capitals is one word", () => {
+    expect(
+      nameRulesRefusedIn("const latest = () => 1;\nconst shown = function () {};\nfunction HTTP() {}\n"),
+    ).toEqual([
+      "boros/function-name-one-word at fixture/gate.ts:1",
+      "boros/function-name-one-word at fixture/gate.ts:2",
+      "boros/function-name-one-word at fixture/gate.ts:3",
+    ]);
+  });
+
+  it("is refused once, as saying nothing, when the word is one that says nothing", () => {
+    expect(nameRulesRefusedIn("function handle() {}\n")).toEqual([
+      "boros/function-name-says-nothing at fixture/gate.ts:1",
+    ]);
+  });
+
+  it("is let through for a term of the glossary, for a method, and in tests, contract suites and lint fixtures", () => {
+    const text = "function stream() {}\nclass Gate {\n  open() {}\n}\n";
+    const oneWord = "function clip() {}\n";
+
+    expect(nameRulesRefusedIn(text)).toEqual([]);
+    for (const path of ["fixture/gate.test.ts", "fixture/testing/gate.ts", "lint-rules/fixtures/gate.ts"]) {
+      expect(functionNameFindings(parser.parseSourceFile(path, oneWord))).toEqual([]);
+    }
+  });
+
+  it("is let through for exactly the terms of the glossary of one word that say something", () => {
+    const termsOfOneWord = readFileSync(GLOSSARY_PATH, "utf8")
+      .split("\n")
+      .flatMap((line) => HEADING_OF_TERM.exec(line)?.[1]?.toLowerCase() ?? [])
+      .filter((term) => !WORDS_THAT_SAY_NOTHING_ALONE.includes(term));
+
+    expect([...ONE_WORD_NAMES_OF_THE_VOCABULARY].sort()).toEqual(termsOfOneWord.sort());
   });
 });

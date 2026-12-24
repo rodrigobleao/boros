@@ -67,6 +67,22 @@ const SHORT_FORMS_OF_WORDS = new Set([
   "utils",
 ]);
 
+export const ONE_WORD_NAMES_OF_THE_VOCABULARY = new Set([
+  "intent",
+  "spec",
+  "stream",
+  "step",
+  "gate",
+  "policy",
+  "kernel",
+  "port",
+  "adapter",
+  "runtime",
+  "event",
+  "effect",
+  "projection",
+]);
+
 const PARAMETER_NAMES_THAT_MISS_A_NOUN = new Set(["at", "of", "it", "the"]);
 
 const KINDS_OF_FUNCTION_BOUND_TO_A_NAME = new Set<SyntaxKind>([
@@ -142,9 +158,24 @@ function refuseNameOfTooManyWords({ name, where }: NamedFunction, words: readonl
   ];
 }
 
-function findingsForFunctionName(declared: NamedFunction): Finding[] {
+function refuseNameOfOneWord({ name, where }: NamedFunction, words: readonly string[]): Finding[] {
+  const [onlyWord, ...otherWords] = words;
+  if (onlyWord === undefined || otherWords.length > 0) return [];
+  if (WORDS_THAT_SAY_NOTHING_ALONE.has(onlyWord) || ONE_WORD_NAMES_OF_THE_VOCABULARY.has(onlyWord)) return [];
+  return [
+    {
+      rule: "boros/function-name-one-word",
+      where,
+      problem: `The function name ${name} is one word, so it does not say both what is done and to what.`,
+      fix: `Name the action and its object, as ${NAMES_NOT_COMMENTS_SKILL_PATH} tells under "Naming a function". One word is a name only for a term of docs/glossary.md.`,
+    },
+  ];
+}
+
+function findingsForFunctionName(declared: NamedFunction, isHeldToOneName: boolean): Finding[] {
   const words = wordsOfCamelCaseName(declared.name);
   return [
+    ...(isHeldToOneName ? refuseNameOfOneWord(declared, words) : []),
     ...refuseNameThatSaysNothing(declared, words),
     ...refuseNameWithShortForm(declared, words),
     ...refuseNameOfTooManyWords(declared, words),
@@ -165,10 +196,11 @@ function refuseParameterThatMissesNoun(file: ParsedSourceFile, node: Node): Find
 }
 
 function findingsBelowNode(file: ParsedSourceFile, node: Node): Finding[] {
+  const isHeldToOneName = isSourceHeldToOneName(file) && !isMethodDeclaration(node);
   const ownFindings = [
     ...identifiersOfFunctionsDeclaredBy(node)
       .map((name) => describeNamedPlace(file, name))
-      .flatMap(findingsForFunctionName),
+      .flatMap((declared) => findingsForFunctionName(declared, isHeldToOneName)),
     ...refuseParameterThatMissesNoun(file, node),
   ];
   const findingsOfChildren: Finding[] = [];
@@ -191,7 +223,7 @@ function functionsDeclaredAtTopLevel(file: ParsedSourceFile): NamedFunction[] {
     .map((name) => describeNamedPlace(file, name));
 }
 
-function isSourceHeldToOneName(file: ParsedSourceFile): boolean {
+export function isSourceHeldToOneName(file: ParsedSourceFile): boolean {
   return !canFileDeclareTests(file.path) && !file.path.startsWith(FOLDER_OF_LINT_RULES);
 }
 
@@ -207,7 +239,7 @@ export function functionNameTakenFindings(files: readonly ParsedSourceFile[]): F
         rule: "boros/function-name-taken",
         where: declared.where,
         problem: `The function name ${declared.name} is also declared at ${sameNameElsewhere.join(", ")}.`,
-        fix: "One meaning has one name in the whole repository: keep one of the functions and import it, or name each for what only it does.",
+        fix: "One meaning has one name in the whole repository. Merge first: if the functions do the same thing, keep the one that both may import and delete the other. Then rename only what is left, each for what only it does.",
       },
     ];
   });

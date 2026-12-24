@@ -23,13 +23,13 @@ describe("a function name taken by another file", () => {
         rule: "boros/function-name-taken",
         where: "fixture/gate.ts:2",
         problem: "The function name openGate is also declared at fixture/door.ts:1.",
-        fix: "One meaning has one name in the whole repository: keep one of the functions and import it, or name each for what only it does.",
+        fix: "One meaning has one name in the whole repository. Merge first: if the functions do the same thing, keep the one that both may import and delete the other. Then rename only what is left, each for what only it does.",
       },
       {
         rule: "boros/function-name-taken",
         where: "fixture/door.ts:1",
         problem: "The function name openGate is also declared at fixture/gate.ts:2.",
-        fix: "One meaning has one name in the whole repository: keep one of the functions and import it, or name each for what only it does.",
+        fix: "One meaning has one name in the whole repository. Merge first: if the functions do the same thing, keep the one that both may import and delete the other. Then rename only what is left, each for what only it does.",
       },
     ]);
   });
