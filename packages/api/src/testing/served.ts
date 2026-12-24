@@ -141,7 +141,9 @@ export async function serve({
         authorization: `Bearer ${typeof as === "string" ? tokens[as] : as.token}`,
         ...headers,
       }),
-    work: () => runUntilIdle(app),
+    work: async () => {
+      await runUntilIdle(app);
+    },
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
 }

@@ -1,7 +1,7 @@
 import { accessSync, constants, existsSync, statSync } from "node:fs";
-import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Examinable, Finding } from "@boros/application";
+import { nearestAbove } from "./folders.ts";
 import { type Holder, workingIn } from "./instance-lock.ts";
 
 /**
@@ -120,12 +120,6 @@ function writable(path: string): boolean {
   } catch {
     return false;
   }
-}
-
-/** The nearest folder above a path that is there. The root of the system always is. */
-function nearestAbove(path: string): string {
-  const above = dirname(path);
-  return existsSync(above) ? above : nearestAbove(above);
 }
 
 const ANOTHER_FOLDER = "or name another folder with --data.";

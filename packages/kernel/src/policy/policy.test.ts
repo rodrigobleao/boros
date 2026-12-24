@@ -23,6 +23,7 @@ describe("the policy", () => {
       review: { fromTier: "T2", maxRounds: 2 },
       replan: { times: 1 },
       workspaces: { shelveAfterDays: 3 },
+      disk: { floorGigabytes: 5 },
     });
     expect(PolicySchema.safeParse({}).success).toBe(false);
   });
@@ -62,6 +63,9 @@ describe("the policy", () => {
     refuses({ workspaces: { shelveAfterDays: 366 } });
     refuses({ workspaces: { shelveAfterDays: 1.5 } });
     refuses({ workspaces: { shelveAfterHours: 12 } });
+    refuses({ disk: { floorGigabytes: -1 } });
+    refuses({ disk: { floorGigabytes: 1_000_001 } });
+    refuses({ disk: { floorGigabytes: 0.5 } });
     refuses({
       routes: {
         ...routes,

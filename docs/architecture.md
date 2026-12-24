@@ -171,11 +171,12 @@ It does four things, and each rule below is written there once.
   boros ends what a boros that died left under way, then the entry point reads what is asked outside and opens its door, and then boros works until nothing is left to do now, waits, and works again.
   The application has no timer: the entry point hands it the wait, and the wait says when to stop.
   `boros run` stops the first time nothing is left to do, `boros run --wait` sleeps until a runtime on hold takes work again or an effect that failed is tried again, and `boros serve` waits for that or for something new, until it is closed.
+  While work waits for room on the disk of the data folder, the next look at the disk, a minute later, is one more instant to wake at.
   A timer is handed at most `MAX_TIMER_DELAY_MS`, 24 days, since Node fires a longer one at once: a wait that wakes early finds nothing due and waits again.
   A hold lasts until the instant the runtime gave, but never longer than the longest hold of the policy, sixty minutes by default, since a limit may be lifted before that instant.
   The work that waited then asks the runtime again, and is put off again, with no attempt spent, while the runtime still refuses.
   A pass is the work looking at the store and acting on what it finds: it begins with each round of the work and each time the work looks again after an effect ended or something new came, and it ends when the work waits, on the effects under way or for the next wake.
-  Runs and gates are jobs that no pass waits for, so a pass waits only for the store and, in the idle moment, for local git calls.
+  Runs and gates are jobs that no pass waits for, so a pass waits only for the store, for the system to say how much of the disk is free and, in the idle moment, for local git calls.
   The entry point may be told when each pass begins and ends, and when nothing is left to do, which is never said after work that failed: an effect may still be going.
 
 Work that is asked while other work is under way does not wait for it.
@@ -406,6 +407,15 @@ That is said too of a run that `boros stop` ended, by the next boros to carry it
 The port tells everything that is wrong with one thing at that moment, at every pass, and nothing when all is well with it again.
 One adapter stands behind it, in the command line: it writes each trouble on the error output of boros once for as long as it lasts, and again when it was over and came back, as one short line even when it quotes a program that wrote many.
 It is not a log: what went well, and what boros is doing, are not said there.
+
+A disk that fills up is not charged to the work either.
+The policy has a floor of free space for the volume that holds the data folder, `disk.floorGigabytes`, five gigabytes unless it says otherwise, and zero turns it off.
+The application reads the free space through a port, `Disk`, once at each pass, and the command line answers it with `statfs`.
+While the space is under the floor, no stream starts and no run, gate, review, plan, diagnosis or proposal starts: they wait, as for a runtime on hold, spend no attempt and record nothing, and the work looks again a minute later and goes on by itself when there is room.
+Work already under way is left to end, and what only touches the repository, as a seal, an integration or a notice, is still carried out.
+The disk is told as a trouble with the space that is free and the floor, in whole gigabytes, so the words stay the same and are said once while it lasts.
+A reading that fails stops no work and is told as a trouble of the disk too.
+`boros doctor` says the same of the disk: wrong under the floor or when it cannot be read, ok above it, and absent with no floor.
 
 ## Before the trunk
 
@@ -837,6 +847,7 @@ What cannot be known without writing or spending is said as not known.
 | The files of boros itself     | The command line                   | The skills and the entry of a run can be read                 |
 | git, repositories and remotes | `workspace-git`                    | The version, the trunk of each project, a listing of remotes  |
 | The data folder and its lock  | The command line                   | Its rights, and the process that holds the lock               |
+| The disk of the data folder   | The command line                   | The space free on its volume, against the floor of the policy |
 | The database                  | `store-sqlite`                     | The version of its tables, read from a file left as it lies   |
 | The runtime of each route     | The command line, `runtime-claude` | It exists by that name, and someone is signed in to it        |
 | The sandbox                   | `sandbox-srt`                      | The system has what it needs, when anything is held in it     |
@@ -853,6 +864,7 @@ A finding is data: a name that is the same every time, the project it is of when
 `ok` is as boros needs it.
 `wrong` is what keeps boros from working or will fail a stream, and makes `boros doctor` end with 1.
 `absent` is a part that the installation does not ask for, or a data folder or a database that is not there yet.
+The disk is `absent` when the policy sets its floor to 0.
 A finding may also hold a path of the machine and what a program or a file said, as it said it.
 Those two stay on the machine: the command line shows them under a finding that is wrong, `--json` gives them, and the API never sends them.
 
@@ -924,6 +936,8 @@ These ports each have one contract suite, which the adapter and the fake of the 
 - the records of a forge: `describeChangeRecords`
 
 - the map of a project: `describeCodeMap`
+
+- the disk: `describeDisk`
 
 - the gates: `describeGateRunner`
 

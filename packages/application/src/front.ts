@@ -15,6 +15,7 @@ import {
   TierSchema,
 } from "@boros/kernel";
 import { z } from "zod";
+import { readDisk } from "./disk.ts";
 import { type CommandResult, handleCommand } from "./handle-command.ts";
 import { originOf, sessionsOf, usageOf } from "./history.ts";
 import { type Log, logOf } from "./log.ts";
@@ -307,6 +308,8 @@ function earliest(...instants: (Instant | undefined)[]): number | undefined {
  * Works until it is told to stop, as the one boros of its store. The order is the same for every
  * entry point: what a boros that died left under way is ended, the entry point gets its moment,
  * and then boros works until nothing is left to do now, waits as it is handed, and works again.
+ * What waits for a runtime on hold, for the next try of an effect, or for room on the disk of the
+ * data folder is taken up again by itself: `nextWake` says when to look.
  */
 export async function workUntilTold(app: Application, shift: Shift): Promise<void> {
   await stopStrays(app);
@@ -339,12 +342,15 @@ async function lookOnce(app: Application, shift: Shift): Promise<Round> {
   let settled = false;
   // Work that failed may have left an effect going: only work that ended well has nothing left to do,
   // and only then does the entry point get its idle moment.
-  const idle = runUntilIdle(app, shift.asked, shift.passes).then(() => {
+  const work = runUntilIdle(app, shift.asked, shift.passes);
+  const idle = work.then(() => {
     settled = true;
     return shift.whenIdle?.();
   });
   const again = await idle.catch(noted);
-  const wake = earliest(await nextWake(app, since).catch(noted), again);
+  // What the work last saw of the disk, which nothing in the store keeps. Work that failed told nothing, and the disk as it is now is all there is.
+  const seen = await work.catch(() => readDisk(app));
+  const wake = earliest(await nextWake(app, since, seen).catch(noted), again);
   // Told each time, also when nothing failed: that is how a trouble of the work is known to be over.
   app.troubles.tell(THE_WORK, wrong);
   return { waitMs: wake === undefined ? undefined : Math.max(0, wake - app.clock.now()), settled };

@@ -8,8 +8,12 @@ import { branchesOf, commitAt, fileAt, subjectsOf } from "@boros/workspace-git/t
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { overview, RequestSchema, submit, work } from "./commands.ts";
 import { compose } from "./compose.ts";
-import { settingsFrom } from "./settings.ts";
-import { installTestProject, requestOf, type TestInstallation } from "./testing/installation.ts";
+import {
+  installTestProject,
+  requestOf,
+  scenarioSettings,
+  type TestInstallation,
+} from "./testing/installation.ts";
 
 let installed: TestInstallation;
 beforeEach(async () => {
@@ -122,7 +126,7 @@ describe("two requests at once", () => {
 
 describe("two requests, under a policy that lets two streams work at once", () => {
   it("are both under way at the same time, and both enter the trunk", async () => {
-    const twoAtOnce = settingsFrom({
+    const twoAtOnce = scenarioSettings({
       maxConcurrentStreams: 2,
       routes: { implement: { runtime: "scripted" } },
       isolation: { gates: "open" },
@@ -226,7 +230,10 @@ rmSync(scratch, { recursive: true, force: true });
 describe.skipIf(!canSandbox)(
   "the gates of a project, held in a sandbox as the policy says by default",
   () => {
-    const sandboxed = settingsFrom({ routes: { implement: { runtime: "scripted" } }, replan: { times: 0 } });
+    const sandboxed = scenarioSettings({
+      routes: { implement: { runtime: "scripted" } },
+      replan: { times: 0 },
+    });
 
     it("pass when the work is good, and cannot write outside the workspace of the stream", async () => {
       const escaped = join(installed.folder, "escaped.txt");

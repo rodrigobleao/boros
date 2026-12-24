@@ -7,6 +7,7 @@ export {
   FIRST_SEQUENCE,
   SequenceSchema,
 } from "./envelope/event.ts";
+export { DiskSchema, isDiskShort, MAX_DISK_FLOOR_GIGABYTES } from "./policy/disk.ts";
 export { policyOfOwnWork } from "./policy/own-work.ts";
 export { type Policy, PolicySchema, proposerOf } from "./policy/policy.ts";
 export { type Opening, policyOfStream } from "./policy/request.ts";
@@ -33,6 +34,7 @@ export {
 export { type Instant, InstantSchema } from "./shared/instant.ts";
 export { MAX_TIMER_DELAY_MS, timerDelayMs } from "./shared/timer.ts";
 export {
+  BYTES_PER_GIGABYTE,
   HOURS_PER_DAY,
   MICRO_USD_PER_USD,
   MINUTES_PER_HOUR,
