@@ -75,6 +75,52 @@ describe("the map of a project", () => {
   });
 });
 
+describe("the files of a project that a program makes", () => {
+  it("are none unless the project names them", () => {
+    expect(ProjectConfigSchema.parse(shop).generated).toEqual([]);
+  });
+
+  it("are paths from the root of the repository, as git reports them", () => {
+    const generated = ["pnpm-lock.yaml", "web/package-lock.json", ".yarn/install-state.gz", "a..b/x.lock"];
+    expect(ProjectConfigSchema.parse({ ...shop, generated }).generated).toEqual(generated);
+  });
+
+  it.each([
+    ["an empty path", ""],
+    ["a path from the root of the machine", "/srv/shop/pnpm-lock.yaml"],
+    ["a path that leaves the repository", "../pnpm-lock.yaml"],
+    ["a path that leaves a folder in the middle", "web/../../pnpm-lock.yaml"],
+    ["a path that ends in the folder above", "web/.."],
+    ["a path longer than a system takes", "a".repeat(1_025)],
+  ])("are refused when one is %s", (_what, path) => {
+    expect(ProjectConfigSchema.safeParse({ ...shop, generated: [path] }).success).toBe(false);
+  });
+
+  it.each([
+    [
+      "/pnpm-lock.yaml",
+      "A file that a program makes is named from the root of the repository, with no / first.",
+    ],
+    [
+      "web/../pnpm-lock.yaml",
+      "A file that a program makes is inside the repository: its path has no .. part.",
+    ],
+  ])("say why %s is refused, and where it is", (path, message) => {
+    const issues = ProjectConfigSchema.safeParse({ ...shop, generated: ["ok.lock", path] }).error?.issues;
+    expect(issues).toEqual([expect.objectContaining({ message, path: ["generated", 1] })]);
+  });
+
+  it("are a few: a longer list is refused", () => {
+    const paths = Array.from({ length: 21 }, (_, index) => `lock-${index}.json`);
+    expect(ProjectConfigSchema.safeParse({ ...shop, generated: paths.slice(0, 20) }).success).toBe(true);
+    expect(ProjectConfigSchema.safeParse({ ...shop, generated: paths }).success).toBe(false);
+  });
+
+  it("take a path as long as a system takes", () => {
+    expect(ProjectConfigSchema.safeParse({ ...shop, generated: ["a".repeat(1_024)] }).success).toBe(true);
+  });
+});
+
 describe("a key of a project file that boros does not know", () => {
   it("is refused at the top of the file, and the refusal names it", () => {
     const issues = ProjectConfigSchema.safeParse({ ...shop, codemap: "builtin" }).error?.issues;
@@ -100,6 +146,7 @@ describe("a project file that holds every key boros knows", () => {
     remote: { url: "https://github.com/acme/shop.git", branch: "main", credentials },
     gates: [{ name: "tests", command: ["run-the-tests"], timeoutMs: 60_000, certain: true }],
     setup: [{ name: "install", command: ["pnpm", "install"], timeoutMs: 120_000, certain: false }],
+    generated: ["pnpm-lock.yaml"],
     container: {
       image: "shop-checks:3",
       user: "ana",
@@ -133,6 +180,7 @@ describe("a project file that holds every key boros knows", () => {
       trunk: "main",
       gates: [{ name: "tests", command: ["run-the-tests"], timeoutMs: 300_000, certain: false }],
       setup: [{ name: "install", command: ["pnpm", "install"], timeoutMs: 300_000, certain: false }],
+      generated: [],
       container: { image: "shop-checks:3", prepare: [] },
       environment: {},
       notices: { url: "https://hooks.acme.test/boros", format: "boros" },

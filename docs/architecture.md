@@ -642,7 +642,12 @@ by a word of its owner, is never taken up that way: waiting changes neither.
 A stream that the trunk refuses because other work changed the same lines first is not stopped either.
 Its work is put on top of the trunk as it is now, as changes that no commit holds, and where both
 changed the same lines the file is left with both versions, marked. An agent settles them in the next
-attempt of the last step, told what happened. Then the stream goes its whole way again: its gates, its
+attempt of the last step, told what happened. A file that a program makes and that the setup of the
+project makes again, such as a lock file, is not one for an agent to settle line by line: the project
+names those in `generated`, by their paths from the root of the repository, and when one of them
+clashes it takes the version of the trunk, or is removed when the trunk removed it. It is not left
+marked, and the agent makes it again if its work changed what the file is made from. A generated file
+that did not clash keeps what git made of the two. Then the stream goes its whole way again: its gates, its
 commit, which is now one commit for the whole stream, a reading with all its rounds, and the trunk. It
 stops only when that step has no attempt left.
 

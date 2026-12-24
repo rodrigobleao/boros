@@ -1,3 +1,6 @@
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
+import type { ProjectConfig } from "@boros/application";
 import { branchHead, headOf, isAncestor } from "./checkout.ts";
 import { type Bound, git, gitOutput, inside, outputInside } from "./git.ts";
 import { forgetMarked, hasMarkedRecord, recordMarked, unmergedPaths } from "./marks.ts";
@@ -8,19 +11,48 @@ import { forgetMarked, hasMarkedRecord, recordMarked, unmergedPaths } from "./ma
  */
 const KEPT_PREFIX = "refs/boros/replanted/";
 
+/** What a replanting needs of a project: its repository, and the files of it that a program makes. */
+type Replanted = Pick<ProjectConfig, "repository" | "generated">;
+
 /** The name under which the commits of a branch are kept. */
 export function keptOf(branch: string): string {
   return `${KEPT_PREFIX}${branch}`;
 }
 
 /**
+ * The version of a file that clashed, as the index holds it, that is the trunk's. The work is put
+ * on the trunk, so the trunk is the side that git calls its own.
+ */
+const TRUNK_STAGE = 2;
+
+/**
+ * Takes the version of the trunk for each file that clashed and that a program makes, or none when
+ * the trunk removed it. The index still holds the file as clashed, which the reset after forgets.
+ */
+async function trunkTaken(checkout: Bound, paths: readonly string[]): Promise<void> {
+  for (const path of paths) {
+    const onTrunk = await inside(checkout, ["cat-file", "-e", `:${TRUNK_STAGE}:${path}`]);
+    if (onTrunk.ok) {
+      // Git takes the path as it is here, and not as a pattern: such a file may hold any character.
+      await outputInside(checkout, ["checkout-index", "--force", `--stage=${TRUNK_STAGE}`, "--", path]);
+    } else {
+      // Git leaves the version of the stream in the folder when the trunk has none: there is a file.
+      await rm(join(checkout.workTree, path));
+    }
+  }
+}
+
+/**
  * Puts the work of a stream on top of the trunk as it is now, as changes that no commit holds: the
  * branch of the stream goes to the trunk, and everything the stream changed is applied there. Where
  * the stream and the trunk changed the same lines, git leaves the file with both versions between
- * its marks, for an agent to settle. Nothing is left staged, so the next commit of the stream is
- * made the usual way, and holds the whole stream. Which files were left marked is written down
- * first, since unstaging them makes git forget it, so that whether the agent settled them can be
- * asked later, also by a boros that started again.
+ * its marks, for an agent to settle. A file that a program makes, one that the project names in
+ * `generated`, is not left so: it takes the version of the trunk, or is gone when the trunk removed
+ * it, since the setup of the project makes it again, and it is not one of the files left marked.
+ * Nothing is left staged, so the next commit of the stream is made the usual way, and holds the
+ * whole stream. Which files were left marked is written down first, since unstaging them makes git
+ * forget it, so that whether the agent settled them can be asked later, also by a boros that
+ * started again.
  *
  * The commits that the stream had are kept under a name of their own first. A boros that dies in
  * the middle finds the branch already at the trunk when it does this again, and takes the work
@@ -32,7 +64,7 @@ export function keptOf(branch: string): string {
  */
 export async function replantOn(
   checkout: Bound,
-  repository: string,
+  { repository, generated }: Replanted,
   branch: string,
   trunk: string,
 ): Promise<void> {
@@ -51,7 +83,11 @@ export async function replantOn(
   if (!applied.ok && clashing.length === 0) {
     throw new Error(`The work of ${branch} could not be put on top of ${trunk}. Git said: ${applied.output}`);
   }
-  await recordMarked(checkout, clashing);
+  // A file that a program makes and that git put together with no clash keeps what git made of it.
+  const made = clashing.filter((path) => generated.includes(path));
+  const written = clashing.filter((path) => !generated.includes(path));
+  await trunkTaken(checkout, made);
+  await recordMarked(checkout, written);
   await outputInside(checkout, ["reset"]);
 }
 
@@ -79,11 +115,11 @@ async function isHalfReplanted(
  */
 export async function replantedWhole(
   checkout: Bound,
-  repository: string,
+  project: Replanted,
   branch: string,
   trunk: string,
 ): Promise<void> {
-  if (await isHalfReplanted(checkout, repository, branch, trunk)) {
-    await replantOn(checkout, repository, branch, trunk);
+  if (await isHalfReplanted(checkout, project.repository, branch, trunk)) {
+    await replantOn(checkout, project, branch, trunk);
   }
 }

@@ -189,7 +189,9 @@ export interface Workspaces {
    * The workspace with the work of the stream put on top of the trunk as it is now, as changes that
    * no commit holds yet: for a stream that the trunk refused because other work changed the same
    * lines first. Where both changed the same lines the file holds both versions, marked, for an
-   * agent to settle. Asked again, as after a crash, it is done again from the same work.
+   * agent to settle, unless the project names it in `generated`: such a file takes the version of
+   * the trunk, or is gone when the trunk removed it, and is not left marked. Asked again, as after a
+   * crash, it is done again from the same work.
    */
   replant(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef>;
   /**

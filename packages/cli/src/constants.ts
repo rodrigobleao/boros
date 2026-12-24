@@ -112,6 +112,8 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
   gates                   the commands that a change must pass before it enters the trunk
   setup                   commands that make a workspace ready, before a run and before
                           each round of gates
+  generated               the files that a program makes and setup makes again, such as
+                          a lock file: on a clash with the trunk, the trunk's is taken
   container               an image of the machine that the gates run in, with no network
   environment             variables for the commands and the agent, never a secret
   notices                 the address where boros tells that a stream is over

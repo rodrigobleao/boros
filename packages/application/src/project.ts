@@ -6,6 +6,7 @@ import {
   ProjectIdSchema,
 } from "@boros/kernel";
 import { z } from "zod";
+import { GeneratedSchema } from "./generated.ts";
 import { ImproveSchema } from "./improve.ts";
 
 /** A gate is a command and its arguments. It is run as given, never through a shell. */
@@ -182,6 +183,13 @@ export const ProjectConfigSchema = z
      * quick when there is nothing left to do.
      */
     setup: z.array(GateSpecSchema).max(MAX_GATES).default([]),
+    /**
+     * The files that a program makes and the commands of `setup` make again, such as the lock file
+     * of a Node project. When the work of a stream is put on top of the trunk and one of them clashes,
+     * boros takes the version of the trunk, or none when the trunk removed it, and leaves no marks
+     * in it for an agent to settle line by line: the agent makes it again if its work needs it.
+     */
+    generated: GeneratedSchema,
     /**
      * When present, the gates run in a container and not in the workspace. The commands of `setup`
      * still make the workspace ready for the agent, and are no part of what the gates run.

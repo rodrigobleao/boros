@@ -194,13 +194,13 @@ export class GitWorkspaces implements Workspaces {
   async reopen(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef> {
     const checkout = await this.opened(project, stream);
     // Nothing is discarded, but a replanting that did not end is no work of a run: it is done again.
-    await replantedWhole(checkout, project.repository, `${BRANCH_PREFIX}${stream}`, trunkOf(project));
+    await replantedWhole(checkout, project, `${BRANCH_PREFIX}${stream}`, trunkOf(project));
     return { stream, path: checkout.workTree };
   }
 
   async replant(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef> {
     const checkout = await this.opened(project, stream);
-    await replantOn(checkout, project.repository, `${BRANCH_PREFIX}${stream}`, trunkOf(project));
+    await replantOn(checkout, project, `${BRANCH_PREFIX}${stream}`, trunkOf(project));
     return { stream, path: checkout.workTree };
   }
 
