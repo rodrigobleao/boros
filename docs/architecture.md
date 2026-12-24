@@ -557,7 +557,9 @@ anything.
   parked, why, and how often; the gates that refused work, by name, in how many streams, and the
   first words of what each said the last time, with the ones that passed when asked again; what
   reviews found, by file; the streams handed to the rescue; the streams that took more sessions
-  than their steps ask for; the runs that ended without their work, by what they said; what boros
+  than their steps ask for, with the minutes of their sessions and gates, and their wait in the
+  queue apart when it was most of their time; the runs that ended without their work, by what they
+  said, but for those of a stream that was parked after them, which its park tells; what boros
   asked for itself before; the numbers of the report; and last, a few lines of what planners took
   for granted, only in streams that were then parked, sent back by a review or rescued. A run that
   was repeated is no fact by itself: it is told with the gate or the file that caused it. Each kind

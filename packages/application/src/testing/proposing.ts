@@ -25,7 +25,7 @@ export const COUNTED = "numbers: 0 steps committed, 0 at their first run";
 export const FACTS = [
   PARKED,
   REFUSED,
-  "numbers: 1 streams, 0 in the trunk, 0 under way",
+  "numbers: 1 stream, 0 in the trunk, 0 under way",
   COUNTED,
   "numbers: 0 changes read, 0 approved at the first reading",
 ];

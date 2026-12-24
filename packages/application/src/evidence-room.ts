@@ -29,6 +29,11 @@ export const MAX_FACT_CHARS = 300;
 /** How much a fact repeats of what a gate printed, a reviewer found or a run said: its first words. */
 const MAX_SAID_CHARS = 160;
 
+/** A count with what it counts, which is one thing or several. */
+export function some(count: number, thing: string): string {
+  return `${count} ${thing}${count === 1 ? "" : "s"}`;
+}
+
 /** A whole fact, on one line and no longer than a fact may be. */
 export function fact(text: string): string {
   return clipTo(text.replaceAll(/\s+/g, " ").trim(), MAX_FACT_CHARS);

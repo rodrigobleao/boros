@@ -53,8 +53,9 @@ describe("the window of what boros measured", () => {
         [SINCE + 150_000, failed],
       ]);
     expect(ofKind("long", long(SINCE))).toHaveLength(1);
+    // Its sessions say they took no time, so the two minutes and a half between its first and last events were a wait.
     expect(ofKind("long", long(SINCE))[0]).toMatch(
-      /^long: books took 4 sessions and 3 minutes for 1 step, and is /,
+      /^long: books took 4 sessions and 0 minutes for 1 step after a wait of 3 minutes, and is /,
     );
     expect(ofKind("long", long(SINCE - 1))).toEqual([]);
     expect(ofKind("again", long(SINCE))).toEqual([
@@ -123,6 +124,49 @@ describe("a fact of what boros measured", () => {
     ]);
     expect(ofKind("parked", stopped)).toHaveLength(1);
     expect(ofKind("assumed", stopped)).toEqual(["assumed: held: Prices are in cents."]);
+  });
+
+  it("tells a run that ended without its work once, by the park of its stream when the stream was parked after it", () => {
+    const gaveUp = historyOfBodies("gave-up", [
+      [SINCE, planned(["It is small."])],
+      [SINCE + 10, failed],
+      [SINCE + 20, failed],
+      [SINCE + 30, parked("It gave up.")],
+    ]);
+    const factsOfIt = factsOf(gaveUp).filter((fact) => !fact.startsWith("numbers: "));
+    expect(factsOfIt).toEqual([
+      "parked: gave-up, attempts_exhausted, 1 time. The last time: It gave up.",
+      "assumed: gave-up: It is small.",
+    ]);
+    expect(evidenceOf(TEST_PROJECT.id, [gaveUp], NOW).signals).toBe(1);
+  });
+
+  it("still tells a run that ended without its work when its stream went on, was parked before it, or was parked only to be let in", () => {
+    const wentOn = historyOfBodies("went-on", [
+      [SINCE, planned()],
+      [SINCE + 10, failed],
+      [SINCE + 20, { type: "StreamMerged", commit: "a".repeat(40) }],
+    ]);
+    const parkedBefore = historyOfBodies("parked-before", [
+      [SINCE, planned()],
+      [SINCE + 10, parked("It clashed.", "conflict")],
+      [SINCE + 20, failed],
+    ]);
+    const above = historyOfBodies("above", [
+      [SINCE, planned()],
+      [SINCE + 10, failed],
+      [SINCE + 20, parked("The change is T3.", "needs_authorization")],
+    ]);
+    const told = (...histories: StoredEvent[][]) => ofKind("again", ...histories);
+    expect(told(wentOn)).toEqual(["again: 1 time in 1 stream, a run ended without its work: It gave up."]);
+    expect(told(parkedBefore)).toEqual([
+      "again: 1 time in 1 stream, a run ended without its work: It gave up.",
+    ]);
+    expect(told(above)).toEqual(["again: 1 time in 1 stream, a run ended without its work: It gave up."]);
+    // A park tells the runs of its own stream, and of no other.
+    expect(
+      told(wentOn, parkedBefore, above, historyOfBodies("other", [[SINCE + 30, parked("No.")]])),
+    ).toEqual(["again: 3 times in 3 streams, a run ended without its work: It gave up."]);
   });
 
   it("names the gate that refused the most first, then by name, with what it said the last time, whatever the order of the streams", () => {

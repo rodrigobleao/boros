@@ -93,7 +93,8 @@ describe("what boros measured in the work of a project", () => {
       "review: 1 finding in src/cart.ts, in 1 stream. The last one: The cart forgets the last item.",
       "ladder: broken-a was handed to the rescue, and is parked, attempts_exhausted",
       "ladder: broken-z was handed to the rescue, and is parked, attempts_exhausted",
-      "long: books took 5 sessions and 26 minutes for 1 step, and is merged",
+      // The sessions of the fake runtime say they took no time, and its gates take none: all of it was a wait.
+      "long: books took 5 sessions and 0 minutes for 1 step after a wait of 26 minutes, and is merged",
       "again: 1 time in 1 stream, a run ended without its work: The run passed its limit of 30 minutes.",
       "again: 1 time in 1 stream, a stream met other work in the trunk and was put on top of it",
       "own: boros asked for improve-tests by itself, and it is parked, cancelled",
@@ -127,7 +128,7 @@ describe("what boros measured in the work of a project", () => {
     });
   });
 
-  it("tells nothing that went wrong when the work went well or there was none, and still counts it", async () => {
+  it("tells nothing that went wrong when the work went well or there was none, and still counts it, one thing in the singular", async () => {
     expect(evidenceOf(TEST_PROJECT.id, [[]], InstantSchema.parse(1_000))).toEqual({
       facts: NO_WORK,
       signals: 0,
@@ -144,11 +145,30 @@ describe("what boros measured in the work of a project", () => {
     expect(await measured(app)).toMatchObject({
       signals: 0,
       facts: [
-        "numbers: 1 streams, 1 in the trunk, 0 under way",
+        "numbers: 1 stream, 1 in the trunk, 0 under way",
         "numbers: a stream took 2 sessions and 0 minutes to the trunk, at the median",
-        "numbers: 1 steps committed, 1 at their first run",
+        "numbers: 1 step committed, 1 at their first run",
         "numbers: 0 changes read, 0 approved at the first reading",
       ],
     });
+  });
+
+  it("writes a count of several things in the plural, as of none, and of one thing in the singular", async () => {
+    const clock = handClock(1_000);
+    const app = testApplication({ policy: RESCUING, clock });
+    app.world.onRun = () => {
+      clock.advance(20_000);
+      return { kind: "succeeded", summary: "done" };
+    };
+    app.world.onChange = () => ({ paths: ["package.json"], lines: 1 });
+    await plan(app, id("good"), twoSteps);
+    await plan(app, id("fine"), twoSteps);
+    await runUntilIdle(app);
+    expect((await measured(app)).facts).toEqual([
+      "numbers: 2 streams, 2 in the trunk, 0 under way",
+      "numbers: a stream took 3 sessions and 1 minute to the trunk, at the median",
+      "numbers: 4 steps committed, 4 at their first run",
+      "numbers: 2 changes read, 2 approved at the first reading",
+    ]);
   });
 });

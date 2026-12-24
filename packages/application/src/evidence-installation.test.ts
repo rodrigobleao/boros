@@ -112,11 +112,12 @@ describe("what boros measured in a week of work like the one of a real installat
     expect(facts).toContain(
       "again: 1 time in 1 stream, a run ended without its work: The run passed its time limit of 30 minutes.",
     );
+    // The sessions of the fake runtime say they took no time: the minutes of work are rounds of gates, each counted from the event before it.
     expect(facts.filter((fact) => fact.startsWith("long: "))).toEqual([
-      "long: s07 took 5 sessions and 45 minutes for 1 step, and is merged",
-      "long: s08 took 5 sessions and 48 minutes for 1 step, and is merged",
-      "long: s09 took 4 sessions and 60 minutes for 1 step, and is parked",
-      "long: s10 took 4 sessions and 66 minutes for 1 step, and is merged",
+      "long: s07 took 5 sessions and 0 minutes for 1 step after a wait of 45 minutes, and is merged",
+      "long: s08 took 5 sessions and 3 minutes for 1 step after a wait of 45 minutes, and is merged",
+      "long: s09 took 4 sessions and 0 minutes for 1 step after a wait of 60 minutes, and is parked",
+      "long: s10 took 4 sessions and 3 minutes for 1 step after a wait of 63 minutes, and is merged",
     ]);
     // The first thing that the planner of each troubled stream took for granted, and then the second of the first two.
     expect(facts.slice(-6)).toEqual([

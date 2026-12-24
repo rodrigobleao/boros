@@ -1,7 +1,8 @@
 import { type Instant, InstantSchema, MS_PER_DAY, MS_PER_MINUTE, type ProjectId } from "@boros/kernel";
 import { climbedIn, whereIs } from "./evidence-ladder.ts";
-import { FACT_MARK, fact, fitted, SHARE_PERCENT, said } from "./evidence-room.ts";
-import { ownOpening, sessionsOf, stateOf } from "./history.ts";
+import { longIn } from "./evidence-long.ts";
+import { FACT_MARK, fact, fitted, SHARE_PERCENT, said, some } from "./evidence-room.ts";
+import { ownOpening } from "./history.ts";
 import type { StoredEvent } from "./ports.ts";
 import { reportOf } from "./report.ts";
 import { summaryOf } from "./summary.ts";
@@ -21,9 +22,6 @@ export const EVIDENCE_DAYS = 7;
 /** What a planner took for granted is a lead and no more: a few of them are enough. */
 const MAX_ASSUMED = 6;
 
-/** A stream that goes well has a run for each step, and besides them one planning and one reading. */
-const SESSIONS_BESIDE_THE_STEPS = 2;
-
 /**
  * What boros measured in the work of a project, for whoever proposes what to improve: facts that a
  * program read from the log, one a line. No model writes any of it.
@@ -41,11 +39,6 @@ type History = readonly StoredEvent[];
 
 /** The facts of one kind, each with what ranks it among them: the greater comes first. */
 type Ranked = ReadonlyMap<string, number>;
-
-/** A count with what it counts, which is one thing or several. */
-function some(count: number, thing: string): string {
-  return `${count} ${thing}${count === 1 ? "" : "s"}`;
-}
 
 /** The facts of a kind in their order: the greatest rank first, and among equals by their words. */
 function inOrder(facts: Ranked): string[] {
@@ -76,27 +69,36 @@ function counted(seen: readonly Seen[]): Counted[] {
  * What the events of the window tell, each under the name of what caused it: a gate, a file, a
  * reason. A run that was repeated is no fact by itself: it is told with the gate that refused its
  * work or the file a review found a problem in, and counted over all streams when it names neither.
+ * A run that ended without its work and after which its stream was parked is told by the park, which
+ * names the stream and says the same words: told again, one cause would look like two.
  */
 function seenIn(events: History, climbed: ReadonlyMap<string, string>) {
   const parked: Seen[] = [];
   const refused: Seen[] = [];
   const found: Seen[] = [];
   const repeated: Seen[] = [];
+  // The runs of each stream that ended without their work so far, and those that a park after them told.
+  const failedRuns = new Map<string, Seen[]>();
+  const toldByPark = new Set<Seen>();
   for (const { body, meta } of events) {
     const { stream, occurredAt: at } = meta;
     const seen = (what: string, words = ""): Seen => ({ what, stream, said: words, at });
     switch (body.type) {
       case "StreamParked":
         // A change that ended above what its request lets into the trunk went as it was asked: nothing went wrong.
-        if (body.reason !== "needs_authorization")
-          parked.push(seen(`${stream}, ${body.reason}`, body.detail));
+        if (body.reason === "needs_authorization") break;
+        parked.push(seen(`${stream}, ${body.reason}`, body.detail));
+        for (const run of failedRuns.get(stream) ?? []) toldByPark.add(run);
         break;
       case "GatesFailed":
         refused.push(seen(body.gate, body.detail));
         break;
-      case "RunFailed":
-        repeated.push(seen(`a run ended without its work: ${said(body.why)}`));
+      case "RunFailed": {
+        const run = seen(`a run ended without its work: ${said(body.why)}`);
+        repeated.push(run);
+        failedRuns.set(stream, [...(failedRuns.get(stream) ?? []), run]);
         break;
+      }
       case "ReviewRejected":
         found.push(...body.findings.map((finding) => seen(finding.path, finding.problem)));
         break;
@@ -108,32 +110,13 @@ function seenIn(events: History, climbed: ReadonlyMap<string, string>) {
   }
   // The streams in which something went wrong after their plan: what their planners took for granted is a lead.
   const troubled = new Set([...[...parked, ...found].map((each) => each.stream), ...climbed.keys()]);
-  return { parked, refused, found, repeated, troubled };
+  const again = repeated.filter((each) => !toldByPark.has(each));
+  return { parked, refused, found, repeated: again, troubled };
 }
 
 /** The facts of the things that were counted, ranked by how many times each happened. */
 function byTimes(seen: readonly Seen[], told: (each: Counted) => string): [string, number][] {
   return counted(seen).map((each) => [fact(told(each)), each.times]);
-}
-
-/**
- * The streams of the window that took more sessions than their steps ask for when all goes well,
- * the ones that took the most first: each of those sessions is a run, a planning or a reading that
- * had to be done again.
- */
-function longIn(histories: readonly History[], since: Instant): Ranked {
-  return new Map(
-    histories.flatMap((history): [string, number][] => {
-      const instants = history.map((event) => event.meta.occurredAt);
-      const planned = history.findLast(({ body }) => body.type === "StreamPlanned")?.body;
-      const steps = planned?.type === "StreamPlanned" ? planned.plan.length : 0;
-      const sessions = sessionsOf(history);
-      if (Math.min(...instants) < since || sessions <= steps + SESSIONS_BESIDE_THE_STEPS) return [];
-      const minutes = Math.round((Math.max(...instants) - Math.min(...instants)) / MS_PER_MINUTE);
-      const told = `long: ${history[0]?.meta.stream} took ${sessions} sessions and ${some(minutes, "minute")} for ${some(steps, "step")}, and is ${stateOf(history).status}`;
-      return [[fact(told), sessions]];
-    }),
-  );
 }
 
 /** The streams that boros opened for itself in the window, the newest first, and where each one is now. */
@@ -156,13 +139,13 @@ function numbersOf(histories: readonly History[], since: Instant): string[] {
     msToMerge === undefined
       ? []
       : [
-          `numbers: a stream took ${sessions} sessions and ${Math.round(msToMerge / MS_PER_MINUTE)} minutes to the trunk, at the median`,
+          `numbers: a stream took ${some(sessions ?? 0, "session")} and ${some(Math.round(msToMerge / MS_PER_MINUTE), "minute")} to the trunk, at the median`,
         ];
   return [
-    `numbers: ${report.streams} streams, ${report.merged} in the trunk, ${report.open} under way`,
+    `numbers: ${some(report.streams, "stream")}, ${report.merged} in the trunk, ${report.open} under way`,
     ...median,
-    `numbers: ${report.steps} steps committed, ${report.stepsAtFirstRun} at their first run`,
-    `numbers: ${report.reviewed} changes read, ${report.approvedAtFirstReading} approved at the first reading`,
+    `numbers: ${some(report.steps, "step")} committed, ${report.stepsAtFirstRun} at their first run`,
+    `numbers: ${some(report.reviewed, "change")} read, ${report.approvedAtFirstReading} approved at the first reading`,
   ];
 }
 

@@ -1,0 +1,66 @@
+import { type Instant, MS_PER_MINUTE } from "@boros/kernel";
+import { fact, some } from "./evidence-room.ts";
+import { sessionsOf, stateOf, usageOf } from "./history.ts";
+import type { StoredEvent } from "./ports.ts";
+
+/** The streams that took more sessions than their steps ask for, as one kind of the facts of what boros measured tells them. */
+
+type History = readonly StoredEvent[];
+
+/** The facts of the kind, each with what ranks it among them: the greater comes first. */
+type Ranked = ReadonlyMap<string, number>;
+
+/** A stream that goes well has a run for each step, and besides them one planning and one reading. */
+const SESSIONS_BESIDE_THE_STEPS = 2;
+
+/**
+ * The share of the time of a stream, from its first event to its last, above which its wait is said
+ * apart: when most of that time went in the queue behind other work, its work alone would hide it.
+ */
+const WAIT_SAID_ABOVE_SHARE = 0.5;
+
+/** The events that end a round of gates: the time since the event before is the time the gates took. */
+const GATE_ENDINGS: ReadonlySet<string> = new Set(["GatesPassed", "GatesFailed", "GatesAskedAgain"]);
+
+/**
+ * How long a stream was at work: the time its sessions took, as their usage says, and the time its
+ * gates took, which no event records, from the event before each round's ending to that ending.
+ */
+function workOf(history: History, first: number): number {
+  let work = usageOf(history).durationMs;
+  let before = first;
+  for (const { body, meta } of history) {
+    if (GATE_ENDINGS.has(body.type)) work += meta.occurredAt - before;
+    before = meta.occurredAt;
+  }
+  return work;
+}
+
+/**
+ * The streams of the window that took more sessions than their steps ask for when all goes well,
+ * the ones that took the most first: each of those sessions is a run, a planning or a reading that
+ * had to be done again. The minutes are those of its work, and its wait is said apart when it was
+ * most of the time from when the stream was asked to when it was last heard of.
+ */
+export function longIn(histories: readonly History[], since: Instant): Ranked {
+  return new Map(
+    histories.flatMap((history): [string, number][] => {
+      const instants = history.map((event) => event.meta.occurredAt);
+      const planned = history.findLast(({ body }) => body.type === "StreamPlanned")?.body;
+      const steps = planned?.type === "StreamPlanned" ? planned.plan.length : 0;
+      const sessions = sessionsOf(history);
+      const first = Math.min(...instants);
+      if (first < since || sessions <= steps + SESSIONS_BESIDE_THE_STEPS) return [];
+      const span = Math.max(...instants) - first;
+      const work = workOf(history, first);
+      const wait = span - work;
+      const waited =
+        wait > span * WAIT_SAID_ABOVE_SHARE
+          ? ` after a wait of ${some(Math.round(wait / MS_PER_MINUTE), "minute")}`
+          : "";
+      const minutes = some(Math.round(work / MS_PER_MINUTE), "minute");
+      const told = `long: ${history[0]?.meta.stream} took ${sessions} sessions and ${minutes} for ${some(steps, "step")}${waited}, and is ${stateOf(history).status}`;
+      return [[fact(told), sessions]];
+    }),
+  );
+}

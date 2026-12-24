@@ -1,0 +1,64 @@
+import { InstantSchema, MS_PER_DAY, MS_PER_MINUTE, NO_USAGE } from "@boros/kernel";
+import { describe, expect, it } from "vitest";
+import { evidenceOf } from "./evidence.ts";
+import type { StoredEvent } from "./ports.ts";
+import { TEST_PROJECT } from "./testing/fakes.ts";
+import { failed, historyOfBodies, planned, refused } from "./testing/stored.ts";
+
+const NOW = InstantSchema.parse(30 * MS_PER_DAY + 5_000);
+const SINCE = 23 * MS_PER_DAY;
+
+const ofKind = (kind: string, ...histories: StoredEvent[][]) =>
+  evidenceOf(TEST_PROJECT.id, histories, NOW).facts.filter((fact) => fact.startsWith(`${kind}: `));
+
+/** A run that ended without its work after a session of one minute. */
+const ran = { ...failed, usage: { ...NO_USAGE, durationMs: MS_PER_MINUTE } };
+
+describe("the time that a long stream took", () => {
+  it("counts the minutes of the sessions and the gates of a stream, and says its wait apart when it was most of its time", () => {
+    const minutes = (count: number) => SINCE + count * MS_PER_MINUTE;
+    const waited = historyOfBodies("waited", [
+      [SINCE, planned()],
+      [minutes(20), ran],
+      [minutes(30), ran],
+      [minutes(40), ran],
+      [minutes(50), ran],
+      [minutes(52), refused("tests")],
+      [minutes(55), { type: "GatesAskedAgain", purpose: "step", gate: "lint", detail: "late" }],
+      [minutes(59), { type: "GatesPassed", purpose: "step" }],
+    ]);
+    // Four sessions of a minute, and gates of two, three and four minutes: the rest of the 59 minutes was a wait.
+    expect(ofKind("long", waited)).toEqual([
+      "long: waited took 4 sessions and 13 minutes for 1 step after a wait of 46 minutes, and is inconsistent",
+    ]);
+  });
+
+  it("counts no time for a round of gates that no event came before", () => {
+    const gatedFirst = historyOfBodies("gated-first", [
+      [SINCE, { type: "GatesPassed", purpose: "step" }],
+      [SINCE + MS_PER_MINUTE, ran],
+      [SINCE + 2 * MS_PER_MINUTE, ran],
+      [SINCE + 3 * MS_PER_MINUTE, ran],
+    ]);
+    expect(ofKind("long", gatedFirst)[0]).toMatch(
+      /^long: gated-first took 3 sessions and 3 minutes for 0 steps, and is /,
+    );
+  });
+
+  it("says no wait of a stream whose wait was half of its time or less", () => {
+    const spanning = (last: number) =>
+      historyOfBodies("busy", [
+        [SINCE, planned()],
+        [SINCE + 2 * MS_PER_MINUTE, ran],
+        [SINCE + 4 * MS_PER_MINUTE, ran],
+        [SINCE + 6 * MS_PER_MINUTE, ran],
+        [SINCE + last, ran],
+      ]);
+    expect(ofKind("long", spanning(8 * MS_PER_MINUTE))).toEqual([
+      "long: busy took 4 sessions and 4 minutes for 1 step, and is inconsistent",
+    ]);
+    expect(ofKind("long", spanning(8 * MS_PER_MINUTE + 1))).toEqual([
+      "long: busy took 4 sessions and 4 minutes for 1 step after a wait of 4 minutes, and is inconsistent",
+    ]);
+  });
+});
