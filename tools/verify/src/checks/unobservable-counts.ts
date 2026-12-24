@@ -21,7 +21,6 @@ export const UNOBSERVABLE_LINES_ALLOWED: Readonly<Record<string, Readonly<Record
   "packages/application": { duration: 1, encoding: 1, fence: 1, types: 7 },
   "packages/cli": { encoding: 5, fence: 3, quiet: 1 },
   "tools/mutation": { duration: 1, encoding: 1, fence: 3, order: 3, quiet: 1, types: 1 },
-  "tools/sweep": { types: 1 },
   "tools/verify": { types: 1 },
 };
 
