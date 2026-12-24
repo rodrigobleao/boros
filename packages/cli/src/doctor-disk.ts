@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
-import { type Examinable, type Finding, type Installed, saidBy } from "@boros/application";
-import { BYTES_PER_GIGABYTE, isDiskShort } from "@boros/kernel";
+import { type Examinable, type Finding, gigabytesIn, type Installed, saidBy } from "@boros/application";
+import { isDiskShort } from "@boros/kernel";
 import { VolumeDisk } from "./disk.ts";
 import { nearestAbove } from "./folders.ts";
 
@@ -8,11 +8,6 @@ import { nearestAbove } from "./folders.ts";
 export type FreeBytesIn = (folder: string) => Promise<number>;
 
 const onTheVolume: FreeBytesIn = (folder) => new VolumeDisk(folder).freeBytes();
-
-/** Whole gigabytes, rounded down, as the troubles of a working boros tell them. */
-function gigabytesIn(bytes: number): number {
-  return Math.floor(bytes / BYTES_PER_GIGABYTE);
-}
 
 const TURN_OFF = "lower `disk.floorGigabytes` in the policy file, where 0 turns the floor off";
 

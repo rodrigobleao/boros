@@ -13,6 +13,7 @@ export {
   publicOf,
 } from "./checkup.ts";
 export { type Cursor, CursorSchema, type PlacedEvent, START_OF_LOG } from "./cursor.ts";
+export { gigabytesIn } from "./disk.ts";
 export { type Board, boardOf, endOfLog, eventsAfter } from "./follow.ts";
 export {
   type Asked,
@@ -114,6 +115,7 @@ export {
 export { type Shelved, shelveParked } from "./shelve.ts";
 export type { Steering } from "./steer.ts";
 export { summaryOf, type WorkSummary, WorkSummarySchema } from "./summary.ts";
-export { saidBy, type Troubles } from "./troubles.ts";
+export { countWithNoun, oneLine } from "./text.ts";
+export { failedWith, isAbsence, PRESENT_CODE, saidBy, type Troubles } from "./troubles.ts";
 export { Turns } from "./turns.ts";
 export type { VendorRuntime } from "./vendor-runtime.ts";

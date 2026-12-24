@@ -1,8 +1,7 @@
 import { join } from "node:path";
-import type { Examinable, Finding } from "@boros/application";
+import { countWithNoun, type Examinable, type Finding } from "@boros/application";
 import { BACKUPS_FOLDER } from "./constants.ts";
 import { backupsOf } from "./daily-backups.ts";
-import { counted } from "./format.ts";
 
 const NO_BACKUP =
   "There is no backup of the database here yet: `boros serve` takes one each day, unless the policy's backup.keepCount is 0.";
@@ -33,7 +32,7 @@ export class BackupsCheckup implements Examinable {
     const now = this.now();
     const sofar = taken.filter(({ madeAtMs }) => madeAtMs <= now);
     const ahead = taken.length - sofar.length;
-    const kept = `the folder keeps ${counted(taken.length, "backup")}`;
+    const kept = `the folder keeps ${countWithNoun(taken.length, "backup")}`;
     const newest = sofar.at(-1);
     const seen =
       newest === undefined
@@ -41,7 +40,7 @@ export class BackupsCheckup implements Examinable {
         : `The newest backup of the database was taken at ${instantOf(newest.madeAtMs)}; ${kept}.${
             ahead === 0
               ? ""
-              : ` Of those, ${counted(ahead, "backup")} ${ahead === 1 ? "says it was" : "say they were"} taken later than now, by a clock that was ahead.`
+              : ` Of those, ${countWithNoun(ahead, "backup")} ${ahead === 1 ? "says it was" : "say they were"} taken later than now, by a clock that was ahead.`
           }`;
     return [{ ...about, status: "ok", seen }];
   }

@@ -14,6 +14,7 @@ import {
   type GateRequest,
   type GateRunner,
   type GateSpec,
+  isAbsence,
   PATCH_VARIABLE,
 } from "@boros/application";
 import {
@@ -50,14 +51,6 @@ function environment(): Record<string, string> {
 function changeOf(request: GateRequest): Record<string, string> {
   // unobservable: types: a variable that holds nothing is not handed to a program, so both ways are the same to it
   return request.patch === undefined ? {} : { [PATCH_VARIABLE]: request.patch };
-}
-
-/** The code the system gives when a path is not there. */
-const ABSENT_CODE = "ENOENT";
-
-/** Whether a failure of the system says that the path is not there. */
-function isAbsence(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === ABSENT_CODE;
 }
 
 /** The end of a file, without reading the rest of it. Nothing when it is not there. */

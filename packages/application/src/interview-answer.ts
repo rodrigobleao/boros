@@ -1,6 +1,6 @@
 import { IntentSchema } from "@boros/kernel";
 import { z } from "zod";
-import { oneLine } from "./ask-runtime.ts";
+import { oneLine } from "./text.ts";
 
 export const MAX_UNDERSTOOD_CHARS = 500;
 

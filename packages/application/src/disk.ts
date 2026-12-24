@@ -38,7 +38,7 @@ export async function readDisk(app: Pick<Application, "disk" | "policy">): Promi
 }
 
 /** Whole gigabytes, rounded down, so that the words stay the same while the disk stays short. */
-function gigabytesIn(bytes: number): number {
+export function gigabytesIn(bytes: number): number {
   return Math.floor(bytes / BYTES_PER_GIGABYTE);
 }
 

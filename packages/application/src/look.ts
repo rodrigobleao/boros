@@ -55,6 +55,8 @@ export type LooksCount = z.infer<typeof LooksCountSchema>;
 /** The count of no look, as a period without one has. */
 export const NO_LOOKS: LooksCount = { runs: 0, askedForWork: 0, usage: NO_USAGE };
 
+export const NO_RECORDED_LOOKS: readonly Look[] = [];
+
 /** The looks counted, of the ones that `inPeriod` takes. */
 export function looksCounted(looks: readonly Look[], inPeriod: (look: Look) => boolean): LooksCount {
   const taken = looks.filter(inPeriod);

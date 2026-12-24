@@ -1,4 +1,4 @@
-import type { Notice } from "@boros/application";
+import { type Notice, oneLine } from "@boros/application";
 import { MICRO_USD_PER_USD } from "@boros/kernel";
 
 /** As much of a commit id as the command line shows, so that the same letters find it in both. */
@@ -9,14 +9,6 @@ const COST_DIGITS = 2;
 
 function costShown(microUsd: number): string {
   return `$${(microUsd / MICRO_USD_PER_USD).toFixed(COST_DIGITS)}`;
-}
-
-/**
- * The whole text on one line: a detail may run over many, and the message is at most two lines. Its
- * first line alone may say nothing, as when what a gate printed starts with an empty one.
- */
-function oneLine(text: string): string {
-  return text.replaceAll(/\s+/g, " ").trim();
 }
 
 /**
@@ -48,6 +40,7 @@ export function chatMessageOf(notice: Notice): string {
     const held = notice.changedNothing ? ": the request already held, nothing was changed" : "";
     return `Stream ${stream} is in the trunk${commit}${held}. Cost: ${cost}.${reference}`;
   }
+  // why: the first line of a detail may say nothing, as when what a gate printed starts with an empty one; held by "says what a gate printed after the words that lead to it, when that starts with an empty line"
   const detail = oneLine(notice.detail ?? "");
   const said = detail === "" ? "" : `: ${escaped(detail)}`;
   const why = sentence(`Reason: ${notice.reason ?? "unknown"}${said}`);

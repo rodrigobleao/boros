@@ -3,6 +3,7 @@ import type { z } from "zod";
 import type { Application, PendingEffect } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 import type { Isolation, RunEnding, RunLimits, RunReport, RunRequest } from "./run-contract.ts";
+import { oneLine } from "./text.ts";
 
 /**
  * What the two kinds of work that an agent does have in common: a run of a step and a review of a
@@ -97,11 +98,6 @@ export function limitsOf(app: Pick<Application, "policy">): RunLimits {
     costUsd: app.policy.budget.runUsd,
     timeoutMs: app.policy.budget.runMinutes * MS_PER_MINUTE,
   };
-}
-
-/** A text on one line: what a program wrote over several lines, joined. */
-export function oneLine(text: string): string {
-  return text.replaceAll(/\s+/g, " ").trim();
 }
 
 /**

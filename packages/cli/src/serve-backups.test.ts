@@ -10,10 +10,9 @@ import { CLOCK } from "./compose.ts";
 import { BACKUPS_FOLDER, DATABASE_FILE } from "./constants.ts";
 import { backupsOf, DailyBackups } from "./daily-backups.ts";
 import { type Serving, serve } from "./serve.ts";
+import { waitOnTheClockUntil } from "./testing/clock-wait.ts";
 
-/** How often a test looks whether something happened, and how many times before it gives up. */
 const POLL_MS = 10;
-const POLLS = 500;
 
 const access = { tokens: [] };
 
@@ -29,18 +28,13 @@ afterEach(async () => {
   rmSync(dataDir, { recursive: true, force: true });
 });
 
-async function until(holds: () => boolean): Promise<void> {
-  for (let poll = 0; poll < POLLS && !holds(); poll++) await sleep(POLL_MS);
-  expect(holds()).toBe(true);
-}
-
 describe("a boros that serves", () => {
   it("backs up its database by itself, into the folder of backups of its data folder", async () => {
     serving = await serve(testApplication({ clock: CLOCK }), dataDir, access, "127.0.0.1:0");
     // A backup that is due makes its folder as soon as serving starts, before its first wait.
     expect(existsSync(join(dataDir, BACKUPS_FOLDER))).toBe(true);
 
-    await until(() => backupsOf(dataDir).length === 1);
+    await waitOnTheClockUntil(() => backupsOf(dataDir).length === 1);
 
     // The next look is an hour away: with no backup left, a look that came sooner would take one.
     rmSync(join(dataDir, BACKUPS_FOLDER), { recursive: true });
@@ -57,7 +51,7 @@ describe("a boros that serves", () => {
 
     // The backup of yesterday is gone once today's is taken.
     const today = () => backupsOf(dataDir).map(({ madeAtMs }) => madeAtMs > yesterday.now());
-    await until(() => today().join() === "true");
+    await waitOnTheClockUntil(() => today().join() === "true");
   });
 
   it("looks no more whether a backup is due once it is closed", async () => {
@@ -74,7 +68,7 @@ describe("a boros that serves", () => {
       POLL_MS,
     );
     serving = open;
-    await until(() => backupsOf(dataDir).length === 1);
+    await waitOnTheClockUntil(() => backupsOf(dataDir).length === 1);
 
     await open.close();
     serving = undefined;

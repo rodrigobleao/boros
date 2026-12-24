@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { countWithNoun } from "@boros/application";
 import { HOURS_PER_DAY, MINUTES_PER_HOUR, SECONDS_PER_MINUTE } from "@boros/kernel";
 
 /** What `ps -o etime=` answers for the time a process has run: `[[dd-]hh:]mm:ss`, with spaces around. */
@@ -19,13 +20,9 @@ function elapsedSeconds(answer: string): number | undefined {
   return days * SECONDS_PER_DAY + hours * SECONDS_PER_HOUR + minutes * SECONDS_PER_MINUTE + seconds;
 }
 
-function counted(count: number, unit: string): string {
-  return `${count} ${unit}${count === 1 ? "" : "s"}`;
-}
-
 /** A time in plain words: days, hours and minutes that are not zero, or the seconds below one minute. */
 function inWords(total: number): string {
-  if (total < SECONDS_PER_MINUTE) return counted(total, "second");
+  if (total < SECONDS_PER_MINUTE) return countWithNoun(total, "second");
   const units: [number, string][] = [
     [Math.floor(total / SECONDS_PER_DAY), "day"],
     [Math.floor((total % SECONDS_PER_DAY) / SECONDS_PER_HOUR), "hour"],
@@ -33,7 +30,7 @@ function inWords(total: number): string {
   ];
   return units
     .filter(([count]) => count > 0)
-    .map(([count, unit]) => counted(count, unit))
+    .map(([count, unit]) => countWithNoun(count, unit))
     .join(" ");
 }
 

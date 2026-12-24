@@ -1,7 +1,6 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 import { mintToken } from "@boros/api";
 import type { WorkStore } from "@boros/application";
 import {
@@ -15,11 +14,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { RequestSchema, submit } from "./commands.ts";
 import { CLOCK } from "./compose.ts";
 import { type Serving, serve } from "./serve.ts";
+import { waitOnTheClockUntil } from "./testing/clock-wait.ts";
 import { afterAPaceOf } from "./testing/witness.ts";
 
 /** How often the watch of these tests reads the store, and how often a test looks whether something happened. */
 const POLL_MS = 10;
-const POLLS = 500;
 
 const ana = mintToken("ana");
 const access = { tokens: [ana.entry] };
@@ -35,11 +34,6 @@ afterEach(async () => {
   serving = undefined;
   rmSync(dataDir, { recursive: true, force: true });
 });
-
-async function until(holds: () => boolean): Promise<void> {
-  for (let poll = 0; poll < POLLS && !holds(); poll++) await sleep(POLL_MS);
-  expect(holds()).toBe(true);
-}
 
 const merged = (app: TestApplication, stream: string) => app.world.log.includes(`merge ${stream}`);
 
@@ -59,13 +53,13 @@ describe("a boros that serves", () => {
     app.world.onRun = (request) => (request.workspace.stream === "slow" ? run.promise : done);
     await fromTheCommandLine(app, "slow");
     serving = await serve(app, dataDir, access, "127.0.0.1:0", undefined, undefined, POLL_MS);
-    await until(() => app.world.log.includes("run slow step 0 attempt 1"));
+    await waitOnTheClockUntil(() => app.world.log.includes("run slow step 0 attempt 1"));
 
     await fromTheCommandLine(app, "quick");
-    await until(() => merged(app, "quick"));
+    await waitOnTheClockUntil(() => merged(app, "quick"));
     expect(merged(app, "slow")).toBe(false);
     run.resolve(done);
-    await until(() => merged(app, "slow"));
+    await waitOnTheClockUntil(() => merged(app, "slow"));
   });
 
   it("reads its store no more once it is closed", async () => {
@@ -82,12 +76,12 @@ describe("a boros that serves", () => {
     const open = await serve(app, dataDir, access, "127.0.0.1:0", undefined, undefined, POLL_MS);
     serving = open;
     const started = state.transactions;
-    await until(() => state.transactions > started + 1);
+    await waitOnTheClockUntil(() => state.transactions > started + 1);
 
     await open.close();
     serving = undefined;
     const read = state.transactions;
-    await afterAPaceOf(POLL_MS, until);
+    await afterAPaceOf(POLL_MS, waitOnTheClockUntil);
     expect(state.transactions).toBe(read);
   });
 });

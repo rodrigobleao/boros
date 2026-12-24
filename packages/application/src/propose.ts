@@ -32,6 +32,7 @@ import {
 } from "./proposal.ts";
 import { type Asking, askingAfterUnansweredRun } from "./propose-route.ts";
 import type { EffectRef, RunReport, RunRequest } from "./run-contract.ts";
+import { oneLine } from "./text.ts";
 import { PROPOSING } from "./work.ts";
 
 /**
@@ -168,10 +169,6 @@ async function reportOf(
 }
 
 type Candidate = { readonly stream: StreamId; readonly intent: string; readonly evidence: string[] };
-
-function oneLine(text: string): string {
-  return text.replaceAll(/\s+/g, " ").trim();
-}
 
 /** The name of a proposal as the name of a stream allows it: lower case, digits, and single dashes between. */
 function nameOf(name: string): string {

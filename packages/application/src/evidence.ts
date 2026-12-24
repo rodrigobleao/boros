@@ -9,11 +9,12 @@ import {
 import { writeFact } from "./evidence-fact.ts";
 import { climbedIn, whereIs } from "./evidence-ladder.ts";
 import { longIn } from "./evidence-long.ts";
-import { FACT_MARK, fitted, SHARE_PERCENT, said, some } from "./evidence-room.ts";
+import { FACT_MARK, fitted, SHARE_PERCENT, said } from "./evidence-room.ts";
 import { ownOpening } from "./history.ts";
 import type { StoredEvent } from "./ports.ts";
 import { reportOf } from "./report.ts";
 import { summaryOf } from "./summary.ts";
+import { countWithNoun } from "./text.ts";
 
 /**
  * The most characters of what boros measured that a proposer is given: some fifteen hundred
@@ -158,20 +159,26 @@ function numbersOf(histories: readonly History[], since: Instant): string[] {
   const report = reportOf(histories, since);
   const { sessionsPerMerged: sessions, msToMerge } = report;
   const tookToTheTrunk = [
-    ...(sessions === undefined ? [] : [some(sessions, "session")]),
-    ...(msToMerge === undefined ? [] : [some(Math.round(msToMerge / MS_PER_MINUTE), "minute")]),
+    ...(sessions === undefined ? [] : [countWithNoun(sessions, "session")]),
+    ...(msToMerge === undefined ? [] : [countWithNoun(Math.round(msToMerge / MS_PER_MINUTE), "minute")]),
   ];
   const median: [string, string][] =
     tookToTheTrunk.length === 0
       ? []
       : [["time to the trunk", `a stream took ${tookToTheTrunk.join(" and ")}, at the median`]];
   const lines: [string, string][] = [
-    ["streams", `${some(report.streams, "stream")}, ${report.merged} in the trunk, ${report.open} under way`],
+    [
+      "streams",
+      `${countWithNoun(report.streams, "stream")}, ${report.merged} in the trunk, ${report.open} under way`,
+    ],
     ...median,
-    ["steps", `${some(report.steps, "step")} committed, ${report.stepsAtFirstRun} at their first run`],
+    [
+      "steps",
+      `${countWithNoun(report.steps, "step")} committed, ${report.stepsAtFirstRun} at their first run`,
+    ],
     [
       "readings",
-      `${some(report.reviewed, "change")} read, ${report.approvedAtFirstReading} approved at the first reading`,
+      `${countWithNoun(report.reviewed, "change")} read, ${report.approvedAtFirstReading} approved at the first reading`,
     ],
   ];
   return lines.map(([which, told]) => writeFact(`numbers: ${which}`, told));
@@ -216,19 +223,22 @@ export function evidenceOf(project: ProjectId, histories: readonly History[], no
     climbed,
   );
   const parked = counted(seen.parked).map((each): [string, number] => [
-    writeFact(`parked: ${each.what}`, `${some(each.times, "time")}. The last time: ${said(each.said)}`),
+    writeFact(
+      `parked: ${each.what}`,
+      `${countWithNoun(each.times, "time")}. The last time: ${said(each.said)}`,
+    ),
     each.at,
   ]);
   const gates = byTimes(
     "gate",
     seen.refused,
     (each) =>
-      `refused work ${some(each.times, "time")} in ${some(each.streams.size, "stream")}. The last time: ${said(each.said)}`,
+      `refused work ${countWithNoun(each.times, "time")} in ${countWithNoun(each.streams.size, "stream")}. The last time: ${said(each.said)}`,
   );
   const flaky = summary.checksThatChangedTheirMind.map((each): [string, number] => [
     writeFact(
       `flaky: ${each.gate}`,
-      `refused work ${some(each.times, "time")} in ${some(each.streams.length, "stream")}, and passed when asked again on the same work`,
+      `refused work ${countWithNoun(each.times, "time")} in ${countWithNoun(each.streams.length, "stream")}, and passed when asked again on the same work`,
     ),
     each.times,
   ]);
@@ -236,12 +246,12 @@ export function evidenceOf(project: ProjectId, histories: readonly History[], no
     "review",
     seen.found,
     (each) =>
-      `${some(each.times, "finding")} in ${some(each.streams.size, "stream")}. The last one: ${said(each.said)}`,
+      `${countWithNoun(each.times, "finding")} in ${countWithNoun(each.streams.size, "stream")}. The last one: ${said(each.said)}`,
   );
   const repeated = byTimes(
     "again",
     seen.repeated,
-    (each) => `${some(each.times, "time")} in ${some(each.streams.size, "stream")}`,
+    (each) => `${countWithNoun(each.times, "time")} in ${countWithNoun(each.streams.size, "stream")}`,
   );
   // The first thing that each planner took for granted comes before the second of any: a few lines tell of several streams.
   const assumed = summary.assumptions

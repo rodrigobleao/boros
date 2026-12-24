@@ -1,9 +1,8 @@
-import type { WorkSummary } from "@boros/application";
+import { oneLine, type WorkSummary } from "@boros/application";
 import { totalTokens } from "@boros/kernel";
 import { SHORT_COMMIT_CHARS } from "./constants.ts";
 import { costShown, looksShown, tokensShown } from "./format.ts";
 import { withoutTerminalSequences } from "./history.ts";
-import { oneLine } from "./history-words.ts";
 
 /** How much of what a stream was asked for a line shows: a request may be a paragraph, and a line is not. */
 const INTENT_SHOWN_CHARS = 80;

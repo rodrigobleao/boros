@@ -1,8 +1,8 @@
 import { type Instant, MS_PER_MINUTE } from "@boros/kernel";
 import { writeFact } from "./evidence-fact.ts";
-import { some } from "./evidence-room.ts";
 import { sessionsOf, stateOf, usageOf } from "./history.ts";
 import type { StoredEvent } from "./ports.ts";
+import { countWithNoun } from "./text.ts";
 
 /** The streams that took more sessions than their steps ask for, as one kind of the facts of what boros measured tells them. */
 
@@ -68,10 +68,10 @@ export function longIn(histories: readonly History[], since: Instant): Ranked {
       // A wait that rounds to no minute is no wait that a person would notice, whatever its share.
       const waited =
         wait > span * WAIT_SAID_ABOVE_SHARE && waitMinutes > 0
-          ? ` after a wait of ${some(waitMinutes, "minute")}`
+          ? ` after a wait of ${countWithNoun(waitMinutes, "minute")}`
           : "";
-      const minutes = some(Math.round(work / MS_PER_MINUTE), "minute");
-      const told = `took ${sessions} sessions and ${minutes} for ${some(steps, "step")}${waited}, and is ${stateOf(history).status}`;
+      const minutes = countWithNoun(Math.round(work / MS_PER_MINUTE), "minute");
+      const told = `took ${sessions} sessions and ${minutes} for ${countWithNoun(steps, "step")}${waited}, and is ${stateOf(history).status}`;
       return [[writeFact(`long: ${stream}`, told), sessions]];
     }),
   );

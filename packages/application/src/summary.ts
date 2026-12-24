@@ -15,7 +15,7 @@ import {
 } from "@boros/kernel";
 import { z } from "zod";
 import { changedNothing, ownOpening, refusalsNotRepeated, restingOn, stateOf } from "./history.ts";
-import { type Look, LooksCountSchema, looksCounted, NO_LOOKS } from "./look.ts";
+import { LooksCountSchema, looksCounted, NO_LOOKS, NO_RECORDED_LOOKS } from "./look.ts";
 import type { StoredEvent } from "./ports.ts";
 
 const count = z.number().int().nonnegative();
@@ -211,9 +211,6 @@ function changedMinds(histories: readonly (readonly StoredEvent[])[], inWindow: 
     .map(([gate, entry]) => ({ gate, times: entry.times, streams: [...entry.streams] }));
 }
 
-/** The looks of a summary that is given none. */
-const NO_LOOK: readonly Look[] = [];
-
 /**
  * The summary of the events that happened from `since` to `until`, and of the looks recorded then,
  * both ends included. Each history is the events of one stream, in order.
@@ -222,7 +219,7 @@ export function summaryOf(
   histories: readonly (readonly StoredEvent[])[],
   since: Instant,
   until: Instant,
-  recorded = NO_LOOK,
+  recorded = NO_RECORDED_LOOKS,
 ): WorkSummary {
   const inWindow: Window = ({ meta }) => meta.occurredAt >= since && meta.occurredAt <= until;
   const parked = histories.map((history) => parkedNow(history, inWindow));

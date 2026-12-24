@@ -6,6 +6,8 @@ import {
   askForWork,
   type CommandResult,
   changedNothing,
+  countWithNoun,
+  oneLine,
   type ProjectConfig,
   type Steering,
   standingOf,
@@ -28,17 +30,8 @@ import {
 import { ScriptSchema } from "@boros/runtime-scripted";
 import { z } from "zod";
 import { DEFAULT_SUMMARY_DAYS, MAX_STATUS_DETAIL_CHARS, OWNER, SHORT_COMMIT_CHARS } from "./constants.ts";
-import {
-  costShown,
-  counted,
-  durationShown,
-  looksShown,
-  shortened,
-  tokensShown,
-  usageShown,
-} from "./format.ts";
+import { costShown, durationShown, looksShown, shortened, tokensShown, usageShown } from "./format.ts";
 import { withoutTerminalSequences } from "./history.ts";
-import { oneLine } from "./history-words.ts";
 import { acquireInstanceLock } from "./instance-lock.ts";
 import { Proposals } from "./proposals.ts";
 import { Readings } from "./readings.ts";
@@ -179,14 +172,14 @@ const shown = (value: number | undefined, show: (value: number) => string) =>
 /** The rungs of the ladder that a failing step climbs: how many steps reached each, and how many it finished. */
 function ladderLines({ attempts, diagnosis, rescue, contenders, replan }: WorkReport["ladder"]): string[] {
   return [
-    `attempts  ${counted(attempts.reached, "step")} tried, ${attempts.solved} finished by the hands that started them`,
-    `diagnoses ${diagnosis.asked} asked, ${diagnosis.answered} answered, ${counted(diagnosis.finished, "step")} finished after one, ${diagnosis.replanned} went on to a new plan`,
-    `rescues   ${counted(rescue.reached, "step")} handed to the rescue, ${rescue.solved} finished by it`,
+    `attempts  ${countWithNoun(attempts.reached, "step")} tried, ${attempts.solved} finished by the hands that started them`,
+    `diagnoses ${diagnosis.asked} asked, ${diagnosis.answered} answered, ${countWithNoun(diagnosis.finished, "step")} finished after one, ${diagnosis.replanned} went on to a new plan`,
+    `rescues   ${countWithNoun(rescue.reached, "step")} handed to the rescue, ${rescue.solved} finished by it`,
     ...contenders.map(
       (each, place) =>
-        `contender ${place + 1}  ${counted(each.reached, "step")} handed over, ${each.solved} finished there`,
+        `contender ${place + 1}  ${countWithNoun(each.reached, "step")} handed over, ${each.solved} finished there`,
     ),
-    `replans   ${counted(replan.reached, "new plan")} of what was left, ${replan.solved} carried out to the last step`,
+    `replans   ${countWithNoun(replan.reached, "new plan")} of what was left, ${replan.solved} carried out to the last step`,
   ];
 }
 
@@ -199,25 +192,25 @@ export function reportLines(found: WorkReport): string[] {
       ? ""
       : ` (${found.mergedChangedNothing} of them changed nothing: the request already held)`;
   const median = [
-    shown(found.sessionsPerMerged, (value) => counted(value, "session")),
+    shown(found.sessionsPerMerged, (value) => countWithNoun(value, "session")),
     shown(found.tokensPerMerged, (value) => `${tokensShown(value)} tokens`),
     shown(found.costMicroUsdPerMerged, costShown),
     shown(found.msToMerge, (value) => `${durationShown(value)} to the trunk`),
   ];
   const { owner } = found;
   const steps = owner.resumed + owner.authorized + owner.cancelled;
-  const stepsIn = `${counted(steps, "time")} in ${counted(owner.streams, "stream")}`;
+  const stepsIn = `${countWithNoun(steps, "time")} in ${countWithNoun(owner.streams, "stream")}`;
   const which = `${owner.resumed} resumed, ${owner.authorized} let in afterwards, ${owner.cancelled} cancelled or stopped`;
-  const without = `${counted(found.mergedWithoutOwner, "stream")} reached the trunk without it`;
+  const without = `${countWithNoun(found.mergedWithoutOwner, "stream")} reached the trunk without it`;
   return [
     `streams   ${found.streams}: ${found.merged} merged${held}, ${found.open} under way, ${stopped}`,
     `median    ${found.merged === 0 ? "no stream reached the trunk yet" : median.join(", ")}`,
-    `reviews   ${counted(found.reviewed, "change")} read, ${found.approvedAtFirstReading} approved at the first reading`,
+    `reviews   ${countWithNoun(found.reviewed, "change")} read, ${found.approvedAtFirstReading} approved at the first reading`,
     `steps     ${found.steps} committed, ${found.stepsAtFirstRun} at their first run`,
     ...ladderLines(found.ladder),
-    `plans     ${counted(found.planned, "stream")} planned by boros, ${counted(found.planningsFailed, "planning")} that gave no plan`,
-    `gates     ${counted(found.gatesAskedAgain, "refusal")} asked again, ${found.gateRefusalsNotRepeated} of them did not repeat`,
-    `routes    ${counted(found.sessionsOnOtherRoute, "session")} on another route while their own was held`,
+    `plans     ${countWithNoun(found.planned, "stream")} planned by boros, ${countWithNoun(found.planningsFailed, "planning")} that gave no plan`,
+    `gates     ${countWithNoun(found.gatesAskedAgain, "refusal")} asked again, ${found.gateRefusalsNotRepeated} of them did not repeat`,
+    `routes    ${countWithNoun(found.sessionsOnOtherRoute, "session")} on another route while their own was held`,
     `owner     stepped in ${stepsIn}: ${which}; ${without}`,
     `looks     ${looksShown(found.looks)}`,
     `spent     ${tokensShown(totalTokens(found.usage))} tokens, ${costShown(found.usage.costMicroUsd)}`,

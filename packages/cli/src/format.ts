@@ -1,4 +1,4 @@
-import type { WorkReport } from "@boros/application";
+import { countWithNoun, type WorkReport } from "@boros/application";
 import {
   MICRO_USD_PER_USD,
   MS_PER_SECOND,
@@ -20,11 +20,6 @@ const CUT_MARK = " [cut]";
 export function shortened(text: string, length: number): string {
   if (text.length <= length) return text;
   return `${text.slice(0, length - CUT_MARK.length)}${CUT_MARK}`;
-}
-
-/** A count with what it counts, which is one thing or several. */
-export function counted(count: number, thing: string): string {
-  return `${count} ${thing}${count === 1 ? "" : "s"}`;
 }
 
 /** A count of tokens as a person reads it: 950, 14.2k, 2.8M. */
@@ -51,7 +46,7 @@ export function costShown(microUsd: number): string {
 export function looksShown({ runs, askedForWork, usage }: WorkReport["looks"]): string {
   const tokens = `${tokensShown(totalTokens(usage))} tokens`;
   const consumed = [tokens, costShown(usage.costMicroUsd), durationShown(usage.durationMs)].join(", ");
-  return `${counted(runs, "look")} at the evidence, ${askedForWork} of them asked for work: ${consumed}`;
+  return `${countWithNoun(runs, "look")} at the evidence, ${askedForWork} of them asked for work: ${consumed}`;
 }
 
 /** What the sessions of a stream consumed, in one phrase: its plannings, its runs and its reviews. */

@@ -1,6 +1,6 @@
-import type { StoredEvent } from "@boros/application";
+import { oneLine, type StoredEvent } from "@boros/application";
 import type { Actor } from "@boros/kernel";
-import { oneLine, shortCommitShown, whoOf } from "./history-words.ts";
+import { shortCommitShown, whoOf } from "./history-words.ts";
 
 type Body = StoredEvent["body"];
 

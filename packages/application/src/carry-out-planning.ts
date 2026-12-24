@@ -16,6 +16,7 @@ import { planBriefOf } from "./plan-brief.ts";
 import type { Application, PendingEffect, WorkspaceRef } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 import { PLAN_JSON_SCHEMA, PlanAnswerSchema, type RunEnding, type RunRequest } from "./run-contract.ts";
+import { oneLine } from "./text.ts";
 import { saidBy } from "./troubles.ts";
 
 type PlanEffect = Extract<Effect, { kind: "PlanWork" }>;
@@ -30,10 +31,6 @@ const FittedSchema = z.object({ steps: PlanSchema });
  * for the modules of a project and a hundred of its files or so.
  */
 const MAX_MAP_CHARS = 6_000;
-
-function oneLine(text: string): string {
-  return text.replaceAll(/\s+/g, " ").trim();
-}
 
 /**
  * What the planner answered, read as a plan and fitted to the limits of one. A plan of more steps

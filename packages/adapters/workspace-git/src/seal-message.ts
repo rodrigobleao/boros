@@ -1,4 +1,4 @@
-import type { SealLabel } from "@boros/application";
+import { oneLine, type SealLabel } from "@boros/application";
 import type { StreamId } from "@boros/kernel";
 
 /** The line that names the run in the message of the commit that sealed it. */
@@ -18,10 +18,6 @@ export function ownMark(stream: StreamId): string {
  */
 export function trailerOf(stream: StreamId, label: SealLabel): string {
   return `${ownMark(stream)}step ${label.step} attempt ${label.attempt} ask ${label.ask}`;
-}
-
-function oneLine(text: string): string {
-  return text.replaceAll(/\s+/g, " ").trim();
 }
 
 /** The message of the commit of a step: its title, the run that did it and, when known, who did the work. */

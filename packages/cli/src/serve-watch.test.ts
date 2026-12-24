@@ -1,7 +1,6 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 import type { UnderWay, WorkStore } from "@boros/application";
 import { handClock, MemoryStore, TEST_POLICY, testApplication } from "@boros/application/testing";
 import { MS_PER_MINUTE } from "@boros/kernel";
@@ -11,10 +10,9 @@ import { WATCHING_EVERY_MS } from "./log-watch.ts";
 import { PROPOSING_EVERY_MS } from "./proposals.ts";
 import { READING_EVERY_MS } from "./readings.ts";
 import { type Serving, serve } from "./serve.ts";
-import type { Ending, PassRecord } from "./watch.ts";
+import { waitOnTheClockUntil } from "./testing/clock-wait.ts";
+import type { Ending } from "./watch.ts";
 
-const POLL_MS = 10;
-const POLLS = 500;
 const LOOK_EVERY_MS = 1_000;
 
 let dataDir: string;
@@ -30,12 +28,6 @@ afterEach(async () => {
   serving = undefined;
   rmSync(dataDir, { recursive: true, force: true });
 });
-
-/** Waits until what is known of the passes holds, however slow the machine is. */
-async function until(open: Serving, holds: (passes: PassRecord) => boolean): Promise<void> {
-  for (let poll = 0; poll < POLLS && !holds(open.passes()); poll++) await sleep(POLL_MS);
-  expect(holds(open.passes())).toBe(true);
-}
 
 /**
  * What is under way, as the start of boros is told, and never again: the first pass is stuck in its
@@ -109,7 +101,7 @@ describe("a boros that serves, watching its work", () => {
     const { underWay, stuck } = stuckInTheFirstPass();
     const { clock, lines, codes, open } = await serving1Minute({ underWay });
     await stuck;
-    await until(open, (passes) => passes.underWay !== undefined);
+    await waitOnTheClockUntil(() => open.passes().underWay !== undefined);
 
     expect(open.passes().underWay).toEqual({ pass: 1, since: 1_000 });
     clock.advance(MS_PER_MINUTE);
@@ -127,7 +119,7 @@ describe("a boros that serves, watching its work", () => {
     const { underWay, stuck } = stuckInTheFirstPass();
     const { clock, codes, open } = await serving1Minute({ underWay });
     await stuck;
-    await until(open, (passes) => passes.underWay !== undefined);
+    await waitOnTheClockUntil(() => open.passes().underWay !== undefined);
 
     await open.close();
     serving = undefined;
@@ -143,7 +135,7 @@ describe("a boros that serves, watching its work", () => {
     const { store, stuck, letGo } = stuckStore();
     const { clock, codes, open } = await serving1Minute({ store });
     await stuck;
-    await until(open, (passes) => passes.underWay !== undefined);
+    await waitOnTheClockUntil(() => open.passes().underWay !== undefined);
 
     const closing = open.close();
     clock.advance(MS_PER_MINUTE + 1);
@@ -158,7 +150,7 @@ describe("a boros that serves, watching its work", () => {
 
   it("tells when the last pass of its work ended, and when the work last had nothing to do", async () => {
     const { clock, codes, open } = await serving1Minute();
-    await until(open, (passes) => passes.lastIdleAt !== undefined);
+    await waitOnTheClockUntil(() => open.passes().lastIdleAt !== undefined);
 
     expect(open.passes()).toEqual({ underWay: undefined, lastEndedAt: clock.now(), lastIdleAt: clock.now() });
     // Waiting with nothing to do is no pass, however long it lasts.

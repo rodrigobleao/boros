@@ -9,7 +9,7 @@ import {
 } from "@boros/kernel";
 import { z } from "zod";
 import { changedNothing, refusalsNotRepeated, sessionsInPlace, stateOf, usageOf } from "./history.ts";
-import { type Look, LooksCountSchema, looksCounted } from "./look.ts";
+import { LooksCountSchema, looksCounted, NO_RECORDED_LOOKS } from "./look.ts";
 import type { StoredEvent } from "./ports.ts";
 import { climbsOf, LadderReportSchema, ladderOf } from "./report-ladder.ts";
 
@@ -158,9 +158,6 @@ function sessionsIn(history: readonly StoredEvent[]): number {
 /** How many contenders a report names when it is not told how many the policy names. */
 const NO_CONTENDER = 0;
 
-/** The looks of a report that is given none. */
-const NO_LOOK: readonly Look[] = [];
-
 /**
  * The report of the streams whose first event is at or after `since`, and of the looks recorded at
  * or after it. Each history is the events of one stream, in order. `contenders` is how many
@@ -170,7 +167,7 @@ export function reportOf(
   histories: readonly (readonly StoredEvent[])[],
   since?: Instant,
   contenders = NO_CONTENDER,
-  recorded = NO_LOOK,
+  recorded = NO_RECORDED_LOOKS,
 ): WorkReport {
   const inTime = histories.filter((history) => {
     const first = history[0];

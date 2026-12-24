@@ -1,9 +1,9 @@
-import type { StoredEvent } from "@boros/application";
+import { countWithNoun, oneLine, type StoredEvent } from "@boros/application";
 import { type Actor, type Finding, type Judges, type RunUsage, type Tier, totalTokens } from "@boros/kernel";
-import { costShown, counted, durationShown, tokensShown } from "./format.ts";
+import { costShown, durationShown, tokensShown } from "./format.ts";
 import { saidOfOrder } from "./history-orders.ts";
 import { byShown, heldShown, nextShown, routeShown } from "./history-routes.ts";
-import { oneLine, shortCommitShown, whoOf } from "./history-words.ts";
+import { shortCommitShown, whoOf } from "./history-words.ts";
 
 /** What sets the output of a gate under the line of its event. */
 const OUTPUT_INDENT = "  ";
@@ -151,7 +151,7 @@ function saidOfRung(event: RungEvent): string {
     case "ReplanningStarted":
       return `planning again from ${stepNamed(event.step)}, after ${AFTER[event.feedback.kind]}, by ${routeShown(event.route)}`;
     case "StreamReplanned":
-      return `stream planned again from ${stepNamed(event.step)} in ${counted(event.steps.length, "step")}: ${event.steps.map(({ title }) => oneLine(title)).join("; ")}`;
+      return `stream planned again from ${stepNamed(event.step)} in ${countWithNoun(event.steps.length, "step")}: ${event.steps.map(({ title }) => oneLine(title)).join("; ")}`;
     case "ReplanningFailed":
       return `planning again failed: ${oneLine(event.why)}`;
     case "ReplanningPostponed":
@@ -175,7 +175,7 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
       return `planning postponed, ${heldShown(event)} until ${until(event.until)}: ${oneLine(event.why)}`;
     case "StreamPlanned":
       // A stream that brought its steps is opened by this event, and one that boros planned was opened before it.
-      return `stream planned in ${counted(event.plan.length, "step")}${event.usage ? "" : ` by ${whoOf(actor)}`}${autonomyShown(event.autonomy)}: ${oneLine(event.intent)}`;
+      return `stream planned in ${countWithNoun(event.plan.length, "step")}${event.usage ? "" : ` by ${whoOf(actor)}`}${autonomyShown(event.autonomy)}: ${oneLine(event.intent)}`;
     case "RunStarted":
       return `run started, ${stepShown(event.step, event.attempt)}, ${byShown(event)}`;
     case "RunSucceeded":
@@ -206,7 +206,7 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
     case "StepSealed":
       return `step ${event.step + FIRST_STEP_NUMBER_OFFSET} sealed at ${shortCommitShown(event.commit)}`;
     case "ChangeAssessed": {
-      const size = `${counted(event.files, "file")}, ${counted(event.lines, "line")}`;
+      const size = `${countWithNoun(event.files, "file")}, ${countWithNoun(event.lines, "line")}`;
       const reviewer = event.reviewer ? `, reviewer ${routeShown(event.reviewer)}` : "";
       const judges = event.judges ? `, judges ${judgesShown(event.judges)}` : "";
       return `change assessed at ${shortCommitShown(event.head)}, tier ${event.tier}, ${size}${reviewer}${judges}: ${oneLine(event.because)}`;

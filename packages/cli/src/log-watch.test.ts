@@ -1,19 +1,13 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import type { WorkStore } from "@boros/application";
 import { MemoryStore, RecordedTroubles, TEST_PROJECT, testApplication } from "@boros/application/testing";
 import { describe, expect, it } from "vitest";
 import { RequestSchema, submit } from "./commands.ts";
 import { watchTheLog } from "./log-watch.ts";
+import { waitOnTheClockUntil } from "./testing/clock-wait.ts";
 import { afterAPaceOf } from "./testing/witness.ts";
 
 /** How often the watch of these tests reads, and how often a test looks whether something happened. */
 const POLL_MS = 10;
-const POLLS = 500;
-
-async function until(holds: () => boolean): Promise<void> {
-  for (let poll = 0; poll < POLLS && !holds(); poll++) await sleep(POLL_MS);
-  expect(holds()).toBe(true);
-}
 
 /** A store that counts its transactions, and fails them while it is broken. */
 function counted(): { store: WorkStore; state: { broken: boolean; transactions: number } } {
@@ -43,16 +37,16 @@ describe("the watch of the end of the log", () => {
       moved += 1;
     });
     try {
-      await afterAPaceOf(POLL_MS, until);
+      await afterAPaceOf(POLL_MS, waitOnTheClockUntil);
       expect(moved).toBe(0);
 
       await order(app, "maps");
-      await until(() => moved === 1);
-      await afterAPaceOf(POLL_MS, until);
+      await waitOnTheClockUntil(() => moved === 1);
+      await afterAPaceOf(POLL_MS, waitOnTheClockUntil);
       expect(moved).toBe(1);
 
       await order(app, "pens");
-      await until(() => moved === 2);
+      await waitOnTheClockUntil(() => moved === 2);
     } finally {
       await watch.stop();
     }
@@ -69,13 +63,13 @@ describe("the watch of the end of the log", () => {
     });
     try {
       const failed = { about: "the watch of the end of the log", wrong: ["The store is gone."] };
-      await until(() => troubles.told.length > 0);
+      await waitOnTheClockUntil(() => troubles.told.length > 0);
       expect(troubles.told[0]).toEqual(failed);
       state.broken = false;
-      await until(() => troubles.told.at(-1)?.wrong.length === 0);
+      await waitOnTheClockUntil(() => troubles.told.at(-1)?.wrong.length === 0);
 
       await order(app, "maps");
-      await until(() => moved === 1);
+      await waitOnTheClockUntil(() => moved === 1);
     } finally {
       await watch.stop();
     }
@@ -88,12 +82,12 @@ describe("the watch of the end of the log", () => {
     const watch = watchTheLog(app, POLL_MS, () => {
       moved += 1;
     });
-    await until(() => state.transactions > 1);
+    await waitOnTheClockUntil(() => state.transactions > 1);
 
     await watch.stop();
     await order(app, "maps");
     const read = state.transactions;
-    await afterAPaceOf(POLL_MS, until);
+    await afterAPaceOf(POLL_MS, waitOnTheClockUntil);
     expect(state.transactions).toBe(read);
     expect(moved).toBe(0);
   });

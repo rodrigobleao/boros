@@ -1,5 +1,6 @@
-import { clipTo, oneLine } from "./ask-runtime.ts";
+import { clipTo } from "./ask-runtime.ts";
 import { MAX_FACT_CHARS } from "./evidence-room.ts";
+import { oneLine } from "./text.ts";
 
 // why: a quote of a proposer is collapsed to single spaces and must still hold the mark; held by "rests on every fact that one of its quotes is found in, however the quote is spaced, and on five at most"
 export const KEY_MARK = " » ";

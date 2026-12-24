@@ -1,10 +1,10 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { isAbsence } from "@boros/application";
 import { inspectJob, reapJob } from "@boros/jobs";
 import { MS_PER_SECOND } from "@boros/kernel";
 import { EVIDENCE_FOLDER, RUNS_FOLDER } from "./constants.ts";
-import { isAbsence } from "./failure.ts";
 import { workingIn } from "./instance-lock.ts";
 
 /** How deep the folders of jobs are: a run is `stream/run`, a gate is `stream/round/gate`. */

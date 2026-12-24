@@ -1,7 +1,6 @@
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 import { mintToken } from "@boros/api";
 import type { Troubles, WorkStore } from "@boros/application";
 import {
@@ -22,13 +21,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CLOCK } from "./compose.ts";
 import { LOCK_FILE } from "./constants.ts";
 import { type Serving, serve } from "./serve.ts";
+import { waitOnTheClockUntil } from "./testing/clock-wait.ts";
 import { afterAPaceOf } from "./testing/witness.ts";
 import { TroublesSaidOnce } from "./troubles.ts";
 
 /** How long a runtime of these tests is on hold, and how often a test looks whether something happened. */
 const HOLD_MS = 300;
 const POLL_MS = 10;
-const POLLS = 500;
 
 const ana = mintToken("ana");
 const access = { tokens: [ana.entry] };
@@ -45,11 +44,6 @@ afterEach(async () => {
   serving = undefined;
   rmSync(dataDir, { recursive: true, force: true });
 });
-
-async function until(holds: () => boolean | Promise<boolean>): Promise<void> {
-  for (let poll = 0; poll < POLLS && !(await holds()); poll++) await sleep(POLL_MS);
-  expect(await holds()).toBe(true);
-}
 
 /** Asks the API that is served for work with one step, under the name given. */
 function ask(stream: string): Promise<Response> {
@@ -97,7 +91,7 @@ describe("a boros that serves", () => {
     serving = await serve(app, dataDir, access, "127.0.0.1:0");
     expect((await ask("books")).status).toBe(202);
 
-    await until(() => merged(app, "books"));
+    await waitOnTheClockUntil(() => merged(app, "books"));
     expect(app.world.requests).toHaveLength(2);
   });
 
@@ -106,11 +100,11 @@ describe("a boros that serves", () => {
     const app = onHold(new MemoryStore(), hold);
     serving = await serve(app, dataDir, access, "127.0.0.1:0");
     await ask("books");
-    await until(() => app.world.requests.length === 1);
+    await waitOnTheClockUntil(() => app.world.requests.length === 1);
 
     await serving.close();
     serving = undefined;
-    await until(() => Date.now() > hold.until);
+    await waitOnTheClockUntil(() => Date.now() > hold.until);
     expect(app.world.requests).toHaveLength(1);
     expect(existsSync(join(dataDir, LOCK_FILE))).toBe(false);
   });
@@ -133,7 +127,7 @@ describe("a boros that serves", () => {
       () => "answered",
       () => "cut",
     );
-    await until(() => state.reached);
+    await waitOnTheClockUntil(() => state.reached);
 
     await open.close();
     serving = undefined;
@@ -146,14 +140,14 @@ describe("a boros that serves", () => {
     const app = testApplication({ inbox, clock: CLOCK });
     const open = await serve(app, dataDir, access, "127.0.0.1:0", POLL_MS);
     serving = open;
-    await until(() => inbox.readings > 0);
+    await waitOnTheClockUntil(() => inbox.readings > 0);
     inbox.ask(TEST_PROJECT, waitingRequest(1, "Sell maps"));
-    await until(() => merged(app, "asked-1"));
+    await waitOnTheClockUntil(() => merged(app, "asked-1"));
 
     const read = inbox.readings;
     await open.close();
     serving = undefined;
-    await afterAPaceOf(POLL_MS, until);
+    await afterAPaceOf(POLL_MS, waitOnTheClockUntil);
     expect(inbox.readings).toBe(read);
   });
 
@@ -164,7 +158,7 @@ describe("a boros that serves", () => {
     inbox.onAcknowledge = () => held.promise;
     const open = await serve(testApplication({ inbox, clock: CLOCK }), dataDir, access, "127.0.0.1:0");
     serving = open;
-    await until(() => inbox.acknowledgements.length === 1);
+    await waitOnTheClockUntil(() => inbox.acknowledgements.length === 1);
 
     let closed = false;
     const closing = open.close().then(() => {
@@ -177,7 +171,7 @@ describe("a boros that serves", () => {
         () => true,
         () => false,
       );
-    await until(async () => !(await listening()));
+    await waitOnTheClockUntil(async () => !(await listening()));
     expect(closed).toBe(false);
     held.resolve();
     expect(await closing).toEqual(["asked-1"]);
@@ -192,7 +186,7 @@ describe("a boros that serves", () => {
     const troubles = new RecordedTroubles();
     const open = await serve({ ...app, troubles }, dataDir, access, "127.0.0.1:0", POLL_MS, POLL_MS);
     serving = open;
-    await until(() => merged(app, "improve-one"));
+    await waitOnTheClockUntil(() => merged(app, "improve-one"));
     expect(app.world.log.indexOf("merge improve-zero")).toBeLessThan(
       app.world.log.indexOf("plan improve-one"),
     );
@@ -203,7 +197,7 @@ describe("a boros that serves", () => {
     await open.close();
     serving = undefined;
     const looked = looks();
-    await afterAPaceOf(POLL_MS, until);
+    await afterAPaceOf(POLL_MS, waitOnTheClockUntil);
     expect(looks()).toBe(looked);
   });
 
@@ -213,13 +207,13 @@ describe("a boros that serves", () => {
     app.world.onRun = (request) => (request.workspace.stream === "slow" ? run.promise : done);
     serving = await serve(app, dataDir, access, "127.0.0.1:0");
     await ask("slow");
-    await until(() => app.world.log.includes("run slow step 0 attempt 1"));
+    await waitOnTheClockUntil(() => app.world.log.includes("run slow step 0 attempt 1"));
 
     await ask("quick");
-    await until(() => merged(app, "quick"));
+    await waitOnTheClockUntil(() => merged(app, "quick"));
     expect(merged(app, "slow")).toBe(false);
     run.resolve(done);
-    await until(() => merged(app, "slow"));
+    await waitOnTheClockUntil(() => merged(app, "slow"));
   });
 
   it("says on its error output that its work failed, and goes on when it is asked again", async () => {
@@ -235,13 +229,13 @@ describe("a boros that serves", () => {
     const app = onHold(breaking);
     serving = await serve(app, dataDir, access, "127.0.0.1:0");
     await ask("books");
-    await until(() => app.world.requests.length === 1);
+    await waitOnTheClockUntil(() => app.world.requests.length === 1);
 
     state.broken = true;
-    await until(() => said.includes("boros: The store is gone.\n"));
+    await waitOnTheClockUntil(() => said.includes("boros: The store is gone.\n"));
     state.broken = false;
     await ask("maps");
-    await until(() => merged(app, "books") && merged(app, "maps"));
+    await waitOnTheClockUntil(() => merged(app, "books") && merged(app, "maps"));
   });
 
   it("says on its error output each request that it failed to serve, and answers that it failed", async () => {
@@ -290,13 +284,13 @@ describe("a failure of the API of a boros that serves", () => {
     serving = await serve(app, dataDir, access, "127.0.0.1:0");
     // Nothing was asked yet, so once its first round is told, boros waits and its work reads no store:
     // only the API can fail here.
-    await until(() => written.told.some(({ about }) => about === "the work"));
+    await waitOnTheClockUntil(() => written.told.some(({ about }) => about === "the work"));
 
     state.broken = true;
     expect((await ask("books")).status).toBe(500);
     expect(said).toEqual(["boros: The store is gone.\n"]);
     state.broken = false;
     expect((await ask("books")).status).toBe(202);
-    await until(() => merged(app, "books"));
+    await waitOnTheClockUntil(() => merged(app, "books"));
   });
 });
