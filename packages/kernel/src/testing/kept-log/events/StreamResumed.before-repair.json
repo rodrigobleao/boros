@@ -1,0 +1,18 @@
+{
+  "meta": {
+    "id": "prices-in-cents-event-33",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "person",
+      "id": "owner"
+    },
+    "stream": "prices-in-cents",
+    "sequence": 33,
+    "causedBy": "prices-in-cents-command-25",
+    "occurredAt": 1766401440000
+  },
+  "body": {
+    "type": "StreamResumed"
+  }
+}

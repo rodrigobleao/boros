@@ -1,0 +1,28 @@
+{
+  "meta": {
+    "id": "prices-in-cents-event-28",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "prices-in-cents",
+    "sequence": 28,
+    "causedBy": "prices-in-cents-command-22",
+    "occurredAt": 1766401260000
+  },
+  "body": {
+    "type": "DiagnosisFailed",
+    "step": 1,
+    "why": "The diagnosis gave no cause.",
+    "usage": {
+      "inputTokens": 1200,
+      "cacheWriteTokens": 300,
+      "cacheReadTokens": 4000,
+      "outputTokens": 450,
+      "costMicroUsd": 21000,
+      "durationMs": 64000,
+      "turns": 7
+    }
+  }
+}

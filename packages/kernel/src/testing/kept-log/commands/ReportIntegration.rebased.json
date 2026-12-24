@@ -1,0 +1,8 @@
+{
+  "type": "ReportIntegration",
+  "ask": 7,
+  "outcome": {
+    "kind": "rebased",
+    "head": "2222222222222222222222222222222222222222"
+  }
+}

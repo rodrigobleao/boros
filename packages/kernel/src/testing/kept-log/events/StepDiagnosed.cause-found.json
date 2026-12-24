@@ -1,0 +1,30 @@
+{
+  "meta": {
+    "id": "prices-in-cents-event-16",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "prices-in-cents",
+    "sequence": 16,
+    "causedBy": "prices-in-cents-command-14",
+    "occurredAt": 1766400780000
+  },
+  "body": {
+    "type": "StepDiagnosed",
+    "step": 1,
+    "cause": "The price is turned into dollars twice.",
+    "evidence": "The test of the price expects 5.02 and reads 0.0502.",
+    "advice": "Turn the cents into dollars in one place.",
+    "usage": {
+      "inputTokens": 1200,
+      "cacheWriteTokens": 300,
+      "cacheReadTokens": 4000,
+      "outputTokens": 450,
+      "costMicroUsd": 21000,
+      "durationMs": 64000,
+      "turns": 7
+    }
+  }
+}

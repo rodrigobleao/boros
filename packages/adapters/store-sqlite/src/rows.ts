@@ -17,6 +17,8 @@ import {
   ProjectIdSchema,
   StreamEventSchema,
   StreamIdSchema,
+  storedEffect,
+  storedEvent,
 } from "@boros/kernel";
 import { z } from "zod";
 
@@ -57,7 +59,7 @@ export type RowRead =
  */
 export function eventIn(row: unknown): RowRead {
   const texts = EventRowSchema.parse(row);
-  const [envelope, said] = [jsonIn(texts.meta), jsonIn(texts.body)];
+  const [envelope, said] = [jsonIn(texts.meta), storedEvent(jsonIn(texts.body))];
   const meta = EventMetaSchema.safeParse(envelope);
   const body = StreamEventSchema.safeParse(said);
   if (meta.success && body.success) return { kind: "event", event: { meta: meta.data, body: body.data } };
@@ -73,7 +75,7 @@ export function toCursor(row: unknown): Cursor {
 /** The effect of a row, or none when it is no effect that this program reads: nothing could carry it out. */
 export function pendingIn(row: unknown): PendingEffect[] {
   const { id, stream, origin, body, retry_at: retryAt } = EffectRowSchema.parse(row);
-  const effect = EffectSchema.safeParse(jsonIn(body));
+  const effect = EffectSchema.safeParse(storedEffect(jsonIn(body)));
   if (!effect.success) return [];
   return [
     {

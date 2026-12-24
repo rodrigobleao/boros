@@ -1,0 +1,11 @@
+{
+  "type": "ReportChange",
+  "ask": 5,
+  "change": {
+    "paths": ["src/price.ts", "src/price.test.ts", "scripts/check.sh"],
+    "omitted": 1,
+    "lines": 40,
+    "tookFrom": ["src/price.test.ts"],
+    "runByGates": ["scripts/check.sh"]
+  }
+}

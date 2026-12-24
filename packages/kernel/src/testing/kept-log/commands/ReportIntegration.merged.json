@@ -1,0 +1,8 @@
+{
+  "type": "ReportIntegration",
+  "ask": 6,
+  "outcome": {
+    "kind": "merged",
+    "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  }
+}

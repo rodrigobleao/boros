@@ -1,0 +1,19 @@
+{
+  "kind": "ExecuteRun",
+  "ask": 3,
+  "step": 0,
+  "attempt": 2,
+  "title": "Write the export",
+  "instructions": "Write the orders of the month asked for to a file of comma-separated values.",
+  "intent": "Let the owner export the orders of a month.",
+  "steps": 1,
+  "route": {
+    "runtime": "claude",
+    "model": "model-a",
+    "effort": "high"
+  },
+  "continues": {
+    "interrupted": true,
+    "session": "session-e1"
+  }
+}

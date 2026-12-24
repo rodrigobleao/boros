@@ -1,0 +1,19 @@
+{
+  "meta": {
+    "id": "orders-page-event-08",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "orders-page",
+    "sequence": 8,
+    "causedBy": "orders-page-command-07",
+    "occurredAt": 1766300360000
+  },
+  "body": {
+    "type": "StepSealed",
+    "step": 0,
+    "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  }
+}

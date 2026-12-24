@@ -1,0 +1,13 @@
+{
+  "kind": "ReviewChange",
+  "ask": 6,
+  "head": "4444444444444444444444444444444444444444",
+  "round": 1,
+  "tier": "T2",
+  "route": {
+    "runtime": "codex",
+    "model": "model-b"
+  },
+  "intent": "Make the gates of the shop take less time.",
+  "steps": ["Run the tests of each package at once"]
+}

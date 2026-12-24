@@ -1,0 +1,27 @@
+{
+  "meta": {
+    "id": "order-export-event-10",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "order-export",
+    "sequence": 10,
+    "causedBy": "order-export-command-10",
+    "occurredAt": 1766700600000
+  },
+  "body": {
+    "type": "ReplanningFailed",
+    "why": "The planner gave no plan.",
+    "usage": {
+      "inputTokens": 1800,
+      "cacheWriteTokens": 250,
+      "cacheReadTokens": 5200,
+      "outputTokens": 610,
+      "costMicroUsd": 34000,
+      "durationMs": 81000,
+      "turns": 9
+    }
+  }
+}

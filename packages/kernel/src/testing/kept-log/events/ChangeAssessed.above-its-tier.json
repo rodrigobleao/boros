@@ -1,0 +1,26 @@
+{
+  "meta": {
+    "id": "payment-key-event-06",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "payment-key",
+    "sequence": 6,
+    "causedBy": "payment-key-command-06",
+    "occurredAt": 1766600300000
+  },
+  "body": {
+    "type": "ChangeAssessed",
+    "head": "1111111111111111111111111111111111111111",
+    "tier": "T3",
+    "because": ".env.production is T3.",
+    "files": 2,
+    "lines": 6,
+    "reviewer": {
+      "runtime": "codex",
+      "model": "model-b"
+    }
+  }
+}

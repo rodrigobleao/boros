@@ -1,0 +1,33 @@
+{
+  "meta": {
+    "id": "order-export-event-08",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "order-export",
+    "sequence": 8,
+    "causedBy": "order-export-command-08",
+    "occurredAt": 1766700480000
+  },
+  "body": {
+    "type": "StepRetryGranted",
+    "step": 0,
+    "attempt": 4,
+    "feedback": {
+      "kind": "review_rejected",
+      "findings": [
+        {
+          "path": "src/price.ts",
+          "line": 12,
+          "problem": "The price is rounded before the discount is applied.",
+          "evidence": "A price of 10.05 with half off gives 5.03, and the test expects 5.02."
+        }
+      ]
+    },
+    "rescue": true,
+    "contender": 0,
+    "clean": true
+  }
+}

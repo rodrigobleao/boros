@@ -1,0 +1,38 @@
+{
+  "meta": {
+    "id": "prices-in-cents-event-03",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "prices-in-cents",
+    "sequence": 3,
+    "causedBy": "prices-in-cents-command-03",
+    "occurredAt": 1766400120000
+  },
+  "body": {
+    "type": "StreamPlanned",
+    "intent": "Keep the prices of the shop in cents.",
+    "plan": [
+      {
+        "title": "Store the price in cents",
+        "instructions": "Keep every price of the shop as a whole number of cents."
+      },
+      {
+        "title": "Show the price in dollars",
+        "instructions": "Turn the cents into dollars only where a price is shown."
+      }
+    ],
+    "assumptions": ["The prices are in dollars today."],
+    "usage": {
+      "inputTokens": 1200,
+      "cacheWriteTokens": 300,
+      "cacheReadTokens": 4000,
+      "outputTokens": 450,
+      "costMicroUsd": 21000,
+      "durationMs": 64000,
+      "turns": 7
+    }
+  }
+}

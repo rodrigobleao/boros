@@ -1,0 +1,27 @@
+{
+  "meta": {
+    "id": "search-box-event-04",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "search-box",
+    "sequence": 4,
+    "causedBy": "search-box-command-04",
+    "occurredAt": 1766500180000
+  },
+  "body": {
+    "type": "WorkStopped",
+    "usage": {
+      "inputTokens": 1200,
+      "cacheWriteTokens": 300,
+      "cacheReadTokens": 4000,
+      "outputTokens": 450,
+      "costMicroUsd": 21000,
+      "durationMs": 64000,
+      "turns": 7
+    },
+    "session": "session-c1"
+  }
+}

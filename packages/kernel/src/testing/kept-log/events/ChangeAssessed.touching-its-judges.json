@@ -1,0 +1,30 @@
+{
+  "meta": {
+    "id": "faster-gates-event-09",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "faster-gates",
+    "sequence": 9,
+    "causedBy": "faster-gates-command-09",
+    "occurredAt": 1766700540000
+  },
+  "body": {
+    "type": "ChangeAssessed",
+    "head": "4444444444444444444444444444444444444444",
+    "tier": "T2",
+    "because": "package.json decides how a change is judged.",
+    "files": 2,
+    "lines": 12,
+    "reviewer": {
+      "runtime": "codex",
+      "model": "model-b"
+    },
+    "judges": {
+      "checks": ["package.json"],
+      "tests": []
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "type": "ReportChange",
+  "ask": 5,
+  "change": {
+    "paths": ["src/orders.ts", "src/orders.test.ts"],
+    "lines": 48
+  }
+}

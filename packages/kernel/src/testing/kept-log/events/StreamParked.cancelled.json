@@ -1,0 +1,19 @@
+{
+  "meta": {
+    "id": "search-box-event-05",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "search-box",
+    "sequence": 5,
+    "causedBy": "search-box-command-04",
+    "occurredAt": 1766500180000
+  },
+  "body": {
+    "type": "StreamParked",
+    "reason": "cancelled",
+    "detail": "The search box is no longer wanted."
+  }
+}

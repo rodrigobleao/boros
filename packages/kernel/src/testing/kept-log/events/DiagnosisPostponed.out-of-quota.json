@@ -1,0 +1,30 @@
+{
+  "meta": {
+    "id": "order-export-event-09",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "order-export",
+    "sequence": 9,
+    "causedBy": "order-export-command-09",
+    "occurredAt": 1766700540000
+  },
+  "body": {
+    "type": "DiagnosisPostponed",
+    "step": 0,
+    "runtime": "claude",
+    "until": 1766705000000,
+    "why": "The quota of the runtime is used up.",
+    "usage": {
+      "inputTokens": 1800,
+      "cacheWriteTokens": 250,
+      "cacheReadTokens": 5200,
+      "outputTokens": 610,
+      "costMicroUsd": 34000,
+      "durationMs": 81000,
+      "turns": 9
+    }
+  }
+}

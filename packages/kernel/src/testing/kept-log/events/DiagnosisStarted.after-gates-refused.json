@@ -1,0 +1,27 @@
+{
+  "meta": {
+    "id": "prices-in-cents-event-15",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "prices-in-cents",
+    "sequence": 15,
+    "causedBy": "prices-in-cents-command-13",
+    "occurredAt": 1766400720000
+  },
+  "body": {
+    "type": "DiagnosisStarted",
+    "step": 1,
+    "feedback": {
+      "kind": "gate_failed",
+      "gate": "tests",
+      "detail": "1 test failed: the price of an order"
+    },
+    "route": {
+      "runtime": "claude",
+      "model": "model-c"
+    }
+  }
+}

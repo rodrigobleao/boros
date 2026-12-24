@@ -1,0 +1,34 @@
+{
+  "meta": {
+    "id": "prices-in-cents-event-21",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "prices-in-cents",
+    "sequence": 21,
+    "causedBy": "prices-in-cents-command-17",
+    "occurredAt": 1766400960000
+  },
+  "body": {
+    "type": "StreamReplanned",
+    "step": 1,
+    "steps": [
+      {
+        "title": "Convert where the price is read",
+        "instructions": "Read each price once, in cents, at the edge of the shop."
+      }
+    ],
+    "assumptions": [],
+    "usage": {
+      "inputTokens": 1200,
+      "cacheWriteTokens": 300,
+      "cacheReadTokens": 4000,
+      "outputTokens": 450,
+      "costMicroUsd": 21000,
+      "durationMs": 64000,
+      "turns": 7
+    }
+  }
+}

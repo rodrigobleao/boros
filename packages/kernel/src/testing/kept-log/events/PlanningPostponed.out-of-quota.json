@@ -1,0 +1,29 @@
+{
+  "meta": {
+    "id": "order-export-event-03",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "order-export",
+    "sequence": 3,
+    "causedBy": "order-export-command-03",
+    "occurredAt": 1766700180000
+  },
+  "body": {
+    "type": "PlanningPostponed",
+    "runtime": "claude",
+    "until": 1766703600000,
+    "why": "The quota of the runtime is used up.",
+    "usage": {
+      "inputTokens": 1800,
+      "cacheWriteTokens": 250,
+      "cacheReadTokens": 5200,
+      "outputTokens": 610,
+      "costMicroUsd": 34000,
+      "durationMs": 81000,
+      "turns": 9
+    }
+  }
+}

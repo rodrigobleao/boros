@@ -1,0 +1,23 @@
+{
+  "kind": "ExecuteRun",
+  "step": 0,
+  "attempt": 2,
+  "title": "Add the list of orders",
+  "instructions": "Add a page that lists the orders of the shop, newest first.",
+  "intent": "Add a page that lists the orders of the shop.",
+  "steps": 1,
+  "route": {
+    "runtime": "claude",
+    "model": "model-a",
+    "effort": "high"
+  },
+  "continues": {
+    "interrupted": false,
+    "feedback": {
+      "kind": "run_failed",
+      "why": "The page does not build."
+    },
+    "session": "session-a1"
+  },
+  "ask": 2
+}

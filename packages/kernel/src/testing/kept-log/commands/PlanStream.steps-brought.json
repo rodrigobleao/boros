@@ -1,0 +1,10 @@
+{
+  "type": "PlanStream",
+  "intent": "Add a page that lists the orders of the shop.",
+  "plan": [
+    {
+      "title": "Add the list of orders",
+      "instructions": "Add a page that lists the orders of the shop, newest first."
+    }
+  ]
+}

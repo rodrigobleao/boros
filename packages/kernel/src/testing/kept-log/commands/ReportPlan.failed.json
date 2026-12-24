@@ -1,0 +1,17 @@
+{
+  "type": "ReportPlan",
+  "ask": 1,
+  "outcome": {
+    "kind": "failed",
+    "why": "The planner gave no plan."
+  },
+  "usage": {
+    "inputTokens": 1800,
+    "cacheWriteTokens": 250,
+    "cacheReadTokens": 5200,
+    "outputTokens": 610,
+    "costMicroUsd": 34000,
+    "durationMs": 81000,
+    "turns": 9
+  }
+}

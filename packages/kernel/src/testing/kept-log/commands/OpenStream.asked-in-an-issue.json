@@ -1,0 +1,9 @@
+{
+  "type": "OpenStream",
+  "intent": "Let the owner export the orders of a month.",
+  "autonomy": "T1",
+  "askedIn": {
+    "address": "https://forge.test/shop/issues/12",
+    "number": 12
+  }
+}

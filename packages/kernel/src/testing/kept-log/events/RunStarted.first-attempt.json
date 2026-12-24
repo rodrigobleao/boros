@@ -1,0 +1,24 @@
+{
+  "meta": {
+    "id": "orders-page-event-02",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "orders-page",
+    "sequence": 2,
+    "causedBy": "orders-page-command-02",
+    "occurredAt": 1766300060000
+  },
+  "body": {
+    "type": "RunStarted",
+    "step": 0,
+    "attempt": 1,
+    "route": {
+      "runtime": "claude",
+      "model": "model-a",
+      "effort": "high"
+    }
+  }
+}

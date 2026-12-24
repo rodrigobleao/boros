@@ -1,0 +1,10 @@
+{
+  "type": "ReportGates",
+  "ask": 3,
+  "outcome": {
+    "kind": "failed",
+    "gate": "types",
+    "detail": "src/price.ts(12,7): the type of the price is wrong",
+    "certain": true
+  }
+}

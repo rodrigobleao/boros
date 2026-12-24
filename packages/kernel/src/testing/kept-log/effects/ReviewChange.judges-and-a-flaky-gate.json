@@ -1,0 +1,31 @@
+{
+  "kind": "ReviewChange",
+  "ask": 11,
+  "head": "5555555555555555555555555555555555555555",
+  "round": 2,
+  "tier": "T2",
+  "route": {
+    "runtime": "codex",
+    "model": "model-b",
+    "effort": "high",
+    "variant": "careful"
+  },
+  "intent": "Make the gates of the shop take less time.",
+  "steps": [
+    {
+      "title": "Run the tests of each package at once",
+      "instructions": "Run the tests of the packages side by side.",
+      "omittedChars": 40
+    }
+  ],
+  "assumptions": ["The tests of one package do not share files with another."],
+  "judges": {
+    "checks": ["package.json"],
+    "tests": []
+  },
+  "flaked": {
+    "gate": "tests",
+    "detail": "1 test failed: the export of an empty month"
+  },
+  "notBefore": 1766707000000
+}

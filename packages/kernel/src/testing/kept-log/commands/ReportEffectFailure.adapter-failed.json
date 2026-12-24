@@ -1,0 +1,5 @@
+{
+  "type": "ReportEffectFailure",
+  "ask": 4,
+  "why": "The workspace could not be made."
+}

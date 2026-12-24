@@ -1,0 +1,9 @@
+{
+  "type": "ReportGates",
+  "ask": 7,
+  "outcome": {
+    "kind": "failed",
+    "gate": "tests",
+    "detail": "1 test failed: the price of an order"
+  }
+}

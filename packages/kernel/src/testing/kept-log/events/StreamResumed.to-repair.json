@@ -1,0 +1,19 @@
+{
+  "meta": {
+    "id": "faster-gates-event-14",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "person",
+      "id": "owner"
+    },
+    "stream": "faster-gates",
+    "sequence": 14,
+    "causedBy": "faster-gates-command-14",
+    "occurredAt": 1766700840000
+  },
+  "body": {
+    "type": "StreamResumed",
+    "repair": true
+  }
+}

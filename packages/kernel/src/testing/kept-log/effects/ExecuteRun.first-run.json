@@ -1,0 +1,15 @@
+{
+  "kind": "ExecuteRun",
+  "step": 0,
+  "attempt": 1,
+  "title": "Add the list of orders",
+  "instructions": "Add a page that lists the orders of the shop, newest first.",
+  "intent": "Add a page that lists the orders of the shop.",
+  "steps": 1,
+  "route": {
+    "runtime": "claude",
+    "model": "model-a",
+    "effort": "high"
+  },
+  "ask": 1
+}

@@ -1,0 +1,22 @@
+{
+  "meta": {
+    "id": "orders-page-event-09",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "orders-page",
+    "sequence": 9,
+    "causedBy": "orders-page-command-08",
+    "occurredAt": 1766300420000
+  },
+  "body": {
+    "type": "ChangeAssessed",
+    "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "tier": "T1",
+    "because": "src/orders.ts is T1.",
+    "files": 2,
+    "lines": 48
+  }
+}

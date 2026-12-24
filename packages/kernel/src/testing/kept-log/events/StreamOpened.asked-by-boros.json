@@ -1,0 +1,19 @@
+{
+  "meta": {
+    "id": "faster-gates-event-01",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "faster-gates",
+    "sequence": 1,
+    "causedBy": "faster-gates-command-01",
+    "occurredAt": 1766700060000
+  },
+  "body": {
+    "type": "StreamOpened",
+    "intent": "Make the gates of the shop take less time.",
+    "evidence": ["The gates took 14 minutes on each of the last 9 streams."]
+  }
+}

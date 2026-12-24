@@ -1,0 +1,5 @@
+{
+  "type": "OpenStream",
+  "intent": "Make the gates of the shop take less time.",
+  "evidence": ["The gates took 14 minutes on each of the last 9 streams."]
+}

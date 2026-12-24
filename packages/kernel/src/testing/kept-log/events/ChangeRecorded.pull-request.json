@@ -1,0 +1,21 @@
+{
+  "meta": {
+    "id": "payment-key-event-10",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "payment-key",
+    "sequence": 10,
+    "causedBy": "payment-key-command-09",
+    "occurredAt": 1766600480000
+  },
+  "body": {
+    "type": "ChangeRecorded",
+    "record": {
+      "address": "https://forge.test/shop/pull/7",
+      "number": 7
+    }
+  }
+}

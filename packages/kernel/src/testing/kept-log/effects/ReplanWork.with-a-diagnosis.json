@@ -1,0 +1,30 @@
+{
+  "kind": "ReplanWork",
+  "step": 1,
+  "route": {
+    "runtime": "claude",
+    "model": "model-a",
+    "effort": "high"
+  },
+  "intent": "Keep the prices of the shop in cents.",
+  "plan": [
+    {
+      "title": "Store the price in cents",
+      "instructions": "Keep every price of the shop as a whole number of cents."
+    },
+    {
+      "title": "Show the price in dollars",
+      "instructions": "Turn the cents into dollars only where a price is shown."
+    }
+  ],
+  "feedback": {
+    "kind": "run_failed",
+    "why": "The tests of the price do not pass."
+  },
+  "diagnosis": {
+    "cause": "The price is turned into dollars twice.",
+    "evidence": "The test of the price expects 5.02 and reads 0.0502.",
+    "advice": "Turn the cents into dollars in one place."
+  },
+  "ask": 11
+}

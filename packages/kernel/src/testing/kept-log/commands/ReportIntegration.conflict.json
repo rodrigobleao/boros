@@ -1,0 +1,7 @@
+{
+  "type": "ReportIntegration",
+  "ask": 7,
+  "outcome": {
+    "kind": "conflict"
+  }
+}

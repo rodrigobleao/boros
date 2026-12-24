@@ -1,0 +1,18 @@
+{
+  "meta": {
+    "id": "orders-page-event-07",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "orders-page",
+    "sequence": 7,
+    "causedBy": "orders-page-command-06",
+    "occurredAt": 1766300300000
+  },
+  "body": {
+    "type": "GatesPassed",
+    "purpose": "step"
+  }
+}

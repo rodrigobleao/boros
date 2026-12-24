@@ -1,0 +1,19 @@
+{
+  "meta": {
+    "id": "payment-key-event-09",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "person",
+      "id": "owner"
+    },
+    "stream": "payment-key",
+    "sequence": 9,
+    "causedBy": "payment-key-command-08",
+    "occurredAt": 1766600420000
+  },
+  "body": {
+    "type": "StreamAuthorized",
+    "head": "1111111111111111111111111111111111111111"
+  }
+}

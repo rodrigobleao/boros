@@ -1,0 +1,19 @@
+{
+  "type": "ReportDiagnosis",
+  "ask": 9,
+  "outcome": {
+    "kind": "diagnosed",
+    "cause": "The price is turned into dollars twice.",
+    "evidence": "The test of the price expects 5.02 and reads 0.0502.",
+    "advice": "Turn the cents into dollars in one place."
+  },
+  "usage": {
+    "inputTokens": 1200,
+    "cacheWriteTokens": 300,
+    "cacheReadTokens": 4000,
+    "outputTokens": 450,
+    "costMicroUsd": 21000,
+    "durationMs": 64000,
+    "turns": 7
+  }
+}

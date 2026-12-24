@@ -1,0 +1,19 @@
+{
+  "meta": {
+    "id": "prices-in-cents-event-01",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "person",
+      "id": "owner"
+    },
+    "stream": "prices-in-cents",
+    "sequence": 1,
+    "causedBy": "prices-in-cents-command-01",
+    "occurredAt": 1766400000000
+  },
+  "body": {
+    "type": "StreamOpened",
+    "intent": "Keep the prices of the shop in cents."
+  }
+}

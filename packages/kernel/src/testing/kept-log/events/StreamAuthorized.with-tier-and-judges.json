@@ -1,0 +1,24 @@
+{
+  "meta": {
+    "id": "faster-gates-event-12",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "person",
+      "id": "owner"
+    },
+    "stream": "faster-gates",
+    "sequence": 12,
+    "causedBy": "faster-gates-command-12",
+    "occurredAt": 1766700720000
+  },
+  "body": {
+    "type": "StreamAuthorized",
+    "head": "4444444444444444444444444444444444444444",
+    "tier": "T2",
+    "judges": {
+      "checks": ["package.json"],
+      "tests": []
+    }
+  }
+}

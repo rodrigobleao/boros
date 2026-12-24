@@ -1,0 +1,26 @@
+{
+  "meta": {
+    "id": "prices-in-cents-event-17",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "prices-in-cents",
+    "sequence": 17,
+    "causedBy": "prices-in-cents-command-14",
+    "occurredAt": 1766400780000
+  },
+  "body": {
+    "type": "StepRetryGranted",
+    "step": 1,
+    "attempt": 3,
+    "feedback": {
+      "kind": "gate_failed",
+      "gate": "tests",
+      "detail": "1 test failed: the price of an order"
+    },
+    "rescue": true,
+    "clean": true
+  }
+}

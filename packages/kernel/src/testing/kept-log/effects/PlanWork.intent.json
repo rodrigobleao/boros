@@ -1,0 +1,10 @@
+{
+  "kind": "PlanWork",
+  "intent": "Keep the prices of the shop in cents.",
+  "route": {
+    "runtime": "claude",
+    "model": "model-a",
+    "effort": "high"
+  },
+  "ask": 1
+}

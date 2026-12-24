@@ -1,0 +1,30 @@
+{
+  "meta": {
+    "id": "faster-gates-event-10",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "faster-gates",
+    "sequence": 10,
+    "causedBy": "faster-gates-command-10",
+    "occurredAt": 1766700600000
+  },
+  "body": {
+    "type": "ReviewPostponed",
+    "round": 2,
+    "runtime": "codex",
+    "until": 1766707000000,
+    "why": "The quota of the runtime is used up.",
+    "usage": {
+      "inputTokens": 1800,
+      "cacheWriteTokens": 250,
+      "cacheReadTokens": 5200,
+      "outputTokens": 610,
+      "costMicroUsd": 34000,
+      "durationMs": 81000,
+      "turns": 9
+    }
+  }
+}

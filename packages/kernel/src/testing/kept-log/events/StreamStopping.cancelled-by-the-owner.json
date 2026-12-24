@@ -1,0 +1,19 @@
+{
+  "meta": {
+    "id": "search-box-event-03",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "person",
+      "id": "owner"
+    },
+    "stream": "search-box",
+    "sequence": 3,
+    "causedBy": "search-box-command-03",
+    "occurredAt": 1766500120000
+  },
+  "body": {
+    "type": "StreamStopping",
+    "why": "The search box is no longer wanted."
+  }
+}

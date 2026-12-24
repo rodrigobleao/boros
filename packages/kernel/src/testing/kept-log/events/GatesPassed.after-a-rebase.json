@@ -1,0 +1,18 @@
+{
+  "meta": {
+    "id": "payment-key-event-12",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "payment-key",
+    "sequence": 12,
+    "causedBy": "payment-key-command-11",
+    "occurredAt": 1766600600000
+  },
+  "body": {
+    "type": "GatesPassed",
+    "purpose": "integration"
+  }
+}

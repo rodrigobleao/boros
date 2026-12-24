@@ -1,0 +1,7 @@
+{
+  "type": "ReportGates",
+  "ask": 3,
+  "outcome": {
+    "kind": "passed"
+  }
+}

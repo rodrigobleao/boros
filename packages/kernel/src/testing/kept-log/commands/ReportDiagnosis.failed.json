@@ -1,0 +1,17 @@
+{
+  "type": "ReportDiagnosis",
+  "ask": 14,
+  "outcome": {
+    "kind": "failed",
+    "why": "The diagnosis gave no cause."
+  },
+  "usage": {
+    "inputTokens": 1200,
+    "cacheWriteTokens": 300,
+    "cacheReadTokens": 4000,
+    "outputTokens": 450,
+    "costMicroUsd": 21000,
+    "durationMs": 64000,
+    "turns": 7
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "meta": {
+    "id": "payment-key-event-07",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "payment-key",
+    "sequence": 7,
+    "causedBy": "payment-key-command-07",
+    "occurredAt": 1766600360000
+  },
+  "body": {
+    "type": "ReviewPassed",
+    "round": 1,
+    "usage": {
+      "inputTokens": 1200,
+      "cacheWriteTokens": 300,
+      "cacheReadTokens": 4000,
+      "outputTokens": 450,
+      "costMicroUsd": 21000,
+      "durationMs": 64000,
+      "turns": 7
+    }
+  }
+}

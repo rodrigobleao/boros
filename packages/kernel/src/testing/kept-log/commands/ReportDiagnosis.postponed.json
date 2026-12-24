@@ -1,0 +1,18 @@
+{
+  "type": "ReportDiagnosis",
+  "ask": 9,
+  "outcome": {
+    "kind": "postponed",
+    "until": 1766705000000,
+    "why": "The quota of the runtime is used up."
+  },
+  "usage": {
+    "inputTokens": 1800,
+    "cacheWriteTokens": 250,
+    "cacheReadTokens": 5200,
+    "outputTokens": 610,
+    "costMicroUsd": 34000,
+    "durationMs": 81000,
+    "turns": 9
+  }
+}

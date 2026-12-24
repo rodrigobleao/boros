@@ -1,0 +1,19 @@
+{
+  "meta": {
+    "id": "faster-gates-event-18",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "faster-gates",
+    "sequence": 18,
+    "causedBy": "faster-gates-command-18",
+    "occurredAt": 1766701080000
+  },
+  "body": {
+    "type": "AuthorizationHeld",
+    "head": "5555555555555555555555555555555555555555",
+    "from": "4444444444444444444444444444444444444444"
+  }
+}

@@ -117,3 +117,4 @@ export {
   totalTokens,
 } from "./work/run.ts";
 export { ABSENT, type Hold, isInFlight, isOver, type StreamState } from "./work/state.ts";
+export { storedEffect, storedEvent } from "./work/stored.ts";

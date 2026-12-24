@@ -1,0 +1,20 @@
+{
+  "meta": {
+    "id": "prices-in-cents-event-14",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "prices-in-cents",
+    "sequence": 14,
+    "causedBy": "prices-in-cents-command-13",
+    "occurredAt": 1766400720000
+  },
+  "body": {
+    "type": "GatesFailed",
+    "purpose": "step",
+    "gate": "tests",
+    "detail": "1 test failed: the price of an order"
+  }
+}

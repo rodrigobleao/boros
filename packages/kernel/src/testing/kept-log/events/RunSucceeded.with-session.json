@@ -1,0 +1,30 @@
+{
+  "meta": {
+    "id": "orders-page-event-06",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "orders-page",
+    "sequence": 6,
+    "causedBy": "orders-page-command-05",
+    "occurredAt": 1766300240000
+  },
+  "body": {
+    "type": "RunSucceeded",
+    "step": 0,
+    "attempt": 2,
+    "usage": {
+      "inputTokens": 2400,
+      "cacheWriteTokens": 300,
+      "cacheReadTokens": 4000,
+      "outputTokens": 450,
+      "costMicroUsd": 42000,
+      "durationMs": 64000,
+      "turns": 7
+    },
+    "session": "session-a1",
+    "summary": "The page lists the orders, newest first."
+  }
+}

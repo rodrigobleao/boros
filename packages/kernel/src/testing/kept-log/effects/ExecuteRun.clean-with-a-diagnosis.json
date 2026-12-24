@@ -1,0 +1,29 @@
+{
+  "kind": "ExecuteRun",
+  "step": 1,
+  "attempt": 3,
+  "title": "Show the price in dollars",
+  "instructions": "Turn the cents into dollars only where a price is shown.",
+  "intent": "Keep the prices of the shop in cents.",
+  "steps": 2,
+  "route": {
+    "runtime": "claude",
+    "model": "model-c",
+    "effort": "max"
+  },
+  "continues": {
+    "interrupted": false,
+    "feedback": {
+      "kind": "gate_failed",
+      "gate": "tests",
+      "detail": "1 test failed: the price of an order"
+    },
+    "clean": true
+  },
+  "diagnosis": {
+    "cause": "The price is turned into dollars twice.",
+    "evidence": "The test of the price expects 5.02 and reads 0.0502.",
+    "advice": "Turn the cents into dollars in one place."
+  },
+  "ask": 10
+}

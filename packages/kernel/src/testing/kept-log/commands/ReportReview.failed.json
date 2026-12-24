@@ -1,0 +1,17 @@
+{
+  "type": "ReportReview",
+  "ask": 6,
+  "outcome": {
+    "kind": "failed",
+    "why": "The reviewer gave no verdict."
+  },
+  "usage": {
+    "inputTokens": 1800,
+    "cacheWriteTokens": 250,
+    "cacheReadTokens": 5200,
+    "outputTokens": 610,
+    "costMicroUsd": 34000,
+    "durationMs": 81000,
+    "turns": 9
+  }
+}

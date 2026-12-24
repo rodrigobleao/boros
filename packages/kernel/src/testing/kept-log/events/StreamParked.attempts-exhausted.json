@@ -1,0 +1,19 @@
+{
+  "meta": {
+    "id": "prices-in-cents-event-32",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "prices-in-cents",
+    "sequence": 32,
+    "causedBy": "prices-in-cents-command-24",
+    "occurredAt": 1766401380000
+  },
+  "body": {
+    "type": "StreamParked",
+    "reason": "attempts_exhausted",
+    "detail": "The tests of the price do not pass."
+  }
+}

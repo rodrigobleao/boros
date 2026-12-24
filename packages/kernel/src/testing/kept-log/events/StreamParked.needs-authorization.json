@@ -1,0 +1,19 @@
+{
+  "meta": {
+    "id": "payment-key-event-08",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "payment-key",
+    "sequence": 8,
+    "causedBy": "payment-key-command-07",
+    "occurredAt": 1766600360000
+  },
+  "body": {
+    "type": "StreamParked",
+    "reason": "needs_authorization",
+    "detail": "The change is T3, above the T2 that this request lets into the trunk by itself. .env.production is T3. Ask again with `autonomy` T3 to let it in, or let this one in with `boros authorize`."
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "meta": {
+    "id": "prices-in-cents-event-02",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "prices-in-cents",
+    "sequence": 2,
+    "causedBy": "prices-in-cents-command-02",
+    "occurredAt": 1766400060000
+  },
+  "body": {
+    "type": "PlanningStarted",
+    "route": {
+      "runtime": "claude",
+      "model": "model-a",
+      "effort": "high"
+    }
+  }
+}

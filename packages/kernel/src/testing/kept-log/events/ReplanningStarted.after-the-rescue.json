@@ -1,0 +1,27 @@
+{
+  "meta": {
+    "id": "prices-in-cents-event-20",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "prices-in-cents",
+    "sequence": 20,
+    "causedBy": "prices-in-cents-command-16",
+    "occurredAt": 1766400900000
+  },
+  "body": {
+    "type": "ReplanningStarted",
+    "step": 1,
+    "feedback": {
+      "kind": "run_failed",
+      "why": "The tests of the price do not pass."
+    },
+    "route": {
+      "runtime": "claude",
+      "model": "model-a",
+      "effort": "high"
+    }
+  }
+}

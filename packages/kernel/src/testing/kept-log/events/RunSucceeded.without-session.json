@@ -1,0 +1,29 @@
+{
+  "meta": {
+    "id": "order-export-event-06",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "order-export",
+    "sequence": 6,
+    "causedBy": "order-export-command-06",
+    "occurredAt": 1766700360000
+  },
+  "body": {
+    "type": "RunSucceeded",
+    "step": 0,
+    "attempt": 1,
+    "usage": {
+      "inputTokens": 1800,
+      "cacheWriteTokens": 250,
+      "cacheReadTokens": 5200,
+      "outputTokens": 610,
+      "costMicroUsd": 34000,
+      "durationMs": 81000,
+      "turns": 9
+    },
+    "summary": "The orders of a month are written to a file."
+  }
+}
