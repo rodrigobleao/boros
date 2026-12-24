@@ -90,4 +90,13 @@ describe("the mutation tool asked for one shard of a change", () => {
         "Mutation: nothing can be told. 3/2 is not a shard: give --shard <i>/<n>, two whole numbers with i from 1 to n, as in --shard 2/4.\n",
     });
   });
+
+  it("is explained in what the tool says of how it is used", () => {
+    const { BOROS_PATCH: _, ...env } = process.env;
+    const ended = spawnSync(process.execPath, [CLI], { env, encoding: "utf8" });
+    expect(ended.stderr).toContain("[--copies <n>]\n                     [--shard <i>/<n>]\n");
+    expect(ended.stderr).toContain(
+      "--shard i/n splits the wrong changes into n parts, the same way on every machine, and tries only\npart i: the change passes when every part passes. --most counts over the whole change, so a change\ntoo large for it is refused in every part.\n",
+    );
+  });
 });

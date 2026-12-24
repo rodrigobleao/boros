@@ -13,7 +13,8 @@ import { patchSince } from "./since.ts";
 import { leftToTry } from "./swept.ts";
 import { type Found, nothingTriedOf, reportOf, verdictOf } from "./verdict.ts";
 
-const USAGE = `Usage: pnpm mutation [--since <commit>] [--patch <file>] [--root <folder>] [--most <n>] [--copies <n>] [--shard <i>/<n>]
+const USAGE = `Usage: pnpm mutation [--since <commit>] [--patch <file>] [--root <folder>] [--most <n>] [--copies <n>]
+                     [--shard <i>/<n>]
 
 Makes wrong changes to the lines that a change adds or rewrites, one at a time, and runs the tests of
 the package each one is in. It fails when a test does not notice one of them.
