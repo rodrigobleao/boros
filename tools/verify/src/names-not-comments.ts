@@ -5,7 +5,7 @@ import { functionNameFindings, functionNameTakenFindings } from "./checks/functi
 import { BIOME_CONFIGURATION_PATH, functionSizeListFindings } from "./checks/function-size-list.ts";
 import { anchorsOfMarkdownHeadings, MEASUREMENTS_PATH } from "./checks/measurement-anchors.ts";
 import { isPathUnderSweptPrefix, PLANNED_SWEEP_ORDER, sweptListFindings } from "./checks/swept.ts";
-import { titlesOfTestsThatRun } from "./checks/test-titles.ts";
+import { collectTitlesOfTests, type TitlesOfTests } from "./checks/test-titles.ts";
 import { whyLineFindings } from "./checks/why-lines.ts";
 import type { Finding } from "./finding.ts";
 import { isSourcePath, type RepositoryFiles, readTextOfRepositoryFile } from "./repository-files.ts";
@@ -27,14 +27,13 @@ function findingsOfSweptCode(repository: RepositoryFiles, sweptPathPrefixes: rea
     const sweptFiles = sourcePaths
       .filter((path) => isPathUnderSweptPrefix(path, sweptPathPrefixes))
       .map(parseFileOfRepository);
-    const readTitlesOfTestsThatRun = computeOnceWhenFirstRead(
-      () =>
-        new Set(
-          sourcePaths
-            .filter(canFileDeclareTests)
-            .flatMap((path) => titlesOfTestsThatRun(parseFileOfRepository(path).syntaxTree)),
-        ),
-    );
+    const readTitlesOfTests = computeOnceWhenFirstRead(() => {
+      const titles: TitlesOfTests = { alwaysRun: new Set(), runOnACondition: new Set() };
+      for (const path of sourcePaths.filter(canFileDeclareTests)) {
+        collectTitlesOfTests(parseFileOfRepository(path).syntaxTree, titles);
+      }
+      return titles;
+    });
     const readAnchorsOfMeasurements = computeOnceWhenFirstRead(() =>
       repository.paths.includes(MEASUREMENTS_PATH)
         ? anchorsOfMarkdownHeadings(readTextOfRepositoryFile(repository, MEASUREMENTS_PATH))
@@ -42,9 +41,7 @@ function findingsOfSweptCode(repository: RepositoryFiles, sweptPathPrefixes: rea
     );
     return [
       ...sweptFiles.flatMap(commentFindings),
-      ...sweptFiles.flatMap((file) =>
-        whyLineFindings(file, readTitlesOfTestsThatRun, readAnchorsOfMeasurements),
-      ),
+      ...sweptFiles.flatMap((file) => whyLineFindings(file, readTitlesOfTests, readAnchorsOfMeasurements)),
       ...sweptFiles.flatMap(functionNameFindings),
       ...functionNameTakenFindings(sweptFiles),
       ...functionBodyTakenFindings(sweptFiles),

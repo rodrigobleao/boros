@@ -73,6 +73,40 @@ function expectedFindings(): string[] {
 
 const PackageSchema = z.object({ scripts: z.object({ lint: z.string() }) });
 
+const LEVEL_THAT_REFUSES = "error";
+const BIOME_CONFIGURATION = "biome.json";
+const PLUGIN_FILE_NAME = /([a-z0-9-]+)\.grit$/;
+
+const RulesSchema = z.record(z.string(), z.unknown());
+const BiomeSchema = z.object({
+  plugins: z.array(z.string()),
+  linter: z.object({ rules: RulesSchema }),
+  overrides: z.array(z.object({ linter: z.object({ rules: RulesSchema }).optional() })),
+});
+const GroupSchema = z.record(z.string(), z.union([z.string(), z.object({ level: z.string() })]));
+
+/** The rules of Biome that a block of `linter.rules` names at the level that refuses, as `lint/<group>/<rule>`. */
+function rulesNamedToRefuse(rules: Record<string, unknown>): string[] {
+  return Object.entries(rules).flatMap(([group, named]) => {
+    const parsed = GroupSchema.safeParse(named);
+    if (!parsed.success) return [];
+    return Object.entries(parsed.data)
+      .filter(([, setting]) => (typeof setting === "string" ? setting : setting.level) === LEVEL_THAT_REFUSES)
+      .map(([rule]) => `lint/${group}/${rule}`);
+  });
+}
+
+/** Every rule that the configuration makes refuse: the rules it names at `error` and the plugins it runs. */
+function rulesThatRefuse(): string[] {
+  const biome = BiomeSchema.parse(JSON.parse(readFileSync(join(REPO_ROOT, BIOME_CONFIGURATION), "utf8")));
+  const named = [
+    biome.linter.rules,
+    ...biome.overrides.flatMap((block) => (block.linter ? [block.linter.rules] : [])),
+  ];
+  const plugins = biome.plugins.map((plugin) => `boros/${PLUGIN_FILE_NAME.exec(plugin)?.[1] ?? plugin}`);
+  return [...new Set([...named.flatMap(rulesNamedToRefuse), ...plugins])].sort();
+}
+
 type Report = z.infer<typeof ReportSchema>;
 
 function fixtureReport(): Report {
@@ -124,12 +158,34 @@ describe("the lint rules", () => {
       "boros/no-loose-number",
       "boros/no-swallowed-failure",
       "boros/no-type-assertion",
+      "lint/complexity/noExcessiveCognitiveComplexity",
+      "lint/complexity/noUselessCatch",
+      "lint/complexity/noUselessTernary",
+      "lint/correctness/noUnusedImports",
+      "lint/correctness/noUnusedVariables",
+      "lint/style/noDefaultExport",
+      "lint/style/noExcessiveLinesPerFile",
+      "lint/style/noNonNullAssertion",
+      "lint/style/noParameterAssign",
       "lint/style/noRestrictedGlobals",
       "lint/style/noRestrictedImports",
       "lint/style/useConst",
+      "lint/style/useImportType",
+      "lint/style/useNodejsImportProtocol",
+      "lint/style/useSingleVarDeclarator",
+      "lint/style/useTemplate",
+      "lint/suspicious/noExplicitAny",
       "lint/suspicious/noFocusedTests",
       "lint/suspicious/noSkippedTests",
     ]);
+  });
+
+  it("include every rule that biome.json names at the level that refuses, and every plugin it runs", () => {
+    const tested = new Set([
+      ...expectedFindings().map((finding) => finding.split(" ")[1]),
+      `lint/${TYPED_RULE}`,
+    ]);
+    expect(rulesThatRefuse().filter((rule) => !tested.has(rule))).toEqual([]);
   });
 
   it("report a promise that nobody waits for, such as a property assertion that is not awaited", () => {

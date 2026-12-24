@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { startTypeScriptParser } from "../typescript-parser.ts";
+import type { TitlesOfTests } from "./test-titles.ts";
 import { MAX_WHY_REASON_CHARS, whyLineFindings } from "./why-lines.ts";
 
 const parser = startTypeScriptParser();
@@ -8,8 +9,11 @@ afterAll(() => parser.stopCompiler());
 const HELD =
   '// why: a rebase outlives the process that started it; held by "keeps the branch when the process dies"';
 
-function readTitlesOfFixtureTests(): ReadonlySet<string> {
-  return new Set(["keeps the branch when the process dies"]);
+function readTitlesOfFixtureTests(): TitlesOfTests {
+  return {
+    alwaysRun: new Set(["keeps the branch when the process dies"]),
+    runOnACondition: new Set(["starts a container where docker is there"]),
+  };
 }
 
 function failBecauseTestsWereRead(): never {
@@ -22,7 +26,7 @@ function failBecauseMeasurementsWereRead(): never {
 
 function whyLineRulesRefusedIn(
   text: string,
-  readTitles: () => ReadonlySet<string> = readTitlesOfFixtureTests,
+  readTitles: () => TitlesOfTests = readTitlesOfFixtureTests,
 ): string[] {
   return whyLineFindings(
     parser.parseSourceFile("fixture/replant.ts", text),
@@ -176,5 +180,36 @@ describe("the test that such a line names", () => {
     const text = '// why: a rebase outlives its process; held by "keeps the branch"\nconst two = 2;\n';
 
     expect(whyLineRulesRefusedIn(text)).toEqual(["boros/why-line-test at fixture/replant.ts:1"]);
+  });
+
+  it("must run on every machine, and the refusal says that it stands under a condition", () => {
+    const text =
+      '// why: a container outlives its run; held by "starts a container where docker is there"\nconst two = 2;\n';
+
+    expect(
+      whyLineFindings(
+        parser.parseSourceFile("fixture/replant.ts", text),
+        readTitlesOfFixtureTests,
+        failBecauseMeasurementsWereRead,
+      ),
+    ).toEqual([
+      {
+        rule: "boros/why-line-test",
+        where: "fixture/replant.ts:1",
+        problem:
+          'The test named "starts a container where docker is there" runs only on some machines: it stands under skipIf or runIf.',
+        fix: "Name a test that runs on every machine, or move the test that holds the reason out of its conditional group.",
+      },
+    ]);
+  });
+
+  it("is let through when one test of that name runs on every machine and another only on some", () => {
+    const text = `${HELD}\nconst two = 2;\n`;
+    const titles = (): TitlesOfTests => ({
+      alwaysRun: new Set(["keeps the branch when the process dies"]),
+      runOnACondition: new Set(["keeps the branch when the process dies"]),
+    });
+
+    expect(whyLineRulesRefusedIn(text, titles)).toEqual([]);
   });
 });

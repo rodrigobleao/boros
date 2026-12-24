@@ -71,7 +71,7 @@ describe("a line that gives a reason that was measured", () => {
       '// why: a cap of eight took more rounds; measured in docs/measurements.md#nowhere; held by "caps the rounds"';
     const findings = whyLineFindings(
       parser.parseSourceFile("fixture/rounds.ts", `${line}\nconst two = 2;\n`),
-      () => new Set(["caps the rounds"]),
+      () => ({ alwaysRun: new Set(["caps the rounds"]), runOnACondition: new Set<string>() }),
       failBecauseMeasurementsWereRead,
     );
 
