@@ -11,6 +11,7 @@ import { PROPOSING_EVERY_MS, Proposals } from "./proposals.ts";
 import { READING_EVERY_MS, Readings } from "./readings.ts";
 import { Shelvings } from "./shelvings.ts";
 import { Wakes } from "./wakes.ts";
+import { type PassRecord, SERVING_WATCH, Watch, type Watching } from "./watch.ts";
 
 /** Only the owner of the file reads and writes it: it says who may call the API. */
 const ACCESS_FILE_MODE = 0o600;
@@ -64,6 +65,8 @@ function listening(server: Server, host: string, port: number): Promise<string> 
 
 export type Serving = {
   readonly url: string;
+  /** What is known of the passes of the work: the one under way, and when the last one ended. */
+  passes(): PassRecord;
   close(): Promise<void>;
 };
 
@@ -82,7 +85,9 @@ export function addressOf(listen: string): { readonly host: string; readonly por
  * Serves the API and works, as the one boros of a data folder, until it is closed. What is asked of
  * the projects outside boros is read when it starts and then every `readingEveryMs`, and what
  * boros asks of them by itself is looked for when it starts and then every `proposingEveryMs`. The
- * streams that stopped for long give the folders of their workspaces back while nothing works.
+ * streams that stopped for long give the folders of their workspaces back while nothing works. A
+ * pass of the work that is under way for longer than the policy allows ends the process, so that
+ * the service starts boros again.
  * Closing ends once the reading and the look under way have ended, so nothing asks the projects or
  * the inbox after it. It does not wait for a run under way: a run is a job that outlives boros, goes
  * on in its own processes, and the next boros finds it again.
@@ -94,16 +99,19 @@ export async function serve(
   listen: string,
   readingEveryMs: number = READING_EVERY_MS,
   proposingEveryMs: number = PROPOSING_EVERY_MS,
+  watching: Watching = SERVING_WATCH,
 ): Promise<Serving> {
   const { host, port } = addressOf(listen);
   const lock = await acquireInstanceLock(dataDir);
   const wakes = new Wakes();
+  const watch = new Watch(app, watching);
   const server = createApi({
     app,
     access: new TokenAccess(access, app.clock),
     version: VERSION,
     commit: commitOf(),
     since: app.clock.now(),
+    lastPassEndedAt: () => watch.passesSoFar().lastEndedAt,
     onWork: () => wakes.wake(),
     // Whoever asked is told nothing of why, so each request that failed is said: its trouble is
     // over as soon as it is answered, and the next one is another.
@@ -122,9 +130,13 @@ export async function serve(
       const readings = new Readings(app).every(readingEveryMs, () => wakes.wake());
       // So is the work of the projects, in which boros finds what to ask of them by itself.
       const proposals = new Proposals(app).every(proposingEveryMs, () => wakes.wake());
+      // The watch starts with the work: what the start of boros waits for is not a pass.
+      watch.start();
       door.resolve({
         url,
+        passes: () => watch.passesSoFar(),
         close: async () => {
+          watch.stop();
           const ended = Promise.all([readings.stop(), proposals.stop()]);
           wakes.close();
           server.closeAllConnections();
@@ -139,6 +151,7 @@ export async function serve(
     wait: (ms) => wakes.wait(ms),
     asked: () => wakes.asked(),
     whenIdle: () => shelvings.whenIdle(),
+    passes: watch.hooks,
     // A boros that serves goes on after a failure of its work, which is told as a trouble.
     afterFailure: "goesOn",
   });

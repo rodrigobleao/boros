@@ -199,7 +199,10 @@ capabilities:
     capability: A separate watchdog application that repairs and rolls back the main process.
     status: removed
     reason: Thousands of lines to supervise a process the operating system can supervise.
-    insteadOf: The service manager of the operating system, on macOS. An update with its rollback is not built.
+    insteadOf: >-
+      The service manager of the operating system, on macOS, which starts boros again when it ends, and
+      a boros that serves ends itself when a pass of its work is stuck. An update with its rollback is
+      not built.
 
   - id: state-replica
     capability: A replica of the state database.

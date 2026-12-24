@@ -89,6 +89,31 @@ describe("what a boros that serves says of itself", () => {
     expect((await serviceOf(app, RUNNING, 1)).merged).toBe(0);
   });
 
+  it("says how long ago the last pass of the work ended, from the instant the entry point hands in", async () => {
+    const { app, clock } = await worked();
+    const ended = InstantSchema.parse(clock.now());
+    clock.advance(90_000);
+
+    const service = await serviceOf(app, { ...RUNNING, lastPassEndedAt: ended }, 1);
+    expect(service).toMatchObject({ at: ended + 90_000, lastPassEndedMsAgo: 90_000 });
+    // Read anew at each answer: the same pass, a minute later, ended a minute longer ago.
+    clock.advance(60_000);
+    expect((await serviceOf(app, { ...RUNNING, lastPassEndedAt: ended }, 1)).lastPassEndedMsAgo).toBe(
+      150_000,
+    );
+  });
+
+  it("leaves out when the last pass ended while none has, and never says one ended after the answer", async () => {
+    const { app, clock } = await worked();
+
+    expect(await serviceOf(app, RUNNING, 1)).not.toHaveProperty("lastPassEndedMsAgo");
+    expect(await serviceOf(app, { ...RUNNING, lastPassEndedAt: undefined }, 1)).not.toHaveProperty(
+      "lastPassEndedMsAgo",
+    );
+    const later = InstantSchema.parse(clock.now() + 1_000);
+    expect((await serviceOf(app, { ...RUNNING, lastPassEndedAt: later }, 1)).lastPassEndedMsAgo).toBe(0);
+  });
+
   it("is what its schema describes, and a commit is one that git names", () => {
     const service = {
       version: "0.5.0-test",
@@ -104,6 +129,12 @@ describe("what a boros that serves says of itself", () => {
     expect(ServiceSchema.safeParse({ ...service, commit: "not-a-commit" }).success).toBe(false);
     expect(ServiceSchema.safeParse({ ...service, underWay: -1 }).success).toBe(false);
     expect(ServiceSchema.safeParse({ ...service, mergedOverHours: 0 }).success).toBe(false);
+    expect(ServiceSchema.parse({ ...service, lastPassEndedMsAgo: 0 })).toEqual({
+      ...service,
+      lastPassEndedMsAgo: 0,
+    });
+    expect(ServiceSchema.safeParse({ ...service, lastPassEndedMsAgo: -1 }).success).toBe(false);
+    expect(ServiceSchema.safeParse({ ...service, lastPassEndedMsAgo: 1.5 }).success).toBe(false);
     expect(ServiceSchema.safeParse({ ...service, policy: { maxConcurrentStreams: 2 } }).success).toBe(false);
   });
 });

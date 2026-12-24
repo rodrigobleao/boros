@@ -74,10 +74,18 @@ export type Setting = {
   readonly quotas?: Quotas;
   /** The commit that this boros says it runs. */
   readonly commit?: string;
+  /** When the last pass of the work ended, as the entry point would tell it at each request. */
+  readonly lastPassEndedAt?: () => Instant | undefined;
 };
 
 /** An API over an application in memory, listening on a port of this machine that the system chose. */
-export async function serve({ startMs, pause, quotas, commit }: Setting = {}): Promise<Served> {
+export async function serve({
+  startMs,
+  pause,
+  quotas,
+  commit,
+  lastPassEndedAt,
+}: Setting = {}): Promise<Served> {
   const base = testApplication({
     ...(startMs === undefined ? {} : { clock: tickingClock(startMs) }),
     ...(quotas ? { quotas } : {}),
@@ -95,6 +103,7 @@ export async function serve({ startMs, pause, quotas, commit }: Setting = {}): P
     version: "0.5.0-test",
     since: app.clock.now(),
     ...(commit === undefined ? {} : { commit }),
+    ...(lastPassEndedAt ? { lastPassEndedAt } : {}),
     ...(pause ? { pause } : {}),
     onWork: () => {
       woken += 1;
