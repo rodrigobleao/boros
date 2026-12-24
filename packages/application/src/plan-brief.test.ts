@@ -1,0 +1,44 @@
+import { describe, expect, it } from "vitest";
+import { planBriefOf } from "./plan-brief.ts";
+import { GateSpecSchema } from "./project.ts";
+import { PLAN_JSON_SCHEMA } from "./run-contract.ts";
+
+const asked = {
+  intent: "Let readers search the catalogue by author.",
+  gates: [GateSpecSchema.parse({ name: "tests", command: ["pnpm", "test"] })],
+  guidance: "Plan in small steps.\n",
+};
+
+describe("the brief of the first plan", () => {
+  it("tells the planner what a stream holds and what whoever reads a step is shown, after how to plan", () => {
+    const told = planBriefOf(asked);
+
+    const stream = told.indexOf(
+      "A stream holds 20 steps at most: a longer plan is refused, and work that needs more is more than one stream.",
+    );
+    const reviewer = told.indexOf(
+      "A reviewer is shown the start of a long step, its first 2000 characters, so put early in its instructions whatever must hold in review.",
+    );
+    const carrier = told.indexOf(
+      "Whoever carries out a step is shown the request, as the goal of the whole work, and that step: not the other steps of the plan.",
+    );
+    expect([stream, reviewer, carrier].every((at) => at > told.indexOf("Plan in small steps."))).toBe(true);
+    expect(told.indexOf("Answer with the steps")).toBeGreaterThan(carrier);
+  });
+
+  it("tells it the same when the project has no check and no map", () => {
+    const told = planBriefOf({ ...asked, gates: [] });
+
+    expect(told).toContain("A stream holds 20 steps at most");
+    expect(told).toContain("A reviewer is shown the start of a long step");
+    expect(told).toContain("Whoever carries out a step is shown the request");
+  });
+
+  it("asks for instructions written for someone who is shown the request, not for someone who has not read it", () => {
+    const { description } = PLAN_JSON_SCHEMA.properties.steps.items.properties.instructions;
+
+    expect(description).toBe(
+      "What has to be true when the step is done, and why, for an engineer who is shown the request and this step, and none of the other steps",
+    );
+  });
+});

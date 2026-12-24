@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { REVIEW_VERDICT_JSON_SCHEMA, ReviewVerdictSchema } from "./run-contract.ts";
+import { REVIEW_VERDICT_JSON_SCHEMA, ReviewVerdictSchema, RUN_VERDICT_JSON_SCHEMA } from "./run-contract.ts";
 
 const finding = {
   path: "src/model.ts",
@@ -37,5 +37,20 @@ describe("the verdict of a reviewer", () => {
     expect(REVIEW_VERDICT_JSON_SCHEMA.properties.findings.description).toBe(
       "One entry for each problem. Empty when you approve: an approval that lists one is refused.",
     );
+  });
+});
+
+describe("the answer of a run of a step", () => {
+  it("no longer stops as blocked a complete step for a check it cannot run, as it stopped 9 of 22 first tries", () => {
+    const { description } = RUN_VERDICT_JSON_SCHEMA.properties.status;
+
+    expect(description).not.toContain("the checks pass;");
+    expect(description).toContain(
+      "done when the work of the step is complete and the checks you could run pass",
+    );
+    expect(description).toContain(
+      "A check you cannot run here is run for you elsewhere: it does not make you blocked, and you name it in your summary.",
+    );
+    expect(description).toContain("blocked only when the work itself cannot be done");
   });
 });

@@ -1,3 +1,4 @@
+import { MAX_REVIEWED_INSTRUCTIONS_CHARS, MAX_STEPS } from "@boros/kernel";
 import { commandsOf } from "./brief.ts";
 import type { GateSpec } from "./project.ts";
 
@@ -20,6 +21,13 @@ const CHECKS = "When a step is done, these checks of the project run on it, and 
 const MAP =
   "A map of the project, made by a program from the files of this folder at this moment, so nothing in it is out of date. Start from it instead of listing the folder:";
 
+/** What the planner cannot see from here: what a stream holds, and who reads a step and what of it. */
+const READERS = [
+  `A stream holds ${MAX_STEPS} steps at most: a longer plan is refused, and work that needs more is more than one stream.`,
+  `A reviewer is shown the start of a long step, its first ${MAX_REVIEWED_INSTRUCTIONS_CHARS} characters, so put early in its instructions whatever must hold in review.`,
+  "Whoever carries out a step is shown the request, as the goal of the whole work, and that step: not the other steps of the plan.",
+].join("\n");
+
 const ANSWER =
   "Answer with the steps, in the order they are carried out, and with what you took for granted where the request did not say.";
 
@@ -32,7 +40,7 @@ export function planBriefOf(input: PlanBriefInput): string {
   const { intent, gates, guidance, map } = input;
   const checks = gates.length === 0 ? NO_CHECKS : [CHECKS, ...commandsOf(gates)].join("\n");
   const mapped = map === undefined ? "" : `${MAP}\n${map}`;
-  return [FRAME, `What is wanted:\n${intent}`, checks, mapped, guidance.trim(), ANSWER]
+  return [FRAME, `What is wanted:\n${intent}`, checks, mapped, guidance.trim(), READERS, ANSWER]
     .filter((part) => part.length > 0)
     .join("\n\n");
 }

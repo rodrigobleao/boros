@@ -54,6 +54,11 @@ describe("a request that says only what is wanted", () => {
         "What is wanted:\nLet readers search the catalogue by author.",
         "When a step is done, these checks of the project run on it, and every one has to pass:\n- tests: `run-the-tests`",
         "Use as few steps as the work has.",
+        [
+          "A stream holds 20 steps at most: a longer plan is refused, and work that needs more is more than one stream.",
+          "A reviewer is shown the start of a long step, its first 2000 characters, so put early in its instructions whatever must hold in review.",
+          "Whoever carries out a step is shown the request, as the goal of the whole work, and that step: not the other steps of the plan.",
+        ].join("\n"),
         "Answer with the steps, in the order they are carried out, and with what you took for granted where the request did not say.",
       ].join("\n\n"),
     );

@@ -179,7 +179,8 @@ export const RUN_VERDICT_JSON_SCHEMA = {
     status: {
       type: "string",
       enum: ["done", "blocked"],
-      description: "done when the step is complete and the checks pass; blocked when you could not finish it",
+      description:
+        "done when the work of the step is complete and the checks you could run pass. A check you cannot run here is run for you elsewhere: it does not make you blocked, and you name it in your summary. blocked only when the work itself cannot be done",
     },
     summary: {
       type: "string",
@@ -276,7 +277,7 @@ export const PLAN_JSON_SCHEMA = {
           instructions: {
             type: "string",
             description:
-              "What has to be true when the step is done, and why, for an engineer who has not read the request",
+              "What has to be true when the step is done, and why, for an engineer who is shown the request and this step, and none of the other steps",
           },
         },
         required: ["title", "instructions"],
