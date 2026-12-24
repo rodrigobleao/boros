@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
+import { unlessNothingThere } from "./absent.ts";
 import { MODULE } from "./mutant.ts";
 
 /** The function that the marked code calls to say that a scope ran. No file of the repository has a name like it. */
@@ -52,13 +53,12 @@ export function marked(text: string, scopes: readonly number[], file: number, ma
   return `${withMarks.slice(0, firstLineEnds)}${top} ${withMarks.slice(firstLineEnds)}`;
 }
 
-/** The scopes that ran since the marks were last forgotten. */
+/** The scopes that ran since the marks were last forgotten: none when no mark was written. */
 export function reached(marks: string): Set<string> {
-  try {
-    return new Set(readFileSync(marks, "utf8").split("\n").filter(Boolean));
-  } catch {
-    return new Set();
-  }
+  return unlessNothingThere(
+    () => new Set(readFileSync(marks, "utf8").split("\n").filter(Boolean)),
+    new Set<string>(),
+  );
 }
 
 export function forget(marks: string): void {

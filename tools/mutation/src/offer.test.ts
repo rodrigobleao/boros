@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -176,5 +176,20 @@ describe("a round that may try only so many", () => {
   it("keeps them all when they are no more than that", () => {
     expect(limited(targets, 8)).toEqual(targets);
     expect(limited(targets, 100)).toEqual(targets);
+  });
+});
+
+describe("a file of a change that cannot be looked at", () => {
+  it("fails the offer, and is not taken for a file that is gone", () => {
+    const looped = mkdtempSync(join(tmpdir(), "boros-offer-looped-"));
+    mkdirSync(join(looped, "packages/shop/src"), { recursive: true });
+    symlinkSync("loop.ts", join(looped, "packages/shop/src/loop.ts"));
+    const patch = addingAll("packages/shop/src/loop.ts", 'export const NAME = "loop";\n');
+
+    try {
+      expect(() => offeredIn(looped, changedLines(patch))).toThrow("ELOOP");
+    } finally {
+      rmSync(looped, { recursive: true, force: true });
+    }
   });
 });

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -126,5 +126,20 @@ describe("the marks of a run", () => {
     expect(reached(marks)).toEqual(new Set(["0:1", "0:2"]));
     forget(marks);
     expect(reached(marks)).toEqual(new Set());
+  });
+});
+
+describe("the marks of a run that cannot be read", () => {
+  it("are a failure, and are not taken for none", () => {
+    const unreadable = join(folder, "marks-that-are-a-folder");
+    mkdirSync(unreadable);
+
+    expect(() => reached(unreadable)).toThrow("EISDIR");
+  });
+
+  it("are none when a file stands where their folder would be", () => {
+    writeFileSync(join(folder, "a-file"), "");
+
+    expect(reached(join(folder, "a-file", "marks"))).toEqual(new Set());
   });
 });

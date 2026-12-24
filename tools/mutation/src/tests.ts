@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { z } from "zod";
+import { isNoSuchProcess, unlessNothingThere } from "./absent.ts";
 import { INSTALLED, OUTPUT_TAIL_CHARS, PACKAGE_FILE } from "./constants.ts";
 
 /**
@@ -125,8 +126,8 @@ const underWay = new Set<number>();
 function end(pid: number): void {
   try {
     process.kill(-pid, KILL);
-  } catch {
-    // It ended by itself.
+  } catch (error) {
+    if (!isNoSuchProcess(error)) throw error;
   }
 }
 
@@ -139,14 +140,24 @@ export function endAll(): number {
 /** How the runner names, in what it counts, the test files that failed. A test that fails makes its file one of them. */
 const FAILED_FILES = "numFailedTestSuites";
 
-/** How many test files the runner says failed. None when it left no count that can be read. */
+/**
+ * How many test files the runner says failed. None when it left no count, or one cut short. A count
+ * that is there and cannot be read is a failure of its own, and is not taken for none.
+ */
 function failuresIn(file: string): number {
+  const text = unlessNothingThere(() => readFileSync(file, "utf8"), "");
   try {
-    const counts: unknown = JSON.parse(readFileSync(file, "utf8"));
+    const counts: unknown = JSON.parse(text);
     return Number(Reflect.get(Object(counts), FAILED_FILES) ?? 0);
-  } catch {
-    return 0;
+  } catch (error) {
+    if (error instanceof SyntaxError) return 0;
+    throw error;
   }
+}
+
+/** How a run that ended badly ended: it failed when the runner counted a test file that failed. */
+function endingByCount(counts: string): Ending {
+  return failuresIn(counts) > 0 ? "failed" : "broke";
 }
 
 /**
@@ -167,7 +178,7 @@ export function runTests(
   rmSync(counts, { force: true });
   const files = fromRoot.map((file) => relative(folder, file));
   const asked = [...ONCE, `--outputFile.json=${counts}`, `--maxWorkers=${limits.workers}`, ...files];
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     let output = "";
     let timedOut = false;
     const done = (ending: Ending): void => resolve({ ending, ms: performance.now() - started, output });
@@ -198,7 +209,7 @@ export function runTests(
       for (const pid of groups) underWay.delete(pid);
       if (timedOut) done("timed out");
       else if (code === 0) done("passed");
-      else done(failuresIn(counts) > 0 ? "failed" : "broke");
+      else Promise.resolve(counts).then(endingByCount).then(done, reject);
     });
   });
 }

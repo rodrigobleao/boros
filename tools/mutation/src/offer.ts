@@ -1,5 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { isThere } from "./absent.ts";
 import { unobservableIn } from "./marks.ts";
 import { mutantsOf, spread } from "./mutants.ts";
 import type { ChangedLines } from "./patch.ts";
@@ -61,7 +62,7 @@ export function offeredIn(root: string, lines: ChangedLines, settings: Settings)
   const reader = new Reader();
   try {
     const each = [...lines]
-      .filter(([file]) => isTried(file, settings) && existsSync(join(root, file)))
+      .filter(([file]) => isTried(file, settings) && isThere(join(root, file)))
       .sort(([one], [other]) => one.localeCompare(other))
       .map(([file, changed]) => offeredBy(reader, root, file, changed));
     return {
