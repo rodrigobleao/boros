@@ -19,11 +19,14 @@ how to fix the problem.
 | `noFloatingPromises`          | Everywhere                              | A promise that nobody waits for, such as `fc.assert` not awaited  |
 | `noFocusedTests`              | Everywhere                              | A test or a group that runs alone: `it.only`, `describe.only`     |
 | `noSkippedTests`              | Everywhere                              | A test or a group switched off: `it.skip`, `xit`                  |
+| `noImportCycles`              | Everywhere                              | Files that import values from each other, by any path of imports  |
 
 The first six are GritQL plugins in this folder. The others are Biome rules configured in
-`biome.json`: `noRestrictedGlobals`, `noRestrictedImports`, `noFloatingPromises`, `noFocusedTests` and
-`noSkippedTests`. `noFloatingPromises` needs the types of the whole project, so it is tested by itself
-in `lint-rules.test.ts` and not by a fixture.
+`biome.json`: `noRestrictedGlobals`, `noRestrictedImports`, `noFloatingPromises`, `noFocusedTests`,
+`noSkippedTests` and `noImportCycles`. `noFloatingPromises` needs the types of the whole project and
+`noImportCycles` the graph of its imports, so each is tested by itself in `lint-rules.test.ts` and not by
+a fixture. `noImportCycles` lets a cycle through when one of its imports is `import type`, which the
+compiler removes.
 
 `pnpm lint` runs `biome ci --error-on-warnings`, so every rule of Biome's recommended set that warns
 refuses the work too. A rule that only informs never refuses, so the ones that matter are named at
@@ -72,8 +75,8 @@ return attempt * 250; // expect: boros/no-loose-number
 `tools/verify/src/lint-rules.test.ts` runs Biome over the fixtures with the real configuration and checks
 that it reports exactly the marked lines. `fixtures/kernel` is linted as if it were kernel code.
 Every rule that `biome.json` names at `error`, and every plugin it runs, must have a marked line, so an
-upgrade of Biome that changes what a rule refuses is seen. `noFloatingPromises` is the one exception,
-with its own case.
+upgrade of Biome that changes what a rule refuses is seen. `noFloatingPromises` and `noImportCycles` are
+the exceptions, each with its own case.
 
 `tools/verify/src/lint-messages.test.ts` reads the message of every plugin and every message written in
 `biome.json`. Each starts with the name of its rule, says what is wrong, and then names one way out that

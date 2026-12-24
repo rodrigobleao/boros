@@ -38,6 +38,36 @@ const FLOATING_ASSERTION = `async function holds(): Promise<boolean> {
 holds();
 `;
 
+const CYCLE_RULE = "suspicious/noImportCycles";
+
+const FIRST_OF_A_VALUE_CYCLE = `import { second } from "./second.ts";
+
+export function first(): string {
+  return \`first, then \${second()}\`;
+}
+`;
+
+const SECOND_OF_A_VALUE_CYCLE = `import { first } from "./first.ts";
+
+export function second(): string {
+  return "second";
+}
+
+export function both(): string {
+  return first();
+}
+`;
+
+const FIRST_OF_A_TYPE_CYCLE = `import type { Second } from "./second-type.ts";
+
+export type First = Readonly<{ next?: Second }>;
+`;
+
+const SECOND_OF_A_TYPE_CYCLE = `import type { First } from "./first-type.ts";
+
+export type Second = Readonly<{ back?: First }>;
+`;
+
 const ReportSchema = z.object({
   diagnostics: z.array(
     z.object({
@@ -111,6 +141,7 @@ function fixtureReport(): Report {
       "lint",
       `--config-path=${FIXTURE_CONFIG_DIR}`,
       `--skip=${TYPED_RULE}`,
+      `--skip=${CYCLE_RULE}`,
       "--reporter=json",
       "--max-diagnostics=none",
       FIXTURES_DIR,
@@ -128,6 +159,21 @@ function reportedFindings(): string[] {
         : diagnostic.category;
     return `${diagnostic.location.path}:${diagnostic.location.start.line} ${rule}`;
   });
+}
+
+function categoriesUnderTheNormalConfiguration(files: Readonly<Record<string, string>>): string[] {
+  const dir = mkdtempSync(join(REPO_ROOT, "tools", "verify", "linted-"));
+  try {
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
+    const run = spawnSync(
+      BIOME_BIN,
+      ["lint", "--reporter=json", "--max-diagnostics=none", relative(REPO_ROOT, dir)],
+      { cwd: REPO_ROOT, encoding: "utf8" },
+    );
+    return ReportSchema.parse(JSON.parse(run.stdout)).diagnostics.map((found) => found.category);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 describe("the lint rules", () => {
@@ -179,26 +225,24 @@ describe("the lint rules", () => {
     const tested = new Set([
       ...expectedFindings().map((finding) => finding.split(" ")[1]),
       `lint/${TYPED_RULE}`,
+      `lint/${CYCLE_RULE}`,
     ]);
     expect(rulesThatRefuse().filter((rule) => !tested.has(rule))).toEqual([]);
   });
 
   it("report a promise that nobody waits for, such as an assertion that is not awaited", () => {
-    // Inside the repository and not in the fixtures, so the normal configuration is the one that applies.
-    const dir = mkdtempSync(join(REPO_ROOT, "tools", "verify", "floating-"));
-    try {
-      writeFileSync(join(dir, "floating.test.ts"), FLOATING_ASSERTION);
-      const run = spawnSync(
-        BIOME_BIN,
-        ["lint", "--reporter=json", "--max-diagnostics=none", relative(REPO_ROOT, dir)],
-        { cwd: REPO_ROOT, encoding: "utf8" },
-      );
-      const categories = ReportSchema.parse(JSON.parse(run.stdout)).diagnostics.map(
-        (found) => found.category,
-      );
-      expect(categories).toEqual([`lint/${TYPED_RULE}`]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    expect(categoriesUnderTheNormalConfiguration({ "floating.test.ts": FLOATING_ASSERTION })).toEqual([
+      `lint/${TYPED_RULE}`,
+    ]);
+  });
+
+  it("refuse a cycle of imports of values, and let a cycle of type-only imports through", () => {
+    const linted = categoriesUnderTheNormalConfiguration({
+      "first.ts": FIRST_OF_A_VALUE_CYCLE,
+      "second.ts": SECOND_OF_A_VALUE_CYCLE,
+      "first-type.ts": FIRST_OF_A_TYPE_CYCLE,
+      "second-type.ts": SECOND_OF_A_TYPE_CYCLE,
+    });
+    expect(linted).toEqual([`lint/${CYCLE_RULE}`, `lint/${CYCLE_RULE}`]);
   });
 });

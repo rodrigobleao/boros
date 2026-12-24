@@ -75,6 +75,12 @@
       "suspicious": {
         "noExplicitAny": "error",
         "noFocusedTests": "error",
+        "noImportCycles": {
+          "level": "error",
+          "options": {
+            "ignoreTypes": true
+          }
+        },
         "noSkippedTests": "error"
       },
       "nursery": {
