@@ -27,7 +27,7 @@ export const SWEEP_OF_EACH_PLANNED_PREFIX: readonly SweepOfPrefix[] = [
   },
   {
     prefix: "packages/adapters/runtime-scripted/",
-    swept: false,
+    swept: true,
   },
   {
     prefix: "packages/adapters/sandbox-srt/",

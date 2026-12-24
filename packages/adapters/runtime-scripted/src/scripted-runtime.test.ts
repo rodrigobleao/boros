@@ -11,13 +11,13 @@ afterAll(() => rmSync(outside, { recursive: true, force: true }));
 
 const workspace = join(outside, "workspace");
 const runtime = new ScriptedRuntime();
+const WAIT_OUTLIVING_TEST_TIME_LIMIT_MS = 60_000;
 
 function request(actions: unknown, attempt = 1): RunRequest {
   return runRequest({ path: workspace, attempt, instructions: JSON.stringify({ actions }) });
 }
 
-/** How a run with these actions ends. */
-async function endingOf(actions: unknown, attempt = 1) {
+async function endingOfRunWithActions(actions: unknown, attempt = 1) {
   return (await runtime.start(request(actions, attempt))).ending;
 }
 
@@ -31,20 +31,18 @@ describe("the scripted runtime", () => {
   it("ends at once when it is told to stop in the middle of a wait, and does nothing of what came next", async () => {
     const told = new AbortController();
     const actions = [
-      { kind: "wait", ms: 60_000 },
+      { kind: "wait", ms: WAIT_OUTLIVING_TEST_TIME_LIMIT_MS },
       { kind: "write", path: "after-the-wait.txt", content: "too late" },
     ];
     const ended = runtime.start(request(actions), told.signal);
     told.abort();
 
-    // No clock is read to see that it ended at once: the wait is a minute, the longest that a
-    // script may ask for, and a runtime that waited it out would outlive the time limit of a test.
     expect((await ended).ending).toEqual({ kind: "failed", why: "The script was told to stop." });
     expect(existsSync(join(workspace, "after-the-wait.txt"))).toBe(false);
   });
 
   it("writes and removes files inside the workspace, creating folders as needed", async () => {
-    const ending = await endingOf([
+    const ending = await endingOfRunWithActions([
       { kind: "write", path: "src/books/model.txt", content: "a book" },
       { kind: "write", path: "old.txt", content: "to remove" },
       { kind: "remove", path: "old.txt" },
@@ -59,22 +57,22 @@ describe("the scripted runtime", () => {
 
   it("adds to the end of a file each time it runs, so two runs of one script differ", async () => {
     const actions = [{ kind: "append", path: "log/runs.txt", content: "ran\n" }];
-    await endingOf(actions);
-    await endingOf(actions);
+    await endingOfRunWithActions(actions);
+    await endingOfRunWithActions(actions);
     expect(readFileSync(join(workspace, "log/runs.txt"), "utf8")).toBe("ran\nran\n");
   });
 
   it.each(["../escaped.txt", "/tmp/absolute.txt", "src/../../escaped.txt", ".git/config"])(
     "refuses to touch %s, which is outside the workspace",
     async (path) => {
-      const ending = await endingOf([{ kind: "write", path, content: "x" }]);
+      const ending = await endingOfRunWithActions([{ kind: "write", path, content: "x" }]);
       expect(ending.kind).toBe("failed");
       expect(existsSync(join(outside, "escaped.txt"))).toBe(false);
     },
   );
 
   it("fails the run when the script says so, and stops there", async () => {
-    const ending = await endingOf([
+    const ending = await endingOfRunWithActions([
       { kind: "fail", why: "the tests do not pass" },
       { kind: "write", path: "never.txt", content: "x" },
     ]);
@@ -84,8 +82,8 @@ describe("the scripted runtime", () => {
 
   it("fails only the attempts before the one the script names", async () => {
     const actions = [{ kind: "fail", why: "not yet", untilAttempt: 2 }];
-    expect((await endingOf(actions, 1)).kind).toBe("failed");
-    expect((await endingOf(actions, 2)).kind).toBe("answered");
+    expect((await endingOfRunWithActions(actions, 1)).kind).toBe("failed");
+    expect((await endingOfRunWithActions(actions, 2)).kind).toBe("answered");
   });
 
   it("fails the run when the instructions are not a script", async () => {
@@ -99,12 +97,12 @@ describe("the scripted runtime", () => {
       { kind: "write", path: "after.txt", content: "done" },
     ];
     const before = Date.now();
-    const first = await endingOf(actions);
+    const first = await endingOfRunWithActions(actions);
     expect(first).toMatchObject({ kind: "postponed" });
     expect(first.kind === "postponed" && first.until).toBeGreaterThanOrEqual(before + 5_000);
     expect(existsSync(join(workspace, "after.txt"))).toBe(false);
 
-    expect((await endingOf(actions)).kind).toBe("answered");
+    expect((await endingOfRunWithActions(actions)).kind).toBe("answered");
     expect(existsSync(join(workspace, "come-back.marker"))).toBe(false);
     expect(readFileSync(join(workspace, "after.txt"), "utf8")).toBe("done");
   });

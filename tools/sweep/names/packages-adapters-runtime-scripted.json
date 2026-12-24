@@ -1,0 +1,70 @@
+{
+  "prefixes": ["packages/adapters/runtime-scripted/"],
+  "rows": [
+    {
+      "file": "packages/adapters/runtime-scripted/src/script.ts",
+      "name": "MAX_ACTIONS",
+      "to": "MAX_ACTIONS_OF_HANDWRITTEN_SCRIPT"
+    },
+    {
+      "file": "packages/adapters/runtime-scripted/src/script.ts",
+      "name": "staysInside",
+      "to": "isInsideWorkspaceAndOutsideGit"
+    },
+    {
+      "file": "packages/adapters/runtime-scripted/src/scripted-runtime.ts",
+      "name": "carryOut",
+      "to": "carryOutScriptAction"
+    },
+    {
+      "file": "packages/adapters/runtime-scripted/src/scripted-runtime.ts",
+      "name": "follow",
+      "to": "followScriptOfStep"
+    },
+    {
+      "file": "packages/adapters/runtime-scripted/src/scripted-runtime.ts",
+      "name": "REVIEWERS",
+      "to": "REVIEWERS_BY_MODEL_OF_ROUTE"
+    },
+    {
+      "file": "packages/adapters/runtime-scripted/src/scripted-runtime.ts",
+      "name": "review",
+      "to": "answerReviewWithScriptedReviewer"
+    },
+    {
+      "file": "packages/adapters/runtime-scripted/src/scripted-runtime.ts",
+      "name": "proposing",
+      "to": "answerProposalsWrittenInProject"
+    },
+    {
+      "file": "packages/adapters/runtime-scripted/src/scripted-runtime.ts",
+      "name": "DIAGNOSERS",
+      "to": "DIAGNOSERS_BY_MODEL_OF_ROUTE"
+    },
+    {
+      "file": "packages/adapters/runtime-scripted/src/scripted-runtime.ts",
+      "name": "diagnosis",
+      "to": "answerDiagnosisWithScriptedDiagnoser"
+    },
+    {
+      "file": "packages/adapters/runtime-scripted/src/scripted-runtime.ts",
+      "name": "WithNewPlanSchema",
+      "to": "IntentWithNewPlanSchema"
+    },
+    {
+      "file": "packages/adapters/runtime-scripted/src/scripted-runtime.ts",
+      "name": "replanning",
+      "to": "answerNewPlanHeldByIntent"
+    },
+    {
+      "file": "packages/adapters/runtime-scripted/src/scripted-runtime.ts",
+      "name": "endingOf",
+      "to": "endingOfRequestByPurpose"
+    },
+    {
+      "file": "packages/adapters/runtime-scripted/src/scripted-runtime.test.ts",
+      "name": "endingOf",
+      "to": "endingOfRunWithActions"
+    }
+  ]
+}
