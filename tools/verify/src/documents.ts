@@ -15,6 +15,7 @@ import {
   ruleIdsReportedByChecks,
   skillTextFindings,
 } from "./checks/skill-texts.ts";
+import { isStepText, stepTextFindings } from "./checks/step-texts.ts";
 import { AGENT_GUIDE_PATH, DECISION_RECORDS_DIR } from "./constants.ts";
 import type { Finding } from "./finding.ts";
 import { type RepositoryFiles, readTextOfRepositoryFile } from "./repository-files.ts";
@@ -81,5 +82,10 @@ export function documentFindings(repository: RepositoryFiles): Finding[] {
       lintRulesReadme: readTextIfInRepository(repository, LINT_RULES_README_PATH) ?? "",
     }),
     ...skillLibraryFindings(repository, biomeConfigurationJson),
+    ...stepTextFindings(
+      repository.paths
+        .filter(isStepText)
+        .map((path) => ({ path, text: readTextOfRepositoryFile(repository, path) })),
+    ),
   ];
 }
