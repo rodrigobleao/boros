@@ -6,10 +6,6 @@ import type { RunReport, RunRequest, VendorRuntime } from "@boros/application";
 import { NO_USAGE } from "@boros/kernel";
 import { runAsJob } from "../run-as-job.ts";
 
-/**
- * The process of a run, for the tests of this package. Its runtime reads what to do from the
- * instructions of the request: a list of words, each one a small behavior.
- */
 const SLEEPER = ["-e", "setTimeout(() => {}, 60000)"];
 
 async function behave(word: string, request: RunRequest, stop: AbortSignal): Promise<void> {
@@ -26,15 +22,14 @@ async function behave(word: string, request: RunRequest, stop: AbortSignal): Pro
   if (word === "die") process.kill(process.pid, "SIGKILL");
 }
 
-/** What a runtime says of a run whose program could not be started: it consumed nothing. */
-const UNOPENED: RunReport = {
+const REPORT_OF_UNSTARTED_PROGRAM: RunReport = {
   ending: { kind: "postponed", why: "spawn claude ENOENT", unopened: true },
   usage: NO_USAGE,
 };
 
 const runtime: VendorRuntime = {
   async start(request, stop): Promise<RunReport> {
-    if (request.instructions === "unopened") return UNOPENED;
+    if (request.instructions === "unopened") return REPORT_OF_UNSTARTED_PROGRAM;
     for (const word of request.instructions.split(" ")) await behave(word, request, stop);
     const usage = { ...NO_USAGE, outputTokens: 7, costMicroUsd: 1_000 };
     const answer = { status: "done", summary: request.instructions };

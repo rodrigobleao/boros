@@ -1,0 +1,51 @@
+{
+  "prefixes": ["packages/adapters/runtime-process/"],
+  "rows": [
+    {
+      "file": "packages/adapters/runtime-process/src/run-as-job.ts",
+      "name": "crashed",
+      "to": "failedReportOfRuntimeError"
+    },
+    {
+      "file": "packages/adapters/runtime-process/src/run-folder.ts",
+      "name": "writeRequest",
+      "to": "writeRequestAllAtOnce"
+    },
+    {
+      "file": "packages/adapters/runtime-process/src/process-runtime.ts",
+      "name": "reportIn",
+      "to": "reportLeftByEndedRun"
+    },
+    {
+      "file": "packages/adapters/runtime-process/src/process-runtime.ts",
+      "name": "lostIn",
+      "to": "describeRunLostWithoutReport"
+    },
+    {
+      "file": "packages/adapters/runtime-process/src/process-runtime.ts",
+      "name": "folderOf",
+      "within": "ProcessRuntime",
+      "to": "folderOfRun"
+    },
+    {
+      "file": "packages/adapters/runtime-process/src/process-runtime.test.ts",
+      "name": "newRuntime",
+      "to": "runtimeOfBorosStartedAgain"
+    },
+    {
+      "file": "packages/adapters/runtime-process/src/process-runtime.test.ts",
+      "name": "OLD_RUNNER",
+      "to": "RUNNER_OF_OLDER_BOROS"
+    },
+    {
+      "file": "packages/adapters/runtime-process/src/process-runtime.test.ts",
+      "name": "unreadableIn",
+      "to": "refusalOfUnreadableReport"
+    },
+    {
+      "file": "packages/adapters/runtime-process/src/testing/runner.ts",
+      "name": "UNOPENED",
+      "to": "REPORT_OF_UNSTARTED_PROGRAM"
+    }
+  ]
+}
