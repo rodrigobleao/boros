@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { lineOfPosition } from "@boros/verify/checks/source-tokens.ts";
 import { isSourcePath } from "@boros/verify/repository-files.ts";
 import { type ParseSourceFile, withTypeScriptParser } from "@boros/verify/typescript-parser.ts";
-import { declarationsOfCodeNamed, kindOfDeclarationNamed } from "./declarations.ts";
+import { declarationsOfCodeNamed } from "./declarations.ts";
 import { describeRow, type TableOfNames } from "./table.ts";
 import { differencesOfTrees, type RenameAllowed } from "./trees.ts";
 
@@ -13,7 +13,7 @@ export const FOLDER_OF_TABLES = "tools/sweep/names/";
 const END_OF_FIELD_IN_GIT_LIST = "\0";
 const STATUS_OF_FILE_CHANGED_IN_PLACE = "M";
 
-type ChangedPath = Readonly<{ status: string; path: string }>;
+type PathsChanged = Readonly<{ inPlace: readonly string[]; addedOrDeleted: readonly string[] }>;
 
 function runGit(root: string, gitArguments: readonly string[]): string {
   return execFileSync("git", gitArguments, {
@@ -23,7 +23,7 @@ function runGit(root: string, gitArguments: readonly string[]): string {
   });
 }
 
-function pathsChangedSince(root: string, since: string): ChangedPath[] {
+function pathsChangedSince(root: string, since: string): PathsChanged {
   const fields = runGit(root, ["diff", "--name-status", "--no-renames", "-z", since]).split(
     END_OF_FIELD_IN_GIT_LIST,
   );
@@ -33,9 +33,12 @@ function pathsChangedSince(root: string, since: string): ChangedPath[] {
   });
   const untracked = runGit(root, ["ls-files", "-z", "--others", "--exclude-standard"])
     .split(END_OF_FIELD_IN_GIT_LIST)
-    .filter((path) => path !== "")
-    .map((path) => ({ status: "A", path }));
-  return [...changed, ...untracked];
+    .filter((path) => path !== "");
+  const pathsWhere = (isInPlace: boolean) =>
+    changed
+      .filter(({ status }) => (status === STATUS_OF_FILE_CHANGED_IN_PLACE) === isInPlace)
+      .map(({ path }) => path);
+  return { inPlace: pathsWhere(true), addedOrDeleted: [...pathsWhere(false), ...untracked] };
 }
 
 function textAtCommit(root: string, since: string, path: string): string {
@@ -53,30 +56,25 @@ function renamesAllowedByTable(
   for (const row of table.rows) {
     const before = parseSourceFile(row.file, textAtCommit(root, since, row.file));
     const [declaration, ...others] = declarationsOfCodeNamed(before.syntaxTree, row.name, row.within);
-    const kind = declaration === undefined ? undefined : kindOfDeclarationNamed(declaration);
-    if (kind === undefined || kind === "field" || others.length > 0) {
+    if (declaration === undefined || others.length > 0) {
       unknownRows.push(
         `${describeRow(row)}: the row names no one declaration of a name of code before the sweep`,
       );
     } else {
-      renames.push({ name: row.name, to: row.to, kind });
+      renames.push({ name: row.name, to: row.to, kind: declaration.kind });
     }
   }
   return { renames, unknownRows };
 }
 
-function differencesOfPath(
+function differencesOfPathChangedInPlace(
   root: string,
   since: string,
-  changed: ChangedPath,
+  path: string,
   compare: (path: string, before: string, after: string) => string[],
 ): string[] {
-  if (changed.path.startsWith(FOLDER_OF_TABLES)) return [];
-  if (changed.status !== STATUS_OF_FILE_CHANGED_IN_PLACE)
-    return [`${changed.path}: a file was added or deleted`];
-  if (!isSourcePath(changed.path)) return [`${changed.path}: a file that holds no code changed`];
-  const before = textAtCommit(root, since, changed.path);
-  return compare(changed.path, before, readFileSync(join(root, changed.path), "utf8"));
+  if (!isSourcePath(path)) return [`${path}: a file that holds no code changed`];
+  return compare(path, textAtCommit(root, since, path), readFileSync(join(root, path), "utf8"));
 }
 
 export function differencesBeyondTable(root: string, table: TableOfNames, since: string): string[] {
@@ -92,9 +90,14 @@ export function differencesBeyondTable(root: string, table: TableOfNames, since:
         parseSourceFile(path, after).syntaxTree,
       );
     };
-    const differences = pathsChangedSince(root, since).flatMap((changed) =>
-      differencesOfPath(root, since, changed, compareTreesOfPath),
-    );
-    return [...unknownRows, ...differences];
+    const isOutsideTables = (path: string) => !path.startsWith(FOLDER_OF_TABLES);
+    const { inPlace, addedOrDeleted } = pathsChangedSince(root, since);
+    return [
+      ...unknownRows,
+      ...inPlace
+        .filter(isOutsideTables)
+        .flatMap((path) => differencesOfPathChangedInPlace(root, since, path, compareTreesOfPath)),
+      ...addedOrDeleted.filter(isOutsideTables).map((path) => `${path}: a file was added or deleted`),
+    ];
   });
 }

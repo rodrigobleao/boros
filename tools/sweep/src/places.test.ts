@@ -17,8 +17,8 @@ function identifiersIn(node: Node): Identifier[] {
   return [...own, ...below];
 }
 
-function placesOfName(text: string, name: string): string[] {
-  return identifiersIn(parser.parseSourceFile("fixture/gate.ts", text).syntaxTree)
+function placesOfName(text: string, name: string, path = "fixture/gate.ts"): string[] {
+  return identifiersIn(parser.parseSourceFile(path, text).syntaxTree)
     .filter((identifier) => identifier.text === name)
     .map(placeOfName);
 }
@@ -73,6 +73,12 @@ describe("the place of a name", () => {
     expect(placesOfName(text, "height")).toEqual(["field"]);
     expect(placesOfName(text, "depth")).toEqual(["field"]);
   });
+
+  it("is a field where it names an attribute of an element of JSX", () => {
+    expect(placesOfName("export const shown = <Gate width={1} />;\n", "width", "fixture/gate.tsx")).toEqual([
+      "field",
+    ]);
+  });
 });
 
 describe("the declaration of a name", () => {
@@ -103,6 +109,45 @@ describe("the declaration of a name", () => {
     expect(kindsOfDeclarations(text, "plain")).toEqual(["binding in Door"]);
     expect(kindsOfDeclarations(text, "Width")).toEqual(["binding in Door"]);
     expect(kindsOfDeclarations(text, "openGate")).toEqual(["binding in the file"]);
+  });
+
+  it("is a binding where it names a class, an interface or an enum, and a field where it names an accessor or a member of an enum", () => {
+    const text = [
+      "class Door {",
+      "  get width() { return 1; }",
+      "  set width(value: number) {}",
+      "}",
+      "interface Port {}",
+      "enum Side { left }",
+      "",
+    ].join("\n");
+
+    expect(kindsOfDeclarations(text, "Door")).toEqual(["binding in the file"]);
+    expect(kindsOfDeclarations(text, "Port")).toEqual(["binding in the file"]);
+    expect(kindsOfDeclarations(text, "Side")).toEqual(["binding in the file"]);
+    expect(kindsOfDeclarations(text, "width")).toEqual(["field in Door", "field in Door"]);
+    expect(kindsOfDeclarations(text, "left")).toEqual(["field in Side"]);
+  });
+
+  it("is held by a method or the signature of a method, and not by a field that a function fills", () => {
+    const text = [
+      "class Door {",
+      "  open(width: number) {}",
+      "  shut = (height: number) => height;",
+      "}",
+      "interface Port { open(depth: number): void }",
+      "",
+    ].join("\n");
+
+    expect(kindsOfDeclarations(text, "width")).toEqual(["binding in open"]);
+    expect(kindsOfDeclarations(text, "height")).toEqual(["binding in Door", "use in Door"]);
+    expect(kindsOfDeclarations(text, "depth")).toEqual(["binding in open"]);
+  });
+
+  it("is none where the name is used in the value or the default of a declaration", () => {
+    const text = "const height = width;\nfunction openGate(depth = width) {}\n";
+
+    expect(kindsOfDeclarations(text, "width")).toEqual(["use in the file", "use in openGate"]);
   });
 
   it("is found by its name and by what holds it, a use of the name being none", () => {

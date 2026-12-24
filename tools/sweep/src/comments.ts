@@ -17,7 +17,7 @@ export function commentsTakenOut(file: ParsedSourceFile): SourceToken[] {
 }
 
 function textOutsideCommentWithin(text: string, comment: SourceToken) {
-  const lineStart = text.lastIndexOf(LINE_BREAK, comment.start - 1) + 1;
+  const lineStart = text.lastIndexOf(LINE_BREAK, comment.start) + 1;
   const breakAfter = text.indexOf(LINE_BREAK, comment.end);
   const lineEnd = breakAfter === -1 ? text.length : breakAfter;
   return {
@@ -26,13 +26,12 @@ function textOutsideCommentWithin(text: string, comment: SourceToken) {
     standsAlone:
       ONLY_BLANKS.test(text.slice(lineStart, comment.start)) &&
       ONLY_BLANKS.test(text.slice(comment.end, lineEnd)),
-    isLast: breakAfter === -1,
   };
 }
 
 function takeOutComment(text: string, comment: SourceToken): string {
-  const { lineStart, lineEnd, standsAlone, isLast } = textOutsideCommentWithin(text, comment);
-  if (standsAlone) return `${text.slice(0, lineStart)}${text.slice(isLast ? lineEnd : lineEnd + 1)}`;
+  const { lineStart, lineEnd, standsAlone } = textOutsideCommentWithin(text, comment);
+  if (standsAlone) return `${text.slice(0, lineStart)}${text.slice(lineEnd + 1)}`;
   const commentText = text.slice(comment.start, comment.end);
   const keepsLineApart = commentText.includes(LINE_BREAK) ? LINE_BREAK : SPACE_BETWEEN_TOKENS;
   return `${text.slice(0, comment.start)}${keepsLineApart}${text.slice(comment.end)}`;

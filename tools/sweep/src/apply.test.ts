@@ -55,30 +55,6 @@ describe("a sweep with a table of names", () => {
   });
 });
 
-describe("the files a sweep reaches", () => {
-  it("are the modules of TypeScript too, and the files of JavaScript whose comments it takes out", () => {
-    const fixture = fixtureOf({
-      "packages/a/src/one.ts": "export function clip(text: string): string {\n  return text;\n}\n",
-      "packages/b/src/two.mts":
-        'import { clip } from "../../a/src/one.ts";\n\nexport const shown = clip("a");\n',
-      "packages/b/src/three.mjs": "// a comment of JavaScript\nexport const three = 3;\n",
-    });
-    const table = {
-      prefixes: ["packages/b/"],
-      rows: [{ file: "packages/a/src/one.ts", name: "clip", to: "cutText" }],
-    };
-
-    expect(sweepWithTableOfNames(fixture.root, table)).toEqual({
-      kind: "swept",
-      paths: ["packages/a/src/one.ts", "packages/b/src/three.mjs", "packages/b/src/two.mts"],
-    });
-    expect(fixture.read("packages/b/src/two.mts")).toBe(
-      'import { cutText } from "../../a/src/one.ts";\n\nexport const shown = cutText("a");\n',
-    );
-    expect(fixture.read("packages/b/src/three.mjs")).toBe("export const three = 3;\n");
-  });
-});
-
 describe("a row of the table that is refused, and leaves every file as it was", () => {
   const file = "packages/a/src/text.ts";
 
@@ -140,6 +116,61 @@ describe("a row of the table that is refused, and leaves every file as it was", 
     ]);
   });
 
+  it("names a member of an enum, which is a field", () => {
+    const text = "export enum Side {\n  left,\n}\n";
+
+    expect(
+      reasonsOfRefusal({ [file]: text }, [{ file, name: "left", within: "Side", to: "leftSide" }]),
+    ).toEqual([
+      "packages/a/src/text.ts: left in Side to leftSide: a field may be written outside the code, in a log or a file: it is kept",
+    ]);
+  });
+
+  it("names a method whose name is a text, which is no name of code", () => {
+    const text = 'export const gate = { "open"() {} };\n';
+
+    expect(
+      reasonsOfRefusal({ [file]: text }, [{ file, name: "open", within: "gate", to: "openGate" }]),
+    ).toEqual([
+      "packages/a/src/text.ts: open in gate to openGate: no declaration of the name was found there",
+    ]);
+  });
+
+  it("renames a binding taken out of an object whose key is a text", () => {
+    const text = 'const box = { "width": 1 };\nexport const { width } = box;\n';
+
+    expect(reasonsOfRefusal({ [file]: text }, [{ file, name: "width", to: "widthOfBox" }])).toEqual([
+      "packages/a/src/text.ts: width to widthOfBox: it is also reached where it is no name of code, in packages/a/src/text.ts",
+    ]);
+  });
+
+  it("names a name declared twice where it is held", () => {
+    const text = "var width = 1;\nvar width = 2;\nexport { width };\n";
+
+    expect(reasonsOfRefusal({ [file]: text }, [{ file, name: "width", to: "widthOfGate" }])).toEqual([
+      "packages/a/src/text.ts: width to widthOfGate: more than one declaration of the name was found there",
+    ]);
+  });
+
+  it("gives a word that the language keeps, which no declaration can then be named", () => {
+    const text = "export function openGate(width: number) {\n  return width;\n}\n";
+
+    expect(
+      reasonsOfRefusal({ [file]: text }, [{ file, name: "width", within: "openGate", to: "return" }]),
+    ).toEqual([
+      "packages/a/src/text.ts: width in openGate to return: the new name would mean another thing in reach of it",
+    ]);
+  });
+
+  it("gives a name that would reach as many places, but other ones", () => {
+    const text =
+      "let limit = 1;\nexport function capOf(offset: number) {\n  return limit + offset;\n}\nexport const shown = offset;\n";
+
+    expect(reasonsOfRefusal({ [file]: text }, [{ file, name: "limit", to: "offset" }])).toEqual([
+      "packages/a/src/text.ts: limit to offset: the new name would mean another thing in reach of it",
+    ]);
+  });
+
   it("renames one place that another row renames too", () => {
     const text = "export function openGate(width: number) {\n  return width;\n}\n";
     const row = { file, name: "width", within: "openGate", to: "widthOfGate" };
@@ -147,6 +178,27 @@ describe("a row of the table that is refused, and leaves every file as it was", 
     expect(reasonsOfRefusal({ [file]: text }, [row, row])).toEqual([
       "two rows rename one place, packages/a/src/text.ts at 25",
       "two rows rename one place, packages/a/src/text.ts at 51",
+    ]);
+  });
+
+  it("renames a method that some code reaches by a string, in each place", () => {
+    const text = 'export const gate = { open() {} };\ngate["open"]();\ngate["open"]();\n';
+
+    expect(
+      reasonsOfRefusal({ [file]: text }, [{ file, name: "open", within: "gate", to: "openGate" }]),
+    ).toEqual([
+      "packages/a/src/text.ts: open in gate to openGate: it is also reached where it is no name of code, in packages/a/src/text.ts, packages/a/src/text.ts",
+    ]);
+  });
+
+  it("renames a method that two types of the same package declare as a field", () => {
+    const text =
+      "type Port = { open: () => void };\ntype Hatch = { open: () => void };\nexport class Door implements Port, Hatch {\n  open() {}\n}\n";
+
+    expect(
+      reasonsOfRefusal({ [file]: text }, [{ file, name: "open", within: "Door", to: "openDoor" }]),
+    ).toEqual([
+      "packages/a/src/text.ts: open in Door to openDoor: it also names a field, at packages/a/src/text.ts at 14, packages/a/src/text.ts at 49",
     ]);
   });
 

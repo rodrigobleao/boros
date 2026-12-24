@@ -1,6 +1,10 @@
-import { type Identifier, isIdentifier, isParameterDeclaration, type Node, SyntaxKind } from "typescript/ast";
+import { type Identifier, isParameterDeclaration, type Node, SyntaxKind } from "typescript/ast";
 
 export type KindOfDeclaration = "binding" | "method" | "field";
+
+export type KindOfCode = Exclude<KindOfDeclaration, "field">;
+
+export type DeclarationOfCode = Readonly<{ identifier: Identifier; kind: KindOfCode }>;
 
 const KINDS_OF_BINDING = new Set<SyntaxKind>([
   SyntaxKind.FunctionDeclaration,
@@ -33,6 +37,7 @@ const KINDS_THAT_HOLD_DECLARATIONS = new Set<SyntaxKind>([
   SyntaxKind.InterfaceDeclaration,
   SyntaxKind.TypeAliasDeclaration,
   SyntaxKind.VariableDeclaration,
+  SyntaxKind.EnumDeclaration,
 ]);
 
 function isIdentifierValue(value: unknown): value is Identifier {
@@ -42,8 +47,8 @@ function isIdentifierValue(value: unknown): value is Identifier {
 }
 
 function nameOfNode(node: Node): Identifier | undefined {
-  if (!("name" in node)) return undefined;
-  return isIdentifierValue(node.name) ? node.name : undefined;
+  const name: unknown = Reflect.get(node, "name");
+  return isIdentifierValue(name) ? name : undefined;
 }
 
 export function isNameOfItsDeclaration(identifier: Identifier): boolean {
@@ -73,17 +78,17 @@ export function nameOfHolder(declaration: Node): string | undefined {
   return undefined;
 }
 
-function identifiersBelow(node: Node): Identifier[] {
-  const own = isIdentifier(node) ? [node] : [];
+function namesOfNodesBelow(node: Node): Identifier[] {
+  const own = nameOfNode(node);
   const ofChildren: Identifier[] = [];
   node.forEachChild((child) => {
-    ofChildren.push(...identifiersBelow(child));
+    ofChildren.push(...namesOfNodesBelow(child));
   });
-  return [...own, ...ofChildren];
+  return own === undefined ? ofChildren : [own, ...ofChildren];
 }
 
 export function declarationsNamed(sourceFile: Node, name: string, within: string | undefined): Identifier[] {
-  return identifiersBelow(sourceFile).filter(
+  return namesOfNodesBelow(sourceFile).filter(
     (identifier) =>
       identifier.text === name &&
       kindOfDeclarationNamed(identifier) !== undefined &&
@@ -95,8 +100,9 @@ export function declarationsOfCodeNamed(
   sourceFile: Node,
   name: string,
   within: string | undefined,
-): Identifier[] {
-  return declarationsNamed(sourceFile, name, within).filter(
-    (declaration) => kindOfDeclarationNamed(declaration) !== "field",
-  );
+): DeclarationOfCode[] {
+  return declarationsNamed(sourceFile, name, within).flatMap((identifier) => {
+    const kind = kindOfDeclarationNamed(identifier);
+    return kind === "binding" || kind === "method" ? [{ identifier, kind }] : [];
+  });
 }

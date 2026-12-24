@@ -1,11 +1,14 @@
 import {
   type BindingElement,
   type Identifier,
+  isBinaryExpression,
   isBindingElement,
   isIdentifier,
   isPropertyAssignment,
   isShorthandPropertyAssignment,
   type Node,
+  type PropertyAssignment,
+  type ShorthandPropertyAssignment,
   SyntaxKind,
 } from "typescript/ast";
 import type { KindOfDeclaration } from "./declarations.ts";
@@ -14,8 +17,6 @@ import { placeOfName } from "./places.ts";
 export type RenameAllowed = Readonly<{ name: string; to: string; kind: KindOfDeclaration }>;
 
 type Comparison = Readonly<{ renames: readonly RenameAllowed[]; describeNode: (node: Node) => string }>;
-
-const KINDS_WHOSE_TEXT_IS_NO_VALUE = new Set<SyntaxKind>([SyntaxKind.SourceFile, SyntaxKind.Identifier]);
 
 function childrenOf(node: Node): Node[] {
   const children: Node[] = [];
@@ -31,29 +32,24 @@ function isRenameAllowed(comparison: Comparison, name: string, to: string, kind:
   );
 }
 
-function differencesOfNames(comparison: Comparison, before: Identifier, after: Identifier): string[] {
-  if (before.text === after.text) return [];
+function differencesOfNames(comparison: Comparison, before: Identifier, nameAfter: string): string[] {
+  if (before.text === nameAfter) return [];
   const place = placeOfName(before);
   const kind = place === "method" ? "method" : "binding";
   if (
     place !== "field" &&
     place !== "shorthand" &&
-    isRenameAllowed(comparison, before.text, after.text, kind)
+    isRenameAllowed(comparison, before.text, nameAfter, kind)
   ) {
     return [];
   }
   return [
-    `${comparison.describeNode(before)}: the name ${before.text} became ${after.text}, which no row of the table allows there`,
+    `${comparison.describeNode(before)}: the name ${before.text} became ${nameAfter}, which no row of the table allows there`,
   ];
 }
 
-function isExpansionOfShorthand(
-  comparison: Comparison,
-  name: string,
-  key: Node | undefined,
-  value: Node | undefined,
-) {
-  if (key === undefined || value === undefined || !isIdentifier(key) || !isIdentifier(value)) return false;
+function isExpansionOfShorthand(comparison: Comparison, name: string, key: Node, value: Node) {
+  if (!isIdentifier(key) || !isIdentifier(value)) return false;
   if (key.text === name) return isRenameAllowed(comparison, name, value.text, "binding");
   return value.text === name && isRenameAllowed(comparison, name, key.text, "method");
 }
@@ -61,9 +57,8 @@ function isExpansionOfShorthand(
 function differencesOfBindingElements(comparison: Comparison, before: BindingElement, after: BindingElement) {
   const { name: nameBefore } = before;
   if (before.propertyName !== undefined || after.propertyName === undefined) return undefined;
-  if (nameBefore === undefined || !isIdentifier(nameBefore)) {
-    return undefined;
-  }
+  // unobservable: types: a binding element has a name, and one with no key holds a single name, as the compiler cannot tell
+  if (nameBefore === undefined || after.name === undefined || !isIdentifier(nameBefore)) return undefined;
   if (!isExpansionOfShorthand(comparison, nameBefore.text, after.propertyName, after.name)) return undefined;
   const initializers = [before.initializer, after.initializer];
   const [initializerBefore, initializerAfter] = initializers;
@@ -75,22 +70,36 @@ function differencesOfBindingElements(comparison: Comparison, before: BindingEle
   return differencesOfTrees(comparison, initializerBefore, initializerAfter);
 }
 
+function differencesOfShorthandExpanded(
+  comparison: Comparison,
+  before: ShorthandPropertyAssignment,
+  after: PropertyAssignment,
+): string[] | undefined {
+  const name = before.name.getText();
+  const { objectAssignmentInitializer: defaultBefore } = before;
+  const { initializer } = after;
+  if (defaultBefore === undefined) {
+    return isExpansionOfShorthand(comparison, name, after.name, initializer) ? [] : undefined;
+  }
+  if (!isBinaryExpression(initializer) || initializer.operatorToken.kind !== SyntaxKind.EqualsToken) {
+    return undefined;
+  }
+  if (!isExpansionOfShorthand(comparison, name, after.name, initializer.left)) return undefined;
+  return differencesOfTrees(comparison, defaultBefore, initializer.right);
+}
+
 function differencesOfExpansions(comparison: Comparison, before: Node, after: Node): string[] | undefined {
   if (isShorthandPropertyAssignment(before) && isPropertyAssignment(after)) {
-    const isExpanded =
-      before.objectAssignmentInitializer === undefined &&
-      isIdentifier(before.name) &&
-      isExpansionOfShorthand(comparison, before.name.text, after.name, after.initializer);
-    return isExpanded ? [] : undefined;
+    return differencesOfShorthandExpanded(comparison, before, after);
   }
+  // unobservable: fence: where one is a binding element the other is one too or a hole, which has no key either
   return isBindingElement(before) && isBindingElement(after)
     ? differencesOfBindingElements(comparison, before, after)
     : undefined;
 }
 
-function textOfValue(node: Node): string | undefined {
-  if (KINDS_WHOSE_TEXT_IS_NO_VALUE.has(node.kind) || !("text" in node)) return undefined;
-  return typeof node.text === "string" ? node.text : undefined;
+function textOfValue(node: Node): unknown {
+  return node.kind === SyntaxKind.SourceFile ? undefined : Reflect.get(node, "text");
 }
 
 export function differencesOfTrees(comparison: Comparison, before: Node, after: Node): string[] {
@@ -101,16 +110,24 @@ export function differencesOfTrees(comparison: Comparison, before: Node, after: 
       `${comparison.describeNode(before)}: a ${SyntaxKind[before.kind]} became a ${SyntaxKind[after.kind]}`,
     ];
   }
-  if (isIdentifier(before) && isIdentifier(after)) return differencesOfNames(comparison, before, after);
+  if (isIdentifier(before)) return differencesOfNames(comparison, before, after.getText());
   if (textOfValue(before) !== textOfValue(after))
     return [`${comparison.describeNode(before)}: a value changed`];
+  return differencesOfChildren(comparison, before, after);
+}
+
+function differencesOfChildren(comparison: Comparison, before: Node, after: Node): string[] {
   const childrenBefore = childrenOf(before);
   const childrenAfter = childrenOf(after);
-  if (childrenBefore.length !== childrenAfter.length) {
-    return [`${comparison.describeNode(before)}: a ${SyntaxKind[before.kind]} gained or lost a part`];
-  }
-  return childrenBefore.flatMap((child, index) => {
+  const partGainedOrLost = [
+    `${comparison.describeNode(before)}: a ${SyntaxKind[before.kind]} gained or lost a part`,
+  ];
+  if (childrenAfter.length > childrenBefore.length) return partGainedOrLost;
+  const differences: string[] = [];
+  for (const [index, child] of childrenBefore.entries()) {
     const childAfter = childrenAfter[index];
-    return childAfter === undefined ? [] : differencesOfTrees(comparison, child, childAfter);
-  });
+    if (childAfter === undefined) return partGainedOrLost;
+    differences.push(...differencesOfTrees(comparison, child, childAfter));
+  }
+  return differences;
 }

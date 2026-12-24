@@ -43,6 +43,19 @@ describe("the count before a sweep", () => {
     );
   });
 
+  it("says each function over the limit on a line of its own", () => {
+    expect(describeCountForSweep(countForSweep(fixture.root, ["packages/a/src/long.ts"]))).toBe(
+      [
+        "Files: 1",
+        "Comments to take out: 1",
+        "Names the check refuses: 0",
+        "Functions over the limit of lines: 1",
+        "  packages/a/src/long.ts:2",
+        "",
+      ].join("\n"),
+    );
+  });
+
   it("finds twins and names taken twice among the files it counts", () => {
     const twins = writeFixtureRepository({
       "packages/a/src/one.ts": "export function openGate() {\n  return 1;\n}\n",

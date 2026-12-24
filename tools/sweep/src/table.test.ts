@@ -43,6 +43,14 @@ describe("a table of names", () => {
     expect(() => parseTableOfNames(JSON.stringify(table))).toThrow();
   });
 
+  it("says why it refuses a row that gives the name it renames", () => {
+    const table = { prefixes: ["packages/a/"], rows: [{ ...ROW, to: "clip" }] };
+
+    expect(() => parseTableOfNames(JSON.stringify(table))).toThrow(
+      /"message": "A row gives a name other than the one it renames\."/,
+    );
+  });
+
   it("takes names of code with capitals, digits, underscores and dollars", () => {
     const row = { ...ROW, name: "$clip_2", within: "_Gate", to: "cutTextToWidth2" };
 

@@ -50,7 +50,7 @@ function functionsWithBodyOfFile(file: ParsedSourceFile): FunctionWithBody[] {
     .flatMap(partsOfTopLevelFunctions)
     .flatMap(({ name, parameters, body }) => {
       if (!isIdentifier(name)) return [];
-      const parametersAndBody = `(${parameters.map(textOfCodeWithin).join(", ")}) ${textOfCodeWithin(body)}`;
+      const parametersAndBody = JSON.stringify([parameters.map(textOfCodeWithin), textOfCodeWithin(body)]);
       const where = `${file.path}:${lineOfPosition(file.text, name.getStart())}`;
       return [{ name: name.text, where, parametersAndBody }];
     });

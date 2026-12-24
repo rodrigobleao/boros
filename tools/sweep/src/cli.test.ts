@@ -9,6 +9,17 @@ const TABLE_PATH = "tools/sweep/names/package-a.json";
 const EXIT_OK = 0;
 const EXIT_REFUSED = 1;
 const EXIT_USAGE = 2;
+const USAGE = `Usage: pnpm sweep count <prefix or file>...
+       pnpm sweep apply <table>
+       pnpm sweep prove <table> [--since <commit>]
+
+count tells, for the files under the prefixes, how many comments the sweep takes out, which names the
+check refuses and which functions are over the limit of lines.
+apply renames what the table of names says, by the language service, takes the comments out of the
+files under the prefixes of the table, and formats what it changed. Run twice, it changes nothing more.
+prove compares the syntax trees of the files with those of the commit (HEAD unless told),
+and fails unless only names of the table changed and only comments left.
+`;
 
 const fixtures: FixtureRepository[] = [];
 afterEach(() => {
@@ -86,7 +97,6 @@ describe("the command of the sweep", () => {
   ])("shows its usage when its arguments are %j", (commandArguments) => {
     const used = runSweep(fixtureWithTable(TABLE_OF_PACKAGE), commandArguments);
 
-    expect(used.stderr).toMatch(/^Usage: pnpm sweep count <prefix or file>\.\.\.\n/);
-    expect(used.status).toBe(EXIT_USAGE);
+    expect([used.stderr, used.status]).toEqual([USAGE, EXIT_USAGE]);
   });
 });

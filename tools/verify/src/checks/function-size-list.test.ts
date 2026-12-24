@@ -152,6 +152,15 @@ describe("the blocks in which Biome holds the size of a function", () => {
     expect(rulesRefused(withoutIncludes, [])).toEqual(["boros/function-size-list"]);
   });
 
+  it("leave aside an override whose linter has no rules", () => {
+    const blocks = JSON.parse(biomeConfigurationOfBlocks(blocksOfPlannedOrderWithSwept([])));
+    const configuration = JSON.stringify({
+      overrides: [{ includes: ["scripts/**"], linter: { enabled: false } }, ...blocks.overrides],
+    });
+
+    expect(functionSizeListFindings(configuration, [], PLANNED)).toEqual([]);
+  });
+
   it("are none and refuse nothing when nothing is planned", () => {
     expect(functionSizeListFindings("{}", [], [])).toEqual([]);
   });

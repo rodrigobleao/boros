@@ -29,7 +29,7 @@ export function parseTableOfNames(json: string): TableOfNames {
 }
 
 export function readTableOfNames(path: string): TableOfNames {
-  return parseTableOfNames(readFileSync(path, "utf8"));
+  return parseTableOfNames(readFileSync(path).toString());
 }
 
 export function describeRow(row: RowOfTable): string {

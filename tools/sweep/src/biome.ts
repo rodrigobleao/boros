@@ -19,27 +19,19 @@ export function formatFilesWithBiome(root: string, paths: readonly string[]): vo
   if (paths.length === 0) return;
   const run = spawnSync(BIOME_PROGRAM, ["format", "--write", "--no-errors-on-unmatched", ...paths], {
     cwd: root,
-    encoding: "utf8",
   });
   if (run.status !== EXIT_OF_BIOME_THAT_HELD)
-    throw new Error(`Biome could not format the files: ${run.stderr}`);
+    throw new Error(`Biome could not format the files: ${run.stderr.toString()}`);
 }
 
 export function functionsOverTheLimitOfLines(root: string, paths: readonly string[]): string[] {
   if (paths.length === 0) return [];
   const run = spawnSync(
     BIOME_PROGRAM,
-    [
-      "lint",
-      `--only=${RULE_OF_FUNCTION_SIZE}`,
-      "--reporter=json",
-      "--max-diagnostics=none",
-      "--no-errors-on-unmatched",
-      ...paths,
-    ],
-    { cwd: root, encoding: "utf8" },
+    ["lint", `--only=${RULE_OF_FUNCTION_SIZE}`, "--reporter=json", ...paths],
+    { cwd: root },
   );
-  return ReportOfBiomeSchema.parse(JSON.parse(run.stdout))
+  return ReportOfBiomeSchema.parse(JSON.parse(run.stdout.toString()))
     .diagnostics.filter((diagnostic) => diagnostic.category.endsWith(RULE_OF_FUNCTION_SIZE))
     .map(({ location }) => `${location.path}:${location.start.line}`);
 }

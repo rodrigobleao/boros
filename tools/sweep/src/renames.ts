@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { declarationsOfCodeNamed, kindOfDeclarationNamed } from "./declarations.ts";
+import { declarationsOfCodeNamed } from "./declarations.ts";
 import { withProjectOfRepository } from "./project.ts";
 import { type EditOfName, placesReferredBy, renameOfRow } from "./references.ts";
 import { describeRow, holderAfterTable, type RowOfTable } from "./table.ts";
@@ -24,10 +24,14 @@ function editsInOrderOfPlace(editsOfRows: readonly EditOfRow[]): EditOfRow[] {
 }
 
 function editsThatOverlap(editsOfRows: readonly EditOfRow[]): string[] {
-  return editsOfRows.flatMap(({ edit }, index) => {
-    const before = editsOfRows[index - 1]?.edit;
-    if (before === undefined || before.path !== edit.path || before.end <= edit.start) return [];
-    return [`two rows rename one place, ${edit.path} at ${edit.start}`];
+  const placesEdited = new Set<string>();
+  return editsOfRows.flatMap(({ edit }) => {
+    const place = `${edit.path} at ${edit.start}`;
+    if (!placesEdited.has(place)) {
+      placesEdited.add(place);
+      return [];
+    }
+    return [`two rows rename one place, ${place}`];
   });
 }
 
@@ -61,18 +65,16 @@ function rowsWhoseNewNameChangedMeaning(
   return withProjectOfRepository(root, (repository) =>
     [...expectedPlaces].flatMap(([row, expected]) => {
       const sourceFile = repository.project.program.getSourceFile(join(repository.root, row.file));
-      const [declaration] =
-        sourceFile === undefined
-          ? []
-          : declarationsOfCodeNamed(sourceFile, row.to, holderAfterTable(row, rows));
-      const kind = declaration === undefined ? undefined : kindOfDeclarationNamed(declaration);
-      const referred =
-        declaration === undefined || kind === undefined
-          ? []
-          : placesReferredBy(repository, declaration, kind).places;
-      const found = new Set(
-        referred.map(({ path, identifier }) => describePlaceOfNewName(path, identifier.getStart())),
-      );
+      // unobservable: types: a row reaches here only when its file was found by the rename, which refuses a row of no file
+      if (sourceFile === undefined) return [];
+      const [declaration] = declarationsOfCodeNamed(sourceFile, row.to, holderAfterTable(row, rows));
+      const found = new Set<PlaceOfNewName>();
+      if (declaration !== undefined) {
+        // unobservable: fence: the rename filtered the fields out with this kind, and after it no shorthand holds the new name
+        const { places } = placesReferredBy(repository, declaration.identifier, declaration.kind);
+        for (const { path, identifier } of places)
+          found.add(describePlaceOfNewName(path, identifier.getStart()));
+      }
       const isSamePlaces = found.size === expected.size && [...found].every((place) => expected.has(place));
       return isSamePlaces
         ? []
@@ -90,9 +92,17 @@ function editsOfTable(
   );
   const refusals = renames.flatMap(({ rename }) => (rename.kind === "refused" ? [rename.reason] : []));
   const edits = editsInOrderOfPlace(
-    renames.flatMap(({ row, rename }) =>
-      rename.kind === "edits" ? rename.edits.map((edit) => ({ row, edit })) : [],
-    ),
+    renames.flatMap(({ row, rename }): EditOfRow[] => {
+      switch (rename.kind) {
+        case "edits":
+          return rename.edits.map((edit) => ({ row, edit }));
+        case "applied":
+        case "refused":
+          return [];
+        default:
+          return rename satisfies never;
+      }
+    }),
   );
   return { edits, refusals: refusals.length > 0 ? refusals : editsThatOverlap(edits) };
 }

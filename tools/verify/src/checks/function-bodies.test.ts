@@ -71,6 +71,8 @@ describe("functions that are no twins", () => {
         "fixture/d.ts": "function countMarks(text: string) {\n  return text.size;\n}\n",
         "fixture/e.ts": 'const sayHello = () => "a b";\n',
         "fixture/f.ts": 'const sayHi = () => "ab";\n',
+        "fixture/g.ts": "function addBoth(a, b) {\n  return 1;\n}\n",
+        "fixture/h.ts": "function addOne(ab) {\n  return 1;\n}\n",
       }),
     ).toEqual([]);
   });
@@ -83,6 +85,9 @@ describe("functions that are no twins", () => {
           "export const shut = () => 1;\nexport const closed = 1;\nexport function declared(): void;\n",
         "fixture/c.ts":
           "export const closing = 1;\nexport function declaring(): void;\nconst [first] = [() => 1];\n",
+        "fixture/d.ts": "const [second] = () => 1;\nconst { third } = () => 1;\n",
+        "fixture/e.ts":
+          'import { openGate } from "./a.ts";\nexport type Gate = number;\nopenGate();\nexport { openGate };\n',
       }),
     ).toEqual([]);
   });

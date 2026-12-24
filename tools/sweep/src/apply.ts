@@ -32,7 +32,7 @@ function takeCommentsOutOfFiles(root: string, paths: readonly string[]): string[
 
 export function sweepWithTableOfNames(root: string, table: TableOfNames): OutcomeOfSweep {
   const renames = renameNamesOfTable(root, table.rows);
-  if (renames.kind === "refused") return renames;
+  if (renames.kind !== "renamed") return renames;
   const uncommented = takeCommentsOutOfFiles(root, sourcePathsUnderPrefixes(root, table.prefixes));
   const paths = [...new Set([...renames.paths, ...uncommented])].sort();
   formatFilesWithBiome(root, paths);

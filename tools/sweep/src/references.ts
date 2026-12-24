@@ -5,7 +5,6 @@ import {
   declarationsNamed,
   declarationsOfCodeNamed,
   type KindOfDeclaration,
-  kindOfDeclarationNamed,
   kindOfDeclarationOf,
 } from "./declarations.ts";
 import { type PlaceOfName, placeOfName } from "./places.ts";
@@ -53,22 +52,23 @@ function editOfPlace(row: RowOfTable, kind: KindOfDeclaration, named: NamedPlace
   return { ...place, text: `${key}${row.to}`, newNameAt: key.length };
 }
 
-type PlaceReferred =
-  Readonly<{ kind: "place"; named: NamedPlace }> | Readonly<{ kind: "stranger"; where: string }>;
+type PlacesReferred = Readonly<{ places: NamedPlace[]; strangers: string[] }>;
+
+type PlaceOrStranger = NamedPlace | string | undefined;
 
 function placeOfReference(
   { root, project }: ProjectOfRepository,
   reference: NodeHandle,
   name: string,
-): PlaceReferred[] {
+): PlaceOrStranger {
   const node = reference.resolve(project);
   // unobservable: the language service shows every place it finds, in a program it built from the files on disk
-  if (node === undefined) return [{ kind: "stranger", where: "a place the language service could not show" }];
+  if (node === undefined) return "a place the language service could not show";
   const path = relative(root, node.getSourceFile().fileName);
   if (!isIdentifier(node) || path.split("/").includes(FOLDER_OF_DEPENDENCIES)) {
-    return [{ kind: "stranger", where: path }];
+    return path;
   }
-  return node.text === name ? [{ kind: "place", named: { path, identifier: node } }] : [];
+  return node.text === name ? { path, identifier: node } : undefined;
 }
 
 function isEntryOfAnotherField(repository: ProjectOfRepository, entry: ReferencedSymbolEntry): boolean {
@@ -80,15 +80,16 @@ export function placesReferredBy(
   repository: ProjectOfRepository,
   declaration: Identifier,
   kind: KindOfDeclaration,
-): Readonly<{ places: NamedPlace[]; strangers: string[] }> {
+): PlacesReferred {
   const referred = repository.project.languageService
+    // unobservable: types: the language service finds the references of the node it is handed, and its type asks for a position it leaves aside
     .getReferencedSymbolsForNode(declaration, declaration.getStart())
     .filter((entry) => kind !== "binding" || !isEntryOfAnotherField(repository, entry))
     .flatMap((entry) => entry.references)
-    .flatMap((reference) => placeOfReference(repository, reference, declaration.text));
+    .map((reference) => placeOfReference(repository, reference, declaration.text));
   return {
-    places: referred.flatMap((place) => (place.kind === "place" ? [place.named] : [])),
-    strangers: referred.flatMap((place) => (place.kind === "stranger" ? [place.where] : [])),
+    places: referred.filter((one): one is NamedPlace => typeof one === "object"),
+    strangers: referred.filter((one): one is string => typeof one === "string"),
   };
 }
 
@@ -107,14 +108,13 @@ function declarationOfRow(
   const renamed = holders.flatMap((holder) => declarationsNamed(sourceFile, row.to, holder));
   if (ofCode.length === 0 && renamed.length === 1) return { kind: "applied" };
   const [declaration, ...others] = ofCode;
-  const kind = declaration === undefined ? undefined : kindOfDeclarationNamed(declaration);
-  if (declaration === undefined || kind === undefined || kind === "field") {
+  if (declaration === undefined) {
     return declarations.length === 0
       ? refuseRow(row, "no declaration of the name was found there")
       : refuseRow(row, "a field may be written outside the code, in a log or a file: it is kept");
   }
   if (others.length > 0) return refuseRow(row, "more than one declaration of the name was found there");
-  return { kind: "found", declaration, of: kind };
+  return { kind: "found", declaration: declaration.identifier, of: declaration.kind };
 }
 
 export function renameOfRow(
@@ -132,6 +132,6 @@ export function renameOfRow(
   if (fields.length > 0)
     return refuseRow(row, `it also names a field, at ${fields.map(describePlace).join(", ")}`);
   const edits = places.map((named) => editOfPlace(row, kind, named));
-  const uniqueEdits = new Map(edits.map((edit) => [`${edit.path}:${edit.start}`, edit]));
+  const uniqueEdits = new Map(edits.map((edit) => [JSON.stringify([edit.path, edit.start]), edit]));
   return { kind: "edits", edits: [...uniqueEdits.values()] };
 }

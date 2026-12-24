@@ -10,6 +10,12 @@ const COMMAND_OF_THE_RULES = join(import.meta.dirname, "cli.ts");
 const ROOT_OF_THIS_REPOSITORY = join(import.meta.dirname, "..", "..", "..");
 const EXIT_OF_BROKEN_RULES = 1;
 const EXIT_OF_WRONG_USE = 2;
+const EXIT_OF_RULES_THAT_HOLD = 0;
+const USAGE = `Usage: pnpm rules [--as-if-swept <prefix or file>...]
+
+Checks the rules of the repository. With --as-if-swept, the files under each prefix are also
+held to the rule of names and no comments, as if they were enrolled in the sweep.
+`;
 
 const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
   "AGENTS.md": "# Working in this repository\n",
@@ -76,13 +82,26 @@ const fixture = makeFixtureRepository();
 
 describe("the command of the repository rules", () => {
   it("refuses a line that turns a check off in a file that was not swept, and says so on its error output", () => {
-    const rules = runRulesIn(fixture);
+    const rules = runRulesIn(fixture, "");
 
     expect(rules.stdout).toBe("Repository rules: 1 broken.\n");
-    expect(rules.stderr).toContain(
-      "packages/kernel/src/ids.test.ts:2  boros/no-suppression\n  This line turns a check off: @ts-expect-error.\n",
+    expect(rules.stderr).toBe(
+      "packages/kernel/src/ids.test.ts:2  boros/no-suppression\n  This line turns a check off: @ts-expect-error.\n  fix: Make the code pass the check. To show that one type is not accepted where another is expected, use expectTypeOf from vitest, which the type check reads. When the check is wrong, change the check in a change of its own.\n\n",
     );
     expect(rules.status).toBe(EXIT_OF_BROKEN_RULES);
+  });
+
+  it("says that the rules hold when nothing breaks them", () => {
+    const repositoryRoot = makeFixtureRepository();
+    rmSync(join(repositoryRoot, "packages/kernel/src/ids.test.ts"));
+
+    const rules = runRulesIn(repositoryRoot, "");
+
+    expect([rules.stdout, rules.stderr, rules.status]).toEqual([
+      "Repository rules: all hold.\n",
+      "",
+      EXIT_OF_RULES_THAT_HOLD,
+    ]);
   });
 
   it("takes a change that adds a recorded line to the kept log", () => {
@@ -153,9 +172,7 @@ describe("the command of the repository rules", () => {
         encoding: "utf8",
       });
 
-      expect(rules.stdout).toBe("");
-      expect(rules.stderr).toMatch(/^Usage: pnpm rules \[--as-if-swept <prefix or file>\.\.\.\]\n/);
-      expect(rules.status).toBe(EXIT_OF_WRONG_USE);
+      expect([rules.stdout, rules.stderr, rules.status]).toEqual(["", USAGE, EXIT_OF_WRONG_USE]);
     },
   );
 });
