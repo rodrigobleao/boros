@@ -847,12 +847,12 @@ are the ones that read, as the exception, each with its reason. A test that dies
 how many calls its work makes, so that a call that is added is not left out.
 
 The store, the workspaces, what starts a run, what carries one out, the inbox, what is under way, the
-checks at the remote, the gates, the notifier and the map of a project each have one contract suite,
-which the adapter and the fake of the tests both pass: `describeWorkStore`, `describeWorkspaces`,
-`describeAgentRuntime`, `describeVendorRuntime`, `describeInbox`, `describeUnderWay`,
-`describeRemoteChecks`, `describeGateRunner`, `describeNotifier` and `describeCodeMap`. So a use case
-that works against the world in memory is not contradicted by git, by GitHub, by the database, by the
-processes of the machine or by the commands of a project. `ChangeRecords` has a contract suite too,
-`describeChangeRecords`, which its double passes, and which its adapter of GitHub does not run yet.
+checks at the remote, the gates, the notifier, the records of a forge and the map of a project each
+have one contract suite, which the adapter and the fake of the tests both pass: `describeWorkStore`,
+`describeWorkspaces`, `describeAgentRuntime`, `describeVendorRuntime`, `describeInbox`,
+`describeUnderWay`, `describeRemoteChecks`, `describeGateRunner`, `describeNotifier`,
+`describeChangeRecords` and `describeCodeMap`. So a use case that works against the world in memory is
+not contradicted by git, by GitHub, by the database, by the processes of the machine or by the commands
+of a project.
 
 `docs/adr/0009-effects-run-at-least-once.md` has the reasons and the case that led to the last rule.
