@@ -1,0 +1,105 @@
+# A check that did not judge costs the work nothing, and the forge is not asked twice about the same files
+
+This group changes the GitHub adapter and the workflows.
+A mutation job that could tell nothing is already read as a check that did not judge.
+When the rest is in, the remote checks are not asked again about files they already passed on the same trunk, the signatures of the adapter say what they take, and work pushed by hand is scanned for a key at the forge.
+
+## The work
+
+- In the trunk already: `#1989` a check that could tell nothing is not charged to the work, with the line that the workflow prints (`2e09f680`); `#2030` the forge adapter passes the suite of the notifier (`d1fd4a97`); `#1858` the port of the records of a change has a suite (`380fc4bf`).
+- `#2029`, what is left of it: the workflow repeats no run and keeps no credentials in a checkout, and the map says how work by hand reaches the trunk; by hand, T3, in the first publication; **the one change of `verify.yml` there**.
+- `#1842` entering the trunk does not ask the forge twice about the same files; T2, the git adapter being T2 since the line of 2026-12-24; no order; this note cuts it.
+- `#1831` a notice that one receiver took is not sent to it again; T2; no order.
+- `#2032` the signatures of the adapter say what they take; T2; **the pivot of `checks.ts`**; after `#2031`, and after `#1942` of the note `exits` on purpose.
+- `#2033` a failure of the adapter is not read as "the forge gave no answer"; T2; already asked of boros (`forge-catches`), so it enters before `#2032`.
+- `#2034` which stream is the one of an issue is said in one place; T2; after `#2032` and `#1991`.
+- `#2113` a published key scanner runs at the forge; by hand, T3, in the third publication; after `#2029`.
+- Later: `#1826` the commit convention of a repository, after `#1992`.
+
+## The shape when it is done
+
+A file named without a folder is of the forge adapter, `packages/adapters/issues-github/src/`; `remote-checks.ts`, `project.ts` and `inbox.ts` are of the application, `on-trunk.ts` and `integrate.ts` of the git adapter, `decide-change.ts` of the kernel.
+
+The line, as the trunk has it.
+
+- It is `The mutation gate could tell nothing about this change.`, declared once for the adapter (`COULD_NOT_TELL_LINE`, `constants.ts:22`) and written once in the workflow (`verify.yml:62`): the two change together or not at all.
+- The mutation step prints it when the tool ends with 2, and still ends with 2.
+- A check that failed and whose log holds that line, on a line of its own, refuses nothing and is not run again (`couldTellNothing`, `log-tail.ts:186-187`; `checks.ts:217`).
+- When every check ended and one of them said so, the judgement fails and no attempt is spent (`checks.ts:181`).
+- A check that did not judge never passes the work: the reading decides only whether an attempt is spent.
+
+How the checks of a commit stand.
+
+- `RemoteChecks` (`remote-checks.ts:10`) gains `standing(project, commit)`: how the checks of a commit stand at this moment.
+- It waits for nothing, asks the forge to run nothing, and may be asked any number of times.
+- It answers `passed` when the forge lists at least one check for the commit and every one ended as a pass (`checks.ts:27`); `refused`, with the name of the check and how many of its runs refused; `unfinished`, also when a run did not judge (`checks.ts:33`); or `none`.
+- `judge` keeps its contract.
+- `#1842` and `#2000` both read it, and whichever enters first brings it, with its cases in `describeRemoteChecks`.
+
+Entering the trunk (`#1842`).
+
+- The commit that goes to the remote checks is made from its files and from the commit of the trunk under it, and from nothing else, so the same files on the same trunk are the same commit whichever round asks.
+- Today that commit names the candidate (`on-trunk.ts:39`), or is the candidate itself when the trunk is under it (`on-trunk.ts:30`), so the same files are a new commit each round.
+- `remotelyChecked` (`remote-checks.ts:31`) asks `standing` of that commit first: when it is `passed`, nothing is offered and the forge is not waited for.
+- When the candidate and the trunk changed the same lines, the candidate goes as it is, as today (`on-trunk.ts:33`).
+- The gates of this machine still run on the work once it is on top of the trunk: nothing judged those files here.
+- The kernel does not change: a stream that the trunk left behind still goes back to its gates (`decide-change.ts:227`).
+
+The reach to the forge (`#2032`).
+
+- The parsed project is one of two shapes: a project that names none of `issues`, `checks` and `pullRequests`, or one whose `remote.credentials` is there; the three refinements (`project.ts:281`) become that type.
+- No key of the project file moves or changes its name, and no key moves inside the parsed project.
+- `reachOf` in `token.ts`, beside `tokenFrom`, is the one function that makes a `Reach`, and it takes a project of the second shape.
+- The four places that ask again use it: `github-issues.ts:149`, `pull-requests.ts:123`, `checks.ts:150`, and `of` in `checkup.ts`.
+- Values of one plain type that sit side by side in a signature become one object with named fields, and no brand is added for them.
+
+The stream of an issue (`#2034`).
+
+- `names.ts` gains one function: the issue that a stream is the one of, when the stream is named after it and was opened by the command of that issue.
+- The two copies of that test call it: `github-issues.ts:208` and `pull-requests.ts:69`.
+- The test in `inbox.ts` reads the first event of a stream: it is the rule of every inbox, and it stays where it is.
+
+The scanner (`#2113`).
+
+- It is a job of `verify.yml` with no condition: it runs wherever `verify` runs, on the trunk and on every branch under `boros/checks/`, the ones for work by hand among them.
+- It is named by a commit, as every action of the workflow is (`verify.yml:23`).
+- It reads the commits that the push brings.
+- No file of the repository holds a line that it matches: a test that needs a value shaped like a key builds it from parts (`docs/design/exits.md`).
+
+## Decided
+
+| The point                                              | What is taken                                                                      | Why                                                                                                                                                                                                                                                | What it rests on                                                  | What it costs to change later               |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------- |
+| How the line is read                                   | As the trunk has it: anywhere in the log, on a line of its own; no unit narrows it | A check that says it never passes the work, so the words can only spare an attempt, never let work in                                                                                                                                              | `log-tail.ts:186-187`; `checks.ts:181`                            | cheap                                       |
+| What "an answer that cannot have changed" is (`#1842`) | The same files on the same commit of the trunk; nothing wider                      | Only then is it certain, for any check; a trunk that changed none of the files of the stream (15 of 24 clean rebases) can still change what a check of the whole tree answers, and the kernel has the state `broken_after_rebase` for exactly that | `remote-checks.ts:37`; `integrate.ts:123`; `decide-change.ts:208` | cheap                                       |
+| Where boros learns that the files already passed       | From the forge, by commit; not from an event                                       | The forge keeps every run of a commit, and the adapter already counts them there; an event would be one more field for ever                                                                                                                        | `checks.ts:207`                                                   | cheap; the other way round would be one-way |
+| Asking before offering                                 | `standing` first, then the offer                                                   | Whether the forge starts its checks again for a commit it already has was not tried                                                                                                                                                                | judgment                                                          | cheap                                       |
+| The mutation job answering from a kept mark            | Not taken now                                                                      | It is a change of a workflow, which judges, so it is work by hand; nobody timed the two jobs, so nobody knows what it saves                                                                                                                        | `verify.yml:39-63`                                                | cheap to add                                |
+| A batch that enters together, with bisection           | Not taken now                                                                      | Entering is about a ninth of the time of a stream (11.9%), the rounds of different streams run side by side, and none of 18 rounds after a move of the trunk refused the work                                                                      | measurement of the log                                            | cheap to add, costly to build               |
+| One word that lets a group of parked changes in        | Not in `#1842`                                                                     | It changes how much the owner types, not how often he is needed; it is a command of the kernel, and a unit of its own                                                                                                                              | judgment                                                          | cheap                                       |
+| Where the scanner runs                                 | Everywhere `verify` runs                                                           | A push straight to the trunk is the one push that a habit cannot stop, and a job with no condition has none to get wrong                                                                                                                           | `verify.yml:9`                                                    | cheap                                       |
+| The parsed project                                     | A union of two shapes; the keys stay                                               | The reference file of `#1937` holds the keys of the file, and whoever reads `project.checks` today reads it tomorrow                                                                                                                               | `project.ts:281-295`                                              | cheap                                       |
+
+## What each unit leaves alone
+
+- `#1842` builds no batch and no order for a group; it changes no file of the kernel, no gate of this machine, and nothing of how a check that did not judge is read.
+- `#2032` changes no behavior: once the type says it, the case that the four places guard cannot be built, so their re-checks go, and so do the two tests that step past the schema.
+- `#2033` touches the `catch` of `checkup.ts`, the error with no message in `rest.ts`, and how much of a log is read; it leaves how a check is judged.
+- `#2034` leaves `inbox.ts` and the name of a stream of an issue.
+- `#1942`, of the note `exits`, takes the place of `styleFrom` (`log-tail.ts:138`); `#1990`, of the same note and later, adds the checks that a project requires.
+- No stream edits `.github/workflows`: a workflow is changed by hand, in a publication, and once `#1987` is in a candidate that does is refused.
+
+## Out
+
+- A second prefix of branches for work by hand: `boros/checks/hand-` and a name is covered by the pattern of the workflow (`verify.yml:9`).
+- A suite that the fake of GitHub and GitHub itself both pass: it cannot run here.
+- The runs that follow an entry and that nobody waits for, on the branch of a pull request and on the trunk.
+- A private copy of the remote for the offer.
+
+## Not settled
+
+- Whether the forge can refuse a direct push to the trunk without stopping boros's own push, which uses the credentials of the project (`integrate.ts:50`): nobody tried it, and it cannot be tried without the forge; meanwhile, how work by hand reaches the trunk is a habit that `#2029` writes in the map, and the scanner reads the trunk too.
+- How often the same files meet the same trunk, since no event holds the commit of the trunk that a round judged, and `onto` of `#1922` will hold it only once something fills it; meanwhile `#1842` is built as cut here, being sound whatever the count, and the measurement of a wave with every place taken says what entering still costs.
+- How long `verify` and `mutation` each take at the forge, since the log keeps the round and not the job; meanwhile the mark for the mutation job is not built.
+- Whether what a job runs can write into what the forge keeps between runs, which decides whether a kept mark could ever be trusted; meanwhile there is none.
+- Who brings `standing`, since `#2000` is under way as the stream `trunk-read`, asked from its issue before `docs/design/work-loop-and-trunk.md` and without `standing`; whether it goes on as asked or is asked again from that note is the owner's, and meanwhile `#1842` is built as if it brings `standing` itself.

@@ -1,0 +1,124 @@
+# A run says what it consumed and why it failed, and nothing is charged that was not spent
+
+This group works on the Claude adapter, the process runtime, the jobs, and what the kernel records of a run that ended.
+When all of it is in, a cost that is not known is never written as zero, a failed run has a cause from a closed set, and a refusal by the model is an ending of its own that spends no attempt.
+The report counts both, the jobs package alone answers which jobs are under way, and its files are private.
+
+## The work
+
+In the order a release by readiness reaches them.
+
+- `#1905` this note. T0, by hand.
+- Already in the trunk: a reading of the quota has a time limit (`#1859`, at `8b89a495`), a wait handed to a timer is capped (`#1861`, at `fb470986`), a hold of a runtime lasts at most the longest hold of the policy (`cc79cdbd`).
+- `#1847` a limit of one model holds only the routes of that model. T3. Already asked of boros; first on `observer.ts`.
+- `#1860` a boros that hangs without dying is started again. T2. Already asked of boros.
+- `#2035` a run that did nothing is not charged, and a failure that is not about the work spends no attempt, in two steps. T2. After `#1847`.
+- `#2036` a failed run says its cause, and a refusal by the model is an ending of its own. T3. After the kept log (`#1921`) and the optional fields (`#1922`). **The one unit here that changes a rule of the kernel.**
+- `#1816`, the adapters' part: unknown and not zero, the silence, the cost, the refusals, the cause, in three steps. T3. After `#1922`, `#2035` and `#2036`. **Pivot of `observer.ts`.**
+- `#1833` a usage limit is read with its overage. T2. After `#1847`.
+- `#1816`, the report's part: sessions with cost not known, failed runs by cause. T2. After the adapters' part and `#2067`.
+- `#2040` one list of the tools that write files, and one silent session. T3. After the net of the adapter (`#2039`) and `#1833`.
+- `#2038` a report of a run that cannot be read fails the effect and says so. T1.
+- `#2042` the jobs: private files, `catch` blocks, `ps` by its whole path, one function for the jobs under way, in two steps. T2.
+- `#2043` three callers ask the jobs package for the jobs under way. T2. After `#2038` and `#2042`.
+- `#2037` the look says once that the model of a route is gone, and model names sit in one file. T2. After `#1996` and `#1847`.
+- `#2041` the scripts run by hand live in a folder of their own. T3.
+- `#1834`, its second half: a credential of the model is not in the environment of the agent's shell. T3.
+- `#1815` Claude Code never waits inside a session for a usage limit. T3. It edits `observer.ts`, so it is not open beside another unit of that file.
+
+## The shape when it is done
+
+What a run consumed, `RunUsageSchema` (`packages/kernel/src/work/run.ts:43`), where every new field is optional and absent from every event already written; step 2 of `#1922` writes them and `#1816` fills them:
+
+- `notKnown: true`: the four token counts, the cost and the turns are not known; they are written as zero and nobody reads them, and `durationMs` is still what boros measured.
+- `longestSilenceMs`: the longest time with no message while no tool call was open; `toolOpenAtEnd`: whether one was open when the run ended.
+- `cacheWrite5mTokens` and `cacheWrite1hTokens`: the parts of `cacheWriteTokens` by how long they are kept; they may add to less.
+- `firstTurnCacheReadTokens`, and `largestContextTokens`, the most that one turn read.
+- `model`: the model that answered, which `docs/design/log-and-formats.md` puts here; step 2 of `#1922` writes it, and no unit fills it yet.
+- `refusals`: a count for each reason of a closed set: `outside_workspace`, `reads_only`, `not_for_a_run` (the three answers of `approver.ts:32-45`), `denied_by_runtime`.
+- A sum of usages (`addUsage`, `run.ts:66`) carries none of these: who needs them counts over the events.
+- `NO_USAGE` (`run.ts:56`) stays the zero of a sum, and no runtime answers it for a run, as four places do today: `observer.ts:183`, `run-as-job.ts:16` and `:27`, `packages/cli/src/runtimes.ts:45`.
+
+Why a run failed:
+
+- `RunFailed` (`packages/kernel/src/work/events.ts:78`) gains an optional `cause`; an event without one reads as today, and `why` stays the sentence for people.
+- The closed set is declared in the kernel's `run.ts`: `blocked`, `wrong_form`, `no_answer`, `cost_limit`, `time_limit`, `stopped`, `runtime_failed`.
+- The ending `failed` of a runtime (`packages/application/src/run-contract.ts:154`) and the outcome `failed` of the kernel (`packages/kernel/src/work/commands.ts:29`) carry the same optional `cause`.
+- The application sets `blocked` and `wrong_form` (`carry-out-run.ts:24-28`); the Claude adapter sets `wrong_form`, `no_answer`, `cost_limit` and `runtime_failed` (`observer.ts:61-72`, `:164`, `:171`); the process runtime sets `time_limit`, `stopped` and `runtime_failed` (`run-as-job.ts:9-28`).
+- What the vendor says of why a turn ended is read into `why`, and into a cause only through a table of the adapter: no word of a vendor leaves it.
+
+A refusal by the model:
+
+- It is a fourth ending of a runtime, `refused` (`run-contract.ts:152`), a fourth outcome of a run in the kernel (`commands.ts:27` of the same folder), and one new event, `RunRefused`, with the fields of a run that ended and `why`.
+- No attempt is spent: the next try bears the number of the one that was refused.
+- The next try starts clean, with no session, on the first rung that changes hands: the rescue, then each contender (`ladder.ts:76-89`); the same hands, the diagnosis and the new plan are not taken for a refusal.
+- With no such rung left the stream is parked with a reason of its own, `model_refused`, and boros does not take it up by itself.
+- A planning, a review, a diagnosis and a new plan read `refused` as their `failed`, as today.
+
+The Claude adapter:
+
+- One list of the tools that write files, in `constants.ts`: `Edit`, `Write`, `NotebookEdit`; `options.ts:55` and `approver.ts:75` read it.
+- One function starts a session that is sent no message, asks it one thing and ends it with all it started, within a time limit, the form `quota.ts:118-152` has; the reading of the quota and the look (`checkup.ts:109-139`) call it.
+- The five scripts run by hand are in `src/smoke/`, with one shared helper, and every file there is named `smoke*.ts`: `context-probe.ts` becomes `smoke-context.ts`.
+
+The jobs:
+
+- `@boros/jobs` exports one function that answers the folders, at a depth under a root, whose job is starting or running (`control.ts:199-202`); runs are at depth 2 and gates at depth 3 (`packages/cli/src/stop.ts:10-12`).
+- Each caller keeps what is its own: the process runtime reads a stream and a run from the names, the gates adapter groups gates by round, `stop.ts` ends what it finds.
+- What the package creates can be read by the user that runs boros and by nobody else, and `ps` is run as `/bin/ps`, as the git adapter runs it (`packages/adapters/workspace-git/src/at-work.ts:13`).
+
+## Decided
+
+| The point                         | What is taken                                                                                                                                                        | Why                                                                                                                 | It rests on                                                                                                               | To change later                                    |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| A refusal in the log              | A new event, `RunRefused`, not a cause of `RunFailed`                                                                                                                | A failed run spends an attempt and a refused one does not: one event, one meaning in the fold, as `RunPostponed` is | Record 0012; `decide-step.ts:26-41`                                                                                       | One-way: an event stays in every log               |
+| The names of the new fields       | As listed above                                                                                                                                                      | Three units write, fill and read them                                                                               | `run.ts:43-53`                                                                                                            | One-way once an event holds one                    |
+| The causes                        | Seven, and none for "not known": no cause says it                                                                                                                    | The set covers every sentence a failed run has today; `blocked` was 8 of the 11 failures of the log that was read   | The lines named above                                                                                                     | Adding one is cheap; taking one out is one-way     |
+| Where a refusal goes              | Straight to the rescue or a contender                                                                                                                                | The same model in the same session refuses again                                                                    | `claude-runtime.ts:88-92`; record 0024                                                                                    | Costly: a rule of the kernel and its property test |
+| Who changes the contract of a run | `#2036`, with the kernel: `run-contract.ts` and the four places that read an ending, or the one switch of `askAgent` once `#1979` is in (`docs/design/use-cases.md`) | The adapters import the ending from the application, and `blocked` is set there                                     | `observer.ts:1`; `carry-out-run.ts:21`, `carry-out-planning.ts:68`, `carry-out-review.ts:53`, `carry-out-diagnosis.ts:34` | Cheap                                              |
+| A run with no turn                | The adapter keeps no count: a run that picked up a session starts over once in a new one, and any other ends `postponed` with no instant                             | A runtime remembers nothing, and both rules exist                                                                   | `claude-runtime.ts:91-92`; `ask-runtime.ts:64-69`                                                                         | Cheap                                              |
+| The list of tools                 | The longer one                                                                                                                                                       | `NotebookEdit` writes a file; no session is offered it today, so nothing changes                                    | `approver.ts:23`; `constants.ts:7`, `:16`, `:25`                                                                          | Cheap                                              |
+| A limit on silence                | None is built                                                                                                                                                        | Four published numbers disagree, from 120 to 900 seconds, and no stall is on record                                 | Judgment                                                                                                                  | Cheap                                              |
+| The chains                        | `#2035`, `#1816` and `#2042` stay one unit each, with steps                                                                                                          | They are the measurement of a request that brings its steps; none ever did                                          | 0 of 60 requests in the log                                                                                               | Cheap                                              |
+| The folder of the scripts         | `src/smoke/`, every name starting with `smoke`                                                                                                                       | The mutation gate leaves `**/smoke*.ts` out, so its settings are not edited                                         | `mutation.json:2`                                                                                                         | Cheap                                              |
+
+## What each unit leaves alone
+
+- `#2035` changes no file of the kernel and no field: it changes what is charged and what is put off, and deletes the branch for a limit of turns (`observer.ts:65-66`).
+- `#2036` changes no adapter, and gives no cause a rule of its own: only a refusal changes what comes next.
+- `#1816`, the adapters' part, ends no session and builds no limit; its first step also changes `packages/cli/src/runtimes.ts:45`.
+- `#1816`, the report's part, reads the fields and writes none.
+- `#2040` changes nothing that a session is offered; the tests of the adapter pass unchanged.
+- `#2042` adds the function and leaves its callers; `#2043` changes the callers and nothing else.
+- `#2041` moves files and corrects the places that name them: record 0013, `docs/measurements.md`, `docs/threat-model.md`, `tools/mutation/src/offer.test.ts:38`; it leaves `mutation.json` as it is.
+- `#1834` changes what the agent's shell is given, and nothing else of `constants.ts`.
+- Every unit that adds a field or an event adds its own recorded line to the kept log, and edits none that is there.
+- The reasons and the sweep of these packages belong to the note `sweep`.
+
+## Out
+
+- A limit on silence, a limit on turns, and a model to fall back on.
+- The cost of a run cut by model, and tool calls counted inside a run.
+- A cause on a planning, a review or a diagnosis that failed.
+- A script that updates boros and refuses while work is under way: no such script is in the repository.
+
+## Not settled
+
+- **Whether a session reports what its sandbox refused.**
+  The types of the SDK list the tool calls that were denied (`permission_denials`), which is about tools and not about the sandbox.
+  `#1816` counts what the approver refused, which boros decides itself, and what that list holds beyond it; a count for the sandbox is added only when a real session shows where it is said.
+- **The ladder that `#2036` meets.**
+  `#1847` is not in the trunk and changes how a route is held.
+  `#2036` reads the ladder as it is by then; the rule above holds in its words.
+- **The names of the fields in two notes.**
+  The note `log-and-formats` names the fields of an event that step 1 of `#1922` writes.
+  For what a run consumed, this note holds.
+- **Whether a model that is gone can be told without spending** (`#2037`).
+  A look spends nothing; if no reading can tell, the finding says "not known" and the unit ends there.
+- **Whether a request that brings its steps works as well as a plan boros makes.**
+  The first chain that runs is read before the others are asked; each step can still be asked alone.
+- **One word, `refused`, for two things.**
+  Here `refused`, `RunRefused` and `model_refused` mean that the model refused the work; elsewhere `refused` is work that a check or a review refused (`REFUSED` of `resume.ts:12`, `standing` of `docs/design/forge.md`, `stopped` of `docs/design/log-and-formats.md`).
+  Meanwhile the names stay; a rename is the owner's, and cheap until `#2036` is in.
+- **Line numbers.**
+  This note was read against the trunk at `2e09f680`, and its lines were checked again at `1601ecd2`; a line named here may have moved since.

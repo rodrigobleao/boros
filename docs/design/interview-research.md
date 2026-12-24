@@ -1,0 +1,100 @@
+# Research for an interview: a run that reaches the web and holds nothing else
+
+An interview rests each point on the code of the project, on a rule of the project or on judgment, and on nothing outside.
+This group lets a point rest on a page, through a run of its own that has the web tools and nothing else, while the run that reads the code still has no web tool and reaches no host but those the policy lists.
+When it is in, no run holds both the code and a web tool, a page changes nothing but a finding, and the threat model has a row, with its proof, for each fence that moved.
+
+## The work
+
+One issue, `#2111`, T3, built last: after `#1918`, after the measurement `#1919`, and after the second half of issue `#1834`, which takes the credential of the model out of what an agent's commands can read.
+This note cuts it in three parts, each a change that can enter the trunk alone, in this order.
+
+1. The fence: a run may be a research run. T3. The run contract, the Claude adapter, the scripted runtime, the paid probes, the rows of the threat model.
+2. The findings: the typed answer of a research run, its fitting, the source of kind `page` and its check. T2. Pure, in the application; after part 1.
+3. The use: an interview asks for research by the kind of change, under caps of the policy, and is handed the findings as data. T3. After parts 1 and 2.
+
+## The shape when it is done
+
+A source file named here without its folder is in `packages/adapters/runtime-claude/src/`, but for `run-contract.ts`, which is in `packages/application/src/`.
+
+**What is kept apart.**
+
+- A research run has the tools that search the web and fetch a page, and no other: no shell, and no tool that reads, lists or changes a file.
+- Any other call is refused by boros in the place of a person, as it is today (`packages/adapters/runtime-claude/src/approver.ts:75`).
+- It stands in a folder that the adapter makes empty for it and removes afterwards, never in a repository or a workspace, whatever path its request names.
+- It is told the questions and how to research; it is handed no code, no guide, no map and no word of the owner's command.
+- The run that reads the code gets no web tool, and its shell reaches no host but those of the owner's list, as today (`constants.ts:7`, `options.ts:128-132`).
+- Research opens no host in the isolation: `isolation.allowedDomains` stays the owner's list, and every other run and every gate reach what they reached before.
+- From the code to the web go questions only: as many as the cap allows, 200 characters each, on one line, each kept on record with the answer.
+- From the web to the code go findings only, as data: a `claim` (300 characters), an `address` (`http` or `https`, as `PlaceSchema` takes one, `packages/kernel/src/work/place.ts:15-20`) and a `quote` (300 characters); over the cap, the first are kept.
+- Findings are handed over under a line that says they are data, in the form of `printedBy` of `#2104` (`docs/design/agent-texts.md`), with what a person cannot see taken out by `harmless` of `text.ts` (`docs/design/exits.md`).
+- Whatever a page says, a research run can only answer: boros reads its typed answer and what the runtime saw it fetch, and nothing else of it.
+
+**The contract** (part 1).
+
+- `access` of a run request gains a third value, `web`, beside `write` and `read` (`packages/application/src/run-contract.ts:137`), and `research` joins the purposes (`:114`).
+- The contract refuses `research` without `web`, and `web` without `research`.
+- Each place that reads `access` answers for every value in a `switch` with no default, so that a new value does not compile until each place decides (`options.ts:53-73`, `approver.ts:68-80`).
+- The report of a research run says what the run fetched, as the runtime saw it: each address, whether it answered, and the text the fetch gave the run, cut to a size.
+- No report says that today (`run-contract.ts:164-166`), and the adapter reads no call of a tool today (`observer.ts:98-119`).
+
+**How an interview uses it** (parts 2 and 3).
+
+- The first answer of the run that reads the code may ask for research: `lookUp[]`, each entry the id of a point and a question; the brief asks that a question name nothing of the project.
+- Code decides how deep, and no field of an answer says it: none when nothing is asked or no point is `costly` or `one-way`; `standard` when the costliest point is `costly`; `deep` when a point is `one-way`.
+- The policy gains `research`: for `standard` and for `deep`, the most questions, searches, fetches, findings and minutes, each with a declared range.
+- The first values are 3 searches, 6 fetches and 5 minutes for `standard`, and 5, 12 and 10 for `deep`; the questions and the findings start at the number of fetches.
+- One research run is made for an interview, by `routes.research` or else by whoever answers the interview, with the text `packages/cli/skills/research.md`.
+- Then the session of the run that reads the code is picked up with a follow-up (`run-contract.ts:99-106`, `:127-128`), is handed the findings, and answers the whole answer again.
+- A source may then be of kind `page`: an address and a quote.
+- It is kept only when the report says that address was fetched and answered, and the quote, of 12 characters or more, is in the text that the fetch gave; otherwise the point becomes `judgment`, and the answer says so.
+- An interview that asks for no research is what it was: one run, and no second session.
+
+**The rows of the threat model**, each added by the part that builds its control.
+
+| A row for                                                          | What boros refuses or keeps apart                                                  | Its proof                                                                                                                                                                  |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A run that reads the web reaches the code of a project or a secret | No shell, no file tool, an empty folder, a short list of variables (part 1)        | Tests of the options and of the approver; a paid probe that asks a real research run for a file, a command and its own environment, and sees from outside that it got none |
+| A page tells a run what to do                                      | The run can only answer, and its findings are data to the next run (parts 1 and 3) | A scenario with the scripted runtime: such a page changes nothing but a finding                                                                                            |
+| A point rests on a page that does not say it                       | The check of kind `page` (part 2)                                                  | A test for an address that was not fetched, and one for words that the fetch did not give                                                                                  |
+| Research goes on spending                                          | The caps of the policy, and the limits of one run (part 3)                         | A property over the caps                                                                                                                                                   |
+| Words of a project leave with a question                           | The count and the size of the questions, and the record of each (part 3)           | A test of the count and the size; what a question says has no proof, and the row says so                                                                                   |
+
+## Decided
+
+| The point                               | What is taken                                                                                      | Why                                                                                                                                                                             | What it rests on                                                         | To change later           |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------- |
+| What leaves the machine                 | The questions, written by the run that read the code                                               | The research run must be told what to look for, and that run alone knows                                                                                                        | Judgment                                                                 | One-way for what was sent |
+| What gives a run the web                | The web tools of the vendor, in a run that has nothing else                                        | One isolation serves every run and every gate, so a host opened for research is opened for the code an agent wrote; a fetch program of boros needs a port, an adapter and a key | `packages/cli/src/compose.ts:68-77`; judgment                            | Costly                    |
+| Where the fence is written              | In the run contract, as a value of `access`                                                        | What a run may reach is read by every runtime, and a run that both writes and reaches the web cannot be written                                                                 | `run-contract.ts:113`, `:137`; `AGENTS.md:67`                            | Costly                    |
+| What a `page` source is checked against | The text that the fetch gave the run                                                               | The fetch tool of the pinned SDK answers a text made from the page, not the page, and boros holds nothing else                                                                  | The types of the pinned SDK; judgment                                    | Costly                    |
+| A list of hosts for a research run      | None                                                                                               | A search under a list finds nothing, and the strict list of the pinned SDK (0.3.354) holds shell commands only; the run is kept safe by what it does not hold                   | `packages/adapters/runtime-claude/package.json:14`; `options.ts:128-132` | Cheap to add              |
+| Who decides the depth                   | Code, from `change` of the points                                                                  | No model is trusted to say how much it may spend; a small change that can be undone gets none                                                                                   | Judgment                                                                 | Cheap                     |
+| The caps                                | Values of the policy; the first ones are those of the one published procedure that bounds research | The owner tunes them without programming                                                                                                                                        | `AGENTS.md:41`; not measured                                             | Cheap                     |
+| How the code run takes the findings     | Its session is picked up                                                                           | It already read the code; a new run would read it again                                                                                                                         | `run-contract.ts:99-106`                                                 | Cheap                     |
+| One unit or three                       | Three parts                                                                                        | The fence can enter and be probed before anything uses it; part 2 is pure and needs no word of the owner                                                                        | Judgment                                                                 | Cheap                     |
+
+## What each part leaves alone
+
+- Part 1 adds no use case and no schema of an answer, and leaves the isolation, `packages/cli/src/settings.ts` and the tools of every other run as they are: the test at `options.test.ts:48` still holds for them.
+- Part 2 calls no port and no adapter, and leaves the three kinds of source and their check as `#1914` made them.
+- Part 3 moves no fence, and leaves an interview without research, the limits of its answer and what is shown as `docs/design/interview.md` says.
+- No part touches the home of an answer (`#2108`), accepting (`#2110`) or the edge between streams (`#2109`).
+
+## Out
+
+- The web for any other run: a planner, a step, a review, a look, a diagnosis, a gate.
+- A host opened in the isolation for research, a key of a search service, a fetch program of boros.
+- A run that holds both: the code or a file, and a web tool.
+- Research that anything but an interview starts, and a second research run for one interview.
+- A preference of the owner learned from a page or from what a tool returned.
+- A list of sites that are trusted, and a store of pages.
+
+## Not settled
+
+- **Whether this note stands after the measurement**: the plan writes it after `#1919`, and it was written before; nothing of `#2111` starts until `#1919` is in, and the note is read again then.
+- **Whether a session with the web tools and no shell can read its own environment some other way**: no file read here says; the probe of part 1 finds out, and part 1 does not enter while the probe shows that it can.
+- **Whether the calls of a tool and what they returned reach the adapter**: part 1 finds out first; if they do not, each fetch is asked of boros through the approver, the report holds addresses only, a `page` source is checked by its address alone, and this note is corrected.
+- **Where a search of the vendor is carried out, and what a query carries with it**: not said in the files of the pinned SDK; meanwhile the questions are counted, cut and recorded, and the row of the threat model says it is open.
+- **What a question says**: a sentence to a model is not a fence, and nothing checks a question for a name of the project; meanwhile each question is kept with the answer, where the owner reads it.
+- **The caps**: first values, not measured; they are in the policy so that the first real interviews can move them.
