@@ -83,10 +83,13 @@ describe("a project whose checks run at its remote", () => {
   it(
     "has the work of a stream judged there, on the commit that boros took to a branch of its own",
     async () => {
-      const { lines } = await deliver();
+      const { lines, kinds } = await deliver();
 
       expect(lines).toEqual([expect.stringMatching(/^books {2}merged at /)]);
-      expect(judged).toHaveLength(1);
+      // The candidate, and then the trunk at the commit that took the change, which they passed.
+      expect(judged).toHaveLength(2);
+      expect(judged[1]).toBe(await commitAt(remote, "main"));
+      expect(kinds.at(-1)).toBe("TrunkPassed");
       // The remote held what was judged, on a branch of boros that is gone now that the stream is in.
       expect(await fileAt(remote, judged[0] ?? "", "model.txt")).toBe("a book");
       expect(await branchesOf(remote, "boros/checks/*")).toBe("");

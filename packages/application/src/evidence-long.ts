@@ -1,6 +1,6 @@
 import { type Instant, MS_PER_MINUTE } from "@boros/kernel";
 import { fact, some } from "./evidence-room.ts";
-import { sessionsOf, stateOf, usageOf } from "./history.ts";
+import { sessionsOf, stateOf, upToTheEntry, usageOf } from "./history.ts";
 import type { StoredEvent } from "./ports.ts";
 
 /** The streams that took more sessions than their steps ask for, as one kind of the facts of what boros measured tells them. */
@@ -45,7 +45,8 @@ function workOf(history: History, first: number): number {
 export function longIn(histories: readonly History[], since: Instant): Ranked {
   return new Map(
     histories.flatMap((history): [string, number][] => {
-      const instants = history.map((event) => event.meta.occurredAt);
+      // What was read of the trunk after the entry is no part of the time of the stream.
+      const instants = upToTheEntry(history).map((event) => event.meta.occurredAt);
       const planned = history.findLast(({ body }) => body.type === "StreamPlanned")?.body;
       const steps = planned?.type === "StreamPlanned" ? planned.plan.length : 0;
       const sessions = sessionsOf(history);

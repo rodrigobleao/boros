@@ -8,6 +8,7 @@ import { CommitIdSchema, NOTHING_ASKED, type Plan } from "../work/plan.ts";
 import type { Change } from "../work/risk.ts";
 import { NO_USAGE, type RunUsage } from "../work/run.ts";
 import { ABSENT, type StreamState } from "../work/state.ts";
+import { FIRST_READING } from "../work/trunk.ts";
 
 /**
  * A walk drives a stream with commands chosen from a list of numbers, so a property test can explore
@@ -104,6 +105,23 @@ function plannings(ask: number, turn: number, plan: Plan): StreamCommand[] {
   ];
 }
 
+/**
+ * What the checks could say of the trunk after a merge, at a reading: it passed, a check refused it,
+ * or nothing judged it. A stream whose trunk was read is told again what it was told at its first.
+ */
+export function trunkReports(
+  state: Extract<StreamState, { status: "merged" }>,
+  turn: number,
+): StreamCommand[] {
+  const reading = state.trunk.kind === "asked" ? state.trunk.reading : FIRST_READING;
+  const told = { type: "ReportTrunk", commit: state.commit, reading } as const;
+  return [
+    { ...told, outcome: { kind: "passed" } },
+    { ...told, outcome: { kind: "refused", gate: "tests", detail: `1 test failed at turn ${turn}` } },
+    { ...told, outcome: { kind: "unread", why: "no check was started for it" } },
+  ];
+}
+
 /** The reports that whatever the stream is waiting for could send back. `plan` is what a planner answers. */
 export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN): StreamCommand[] {
   const ask = askOf(state);
@@ -162,6 +180,8 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
         // The record of the change is opened while the trunk is asked, and the stream waits for none of it.
         recordAt(turn),
       ];
+    case "merged":
+      return trunkReports(state, turn);
     default:
       return [];
   }
@@ -211,6 +231,7 @@ function noise(state: StreamState, plan: Plan, turn: number): StreamCommand[] {
     { type: "ReportRun", ask, outcome: { kind: "succeeded", summary: "out of place" }, usage },
     { type: "ReportGates", ask, outcome: { kind: "passed" } },
     recordAt(turn),
+    { type: "ReportTrunk", commit: commitNumber(turn), reading: FIRST_READING, outcome: { kind: "passed" } },
     ...lateAnswers(state, turn, plan),
     ...steering(),
   ];

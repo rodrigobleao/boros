@@ -146,6 +146,30 @@ const UNWATCHED: Looks = { began: () => {}, ended: () => {} };
 const never = () => new Promise<never>(() => {});
 
 /**
+ * Starts the first effect of each stream that is not under way, when it is due and the disk lets it
+ * be carried out, and keeps it among the effects under way until it ends. A stream whose effect
+ * waits keeps the ones it asked for after it waiting too, as a merged stream keeps the reading of
+ * the trunk behind the notice that it is in it.
+ */
+async function carryOutDue(
+  app: Application,
+  underWay: Map<StreamId, Promise<void>>,
+  disk: DiskReading,
+): Promise<void> {
+  const now = app.clock.now();
+  const waiting = new Set<StreamId>();
+  for (const pending of await app.store.transaction((tx) => tx.pendingEffects())) {
+    if (underWay.has(pending.stream) || waiting.has(pending.stream)) continue;
+    if (!isDue(pending, now) || waitsForDisk(disk, pending)) {
+      waiting.add(pending.stream);
+      continue;
+    }
+    const carried = dispatch(app, pending).finally(() => underWay.delete(pending.stream));
+    underWay.set(pending.stream, carried);
+  }
+}
+
+/**
  * Works until nothing is left to do now: no stream to start and no effect to carry out.
  * Effects of different streams are carried out at the same time, and the effects of one stream one
  * after the other, in the order they were asked for. How many streams work at once is decided by
@@ -153,9 +177,9 @@ const never = () => new Promise<never>(() => {});
  *
  * Everything it knows is in the store, so it may be stopped at any moment and started again.
  * Streams that wait for a runtime on hold, and effects that wait for the next try after a failed
- * one, are left waiting: `nextWake` says until when. Nothing of their stream comes after them to be
- * overtaken: a stream that waits for an effect asks for no other, and the notice of its end is
- * given up once it is taken up again.
+ * one, are left waiting: `nextWake` says until when. What their stream asked for after them waits
+ * behind them, as the reading of the trunk behind the notice that a stream is in it, and the notice
+ * of the end of a stream is given up once it is taken up again.
  *
  * The disk of the data folder is looked at, and told as a trouble, each time the store is. While it
  * is under the floor of the policy, no stream starts and no effect that starts a run or a round of
@@ -183,15 +207,13 @@ export async function runUntilIdle(
   for (;;) {
     // Taken before the store is read: what is asked while it is read is then not missed.
     const news = asked();
+    // Work that ends while the store is read leaves its stream with more to do, which this pass read too early to see.
+    const busy = underWay.size > 0;
     const disk = await lookAtDisk(app);
     if (disk.kind !== "short") await startReadyStreams(app);
-    const now = app.clock.now();
-    for (const pending of await app.store.transaction((tx) => tx.pendingEffects())) {
-      if (underWay.has(pending.stream) || !isDue(pending, now) || waitsForDisk(disk, pending)) continue;
-      const carried = dispatch(app, pending).finally(() => underWay.delete(pending.stream));
-      underWay.set(pending.stream, carried);
-    }
-    if (underWay.size === 0) return disk;
+    await carryOutDue(app, underWay, disk);
+    if (underWay.size === 0 && !busy) return disk;
+    if (underWay.size === 0) continue;
     passes.ended();
     try {
       await Promise.race([...underWay.values(), news]);

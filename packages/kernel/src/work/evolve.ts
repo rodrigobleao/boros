@@ -14,6 +14,7 @@ import { FIRST_ATTEMPT, FIRST_STEP, NOTHING_ASKED } from "./plan.ts";
 import { type Progress, progressOf } from "./progress.ts";
 import type { Feedback } from "./run.ts";
 import { isInFlight, type StreamState } from "./state.ts";
+import { afterEntry, afterTrunkRead, isTrunkRead } from "./trunk.ts";
 
 type RunEnded = EventOf<"RunSucceeded" | "RunFailed" | "RunPostponed">;
 type ReviewEnded = EventOf<"ReviewPassed" | "ReviewRejected" | "ReviewFailed" | "ReviewPostponed">;
@@ -179,6 +180,7 @@ function afterNoPlan(
 
 /** What an event makes of the state, before the ask is numbered. */
 function applied(state: StreamState, event: StreamEvent): StreamState {
+  if (isTrunkRead(event)) return afterTrunkRead(state, event);
   switch (event.type) {
     case "StreamOpened":
       return from(state, "absent", event, () => ({
@@ -262,7 +264,7 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
         doubts: [],
       }));
     case "StreamMerged":
-      return from(state, "integrating", event, () => ({ status: "merged", commit: event.commit }));
+      return afterEntry(state, event);
     case "StreamStopping":
       return afterStopping(state, event);
     case "WorkStopped":

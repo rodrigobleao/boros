@@ -19,6 +19,7 @@ import {
   RunUsageSchema,
   SessionRefSchema,
 } from "./run.ts";
+import { ReadingSchema, TrunkOutcomeSchema } from "./trunk.ts";
 
 /**
  * How a run ended. `postponed` is not a failure: the runtime could not take the work now, as when
@@ -110,6 +111,10 @@ const answering = { ask: AskSchema };
  *
  * `RecordChange` comes from whoever opened the record of the change of a stream where its project
  * is read, and says where the record is seen. The stream never waits for it either.
+ *
+ * `ReportTrunk` comes from whoever read the trunk after the change of a merged stream entered it,
+ * and says what its checks said of the commit, at which reading. It answers no ask: a merged
+ * stream waits for nothing, and the reading names itself instead.
  */
 export const StreamCommandSchema = z.discriminatedUnion("type", [
   z.object({
@@ -160,6 +165,12 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ResumeStream") }),
   z.object({ type: z.literal("AuthorizeStream"), head: CommitPrefixSchema.optional() }),
   z.object({ type: z.literal("RecordChange"), record: PlaceSchema }),
+  z.object({
+    type: z.literal("ReportTrunk"),
+    commit: CommitIdSchema,
+    reading: ReadingSchema,
+    outcome: TrunkOutcomeSchema,
+  }),
 ]);
 export type StreamCommand = z.infer<typeof StreamCommandSchema>;
 

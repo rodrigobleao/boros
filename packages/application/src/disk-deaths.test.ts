@@ -49,7 +49,9 @@ describe("the process dying at any call of a stream that waited for a full disk"
       await runUntilIdle(survivor);
 
       const runs = world.log.filter((line) => line.startsWith("run"));
-      expect(await statusOf(survivor, stream)).toEqual({ status: "merged", commit: world.trunk });
+      // The project has no checks at its remote: the trunk after the entry is awaited and never read.
+      const trunk = { kind: "asked", reading: 1 };
+      expect(await statusOf(survivor, stream)).toEqual({ status: "merged", commit: world.trunk, trunk });
       expect(runs.every((line) => line.endsWith("attempt 1"))).toBe(true);
       expect(world.log.filter((line) => line.startsWith("commit"))).toHaveLength(twoSteps.length);
       expect(world.log.filter((line) => line.startsWith("merge"))).toHaveLength(1);
