@@ -11,6 +11,13 @@ on:
 permissions:
   contents: read
 
+# COULD_NOT_TELL is the line that boros looks for in the log of a check that failed, as the GitHub
+# adapter declares it, and takes the check then for one that could tell nothing about the change: it is
+# written here once. The mutation gate is tried in MUTATION_SHARDS shards, on as many machines at once.
+env:
+  COULD_NOT_TELL: The mutation gate could tell nothing about this change.
+  MUTATION_SHARDS: 4
+
 concurrency:
   group: verify-${{ github.ref }}
   cancel-in-progress: true
@@ -165,11 +172,18 @@ jobs:
           exit "$status"
 
   # Makes a wrong change to every line that a stream changed, and wants a test to fail for each. Only
-  # for what boros offers of a stream: the trunk holds what already passed it.
-  mutation:
+  # for what boros offers of a stream: the trunk holds what already passed it. The wrong changes are
+  # split into shards that as many machines try at once, each one the same way, and every wrong change
+  # is tried in one shard. The list of the matrix counts to MUTATION_SHARDS.
+  mutation-shard:
     if: startsWith(github.ref, 'refs/heads/boros/checks/')
+    name: mutation shard ${{ matrix.shard }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -183,11 +197,69 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - *pull-test-image
       # A large change is tried at up to this many places, not at the few hundred of a quick round: a
-      # stream may wait twenty minutes for it, and a change that large is where a gap hides. When the
-      # tool reaches no verdict, with code 2, the step says so in a fixed line and still fails: boros
-      # reads that line in the log, and does not charge the stream for a gate that could tell nothing.
-      - run: |
-          status=0
-          pnpm mutation --since origin/main --most 3000 || status=$?
-          if [ "$status" -eq 2 ]; then echo "The mutation gate could tell nothing about this change."; fi
+      # change that large is where a gap hides. The limit counts over the whole change, before it is
+      # split, so a change too large for it is refused in every shard. When the tool reaches no
+      # verdict, with code 2, the step says so in the fixed line and still fails. What it printed and
+      # how it ended are kept for the job `mutation`, which reports for every shard.
+      - env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/mutation"
+          set +e
+          pnpm mutation --since origin/main --most 3000 --shard "$SHARD/$MUTATION_SHARDS" | tee "$RUNNER_TEMP/mutation/output"
+          status=${PIPESTATUS[0]}
+          set -e
+          echo "$status" > "$RUNNER_TEMP/mutation/status"
+          if [ "$status" -eq 2 ]; then echo "$COULD_NOT_TELL"; fi
           exit "$status"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/mutation
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 1
+
+  # The check that boros reads under the name `mutation`, which a project names as certain. It passes
+  # only when every shard passed. When a shard refused the change, it prints the closing lines of each
+  # such shard and fails, so that the end of its own log says what to fix. When none refused and one
+  # reached no verdict, or did not run, or ended before it said one, it says so in the fixed line:
+  # boros then does not charge the stream, and reads the shard that the forge ended for itself.
+  mutation:
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/heads/boros/checks/') }}
+    needs: mutation-shard
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: mutation-shard-*
+          path: shards
+      - run: |
+          refused=""
+          blind=""
+          for shard in $(seq 1 "$MUTATION_SHARDS"); do
+            status=$(cat "shards/mutation-shard-$shard/status" 2>/dev/null || echo none)
+            case "$status" in
+              0) ;;
+              1) refused="$refused $shard" ;;
+              *) blind="$blind $shard" ;;
+            esac
+          done
+          if [ -n "$refused" ]; then
+            echo "The mutation gate refused this change in these of its $MUTATION_SHARDS shards:$refused."
+            for shard in $refused; do
+              echo
+              echo "Shard $shard of $MUTATION_SHARDS:"
+              awk '/^Mutation: /{kept=""} {kept=kept $0 "\n"} END{printf "%s", kept}' "shards/mutation-shard-$shard/output"
+            done
+            exit 1
+          fi
+          if [ -n "$blind" ]; then
+            echo "These of the $MUTATION_SHARDS shards reached no verdict:$blind."
+            echo "$COULD_NOT_TELL"
+            exit 1
+          fi
+          echo "Every one of the $MUTATION_SHARDS shards passed."
