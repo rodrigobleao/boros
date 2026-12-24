@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ProjectConfig, ProjectConfigSchema } from "@boros/application";
@@ -7,6 +7,7 @@ import { SqliteStore } from "@boros/store-sqlite";
 import { createRepository } from "@boros/workspace-git/testing";
 import { type Request, RequestSchema } from "../commands.ts";
 import { DATABASE_FILE } from "../constants.ts";
+import { makeDataFolder } from "../folders.ts";
 import { type Settings, settingsFrom } from "../settings.ts";
 
 /**
@@ -91,7 +92,7 @@ export async function installTestProject(): Promise<TestInstallation> {
  * nothing yet. A command that only reads or steers refuses a folder without one.
  */
 export function startInstallation(installed: TestInstallation): void {
-  mkdirSync(installed.dataDir, { recursive: true });
+  makeDataFolder(installed.dataDir);
   new SqliteStore(join(installed.dataDir, DATABASE_FILE)).close();
 }
 

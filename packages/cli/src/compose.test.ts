@@ -1,4 +1,4 @@
-import { readFileSync, statfsSync } from "node:fs";
+import { existsSync, readFileSync, statfsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { type Application, ProjectConfigSchema, type RunRequest } from "@boros/application";
 import { credentialProgram } from "@boros/issues-github/testing";
@@ -137,6 +137,18 @@ describe("the quota of the runtimes, once the adapters are put together", () => 
 
 /** Other programs write on the disk of the machine between two readings: this much is no difference. */
 const SLACK_BYTES = 1_000_000_000;
+
+describe("the data folder, once the adapters are put together", () => {
+  it("makes a missing data folder that only its owner may enter", async () => {
+    expect(existsSync(installed.dataDir)).toBe(false);
+    const app = compose(installed);
+    try {
+      expect(statSync(installed.dataDir).mode & 0o777).toBe(0o700);
+    } finally {
+      await app.store.close();
+    }
+  });
+});
 
 describe("the disk, once the adapters are put together", () => {
   it("is the volume of the data folder, read from the system", async () => {

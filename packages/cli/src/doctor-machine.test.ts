@@ -157,8 +157,8 @@ describe("a look at the data folder", () => {
   };
   const ANOTHER = "or name another folder with --data.";
 
-  it("names itself, and is ok with a folder that is there and can be written", async () => {
-    const dataDir = made("there");
+  it("names itself, and is ok with a folder that is there, can be written and is private", async () => {
+    const dataDir = made("there", 0o700);
     expect(new DataFolderCheckup(dataDir).about).toBe("data folder");
     expect(await look(dataDir)).toEqual([
       {
@@ -170,6 +170,28 @@ describe("a look at the data folder", () => {
     ]);
     expect(readdirSync(dataDir)).toEqual([]);
   });
+
+  it("is wrong with a folder that other users of the machine may read, and says how to close it", async () => {
+    const dataDir = made("open", 0o755);
+    expect(await look(dataDir)).toEqual([
+      {
+        name: "data folder",
+        where: dataDir,
+        status: "wrong",
+        seen: "The data folder can be read by other users of the machine: it holds the database, the tokens and the logs.",
+        advice: "Make it private to the user that runs boros: `chmod 700` on that folder.",
+      },
+    ]);
+  });
+
+  it.each(["740", "720", "710", "704", "702", "701"])(
+    "is wrong with a folder of mode %s: one right of the group or of the others is enough",
+    async (mode) => {
+      expect(await look(made(`open-${mode}`, Number.parseInt(mode, 8)))).toMatchObject([
+        { status: "wrong", advice: expect.stringContaining("chmod 700") },
+      ]);
+    },
+  );
 
   it("says that a folder that is not there and can be made is absent, and does not make it", async () => {
     const dataDir = join(made("above"), "not", "yet", "data");

@@ -5,6 +5,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { EXIT_FAILED, EXIT_OK, EXIT_USAGE, USAGE } from "./constants.ts";
+import { makeDataFolder } from "./folders.ts";
 import { logFileOf, propertyList, variablesOf } from "./service-plist.ts";
 import { uptimeLine } from "./service-uptime.ts";
 
@@ -41,6 +42,12 @@ export const LOAD_TRIES = 3;
 /** The bin of this copy of boros, found from this file, because the service does not start where the owner is. */
 const BOROS_BIN = fileURLToPath(new URL("../bin/boros.mjs", import.meta.url));
 
+/**
+ * The flags that the service starts node with, the same as in the first line of the bin. The service runs at
+ * every sign-in, so a flag of the session that installs it, such as one that opens a debugger, is never copied.
+ */
+const SERVICE_NODE_FLAGS: readonly string[] = ["--disable-warning=ExperimentalWarning"];
+
 /** Everything that ties the service to this machine. A test gives its own. */
 export type Machine = {
   readonly platform: string;
@@ -50,7 +57,6 @@ export type Machine = {
   /** The program that answers for how long a process has run. */
   readonly ps: string;
   readonly execPath: string;
-  readonly execArgv: readonly string[];
   readonly path: string | undefined;
   readonly say: (line: string) => void;
   readonly complain: (line: string) => void;
@@ -76,7 +82,6 @@ export function thisMachine(): Machine {
     program: LAUNCHCTL,
     ps: PS,
     execPath: process.execPath,
-    execArgv: process.execArgv,
     path: process.env["PATH"],
     say: (line) => process.stdout.write(`${line}\n`),
     complain: (line) => process.stderr.write(`${line}\n`),
@@ -183,13 +188,13 @@ function install(machine: Machine, settings: ServiceSettings): number {
   }
   const dataDir = resolve(settings.dataDir);
   const file = agentFile(machine);
-  mkdirSync(dataDir, { recursive: true });
+  makeDataFolder(dataDir);
   mkdirSync(join(machine.home, ...AGENTS_FOLDER), { recursive: true });
   writeFileSync(
     file,
     propertyList({
       label: SERVICE_LABEL,
-      arguments: [machine.execPath, ...machine.execArgv, BOROS_BIN, ...serveArguments(settings)],
+      arguments: [machine.execPath, ...SERVICE_NODE_FLAGS, BOROS_BIN, ...serveArguments(settings)],
       path: machine.path,
       workingDirectory: dataDir,
       logFile: join(dataDir, SERVICE_LOG_FILE),

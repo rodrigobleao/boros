@@ -1,7 +1,7 @@
 import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Examinable, Finding } from "@boros/application";
-import { nearestAbove } from "./folders.ts";
+import { DATA_FOLDER_MODE, nearestAbove } from "./folders.ts";
 import { type Holder, workingIn } from "./instance-lock.ts";
 
 /**
@@ -122,12 +122,15 @@ function writable(path: string): boolean {
   }
 }
 
+/** The bits of a mode that say who may read, write and enter: the owner, the group and the others. */
+const PERMISSION_BITS = 0o777;
+
 const ANOTHER_FOLDER = "or name another folder with --data.";
 
 const DATA_FOLDER_ABSENT =
   "The data folder is not there: submit, run or serve would start a new installation in it, and the other commands refuse it.";
 
-/** The data folder: it is there and can be written, or it is not there and can be made. Nothing is written to find out. */
+/** The data folder: it is there, can be written and is private, or it is not there and can be made. Nothing is written to find out. */
 export class DataFolderCheckup implements Examinable {
   readonly about = "data folder";
   private readonly dataDir: string;
@@ -159,6 +162,12 @@ export class DataFolderCheckup implements Examinable {
       return wrong(
         "The data folder is there and cannot be written.",
         `Give the user that runs boros the right to write in it, ${ANOTHER_FOLDER}`,
+      );
+    }
+    if ((statSync(this.dataDir).mode & ~DATA_FOLDER_MODE & PERMISSION_BITS) !== 0) {
+      return wrong(
+        "The data folder can be read by other users of the machine: it holds the database, the tokens and the logs.",
+        "Make it private to the user that runs boros: `chmod 700` on that folder.",
       );
     }
     return [{ ...about, status: "ok", seen: "The data folder is there and can be written." }];

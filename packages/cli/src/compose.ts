@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,6 +16,7 @@ import { GitWorkspaces } from "@boros/workspace-git";
 import { DATABASE_FILE, EVIDENCE_FOLDER, RUNS_FOLDER, WORKSPACES_FOLDER } from "./constants.ts";
 import { VolumeDisk } from "./disk.ts";
 import { partsOf } from "./doctor-parts.ts";
+import { makeDataFolder } from "./folders.ts";
 import { IDS } from "./ids.ts";
 import { withGitHub } from "./issues.ts";
 import { keptFor, quotasFrom } from "./quota.ts";
@@ -64,7 +65,7 @@ export const CLOCK: Clock = { now: () => InstantSchema.parse(Date.now()) };
  * stands behind each port.
  */
 export function compose({ dataDir, project, others, settings }: Installation): Application {
-  mkdirSync(dataDir, { recursive: true });
+  makeDataFolder(dataDir);
   const projects = [project, ...(others ?? [])];
   const { policy, isolation: tuned } = settings ?? loadSettings(dataDir);
   const onThisMachine = isolationOn(tuned, {

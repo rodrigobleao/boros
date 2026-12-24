@@ -107,7 +107,7 @@ Checks 1 to 3 refuse; checks 4 and 5 mark.
 - `#2108` appends its change of the tables as `docs/design/store.md` says, and gives it no number ahead.
 - Command line: `boros interview <file> [--json]` (`#1918`), where the file is the command as text; then `--corrects <id>` on it, `boros answer <id> [--json]` and `boros accept <id> [<file>]`, where the file is what was changed, as JSON (`#1819`).
 - The use case of `#1918` already takes the id of an earlier answer; only its flag waits for `#1819`, so that `#1918` adds no option to `main.ts`.
-- What these commands do lives in `packages/cli/src/interview.ts`; `main.ts` gains its import and one line of the table for each (`packages/cli/src/main.ts:170`).
+- What these commands do lives in `packages/cli/src/interview.ts`; `main.ts` gains its import and one line of the table for each (`packages/cli/src/main.ts:171`).
 - `interview`, `answer` and `accept` refuse a data folder that holds no installation, as the commands that read do (`packages/cli/src/installed.ts:9`).
 - API (`#1819`): `POST /v1/projects/{project}/interviews` answers the id at once; `GET /v1/projects/{project}/interviews/{interview}` reads the answer; `POST /v1/projects/{project}/interviews/{interview}/accept` accepts it.
 

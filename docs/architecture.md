@@ -836,6 +836,7 @@ Nothing in the log is changed: the row is there for a person to look at.
 
 `boros backup` copies the database and the repositories while boros works.
 `boros rehearse` restores that copy aside and checks it as a whole, down to every merged stream being in the restored trunk, and `boros restore` puts it in place where nothing is yet.
+The list of a backup, `backup.json`, names only project ids and bare file names: both commands refuse a list that names a path before they join any of its names to a folder.
 While it serves, boros also backs up the database by itself once a day, into the folder `backups` of the data folder, and keeps the newest of those backups, as many as `backup.keepCount` of the policy says (seven, and none at zero).
 No run and no gate may read that folder, as they may not read the database.
 Those backups hold the database alone: the repositories stay with the remote of their project, or go in what `boros backup` copies, and `boros restore` puts one of them in place beside the repositories that are there.

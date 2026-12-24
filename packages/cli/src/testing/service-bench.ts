@@ -107,7 +107,6 @@ export function serviceBench(): ServiceBench {
         program,
         ps,
         execPath: "/opt/node/bin/node",
-        execArgv: ["--disable-warning=ExperimentalWarning"],
         path: path ?? undefined,
         say: (line) => bench.said.push(line),
         complain: (line) => bench.complained.push(line),

@@ -27,7 +27,7 @@ describe("boros doctor, from the command line, on the database and its backups",
   it(
     "refuses the database of a newer boros, and leaves it as it is",
     () => {
-      mkdirSync(installed.dataDir);
+      mkdirSync(installed.dataDir, { mode: 0o700 });
       const database = new DatabaseSync(join(installed.dataDir, "boros.db"));
       database.exec("pragma user_version = 99;");
       database.close();
@@ -57,7 +57,7 @@ describe("boros doctor, from the command line, on the database and its backups",
   it(
     "says when the newest backup in the data folder was taken",
     async () => {
-      mkdirSync(installed.dataDir);
+      mkdirSync(installed.dataDir, { mode: 0o700 });
       new SqliteStore(join(installed.dataDir, DATABASE_FILE)).close();
       await backup(installed.dataDir, [], join(installed.dataDir, BACKUPS_FOLDER, "first"), TAKEN_AT);
 
@@ -81,7 +81,7 @@ describe("boros doctor, from the command line, on the database and its backups",
   it(
     "says that a damaged database is not whole, and fails",
     () => {
-      mkdirSync(installed.dataDir);
+      mkdirSync(installed.dataDir, { mode: 0o700 });
       const path = join(installed.dataDir, DATABASE_FILE);
       new SqliteStore(path).close();
       damageDatabase(path);

@@ -55,7 +55,7 @@ Text that is not seen.
 - The set of those characters is declared once, beside it: the classes of control and of format, without the line end, the tab and the two joiners, U+200C and U+200D.
 - Today `UNSEEN` (`packages/cli/src/history.ts:31`) takes the two joiners out as well.
 - Four units read that one set: `#1942` to print, `#1988` to refuse an added line or a path, `#1991` to clean an intent, `#1992` for a subject.
-- The command line writes its output in one place (`say`, `packages/cli/src/main.ts:43`) and its error output in six files; `#1942` gives each output one function, and every line goes through `harmless` there.
+- The command line writes its output in one place (`say`, `packages/cli/src/main.ts:44`) and its error output in six files; `#1942` gives each output one function, and every line goes through `harmless` there.
 - The forge adapter drops its own cleaning (`styleFrom`, `log-tail.ts:138`) for `harmless`.
 
 An issue.

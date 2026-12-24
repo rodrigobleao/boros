@@ -91,7 +91,7 @@ describe("the parts of an installation", () => {
     const issues = { repository: "acme/shop", label: "boros", authors: ["ana"] };
     const asking = { id: "shop", organization: "acme", repository, remote, issues };
     writeFileSync(join(bench.folder, "shop.json"), JSON.stringify(asking));
-    mkdirSync(join(bench.folder, "data"));
+    mkdirSync(join(bench.folder, "data"), { mode: 0o700 });
     writeFileSync(
       join(bench.folder, "data", "boros.db"),
       "This is no database, whatever its name says of it.\n",
@@ -125,7 +125,7 @@ describe("the parts of an installation", () => {
       JSON.stringify({ id: "shop", organization: "acme", repository, notices }),
     );
     const dataDir = join(bench.folder, "data");
-    mkdirSync(dataDir);
+    mkdirSync(dataDir, { mode: 0o700 });
     const lock = await acquireInstanceLock(dataDir);
     try {
       const signed = await run(partsOf(dataDir, bench.machine(), { SHOP_NOTICE_SECRET: "set" }));

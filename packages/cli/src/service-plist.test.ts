@@ -93,7 +93,6 @@ describe("this machine", () => {
       program: LAUNCHCTL,
       ps: PS,
       execPath: process.execPath,
-      execArgv: process.execArgv,
       path: process.env["PATH"],
     });
   });

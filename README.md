@@ -189,7 +189,9 @@ goes on alone, the next `boros run` finds it, and the stream reaches the trunk i
 - **A data folder.** `.boros` where boros is started, or `--data`. `submit`, `run` and `serve` start a
   new installation in a folder that holds no database, and say so on the error output. The commands that
   only read or steer, and `backup`, refuse such a folder, so that the wrong folder is never taken for an
-  empty boros. A command that is asked wrongly says so first, and starts nothing.
+  empty boros. A command that is asked wrongly says so first, and starts nothing. boros makes the folder
+  for its owner only (mode 0700); one that is already there keeps its mode, and `boros doctor` says it is
+  `WRONG` when other users of the machine may open it.
 - **A project file.** JSON, as above. `repository` is a bare repository that boros owns, never a working
   copy. `boros` with no command describes every key, [the schema](packages/application/src/project.ts)
   is the whole description, and a key that boros does not know is refused.

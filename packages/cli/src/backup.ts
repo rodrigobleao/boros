@@ -12,11 +12,12 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { logOf, type ProjectConfig } from "@boros/application";
-import type { Instant } from "@boros/kernel";
+import { type Instant, ProjectIdSchema } from "@boros/kernel";
 import { SqliteStore } from "@boros/store-sqlite";
 import { git, gitOutput } from "@boros/workspace-git";
 import { z } from "zod";
 import { DATABASE_FILE, VERSION } from "./constants.ts";
+import { makeDataFolder } from "./folders.ts";
 
 /**
  * A backup is a folder with a copy of the database, one bundle of git for each repository, and a
@@ -27,13 +28,33 @@ import { DATABASE_FILE, VERSION } from "./constants.ts";
 const MANIFEST_FILE = "backup.json";
 const BUNDLE_SUFFIX = ".bundle";
 
-const FileSchema = z.object({ file: z.string().min(1), sha256: z.string().regex(/^[0-9a-f]{64}$/) });
+/** The characters that part the folders of a path, on any system a backup may have been made on. */
+const PATH_SEPARATORS = ["/", "\\"];
+
+/** The names that stand for a folder and not for a file in it: the folder itself and the one above. */
+const NAMES_OF_FOLDERS = [".", ".."];
+
+/** Whether a name is the name of a file and nothing more, so that joined to a folder it stays inside it. */
+function isBareFileName(name: string): boolean {
+  return (
+    name.length > 0 &&
+    !NAMES_OF_FOLDERS.includes(name) &&
+    !PATH_SEPARATORS.some((separator) => name.includes(separator))
+  );
+}
+
+/** A file of a backup is named as it is in the folder of the backup: a list that names a path is refused. */
+const BareFileNameSchema = z.string().refine(isBareFileName, {
+  message: "a file of a backup is named by its bare file name, not by a path",
+});
+
+const FileSchema = z.object({ file: BareFileNameSchema, sha256: z.string().regex(/^[0-9a-f]{64}$/) });
 
 export const ManifestSchema = z.object({
   boros: z.string(),
   madeAt: z.string(),
   database: FileSchema,
-  repositories: z.array(FileSchema.extend({ project: z.string().min(1) })),
+  repositories: z.array(FileSchema.extend({ project: ProjectIdSchema })),
   streams: z.number().int().nonnegative(),
   events: z.number().int().nonnegative(),
 });
@@ -115,8 +136,14 @@ export type Rehearsal = {
   readonly problems: readonly string[];
 };
 
+/** The list of a backup, refused before any of its names is joined to a folder when it is not one that boros writes. */
 export function manifestIn(from: string): Manifest {
-  return ManifestSchema.parse(JSON.parse(readFileSync(join(from, MANIFEST_FILE), "utf8")));
+  const file = join(from, MANIFEST_FILE);
+  // unobservable: JSON.parse turns a Buffer into the same text, so "utf8" changes nothing here.
+  const written = readFileSync(file, "utf8");
+  const listed = ManifestSchema.safeParse(JSON.parse(written));
+  if (listed.success) return listed.data;
+  throw new Error(`The list of the backup in ${from} is refused:\n${z.prettifyError(listed.error)}`);
 }
 
 /** The files of a backup whose content is not what the list says. */
@@ -219,7 +246,7 @@ export async function restore(
   const trunks = Object.fromEntries(projects.map((project) => [project.id, project.trunk]));
   const rehearsal = await rehearse(from, trunks);
   if (rehearsal.problems.length > 0) return rehearsal;
-  mkdirSync(dataDir, { recursive: true });
+  makeDataFolder(dataDir);
   copyFileSync(join(from, DATABASE_FILE), database);
   for (const project of bundled) {
     const bundle = join(from, `${project.id}${BUNDLE_SUFFIX}`);

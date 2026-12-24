@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
@@ -23,6 +23,7 @@ import {
   MAX_TOKEN_DAYS,
 } from "./constants.ts";
 import { doctor } from "./doctor.ts";
+import { makeDataFolder } from "./folders.ts";
 import { answered, commitGiven, misused, refused, streamGiven } from "./given.ts";
 import { historyLines } from "./history.ts";
 import { initiate } from "./init.ts";
@@ -134,7 +135,7 @@ function mint(asked: Invocation): number {
   const days = asked.days === undefined ? undefined : Number(asked.days);
   const wrong = days !== undefined && (!Number.isInteger(days) || days <= 0 || days > MAX_TOKEN_DAYS);
   if (wrong) return refused(`--days takes a whole number of days, from 1 to ${MAX_TOKEN_DAYS}`);
-  mkdirSync(asked.dataDir, { recursive: true });
+  makeDataFolder(asked.dataDir);
   const token = addToken(asked.accessFile, { name, days }, CLOCK);
   say(token);
   return EXIT_OK;

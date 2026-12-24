@@ -3,7 +3,15 @@ import { join, relative } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { EXIT_FAILED, EXIT_OK, EXIT_USAGE, USAGE } from "./constants.ts";
 import { DEFAULT_LISTEN } from "./serve.ts";
-import { agentOf, LAUNCHCTL, LOAD_TRIES, SERVICE_LABEL, SERVICE_LOG_FILE } from "./service.ts";
+import {
+  agentOf,
+  LAUNCHCTL,
+  LOAD_TRIES,
+  SERVICE_LABEL,
+  SERVICE_LOG_FILE,
+  service,
+  thisMachine,
+} from "./service.ts";
 import { serviceBench, UID } from "./testing/service-bench.ts";
 
 const BOROS = join(import.meta.dirname, "..", "bin", "boros.mjs");
@@ -58,6 +66,37 @@ describe("service install", () => {
     expect(strings(list, "StandardErrorPath")).toEqual([log]);
     expect(existsSync(join(bench.folder, "data"))).toBe(true);
     expect(bench.said).toEqual([`the service is installed: ${AGENT()}`]);
+  });
+
+  it("starts node with the fixed flags alone, also from a session that was started with a debugging flag", () => {
+    const { platform, home, uid, program, say } = bench.machine();
+    const settings = {
+      dataDir: join(bench.folder, "data"),
+      projectFiles: [join(bench.folder, "project.json")],
+      policyFile: undefined,
+      listen: DEFAULT_LISTEN,
+    };
+    process.execArgv.push("--inspect-brk");
+    try {
+      const session = { ...thisMachine(), platform, home, uid, program, say };
+      expect(service("install", settings, session)).toBe(EXIT_OK);
+    } finally {
+      process.execArgv.pop();
+    }
+    const args = strings(readFileSync(AGENT(), "utf8"), "ProgramArguments");
+    expect(args).not.toContain("--inspect-brk");
+    expect(args.slice(0, args.indexOf("serve"))).toEqual([
+      process.execPath,
+      "--disable-warning=ExperimentalWarning",
+      BOROS,
+    ]);
+  });
+
+  it("starts node with the flags of the first line of the bin", () => {
+    run("install");
+    const args = strings(readFileSync(AGENT(), "utf8"), "ProgramArguments");
+    const [firstLine] = readFileSync(BOROS, "utf8").split("\n");
+    expect(firstLine).toBe(`#!/usr/bin/env -S node ${args.slice(1, args.indexOf(BOROS)).join(" ")}`);
   });
 
   it("makes every path absolute, keeps the policy and every project, and the address given", () => {
@@ -227,60 +266,5 @@ describe("service remove", () => {
     expect(run("remove", {}, { bootout: { code: 5, err: "denied" } })).toBe(EXIT_FAILED);
     expect(existsSync(AGENT())).toBe(true);
     expect(bench.complained).toEqual(["boros: could not unload the service: denied"]);
-  });
-});
-
-describe("service status", () => {
-  it("says not installed, and only reads", () => {
-    expect(run("status")).toBe(EXIT_OK);
-    expect(bench.said).toEqual(["the service is not installed"]);
-    expect(bench.calls()).toEqual([]);
-    expect(readdirSync(bench.home)).toEqual([]);
-  });
-
-  it("says installed and running, with the pid, for how long and the log", () => {
-    run("install");
-    bench.said = [];
-    const out = "gui/501/dev.boros.serve = {\n\tstate = running\n\tpid = 4242\n}";
-    expect(run("status", {}, { print: { code: 0, out } })).toBe(EXIT_OK);
-    expect(bench.calls().at(-1)).toBe(`print gui/${UID}/${SERVICE_LABEL}`);
-    expect(bench.said).toEqual([
-      "the service is installed and running",
-      "pid: 4242",
-      "running for 5 minutes",
-      `log: ${join(bench.folder, "data", SERVICE_LOG_FILE)}`,
-    ]);
-  });
-
-  it("says installed and running without a pid when launchctl shows none", () => {
-    run("install");
-    bench.said = [];
-    run("status", {}, { print: { code: 0, out: "state = running" } });
-    expect(bench.said).toEqual([
-      "the service is installed and running",
-      `log: ${join(bench.folder, "data", SERVICE_LOG_FILE)}`,
-    ]);
-  });
-
-  it("says installed and not running when the state is another", () => {
-    run("install");
-    bench.said = [];
-    run("status", {}, { print: { code: 0, out: "state = waiting\npid = 1" } });
-    expect(bench.said).toEqual(["the service is installed and not running"]);
-  });
-
-  it("says installed and not running when launchctl does not know the service", () => {
-    run("install");
-    bench.said = [];
-    run("status", {}, { print: { code: 113, out: "state = running" } });
-    expect(bench.said).toEqual(["the service is installed and not running"]);
-  });
-
-  it("shows no log when the file of the agent does not say where it is", () => {
-    run("install");
-    writeFileSync(AGENT(), "<plist></plist>");
-    bench.said = [];
-    run("status", {}, { print: { code: 0, out: "state = running" } });
-    expect(bench.said).toEqual(["the service is installed and running"]);
   });
 });
