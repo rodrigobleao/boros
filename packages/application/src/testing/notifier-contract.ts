@@ -1,19 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { type Notice, NoticeSchema } from "../notice.ts";
+import type { Notice } from "../notice.ts";
 import type { Notifier } from "../ports.ts";
 import type { ProjectConfig } from "../project.ts";
 
+/** What a target took as one delivery: the id and the ending of the notice, as it keeps them. */
+export type Delivery = {
+  readonly id: string;
+  readonly ending: Notice["ending"];
+};
+
 export type NotifierUnderTest = {
   readonly notifier: Notifier;
-  /**
-   * A project that wants its notices, in the document of boros and unsigned: the suite reads back
-   * whole notices, and a chat message holds only text.
-   */
+  /** A project that wants its notices, at a target that the suite can read back. */
   readonly project: ProjectConfig;
   /** A project that wants no notices. */
   readonly silent: ProjectConfig;
-  /** The notices that the target of the project took, in order. */
-  delivered(): readonly Notice[] | Promise<readonly Notice[]>;
+  /**
+   * The notices that the suite sends to the project: one of a merged stream and one of a parked
+   * stream, with different ids. They are meant for the project, so a target that tells only some
+   * streams gives notices of streams that it would tell.
+   */
+  readonly notices: { readonly merged: Notice; readonly parked: Notice };
+  /** The deliveries that the target of the project took, in order, read from what the target keeps. */
+  delivered(): readonly Delivery[] | Promise<readonly Delivery[]>;
   /** From now on the target is there and refuses every notice. */
   refuse(): void | Promise<void>;
   /** From now on the target cannot be reached at all. */
@@ -22,107 +31,72 @@ export type NotifierUnderTest = {
   restore(): void | Promise<void>;
 };
 
-const merged: Notice = NoticeSchema.parse({
-  id: "effect-1",
-  organization: "acme",
-  project: "shop",
-  stream: "books",
-  ending: "merged",
-  intent: "Sell books.",
-  commit: "a".repeat(40),
-  sessions: 2,
-  usage: {
-    inputTokens: 10,
-    cacheWriteTokens: 0,
-    cacheReadTokens: 0,
-    outputTokens: 5,
-    costMicroUsd: 100,
-    durationMs: 9,
-    turns: 2,
-  },
-  at: 1_766_000_000_000,
-});
+/** The target under test, once the suite has checked that the notices it was given can be told apart. */
+async function made(make: () => NotifierUnderTest | Promise<NotifierUnderTest>): Promise<NotifierUnderTest> {
+  const under = await make();
+  const { merged, parked } = under.notices;
+  expect(merged.ending).toBe("merged");
+  expect(parked.ending).toBe("parked");
+  expect(merged.id).not.toBe(parked.id);
+  return under;
+}
 
-const parked: Notice = NoticeSchema.parse({
-  id: "effect-2",
-  organization: "acme",
-  project: "shop",
-  stream: "maps",
-  ending: "parked",
-  reason: "attempts_exhausted",
-  detail: "The tests failed three times.",
-  sessions: 1,
-  usage: {
-    inputTokens: 3,
-    cacheWriteTokens: 0,
-    cacheReadTokens: 0,
-    outputTokens: 1,
-    costMicroUsd: 7,
-    durationMs: 4,
-    turns: 1,
-  },
-  at: 1_766_000_000_500,
-});
+const deliveryOf = (notice: Notice): Delivery => ({ id: notice.id, ending: notice.ending });
 
 /**
- * What every notifier owes the application, whatever stands behind it. An adapter calls this from its
- * own tests, with a target that needs no real service.
+ * What every notifier owes the application, whatever stands behind it: the promise of the port and
+ * nothing more. What one kind of target owes besides, such as the whole notice in a body, is held by
+ * the tests of its adapter. An adapter calls this from its own tests, with a target that needs no
+ * real service.
  */
 export function describeNotifier(
   name: string,
   make: () => NotifierUnderTest | Promise<NotifierUnderTest>,
 ): void {
   describe(`${name}, as a notifier`, () => {
-    it("delivers the notice of a merged stream and of a parked one as they were sent", async () => {
-      const { notifier, project, delivered } = await make();
-      await notifier.announce(project, merged);
-      await notifier.announce(project, parked);
+    it("delivers the notice of a merged stream and of a parked one, each with its id and its ending", async () => {
+      const { notifier, project, notices, delivered } = await made(make);
+      await notifier.announce(project, notices.merged);
+      await notifier.announce(project, notices.parked);
 
-      const [first, second] = await delivered();
-      expect(await delivered()).toHaveLength(2);
-      expect(first).toEqual(merged);
-      expect(first).toMatchObject({ id: "effect-1", ending: "merged", commit: merged.commit, at: merged.at });
-      expect(first?.usage).toEqual(merged.usage);
-      expect(second).toEqual(parked);
-      expect(second).toMatchObject({ ending: "parked", reason: "attempts_exhausted", detail: parked.detail });
-      expect(second).not.toHaveProperty("commit");
+      expect(await delivered()).toEqual([deliveryOf(notices.merged), deliveryOf(notices.parked)]);
     });
 
-    it("delivers a notice sent twice twice, with the same id, so that whoever receives it can tell", async () => {
-      const { notifier, project, delivered } = await make();
-      await notifier.announce(project, merged);
-      await notifier.announce(project, merged);
+    it("may deliver a notice sent twice more than once, always with its id, so that whoever receives it can tell", async () => {
+      const { notifier, project, notices, delivered } = await made(make);
+      await notifier.announce(project, notices.merged);
+      await notifier.announce(project, notices.merged);
 
       const got = await delivered();
-      expect(got).toEqual([merged, merged]);
-      expect(new Set(got.map((notice) => notice.id)).size).toBe(1);
+      expect(got.length).toBeGreaterThan(0);
+      for (const delivery of got) expect(delivery).toEqual(deliveryOf(notices.merged));
     });
 
     it("fails when the target refuses, so that it is tried again, and delivers it once when it is", async () => {
-      const { notifier, project, delivered, refuse, restore } = await make();
+      const { notifier, project, notices, delivered, refuse, restore } = await made(make);
       await refuse();
-      await expect(notifier.announce(project, merged)).rejects.toThrow();
+      await expect(notifier.announce(project, notices.merged)).rejects.toThrow();
       expect(await delivered()).toEqual([]);
 
       await restore();
-      await notifier.announce(project, merged);
-      expect(await delivered()).toEqual([merged]);
+      await notifier.announce(project, notices.merged);
+      expect(await delivered()).toEqual([deliveryOf(notices.merged)]);
     });
 
     it("fails when the target cannot be reached", async () => {
-      const { notifier, project, delivered, away } = await make();
+      const { notifier, project, notices, delivered, away } = await made(make);
       await away();
-      await expect(notifier.announce(project, merged)).rejects.toThrow();
+      await expect(notifier.announce(project, notices.merged)).rejects.toThrow();
       expect(await delivered()).toEqual([]);
     });
 
     it("sends nothing for a project that wants no notices, even while the target is away or refuses", async () => {
-      const { notifier, silent, delivered, refuse, away, restore } = await make();
-      await notifier.announce(silent, merged);
+      const { notifier, silent, notices, delivered, refuse, away, restore } = await made(make);
+      await notifier.announce(silent, notices.merged);
       await refuse();
-      await notifier.announce(silent, parked);
+      await notifier.announce(silent, notices.parked);
       await away();
-      await notifier.announce(silent, merged);
+      await notifier.announce(silent, notices.merged);
       await restore();
       expect(await delivered()).toEqual([]);
     });

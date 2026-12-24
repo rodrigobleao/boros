@@ -1,6 +1,6 @@
 import { createServer, type Server } from "node:http";
 import { NoticeSchema, ProjectConfigSchema } from "@boros/application";
-import { describeNotifier } from "@boros/application/testing";
+import { describeNotifier, MERGED_NOTICE, PARKED_NOTICE } from "@boros/application/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { WebhookNotifier } from "./webhook-notifier.ts";
 
@@ -53,7 +53,12 @@ describeNotifier("a webhook on loopback", async () => {
     notifier: new WebhookNotifier({}),
     project: shop({ url }),
     silent: shop(),
-    delivered: () => taken.map((body) => NoticeSchema.parse(JSON.parse(body))),
+    notices: { merged: MERGED_NOTICE, parked: PARKED_NOTICE },
+    delivered: () =>
+      taken.map((body) => {
+        const { id, ending } = NoticeSchema.parse(JSON.parse(body));
+        return { id, ending };
+      }),
     refuse: () => {
       answer.status = 503;
     },
@@ -64,6 +69,38 @@ describeNotifier("a webhook on loopback", async () => {
       if (!server.listening) await listen(server, port);
     },
   };
+});
+
+// The suite asks only what the port promises. A webhook that takes the document of boros owes more:
+// the whole notice in each body, and one post for each time a notice is announced.
+describe("a webhook on loopback, for a project that takes the document of boros", () => {
+  it("posts the whole notice exactly as it was sent, with its usage and without the fields left out", async () => {
+    const { url, taken } = await receiver();
+    const notifier = new WebhookNotifier({});
+    await notifier.announce(shop({ url }), MERGED_NOTICE);
+    await notifier.announce(shop({ url }), PARKED_NOTICE);
+
+    expect(taken).toHaveLength(2);
+    const [first, second] = taken.map((body): unknown => JSON.parse(body));
+    expect(first).toEqual(MERGED_NOTICE);
+    expect(first).toMatchObject({
+      usage: MERGED_NOTICE.usage,
+      commit: MERGED_NOTICE.commit,
+      at: MERGED_NOTICE.at,
+    });
+    expect(second).toEqual(PARKED_NOTICE);
+    expect(second).toMatchObject({ reason: "attempts_exhausted", detail: PARKED_NOTICE.detail });
+    expect(second).not.toHaveProperty("commit");
+  });
+
+  it("posts a notice sent twice twice, with the same id", async () => {
+    const { url, taken } = await receiver();
+    const notifier = new WebhookNotifier({});
+    await notifier.announce(shop({ url }), MERGED_NOTICE);
+    await notifier.announce(shop({ url }), MERGED_NOTICE);
+
+    expect(taken.map((body): unknown => JSON.parse(body))).toEqual([MERGED_NOTICE, MERGED_NOTICE]);
+  });
 });
 
 describe("a webhook on loopback, for a project that takes its notices as chat messages", () => {

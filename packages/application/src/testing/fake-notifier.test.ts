@@ -1,5 +1,6 @@
 import { ProjectConfigSchema } from "../project.ts";
 import { FakeWorld, TEST_PROJECT } from "./fakes.ts";
+import { MERGED_NOTICE, PARKED_NOTICE } from "./notices.ts";
 import { describeNotifier } from "./notifier-contract.ts";
 
 describeNotifier("the world in memory", () => {
@@ -15,7 +16,8 @@ describeNotifier("the world in memory", () => {
       organization: "acme",
       repository: "/repositories/quiet.git",
     }),
-    delivered: () => world.notices,
+    notices: { merged: MERGED_NOTICE, parked: PARKED_NOTICE },
+    delivered: () => world.notices.map(({ id, ending }) => ({ id, ending })),
     refuse: () => {
       world.onNotice = refused;
     },
