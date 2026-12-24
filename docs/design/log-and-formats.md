@@ -63,8 +63,8 @@ Every field that a unit adds to the log, all optional and absent from every even
 What belongs to no stream, and the files a person writes:
 
 - One table of the store holds all of it: the row of a boros that starts (`#1924`) and the one of a stop (`#2064`), the session in which boros looks at its own work (`#1856`) and the answer of an interview (`#2108`).
-- A row has a kind, an instant, the project and the actor when it has them, and a body; its kinds are one closed union of the application, written and read through one method each of the store port, with a case in its suite, and each kind has a recorded line under `packages/application/src/testing/kept-rows/`, kept as the kernel's are.
-- A reference file of a file that a person writes is `__snapshots__/<name>.json` beside its schema, made from the input side of the schema: `packages/application/src/__snapshots__/project-file.json` (`#1937`) and `packages/kernel/src/policy/__snapshots__/policy-file.json` (`#1964`).
+- A row has a kind, an instant, the project and the actor when it has them, and a body; its kinds are one closed union of the application, written and read through one method each of the store port, with a case in its suite, and each kind has a recorded line under `packages/application/src/testing/kept-rows/` (planned), kept as the kernel's are.
+- A reference file of a file that a person writes is `__snapshots__/<name>.json` beside its schema, made from the input side of the schema: `packages/application/src/__snapshots__/project-file.json` (planned) (`#1937`) and `packages/kernel/src/policy/__snapshots__/policy-file.json` (planned) (`#1964`).
 - The key of a fact (`#1940`) is the start of its line, up to a mark that no subject can hold, in the line of evidence that the opening event already keeps (`events.ts:45`); a line written before has no mark and is compared whole, as today.
 
 ## Decided

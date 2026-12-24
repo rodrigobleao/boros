@@ -44,7 +44,7 @@ A source file named here without its folder is in `packages/adapters/runtime-cla
 - Code decides how deep, and no field of an answer says it: none when nothing is asked or no point is `costly` or `one-way`; `standard` when the costliest point is `costly`; `deep` when a point is `one-way`.
 - The policy gains `research`: for `standard` and for `deep`, the most questions, searches, fetches, findings and minutes, each with a declared range.
 - The first values are 3 searches, 6 fetches and 5 minutes for `standard`, and 5, 12 and 10 for `deep`; the questions and the findings start at the number of fetches.
-- One research run is made for an interview, by `routes.research` or else by whoever answers the interview, with the text `packages/cli/skills/research.md`.
+- One research run is made for an interview, by `routes.research` or else by whoever answers the interview, with the text `packages/cli/skills/research.md` (planned).
 - Then the session of the run that reads the code is picked up with a follow-up (`run-contract.ts:99-106`, `:135-136`), is handed the findings, and answers the whole answer again.
 - A source may then be of kind `page`: an address and a quote.
 - It is kept only when the report says that address was fetched and answered, and the quote, of 12 characters or more, is in the text that the fetch gave; otherwise the point becomes `judgment`, and the answer says so.

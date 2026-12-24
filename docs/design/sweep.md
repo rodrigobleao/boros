@@ -46,7 +46,7 @@ The program, in `tools/sweep/`, new, written with no comment; `#2098` adds that 
 
 The table of names:
 
-- One JSON file for each unit, in `tools/sweep/names/`, which enters with the change it made.
+- One JSON file for each unit, in `tools/sweep/names/` (planned), which enters with the change it made.
 - A row names one declaration: its file, its old name, with the class or function that holds it for a method or a parameter, and its new name.
 - A row never renames what is written outside the code: a field or a type of an event, a command or an effect, a field of the API, of the project file or of the policy, a command of the command line.
 
