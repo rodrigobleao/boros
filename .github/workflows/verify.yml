@@ -2,12 +2,11 @@ name: verify
 
 # It runs on the trunk, and on what boros offers of a stream before the stream may enter the trunk:
 # boros waits for the checks of that commit and takes them for gates, so that the machine it works on
-# is free for the next stream.
+# is free for the next stream. A pull request starts nothing: boros opens one only from a branch under
+# `boros/checks/`, and the push of that branch already runs these checks on the same commit.
 on:
   push:
     branches: [main, "boros/checks/**"]
-  pull_request:
-    branches: [main]
 
 permissions:
   contents: read
@@ -22,6 +21,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -43,6 +44,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
