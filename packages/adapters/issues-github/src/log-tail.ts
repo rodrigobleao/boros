@@ -1,4 +1,4 @@
-import { COULD_NOT_TELL_LINE } from "./constants.ts";
+import { LINES_THAT_TELL_NOTHING } from "./constants.ts";
 
 /** How much of the end of a log is brought back. What a report keeps of it is decided elsewhere. */
 export const LOG_TAIL_CHARS = 6_000;
@@ -33,11 +33,10 @@ const NEWLINE = "\n";
 const RETURN = "\r";
 const NEXT_PIECE = new RegExp(`[${ESCAPE}\\n\\r\\u2028\\u2029]`, "g");
 
-/** The line that tells nothing, with the carriage return before the newline that may end it. */
-const TOLD_LINE = `${COULD_NOT_TELL_LINE}${RETURN}`;
-
 /** What is counted of a line once it is not that line: past its end, where nothing more matches it. */
-const NOT_TOLD = TOLD_LINE.length + 1;
+const NOT_TOLD = Math.max(...LINES_THAT_TELL_NOTHING.map((line) => line.length)) + RETURN.length + 1;
+
+type LineBeingMatched = { readonly withReturn: string; matchedChars: number };
 
 /** How GitHub starts a line that says an error. The last one of a log ends the step that failed. */
 const ERROR_MARK = "##[error]";
@@ -89,7 +88,10 @@ export class LogCutter {
    * whether it holds them.
    */
   private start = "";
-  private told = 0;
+  private readonly told: LineBeingMatched[] = LINES_THAT_TELL_NOTHING.map((line) => ({
+    withReturn: `${line}${RETURN}`,
+    matchedChars: 0,
+  }));
   private window = "";
   private timed = false;
   /** What was read that may start an instant or a style, and is said or dropped once that is known. */
@@ -169,7 +171,10 @@ export class LogCutter {
   /** A piece of a line, without instants and styles, that ends no line. */
   private said(piece: string): void {
     this.start = (this.start + piece).slice(0, ERROR_MARK.length);
-    this.told = TOLD_LINE.startsWith(piece, this.told) ? this.told + piece.length : NOT_TOLD;
+    for (const line of this.told) {
+      const goesOn = line.withReturn.startsWith(piece, line.matchedChars);
+      line.matchedChars = goesOn ? line.matchedChars + piece.length : NOT_TOLD;
+    }
     const seen = this.window + piece;
     this.timed = this.timed || seen.includes(TIME_LIMIT_WORDS);
     this.window = seen.slice(-(TIME_LIMIT_WORDS.length - 1));
@@ -183,11 +188,14 @@ export class LogCutter {
       this.atError = `${this.kept}${NEWLINE}`.slice(-LOG_TAIL_CHARS);
     }
     // A carriage return ends a line only together with the newline after it.
-    const told = this.told === COULD_NOT_TELL_LINE.length || (newline && this.told === TOLD_LINE.length);
+    const told = this.told.some(
+      ({ withReturn, matchedChars }) =>
+        matchedChars === withReturn.length - RETURN.length || (newline && matchedChars === withReturn.length),
+    );
     this.blind = this.blind || told;
     if (newline) this.kept = keepEndOfGrowingText(`${this.kept}${NEWLINE}`);
     this.start = "";
-    this.told = 0;
+    for (const line of this.told) line.matchedChars = 0;
     this.window = "";
     this.timed = false;
   }

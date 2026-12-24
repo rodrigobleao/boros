@@ -91,6 +91,11 @@ function gateOf(run: Run): string {
   return clipTo(run.name, MAX_GATE_NAME_CHARS);
 }
 
+function certainChecksFirst(runs: readonly Run[], certain: readonly string[]): Run[] {
+  const isCertain = (run: Run) => certain.includes(gateOf(run));
+  return [...runs.filter(isCertain), ...runs.filter((run) => !isCertain(run))];
+}
+
 /**
  * The refusal of a check, with the end of what it printed up to its failure. The others are named
  * last, where the end of a long detail is kept, so that whoever mends the work knows of them before
@@ -229,7 +234,10 @@ export class GitHubChecks implements RemoteChecks {
     const runs = answeringRunOfEachCheck(every);
     const unpassed = runs.filter((run) => run.status === "completed" && !PASSING.has(run.conclusion ?? ""));
     const dropped = unpassed.filter((run) => NOT_JUDGED.has(run.conclusion ?? ""));
-    const failed = unpassed.filter((run) => !dropped.includes(run));
+    const failed = certainChecksFirst(
+      unpassed.filter((run) => !dropped.includes(run)),
+      look.asked.certain,
+    );
     // A check that failed and said it could tell nothing refuses nothing: the next one may.
     const blind: Run[] = [];
     for (const [index, refused] of failed.entries()) {

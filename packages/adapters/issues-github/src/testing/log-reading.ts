@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import { COULD_NOT_TELL_LINE } from "../constants.ts";
+import { LINES_THAT_TELL_NOTHING } from "../constants.ts";
 import { LOG_TAIL_CHARS, type LogReading } from "../log-tail.ts";
 import { fetchLogOfActionsJob } from "../logs.ts";
 
@@ -23,7 +23,7 @@ export function wholly(log: string): LogReading {
     ranOutOfTime: lines.some(
       (line) => line.startsWith("##[error]") && line.includes("exceeded the maximum execution time"),
     ),
-    couldTellNothing: text.split(/\r?\n/).some((line) => line === COULD_NOT_TELL_LINE),
+    couldTellNothing: text.split(/\r?\n/).some((line) => LINES_THAT_TELL_NOTHING.includes(line)),
   };
 }
 

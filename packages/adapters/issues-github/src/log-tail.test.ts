@@ -1,6 +1,6 @@
 import * as fc from "fast-check";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { COULD_NOT_TELL_LINE } from "./constants.ts";
+import { COULD_NOT_TELL_LINE, IMAGE_NOT_PULLED_LINE } from "./constants.ts";
 import { LOG_TAIL_CHARS } from "./log-tail.ts";
 import { cut, ESC, encoded, everyBytes, streamed, wholly } from "./testing/log-reading.ts";
 
@@ -29,6 +29,8 @@ const PIECE = fc.constantFrom(
   "exceeded the maximum",
   " execution time",
   COULD_NOT_TELL_LINE,
+  IMAGE_NOT_PULLED_LINE,
+  IMAGE_NOT_PULLED_LINE.slice(0, 30),
   "\n",
   "\r\n",
   "\r",
@@ -130,6 +132,13 @@ describe("the log of a check, read as it comes", () => {
       `x${ESC}[0m${COULD_NOT_TELL_LINE}\n`,
       `${"x".repeat(COULD_NOT_TELL_LINE.length)}\n`,
       `${"x".repeat(COULD_NOT_TELL_LINE.length + 1)}\n`,
+      `${IMAGE_NOT_PULLED_LINE}\r`,
+      `${IMAGE_NOT_PULLED_LINE}\rx\n`,
+      `${IMAGE_NOT_PULLED_LINE}.\n`,
+      `${"x".repeat(IMAGE_NOT_PULLED_LINE.length)}\n`,
+      `${"x".repeat(IMAGE_NOT_PULLED_LINE.length + 1)}\n`,
+      `${"x".repeat(IMAGE_NOT_PULLED_LINE.length + 2)}\n`,
+      `${COULD_NOT_TELL_LINE}${IMAGE_NOT_PULLED_LINE}\n`,
     ]) {
       expect(await streamed([encoded(log)])).toEqual(wholly(log));
     }
@@ -140,6 +149,15 @@ describe("the log of a check, read as it comes", () => {
     const bytes = encoded(log);
     for (let at = 0; at <= bytes.length; at++) {
       expect(await streamed(cut(bytes, [at]))).toMatchObject({ ranOutOfTime: true });
+    }
+  });
+
+  it("tells that a check could tell nothing by either line of its own, and by no other", async () => {
+    for (const log of [`${COULD_NOT_TELL_LINE}\n`, `${IMAGE_NOT_PULLED_LINE}\r\n`, IMAGE_NOT_PULLED_LINE]) {
+      expect(await streamed(everyBytes(log, 7))).toMatchObject({ couldTellNothing: true });
+    }
+    for (const log of [`${IMAGE_NOT_PULLED_LINE.slice(0, -1)}\n`, `x${IMAGE_NOT_PULLED_LINE}\n`, "x\n"]) {
+      expect(await streamed(everyBytes(log, 7))).toMatchObject({ couldTellNothing: false });
     }
   });
 });

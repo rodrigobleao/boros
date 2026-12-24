@@ -104,3 +104,49 @@ describe("a check that ran and said it could tell nothing about the change", () 
     expect(changed()).toEqual([]);
   });
 });
+
+const NOT_PULLED = [
+  '2026-12-24T09:44:00.0000000Z Error response from daemon: Head "https://registry-1.docker.io/v2/library/busybox/manifests/sha256:5b0d": unauthorized: incorrect username or password',
+  "2026-12-24T09:44:01.0000000Z The image of the tests could not be pulled, so this check could tell nothing about this change.",
+  "2026-12-24T09:44:02.0000000Z ##[error]Process completed with exit code 1.",
+  "",
+].join("\n");
+
+describe("a check whose image the registry would not give", () => {
+  it("did not judge the change: the question fails, names the check, and nothing is run again", async () => {
+    const opened = await stage.open();
+    const { checks, project, changed } = checksOf(
+      opened,
+      [[failed("verify", 7), passed("static", 3)]],
+      logAt(7, NOT_PULLED),
+    );
+
+    await expect(checks.judge(project, COMMIT)).rejects.toThrow(
+      new Error(`${NOT_JUDGED} the check verify ran and could tell nothing about the change. ${SEEN(7)}`),
+    );
+    expect(changed()).toEqual([]);
+  });
+
+  it("is no certain refusal either, in a job that the project names as certain", async () => {
+    const opened = await stage.open();
+    const { checks, project } = checksOf(
+      opened,
+      [[failed("mutation", 5)]],
+      logAt(5, NOT_PULLED.replaceAll("\n", "\r\n")),
+      {
+        certain: ["mutation"],
+      },
+    );
+
+    await expect(checks.judge(project, COMMIT)).rejects.toThrow(new Error(`${COULD_NOT_TELL} ${SEEN(5)}`));
+  });
+
+  it("is a refusal when the words only start a longer line", async () => {
+    const opened = await stage.open();
+    const log =
+      "The image of the tests could not be pulled, so this check could tell nothing about this change. Or so it seems.\n";
+    const { checks, project } = checksOf(opened, [[failed("verify", 7)]], logAt(7, log));
+
+    expect(await checks.judge(project, COMMIT)).toMatchObject({ kind: "failed", gate: "verify" });
+  });
+});

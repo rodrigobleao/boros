@@ -23,6 +23,7 @@ A file named without a folder is of the forge adapter, `packages/adapters/issues
 The line, as the trunk has it.
 
 - It is `The mutation gate could tell nothing about this change.`, declared once for the adapter (`COULD_NOT_TELL_LINE`, `constants.ts:22`) and written once in the workflow (`verify.yml:62`): the two change together or not at all.
+- A pull of the image of the tests that the registry still refuses after three tries prints a second line of the kind, `IMAGE_NOT_PULLED_LINE`, read the same way (`#2209`).
 - The mutation step prints it when the tool ends with 2, and still ends with 2.
 - A check that failed and whose log holds that line, on a line of its own, refuses nothing and is not run again (`couldTellNothing`, `log-tail.ts:186-187`; `checks.ts:217`).
 - When every check ended and one of them said so, the judgement fails and no attempt is spent (`checks.ts:181`).
