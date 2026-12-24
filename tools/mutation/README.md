@@ -58,7 +58,7 @@ A project may keep that line as a script of its `package.json`:
 | `--since <commit>` | The change is what the folder holds now and that commit would not: committed or not.                       |
 | `--patch <file>`   | The change is the patch in that file, as `git diff` prints one, with paths from the folder of the project. |
 | `--root <folder>`  | The folder of the project, when the tool is started somewhere else.                                        |
-| `--most <n>`       | Tries at most that many wrong changes, spread evenly, and says how many it left out. 600, when not said.   |
+| `--most <n>`       | Tries at most that many wrong changes, spread evenly: leaving some out refuses the work. 600 if not said.  |
 | `--copies <n>`     | How many wrong changes are tried at the same time, each in a copy of the project. Four, when not said.     |
 
 The change is the one of `--patch`, or else the one in the file that the variable `BOROS_PATCH` names,
@@ -196,16 +196,20 @@ wrong change, and two in a small change: with more, the change is refused.
   and it does not touch types.
 - **What it does not try.** Lines that the change did not touch. Tests, declarations of types, what
   `notTried` names, and every file outside `sources`. Code that is not in a `.ts` file. More than 600
-  wrong changes in one round, unless `--most` says otherwise: the rest is counted and said.
+  wrong changes in one round, unless `--most` says otherwise: the rest is counted and said, and a
+  round that left some untried does not pass. A change that only takes lines of code out, and one
+  that touches tests and no code, is tried by nothing, and the result says so for its reviewer.
 - **Which tests count.** Only the tests of the package that the line is in, and of those only the test
   files that run its function. A test of another package that would notice does not count.
 - **A wrong change that does what the right code does** is not noticed by any test. The code is made
   simpler, or the line is excused by hand.
-- **How long it takes.** Every test file of the packages that the change touches runs once, and then
-  each wrong change costs one run of the nearest test file, and one more of the others when that one
-  did not notice. That is minutes for a change of a hundred lines: boros took four for 113 wrong
-  changes to itself. A run on a wrong change that goes on for a minute, and for four times what the
-  same tests took on the right code, is ended and counts as a notice.
+- **How long it takes.** Every test file of the packages that the change touches runs once. Then the
+  tests that load each file run once more on it broken at its top: a file whose tests still pass is
+  named, and none of its wrong changes is tried. Then each wrong change costs one run of the nearest
+  test file, and one more of the others when that one did not notice. That is minutes for a change of
+  a hundred lines: boros took four for 113 wrong changes to itself. A run on a wrong change that goes
+  on for a minute, and for four times what the same tests took on the right code, is ended and counts
+  as a notice, and the result says how many were noticed only that way.
 - **The copies.** The folder of the project is copied up to four times where the system keeps what is
   temporary, and the tests run there at the same time. Tests that share something outside the folder,
   such as a port with a fixed number, get in each other's way: `--copies 1` runs them one at a time.

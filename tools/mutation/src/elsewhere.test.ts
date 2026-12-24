@@ -121,8 +121,9 @@ describe("the mutation tool, on a workspace whose runner breaks once", () => {
     const { status, printed } = gateOn(breakingOnce(starts), ["--copies", "1"]);
     expect(printed.trimEnd().split("\n").at(-1)).toBe(EVERY_ONE);
     expect(status).toBe(0);
-    // Once for the test on the code as it is, once for each of the two wrong changes, and once more for the run that broke.
-    expect(readFileSync(starts, "utf8")).toBe("started\n".repeat(4));
+    // Once for the test on the code as it is, once for it on the file broken at its top, which is the
+    // run that broke and is started once more, and once for each of the two wrong changes.
+    expect(readFileSync(starts, "utf8")).toBe("started\n".repeat(5));
   });
 });
 
@@ -172,7 +173,7 @@ describe("the mutation tool, on a project that it cannot judge", () => {
     expect(gateOn({ ...sample, files, changed: ["src/price.ts", "src/page.tsx"] })).toMatchObject({
       status: 2,
       printed:
-        'Mutation: nothing can be told. The change touches code that this tool does not read: src/page.tsx. It reads TypeScript in files that end in .ts, and nobody would try a wrong change to these. Leave them out under "notTried" in mutation.json, if that is what is meant.\n',
+        "Mutation: nothing can be told. The change touches code that this tool does not read: src/page.tsx. It reads TypeScript in files that end in .ts, and nobody would try a wrong change to these. First move that code into files that end in .ts, so that its lines are tried. Whether code of the project is judged at all is for its owner to say, and not for a change to.\n",
     });
   });
 

@@ -3,8 +3,8 @@ import { join } from "node:path";
 import { isThere } from "./absent.ts";
 import { unobservableIn } from "./marks.ts";
 import { mutantsOf, spread } from "./mutants.ts";
-import type { ChangedLines } from "./patch.ts";
-import type { Target } from "./round.ts";
+import type { Target } from "./outcome.ts";
+import type { ChangedLines, ReadPatch } from "./patch.ts";
 import { named, type Settings } from "./settings.ts";
 import { Reader } from "./source.ts";
 import type { Excused } from "./verdict.ts";
@@ -86,4 +86,26 @@ export function limited(targets: readonly Target[], most: number): Target[] {
   return targets
     .map((target) => ({ ...target, mutants: target.mutants.filter((mutant) => kept.has(mutant)) }))
     .filter((target) => target.mutants.length > 0);
+}
+
+/** What a change does to the code and to the tests, counted apart from the wrong changes it offers. */
+export type Touched = {
+  /** Lines of code that it adds or rewrites. */
+  readonly codeAdded: number;
+  /** Lines of code that it takes out. */
+  readonly codeRemoved: number;
+  /** Test files that it adds, changes or takes out. */
+  readonly testFiles: number;
+};
+
+/** What a change does to the code that is tried and to the tests, as its patch says. */
+export function touchedBy({ added, removed }: ReadPatch, settings: Settings): Touched {
+  const codeAdded = [...added].filter(([file]) => isTried(file, settings));
+  const codeRemoved = [...removed].filter(([file]) => isTried(file, settings));
+  const files = new Set([...added.keys(), ...removed.keys()]);
+  return {
+    codeAdded: codeAdded.reduce((sum, [, lines]) => sum + lines.size, 0),
+    codeRemoved: codeRemoved.reduce((sum, [, count]) => sum + count, 0),
+    testFiles: [...files].filter((file) => named(file, settings.tests)).length,
+  };
 }

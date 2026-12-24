@@ -11,47 +11,12 @@ import {
   TIMEOUT_FACTOR,
   WORKERS_PER_COPY,
 } from "./constants.ts";
-import { changed, type Mutant } from "./mutant.ts";
-import { forget, marked, reached, reachKey } from "./reach.ts";
+import { changed, MODULE, type Mutant } from "./mutant.ts";
+import type { Copy, Failing, Outcome, Passing, Result, Round, Target, Test } from "./outcome.ts";
+import { brokenAtTop, forget, marked, reached, reachKey } from "./reach.ts";
 import type { Settings } from "./settings.ts";
-import { endAll, type Limits, type Runner, runnerOf, runTests } from "./tests.ts";
+import { type Ending, endAll, type Limits, type Runner, runnerOf, runTests } from "./tests.ts";
 import { copyTree, packageOf, testFilesIn } from "./tree.ts";
-
-/** A file whose changed lines are tried, with its text as it is and the wrong changes to make to it. */
-export type Target = {
-  readonly file: string;
-  readonly text: string;
-  readonly mutants: readonly Mutant[];
-};
-
-/**
- * What became of a wrong change: a test failed with it, every test that runs its code passed with
- * it, or no test of its package runs its code at all.
- */
-export type Result = "noticed" | "unnoticed" | "unreached";
-
-export type Outcome = { readonly mutant: Mutant; readonly result: Result };
-
-/** A test file that fails with the code as it is. It can notice nothing, and is left out of the round. */
-export type Failing = { readonly kind: "failing"; readonly file: string; readonly output: string };
-
-export type Round = {
-  readonly outcomes: readonly Outcome[];
-  readonly failing: readonly Failing[];
-};
-
-/** A test file of a package, and how the tests of that package are run. */
-type Test = { readonly file: string; readonly inPackage: string; readonly runner: Runner };
-
-/** A test file that passes with the code as it is: how long it takes, and which scopes of the tried files it runs. */
-type Passing = Test & {
-  readonly kind: "passing";
-  readonly ms: number;
-  readonly reached: ReadonlySet<string>;
-};
-
-/** A copy of the repository to try changes in, and the file where its marked code says what ran. */
-type Copy = { readonly dir: string; readonly marks: string };
 
 const TEMP_PREFIX = "boros-mutation-";
 
@@ -197,21 +162,27 @@ export class RunnerBroke extends Error {
 }
 
 /**
- * Whether test files notice the wrong change that the copy holds. A runner that could not run says
- * nothing of the change: it is started once more, and when it breaks again the round is over. Taking
- * that for a notice would let every wrong change through on a machine where the runner is broken.
+ * How test files end on what the copy holds: they pass, a test fails, or they had to be ended. A
+ * runner that could not run says nothing of the change: it is started once more, and when it breaks
+ * again the round is over. Taking that for a notice would let every wrong change through on a
+ * machine where the runner is broken.
  */
 async function notice(
   copy: Copy,
   tests: readonly Passing[],
   limits: Limits,
   runner: Runner,
-): Promise<boolean> {
+): Promise<Exclude<Ending, "broke">> {
   const files = tests.map((test) => test.file);
   const first = await runTests(copy.dir, files, limits, runner);
   const run = first.ending === "broke" ? await runTests(copy.dir, files, limits, runner) : first;
   if (run.ending === "broke") throw new RunnerBroke(run.output);
-  return run.ending !== "passed";
+  return run.ending;
+}
+
+/** What a run that did not pass says of a wrong change: a test noticed it, or only the time did. */
+function noticedBy(ending: "failed" | "timed out"): Result {
+  return ending === "timed out" ? "timed out" : "noticed";
 }
 
 /**
@@ -231,11 +202,12 @@ async function tryOne(
   writeFileSync(path, changed(text, mutant));
   try {
     // The test files of one wrong change are of one package, and so are all run as the first one is.
-    if (await notice(copy, [first], limitsFor([first], 1, patience), first.runner)) return "noticed";
+    const nearest = await notice(copy, [first], limitsFor([first], 1, patience), first.runner);
+    if (nearest !== "passed") return noticedBy(nearest);
     if (others.length === 0) return "unnoticed";
     const limits = limitsFor(others, WORKERS_PER_COPY, patience);
-    const noticed = await notice(copy, others, limits, first.runner);
-    return noticed ? "noticed" : "unnoticed";
+    const rest = await notice(copy, others, limits, first.runner);
+    return rest === "passed" ? "unnoticed" : noticedBy(rest);
   } finally {
     writeFileSync(path, text);
   }
@@ -253,8 +225,40 @@ function testsFor({ mutant, index, inPackage }: Wrong, passing: readonly Passing
     .sort((one, other) => near(other) - near(one) || one.ms - other.ms);
 }
 
+/**
+ * The files that some test loads and that no such test fails for, even when the file is broken at
+ * its top. No wrong change to such a file can be noticed, and trying them would only take time.
+ */
+async function unheldOf(root: string, targets: readonly Target[], trial: Trial): Promise<Set<string>> {
+  const { copies, passing, patience } = trial;
+  const controls = targets.flatMap((target, index) => {
+    const inPackage = packageOf(root, target.file);
+    const loading = passing.filter(
+      (test) => test.inPackage === inPackage && test.reached.has(reachKey(index, MODULE)),
+    );
+    const [first] = loading;
+    return first ? [{ target, loading, runner: first.runner }] : [];
+  });
+  const unheld = await inTurns(controls, copies, async ({ target, loading, runner }, copy) => {
+    const path = join(copy.dir, target.file);
+    writeFileSync(path, brokenAtTop(target.text));
+    try {
+      const ending = await notice(copy, loading, limitsFor(loading, WORKERS_PER_COPY, patience), runner);
+      return ending === "passed" ? [target.file] : [];
+    } finally {
+      writeFileSync(path, target.text);
+    }
+  });
+  return new Set(unheld.flat());
+}
+
 /** Tries each wrong change of the targets alone, against the test files that could notice it. */
-async function wrongRound(root: string, targets: readonly Target[], trial: Trial): Promise<Outcome[]> {
+async function wrongRound(
+  root: string,
+  targets: readonly Target[],
+  trial: Trial,
+  unheld: ReadonlySet<string>,
+): Promise<Outcome[]> {
   const { copies, passing, patience, say } = trial;
   const wrongs = targets.flatMap((target, index) => {
     const inPackage = packageOf(root, target.file);
@@ -263,8 +267,11 @@ async function wrongRound(root: string, targets: readonly Target[], trial: Trial
   let tried = 0;
   return inTurns(wrongs, copies, async (wrong, copy) => {
     const { mutant } = wrong;
-    const result = await tryOne(copy, wrong, testsFor(wrong, passing), patience);
-    if (result !== "noticed") say(`Not noticed: ${mutant.file}:${mutant.line} ${mutant.shown}`);
+    const result = unheld.has(mutant.file)
+      ? "unheld"
+      : await tryOne(copy, wrong, testsFor(wrong, passing), patience);
+    if (result === "unnoticed" || result === "unreached")
+      say(`Not noticed: ${mutant.file}:${mutant.line} ${mutant.shown}`);
     tried += 1;
     if (tried % PROGRESS_EVERY === 0) say(`Tried ${tried} of ${wrongs.length} wrong changes.`);
     return { mutant, result };
@@ -312,8 +319,12 @@ export async function tryAll(root: string, targets: readonly Target[], ways: Way
     const plain = await plainRound(targets, copies, tests);
     const passing = plain.filter((test) => test.kind === "passing");
     const failing = plain.filter((test) => test.kind === "failing");
-    const outcomes = await wrongRound(root, targets, { copies, passing, patience, say });
-    return { outcomes, failing };
+    const trial = { copies, passing, patience, say };
+    const unheld = await unheldOf(root, targets, trial);
+    for (const file of unheld)
+      say(`No test fails when ${file} is broken at its top: its wrong changes are not tried.`);
+    const outcomes = await wrongRound(root, targets, trial, unheld);
+    return { outcomes, failing, unheld: [...unheld] };
   } finally {
     for (const signal of STOPS) process.removeListener(signal, stop);
     rmSync(home, { recursive: true, force: true });

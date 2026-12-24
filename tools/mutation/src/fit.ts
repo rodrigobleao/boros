@@ -25,7 +25,7 @@ export function refuseUnfit(root: string, settings: Settings, changed: readonly 
   const notRead = changed.filter((file) => isNotRead(file, settings));
   if (notRead.length > 0) {
     throw new Error(
-      `The change touches code that this tool does not read: ${notRead.join(BETWEEN)}. It reads TypeScript in files that end in .ts, and nobody would try a wrong change to these. Leave them out under "notTried" in ${SETTINGS_FILE}, if that is what is meant.`,
+      `The change touches code that this tool does not read: ${notRead.join(BETWEEN)}. It reads TypeScript in files that end in .ts, and nobody would try a wrong change to these. First move that code into files that end in .ts, so that its lines are tried. Whether code of the project is judged at all is for its owner to say, and not for a change to.`,
     );
   }
 }

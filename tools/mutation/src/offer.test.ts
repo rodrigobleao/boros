@@ -9,8 +9,9 @@ import {
   limited,
   type Offered,
   offeredIn as offeredOf,
+  touchedBy,
 } from "./offer.ts";
-import { type ChangedLines, changedLines } from "./patch.ts";
+import { type ChangedLines, changedLines, readPatch } from "./patch.ts";
 import { settingsOf } from "./settings.ts";
 import { addingAll, HERE, writeIn } from "./testing/shop.ts";
 
@@ -191,5 +192,28 @@ describe("a file of a change that cannot be looked at", () => {
     } finally {
       rmSync(looped, { recursive: true, force: true });
     }
+  });
+});
+
+describe("what a change touches", () => {
+  const removing = (file: string, count: number) =>
+    `--- a/${file}\n+++ b/${file}\n@@ -1,${count + 1} +1 @@\n keep\n${"-gone\n".repeat(count)}`;
+
+  it("counts the lines of code it adds and takes out, and the test files it touches, apart from all else", () => {
+    const patch = [
+      addingAll("packages/shop/src/alpha.ts", "a();\nb();\n"),
+      removing("packages/shop/src/clock.ts", 3),
+      removing("packages/shop/src/gone.ts", 2),
+      addingAll("packages/shop/src/alpha.test.ts", "x\n"),
+      removing("packages/shop/src/clock.test.ts", 1),
+      addingAll("README.md", "words\n"),
+      removing("docs/old.md", 4),
+      removing("packages/shop/src/testing/help.ts", 5),
+    ].join("");
+    expect(touchedBy(readPatch(patch), SETTINGS)).toEqual({ codeAdded: 2, codeRemoved: 5, testFiles: 2 });
+  });
+
+  it("is nothing for no change", () => {
+    expect(touchedBy(readPatch(""), SETTINGS)).toEqual({ codeAdded: 0, codeRemoved: 0, testFiles: 0 });
   });
 });

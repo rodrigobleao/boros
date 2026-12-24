@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { MODULE } from "./mutant.ts";
-import { forget, marked, reached, reachKey } from "./reach.ts";
+import { brokenAtTop, forget, marked, reached, reachKey } from "./reach.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "boros-reach-"));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
@@ -141,5 +141,29 @@ describe("the marks of a run that cannot be read", () => {
     writeFileSync(join(folder, "a-file"), "");
 
     expect(reached(join(folder, "a-file", "marks"))).toEqual(new Set());
+  });
+});
+
+describe("a file broken at its top", () => {
+  it("fails as soon as it is loaded, saying why, before any line of its own runs", () => {
+    writeFileSync(join(folder, "broken.mjs"), brokenAtTop('console.log("ran");\nexport const a = 1;'));
+    const program =
+      'import("./broken.mjs").then(() => console.log("loaded"), (error) => console.log(error.message));';
+    writeFileSync(join(folder, "broken-main.mjs"), program);
+    const printed = execFileSync(process.execPath, [join(folder, "broken-main.mjs")], { encoding: "utf8" });
+    expect(printed).toBe(
+      "boros-mutation: this file is broken at its top, and a test that loads it has to fail\n",
+    );
+  });
+
+  it("keeps its lines where they were, and the first one first when the system runs the file by it", () => {
+    expect(brokenAtTop("a();\nb();").split("\n")).toEqual([
+      'throw new Error("boros-mutation: this file is broken at its top, and a test that loads it has to fail"); a();',
+      "b();",
+    ]);
+    const [first, second] = brokenAtTop("#!/usr/bin/env node\na();").split("\n");
+    expect(first).toBe("#!/usr/bin/env node");
+    expect(second?.startsWith('throw new Error("boros-mutation:')).toBe(true);
+    expect(second?.endsWith(" a();")).toBe(true);
   });
 });

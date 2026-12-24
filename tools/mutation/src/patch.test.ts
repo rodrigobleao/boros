@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changedLines } from "./patch.ts";
+import { changedLines, readPatch } from "./patch.ts";
 
 /** What a patch changes, as plain values: each file with its lines in rising order. */
 function read(patch: string): Record<string, number[]> {
@@ -149,5 +149,90 @@ diff --git a/logo.png b/logo.png
 +y
 `;
     expect(read(patch)).toEqual({ "a.ts": [1] });
+  });
+});
+
+/** How many lines a patch takes out of each file, by the name the file had. */
+function removedBy(patch: string): Record<string, number> {
+  return Object.fromEntries(readPatch(patch).removed);
+}
+
+describe("the lines that a patch takes out", () => {
+  it("are counted for each file by the name it had, also for a file that the change removes", () => {
+    const patch = `diff --git a/a.ts b/a.ts
+--- a/a.ts
++++ b/a.ts
+@@ -3,2 +3 @@
+-old
+-older
++new
+diff --git a/gone.ts b/gone.ts
+deleted file mode 100644
+--- a/gone.ts
++++ /dev/null
+@@ -1,2 +0,0 @@
+-one
+-two
+diff --git a/old/name.ts b/new/name.ts
+--- a/old/name.ts
++++ b/new/name.ts
+@@ -4,3 +4,2 @@
+ keep
+-before
+ keep
+`;
+    expect(removedBy(patch)).toEqual({ "a.ts": 2, "gone.ts": 2, "old/name.ts": 1 });
+    expect(readPatch(patch).added).toEqual(changedLines(patch));
+    expect(read(patch)).toEqual({ "a.ts": [3] });
+  });
+
+  it("are counted to the end of a group that ends in them, and in a group of one line that leaves its count out", () => {
+    const patch = `--- a/first.ts
++++ b/first.ts
+@@ -1,4 +1,2 @@
+ keep
++added
+-gone
+-gone too
+-+++ b/not-a-file.ts
+--- a/second.ts
++++ b/second.ts
+@@ -7 +6,0 @@
+-only this
+--- a/third.ts
++++ b/third.ts
+@@ -2,3 +2,2 @@
+ keep
+-gone
+ keep
+`;
+    expect(removedBy(patch)).toEqual({ "first.ts": 3, "second.ts": 1, "third.ts": 1 });
+    expect(read(patch)).toEqual({ "first.ts": [2] });
+  });
+
+  it("are given to no file when the part about a file names none, and to none of the file before it", () => {
+    const patch = `diff --git a/a.ts b/a.ts
+--- a/a.ts
++++ b/a.ts
+@@ -1 +1 @@
+-old
++new
+diff --git a/logo.png b/logo.png
+@@ -5 +5 @@
+-x
++y
+`;
+    expect(removedBy(patch)).toEqual({ "a.ts": 1 });
+  });
+
+  it("are counted from the line that starts a group, and not from one that only holds its marks further on", () => {
+    const patch = "--- a/a.ts\n+++ b/a.ts\nnote @@ -1 +7,2 @@\n@@ -1 +1 @@\n-old\n+new\n";
+    expect(read(patch)).toEqual({ "a.ts": [1] });
+    expect(removedBy(patch)).toEqual({ "a.ts": 1 });
+  });
+
+  it("are none in a patch that only adds, and none in no patch at all", () => {
+    expect(removedBy("--- /dev/null\n+++ b/new.ts\n@@ -0,0 +1 @@\n+line\n")).toEqual({});
+    expect(removedBy("")).toEqual({});
   });
 });

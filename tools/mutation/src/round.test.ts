@@ -3,8 +3,9 @@ import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { offeredIn } from "./offer.ts";
+import type { Round } from "./outcome.ts";
 import { changedLines } from "./patch.ts";
-import { type Round, tryAll, type Ways } from "./round.ts";
+import { tryAll, type Ways } from "./round.ts";
 import { settingsOf } from "./settings.ts";
 import { addingAll, makeBare, makeShop, namesCode, namesTest, PRICE, PRICE_TEST } from "./testing/shop.ts";
 import { verdictOf } from "./verdict.ts";
@@ -175,7 +176,7 @@ it("fails ${failures} times, and holds the name after that", () => {
     expect(resultsOf(afterTwo)).toEqual({ [HELD]: "unreached" });
   });
 
-  it("counts a test that never ends on a wrong change as one that noticed it", async () => {
+  it("counts a test that never ends on a wrong change as one that noticed it, by running out of time", async () => {
     const waits = `export function shipsFree(total: number): boolean {
   let left = total;
   while (left > 100) left -= 100;
@@ -190,7 +191,8 @@ it("ships for free at a round hundred", () => { expect(shipsFree(300)).toBe(true
     const { round } = await roundIn(root, { patience: { leastMs: 2_000, times: 4 } });
 
     // With the step left out, the loop goes round for ever. The run is ended, and that is a notice.
-    expect(resultsOf(round)["3 `left -= 100;` left out"]).toBe("noticed");
+    expect(resultsOf(round)["3 `left -= 100;` left out"]).toBe("timed out");
+    expect(resultsOf(round)["4 `left === 100` with `!==` for `===`"]).toBe("noticed");
   });
 
   it("judges each wrong change on its own text, also right after another of the same size in the same copy", async () => {

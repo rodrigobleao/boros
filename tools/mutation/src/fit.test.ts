@@ -66,7 +66,7 @@ describe("a change that the tool cannot judge", () => {
     ];
     expect(() => refuseUnfit(root, SETTINGS, changed)).toThrow(
       new Error(
-        'The change touches code that this tool does not read: src/page.tsx, lib/old.js, lib/older.cjs, src/new.mts. It reads TypeScript in files that end in .ts, and nobody would try a wrong change to these. Leave them out under "notTried" in mutation.json, if that is what is meant.',
+        "The change touches code that this tool does not read: src/page.tsx, lib/old.js, lib/older.cjs, src/new.mts. It reads TypeScript in files that end in .ts, and nobody would try a wrong change to these. First move that code into files that end in .ts, so that its lines are tried. Whether code of the project is judged at all is for its owner to say, and not for a change to.",
       ),
     );
   });
