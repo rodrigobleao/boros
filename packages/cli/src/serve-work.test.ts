@@ -137,6 +137,33 @@ describe("a boros that serves", () => {
     expect(inbox.readings).toBe(read);
   });
 
+  it("is closed only once the reading under way has ended, after it listens no more", async () => {
+    const inbox = new FakeInbox();
+    inbox.ask(TEST_PROJECT, waitingRequest(1, "Sell maps"));
+    const held = Promise.withResolvers<void>();
+    inbox.onAcknowledge = () => held.promise;
+    const open = await serve(testApplication({ inbox, clock: CLOCK }), dataDir, access, "127.0.0.1:0");
+    serving = open;
+    await until(() => inbox.acknowledgements.length === 1);
+
+    let closed = false;
+    const closing = open.close().then(() => {
+      closed = true;
+      return [...inbox.written];
+    });
+    serving = undefined;
+    const listening = () =>
+      fetch(`${open.url}/healthz`).then(
+        () => true,
+        () => false,
+      );
+    for (let poll = 0; poll < POLLS && (await listening()); poll++) await sleep(POLL_MS);
+    expect(await listening()).toBe(false);
+    expect(closed).toBe(false);
+    held.resolve();
+    expect(await closing).toEqual(["asked-1"]);
+  });
+
   it("works on what a later look asked of a project by itself, and looks no more once it is closed", async () => {
     const parked = "parked: broken, attempts_exhausted, 1 time. The last time: The gate tests failed.";
     const { app, asked } = await measured({ perDay: 6, open: 1 }, [proposal("one", [parked])]);

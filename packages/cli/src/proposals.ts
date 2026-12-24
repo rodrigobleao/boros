@@ -1,6 +1,6 @@
 import { type Application, propose, saidBy } from "@boros/application";
 import { MINUTES_PER_HOUR, MS_PER_MINUTE } from "@boros/kernel";
-import { atAPace, inTheProject } from "./readings.ts";
+import { atAPace, inTheProject, type Paced } from "./readings.ts";
 
 /**
  * How often boros looks at the work of its projects while it serves, to propose what to improve. A
@@ -41,7 +41,7 @@ export class Proposals {
   }
 
   /** Looks now, and again each time so long has passed since the last look ended, until it is stopped. */
-  every(everyMs: number, onOpened: () => void): { stop(): void } {
+  every(everyMs: number, onOpened: () => void): Paced {
     return atAPace(this.app.troubles, THE_PROPOSALS, () => this.propose(), { everyMs, onOpened });
   }
 }

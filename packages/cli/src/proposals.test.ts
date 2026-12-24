@@ -88,7 +88,7 @@ describe("looks at a pace", () => {
     expect(told).toBe(1);
     expect(asked()).toHaveLength(1);
 
-    pace.stop();
+    void pace.stop();
     await vi.advanceTimersByTimeAsync(10_000);
     expect(troubles.told).toHaveLength(6);
   });

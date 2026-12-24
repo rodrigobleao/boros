@@ -10,7 +10,7 @@ import {
 } from "@boros/application/testing";
 import { MAX_TIMER_DELAY_MS, MS_PER_DAY } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { READING_EVERY_MS, Readings } from "./readings.ts";
+import { atAPace, READING_EVERY_MS, Readings } from "./readings.ts";
 import { TroublesSaidOnce } from "./troubles.ts";
 
 const BLOG = ProjectConfigSchema.parse({ ...TEST_PROJECT, id: "blog" });
@@ -108,7 +108,7 @@ describe("readings at a pace", () => {
     expect(inbox.readings).toBe(4);
     await vi.advanceTimersByTimeAsync(2_000);
     expect(inbox.readings).toBe(8);
-    pace.stop();
+    void pace.stop();
   });
 
   it("with a pace longer than a timer of Node can hold, come again once the cap has passed, not at once", async () => {
@@ -123,7 +123,7 @@ describe("readings at a pace", () => {
     expect(inbox.readings).toBe(2);
     await vi.advanceTimersByTimeAsync(1);
     expect(inbox.readings).toBe(4);
-    pace.stop();
+    void pace.stop();
   });
 
   it("tell that streams were opened when a reading opened some, and only then", async () => {
@@ -140,14 +140,14 @@ describe("readings at a pace", () => {
     expect(told).toBe(1);
     await vi.advanceTimersByTimeAsync(3_000);
     expect(told).toBe(1);
-    pace.stop();
+    void pace.stop();
   });
 
   it("end when they are stopped: nothing is read after that", async () => {
     const { inbox, readings } = staged();
     const pace = readings.every(1_000, () => {});
     await vi.advanceTimersByTimeAsync(1_000);
-    pace.stop();
+    void pace.stop();
     const read = inbox.readings;
     inbox.ask(TEST_PROJECT, books);
     await vi.advanceTimersByTimeAsync(10_000);
@@ -168,7 +168,7 @@ describe("readings at a pace", () => {
       told += 1;
     });
     await vi.advanceTimersByTimeAsync(0);
-    pace.stop();
+    void pace.stop();
     release();
     await vi.advanceTimersByTimeAsync(10_000);
 
@@ -204,7 +204,7 @@ describe("readings at a pace", () => {
       broken = false;
       await vi.advanceTimersByTimeAsync(1_000);
       expect(told).toBe(1);
-      pace.stop();
+      void pace.stop();
     },
   );
 
@@ -217,7 +217,7 @@ describe("readings at a pace", () => {
     const app = { ...testApplication({ inbox, troubles }), projects: directoryOf(TEST_PROJECT, BLOG) };
     const pace = new Readings(app).every(1_000, () => {});
     await vi.advanceTimersByTimeAsync(0);
-    pace.stop();
+    void pace.stop();
 
     expect(troubles.told).toEqual([
       { about: "what is asked of the project shop", wrong: [`In the project shop: ${AWAY}`] },
@@ -243,7 +243,7 @@ describe("readings at a pace", () => {
     broken = true;
     await vi.advanceTimersByTimeAsync(2_000);
     expect(said).toEqual(["locked", "locked"]);
-    pace.stop();
+    void pace.stop();
   });
 
   it("say nothing of a reading that failed after they were stopped", async () => {
@@ -259,10 +259,38 @@ describe("readings at a pace", () => {
     };
     const pace = new Readings({ ...app, store }).every(1_000, () => {});
     await vi.advanceTimersByTimeAsync(0);
-    pace.stop();
+    void pace.stop();
     fail("The database was closed.");
     await vi.advanceTimersByTimeAsync(10_000);
 
     expect(said).toEqual([]);
+  });
+});
+
+describe("a pace that is stopped during a round", () => {
+  it("is over only once that round has ended, and no other round starts", async () => {
+    const held = Promise.withResolvers<void>();
+    let rounds = 0;
+    let ended = false;
+    const once = async (): Promise<number> => {
+      rounds += 1;
+      await held.promise;
+      ended = true;
+      return 1;
+    };
+    let told = 0;
+    const pace = atAPace(new RecordedTroubles(), "the rounds", once, {
+      everyMs: 1_000,
+      onOpened: () => {
+        told += 1;
+      },
+    });
+
+    const stopped = pace.stop().then(() => ({ ended, rounds }));
+    held.resolve();
+
+    expect(await stopped).toEqual({ ended: true, rounds: 1 });
+    expect(told).toBe(0);
+    expect(rounds).toBe(1);
   });
 });

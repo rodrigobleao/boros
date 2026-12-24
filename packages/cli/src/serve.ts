@@ -79,11 +79,13 @@ export function addressOf(listen: string): { readonly host: string; readonly por
 }
 
 /**
- * Serves the API and works, as the one boros of a data folder, until it is closed. The work that
- * was under way goes on in its own processes, and the next boros finds it again. What is asked of
+ * Serves the API and works, as the one boros of a data folder, until it is closed. What is asked of
  * the projects outside boros is read when it starts and then every `readingEveryMs`, and what
  * boros asks of them by itself is looked for when it starts and then every `proposingEveryMs`. The
  * streams that stopped for long give the folders of their workspaces back while nothing works.
+ * Closing ends once the reading and the look under way have ended, so nothing asks the projects or
+ * the inbox after it. It does not wait for a run under way: a run is a job that outlives boros, goes
+ * on in its own processes, and the next boros finds it again.
  */
 export async function serve(
   app: Application,
@@ -123,12 +125,14 @@ export async function serve(
       door.resolve({
         url,
         close: async () => {
-          readings.stop();
-          proposals.stop();
+          const ended = Promise.all([readings.stop(), proposals.stop()]);
           wakes.close();
           server.closeAllConnections();
-          await new Promise((resolve) => server.close(resolve));
-          lock.release();
+          try {
+            await Promise.all([ended, new Promise((resolve) => server.close(resolve))]);
+          } finally {
+            lock.release();
+          }
         },
       });
     },

@@ -22,6 +22,12 @@ export function inTheProject(project: { readonly id: string }, problem: string):
 export type Pace = { readonly everyMs: number; readonly onOpened: () => void };
 
 /**
+ * Rounds that come at a pace. `stop` ends the pace at once, and answers a promise that settles once
+ * the round under way has ended, or at once when none is: after that, no round runs and no timer is left.
+ */
+export type Paced = { stop(): Promise<void> };
+
+/**
  * Does a round now, and again each time so long has passed since the last one ended: one round at
  * a time, until it is stopped. A round answers how many streams it opened. One that fails outright
  * stops nothing: what it said is told as a trouble of `about`, and the next round comes all the same.
@@ -31,9 +37,14 @@ export function atAPace(
   about: string,
   once: () => Promise<number>,
   { everyMs, onOpened }: Pace,
-): { stop(): void } {
+): Paced {
   let timer: NodeJS.Timeout | undefined;
   let stopped = false;
+  // The last round that started: once it has ended, a stopped pace does nothing more.
+  let last: Promise<void>;
+  const start = (): void => {
+    last = round();
+  };
   const round = async (): Promise<void> => {
     const wrong: string[] = [];
     const opened = await once().catch((failure: unknown) => {
@@ -43,13 +54,14 @@ export function atAPace(
     if (stopped) return;
     troubles.tell(about, wrong);
     if (opened > 0) onOpened();
-    timer = setTimeout(() => void round(), timerDelayMs(everyMs));
+    timer = setTimeout(start, timerDelayMs(everyMs));
   };
-  void round();
+  start();
   return {
     stop: () => {
       stopped = true;
       clearTimeout(timer);
+      return last;
     },
   };
 }
@@ -83,7 +95,7 @@ export class Readings {
    * a time, until it is stopped. `onOpened` is told when a reading opened streams, so that the
    * work on them starts.
    */
-  every(everyMs: number, onOpened: () => void): { stop(): void } {
+  every(everyMs: number, onOpened: () => void): Paced {
     return atAPace(this.app.troubles, THE_READINGS, () => this.read(), { everyMs, onOpened });
   }
 }
