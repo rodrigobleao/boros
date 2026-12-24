@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { MICRO_USD_PER_USD } from "../shared/units.ts";
 import { RiskSchema, TierSchema } from "../work/risk.ts";
-import { type Route, RouteSchema } from "../work/run.ts";
+import { RouteSchema } from "../work/run.ts";
+import { BackupSchema, WorkspacesSchema } from "./upkeep.ts";
 
 const MIN_ATTEMPTS_PER_STEP = 1;
 
@@ -119,17 +120,6 @@ const DEFAULT_REPLANS = 1;
 
 /** A second new plan would be a third reading of the same request, and that is for whoever asked. */
 const MAX_REPLANS = 1;
-
-const MIN_SHELVE_DAYS = 0;
-
-/**
- * A stream that someone means to take up again is taken up within days. After three it is waiting for
- * a decision, and the packages installed in its folder, most of a gigabyte, are made again by the setup.
- */
-const DEFAULT_SHELVE_DAYS = 3;
-
-/** A year. A folder kept longer than this is kept for ever, which zero already says. */
-const MAX_SHELVE_DAYS = 365;
 
 const GatesSchema = z
   .strictObject({
@@ -257,16 +247,6 @@ const QuotaSchema = z
   })
   .readonly();
 
-const WorkspacesSchema = z
-  .strictObject({
-    /**
-     * After how many days a parked stream gives the folder of its workspace back. What the folder held
-     * is kept in the repository, and comes back when the stream is taken up again. Zero never does it.
-     */
-    shelveAfterDays: z.number().int().min(MIN_SHELVE_DAYS).max(MAX_SHELVE_DAYS).default(DEFAULT_SHELVE_DAYS),
-  })
-  .readonly();
-
 /**
  * What the owner may tune without programming. Every value has a declared range, and boros stays
  * correct for any value inside it. A key that is not declared here is refused, so a typing mistake
@@ -297,38 +277,10 @@ export const PolicySchema = z
     review: ReviewSchema.default(ReviewSchema.parse({})),
     replan: ReplanSchema.default(ReplanSchema.parse({})),
     workspaces: WorkspacesSchema.default(WorkspacesSchema.parse({})),
+    backup: BackupSchema.default(BackupSchema.parse({})),
   })
   .readonly();
 export type Policy = z.infer<typeof PolicySchema>;
-
-/** Whose hands a stream is in: the ones it was handed to when its usual route could not finish a step. */
-export type Hands = { readonly rescued: boolean; readonly contender: number | undefined };
-
-/**
- * Who carries out a run of a step: the usual route, the rescue once the stream was handed to it, or
- * the contender that took it after the rescue.
- */
-export function routeOf(policy: Policy, hands: Hands): Route {
-  const { implement, rescue, compete } = policy.routes;
-  // No place is the place of a stream that no contender holds, or of one whose contender the policy no longer names.
-  const contender = compete.find((_, place) => place === hands.contender);
-  return contender ?? (hands.rescued ? (rescue ?? implement) : implement);
-}
-
-/** Who plans a stream: the route named for it, or the one that implements when there is no other. */
-export function plannerOf(policy: Policy): Route {
-  return policy.routes.plan ?? policy.routes.implement;
-}
-
-/** Who proposes what boros improves by itself: the route named for it, or whoever plans when there is no other. */
-export function proposerOf(policy: Policy): Route {
-  return policy.routes.propose ?? plannerOf(policy);
-}
-
-/** Who reviews a change: the route named for it, or the one that implements when there is no other. */
-export function reviewerOf(policy: Policy): Route {
-  return policy.routes.review ?? policy.routes.implement;
-}
 
 /** What a stream may spend, in the unit that usage is counted in. */
 export function streamBudgetMicroUsd(policy: Policy): number {

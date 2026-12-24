@@ -1,4 +1,5 @@
-import { type Policy, plannerOf, routeOf } from "../policy/policy.ts";
+import type { Policy } from "../policy/policy.ts";
+import { plannerOf, routeOf } from "../policy/routes.ts";
 import type { StreamId } from "../shared/ids.ts";
 import type { Instant } from "../shared/instant.ts";
 import type { RuntimeName } from "../work/run.ts";

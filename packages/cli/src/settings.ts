@@ -4,7 +4,7 @@ import { type Isolation, IsolationSchema, overlap } from "@boros/application";
 import { type Policy, PolicySchema } from "@boros/kernel";
 import { parse } from "yaml";
 import { z } from "zod";
-import { DATABASE_FILE, POLICY_FILE } from "./constants.ts";
+import { BACKUPS_FOLDER, DATABASE_FILE, POLICY_FILE } from "./constants.ts";
 
 /**
  * Who carries out the work when the policy file does not say. The entry point is the one place that
@@ -76,11 +76,15 @@ export function loadSettings(dataDir: string, named?: string): Settings {
   return settingsFrom(parse(readFileSync(file, "utf8")));
 }
 
-/** What no run on this machine may read, whatever the policy says: secrets, private folders, the database. */
+/**
+ * What no run on this machine may read, whatever the policy says: secrets, private folders, the
+ * database, and the copies of the database that boros keeps in its folder of backups.
+ */
 export function deniedOnThisMachine(home: string, dataDir: string): string[] {
   return [
     ...[...SECRETS_AT_HOME, ...PRIVATE_AT_HOME].map((name) => join(home, name)),
     ...DATABASE_SIDE_FILES.map((suffix) => join(dataDir, `${DATABASE_FILE}${suffix}`)),
+    join(dataDir, BACKUPS_FOLDER),
   ];
 }
 

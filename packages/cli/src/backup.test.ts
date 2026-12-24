@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { InstantSchema } from "@boros/kernel";
 import { commitAt, fileAt } from "@boros/workspace-git/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { backup, rehearse, restore } from "./backup.ts";
@@ -36,14 +37,18 @@ async function workDone(): Promise<string[]> {
 
 const copyAt = () => join(installed.folder, "backup");
 
+/** The time that the clock of the application gives when a backup is made. */
+const MADE_AT = InstantSchema.parse(Date.UTC(2026, 11, 23, 9));
+
 describe("a backup", () => {
   it(
     "holds the database and the repository, and says what is in it",
     async () => {
       await workDone();
-      const manifest = await backup(installed.dataDir, [installed.project], copyAt());
+      const manifest = await backup(installed.dataDir, [installed.project], copyAt(), MADE_AT);
 
       expect(manifest).toMatchObject({
+        madeAt: "2026-12-23T09:00:00.000Z",
         streams: 2,
         repositories: [{ project: "shop", file: "shop.bundle" }],
       });
@@ -58,7 +63,7 @@ describe("a backup", () => {
     "passes its rehearsal: it is restored aside, read by this program, and its merged work is in the trunk",
     async () => {
       await workDone();
-      await backup(installed.dataDir, [installed.project], copyAt());
+      await backup(installed.dataDir, [installed.project], copyAt(), MADE_AT);
       expect(await rehearse(copyAt(), trunks)).toMatchObject({ streams: 2, merged: 1, problems: [] });
     },
     TIMEOUT_MS,
@@ -68,12 +73,14 @@ describe("a backup", () => {
     "is refused where a backup already is, and where there is nothing to back up",
     async () => {
       await workDone();
-      await backup(installed.dataDir, [installed.project], copyAt());
-      await expect(backup(installed.dataDir, [installed.project], copyAt())).rejects.toThrow("is not empty");
-      const empty = join(installed.folder, "no-data");
-      await expect(backup(empty, [installed.project], join(installed.folder, "other"))).rejects.toThrow(
-        "no database",
+      await backup(installed.dataDir, [installed.project], copyAt(), MADE_AT);
+      await expect(backup(installed.dataDir, [installed.project], copyAt(), MADE_AT)).rejects.toThrow(
+        "is not empty",
       );
+      const empty = join(installed.folder, "no-data");
+      await expect(
+        backup(empty, [installed.project], join(installed.folder, "other"), MADE_AT),
+      ).rejects.toThrow("no database");
     },
     TIMEOUT_MS,
   );
@@ -84,7 +91,7 @@ describe("the rehearsal of a backup", () => {
     "finds a file that was damaged after the backup",
     async () => {
       await workDone();
-      await backup(installed.dataDir, [installed.project], copyAt());
+      await backup(installed.dataDir, [installed.project], copyAt(), MADE_AT);
       appendFileSync(join(copyAt(), "shop.bundle"), "noise");
 
       const { problems } = await rehearse(copyAt(), trunks);
@@ -97,7 +104,7 @@ describe("the rehearsal of a backup", () => {
     "finds a repository that does not hold the work that the database says was merged",
     async () => {
       await workDone();
-      const manifest = await backup(installed.dataDir, [installed.project], copyAt());
+      const manifest = await backup(installed.dataDir, [installed.project], copyAt(), MADE_AT);
       // The backup of a repository from before the work, passed off as the one of this backup.
       const stale = join(installed.folder, "stale");
       const { repository } = installed.project;
@@ -145,10 +152,15 @@ describe("a backup of a database that holds an event this program cannot read", 
     "is made all the same, and its rehearsal names the stream: its work is no longer known to be in the trunk",
     async () => {
       await workDone();
-      const whole = await backup(installed.dataDir, [installed.project], join(installed.folder, "whole"));
+      const whole = await backup(
+        installed.dataDir,
+        [installed.project],
+        join(installed.folder, "whole"),
+        MADE_AT,
+      );
       spoil(join(installed.dataDir, "boros.db"), "books");
 
-      const manifest = await backup(installed.dataDir, [installed.project], copyAt());
+      const manifest = await backup(installed.dataDir, [installed.project], copyAt(), MADE_AT);
 
       // The events that were read are counted: all but the one that cannot be.
       expect(manifest).toMatchObject({ streams: 2, events: whole.events });
@@ -169,7 +181,7 @@ describe("a restore", () => {
       const before = await workDone();
       const { repository } = installed.project;
       const trunkBefore = await commitAt(repository, "main");
-      await backup(installed.dataDir, [installed.project], copyAt());
+      await backup(installed.dataDir, [installed.project], copyAt(), MADE_AT);
 
       rmSync(installed.dataDir, { recursive: true, force: true });
       rmSync(repository, { recursive: true, force: true });
@@ -201,7 +213,7 @@ describe("a restore", () => {
     "overwrites nothing: not a database that is there, nor a repository",
     async () => {
       await workDone();
-      await backup(installed.dataDir, [installed.project], copyAt());
+      await backup(installed.dataDir, [installed.project], copyAt(), MADE_AT);
       await expect(restore(copyAt(), installed.dataDir, [installed.project])).rejects.toThrow(
         "already a database",
       );
@@ -217,7 +229,7 @@ describe("a restore", () => {
     "is not made from a backup that does not pass its rehearsal",
     async () => {
       await workDone();
-      await backup(installed.dataDir, [installed.project], copyAt());
+      await backup(installed.dataDir, [installed.project], copyAt(), MADE_AT);
       appendFileSync(join(copyAt(), "boros.db"), "noise");
       rmSync(installed.dataDir, { recursive: true, force: true });
       rmSync(installed.project.repository, { recursive: true, force: true });
@@ -226,6 +238,54 @@ describe("a restore", () => {
       expect(problems).toHaveLength(1);
       expect(existsSync(join(installed.dataDir, "boros.db"))).toBe(false);
       expect(existsSync(installed.project.repository)).toBe(false);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "puts back a backup of the database alone, as boros takes each day, and keeps the repository that is there",
+    async () => {
+      const app = compose(installed);
+      let before: string[];
+      try {
+        await submit(app, installed.project, books);
+        before = await overview(app);
+      } finally {
+        await app.store.close();
+      }
+      const { repository } = installed.project;
+      const trunkBefore = await commitAt(repository, "main");
+      const daily = join(installed.dataDir, "backups", "daily");
+      await backup(installed.dataDir, [], daily, MADE_AT);
+
+      rmSync(join(installed.dataDir, "boros.db"));
+      const rehearsal = await restore(daily, installed.dataDir, [installed.project]);
+
+      expect(rehearsal.problems).toEqual([]);
+      expect(await commitAt(repository, "main")).toBe(trunkBefore);
+      const restored = compose(installed);
+      try {
+        expect(await overview(restored)).toEqual(before);
+      } finally {
+        await restored.store.close();
+      }
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "refuses a backup of the database alone where the repository is gone too, and says to put it back first",
+    async () => {
+      await compose(installed).store.close();
+      const daily = join(installed.dataDir, "backups", "daily");
+      await backup(installed.dataDir, [], daily, MADE_AT);
+      rmSync(join(installed.dataDir, "boros.db"));
+      rmSync(installed.project.repository, { recursive: true, force: true });
+
+      await expect(restore(daily, installed.dataDir, [installed.project])).rejects.toThrow(
+        `The backup holds no repository for the project shop, and there is none at ${installed.project.repository}: put it back first, from the remote of the project.`,
+      );
+      expect(existsSync(join(installed.dataDir, "boros.db"))).toBe(false);
     },
     TIMEOUT_MS,
   );

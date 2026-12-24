@@ -1,6 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { type Policy, PolicySchema, plannerOf, routeOf } from "../policy/policy.ts";
+import { type Policy, PolicySchema } from "../policy/policy.ts";
+import { plannerOf, routeOf } from "../policy/routes.ts";
 import { StreamIdSchema } from "../shared/ids.ts";
 import { plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
 import { apply, askOf, instantAt, lastState, walk } from "../testing/walk.ts";
