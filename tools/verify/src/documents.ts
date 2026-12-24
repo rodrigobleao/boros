@@ -4,10 +4,17 @@ import { BIOME_CONFIGURATION_PATH } from "./checks/function-size-list.ts";
 import {
   FIXTURE_CONFIGURATION_PATH,
   LINT_RULES_README_PATH,
+  lintRuleIdsOfRepository,
   lintRuleRegisteredFindings,
 } from "./checks/lint-rules-registered.ts";
 import { checkMatchedNothingFindings } from "./checks/matched-nothing.ts";
 import { isDocumentPath } from "./checks/release-names.ts";
+import {
+  isSkillText,
+  isSourceOfACheck,
+  ruleIdsReportedByChecks,
+  skillTextFindings,
+} from "./checks/skill-texts.ts";
 import { AGENT_GUIDE_PATH, DECISION_RECORDS_DIR } from "./constants.ts";
 import type { Finding } from "./finding.ts";
 import { type RepositoryFiles, readTextOfRepositoryFile } from "./repository-files.ts";
@@ -35,7 +42,20 @@ function guideAndThreatModelFindings(repository: RepositoryFiles): Finding[] {
   ];
 }
 
+function skillLibraryFindings(repository: RepositoryFiles, biomeConfigurationJson: string): Finding[] {
+  const textOfPath = (path: string) => ({ path, text: readTextOfRepositoryFile(repository, path) });
+  return skillTextFindings({
+    repositoryPaths: repository.paths,
+    skillTexts: repository.paths.filter(isSkillText).map(textOfPath),
+    ruleIds: new Set([
+      ...ruleIdsReportedByChecks(repository.paths.filter(isSourceOfACheck).map(textOfPath)),
+      ...lintRuleIdsOfRepository(repository.paths, biomeConfigurationJson),
+    ]),
+  });
+}
+
 export function documentFindings(repository: RepositoryFiles): Finding[] {
+  const biomeConfigurationJson = readTextIfInRepository(repository, BIOME_CONFIGURATION_PATH) ?? "{}";
   const documents = repository.paths
     .filter(isDocumentPath)
     .map((path) => ({ path, text: readTextOfRepositoryFile(repository, path) }));
@@ -56,9 +76,10 @@ export function documentFindings(repository: RepositoryFiles): Finding[] {
     ...decisionRecordLengthFindings(decisionRecords),
     ...lintRuleRegisteredFindings({
       repositoryPaths: repository.paths,
-      biomeConfigurationJson: readTextIfInRepository(repository, BIOME_CONFIGURATION_PATH) ?? "{}",
+      biomeConfigurationJson,
       fixtureConfigurationJson: readTextIfInRepository(repository, FIXTURE_CONFIGURATION_PATH) ?? "{}",
       lintRulesReadme: readTextIfInRepository(repository, LINT_RULES_README_PATH) ?? "",
     }),
+    ...skillLibraryFindings(repository, biomeConfigurationJson),
   ];
 }

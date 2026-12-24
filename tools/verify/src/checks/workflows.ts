@@ -52,7 +52,7 @@ const SECRET = /\bsecrets\b|\bgithub\.token\b/;
 const INHERIT = "inherit";
 
 function workflowFinding(path: string, rule: string, problem: string, fix: string): Finding {
-  return { rule: `boros/workflow-${rule}`, where: path, problem, fix };
+  return { rule, where: path, problem, fix };
 }
 
 function isNamedByCommit(uses: string): boolean {
@@ -71,7 +71,7 @@ function actionsNamedByMovableNameFindings(path: string, workflow: Workflow): Fi
     .map((named) =>
       workflowFinding(
         path,
-        "pin",
+        "boros/workflow-pin",
         `\`${named}\` is not named by a commit. A tag or a branch can be moved to other code.`,
         "Write the whole commit after the @, and the version in a comment after it, as in `uses: owner/action@<40 hex digits> # v1.2.3`. An image is named by its digest, `@sha256:...`.",
       ),
@@ -90,7 +90,7 @@ function permissionFindings(path: string, workflow: Workflow, writesAllowed: rea
     return [
       workflowFinding(
         path,
-        "permissions",
+        "boros/workflow-permissions",
         "The workflow declares no permissions, so its jobs get what the repository grants by default.",
         "Write `permissions:` with `contents: read` at its top.",
       ),
@@ -102,7 +102,7 @@ function permissionFindings(path: string, workflow: Workflow, writesAllowed: rea
     .map((scope) =>
       workflowFinding(
         path,
-        "permissions",
+        "boros/workflow-permissions",
         `The workflow may write \`${scope}\`. A workflow of this repository only reads.`,
         `Take the write away. If this workflow must write, name the scope for it in \`WRITES_ALLOWED_TO_WORKFLOWS\`, in ${WORKFLOWS_CHECK_PATH}, where a person reads the change.`,
       ),
@@ -115,7 +115,7 @@ function triggerFindings(path: string, workflow: Workflow): Finding[] {
     .map((event) =>
       workflowFinding(
         path,
-        "trigger",
+        "boros/workflow-trigger",
         `\`${event}\` starts the workflow on what someone outside the repository wrote or did, with the rights of the repository.`,
         "Start it on `push` or `workflow_dispatch`, which only people of the repository cause.",
       ),
@@ -149,7 +149,7 @@ function outsideTextInScriptFindings(path: string, workflow: Workflow): Finding[
     .map(({ jobName, expression }) =>
       workflowFinding(
         path,
-        "outside-text",
+        "boros/workflow-outside-text",
         `The job \`${jobName}\` pastes \`\${{ ${expression} }}\` into a script, and GitHub does it before the shell reads it: whoever chose that text writes a command.`,
         "Give the value to the step under `env:` and read it in the script as a variable, between double quotes.",
       ),
@@ -167,7 +167,7 @@ function checkoutCredentialFindings(path: string, workflow: Workflow): Finding[]
     .map(({ jobName }) =>
       workflowFinding(
         path,
-        "checkout-credentials",
+        "boros/workflow-checkout-credentials",
         `A checkout of the job \`${jobName}\` keeps the token of the job in the repository it makes, where the code that the job runs next can read it.`,
         "Write `persist-credentials: false` under `with:` of that checkout.",
       ),
@@ -207,7 +207,7 @@ function unreadWorkFindings(path: string, workflow: Workflow): Finding[] {
     .map(([jobName]) =>
       workflowFinding(
         path,
-        "secrets",
+        "boros/workflow-secrets",
         `The job \`${jobName}\` hands every secret of the repository to the workflow it calls.`,
         "Name, one by one, the secrets that it needs, in a workflow that runs only on the trunk.",
       ),
@@ -218,7 +218,7 @@ function unreadWorkFindings(path: string, workflow: Workflow): Finding[] {
     .map((expression) =>
       workflowFinding(
         path,
-        "secrets",
+        "boros/workflow-secrets",
         `The workflow runs on work that nobody has read yet, and hands it \`\${{ ${expression} }}\`.`,
         "Give it no secret: a step that needs one goes in a workflow that runs only on the trunk.",
       ),
@@ -229,7 +229,7 @@ function unreadWorkFindings(path: string, workflow: Workflow): Finding[] {
   if (!signsInElsewhere) return [...inherited, ...secrets];
   const signIn = workflowFinding(
     path,
-    "secrets",
+    "boros/workflow-secrets",
     "The workflow runs on work that nobody has read yet, and lets it sign in elsewhere as this repository.",
     "Take `id-token: write` away from it: a job that signs in elsewhere goes in a workflow that runs only on the trunk.",
   );
@@ -245,7 +245,7 @@ export function workflowFindings(
     return [
       workflowFinding(
         file.path,
-        "shape",
+        "boros/workflow-shape",
         `The check cannot read the workflow: ${read.unreadable}`,
         "Write it as GitHub documents a workflow: `on`, `permissions` and `jobs` at its top.",
       ),

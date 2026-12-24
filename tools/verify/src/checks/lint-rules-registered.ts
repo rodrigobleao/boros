@@ -88,18 +88,25 @@ function readmeFindings(rules: ReadonlySet<string>, rows: ReadonlySet<string>): 
 
 const ENDING_OF_A_PLUGIN_FILE = ".grit";
 
+export function lintRuleIdsOfRepository(
+  repositoryPaths: readonly string[],
+  biomeConfigurationJson: string,
+): Set<string> {
+  return new Set([
+    ...repositoryPaths
+      .filter((path) => PLUGIN_FILE.test(path))
+      .map((file) => `${PREFIX_OF_A_RULE_OF_BOROS}${posix.basename(file, ENDING_OF_A_PLUGIN_FILE)}`),
+    ...namesFound(biomeConfigurationJson, RULE_THAT_STARTS_A_MESSAGE_OF_BIOME),
+  ]);
+}
+
 export function lintRuleRegisteredFindings(places: PlacesOfTheLintRules): Finding[] {
   const pluginFiles = places.repositoryPaths.filter((path) => PLUGIN_FILE.test(path));
   const plugins = {
     turnedOn: pluginsOfConfiguration(places.biomeConfigurationJson, FOLDER_OF_THE_ROOT),
     keptOff: pluginsOfConfiguration(places.fixtureConfigurationJson, FOLDER_OF_THE_FIXTURE_CONFIGURATION),
   };
-  const rules = new Set([
-    ...pluginFiles.map(
-      (file) => `${PREFIX_OF_A_RULE_OF_BOROS}${posix.basename(file, ENDING_OF_A_PLUGIN_FILE)}`,
-    ),
-    ...namesFound(places.biomeConfigurationJson, RULE_THAT_STARTS_A_MESSAGE_OF_BIOME),
-  ]);
+  const rules = lintRuleIdsOfRepository(places.repositoryPaths, places.biomeConfigurationJson);
   return [
     ...pluginFindings(pluginFiles, plugins),
     ...readmeFindings(rules, namesFound(places.lintRulesReadme, RULE_THAT_STARTS_A_ROW_OF_THE_README)),
