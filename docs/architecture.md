@@ -803,9 +803,19 @@ Nothing in the log is changed: the row is there for a person to look at.
 
 A stream keeps its workspace and its branch while it has work ahead of it, and while it is parked, since it may be taken up again.
 Once it is in the trunk it gives both back, with the copy that its gates read: what is left of it is its events, the evidence of its gates and the reports of its runs.
+Those are folders of the data folder, `runs/<stream>` and `evidence/<stream>`, and the port `Leftovers` can remove them for good, keeping in `removed/<stream>.json` the record of each removal: after how many days, and which folders of runs and of rounds it took.
+They are moved first to `removing`, where nothing looks for work under way, and deleted there.
+The record is written first, and while any folder that it took is left the removal is still to be finished: a boros that died in the middle of it finishes it at its next pass, with the days of the record.
+A cancelled stream that is taken up again after a removal makes new folders, which no removal took: they are kept, and a later removal takes them with its own days.
 
 A stream that has been parked for more than `workspaces.shelveAfterDays` of the policy, three unless told otherwise and never when it says zero, has its workspace shelved by a boros that serves, while no effect is carried out: what its folder holds that a seal would commit is kept as a commit beside its branch and the folder is removed, without what the project ignores, which its setup makes again, and whatever needs the folder next brings it back as it was, with what no commit holds still loose.
 A workspace where something is at work or half done is not shelved, and boros says why as a trouble.
+
+A stream that ended, in the trunk or cancelled, loses those folders of its runs and gates once its last event is more than `evidence.removeAfterDays` of the policy old, thirty unless told otherwise and never when it says zero.
+A stream parked for any other reason, under way or inconsistent keeps them, as does one with work still under way, which boros says as a trouble.
+A boros that serves does it in the idle moments of the work, in a pass over the projects at most once a day and a few streams at each moment, so that the work goes on between them.
+The event log is never touched: it stays the record.
+`boros history` of such a stream still tells every event of its log, and a line that names a folder that a removal took, as the reason of a run or a gate that ended without saying how does, says that the evidence was removed after the days of that removal in the record, not those of the policy of today.
 
 `docs/adr/0016-the-store-may-be-on-another-machine.md` has the reasons, and what is not built.
 
@@ -912,6 +922,8 @@ These ports each have one contract suite, which the adapter and the fake of the 
 - the gates: `describeGateRunner`
 
 - the inbox: `describeInbox`
+
+- what the streams leave on the disk: `describeLeftovers`
 
 - the notifier: `describeNotifier`
 

@@ -22,6 +22,7 @@ describe("the policy", () => {
       review: { fromTier: "T2", maxRounds: 2 },
       replan: { times: 1 },
       workspaces: { shelveAfterDays: 3 },
+      evidence: { removeAfterDays: 30 },
     });
     expect(PolicySchema.safeParse({}).success).toBe(false);
   });
@@ -58,6 +59,10 @@ describe("the policy", () => {
     refuses({ workspaces: { shelveAfterDays: 366 } });
     refuses({ workspaces: { shelveAfterDays: 1.5 } });
     refuses({ workspaces: { shelveAfterHours: 12 } });
+    refuses({ evidence: { removeAfterDays: -1 } });
+    refuses({ evidence: { removeAfterDays: 366 } });
+    refuses({ evidence: { removeAfterDays: 7.5 } });
+    refuses({ evidence: { removeAfterHours: 12 } });
     refuses({
       routes: {
         ...routes,
@@ -97,6 +102,8 @@ describe("the policy", () => {
     accepts({ effectTries: { firstPauseSeconds: 120, maxPauseSeconds: 120 } });
     accepts({ workspaces: { shelveAfterDays: 0 } });
     accepts({ workspaces: { shelveAfterDays: 365 } });
+    accepts({ evidence: { removeAfterDays: 0 } });
+    accepts({ evidence: { removeAfterDays: 365 } });
     accepts({ routes: { ...routes, compete: [routes.implement, routes.implement, routes.implement] } });
     accepts({ routes: { implement: { runtime: "claude", model: "claude-sonnet-5-5", effort: "medium" } } });
   });

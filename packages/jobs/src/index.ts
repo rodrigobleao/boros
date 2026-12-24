@@ -20,6 +20,7 @@ export {
   nodeJob,
   runCommand,
 } from "./exec.ts";
-export { foldersIn, stopMarkOf } from "./job-files.ts";
+export { foldersIn, readJson, stopMarkOf, writeWhole } from "./job-files.ts";
 export { type JobMembership, joinJob } from "./member.ts";
 export { ownStart, startOf } from "./process-table.ts";
+export { removeByWayOf } from "./remove.ts";

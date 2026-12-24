@@ -42,6 +42,8 @@ const NOT_COUNTED: ReadonlySet<string> = new Set<Call>([
   "codeMap.describe",
   // Lists what goes on outside. Ending a piece of it is another call, and is counted.
   "underWay.list",
+  // Reads whether what a stream left was removed. Removing it is another call, and is counted.
+  "leftovers.statusOf",
   // Lists what is asked. Saying there that a request was taken is another call, and is counted.
   "inbox.waiting",
   // Says a line on the error output of the process, at once. A later process finds nothing changed by it.

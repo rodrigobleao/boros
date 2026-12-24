@@ -13,6 +13,12 @@ export const DATABASE_FILE = "boros.db";
 export const WORKSPACES_FOLDER = "workspaces";
 export const EVIDENCE_FOLDER = "evidence";
 export const RUNS_FOLDER = "runs";
+
+/** Where the record is kept of each stream whose runs and gates had their folders removed, one file each. */
+export const REMOVED_FOLDER = "removed";
+
+/** Where those folders are moved before they are deleted: outside the folders that are walked for jobs. */
+export const REMOVING_FOLDER = "removing";
 export const LOCK_FILE = "run.lock";
 
 /** The policy file that is read from the data folder when none is named. */
