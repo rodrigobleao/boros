@@ -30,6 +30,12 @@ export function runRequest(parts: Partial<RunRequest> & { path: string; id?: str
   };
 }
 
+/** The same request, under the same id, in a stream other than that of `runRequest`. */
+function inAnotherStream(request: RunRequest): RunRequest {
+  const stream = StreamIdSchema.parse("stream-2");
+  return { ...request, run: { ...request.run, stream }, workspace: { ...request.workspace, stream } };
+}
+
 export type RuntimeUnderTest = {
   readonly runtime: AgentRuntime;
   /** A request that this runtime carries out to a good end, under the given name. */
@@ -84,6 +90,29 @@ export function describeAgentRuntime(
       const { runtime, request } = await make();
       await runtime.start(request("one"));
       expect(await runtime.resume(request("another").run)).toBeUndefined();
+    });
+
+    it("does not take a run for one of the same id in another stream", async () => {
+      // One call to `request`: a runtime under test may make every id it is given its own.
+      const { runtime, request } = await make();
+      const first = request("same-id");
+      await runtime.start(first);
+      expect(await runtime.resume(inAnotherStream(first).run)).toBeUndefined();
+    });
+
+    it("carries out a run of the same id in another stream, and keeps both reports", async () => {
+      // The two runs end differently, so that a report of one cannot pass for the other. The second
+      // takes the id of the first: a runtime under test may make every id it is given its own.
+      const { runtime, request, unopened } = await make();
+      if (unopened === undefined) return;
+      const first = unopened("same-id-unopened");
+      const second = inAnotherStream({ ...request("same-id-carried"), run: first.run });
+      const report = await runtime.start(first);
+      const own = await runtime.start(second);
+      expect(own.ending.kind).toBe("answered");
+      expect(await runtime.resume(first.run)).toEqual(report);
+      const found = await runtime.resume(second.run);
+      if (found !== undefined) expect(found).toEqual(own);
     });
   });
 }

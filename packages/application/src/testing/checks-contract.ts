@@ -1,6 +1,5 @@
-import { type CommitId, GateNameSchema, type GateOutcome, MAX_GATE_NAME_CHARS } from "@boros/kernel";
+import { type CommitId, GateNameSchema, type GateOutcome } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { clipTo } from "../ask-runtime.ts";
 import type { ProjectConfig } from "../project.ts";
 import type { RemoteChecks } from "../remote-checks.ts";
 import type { RanCheck } from "./checks.ts";
@@ -20,6 +19,9 @@ const WHY = "3 tests failed in the cart";
 
 /** The name of a job of a matrix, as a forge gives them: far longer than a gate name holds. */
 const LONG_NAME = "build / test (ubuntu-latest, node 22, pnpm 9, postgres 16) / ".padEnd(200, "x");
+
+/** The gate name the long name is reported under, written out: worked out, it would be wrong with the sides. */
+const LONG_NAME_GATE = "build / test (ubuntu-latest, node 22, pnpm 9, postgres [cut]";
 
 /** The detail of a refusal, which only says something of a gate that refused. */
 function refusalOf(outcome: GateOutcome): { gate: string; detail: string } {
@@ -143,7 +145,7 @@ export function describeRemoteChecks(
       const endless = await commit([{ kind: "never-ends", name: LONG_NAME }]);
       for (const judged of [refused, endless]) {
         const { gate, detail } = refusalOf(await checks.judge(project, judged));
-        expect(gate).toBe(clipTo(LONG_NAME, MAX_GATE_NAME_CHARS));
+        expect(gate).toBe(LONG_NAME_GATE);
         expect(GateNameSchema.safeParse(gate).success).toBe(true);
         expect(detail).toContain(LONG_NAME);
       }

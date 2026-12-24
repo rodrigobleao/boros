@@ -173,7 +173,7 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
     this.memory.shelve(stream);
   };
 
-  resume = async (run: EffectRef) => (this.remembers ? this.reports.get(run.id) : undefined);
+  resume = async (run: EffectRef) => (this.remembers ? this.reports.get(keyOf(run)) : undefined);
 
   /** Like the real adapters: work that was told to stop never starts. */
   private refuseIfStopped(kind: Work["kind"], ref: EffectRef): void {
@@ -190,7 +190,7 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
     try {
       const ending = await Promise.race([this.endingOf(request), stopped]);
       const report = { ending, usage: this.usage, session: `session-of-${request.run.id}` };
-      this.reports.set(request.run.id, report);
+      this.reports.set(keyOf(request.run), report);
       return report;
     } finally {
       this.inFlight.delete(keyOf(request.run));
