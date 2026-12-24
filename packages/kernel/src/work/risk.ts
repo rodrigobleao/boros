@@ -103,7 +103,7 @@ const DEFAULT_RULES: z.infer<typeof RuleSchema>[] = [
  * What decides how a change is checked, or tells an agent how to work, in any repository whatever
  * its language: the pipelines and the hooks, the files that hold the commands of a project, the
  * configuration of the tools that check, the settings of the gates, what tells git which files are
- * text, and the guides and texts for agents.
+ * text, the guides and texts for agents, and the settings that their sessions load.
  */
 const DEFAULT_JUDGE_PATHS = [
   ".github/**",
@@ -151,6 +151,8 @@ const DEFAULT_JUDGE_PATHS = [
   ".codex/**",
   ".cursor/**",
   ".cursorrules",
+  ".mcp.json",
+  ".vscode/**",
   "packages/cli/skills/**",
 ];
 

@@ -448,7 +448,7 @@ When the last step of a stream is committed, boros lists what the stream changed
   Nobody is asked and nothing waits for it: it holds no place, boros never takes it up, what boros measures leaves it out, and a summary tells it for the days it ended in, with the command that lets it in.
   The owner may let that commit in afterwards, or ask again with a request that names the tier.
 
-- A change that touches what judges it is at least of the tier that is reviewed: one that changes what decides the checks or the guide for agents, or that takes lines away from a test.
+- A change that touches what judges it is at least of the tier that is reviewed: one that changes what decides the checks, the guide for agents or the settings that their sessions load, or that takes lines away from a test.
   The reviewer is told which files those are, and takes no guide from the change it reads.
   A file under a folder named `kept-log` counts as a test: adding a recorded line is how the log grows, and taking one away is never honest work.
 
