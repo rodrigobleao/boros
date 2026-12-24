@@ -18,6 +18,8 @@ const ana = mintToken("ana");
 const access = { tokens: [ana.entry] };
 const authorized = { authorization: `Bearer ${ana.token}` };
 const START_MS = 7_000;
+const POLL_MS = 10;
+const POLLS = 500;
 
 let dataDir: string;
 let serving: Serving | undefined;
@@ -43,6 +45,26 @@ describe("a boros that serves", () => {
       servingSince: START_MS,
       at: START_MS + 500,
     });
+  });
+
+  it("says how long ago the last pass of its work ended", async () => {
+    const clock = handClock(START_MS);
+    serving = await serve(testApplication({ clock }), dataDir, access, "127.0.0.1:0");
+    const open = serving;
+    // The first pass ends with nothing to do, however slow the machine is; then the clock moves on.
+    for (let poll = 0; poll < POLLS && open.passes().lastIdleAt === undefined; poll++) await sleep(POLL_MS);
+    expect(open.passes().lastEndedAt).toBe(START_MS);
+    clock.advance(90_000);
+
+    const answered = await fetch(`${open.url}/v1/service`, { headers: authorized });
+    expect(ServiceSchema.parse(await answered.json())).toMatchObject({
+      at: START_MS + 90_000,
+      lastPassEndedMsAgo: 90_000,
+    });
+    // Read at each request, not as serving began.
+    clock.advance(30_000);
+    const later = await fetch(`${open.url}/v1/service`, { headers: authorized });
+    expect(ServiceSchema.parse(await later.json()).lastPassEndedMsAgo).toBe(120_000);
   });
 
   it("carries on its feed what a command of a terminal recorded, and ends at once with a feed open", async () => {

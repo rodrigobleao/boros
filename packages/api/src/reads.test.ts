@@ -1,6 +1,6 @@
 import { type Quotas, ServiceSchema } from "@boros/application";
 import { openOwn, TEST_PROJECT } from "@boros/application/testing";
-import { InstantSchema, StreamIdSchema } from "@boros/kernel";
+import { type Instant, InstantSchema, StreamIdSchema } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { z } from "zod";
 import { BoardSchema } from "./handlers.ts";
@@ -117,6 +117,27 @@ describe("what this boros is", () => {
       policy: { maxConcurrentStreams: 2, autonomy: "T2" },
     });
     expect(service.at).toBeGreaterThan(service.servingSince);
+  });
+
+  it("says how long ago the last pass of the work ended, as the entry point tells it at each request", async () => {
+    let ended: Instant | undefined;
+    // The clock starts late enough that a pass can have ended a minute before it.
+    const watched = await serve({ startMs: 1_000_000, lastPassEndedAt: () => ended });
+    const service = async () =>
+      ServiceSchema.parse(await (await watched.call("ana", "GET", "/v1/service")).json());
+    try {
+      expect(await service()).not.toHaveProperty("lastPassEndedMsAgo");
+      ended = InstantSchema.parse(watched.app.clock.now() - 60_000);
+      const first = await service();
+      expect(first.lastPassEndedMsAgo).toBe(first.at - ended);
+      expect(first.lastPassEndedMsAgo).toBeGreaterThanOrEqual(60_000);
+      ended = InstantSchema.parse(first.at);
+      const next = await service();
+      expect(next.lastPassEndedMsAgo).toBe(next.at - first.at);
+      expect(next.lastPassEndedMsAgo).toBeLessThan(60_000);
+    } finally {
+      await watched.close();
+    }
   });
 
   it("names no commit when boros could not tell which one it runs", async () => {

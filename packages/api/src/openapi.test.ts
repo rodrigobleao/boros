@@ -144,5 +144,23 @@ describe("the document of the API", () => {
         "policy",
       ]),
     );
+    // How long ago the last pass ended is left out until one has, so it is described but not required.
+    expect(document).toMatchObject({
+      paths: {
+        "/v1/service": {
+          get: {
+            responses: {
+              "200": {
+                content: {
+                  "application/json": {
+                    schema: { properties: { lastPassEndedMsAgo: { type: "integer", minimum: 0 } } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
   });
 });

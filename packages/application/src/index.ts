@@ -84,7 +84,7 @@ export type { RemoteChecks } from "./remote-checks.ts";
 export { reportOf, type WorkReport, WorkReportSchema } from "./report.ts";
 export { MAX_REPORT_DAYS, REPORT_DAYS_RULE, ReportDaysSchema } from "./report-days.ts";
 export { reviewBriefOf } from "./review-brief.ts";
-export { runUntilIdle } from "./run.ts";
+export { type Passes, runUntilIdle } from "./run.ts";
 export {
   type EffectRef,
   type Isolation,

@@ -117,6 +117,30 @@ export function revisitStopped(app: Application): Promise<void> {
   });
 }
 
+/**
+ * What the work tells an entry point that watches it. A pass is the work looking at the store and
+ * acting on what it finds there. Waiting is never part of one, for effects under way or for the
+ * next wake: a run or a gate that lasts hours leaves no pass open, and a pass that does not end is
+ * work that is stuck.
+ */
+export type Passes = {
+  /** The work starts looking at the store. */
+  readonly began: () => void;
+  /** The work stops looking, to wait: on the effects under way and on news, or for the next wake. */
+  readonly ended: () => void;
+  /**
+   * Nothing is left to do now: the work ended well and is about to wait for the next wake. Never
+   * said after work that failed, which may have left an effect going.
+   */
+  readonly idle: () => void;
+};
+
+/** What `runUntilIdle` tells of the passes: it never says that nothing is left to do, which its caller knows. */
+type Looks = Pick<Passes, "began" | "ended">;
+
+/** The passes of a work that nobody watches. */
+const UNWATCHED: Looks = { began: () => {}, ended: () => {} };
+
 /** What is asked from outside when nobody says: nothing, ever. A new promise each time, so none gathers waiters. */
 const never = () => new Promise<never>(() => {});
 
@@ -136,8 +160,15 @@ const never = () => new Promise<never>(() => {});
  * or a word to a stream. Then the store is looked at again at once, so what was asked of one
  * stream does not wait for the work of another to end. Without it, the store is looked at each
  * time an effect ends.
+ *
+ * `passes` is told when the pass under way, which its caller began, ends to wait on the effects
+ * under way, and when another begins as the store is looked at again.
  */
-export async function runUntilIdle(app: Application, asked: () => Promise<unknown> = never): Promise<void> {
+export async function runUntilIdle(
+  app: Application,
+  asked: () => Promise<unknown> = never,
+  passes: Looks = UNWATCHED,
+): Promise<void> {
   await releaseStranded(app);
   await revisitStopped(app);
   const underWay = new Map<StreamId, Promise<void>>();
@@ -152,7 +183,13 @@ export async function runUntilIdle(app: Application, asked: () => Promise<unknow
       underWay.set(pending.stream, carried);
     }
     if (underWay.size === 0) return;
-    await Promise.race([...underWay.values(), news]);
+    passes.ended();
+    try {
+      await Promise.race([...underWay.values(), news]);
+    } finally {
+      // Whatever ended the wait, the work looks at the store again, or its caller does with what failed.
+      passes.began();
+    }
   }
 }
 

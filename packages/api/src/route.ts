@@ -15,7 +15,7 @@ export type Call = {
   readonly idempotencyKey: string | undefined;
   /** The id of the last message of a feed that the client read, when it says so on coming back. */
   readonly lastEventId: string | undefined;
-  /** What the entry point knows of this boros: its code, and since when it serves. */
+  /** What the entry point knows of this boros: its code, since when it serves, and when its work last made a pass. */
   readonly running: Running;
   /** Tells whoever works that there is something new to do. */
   readonly onWork: () => void;

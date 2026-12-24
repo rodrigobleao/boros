@@ -131,6 +131,22 @@ const DEFAULT_SHELVE_DAYS = 3;
 /** A year. A folder kept longer than this is kept for ever, which zero already says. */
 const MAX_SHELVE_DAYS = 365;
 
+/** Zero turns off the watch of the passes of a boros that serves. */
+const MIN_PASS_MINUTES = 0;
+
+/**
+ * An hour. A pass waits only for transactions of the store and, when idle, for local git calls of two
+ * minutes at most each: runs, gates and remote checks are jobs that it does not wait for.
+ */
+const DEFAULT_PASS_MINUTES = 60;
+
+/** A day. A pass that a day did not end is stuck, and so is the boros that waits that long to say so. */
+const MAX_PASS_MINUTES = 1_440;
+
+/** A whole number of minutes inside its range, and the one it is when left out. */
+const minutes = (min: number, max: number, fallback: number) =>
+  z.number().int().min(min).max(max).default(fallback);
+
 const GatesSchema = z
   .strictObject({
     /** How many times gates that refuse the work are asked again, on the same work, before that counts. */
@@ -189,7 +205,7 @@ const BudgetSchema = z
     /** What all the runs of a stream may cost. No run starts once this is spent. */
     streamUsd: usd(DEFAULT_STREAM_BUDGET_USD),
     /** How long one run may take before it is stopped. */
-    runMinutes: z.number().int().min(MIN_RUN_MINUTES).max(MAX_RUN_MINUTES).default(DEFAULT_RUN_MINUTES),
+    runMinutes: minutes(MIN_RUN_MINUTES, MAX_RUN_MINUTES, DEFAULT_RUN_MINUTES),
   })
   .readonly();
 
@@ -203,12 +219,7 @@ const RevisitSchema = z
      */
     times: z.number().int().min(MIN_REVISITS).max(MAX_REVISITS).default(DEFAULT_REVISITS),
     /** How long boros waits after such a stream stopped before it takes it up again. */
-    afterMinutes: z
-      .number()
-      .int()
-      .min(MIN_REVISIT_MINUTES)
-      .max(MAX_REVISIT_MINUTES)
-      .default(DEFAULT_REVISIT_MINUTES),
+    afterMinutes: minutes(MIN_REVISIT_MINUTES, MAX_REVISIT_MINUTES, DEFAULT_REVISIT_MINUTES),
   })
   .readonly();
 
@@ -237,23 +248,17 @@ const EffectTriesSchema = z
 
 const QuotaSchema = z
   .strictObject({
-    retryMinutes: z
-      .number()
-      .int()
-      .min(MIN_QUOTA_RETRY_MINUTES)
-      .max(MAX_QUOTA_RETRY_MINUTES)
-      .default(DEFAULT_QUOTA_RETRY_MINUTES),
+    retryMinutes: minutes(MIN_QUOTA_RETRY_MINUTES, MAX_QUOTA_RETRY_MINUTES, DEFAULT_QUOTA_RETRY_MINUTES),
     /**
      * The longest that a runtime is held, counted from its refusal. A runtime that names a later
      * instant, as a weekly limit does, is asked again after this long, since its limit may be lifted
      * before that instant.
      */
-    longestHoldMinutes: z
-      .number()
-      .int()
-      .min(MIN_LONGEST_HOLD_MINUTES)
-      .max(MAX_LONGEST_HOLD_MINUTES)
-      .default(DEFAULT_LONGEST_HOLD_MINUTES),
+    longestHoldMinutes: minutes(
+      MIN_LONGEST_HOLD_MINUTES,
+      MAX_LONGEST_HOLD_MINUTES,
+      DEFAULT_LONGEST_HOLD_MINUTES,
+    ),
   })
   .readonly();
 
@@ -287,6 +292,11 @@ export const PolicySchema = z
       .min(MIN_CONCURRENT_STREAMS)
       .max(MAX_CONCURRENT_STREAMS)
       .default(DEFAULT_CONCURRENT_STREAMS),
+    /**
+     * How long a pass of the work of a boros that serves may be under way before the process ends
+     * itself, so that the service starts it again. Zero never ends it.
+     */
+    longestPassMinutes: minutes(MIN_PASS_MINUTES, MAX_PASS_MINUTES, DEFAULT_PASS_MINUTES),
     routes: RoutesSchema,
     budget: BudgetSchema.default(BudgetSchema.parse({})),
     quota: QuotaSchema.default(QuotaSchema.parse({})),

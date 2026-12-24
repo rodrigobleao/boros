@@ -37,6 +37,8 @@ export type ApiParts = {
   readonly commit?: string | undefined;
   /** When this boros began to serve. */
   readonly since: Instant;
+  /** When the last pass of the work ended, asked at each request. Nothing before the first one did. */
+  readonly lastPassEndedAt?: () => Instant | undefined;
   /** The wait between two readings of the store by a feed. A timer, unless a test hands in its own. */
   readonly pause?: Pause;
   /** Called when a request left something to do. */
@@ -127,7 +129,12 @@ async function serve(parts: ApiParts, request: IncomingMessage, url: URL): Promi
     body: route.body ? await bodyOf(request) : undefined,
     idempotencyKey: keyOf(request),
     lastEventId: lastEventIdOf(request),
-    running: { version: parts.version, commit: parts.commit, since: parts.since },
+    running: {
+      version: parts.version,
+      commit: parts.commit,
+      since: parts.since,
+      lastPassEndedAt: parts.lastPassEndedAt?.(),
+    },
     onWork: parts.onWork ?? (() => {}),
   };
   return route.handle(call);

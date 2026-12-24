@@ -23,7 +23,7 @@ import type { Application, Awaitable, StoredEvent, WorkTransaction } from "./por
 import type { ProjectConfig } from "./project.ts";
 import { reportOf, type WorkReport } from "./report.ts";
 import { type AskedOutside, commandOf, type Resting } from "./request.ts";
-import { nextWake, runUntilIdle } from "./run.ts";
+import { nextWake, type Passes, runUntilIdle } from "./run.ts";
 import { type Steering, steer } from "./steer.ts";
 import { summaryOf, type WorkSummary } from "./summary.ts";
 import { saidBy } from "./troubles.ts";
@@ -286,6 +286,12 @@ export type Shift = {
    * serves, which a failure must not end.
    */
   readonly afterFailure?: "ends" | "goesOn";
+  /**
+   * Told when each pass of the work begins and ends, and when nothing is left to do: for an entry
+   * point that watches whether its work is stuck. A pass that failed ends too, but after work that
+   * failed nothing left to do is not said: an effect may still be going.
+   */
+  readonly passes?: Passes;
 };
 
 /** What the troubles of the work are about: the working of this boros, whatever the stream. */
@@ -306,20 +312,40 @@ export async function workUntilTold(app: Application, shift: Shift): Promise<voi
   await stopStrays(app);
   await shift.before();
   for (;;) {
-    const wrong: string[] = [];
-    const noted = (failure: unknown): undefined => {
-      if (shift.afterFailure !== "goesOn") throw failure;
-      wrong.push(saidBy(failure));
-    };
-    // Read before the work: a runtime that takes work again while the work looks elsewhere is then not slept through.
-    const since = app.clock.now();
-    // Work that failed may have left an effect going: the entry point gets its idle moment only after work that ended well.
-    const idle = runUntilIdle(app, shift.asked).then(() => shift.whenIdle?.());
-    const again = await idle.catch(noted);
-    const wake = earliest(await nextWake(app, since).catch(noted), again);
-    // Told each time, also when nothing failed: that is how a trouble of the work is known to be over.
-    app.troubles.tell(THE_WORK, wrong);
-    const ms = wake === undefined ? undefined : Math.max(0, wake - app.clock.now());
-    if (!(await shift.wait(ms))) return;
+    shift.passes?.began();
+    let round: Round;
+    try {
+      round = await lookOnce(app, shift);
+    } finally {
+      shift.passes?.ended();
+    }
+    if (round.settled) shift.passes?.idle();
+    if (!(await shift.wait(round.waitMs))) return;
   }
+}
+
+/** What one look at the work found: how long to wait, and whether its work ended well, with nothing left under way. */
+type Round = { readonly waitMs: number | undefined; readonly settled: boolean };
+
+/** One look at the work: it is carried out until nothing is left to do now. */
+async function lookOnce(app: Application, shift: Shift): Promise<Round> {
+  const wrong: string[] = [];
+  const noted = (failure: unknown): undefined => {
+    if (shift.afterFailure !== "goesOn") throw failure;
+    wrong.push(saidBy(failure));
+  };
+  // Read before the work: a runtime that takes work again while the work looks elsewhere is then not slept through.
+  const since = app.clock.now();
+  let settled = false;
+  // Work that failed may have left an effect going: only work that ended well has nothing left to do,
+  // and only then does the entry point get its idle moment.
+  const idle = runUntilIdle(app, shift.asked, shift.passes).then(() => {
+    settled = true;
+    return shift.whenIdle?.();
+  });
+  const again = await idle.catch(noted);
+  const wake = earliest(await nextWake(app, since).catch(noted), again);
+  // Told each time, also when nothing failed: that is how a trouble of the work is known to be over.
+  app.troubles.tell(THE_WORK, wrong);
+  return { waitMs: wake === undefined ? undefined : Math.max(0, wake - app.clock.now()), settled };
 }

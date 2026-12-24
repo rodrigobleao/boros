@@ -174,6 +174,9 @@ It does four things, and each rule below is written there once.
   A timer is handed at most `MAX_TIMER_DELAY_MS`, 24 days, since Node fires a longer one at once: a wait that wakes early finds nothing due and waits again.
   A hold lasts until the instant the runtime gave, but never longer than the longest hold of the policy, sixty minutes by default, since a limit may be lifted before that instant.
   The work that waited then asks the runtime again, and is put off again, with no attempt spent, while the runtime still refuses.
+  A pass is the work looking at the store and acting on what it finds: it begins with each round of the work and each time the work looks again after an effect ended or something new came, and it ends when the work waits, on the effects under way or for the next wake.
+  Runs and gates are jobs that no pass waits for, so a pass waits only for the store and, in the idle moment, for local git calls.
+  The entry point may be told when each pass begins and ends, and when nothing is left to do, which is never said after work that failed: an effect may still be going.
 
 Work that is asked while other work is under way does not wait for it.
 The boros that serves raises a signal after each command that its API took, after its inbox took a request in, and when the end of its log, which it reads every second, has moved: a command of the command line is written to the store by a process of its own, which tells the boros that serves nothing else.
@@ -901,6 +904,13 @@ Everything boros knows is in the store, so the process may be killed and started
 
 - A stream that was put on top of the trunk again holds its work in its folder until it is sealed.
   If it then seals nothing, none of that work is in a commit of its branch, and the order to enter the trunk fails instead of answering that it entered: the commits it had are still kept aside.
+
+A boros that hangs without dying ends itself.
+`boros serve` keeps in memory when each pass of its work began and ended, and a timer of its own, apart from the work, ends the process when a pass has been under way for longer than `longestPassMinutes` of the policy, sixty by default and never when zero.
+It says on the error output which pass, since when and for how long.
+The service of macOS then starts it again, and the next boros finds what was under way in the log.
+`GET /v1/service` says the same while boros lives, in `lastPassEndedMsAgo`: how long ago the last pass ended, left out until one has.
+A number that keeps growing says that the work stopped making passes, even while the API answers.
 
 The tests hold boros to this, with nothing kept in step by hand.
 `mortal`, in the testing support of the application, lets the process die before and after every call of every port, and a new process go on over the same store and the same world, once what the dead one had asked for has ended.

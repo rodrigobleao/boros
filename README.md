@@ -223,6 +223,8 @@ goes on alone, the next `boros run` finds it, and the stream reaches the trunk i
 - **The API and the service.** `boros serve` works on what it is asked and serves the HTTP API on
   `127.0.0.1:8787`, with its document at `/v1/openapi.json`. `boros token --name <who>` makes the token
   a caller sends. On macOS, `boros service install` runs `serve` at sign-in, and again when it ends.
+  A `serve` whose work is stuck ends itself, so that it is started again: see `longestPassMinutes`.
+  `GET /v1/service` says how long ago its work last made a pass, in `lastPassEndedMsAgo`.
 - **What a front will be built on.** The API answers the projects, the streams as cards, the quota, the
   look at the installation (`GET /v1/checkup`) and a live feed of every event of a project
   (`GET /v1/projects/{project}/feed`: server-sent events, with a cursor to come back from).
