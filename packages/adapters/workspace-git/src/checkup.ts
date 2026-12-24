@@ -31,9 +31,9 @@ export type GitLook = (
 ) => Promise<GitResult>;
 
 const look: GitLook = (args, reach) => {
-  // unobservable: the remote of a test is a folder, which needs nothing of the machine and answers at once
+  // unobservable: duration: the remote of a test is a folder, which needs nothing of the machine and answers at once
   const [more, timeoutMs] = reach === undefined ? [] : [reach, REMOTE_LOOK_TIMEOUT_MS];
-  // unobservable: the record that git leaves where it is started is gone when git ends, so no test sees where that was
+  // unobservable: fence: the record that git leaves where it is started is gone when git ends, so no test sees where that was
   return git(NOWHERE, args, undefined, more, timeoutMs);
 };
 

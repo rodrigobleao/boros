@@ -149,7 +149,7 @@ export class GitHubChecks implements RemoteChecks {
   /** What a call needs. The secret is asked of the program of the project at each look, and kept nowhere. */
   private async reach(project: ProjectConfig): Promise<Reach> {
     const program = project.remote?.credentials ?? [];
-    // unobservable: a test would wait ten seconds for a program that says nothing
+    // unobservable: duration: a test would wait ten seconds for a program that says nothing
     const asking = { machine: this.machine, timeoutMs: CREDENTIAL_TIMEOUT_MS };
     return { api: this.api, token: await tokenFrom(program, asking), timeoutMs: this.timeoutMs };
   }

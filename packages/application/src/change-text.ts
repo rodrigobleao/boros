@@ -54,7 +54,7 @@ export function titleOf(stream: StreamId, intent: string): string {
  */
 function askedAgain(history: readonly StoredEvent[]): string[] {
   const refusals = refusalsNotRepeated(history).map((event) => event.body);
-  // unobservable: only the types need it, since every one of these refusals is of gates that were asked again
+  // unobservable: types: only the types need it, since every one of these refusals is of gates that were asked again
   const names = refusals.flatMap((body) => (body.type === "GatesAskedAgain" ? [body.gate] : []));
   const once = [...new Set(names)];
   if (once.length === 0) return [];

@@ -169,16 +169,28 @@ that is left behind is not run.
 ## A line that no test can see go wrong
 
 Some lines cannot be held by a test: a timer that only keeps a program from ending late, a name that is
-shown to nobody. Such a line says so in a comment of its own right above it, with the reason:
+shown to nobody. Such a line says so in a comment of its own right above it, with the kind of line it
+is and the reason:
 
 ```ts
-// unobservable: the timer only keeps the program from ending late
+// unobservable: duration: the timer only keeps the program from ending late
 timer.unref();
 ```
 
+The kind is one of five: `quiet`, a flag that only silences; `encoding`, a form of a value that
+changes nothing, such as `"utf8"` for a reader that takes bytes the same; `duration`, a time that no
+test may wait for; `order`, what only decides which of several is asked first; `fence`, a second
+fence where the first is tested. There is no kind for the types: a line that is there only for the
+compiler is made needless by a type that says what is true, and then deleted.
+
 The line is not tried, and the result names it with its reason for whoever reviews the change. A reason
-of fewer than three words excuses nothing. A change may excuse one in ten of its lines that offer a
-wrong change, and two in a small change: with more, the change is refused.
+of fewer than three words excuses nothing. A comment that names no kind of these excuses nothing
+either, and the change is refused, saying which kinds there are. A change may excuse one in ten of
+its lines that offer a wrong change, and two in a small change: with more, the change is refused.
+
+In this repository `pnpm rules` also counts such lines by package and by kind, and refuses a count
+above the one written in `tools/verify/src/checks/unobservable-counts.ts`. The lines kept for the types
+are counted apart, under `types`, until the change that tightens each type: that count only goes down.
 
 ## Its limits
 

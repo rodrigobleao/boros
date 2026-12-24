@@ -7,7 +7,7 @@ import type { StoredEvent } from "./ports.ts";
  * names the same place after boros starts again. Whoever follows the work keeps the cursor of the
  * last event it saw, and asks for what came after it.
  */
-// unobservable: only the types read the name of a brand, which keeps a cursor apart from any other number
+// unobservable: types: only the types read the name of a brand, which keeps a cursor apart from any other number
 export const CursorSchema = z.number().int().nonnegative().brand("Cursor");
 export type Cursor = z.infer<typeof CursorSchema>;
 

@@ -39,7 +39,7 @@ function projectAt(file: string): { readonly finding: Finding; readonly project?
   const about = { name: PROJECT_FILE, where: resolve(file) };
   let text: string;
   try {
-    // unobservable: JSON.parse turns a Buffer into the same text, so "utf8" changes nothing here.
+    // unobservable: encoding: JSON.parse turns a Buffer into the same text, so "utf8" changes nothing here.
     text = readFileSync(about.where, "utf8");
   } catch (failure) {
     const advice = `Name with --project a file that is there and can be read: a JSON document that says what the project is. ${KEYS_ARE_LISTED}`;

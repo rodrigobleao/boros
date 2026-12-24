@@ -85,18 +85,18 @@ const COUNTS_FILE = ".boros-mutation-counts.json";
  * name holds another text at each run.
  */
 const ONCE = [
-  // unobservable: with no keyboard the runner runs once either way, and this says so for the day it would wait
+  // unobservable: fence: with no keyboard the runner runs once either way, and this says so for the day it would wait
   "run",
-  // unobservable: without it a run goes on after the first test that failed, and ends the same way later
+  // unobservable: duration: without it a run goes on after the first test that failed, and ends the same way later
   "--bail=1",
-  // unobservable: what it would keep is the order to run the files in next time, which changes no result
+  // unobservable: order: what it would keep is the order to run the files in next time, which changes no result
   "--no-cache",
   "--no-fsModuleCache",
   "--reporter=dot",
   "--reporter=json",
 ];
 
-// unobservable: this runner also ends its tests when it is only asked to stop; this is for one that would not listen
+// unobservable: fence: this runner also ends its tests when it is only asked to stop; this is for one that would not listen
 const KILL = "SIGKILL";
 
 /**
@@ -185,10 +185,10 @@ export function runTests(
     const runner = spawn(node, [join(copy, program), ...asked], {
       cwd: join(copy, folder),
       detached: true,
-      // unobservable: a program gets a pipe where nothing else is named, so what it prints is kept either way
+      // unobservable: encoding: a program gets a pipe where nothing else is named, so what it prints is kept either way
       stdio: ["ignore", "pipe", "pipe"],
     });
-    // unobservable: a program that could not be started has no number, and nothing of it is there to end
+    // unobservable: types: a program that could not be started has no number, and nothing of it is there to end
     const groups = runner.pid === undefined ? [] : [runner.pid];
     for (const pid of groups) underWay.add(pid);
     const keep = (chunk: Buffer): void => {

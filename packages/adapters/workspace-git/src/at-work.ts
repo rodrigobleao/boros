@@ -49,7 +49,7 @@ function isGit(pid: string): Promise<boolean> {
   const asked = [
     "-o",
     "comm=",
-    // unobservable: the system takes a bare number for a process as well, and boros names no other
+    // unobservable: encoding: the system takes a bare number for a process as well, and boros names no other
     "-p",
     pid,
   ];

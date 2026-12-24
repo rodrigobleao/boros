@@ -77,7 +77,7 @@ function record(
 
 /** The events that end a stream, each of which calls for a notice. */
 const ENDS: ReadonlySet<StreamEvent["type"]> = new Set([
-  // unobservable: a stream in the trunk is never taken up again, so no end follows a merge in a history
+  // unobservable: fence: a stream in the trunk is never taken up again, so no end follows a merge in a history
   "StreamMerged",
   "StreamParked",
 ]);
@@ -98,7 +98,7 @@ function noticeText(
     organization: origin.organization,
     project: origin.project,
     stream,
-    // unobservable: one end of one stream has one ending; the text holds it so that it says all the notice tells
+    // unobservable: encoding: one end of one stream has one ending; the text holds it so that it says all the notice tells
     ending,
     ends: history.filter(({ body }) => ENDS.has(body.type)).length,
   });
@@ -189,7 +189,7 @@ export async function handleCommand(
   // that is in the trunk costs it nothing more, and one that is taken up again is found again.
   await tx.setOpen(stream, isOpen(after));
   // A stream that is over takes a command only to leave its end, whose notice then tells nothing.
-  // unobservable: a stream that is not over has no notice waiting; this spares reading the effects at every other command
+  // unobservable: duration: a stream that is not over has no notice waiting; this spares reading the effects at every other command
   if (isOver(before)) await giveUpNotices(tx, stream);
   await tx.enqueue(effects);
   return { kind: "accepted", events };

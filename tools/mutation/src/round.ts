@@ -104,9 +104,9 @@ async function plainRound(
 
 /** How near a test file is to a source file: beside it and named after it, beside it, or elsewhere. */
 function nearness(test: string, source: string): number {
-  // unobservable: how near a test is only decides which one is asked first, and the answer is the same
+  // unobservable: order: how near a test is only decides which one is asked first, and the answer is the same
   if (dirname(test) !== dirname(source)) return 0;
-  // unobservable: how near a test is only decides which one is asked first, and the answer is the same
+  // unobservable: order: how near a test is only decides which one is asked first, and the answer is the same
   return basename(test).startsWith(basename(source, ".ts")) ? 2 : 1;
 }
 

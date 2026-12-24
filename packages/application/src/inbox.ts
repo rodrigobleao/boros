@@ -81,7 +81,7 @@ const AFTER_TITLE = "\n\n";
 /** How a line ends in what a page of the web sends: a return and a new line. An intent keeps the second. */
 const RETURN_AND_NEW_LINE = "\r\n";
 
-// unobservable: the kernel always says how long an intent may be, so no test finds this value missing
+// unobservable: types: the kernel always says how long an intent may be, so no test finds this value missing
 const MAX_INTENT_CHARS = IntentSchema.maxLength ?? Number.POSITIVE_INFINITY;
 
 /**

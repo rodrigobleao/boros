@@ -37,6 +37,8 @@ export function isNotRead(file: string, settings: Settings): boolean {
 export type Offered = {
   readonly targets: readonly Target[];
   readonly excused: readonly Excused[];
+  /** The lines that say no test can see them go wrong, and name no kind of line that this tool knows. */
+  readonly unkinded: readonly Excused[];
   /** How many lines offer a wrong change, the excused ones among them. */
   readonly lines: number;
 };
@@ -46,12 +48,17 @@ function offeredBy(reader: Reader, root: string, file: string, lines: ReadonlySe
   const text = readFileSync(join(root, file), "utf8");
   const all = mutantsOf(file, reader.read(text), lines);
   const offering = new Set(all.map((mutant) => mutant.line));
-  const excused = unobservableIn(text)
-    .filter(({ line }) => offering.has(line))
+  const marked = unobservableIn(text).filter(({ line }) => offering.has(line));
+  const excused = marked
+    .filter(({ kind }) => kind !== undefined)
+    .map(({ line, reason }) => ({ file, line, reason }));
+  const unkinded = marked
+    .filter(({ kind }) => kind === undefined)
     .map(({ line, reason }) => ({ file, line, reason }));
   const silent = new Set(excused.map(({ line }) => line));
   const mutants = all.filter((mutant) => !silent.has(mutant.line));
-  return { targets: mutants.length === 0 ? [] : [{ file, text, mutants }], excused, lines: offering.size };
+  const targets = mutants.length === 0 ? [] : [{ file, text, mutants }];
+  return { targets, excused, unkinded, lines: offering.size };
 }
 
 /**
@@ -68,6 +75,7 @@ export function offeredIn(root: string, lines: ChangedLines, settings: Settings)
     return {
       targets: each.flatMap((one) => one.targets),
       excused: each.flatMap((one) => one.excused),
+      unkinded: each.flatMap((one) => one.unkinded),
       lines: each.reduce((sum, one) => sum + one.lines, 0),
     };
   } finally {

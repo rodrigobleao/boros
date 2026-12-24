@@ -125,7 +125,7 @@ export class GitHubPullRequests implements ChangeRecords {
     if (program === undefined) {
       throw new Error(`The project ${project.id} names no program that hands over the secret of github.com.`);
     }
-    // unobservable: a test would wait ten seconds for a program that says nothing
+    // unobservable: duration: a test would wait ten seconds for a program that says nothing
     const asking = { machine: this.machine, timeoutMs: CREDENTIAL_TIMEOUT_MS };
     const token = await tokenFrom(program, asking);
     return { api: this.api, token, timeoutMs: this.timeoutMs, pageSize: PAGE_SIZE, maxPages: MAX_PAGES };

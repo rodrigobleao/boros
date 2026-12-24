@@ -71,7 +71,7 @@ export function thisMachine(): Machine {
   return {
     platform: process.platform,
     home: homedir(),
-    // unobservable: only a system without user ids (Windows) lacks getuid, and the platform check refuses it before the id is read.
+    // unobservable: fence: only a system without user ids (Windows) lacks getuid, and the platform check refuses it before the id is read.
     uid: process.getuid?.() ?? -1,
     program: LAUNCHCTL,
     ps: PS,
@@ -154,7 +154,7 @@ const RepositorySchema = z.object({ repository: z.string() });
 function problemWith(file: string): string | undefined {
   let written: unknown;
   try {
-    // unobservable: JSON.parse turns a Buffer into the same text, so "utf8" changes nothing here.
+    // unobservable: encoding: JSON.parse turns a Buffer into the same text, so "utf8" changes nothing here.
     written = JSON.parse(readFileSync(file, "utf8"));
   } catch (error) {
     return `cannot read the project file ${file}: ${String(error)}`;
@@ -235,7 +235,7 @@ export function stateOf(machine: Machine): ServiceState {
 /** The file of the service, and the names of the variables it is started with: none when there is no file. It only reads. */
 export function agentOf(machine: Machine): { readonly file: string; readonly variables: readonly string[] } {
   const file = agentFile(machine);
-  // unobservable: a Buffer is turned into the same text when the pattern reads it, so "utf8" changes nothing here.
+  // unobservable: encoding: a Buffer is turned into the same text when the pattern reads it, so "utf8" changes nothing here.
   const variables = existsSync(file) ? variablesOf(readFileSync(file, "utf8")) : [];
   return { file, variables };
 }
@@ -257,7 +257,7 @@ function status(machine: Machine): number {
     const uptime = uptimeLine(machine.ps, state.pid);
     if (uptime !== undefined) machine.say(uptime);
   }
-  // unobservable: a Buffer is turned into the same text when the pattern reads it, so "utf8" changes nothing here.
+  // unobservable: encoding: a Buffer is turned into the same text when the pattern reads it, so "utf8" changes nothing here.
   const log = logFileOf(readFileSync(file, "utf8"));
   if (log !== undefined) machine.say(`log: ${log}`);
   return EXIT_OK;

@@ -19,6 +19,10 @@ const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
   "tools/plan.txt": "# The plan for 1.0\n",
   "packages/kernel/package.json": JSON.stringify({ name: "@boros/kernel", dependencies: { zod: "4.6.7" } }),
   "packages/kernel/src/parse.ts": 'import { z } from "zod";\nimport { parse } from "yaml";\n',
+  "packages/kernel/src/marked.ts": "// unobservable: the reason names no kind\nrun();\n",
+  "packages/kernel/src/typed.ts": "// unobservable: types: one\na();\n// unobservable: types: two\nb();\n",
+  "packages/kernel/src/marked.test.ts": "// unobservable: a test is never tried\nrun();\n",
+  "packages/kernel/src/marked.mts": "// unobservable: the gate reads no such file\nrun();\n",
 };
 
 const fixtureRoot = mkdtempSync(join(tmpdir(), "boros-verify-every-file-"));
@@ -30,7 +34,7 @@ for (const [path, text] of Object.entries(TEXT_OF_EACH_FIXTURE_PATH)) {
 }
 
 describe("the rules that hold for every file of a repository", () => {
-  it("refuse a line that turns a check off in every file of code, swept or not, and a document named after 1.0", () => {
+  it("refuse a line that turns a check off in every file of code, a line of code marked with no kind or past the count, and a document named after 1.0", () => {
     const findings = everyFileFindings({ root: fixtureRoot, paths: Object.keys(TEXT_OF_EACH_FIXTURE_PATH) });
 
     expect(findings.map((finding) => `${finding.rule} at ${finding.where}`)).toEqual([
@@ -39,6 +43,8 @@ describe("the rules that hold for every file of a repository", () => {
       "boros/no-suppression at tools/script.mjs:2",
       "boros/no-suppression at tools/old.js:1",
       "boros/package-edge at packages/kernel/src/parse.ts:2",
+      "boros/unobservable-kind at packages/kernel/src/marked.ts:1",
+      "boros/unobservable-count at packages/kernel",
       "boros/release-name at docs/release-1.0.md",
       "boros/release-name at docs/plan.md:1",
     ]);

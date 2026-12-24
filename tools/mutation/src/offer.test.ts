@@ -75,11 +75,11 @@ describe("the code of a project that is not read", () => {
 const CLOCK = [
   "export function start(tick: () => void): () => void {",
   "  const timer = setInterval(tick, 1000);",
-  "  // unobservable: the timer only keeps the program from ending late",
+  "  // unobservable: duration: the timer only keeps the program from ending late",
   "  timer.unref();",
   "  return () => clearInterval(timer);",
   "}",
-  "// unobservable: nothing on the next line can go wrong",
+  "// unobservable: fence: nothing on the next line can go wrong",
   "export type Stop = () => void;",
   "",
 ].join("\n");
@@ -119,7 +119,7 @@ describe("what a change offers", () => {
       {
         file: "packages/shop/src/clock.ts",
         line: 4,
-        reason: "the timer only keeps the program from ending late",
+        reason: "duration: the timer only keeps the program from ending late",
       },
     ]);
     const tried = offered.targets[1]?.mutants.map((mutant) => `${mutant.line} ${mutant.shown}`);
@@ -139,12 +139,13 @@ describe("what a change offers", () => {
         {
           file: "packages/shop/src/clock.ts",
           line: 4,
-          reason: "the timer only keeps the program from ending late",
+          reason: "duration: the timer only keeps the program from ending late",
         },
       ],
+      unkinded: [],
       lines: 1,
     });
-    expect(offeredIn(root, changedLines(""))).toEqual({ targets: [], excused: [], lines: 0 });
+    expect(offeredIn(root, changedLines(""))).toEqual({ targets: [], excused: [], unkinded: [], lines: 0 });
   });
 });
 
@@ -215,5 +216,19 @@ describe("what a change touches", () => {
 
   it("is nothing for no change", () => {
     expect(touchedBy(readPatch(""), SETTINGS)).toEqual({ codeAdded: 0, codeRemoved: 0, testFiles: 0 });
+  });
+});
+
+describe("a line that says no test can see it go wrong and names no kind", () => {
+  const code = '// unobservable: the reason names no kind\nexport const NAME = "loose";\n';
+  writeIn(root, "packages/shop/src/loose.ts", code);
+  const offered = offeredIn(root, changedLines(patchOf(["packages/shop/src/loose.ts", code])));
+
+  it("is named apart, and excuses nothing: the line below it is tried like any other", () => {
+    expect(offered.unkinded).toEqual([
+      { file: "packages/shop/src/loose.ts", line: 2, reason: "the reason names no kind" },
+    ]);
+    expect(offered.excused).toEqual([]);
+    expect(offered.targets[0]?.mutants.map((mutant) => mutant.shown)).toEqual(['the text "loose" emptied']);
   });
 });

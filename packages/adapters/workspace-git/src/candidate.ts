@@ -81,7 +81,7 @@ export async function candidateOf(
   if (message.includes(named)) return CommitIdSchema.parse(before);
   const tree = await heldBy(checkout);
   const head = await headOf(checkout);
-  // unobservable: given the dates of every commit, git takes the first one, which is the last commit's
+  // unobservable: fence: given the dates of every commit, git takes the first one, which is the last commit's
   const when = await outputInside(checkout, ["log", "-1", "--format=%cI"]);
   const dated = { GIT_AUTHOR_DATE: when, GIT_COMMITTER_DATE: when };
   const made = ["commit-tree", tree, "-p", head, "-m", `The candidate of ${branch}\n\n${named}`];

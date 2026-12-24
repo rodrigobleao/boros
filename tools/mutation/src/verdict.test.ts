@@ -3,7 +3,7 @@ import { found, noticed, outcome } from "./testing/found.ts";
 import { excusable, ranges, reportOf, verdictOf } from "./verdict.ts";
 
 const WHAT_TO_DO =
-  "For each one, make that change by hand, see the tests of its package still pass, and write the test that fails with it. Code that nothing needs is better removed. Only a line that no test can see go wrong may say so, in a comment of its own right above it: `// unobservable: ` and the reason, which a reviewer reads.";
+  "For each one, make that change by hand, see the tests of its package still pass, and write the test that fails with it. Code that nothing needs is better removed. Only a line that no test can see go wrong may say so, in a comment of its own right above it: `// unobservable: `, the kind of line, and the reason, which a reviewer reads.";
 
 describe("the verdict on a change", () => {
   it("passes a change that has no line of code to try, and says so", () => {

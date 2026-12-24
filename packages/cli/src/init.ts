@@ -21,12 +21,12 @@ export async function initialize(project: ProjectConfig): Promise<Initiation> {
   const existed = existsSync(path);
   mkdirSync(dirname(path), { recursive: true });
   try {
-    // unobservable: gitOutput captures what git prints, so --quiet only silences text that nobody reads.
+    // unobservable: quiet: gitOutput captures what git prints, so --quiet only silences text that nobody reads.
     await gitOutput(dirname(path), ["init", "--bare", "--quiet", `--initial-branch=${project.trunk}`, path]);
   } catch (error) {
     // git may leave half a repository when it refuses, and the next run would then find the folder not empty.
     if (existed) for (const entry of readdirSync(path)) rmSync(join(path, entry), { recursive: true });
-    // unobservable: force only matters when git failed before it made the folder, which no trunk name makes happen.
+    // unobservable: fence: force only matters when git failed before it made the folder, which no trunk name makes happen.
     else rmSync(path, { recursive: true, force: true });
     throw error;
   }

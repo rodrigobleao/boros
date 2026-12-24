@@ -86,19 +86,19 @@ async function main(): Promise<number> {
   const settings = settingsOf(root);
   const read = readPatch(patch);
   refuseUnfit(root, settings, [...read.added.keys()]);
-  const { targets: offered, excused, lines } = offeredIn(root, read.added, settings);
+  const { targets: offered, excused, unkinded, lines } = offeredIn(root, read.added, settings);
   const targets = limited(offered, most);
   const notTried = countIn(offered) - countIn(targets);
   if (targets.length === 0 && excused.length === 0) {
     say(nothingTriedOf(touchedBy(read, settings)));
     return EXIT_OK;
   }
-  if (targets.length === 0) return closed({ ...NOTHING_TRIED, excused, lines, notTried });
+  if (targets.length === 0) return closed({ ...NOTHING_TRIED, excused, unkinded, lines, notTried });
   say(`Mutation: ${countIn(targets)} wrong changes to try, in ${targets.length} files.`);
   const started = performance.now();
   const round = await tryAll(root, targets, { say, mostCopies, settings });
   say(`The round took ${Math.round((performance.now() - started) / MS_PER_SECOND)} s.\n`);
-  return closed({ ...round, excused, lines, notTried });
+  return closed({ ...round, excused, unkinded, lines, notTried });
 }
 
 /**

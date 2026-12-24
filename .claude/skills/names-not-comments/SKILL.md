@@ -19,8 +19,9 @@ a test, which fails the day someone forgets it.
 
 Only a line that a program reads:
 
-- `// unobservable: <reason>` right above a line that no test can see go wrong. The mutation gate
-  reads it, and a reviewer reads every one.
+- `// unobservable: <kind>: <reason>` right above a line that no test can see go wrong, with a kind
+  of `quiet`, `encoding`, `duration`, `order` or `fence`. The mutation gate reads it, and a reviewer
+  reads every one.
 - `// expect: <rule>` in a fixture of a lint rule.
 - The first line of a script that names its interpreter.
 - `// why: <one sentence>; held by "<the name of a test>"` right above code that is not written the
