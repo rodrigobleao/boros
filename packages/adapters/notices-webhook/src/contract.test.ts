@@ -27,8 +27,7 @@ const shop = (notices?: object) =>
     ...(notices ? { notices } : {}),
   });
 
-/** A receiver on loopback that keeps the bodies it took, and answers with the status it is given. */
-async function receiver() {
+async function startReceiverKeepingBodies() {
   const taken: string[] = [];
   const answer = { status: 204 };
   const server = createServer((request, response) => {
@@ -48,7 +47,7 @@ async function receiver() {
 }
 
 describeNotifier("a webhook on loopback", async () => {
-  const { server, port, url, taken, answer } = await receiver();
+  const { server, port, url, taken, answer } = await startReceiverKeepingBodies();
   return {
     notifier: new WebhookNotifier({}),
     project: shop({ url }),
@@ -62,7 +61,6 @@ describeNotifier("a webhook on loopback", async () => {
     refuse: () => {
       answer.status = 503;
     },
-    // Nothing listens on the port any more, so a notice posted there is refused at once.
     away: () => new Promise<void>((resolve) => server.close(() => resolve())),
     restore: async () => {
       answer.status = 204;
@@ -71,11 +69,9 @@ describeNotifier("a webhook on loopback", async () => {
   };
 });
 
-// The suite asks only what the port promises. A webhook that takes the document of boros owes more:
-// the whole notice in each body, and one post for each time a notice is announced.
 describe("a webhook on loopback, for a project that takes the document of boros", () => {
   it("posts the whole notice exactly as it was sent, with its usage and without the fields left out", async () => {
-    const { url, taken } = await receiver();
+    const { url, taken } = await startReceiverKeepingBodies();
     const notifier = new WebhookNotifier({});
     await notifier.announce(shop({ url }), MERGED_NOTICE);
     await notifier.announce(shop({ url }), PARKED_NOTICE);
@@ -94,7 +90,7 @@ describe("a webhook on loopback, for a project that takes the document of boros"
   });
 
   it("posts a notice sent twice twice, with the same id", async () => {
-    const { url, taken } = await receiver();
+    const { url, taken } = await startReceiverKeepingBodies();
     const notifier = new WebhookNotifier({});
     await notifier.announce(shop({ url }), MERGED_NOTICE);
     await notifier.announce(shop({ url }), MERGED_NOTICE);
@@ -104,10 +100,8 @@ describe("a webhook on loopback, for a project that takes the document of boros"
 });
 
 describe("a webhook on loopback, for a project that takes its notices as chat messages", () => {
-  // The port says that a notice carries an id so that whoever receives it twice can tell. A chat
-  // message is only `{ text }`, so the id is at the end of its text.
   it("posts a chat message that carries the id of its notice, so a repeat can be told", async () => {
-    const { url, taken } = await receiver();
+    const { url, taken } = await startReceiverKeepingBodies();
     const notice = NoticeSchema.parse({
       id: "effect-1",
       organization: "acme",

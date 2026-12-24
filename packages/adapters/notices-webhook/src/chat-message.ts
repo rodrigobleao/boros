@@ -1,48 +1,36 @@
 import { type Notice, oneLine } from "@boros/application";
 import { MICRO_USD_PER_USD } from "@boros/kernel";
 
-/** As much of a commit id as the command line shows, so that the same letters find it in both. */
-const COMMIT_SHOWN_CHARS = 10;
+const COMMIT_CHARS_SHOWN_BY_COMMAND_LINE = 10;
 
-/** Cents, because a cost shown to the tenth of a cent is noise in a message that someone skims. */
-const COST_DIGITS = 2;
+const COST_DIGITS_OF_CENTS = 2;
 
-function costShown(microUsd: number): string {
-  return `$${(microUsd / MICRO_USD_PER_USD).toFixed(COST_DIGITS)}`;
+function costShownToTheCent(microUsd: number): string {
+  return `$${(microUsd / MICRO_USD_PER_USD).toFixed(COST_DIGITS_OF_CENTS)}`;
 }
 
-/**
- * Slack reads `text` as markup: `<!channel>` notifies everyone and `<url|label>` shows a link under
- * a false name. Its guidance for incoming webhooks is to escape these three characters. The detail
- * is written in part by agents, so it is escaped.
- */
-function escaped(text: string): string {
+function escapeChatMarkup(text: string): string {
+  // why: Slack reads the text as markup, where <!channel> notifies everyone and a link may show a false name; held by "escapes the markup of the chat in what an agent wrote"
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
-/** A line that ends a sentence ends with a period, so that the reference to the notice reads apart from it. */
-function sentence(text: string): string {
+function endSentenceWithPeriod(text: string): string {
   return text.endsWith(".") ? text : `${text}.`;
 }
 
-/**
- * The notice as the text of a chat message: one line that says which stream and how it ended, and
- * for work that stopped, a second with why. Work in the trunk that changed nothing says so: the
- * request already held. The message ends with the id of the notice, so that whoever receives it
- * twice can tell a repeat from a new one.
- */
 export function chatMessageOf(notice: Notice): string {
-  const stream = escaped(`${notice.project}/${notice.stream}`);
-  const cost = costShown(notice.usage.costMicroUsd);
-  const reference = ` Notice ${escaped(notice.id)}.`;
+  const stream = escapeChatMarkup(`${notice.project}/${notice.stream}`);
+  const cost = costShownToTheCent(notice.usage.costMicroUsd);
+  const reference = ` Notice ${escapeChatMarkup(notice.id)}.`;
   if (notice.ending === "merged") {
-    const commit = notice.commit === undefined ? "" : ` as ${notice.commit.slice(0, COMMIT_SHOWN_CHARS)}`;
+    const commit =
+      notice.commit === undefined ? "" : ` as ${notice.commit.slice(0, COMMIT_CHARS_SHOWN_BY_COMMAND_LINE)}`;
     const held = notice.changedNothing ? ": the request already held, nothing was changed" : "";
     return `Stream ${stream} is in the trunk${commit}${held}. Cost: ${cost}.${reference}`;
   }
   // why: the first line of a detail may say nothing, as when what a gate printed starts with an empty one; held by "says what a gate printed after the words that lead to it, when that starts with an empty line"
   const detail = oneLine(notice.detail ?? "");
-  const said = detail === "" ? "" : `: ${escaped(detail)}`;
-  const why = sentence(`Reason: ${notice.reason ?? "unknown"}${said}`);
+  const said = detail === "" ? "" : `: ${escapeChatMarkup(detail)}`;
+  const why = endSentenceWithPeriod(`Reason: ${notice.reason ?? "unknown"}${said}`);
   return `Stream ${stream} is parked. Cost: ${cost}.\n${why}${reference}`;
 }

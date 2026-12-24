@@ -35,7 +35,7 @@ export const SWEEP_OF_EACH_PLANNED_PREFIX: readonly SweepOfPrefix[] = [
   },
   {
     prefix: "packages/adapters/notices-webhook/",
-    swept: false,
+    swept: true,
   },
   {
     prefix: "packages/adapters/gates-command/",

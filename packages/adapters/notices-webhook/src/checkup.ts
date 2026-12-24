@@ -1,10 +1,5 @@
 import type { Examinable, Finding, Installed, ProjectConfig } from "@boros/application";
 
-/**
- * The notices of a project that names an address for them: whether the variable that signs them is
- * set where boros runs. Nothing is sent to the address: whoever listens there would take it for a
- * notice.
- */
 export class NoticesCheckup implements Examinable {
   readonly about = "notices";
   private readonly environment: Readonly<Record<string, string | undefined>>;
@@ -14,10 +9,10 @@ export class NoticesCheckup implements Examinable {
   }
 
   async examine({ projects }: Installed): Promise<Finding[]> {
-    return projects.map((project) => this.of(project));
+    return projects.map((project) => this.findingOfProject(project));
   }
 
-  private of(project: ProjectConfig): Finding {
+  private findingOfProject(project: ProjectConfig): Finding {
     const about = { name: this.about, project: project.id };
     const target = project.notices;
     if (!target) return { ...about, status: "absent", seen: "The project names no address for notices." };

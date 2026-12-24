@@ -1,6 +1,6 @@
 import { createServer, type Server } from "node:http";
 import { NoticeSchema, ProjectConfigSchema } from "@boros/application";
-import { DATE_HEADER, SIGNATURE_HEADER, signatureOf } from "@boros/notices-webhook";
+import { DATE_HEADER, SIGNATURE_HEADER, signatureOverDateAndBody } from "@boros/notices-webhook";
 import { commitAt } from "@boros/workspace-git/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { submit, work } from "./commands.ts";
@@ -79,7 +79,7 @@ describe("a project that names where to be told", () => {
 
     expect(received).toHaveLength(2);
     for (const { body, date, signature } of received)
-      expect(signature).toBe(signatureOf(date ?? "", body, "a secret of the test"));
+      expect(signature).toBe(signatureOverDateAndBody(date ?? "", body, "a secret of the test"));
     const notices = received.map(({ body }) => NoticeSchema.parse(JSON.parse(body)));
     for (const [index, notice] of notices.entries()) expect(received[index]?.date).toBe(String(notice.at));
     const merged = notices.find((notice) => notice.stream === "books");

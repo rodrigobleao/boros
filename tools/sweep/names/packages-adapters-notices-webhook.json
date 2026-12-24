@@ -1,0 +1,61 @@
+{
+  "prefixes": ["packages/adapters/notices-webhook/"],
+  "rows": [
+    {
+      "file": "packages/adapters/notices-webhook/src/chat-message.ts",
+      "name": "COMMIT_SHOWN_CHARS",
+      "to": "COMMIT_CHARS_SHOWN_BY_COMMAND_LINE"
+    },
+    {
+      "file": "packages/adapters/notices-webhook/src/chat-message.ts",
+      "name": "COST_DIGITS",
+      "to": "COST_DIGITS_OF_CENTS"
+    },
+    {
+      "file": "packages/adapters/notices-webhook/src/chat-message.ts",
+      "name": "costShown",
+      "to": "costShownToTheCent"
+    },
+    {
+      "file": "packages/adapters/notices-webhook/src/chat-message.ts",
+      "name": "escaped",
+      "to": "escapeChatMarkup"
+    },
+    {
+      "file": "packages/adapters/notices-webhook/src/chat-message.ts",
+      "name": "sentence",
+      "to": "endSentenceWithPeriod"
+    },
+    {
+      "file": "packages/adapters/notices-webhook/src/checkup.ts",
+      "name": "of",
+      "within": "NoticesCheckup",
+      "to": "findingOfProject"
+    },
+    {
+      "file": "packages/adapters/notices-webhook/src/webhook-notifier.ts",
+      "name": "TIMEOUT_MS",
+      "to": "RECEIVER_TAKEN_FOR_DOWN_AFTER_MS"
+    },
+    {
+      "file": "packages/adapters/notices-webhook/src/webhook-notifier.ts",
+      "name": "signatureOf",
+      "to": "signatureOverDateAndBody"
+    },
+    {
+      "file": "packages/adapters/notices-webhook/src/contract.test.ts",
+      "name": "receiver",
+      "to": "startReceiverKeepingBodies"
+    },
+    {
+      "file": "packages/adapters/notices-webhook/src/webhook-notifier.test.ts",
+      "name": "elsewhere",
+      "to": "sentElsewhereOnce"
+    },
+    {
+      "file": "packages/adapters/notices-webhook/src/webhook-notifier.test.ts",
+      "name": "hmacOf",
+      "to": "hmacComputedByReceiver"
+    }
+  ]
+}
