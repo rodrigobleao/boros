@@ -192,6 +192,18 @@ In this repository `pnpm rules` also counts such lines by package and by kind, a
 above the one written in `tools/verify/src/checks/unobservable-counts.ts`. The lines kept for the types
 are counted apart, under `types`, until the change that tightens each type: that count only goes down.
 
+## A line that only a sweep changed
+
+A changed line is not tried when the change is, on that line, only a rename that a table of names
+under `tools/sweep/names/` allows, a comment taken out, or its layout. The tool makes each file as it
+was again from the patch, reads the tables that the folder holds now, and compares the syntax trees of
+the two as the proof of the sweep (`pnpm sweep prove`) does: a line that holds any part of another
+difference is tried, a line that a person edited among the renamed ones too. A rename counts only for
+a row that names one declaration of the name in its file as it was, and only when its new name was in
+none of the files of the change before. The result says how many changed lines it left out, and they
+count toward nothing else. A project without that folder has no renames: only its comments and its
+layout are left out. The owner of boros decided it on 2026-12-24.
+
 ## Its limits
 
 - **The wrong changes it makes.** A condition taken as always true and as always false. A limit moved by

@@ -86,7 +86,7 @@ events. The linter refuses the rest.
   wrong change to each line you changed (a condition turned, a line, a `case`, a `??` default or a constraint
   left out, a limit moved, a pattern loosened: its README has all), and refuses the work unless a test of the
   package fails for each. Only a line that no test can see go wrong may say so, right above it, with its kind and
-  reason: `// unobservable: fence: ...`. A reviewer reads every one. `--since main` tries your own work.
+  reason: `// unobservable: fence: ...`. A reviewer reads every one. `--since main` tries your own work. A line whose only change is a rename of a row of `tools/sweep/names/`, a comment taken out or its layout is not tried: the sweep's proof covers it, as the owner decided on 2026-12-24.
 
 ## In a sandbox
 
