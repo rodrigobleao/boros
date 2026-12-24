@@ -116,7 +116,7 @@ describe("what a stream changed", () => {
 
   it("names every file as it is, whatever is in its name", async () => {
     const { path } = await workspaces.prepare(project, first);
-    const names = ["with space.txt", "preços.txt", "-dash.txt", "tab\there.txt", "deep/er/.env.production"];
+    const names = ["with space.txt", "naïve.txt", "-dash.txt", "tab\there.txt", "deep/er/.env.production"];
     mkdirSync(join(path, "deep", "er"), { recursive: true });
     for (const name of names) writeFileSync(join(path, name), "x\n");
     const head = await workspaces.seal(project, first, label);
