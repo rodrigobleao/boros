@@ -71,7 +71,11 @@ describe("a change above what its request lets into the trunk by itself", () => 
     expect(await tell(app, stream, { type: "AuthorizeStream" })).toMatchObject({ kind: "accepted" });
     await runUntilIdle(app);
 
-    expect(await statusOf(app, stream)).toEqual({ status: "merged", commit: head });
+    expect(await statusOf(app, stream)).toEqual({
+      status: "merged",
+      commit: head,
+      trunk: { kind: "asked", reading: 1 },
+    });
     expect(app.world.trunk).toBe(head);
     expect(app.world.notices.map((notice) => notice.ending)).toEqual(["parked", "merged"]);
     const authorized = (await historyOf(app, stream)).find((event) => event.body.type === "StreamAuthorized");

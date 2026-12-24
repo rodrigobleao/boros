@@ -35,7 +35,8 @@ describe("a round of gates", () => {
     expect(round?.patch).toBe(taken?.patch);
     expect(app.world.candidates.exported).toEqual([taken?.commit]);
     expect(app.world.candidates.offered).toEqual([taken?.commit]);
-    expect(checks.judged).toEqual([taken?.commit]);
+    // The trunk that took the change is read after it, and is no candidate.
+    expect(checks.judged).toEqual([taken?.commit, app.world.trunk]);
   });
 
   it("takes no candidate of a step whose files still hold conflict marks: it is refused before that", async () => {
@@ -71,7 +72,7 @@ describe("a round of gates", () => {
     expect(app.world.candidates.exported).toEqual([first?.commit, second?.commit]);
     // Only the round that passed on this machine went to the remote.
     expect(app.world.candidates.offered).toEqual([second?.commit]);
-    expect(checks.judged).toEqual([second?.commit]);
+    expect(checks.judged).toEqual([second?.commit, app.world.trunk]);
   });
 
   it("reads the same candidate when a boros that died after the gates ran asks it again", async () => {
@@ -95,6 +96,6 @@ describe("a round of gates", () => {
     expect(world.candidates.taken).toHaveLength(1);
     expect(world.rounds.map((round) => round.patch)).toEqual([taken?.patch, taken?.patch]);
     expect(world.candidates.exported).toEqual([taken?.commit, taken?.commit]);
-    expect(checks.judged).toEqual([taken?.commit]);
+    expect(checks.judged).toEqual([taken?.commit, world.trunk]);
   });
 });

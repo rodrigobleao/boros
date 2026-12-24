@@ -1,7 +1,7 @@
 import type { Policy } from "../policy/policy.ts";
 import { type StreamCommand, StreamCommandSchema } from "../work/commands.ts";
 import { type Effect, effectsAfter } from "../work/effects.ts";
-import { type Plan, PlanSchema } from "../work/plan.ts";
+import { type CommitId, type Plan, PlanSchema } from "../work/plan.ts";
 import type { Change } from "../work/risk.ts";
 import { NO_USAGE } from "../work/run.ts";
 import { ABSENT, type StreamState } from "../work/state.ts";
@@ -175,6 +175,12 @@ export function letIn(limits: Policy, change: Change): StreamState {
 export function movedUnder(limits: Policy, clash: boolean): object[] {
   if (clash) return [clashed];
   return [rebasedAs(commitNumber(8)), ...Array(limits.gates.rerunsOnFailure + 1).fill(refusedByGate)];
+}
+
+/** A stream of one step whose change entered the trunk at this commit, before the trunk was read. */
+export function merged(commit: CommitId = SEALED, limits: Policy = TEST_POLICY): StreamState {
+  const entered = { type: "ReportIntegration", ask: 0, outcome: { kind: "merged", commit } };
+  return told(limits, reviewing(limits), approved, entered).after;
 }
 
 /** What the decision of a turn asks of the outside world. */

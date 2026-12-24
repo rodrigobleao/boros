@@ -21,7 +21,11 @@ const recorded = ProjectConfigSchema.parse({
 const ABOUT = "the record of the stream stream-1 at the forge";
 
 /** A stream that is in the trunk of a world, as its state says it. */
-const merged = (world: FakeWorld) => ({ status: "merged", commit: world.trunk });
+const merged = (world: FakeWorld) => ({
+  status: "merged",
+  commit: world.trunk,
+  trunk: { kind: "asked", reading: 1 },
+});
 
 /** Works on one request of a project, with a forge that records as a test says. */
 async function delivered(project = recorded, records = new FakeRecords()) {
@@ -92,7 +96,11 @@ describe("the record of a change at the forge of its project", () => {
     };
     const { app, troubles } = await delivered(recorded, records);
 
-    expect(await statusOf(app, stream)).toEqual({ status: "merged", commit: app.world.trunk });
+    expect(await statusOf(app, stream)).toEqual({
+      status: "merged",
+      commit: app.world.trunk,
+      trunk: { kind: "asked", reading: 1 },
+    });
     expect(records.asked).toHaveLength(1);
     expect(troubles.told).toEqual([
       {
@@ -114,7 +122,11 @@ describe("the record of a change at the forge of its project", () => {
     await plan(app, stream, oneStep);
     await runUntilIdle(app);
 
-    expect(await statusOf(app, stream)).toEqual({ status: "merged", commit: app.world.trunk });
+    expect(await statusOf(app, stream)).toEqual({
+      status: "merged",
+      commit: app.world.trunk,
+      trunk: { kind: "asked", reading: 1 },
+    });
     expect(records.asked).toEqual([]);
     expect(troubles.told).toMatchObject([
       { about: ABOUT, wrong: [expect.stringMatching(/ The remote is away\.$/)] },

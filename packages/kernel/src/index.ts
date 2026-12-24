@@ -142,3 +142,4 @@ export {
 } from "./work/run.ts";
 export { ABSENT, type Hold, isInFlight, isOver, type StreamState } from "./work/state.ts";
 export { storedEffect, storedEvent } from "./work/stored.ts";
+export { isTrunkRead, type TrunkOutcome } from "./work/trunk.ts";

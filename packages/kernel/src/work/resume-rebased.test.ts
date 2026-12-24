@@ -134,6 +134,10 @@ describe("a stream that its gates refused on top of the trunk, taken up again", 
     const folded = written.reduce(evolve, integrating);
     expect(folded).toMatchObject({ status: "integrating", head });
     const merged = StreamEventSchema.parse({ type: "StreamMerged", commit: head });
-    expect(evolve(folded, merged)).toEqual({ status: "merged", commit: head });
+    expect(evolve(folded, merged)).toEqual({
+      status: "merged",
+      commit: head,
+      trunk: { kind: "asked", reading: 1 },
+    });
   });
 });

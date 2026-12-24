@@ -1,0 +1,10 @@
+{
+  "type": "ReportTrunk",
+  "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "reading": 2,
+  "outcome": {
+    "kind": "refused",
+    "gate": "verify",
+    "detail": "2 tests failed on main"
+  }
+}

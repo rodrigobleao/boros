@@ -79,4 +79,19 @@ describe("the time that a long stream took", () => {
       "long: quick took 4 sessions and 0 minutes for 1 step after a wait of 1 minute, and is inconsistent",
     ]);
   });
+
+  it("ends at its entry into the trunk: what was read of the trunk after it is no wait", () => {
+    const entered = historyOfBodies("entered", [
+      [SINCE, planned()],
+      [SINCE + MS_PER_MINUTE, ran],
+      [SINCE + 2 * MS_PER_MINUTE, ran],
+      [SINCE + 3 * MS_PER_MINUTE, ran],
+      [SINCE + 4 * MS_PER_MINUTE, ran],
+      [SINCE + 10 * MS_PER_MINUTE, { type: "StreamMerged", commit: "c".repeat(40) }],
+      [SINCE + 60 * MS_PER_MINUTE, { type: "TrunkPassed" }],
+    ]);
+    expect(ofKind("long", entered)).toEqual([
+      "long: entered took 4 sessions and 4 minutes for 1 step after a wait of 6 minutes, and is inconsistent",
+    ]);
+  });
 });

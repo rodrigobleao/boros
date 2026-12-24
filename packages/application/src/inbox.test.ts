@@ -117,7 +117,11 @@ describe("a request that waits in the inbox of a project", () => {
     await takeIn(app, TEST_PROJECT);
     await runUntilIdle(app);
 
-    expect(await statusOf(app, books.stream)).toEqual({ status: "merged", commit: app.world.trunk });
+    expect(await statusOf(app, books.stream)).toEqual({
+      status: "merged",
+      commit: app.world.trunk,
+      trunk: { kind: "asked", reading: 1 },
+    });
     expect(app.world.notices).toMatchObject([
       { stream: books.stream, ending: "merged", openedBy: books.command },
     ]);
