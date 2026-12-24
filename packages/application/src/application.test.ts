@@ -32,7 +32,11 @@ describe("a planned stream", () => {
       "commit stream-1 step 1",
       "merge stream-1",
     ]);
-    expect(await statusOf(app, stream)).toEqual({ status: "merged", commit: app.world.trunk });
+    expect(await statusOf(app, stream)).toEqual({
+      status: "merged",
+      commit: app.world.trunk,
+      trunk: { kind: "asked", reading: 1 },
+    });
   });
 
   it("numbers its events with no gap, all in the project that asked, and names who did what", async () => {
@@ -267,7 +271,11 @@ describe.each([
 
       const sealed = (await historyOf(survivor, stream)).filter((event) => event.body.type === "StepSealed");
       const runs = world.log.filter((line) => line.startsWith("run"));
-      expect(await statusOf(survivor, stream)).toEqual({ status: "merged", commit: world.trunk });
+      expect(await statusOf(survivor, stream)).toEqual({
+        status: "merged",
+        commit: world.trunk,
+        trunk: { kind: "asked", reading: 1 },
+      });
       expect(sealed).toHaveLength(twoSteps.length);
       expect(world.log.filter((line) => line.startsWith("commit"))).toHaveLength(twoSteps.length);
       expect(world.log.filter((line) => line.startsWith("merge"))).toHaveLength(1);

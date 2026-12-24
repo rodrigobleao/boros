@@ -106,7 +106,9 @@ describe("a review and a diagnosis whose model is held, and whose role names a r
       const survivor = testApplication({ ...parts, ids: sequentialIds("second") });
       await runUntilIdle(survivor);
 
-      expect(await statusOf(survivor, stream)).toEqual({ status: "merged", commit: world.trunk });
+      // The project has no checks at its remote: the trunk after the entry is awaited and never read.
+      const trunk = { kind: "asked", reading: 1 };
+      expect(await statusOf(survivor, stream)).toEqual({ status: "merged", commit: world.trunk, trunk });
       expect(asked(world, "diagnose")).toEqual([diagnoser.model, standIn.model]);
       expect(asked(world, "review")).toEqual([reader.model, standIn.model]);
     },

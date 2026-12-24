@@ -170,7 +170,11 @@ describe("the process dying at any call, with a stream whose planner gets a map"
     async (death) => {
       const { survivor, world } = await diedAndSurvived(death);
 
-      expect(await statusOf(survivor, stream)).toEqual({ status: "merged", commit: world.trunk });
+      expect(await statusOf(survivor, stream)).toEqual({
+        status: "merged",
+        commit: world.trunk,
+        trunk: { kind: "asked", reading: 1 },
+      });
       const plannings = world.requests.filter((request) => request.purpose === "plan");
       expect(plannings).toHaveLength(1);
       expect(plannings[0]?.brief.opening).toBe(briefWith([`${HEADING}\nThe project shop is one module.`]));

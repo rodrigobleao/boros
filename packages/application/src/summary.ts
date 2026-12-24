@@ -23,14 +23,32 @@ const stream = StreamIdSchema;
 const intent = z.string().optional();
 
 /**
+ * What the trunk read after an entry: its checks passed it, refused it each time they were asked
+ * (with the gate and the detail of the last refusal), or it is unread. Unread is neither green nor
+ * red: the trunk was not read yet, the question failed, the project has no checks to read it with,
+ * or it was refused once and is asked again.
+ */
+const TrunkAfterSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("green") }),
+  z.object({ kind: z.literal("red"), gate: z.string(), detail: z.string() }),
+  z.object({ kind: z.literal("unread") }),
+]);
+type TrunkAfter = z.infer<typeof TrunkAfterSchema>;
+
+/** What an entry says of a trunk that nothing was read of, and what a summary written before the trunk was read says. */
+const UNREAD = { kind: "unread" } as const;
+
+/**
  * What boros did over a window of time, for a person to read from top to bottom. It is read from
- * the events that happened inside the window and nothing else, and every list is in time order.
+ * the events that happened inside the window, but for what the trunk read after an entry, and
+ * every list is in time order.
  */
 export const WorkSummarySchema = z.object({
   window: z.object({ since: InstantSchema, until: InstantSchema }),
   /**
    * The streams that reached the trunk inside the window, and at which commit. `changedNothing` is
    * on the ones whose change changes no file: the request already held, and nothing was changed.
+   * `trunk` is what the trunk read after the entry, whenever it was read, inside the window or not.
    */
   merged: z.array(
     z.object({
@@ -38,6 +56,7 @@ export const WorkSummarySchema = z.object({
       intent,
       commit: CommitIdSchema,
       changedNothing: z.literal(true).optional(),
+      trunk: TrunkAfterSchema.default(UNREAD),
       at: InstantSchema,
     }),
   ),
@@ -113,10 +132,24 @@ function consumedIn(history: readonly StoredEvent[], inWindow: Window): WorkSumm
   return { usage, sessions };
 }
 
+/**
+ * What the trunk read after the stream entered it, from the whole history: the reading belongs to
+ * the entry, and may come after the window that holds it. A trunk refused once is asked again, and
+ * stays unread until it is answered.
+ */
+function trunkAfter(history: readonly StoredEvent[]): TrunkAfter {
+  const read = history.findLast(
+    ({ body }) => body.type === "TrunkPassed" || body.type === "TrunkFailed",
+  )?.body;
+  if (read?.type === "TrunkFailed") return { kind: "red", gate: read.gate, detail: read.detail };
+  return read?.type === "TrunkPassed" ? { kind: "green" } : UNREAD;
+}
+
 function mergedIn(history: readonly StoredEvent[], inWindow: Window): WorkSummary["merged"] {
   const intent = intentOf(history);
-  // A stream merges once and its events end there, so its last assessment is of the merged change.
+  // A stream merges once and only the trunk is read after it, so its last assessment is of the merged change.
   const nothing = changedNothing(history) ? { changedNothing: true as const } : {};
+  const trunk = trunkAfter(history);
   return history.filter(inWindow).flatMap((event) =>
     event.body.type === "StreamMerged"
       ? [
@@ -125,6 +158,7 @@ function mergedIn(history: readonly StoredEvent[], inWindow: Window): WorkSummar
             intent,
             commit: event.body.commit,
             ...nothing,
+            trunk,
             at: event.meta.occurredAt,
           },
         ]

@@ -43,8 +43,10 @@ describe("the change of the tables that fills the open streams", () => {
         streams.forEach(([steps, limits, picks], index) => {
           const stream = `stream-${index}`;
           const turns = walk(steps, limits, picks, true);
+          // A database from before this change holds no reading of the trunk: boros read it only later.
           turns
             .flatMap((turn) => turn.events)
+            .filter((body) => !body.type.startsWith("Trunk"))
             .forEach((body, at) => {
               insert.run(stream, at + 1, "acme", "shop", "{}", JSON.stringify(body));
             });

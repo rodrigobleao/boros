@@ -10,6 +10,8 @@ import { CommitIdSchema, NOTHING_ASKED, type Plan } from "../work/plan.ts";
 import type { Change } from "../work/risk.ts";
 import { NO_USAGE, type RunUsage } from "../work/run.ts";
 import { ABSENT, type StreamState } from "../work/state.ts";
+import { FIRST_READING } from "../work/trunk.ts";
+import { recordAt, trunkReports } from "./asked-by-nothing.ts";
 
 /**
  * A walk drives a stream with commands chosen from a list of numbers, so a property test can explore
@@ -85,15 +87,6 @@ export const FINDING = {
   problem: "The price is rounded before the discount is applied.",
   evidence: "priceOf(10.05, 0.5) gives 5.03 and the test expects 5.02.",
 };
-
-/** A walk knows this many places for the record of a change: a stream is told the same one again, and another one. */
-const RECORD_PLACES = 2;
-
-/** Where whoever opened the record of the change says it is seen, decided by the turn. */
-export function recordAt(turn: number): StreamCommand {
-  const number = (turn % RECORD_PLACES) + 1;
-  return { type: "RecordChange", record: { address: `https://forge.test/shop/pull/${number}`, number } };
-}
 
 /** The number of the last thing the stream asked for. */
 export function askOf(state: StreamState): number {
@@ -187,6 +180,8 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
         // The record of the change is opened while the trunk is asked, and the stream waits for none of it.
         recordAt(turn),
       ];
+    case "merged":
+      return trunkReports(state, turn);
     default:
       return [];
   }
@@ -236,6 +231,7 @@ function noise(state: StreamState, plan: Plan, turn: number): StreamCommand[] {
     { type: "ReportRun", ask, outcome: { kind: "succeeded", summary: "out of place" }, usage },
     { type: "ReportGates", ask, outcome: { kind: "passed" } },
     recordAt(turn),
+    { type: "ReportTrunk", commit: commitNumber(turn), reading: FIRST_READING, outcome: { kind: "passed" } },
     ...lateAnswers(state, turn, plan),
     ...steering(),
   ];
