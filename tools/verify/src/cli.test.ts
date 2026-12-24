@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -16,14 +16,35 @@ const USAGE = `Usage: pnpm rules [--as-if-swept <prefix or file>...]
 Checks the rules of the repository. With --as-if-swept, the files under each prefix are also
 held to the rule of names and no comments, as if they were enrolled in the sweep.
 `;
+const LINES_OF_THE_RECORD_ALLOWED_PAST_THE_LIMIT = 88;
+
+const ROW_OF_A_LINT_RULE = /^\| `boros\/[a-z0-9-]+`/gm;
+const TEXT_OF_THE_LINT_RULES_README = readFileSync(
+  join(ROOT_OF_THIS_REPOSITORY, "lint-rules/README.md"),
+  "utf8",
+);
+const TEXT_OF_EACH_LINT_RULE_FILE = Object.fromEntries(
+  readdirSync(join(ROOT_OF_THIS_REPOSITORY, "lint-rules"))
+    .filter((name) => name.endsWith(".grit"))
+    .map((name) => [`lint-rules/${name}`, ""]),
+);
 
 const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
   "AGENTS.md": "# Working in this repository\n",
   "docs/glossary.md": "# Glossary\n",
   "docs/adr/0001-a-decision.md": "# 0001. A decision\n",
+  "docs/adr/0017-a-stream-can-be-stopped-taken-up-again-and-let-in.md": "line\n".repeat(
+    LINES_OF_THE_RECORD_ALLOWED_PAST_THE_LIMIT,
+  ),
   "docs/parity/capabilities.yaml":
     "capabilities:\n  - id: one\n    capability: one thing\n    status: kept\n",
   "biome.json": readFileSync(join(ROOT_OF_THIS_REPOSITORY, "biome.json"), "utf8"),
+  "lint-rules/fixture-config/biome.json": readFileSync(
+    join(ROOT_OF_THIS_REPOSITORY, "lint-rules/fixture-config/biome.json"),
+    "utf8",
+  ),
+  "lint-rules/README.md": `${TEXT_OF_THE_LINT_RULES_README.match(ROW_OF_A_LINT_RULE)?.join("\n")}\n`,
+  ...TEXT_OF_EACH_LINT_RULE_FILE,
   "packages/kernel/src/commented.ts": "// a comment in code that was not swept\nexport const three = 3;\n",
   "packages/kernel/src/ids.test.ts":
     "export const one = 1;\n// @ts-expect-error\nexport const two: number = 'two';\n",

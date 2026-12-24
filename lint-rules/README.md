@@ -12,6 +12,8 @@ how to fix the problem.
 | `boros/no-fixed-wait`         | Test files, not yet turned on           | A wait of an amount of time outside a loop that asks              |
 | `boros/kernel-purity`         | `packages/kernel`                       | The clock, the environment, timers, logging, I/O                  |
 | `boros/kernel-boundary`       | `packages/kernel`                       | Any import other than `zod` and the kernel's own files            |
+| `boros/application-purity`    | `packages/application`                  | The clock, the environment, timers, logging, I/O                  |
+| `boros/application-boundary`  | `packages/application`                  | Any import other than `zod`, the kernel and its own files         |
 | `boros/package-boundary`      | Everywhere                              | A relative import that climbs out of its package                  |
 | `noFloatingPromises`          | Everywhere                              | A promise that nobody waits for, such as `fc.assert` not awaited  |
 
