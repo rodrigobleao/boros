@@ -1,9 +1,10 @@
 import { timerDelayMs } from "@boros/kernel";
 
 /**
- * What tells the work of a boros that serves to go on: a call of the API, a reading that opened
- * streams, or the time that the work said to wait. A word that comes while boros works is kept for
- * the next wait, so nothing that was asked meanwhile is left behind.
+ * What tells the work of a boros that serves to go on: a call of the API, a reading or a look that
+ * opened streams, what another process wrote to the store, or the time that the work said to wait.
+ * A word that comes while boros works is kept for the next wait, so nothing that was asked meanwhile
+ * is left behind.
  */
 export class Wakes {
   private woken = false;

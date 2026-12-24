@@ -7,6 +7,7 @@ import { parse, stringify } from "yaml";
 import { commitOf } from "./commit.ts";
 import { VERSION } from "./constants.ts";
 import { acquireInstanceLock } from "./instance-lock.ts";
+import { WATCHING_EVERY_MS, watchTheLog } from "./log-watch.ts";
 import { PROPOSING_EVERY_MS, Proposals } from "./proposals.ts";
 import { READING_EVERY_MS, Readings } from "./readings.ts";
 import { Shelvings } from "./shelvings.ts";
@@ -81,11 +82,13 @@ export function addressOf(listen: string): { readonly host: string; readonly por
 /**
  * Serves the API and works, as the one boros of a data folder, until it is closed. What is asked of
  * the projects outside boros is read when it starts and then every `readingEveryMs`, and what
- * boros asks of them by itself is looked for when it starts and then every `proposingEveryMs`. The
- * streams that stopped for long give the folders of their workspaces back while nothing works.
- * Closing ends once the reading and the look under way have ended, so nothing asks the projects or
- * the inbox after it. It does not wait for a run under way: a run is a job that outlives boros, goes
- * on in its own processes, and the next boros finds it again.
+ * boros asks of them by itself is looked for when it starts and then every `proposingEveryMs`. Where
+ * the log ends is read every `watchingEveryMs`, so that what another process wrote to the store, such
+ * as an order of the command line, wakes the work as a call of the API does. The streams that stopped
+ * for long give the folders of their workspaces back while nothing works. Closing ends once the
+ * reading, the look and the watch under way have ended, so nothing asks the projects, the inbox or
+ * the store for them after it. It does not wait for a run under way: a run is a job that outlives
+ * boros, goes on in its own processes, and the next boros finds it again.
  */
 export async function serve(
   app: Application,
@@ -94,6 +97,7 @@ export async function serve(
   listen: string,
   readingEveryMs: number = READING_EVERY_MS,
   proposingEveryMs: number = PROPOSING_EVERY_MS,
+  watchingEveryMs: number = WATCHING_EVERY_MS,
 ): Promise<Serving> {
   const { host, port } = addressOf(listen);
   const lock = await acquireInstanceLock(dataDir);
@@ -122,10 +126,12 @@ export async function serve(
       const readings = new Readings(app).every(readingEveryMs, () => wakes.wake());
       // So is the work of the projects, in which boros finds what to ask of them by itself.
       const proposals = new Proposals(app).every(proposingEveryMs, () => wakes.wake());
+      // And what another process wrote to the store, which nothing else would tell this one.
+      const watch = watchTheLog(app, watchingEveryMs, () => wakes.wake());
       door.resolve({
         url,
         close: async () => {
-          const ended = Promise.all([readings.stop(), proposals.stop()]);
+          const ended = Promise.all([readings.stop(), proposals.stop(), watch.stop()]);
           wakes.close();
           server.closeAllConnections();
           try {

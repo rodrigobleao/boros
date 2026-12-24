@@ -1,0 +1,100 @@
+import { setTimeout as sleep } from "node:timers/promises";
+import type { WorkStore } from "@boros/application";
+import { MemoryStore, RecordedTroubles, TEST_PROJECT, testApplication } from "@boros/application/testing";
+import { describe, expect, it } from "vitest";
+import { RequestSchema, submit } from "./commands.ts";
+import { watchTheLog } from "./log-watch.ts";
+import { afterAPaceOf } from "./testing/witness.ts";
+
+/** How often the watch of these tests reads, and how often a test looks whether something happened. */
+const POLL_MS = 10;
+const POLLS = 500;
+
+async function until(holds: () => boolean): Promise<void> {
+  for (let poll = 0; poll < POLLS && !holds(); poll++) await sleep(POLL_MS);
+  expect(holds()).toBe(true);
+}
+
+/** A store that counts its transactions, and fails them while it is broken. */
+function counted(): { store: WorkStore; state: { broken: boolean; transactions: number } } {
+  const inner = new MemoryStore();
+  const state = { broken: false, transactions: 0 };
+  const store: WorkStore = {
+    close: () => {},
+    transaction: (work) => {
+      state.transactions += 1;
+      return state.broken ? Promise.reject(new Error("The store is gone.")) : inner.transaction(work);
+    },
+  };
+  return { store, state };
+}
+
+/** Writes to the store as a command of the command line does, from another process. */
+function order(app: Parameters<typeof submit>[0], stream: string): Promise<unknown> {
+  return submit(app, TEST_PROJECT, RequestSchema.parse({ intent: "Sell maps.", stream }));
+}
+
+describe("the watch of the end of the log", () => {
+  it("tells once each time the log grew, and neither for where it started nor while it stays", async () => {
+    const app = testApplication({});
+    await order(app, "books");
+    let moved = 0;
+    const watch = watchTheLog(app, POLL_MS, () => {
+      moved += 1;
+    });
+    try {
+      await afterAPaceOf(POLL_MS, until);
+      expect(moved).toBe(0);
+
+      await order(app, "maps");
+      await until(() => moved === 1);
+      await afterAPaceOf(POLL_MS, until);
+      expect(moved).toBe(1);
+
+      await order(app, "pens");
+      await until(() => moved === 2);
+    } finally {
+      await watch.stop();
+    }
+  });
+
+  it("tells a reading that failed as a trouble of its own, and reads again all the same", async () => {
+    const { store, state } = counted();
+    const troubles = new RecordedTroubles();
+    const app = testApplication({ store, troubles });
+    let moved = 0;
+    state.broken = true;
+    const watch = watchTheLog(app, POLL_MS, () => {
+      moved += 1;
+    });
+    try {
+      const failed = { about: "the watch of the end of the log", wrong: ["The store is gone."] };
+      await until(() => troubles.told.length > 0);
+      expect(troubles.told[0]).toEqual(failed);
+      state.broken = false;
+      await until(() => troubles.told.at(-1)?.wrong.length === 0);
+
+      await order(app, "maps");
+      await until(() => moved === 1);
+    } finally {
+      await watch.stop();
+    }
+  });
+
+  it("reads the store no more once it is stopped", async () => {
+    const { store, state } = counted();
+    const app = testApplication({ store });
+    let moved = 0;
+    const watch = watchTheLog(app, POLL_MS, () => {
+      moved += 1;
+    });
+    await until(() => state.transactions > 1);
+
+    await watch.stop();
+    await order(app, "maps");
+    const read = state.transactions;
+    await afterAPaceOf(POLL_MS, until);
+    expect(state.transactions).toBe(read);
+    expect(moved).toBe(0);
+  });
+});

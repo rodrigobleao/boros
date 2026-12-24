@@ -149,8 +149,10 @@ themselves. They say who asks and of which project, and call the front of the ap
   runtime again, and is put off again, with no attempt spent, while the runtime still refuses.
 
 Work that is asked while other work is under way does not wait for it. The boros that serves raises a
-signal after each command that its API took and after its inbox took a request in, and the work that
-is under way looks at once at what is new. The effects of one stream are still carried out one after
+signal after each command that its API took, after its inbox took a request in, and when the end of
+its log, which it reads every second, has moved: a command of the command line is written to the store
+by a process of its own, which tells the boros that serves nothing else. The work that is under way
+then looks at once at what is new. The effects of one stream are still carried out one after
 the other, in the order they were asked for, and those of different streams at the same time. A
 notice of the end of a stream that waits for its next try is given up once the stream is taken up
 again: told later it would say nothing, and the work that follows does not wait for it. `boros run`
