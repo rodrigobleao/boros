@@ -121,6 +121,37 @@ describe("a line that marks what a lint rule must report", () => {
   });
 });
 
+describe("a line that marks what a rule of the pattern scanner must find", () => {
+  const FIXTURE_OF_PATTERN_RULE = ".github/semgrep/text-run-as-code.ts";
+
+  it.each(["// ruleid: boros.text-run-as-code", "// ok: boros.text-run-as-code"])(
+    "is let through as %s in a file of the rules of the scanner",
+    (mark) => {
+      const text = `${mark}\nexport const ran = eval("1");\n`;
+
+      expect(linesOfRefusedComments(FIXTURE_OF_PATTERN_RULE, text)).toEqual([]);
+    },
+  );
+
+  it.each(["lint-rules/fixtures/anywhere/ran.ts", ".github/scripts/ran.ts"])("is refused in %s", (path) => {
+    const text = '// ruleid: boros.text-run-as-code\nexport const ran = eval("1");\n';
+
+    expect(linesOfRefusedComments(path, text)).toEqual([`${path}:1`]);
+  });
+
+  it("is refused in a file of the rules of the scanner when it names no rule", () => {
+    const text = '// ok: \nexport const ran = eval("1");\n';
+
+    expect(linesOfRefusedComments(FIXTURE_OF_PATTERN_RULE, text)).toEqual([`${FIXTURE_OF_PATTERN_RULE}:1`]);
+  });
+
+  it("does not let any other comment through in a file of the rules of the scanner", () => {
+    const text = '// expect: boros/no-loose-number\nexport const ran = eval("1");\n';
+
+    expect(linesOfRefusedComments(FIXTURE_OF_PATTERN_RULE, text)).toEqual([`${FIXTURE_OF_PATTERN_RULE}:1`]);
+  });
+});
+
 describe("a line that gives the reason held by a test", () => {
   it("is left to the check of such lines, whatever its form", () => {
     const text = '// why: said in a form of its own\n// why: a reason; held by "a test"\nconst one = 1;\n';

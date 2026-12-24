@@ -1,0 +1,26 @@
+rules:
+  - id: boros.path-from-input
+    languages: [typescript]
+    severity: ERROR
+    mode: taint
+    message: >-
+      boros/path-from-input: this path is built from what a request sent, so `..` in it reaches any file of
+      the machine. Resolve the path, and refuse it unless it starts with the folder it must stay in.
+    pattern-sources:
+      - pattern: new URL($REQUEST.url ?? $DEFAULT, ...)
+    pattern-sanitizers:
+      - pattern: $PATH.resolve(...)
+      - pattern: $FS.realpathSync(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $FUNCTION($TARGET, ...)
+              - patterns:
+                  - pattern: $FS.$FUNCTION($TARGET, ...)
+                  - metavariable-regex:
+                      metavariable: $FS
+                      regex: ^(fs|promises|fsPromises)$
+          - focus-metavariable: $TARGET
+          - metavariable-regex:
+              metavariable: $FUNCTION
+              regex: ^(readFile|readFileSync|writeFile|writeFileSync|appendFile|appendFileSync|createReadStream|createWriteStream|open|openSync|rm|rmSync|unlink|unlinkSync|readdir|readdirSync|mkdir|mkdirSync|stat|statSync|copyFile|copyFileSync|rename|renameSync)$

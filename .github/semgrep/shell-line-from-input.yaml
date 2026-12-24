@@ -1,0 +1,24 @@
+rules:
+  - id: boros.shell-line-from-input
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      boros/shell-line-from-input: a shell reads this line, so a word of it that came from outside can run
+      a command of its own. Call execFile or spawn with the program and an array of its arguments, and no shell.
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: exec($LINE, ...)
+              - pattern: execSync($LINE, ...)
+          - pattern-not: exec("...", ...)
+          - pattern-not: execSync("...", ...)
+      - patterns:
+          - pattern-either:
+              - pattern: $CHILD.exec($LINE, ...)
+              - pattern: $CHILD.execSync($LINE, ...)
+          - pattern-not: $CHILD.exec("...", ...)
+          - pattern-not: $CHILD.execSync("...", ...)
+          - metavariable-regex:
+              metavariable: $CHILD
+              regex: ^(child_process|childProcess|child)$
+      - pattern: "$RUN(..., {..., shell: true, ...})"

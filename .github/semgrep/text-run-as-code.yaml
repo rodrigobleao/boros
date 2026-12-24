@@ -1,0 +1,14 @@
+rules:
+  - id: boros.text-run-as-code
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      boros/text-run-as-code: this runs a text as code, and whoever wrote the text then writes the code.
+      Parse the text into data with a schema and act on the data.
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: new Function(...)
+      - pattern: Function(...)
+      - pattern: $VM.runInNewContext(...)
+      - pattern: $VM.runInThisContext(...)
+      - pattern: $VM.runInContext(...)

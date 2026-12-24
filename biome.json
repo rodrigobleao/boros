@@ -6,7 +6,13 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!lint-rules/fixtures", "!lint-rules/fixture-config", "!.claude/skills"]
+    "includes": [
+      "**",
+      "!lint-rules/fixtures",
+      "!lint-rules/fixture-config",
+      "!.github/semgrep",
+      "!.claude/skills"
+    ]
   },
   "plugins": [
     "./lint-rules/no-loose-number.grit",

@@ -1,5 +1,7 @@
 export const FOLDER_OF_LINT_RULES = "lint-rules/";
 
+export const FOLDER_OF_PATTERN_RULES = ".github/semgrep/";
+
 const TEST_FILE_ENDING = ".test.ts";
 const FOLDER_OF_CONTRACT_SUITES = "/testing/";
 

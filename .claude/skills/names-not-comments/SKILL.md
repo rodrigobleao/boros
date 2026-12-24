@@ -32,6 +32,8 @@ Only a line that a program reads:
 - `// unobservable: <kind>: <reason>` right above a line that no test can see go wrong, with a kind of
   `quiet`, `encoding`, `duration`, `order` or `fence`. The mutation gate reads it.
 - `// expect: <rule>` in a fixture of a lint rule.
+- `// ruleid: <rule>` and `// ok: <rule>` in a file of `.github/semgrep`, which the test of the pattern
+  scanner reads.
 - The first line of a script that names its interpreter.
 - `// why: <one sentence>; held by "<the name of a test>"` right above code that is not written the simpler
   way for a reason the code cannot show. Right above a named constant it may end

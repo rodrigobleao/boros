@@ -115,6 +115,55 @@ jobs:
           "$(go env GOPATH)/bin/gitleaks" git --config .github/gitleaks.toml --log-opts="$commits" \
             --redact --no-banner --ignore-gitleaks-allow --exit-code 1 .
 
+  pattern-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Pull Semgrep 1.190.0, named by its digest
+        run: |
+          for pause in 0 15 45; do
+            sleep "$pause"
+            if docker pull semgrep/semgrep@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402; then
+              exit 0
+            fi
+          done
+          echo "The image of the pattern scanner could not be pulled, so this check could tell nothing about this change."
+          exit 1
+      - name: Each rule of .github/semgrep finds the lines its file marks, and no other
+        run: |
+          docker run --rm --network none -v "$PWD:/src:ro" -w /src semgrep/semgrep@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402 \
+            semgrep --test --metrics=off --disable-version-check .github/semgrep
+      - name: No file of code that the push changed holds a line a rule finds
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          code=(-- '*.ts' '*.mts' '*.js' '*.mjs' ':!.github/semgrep/**')
+          if git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            mapfile -t changed < <(git diff --name-only --diff-filter=d "$BEFORE" "$GITHUB_SHA" "${code[@]}")
+          elif [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            mapfile -t changed < <(git ls-files "${code[@]}")
+          else
+            mapfile -t changed < <(git diff --name-only --diff-filter=d "origin/main...$GITHUB_SHA" "${code[@]}")
+          fi
+          if [ "${#changed[@]}" -eq 0 ]; then
+            echo "The push changed no file of code, so the pattern scanner had nothing to read."
+            exit 0
+          fi
+          status=0
+          docker run --rm --network none -v "$PWD:/src:ro" -w /src semgrep/semgrep@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402 \
+            semgrep scan --config .github/semgrep --metrics=off --disable-version-check --error --json \
+            "${changed[@]}" > "$RUNNER_TEMP/pattern-scan.json" || status=$?
+          jq -r '.results[] | "\(.path):\(.start.line) \(.extra.message)"' "$RUNNER_TEMP/pattern-scan.json"
+          if [ "$(jq '.paths.scanned | length' "$RUNNER_TEMP/pattern-scan.json")" -eq 0 ]; then
+            echo "The pattern scanner read none of the ${#changed[@]} files of code that the push changed."
+            exit 1
+          fi
+          exit "$status"
+
   # Makes a wrong change to every line that a stream changed, and wants a test to fail for each. Only
   # for what boros offers of a stream: the trunk holds what already passed it.
   mutation:
