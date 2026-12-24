@@ -89,8 +89,9 @@ describe("a job that calls another workflow", () => {
 describe("work that nobody has read", () => {
   const secretStep = `${CHECKOUT_STEP}      - run: pnpm publish\n        env:\n          NPM_TOKEN: ${pasted("secrets.NPM_TOKEN")}\n`;
 
-  it("is what a push to a branch of boros's checks, any push, or a pull request runs on", () => {
+  it("is what a push to a branch of boros's checks, any push, a pull request, or a caller runs on", () => {
     expect(isRunOnUnreadWork(ON_THE_TRUNK_AND_THE_CHECKS)).toBe(true);
+    expect(isRunOnUnreadWork("on:\n  push:\n    branches: [main]\n  workflow_call:\n")).toBe(true);
     expect(isRunOnUnreadWork("on: push\n")).toBe(true);
     expect(isRunOnUnreadWork("on: [pull_request]\n")).toBe(true);
     expect(isRunOnUnreadWork("on:\n  push:\n    tags: [v1]\n")).toBe(true);

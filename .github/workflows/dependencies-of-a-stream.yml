@@ -1,0 +1,27 @@
+name: dependencies of a stream
+
+# Runs the workflow `dependencies` on what boros offers of a stream, before the stream may enter the
+# trunk, when the push changes what the build is made from: a manifest, the lock, the settings of pnpm
+# or a file of the package manager. boros waits for every check of that commit. A push that changes
+# none of them starts nothing here: no new dependency comes in by it, and a flaw found in a package
+# that is already in use is caught by the trunk and the weekly run, not by every stream.
+on:
+  push:
+    branches: ["boros/checks/**"]
+    paths:
+      - "**/package.json"
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - "**/.npmrc"
+      - "**/.yarnrc"
+      - "**/.yarnrc.yml"
+      - "**/.pnpmfile.cjs"
+      - "**/.pnpmfile.js"
+      - "**/.pnpmfile.mjs"
+
+permissions:
+  contents: read
+
+jobs:
+  dependencies:
+    uses: ./.github/workflows/dependencies.yml
