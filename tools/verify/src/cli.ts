@@ -10,6 +10,7 @@ import {
   EXIT_OK,
   GLOSSARY_PATH,
 } from "./constants.ts";
+import { everyFileFindings } from "./every-file.ts";
 import { describeFinding, type Finding } from "./finding.ts";
 import { listPathsGitDoesNotIgnore } from "./git-paths.ts";
 import { namesNotCommentsFindings } from "./names-not-comments.ts";
@@ -17,13 +18,15 @@ import { namesNotCommentsFindings } from "./names-not-comments.ts";
 /** Reads the repository from the working directory and runs every check. The checks themselves are pure. */
 function collectFindings(): Finding[] {
   const read = (path: string) => readFileSync(path, "utf8");
+  const repository = { root: ".", paths: listPathsGitDoesNotIgnore(".") };
   return [
     ...glossaryFindings(read(GLOSSARY_PATH)),
     ...decisionRecordFindings(readdirSync(DECISION_RECORDS_DIR)),
     ...agentGuideFindings(read(AGENT_GUIDE_PATH)),
     ...capabilityFindings(read(CAPABILITIES_PATH)),
     // unobservable: no path is enrolled yet, so no test can see this command leave these checks out
-    ...namesNotCommentsFindings({ root: ".", paths: listPathsGitDoesNotIgnore(".") }, SWEPT_PATH_PREFIXES),
+    ...namesNotCommentsFindings(repository, SWEPT_PATH_PREFIXES),
+    ...everyFileFindings(repository),
   ];
 }
 

@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { commentFindings } from "./checks/comments.ts";
 import { canFileDeclareTests } from "./checks/file-kinds.ts";
 import { functionNameFindings, functionNameTakenFindings } from "./checks/function-names.ts";
@@ -9,19 +7,8 @@ import { isPathUnderSweptPrefix, PLANNED_SWEEP_ORDER, sweptListFindings } from "
 import { titlesOfTestsThatRun } from "./checks/test-titles.ts";
 import { whyLineFindings } from "./checks/why-lines.ts";
 import type { Finding } from "./finding.ts";
+import { isSourcePath, type RepositoryFiles, readTextOfRepositoryFile } from "./repository-files.ts";
 import { withTypeScriptParser } from "./typescript-parser.ts";
-
-export type RepositoryFiles = Readonly<{ root: string; paths: readonly string[] }>;
-
-const SOURCE_FILE_ENDINGS = [".ts", ".mts", ".mjs", ".js"];
-
-function isSourcePath(path: string): boolean {
-  return SOURCE_FILE_ENDINGS.some((ending) => path.endsWith(ending));
-}
-
-function readTextOfRepositoryFile(repository: RepositoryFiles, path: string): string {
-  return readFileSync(join(repository.root, path), "utf8");
-}
 
 function computeOnceWhenFirstRead<Computed>(compute: () => Computed): () => Computed {
   let held: { computed: Computed } | undefined;

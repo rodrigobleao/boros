@@ -1,5 +1,5 @@
 import * as fc from "fast-check";
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import { idText } from "../testing/arbitraries.ts";
 import { OrganizationIdSchema, type ProjectId, ProjectIdSchema } from "./ids.ts";
 
@@ -34,9 +34,6 @@ describe("an id", () => {
   });
 
   it("of one kind is not accepted where another kind is expected, at compile time", () => {
-    const organization = OrganizationIdSchema.parse("acme");
-    // @ts-expect-error An organization id is not a project id, although both are strings.
-    const project: ProjectId = organization;
-    expect(project).toBe("acme");
+    expectTypeOf(OrganizationIdSchema.parse("acme")).not.toExtend<ProjectId>();
   });
 });
