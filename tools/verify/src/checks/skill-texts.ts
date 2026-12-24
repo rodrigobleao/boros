@@ -10,7 +10,7 @@ const ENDING_OF_A_REFERENCE_FILE = ".md";
 const FOLDER_SEPARATOR = "/";
 const DESIGN_OF_THE_KITS_PATH = "docs/design/kits.md";
 
-// why: decision D7 and issue #2163: a brief joins a text from its first character and cuts it here, so the In short section must end before the cut; held by "refuses a text whose In short section ends past the cut of a brief"
+// why: decision D7 and issue #2163: once #2105 lands, a brief will join a text from its first character and cut it here, so the In short section must end before the cut; held by "refuses a text whose In short section ends past the cut of a brief"
 export const MAX_TEXT_THROUGH_IN_SHORT_CHARS = 1_500;
 
 const FRONT_MATTER = /^---\n([\s\S]*?)\n---(?:\n|$)/;
@@ -173,7 +173,7 @@ function inShortFindings(skillText: TextOfFile, reading: ReadingOfFrontMatter): 
     {
       rule: "boros/skill-short",
       where: skillText.path,
-      problem: `From its first character to the end of its "## In short" section it has ${end} characters, and a brief joins a text from its start and cuts it at ${MAX_TEXT_THROUGH_IN_SHORT_CHARS}.`,
+      problem: `From its first character to the end of its "## In short" section it has ${end} characters, and once #2105 lands a brief will join a text from its start and cut it at ${MAX_TEXT_THROUGH_IN_SHORT_CHARS}.`,
       fix: "Shorten the front matter, the title or the In short section, and move what does not fit to a later section.",
     },
   ];

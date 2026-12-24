@@ -1,4 +1,4 @@
-import { PolicySchema } from "@boros/kernel";
+import { MAX_FINDINGS, PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { GateSpecSchema } from "./project.ts";
 import { type ReviewBriefInput, reviewBriefOf } from "./review-brief.ts";
@@ -63,6 +63,12 @@ describe("the brief of a review", () => {
     expect(opening.endsWith(`\n\n${WHOLE_REQUEST} ${EACH_PART}`)).toBe(true);
     expect(opening).not.toContain("changed the work to answer them");
     expect(opening).not.toContain("is not a reason to reject now");
+  });
+
+  it("of a first reading says how many findings are kept, from the limit that keeps them", async () => {
+    expect(reviewBriefOf(change)).toMatch(
+      new RegExp(`with one finding for each problem: only the first ${MAX_FINDINGS} are kept\\.$`),
+    );
   });
 
   it("of a change of files that comes back keeps to what the earlier review found", async () => {

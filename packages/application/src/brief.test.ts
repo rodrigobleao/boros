@@ -20,9 +20,9 @@ describe("the brief of a run", () => {
         "You are carrying out one step of a larger piece of work in this repository.",
         "The goal of the whole work:\nLet readers search the catalogue by author.",
         "Step 1 of 1: Add the search endpoint\nExpose GET /books?author= and cover it with a test.",
-        'After your run ends, these checks are run on your work, in this order, and every one has to pass:\n- tests: `pnpm test --filter "my app"`',
+        `After your run ends, these checks are run on your work, in this order, and every one has to pass:\n- tests: \`pnpm test --filter "my app"\`\nA check that needs what this run is not given, such as a port, the list of processes or a place to write, fails here for that reason and not for the step's.`,
         "Leave your changes uncommitted.",
-        "End with your report: whether the step is done or you are blocked, and one or two sentences about what you did or what stops you.",
+        "End with your report: whether the step is done or you are blocked; what you did or what stops you; each check you could not run here; each thing the step asks that you did not do; the reading you took where the step left a choice; and what you saw outside the step and left alone.",
       ].join("\n\n"),
     });
   });
@@ -56,7 +56,7 @@ describe("the brief of a run", () => {
     );
     expect(opening).toContain("Start from the work that is here");
     expect(followUp).toMatch(
-      /^The check tests refused your work\. The end of what it printed:\nexpected 2, got 3\n/,
+      /^The check tests refused your work\. The end of what it printed:\nexpected 2, got 3\nFix it, and run again what of the check can run here\.\n/,
     );
     expect(followUp).not.toContain("The goal of the whole work");
     expect(followUp).toContain("End with your report");

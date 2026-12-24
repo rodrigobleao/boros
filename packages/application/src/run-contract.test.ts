@@ -58,6 +58,12 @@ describe("the answer of a run of a step", () => {
     );
     expect(description).toContain("blocked only when the work itself cannot be done");
   });
+
+  it("asks a summary for every part of the report that the brief asks for, with no room of two sentences", () => {
+    expect(RUN_VERDICT_JSON_SCHEMA.properties.summary.description).toBe(
+      "What you did or what stops you; each check you could not run here; each thing the step asks that you did not do; the reading you took where the step left a choice; and what you saw outside the step and left alone",
+    );
+  });
 });
 
 describe("a run that its runtime put off", () => {

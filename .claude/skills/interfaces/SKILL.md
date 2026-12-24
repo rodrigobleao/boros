@@ -14,7 +14,8 @@ description: How to change what boros shows a client or a person - the HTTP API 
   sentence a client must parse.
 - A handler calls the front of the application, never a port. Only `packages/cli/src/compose.ts` wires
   adapters.
-- A state is a word: `doctor` prints `--` for absent, which a screen reader says as nothing.
+- A state is a word, never a mark: `doctor` still prints `--` for absent (`packages/cli/src/doctor.ts`),
+  which a screen reader says as nothing.
 - A usage error is one line, `boros: <the word>: <what is wrong>`, not the whole usage.
 - A command that reads gets `--json`, printing the value the front answers, the same the API answers.
 - Print text from an issue, a gate or an agent through `harmless` (`packages/cli/src/history.ts`), so

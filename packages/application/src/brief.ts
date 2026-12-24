@@ -39,10 +39,13 @@ const NO_CHECKS = "No automatic check runs on this step, so verify your work you
 const CHECKS =
   "After your run ends, these checks are run on your work, in this order, and every one has to pass:";
 
+export const CHECK_NOT_GIVEN_WHAT_IT_NEEDS =
+  "A check that needs what this run is not given, such as a port, the list of processes or a place to write, fails here for that reason and not for the step's.";
+
 const SETUP = "This folder was made ready with the commands below, and they run again before the checks:";
 
 const REPORT =
-  "End with your report: whether the step is done or you are blocked, and one or two sentences about what you did or what stops you.";
+  "End with your report: whether the step is done or you are blocked; what you did or what stops you; each check you could not run here; each thing the step asks that you did not do; the reading you took where the step left a choice; and what you saw outside the step and left alone.";
 
 const CUT_SHORT_HERE =
   "An earlier run of this step was cut short. Part of its work may be in this folder: look at what changed before you go on.";
@@ -59,7 +62,9 @@ export function commandsOf(commands: readonly GateSpec[]): string[] {
 }
 
 function checksOf(gates: readonly GateSpec[]): string {
-  return gates.length === 0 ? NO_CHECKS : [CHECKS, ...commandsOf(gates)].join("\n");
+  return gates.length === 0
+    ? NO_CHECKS
+    : [CHECKS, ...commandsOf(gates), CHECK_NOT_GIVEN_WHAT_IT_NEEDS].join("\n");
 }
 
 function setupOf(setup: readonly GateSpec[]): string {
@@ -227,7 +232,7 @@ function feedbackToldToSameAgent(feedback: Feedback, settle: string): string {
       return [
         `The check ${feedback.gate} refused your work. The end of what it printed:`,
         feedback.detail,
-        "Fix it and run the checks again.",
+        "Fix it, and run again what of the check can run here.",
       ].join("\n");
     case "review_rejected":
       return ["A review of your work found these problems:", listed(feedback.findings), FIX_EACH].join("\n");

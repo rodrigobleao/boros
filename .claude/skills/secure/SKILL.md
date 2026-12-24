@@ -10,15 +10,17 @@ description: How to change code that keeps something out - the sandbox, the cont
   and do it the same way.
 - When a check fails or cannot run, the code refuses.
 - A file read outside the sandbox is read only when it is a regular file inside its root:
-  `runtime-claude/src/guide.ts` once followed a link an agent could plant, and would have put any file of
-  the machine into the next brief.
+  `packages/adapters/runtime-claude/src/guide.ts` once followed a link an agent could plant, and would
+  have put any file of the machine into the next brief.
 - A new way in (a route, an option, a field of a settings file) gets what the ways beside it have: who may
   use it, a limit, and what zero, empty and the largest value do. A caller is never the actor `system`.
-- No key in a commit, a notice, an event or a test file. A test builds a matching value from parts
+- No key in a commit, a notice, an event or a test file, and nothing a gate printed in an issue comment, a
+  notice or the sentence of an event (`#2166`). A test builds a matching value from parts
   (`docs/design/exits.md`).
 - Write the test that sees the check refuse, and see it fail on the code as it was: no token, the record of
   another, `..` in a path, a text too long.
-- When the step cannot be done safely as asked, say you are blocked and what it needs.
+- When the step cannot be done safely as asked, that is work that cannot be done: say you are blocked and
+  what it needs.
 
 ## How to think about it
 

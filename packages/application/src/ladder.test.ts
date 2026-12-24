@@ -112,7 +112,7 @@ describe("a step that keeps failing, under a policy that names every rung", () =
         "You are finding out why one step of a larger piece of work in this repository keeps failing. Others tried the step, and others will try it after you. You may read and run anything here, and change nothing.",
         "The goal of the whole work:\nSell books",
         "Step 1 of 1: Add the model\nCreate the book model.",
-        "When a run of the step ends, these checks run on its work, and every one has to pass:\n- tests: `run-the-tests`",
+        "When a run of the step ends, these checks run on its work, and every one has to pass:\n- tests: `run-the-tests`\nA check that needs what this run is not given, such as a port, the list of processes or a place to write, fails here for that reason and not for the step's.",
         "What was tried:\n- Attempt 1, by fake: it stopped and said: it does not build\n- Attempt 2, by fake: the check tests refused its work",
         "The check tests refused the work of the last attempt at this step. The end of what it printed:\n1 test failed\nThe work of the last attempt is in this folder, not committed: `git status` and `git diff` show it. It will be put aside: whoever tries the step next starts it again from the last commit that passed, without this work, and is told what you answer.",
         "A run of a step writes files in its folder and cannot commit. The checks are run on its work after it ends, and the step is committed as one commit when they pass. So advice that asks for a commit, or for anything else a run cannot do, cannot be followed. When the step cannot pass as it is asked, say so and say what it needs: a new plan of the step may follow.",

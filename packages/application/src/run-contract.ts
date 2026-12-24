@@ -190,7 +190,8 @@ export const RUN_VERDICT_JSON_SCHEMA = {
     },
     summary: {
       type: "string",
-      description: "One or two sentences: what you did, or what stops you",
+      description:
+        "What you did or what stops you; each check you could not run here; each thing the step asks that you did not do; the reading you took where the step left a choice; and what you saw outside the step and left alone",
     },
   },
   required: ["status", "summary"],
