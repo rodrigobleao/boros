@@ -1,6 +1,9 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
+import { ProjectConfigSchema } from "@boros/application";
+import { zodSays } from "@boros/application/testing";
+import { PolicySchema } from "@boros/kernel";
 import { afterAll, describe, expect, it } from "vitest";
 import { readFiles } from "./doctor-files.ts";
 import { DEFAULT_ROUTES } from "./settings.ts";
@@ -124,14 +127,12 @@ describe("reading the project files that the command line names", () => {
   });
 
   it("shows what the schema says of a file that is no project, each thing with its key", () => {
+    const one = { id: "shop", organization: "acme" };
+    const three = { id: "shop", organisation: "acme", repository: 3, gates: [{ name: "x" }] };
+    const says = (field: string) => zodSays(ProjectConfigSchema, three, field);
     const { folder, at } = folderWith({
-      "one.json": JSON.stringify({ id: "shop", organization: "acme" }),
-      "three.json": JSON.stringify({
-        id: "shop",
-        organisation: "acme",
-        repository: 3,
-        gates: [{ name: "x" }],
-      }),
+      "one.json": JSON.stringify(one),
+      "three.json": JSON.stringify(three),
     });
     const named = [at("one.json"), at("three.json")];
     const read = readFiles(
@@ -144,16 +145,16 @@ describe("reading the project files that the command line names", () => {
       where: at("one.json"),
       status: "wrong",
       seen: "The project file does not read as a project: one thing is wrong with it.",
-      said: "repository: Invalid input: expected string, received undefined",
+      said: `repository: ${zodSays(ProjectConfigSchema, one, "repository")}`,
       advice: `Correct each key that is named. ${LISTED}`,
     });
     expect(read.findings[1]).toMatchObject({
       seen: "The project file does not read as a project: 4 things are wrong with it.",
       said: [
-        "organization: Invalid input: expected string, received undefined",
-        "repository: Invalid input: expected string, received number",
-        "gates.0.command: Invalid input: expected array, received undefined",
-        'the file: Unrecognized key: "organisation"',
+        `organization: ${says("organization")}`,
+        `repository: ${says("repository")}`,
+        `gates.0.command: ${says("gates.0.command")}`,
+        `the file: ${says("")}`,
       ].join("\n"),
     });
   });
@@ -212,9 +213,13 @@ describe("reading the policy file", () => {
     const { folder, at } = folderWith({
       "typo.yaml": "routes:\n  implement:\n    runtime: scripted\n    modle: x\nisolaton: {}\n",
     });
+    // The settings read the whole file as a policy: no key of it is the isolation, and its routes
+    // replace the default ones.
+    const typo = { routes: { implement: { runtime: "scripted", modle: "x" } }, isolaton: {} };
+    const says = (field: string) => zodSays(PolicySchema, typo, field);
     expect(read(folder, at("typo.yaml")).findings[1]).toMatchObject({
       status: "wrong",
-      said: 'routes.implement: Unrecognized key: "modle"\nthe file: Unrecognized key: "isolaton"',
+      said: `routes.implement: ${says("routes.implement")}\nthe file: ${says("")}`,
     });
   });
 

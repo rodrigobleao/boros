@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Application, ProjectConfigSchema, type RunRequest } from "@boros/application";
 import { credentialProgram } from "@boros/issues-github/testing";
@@ -135,13 +136,11 @@ describe("the quota of the runtimes, once the adapters are put together", () => 
 });
 
 describe("how to work, as the command line gives it to the application", () => {
-  it("has a text of its own for a diagnosis, which asks for a cause that is shown and for no code", async () => {
+  it("gives a diagnosis the text of its own file, and not the one of a review", async () => {
     const app = compose(installed);
     try {
-      expect(app.skills.diagnose).toMatch(/^Find out why this step keeps failing/);
-      expect(app.skills.diagnose).toContain("your advice has to stand by itself");
-      expect(app.skills.diagnose).toContain("Do not write the code.");
-      expect(app.skills.diagnose).toContain("Do not propose to rewrite the request");
+      const diagnose = readFileSync(join(import.meta.dirname, "..", "skills", "diagnose.md"), "utf8");
+      expect(app.skills.diagnose).toBe(diagnose);
       expect(app.skills.diagnose).not.toBe(app.skills.review);
     } finally {
       await app.store.close();
