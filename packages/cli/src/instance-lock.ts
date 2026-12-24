@@ -4,6 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { ownStart, startOf } from "@boros/jobs";
 import { z } from "zod";
 import { LOCK_FILE } from "./constants.ts";
+import { failedWith, isAbsence, PRESENT_CODE } from "./failure.ts";
 
 /** One try to take the lock, and one more after removing the lock of a dead process. */
 const ATTEMPTS = 2;
@@ -22,10 +23,26 @@ const TAKEOVER_SETTLE_MS = 300;
 const HolderSchema = z.object({ pid: z.number().int().positive(), startedAt: z.string().min(1) });
 export type Holder = z.infer<typeof HolderSchema>;
 
+/**
+ * The holder that the lock file names. A file that is not there names none, and so does one that a
+ * killed process left half-written. A file that is there but cannot be read is thrown: taking it for
+ * no holder would take the lock from a boros that may still be working.
+ */
 function written(path: string): Holder | undefined {
+  let text: string;
   try {
-    const parsed = HolderSchema.safeParse(JSON.parse(readFileSync(path, "utf8")));
-    return parsed.success ? parsed.data : undefined;
+    // unobservable: JSON.parse turns a Buffer into the same text, so "utf8" changes nothing here.
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    if (isAbsence(error)) return undefined;
+    throw error;
+  }
+  return HolderSchema.safeParse(parsedJson(text)).data;
+}
+
+function parsedJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
   } catch {
     return undefined;
   }
@@ -50,7 +67,8 @@ export async function acquireInstanceLock(dataDir: string): Promise<{ release: (
     try {
       writeFileSync(path, JSON.stringify(own), { flag: "wx" });
       return { release: () => rmSync(path, { force: true }) };
-    } catch {
+    } catch (error) {
+      if (!failedWith(error, PRESENT_CODE)) throw error;
       const holder = await workingIn(dataDir);
       if (holder) throw new Error(`Another boros is working in this folder (process ${holder.pid}).`);
       rmSync(path, { force: true });

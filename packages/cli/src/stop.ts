@@ -4,6 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { inspectJob, reapJob } from "@boros/jobs";
 import { MS_PER_SECOND } from "@boros/kernel";
 import { EVIDENCE_FOLDER, RUNS_FOLDER } from "./constants.ts";
+import { isAbsence } from "./failure.ts";
 import { workingIn } from "./instance-lock.ts";
 
 /** How deep the folders of jobs are: a run is `stream/run`, a gate is `stream/round/gate`. */
@@ -21,8 +22,10 @@ function foldersAt(root: string, depth: number): string[] {
     names = readdirSync(root, { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name);
-  } catch {
-    return [];
+  } catch (error) {
+    // A folder that cannot be listed hides jobs that may still run: claiming none would be untrue.
+    if (isAbsence(error)) return [];
+    throw error;
   }
   return names.flatMap((name) => foldersAt(join(root, name), depth - 1));
 }
