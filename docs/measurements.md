@@ -922,3 +922,20 @@ Its tests now say what it does.
   The two catches of the adapter answer "not there" only for `ENOENT`, and any other failure fails the round.
   Before, an `asked.json` that could not be read was taken for another question, so the gate was emptied and run again, and its answer was lost; and an `output.log` that could not be read gave a failed gate with an empty detail.
   Held by the tests of `unreadable.test.ts`, which also keep the answer for a file that is not there.
+
+## A boros that serves, killed without warning for a day
+
+Measured from 2026-12-23 09:15 to 2026-12-24 09:16 (UTC), on the installation that works on this repository.
+A script killed the process of `boros serve` with `kill -9`, at a moment it drew between six and fifteen minutes after the last one, while the service worked on real requests.
+The service manager started it again each time, and the script asked `/healthz` every five seconds until it answered.
+The code under test changed six times during the day, by hand, from 2292bb60 to f84440ba; each change was a planned restart, which is not counted below.
+
+- The service was killed 135 times, and it came back 135 times.
+- It answered again after 5 seconds 130 times, after 10 seconds 4 times, and after 40 seconds once.
+- 41 streams entered the trunk during the day, 59 were opened, and 233 runs were started.
+- 231 of the 233 runs ended with a report within the day; the other two are the runs under way when it ended or ones a later boros ended as strays, which the log does not tell apart.
+- No stream was left waiting for an answer that nothing would give: the log holds no park for that reason.
+- No log became unreadable and no stream was found inconsistent.
+
+What the test did not cover: a kill while the database migrates, a loss of power (what reaches the disk depends on `fullfsync`, which was off), a disk that is full, two services started on one data folder, and any system but macOS.
+Whether work was carried out twice after a kill was not counted: the log records each run, and a run that a kill cut short is started again by design.
