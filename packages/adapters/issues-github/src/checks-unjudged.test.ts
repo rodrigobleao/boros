@@ -10,6 +10,16 @@ const LOGS = (id: number) => `GET /repos/${REPOSITORY}/actions/jobs/${id}/logs`;
 const SEEN = (id: number) => `https://github.com/${REPOSITORY}/runs/${id}`;
 const NOT_JUDGED = `The checks at the remote did not judge the commit ${COMMIT}:`;
 
+/**
+ * How many times GitHub had listed the runs when a call first reached it: what GitHub was showing
+ * when boros asked, and not the order in which boros read everything else.
+ */
+function listingsBefore(asked: readonly string[], call: string): number {
+  const at = asked.indexOf(call);
+  expect(at, `${call} was not asked`).toBeGreaterThanOrEqual(0);
+  return asked.slice(0, at).filter((each) => each === `GET ${RUNS}`).length;
+}
+
 const cancelled = (name: string, id: number) => run(name, "completed", "cancelled", id);
 const passed = (name: string, id: number) => run(name, "completed", "success", id);
 
@@ -26,7 +36,7 @@ describe("a check that GitHub ended before it judged the work", () => {
   it("is run again when GitHub is asked, and the checks pass when the new run ends well", async () => {
     const opened = await stage.open();
     const first = cancelled("verify", 7);
-    const { checks, project, waits } = checksOf(
+    const { checks, project, waits, changed } = checksOf(
       opened,
       [[first]],
       logAt(7, "##[error]The operation was canceled.\n"),
@@ -37,15 +47,7 @@ describe("a check that GitHub ended before it judged the work", () => {
     );
 
     expect(await checks.judge(project, COMMIT)).toEqual({ kind: "passed" });
-    expect(opened.github.asked()).toEqual([
-      `GET ${RUNS}`,
-      LOGS(7),
-      "GET /blob/7",
-      `POST ${rerunOf(7)}`,
-      `GET ${RUNS}`,
-      `GET ${RUNS}`,
-      `GET ${RUNS}`,
-    ]);
+    expect(changed()).toEqual([`POST ${rerunOf(7)}`]);
     expect(waits).toEqual([15_000, 15_000, 15_000]);
     const asked = opened.github.calls.find((call) => call.method === "POST");
     expect(asked?.headers.authorization).toBe(`Bearer ${opened.github.token}`);
@@ -154,7 +156,7 @@ describe("a check that GitHub ended before it judged the work", () => {
   it("is not asked about while another check still runs, and is run again once every one ended", async () => {
     const opened = await stage.open();
     const dropped = cancelled("verify", 7);
-    const { checks, project } = checksOf(
+    const { checks, project, changed } = checksOf(
       opened,
       [
         [dropped, run("lint", "in_progress", null, 2)],
@@ -165,19 +167,16 @@ describe("a check that GitHub ended before it judged the work", () => {
     );
 
     expect(await checks.judge(project, COMMIT)).toEqual({ kind: "passed" });
-    expect(opened.github.asked()).toEqual([
-      `GET ${RUNS}`,
-      `GET ${RUNS}`,
-      LOGS(7),
-      `POST ${rerunOf(7)}`,
-      `GET ${RUNS}`,
-    ]);
+    expect(changed()).toEqual([`POST ${rerunOf(7)}`]);
+    // GitHub lists lint as ended from its second listing on: neither its log nor a new run is asked before.
+    expect(listingsBefore(opened.github.asked(), LOGS(7))).toBeGreaterThanOrEqual(2);
+    expect(listingsBefore(opened.github.asked(), `POST ${rerunOf(7)}`)).toBeGreaterThanOrEqual(2);
   });
 
   it("is run again alone: the next one waits until the new run of the first ended", async () => {
     const opened = await stage.open();
     const both = [cancelled("audit", 3), cancelled("verify", 7)];
-    const { checks, project } = checksOf(
+    const { checks, project, changed } = checksOf(
       opened,
       [both],
       {},
@@ -193,17 +192,11 @@ describe("a check that GitHub ended before it judged the work", () => {
     );
 
     expect(await checks.judge(project, COMMIT)).toEqual({ kind: "passed" });
-    expect(opened.github.asked()).toEqual([
-      `GET ${RUNS}`,
-      LOGS(3),
-      LOGS(7),
-      `POST ${rerunOf(3)}`,
-      `GET ${RUNS}`,
-      `GET ${RUNS}`,
-      LOGS(7),
-      `POST ${rerunOf(7)}`,
-      `GET ${RUNS}`,
-    ]);
+    expect(changed()).toEqual([`POST ${rerunOf(3)}`, `POST ${rerunOf(7)}`]);
+    // After the rerun of audit, GitHub lists its new run as ended from its second listing on.
+    const asked = opened.github.asked();
+    const between = listingsBefore(asked, `POST ${rerunOf(7)}`) - listingsBefore(asked, `POST ${rerunOf(3)}`);
+    expect(between).toBeGreaterThanOrEqual(2);
   });
 
   it("is waited for no longer than the project says when the run that GitHub promised never shows", async () => {
@@ -242,11 +235,11 @@ describe("a check that refused the work, beside one that GitHub ended", () => {
     const runs = [cancelled("audit", 3), cancelled("verify", 7), cancelled("zip", 9)];
     const { checks, project, changed } = checksOf(opened, [runs], logAt(7, OVER_TIME));
 
-    const outcome = await checks.judge(project, COMMIT);
-    expect(outcome).toMatchObject({ kind: "failed", gate: "verify" });
-    expect(JSON.stringify(outcome)).toContain(
-      "canceled.\\n\\nThese checks did not end well either: audit (cancelled), zip (cancelled).",
-    );
+    expect(await checks.judge(project, COMMIT)).toEqual({
+      kind: "failed",
+      gate: "verify",
+      detail: `The check verify at the remote ended as cancelled. ${SEEN(7)}\nThe end of what it printed:\n41 tests passed\n##[error]The job running on runner GitHub Actions 12 has exceeded the maximum execution time of 30 minutes.\n##[error]The operation was canceled.\n\nThese checks did not end well either: audit (cancelled), zip (cancelled).`,
+    });
     expect(changed()).toEqual([]);
   });
 });

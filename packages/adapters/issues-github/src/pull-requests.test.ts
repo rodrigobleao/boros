@@ -2,6 +2,7 @@ import type { ProjectConfig } from "@boros/application";
 import { afterEach, describe, expect, it } from "vitest";
 import { GitHubPullRequests } from "./pull-requests.ts";
 import { BRANCH, COMMIT, LATER, PULLS, recording, recordOf } from "./testing/recording.ts";
+import { saidBy, timedOut } from "./testing/runtime.ts";
 import { REPOSITORY, stages } from "./testing/shop.ts";
 
 /** Where GitHub says that a pull request is seen: the address of its page, and its number. */
@@ -155,8 +156,8 @@ describe("the pull request that records a change", () => {
     const { project, records } = recording(opened);
     opened.github.answer = () => "silence";
 
-    await expect(records.open(project, recordOf())).rejects.toThrow(
-      new Error(`GitHub gave no answer to ${OF_THE_BRANCH}: The operation was aborted due to timeout`),
+    expect(await saidBy(records.open(project, recordOf()))).toBe(
+      `GitHub gave no answer to ${OF_THE_BRANCH}: ${await timedOut()}`,
     );
     expect(opened.github.asked()).toEqual([OF_THE_BRANCH]);
   });

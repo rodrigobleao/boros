@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { attempt, call, listOf, type Paging, type Reach } from "./rest.ts";
+import { saidBy, timedOut } from "./testing/runtime.ts";
 import { REPOSITORY, type Stage, stages } from "./testing/shop.ts";
 
 const stage = stages();
@@ -14,6 +15,9 @@ function reachOf({ github }: Stage, more: Partial<Reach & Paging> = {}): Reach &
 }
 
 const NumbersSchema = z.array(z.object({ number: z.number() }));
+
+/** What boros says of a call that GitHub did not answer, before the reason, which is in the words of the runtime. */
+const NO_ANSWER = `GitHub gave no answer to GET ${ISSUES}: `;
 
 describe("a call to GitHub", () => {
   it("carries the secret, the name of boros, and the form and the version of the answers it reads", async () => {
@@ -100,18 +104,23 @@ describe("a call to GitHub", () => {
     const opened = await stage.open();
     opened.github.answer = (asked) =>
       asked.path === ISSUES ? { status: 302, headers: { location: "/elsewhere" } } : undefined;
-    await expect(call(reachOf(opened), "GET", ISSUES)).rejects.toThrow(
-      new Error(`GitHub gave no answer to GET ${ISSUES}: unexpected redirect`),
-    );
+    const said = await saidBy(call(reachOf(opened), "GET", ISSUES));
     expect(opened.github.asked()).toEqual([`GET ${ISSUES}`]);
+
+    // The same call, made bare: what refused the redirect is its cause, and fetch's own words wrap it.
+    const thrown = await fetch(`${opened.github.url}${ISSUES}`, { redirect: "error" }).catch(
+      (failed: unknown) => failed,
+    );
+    const underneath = String(Reflect.get(Object(Reflect.get(Object(thrown), "cause")), "message"));
+    expect(underneath).not.toBe(String(Reflect.get(Object(thrown), "message")));
+    expect(said).toBe(`${NO_ANSWER}${underneath}`);
   });
 
   it("is given up when GitHub does not answer in time", async () => {
     const opened = await stage.open();
     opened.github.answer = () => "silence";
-    await expect(call(reachOf(opened, { timeoutMs: 100 }), "GET", ISSUES)).rejects.toThrow(
-      new Error(`GitHub gave no answer to GET ${ISSUES}: The operation was aborted due to timeout`),
-    );
+    const said = await saidBy(call(reachOf(opened, { timeoutMs: 100 }), "GET", ISSUES));
+    expect(said).toBe(`${NO_ANSWER}${await timedOut()}`);
   });
 
   it("says what failed underneath when GitHub cannot be reached", async () => {
@@ -122,9 +131,11 @@ describe("a call to GitHub", () => {
     await new Promise((resolve) => gone.close(resolve));
 
     const reach = { api: `http://127.0.0.1:${port}`, token: "a-secret", timeoutMs: 5_000 };
-    await expect(call(reach, "GET", ISSUES)).rejects.toThrow(
-      new Error(`GitHub gave no answer to GET ${ISSUES}: connect ECONNREFUSED 127.0.0.1:${port}`),
-    );
+    // The same call, made bare: what failed underneath is its cause, and fetch's own words wrap it.
+    const thrown = await fetch(`${reach.api}${ISSUES}`).catch((failed: unknown) => failed);
+    const underneath = String(Reflect.get(Object(Reflect.get(Object(thrown), "cause")), "message"));
+    expect(underneath).not.toBe(String(Reflect.get(Object(thrown), "message")));
+    await expect(call(reach, "GET", ISSUES)).rejects.toThrow(new Error(`${NO_ANSWER}${underneath}`));
   });
 
   it("answers nothing when GitHub took the call and sent back no JSON", async () => {
@@ -160,9 +171,8 @@ describe("a call to GitHub that may be refused", () => {
   it("is an error, like a call, when GitHub does not answer at all", async () => {
     const opened = await stage.open();
     opened.github.answer = () => "silence";
-    await expect(attempt(reachOf(opened, { timeoutMs: 100 }), "GET", ISSUES)).rejects.toThrow(
-      new Error(`GitHub gave no answer to GET ${ISSUES}: The operation was aborted due to timeout`),
-    );
+    const said = await saidBy(attempt(reachOf(opened, { timeoutMs: 100 }), "GET", ISSUES));
+    expect(said).toBe(`${NO_ANSWER}${await timedOut()}`);
   });
 });
 

@@ -3,6 +3,7 @@ import { StreamIdSchema } from "@boros/kernel";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GitHubIssues } from "./github-issues.ts";
 import { credentialProgram } from "./testing/credentials.ts";
+import { saidBy, timedOut } from "./testing/runtime.ts";
 import { BLOG, REPOSITORY, shopWith, stages } from "./testing/shop.ts";
 
 const stage = stages();
@@ -187,7 +188,9 @@ describe("the issues that wait for a project", () => {
     const { github, project } = await stage.open();
     github.answer = () => "silence";
     const issues = new GitHubIssues({ api: github.url, timeoutMs: 100 });
-    await expect(issues.waiting(project)).rejects.toThrow("The operation was aborted due to timeout");
+    expect(await saidBy(issues.waiting(project))).toBe(
+      `GitHub gave no answer to ${LIST}&per_page=100&page=1: ${await timedOut()}`,
+    );
   });
 
   it("are read with a secret that is asked of the program at every reading, and kept nowhere", async () => {

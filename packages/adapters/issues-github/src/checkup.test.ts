@@ -111,7 +111,11 @@ describe("a look at GitHub, for a project", () => {
       call.path === `/repos/${REPOSITORY}`
         ? { status: 200, body: {}, headers: { "x-oauth-scopes": "repo" } }
         : undefined;
-    expect((await lookAt(opened, project)).seen).toContain(NOT_TOLD);
+    expect(await lookAt(opened, project)).toEqual(
+      ok(
+        `GitHub takes the secret of the project, and the issues of ${REPOSITORY}, the pull requests of acme/site can be read. ${NOT_TOLD}`,
+      ),
+    );
   });
 
   it("takes any scope that writes to a repository, wherever it stands among the scopes", async () => {
@@ -156,7 +160,11 @@ describe("a look at GitHub, for a project", () => {
       call.path === "/repos/acme/site"
         ? { status: 200, body: {}, headers: { "x-oauth-scopes": "repo" } }
         : undefined;
-    expect((await lookAt(opened, project)).seen).toContain(MAY_WRITE);
+    expect(await lookAt(opened, project)).toEqual(
+      ok(
+        `GitHub takes the secret of the project, and the issues of ${REPOSITORY}, the checks of acme/site can be read. ${MAY_WRITE}`,
+      ),
+    );
   });
 
   it("takes the role Triage for issues, and asks the role Write for what needs a branch", async () => {
