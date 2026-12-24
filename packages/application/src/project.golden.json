@@ -1,0 +1,312 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "readOnly": true,
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+    },
+    "organization": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+    },
+    "repository": {
+      "type": "string",
+      "minLength": 1
+    },
+    "trunk": {
+      "default": "main",
+      "type": "string",
+      "minLength": 1
+    },
+    "remote": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "maxLength": 1000,
+          "pattern": "^(?:https:\\/\\/[^@\\s/]+\\/[^\\s]+|ssh:\\/\\/[^\\s]+|[A-Za-z0-9_][A-Za-z0-9_.-]*@[A-Za-z0-9.-]+:[^\\s]+|file:\\/\\/\\/[^\\s]+|\\/[^\\s]+)$"
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 200,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$"
+        },
+        "credentials": {
+          "minItems": 1,
+          "maxItems": 32,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        }
+      },
+      "required": ["url"],
+      "additionalProperties": false
+    },
+    "gates": {
+      "default": [],
+      "maxItems": 12,
+      "type": "array",
+      "items": {
+        "readOnly": true,
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "command": {
+            "minItems": 1,
+            "maxItems": 32,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            }
+          },
+          "timeoutMs": {
+            "default": 300000,
+            "type": "integer",
+            "minimum": 1000,
+            "maximum": 1800000
+          },
+          "certain": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": ["name", "command"],
+        "additionalProperties": false
+      }
+    },
+    "setup": {
+      "default": [],
+      "maxItems": 12,
+      "type": "array",
+      "items": {
+        "readOnly": true,
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "command": {
+            "minItems": 1,
+            "maxItems": 32,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            }
+          },
+          "timeoutMs": {
+            "default": 300000,
+            "type": "integer",
+            "minimum": 1000,
+            "maximum": 1800000
+          },
+          "certain": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": ["name", "command"],
+        "additionalProperties": false
+      }
+    },
+    "generated": {
+      "default": [],
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1024
+      }
+    },
+    "container": {
+      "readOnly": true,
+      "type": "object",
+      "properties": {
+        "image": {
+          "type": "string",
+          "maxLength": 300,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._/:@-]*$"
+        },
+        "user": {
+          "type": "string",
+          "maxLength": 60,
+          "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*(?::[A-Za-z0-9_][A-Za-z0-9_.-]*)?$"
+        },
+        "prepare": {
+          "default": [],
+          "maxItems": 12,
+          "type": "array",
+          "items": {
+            "minItems": 1,
+            "maxItems": 32,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            }
+          }
+        },
+        "memoryMb": {
+          "type": "integer",
+          "minimum": 64,
+          "maximum": 1048576
+        },
+        "cpus": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 1024
+        }
+      },
+      "required": ["image"],
+      "additionalProperties": false
+    },
+    "environment": {
+      "default": {},
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "maxLength": 2000
+      }
+    },
+    "notices": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "secretVariable": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "format": {
+          "default": "boros",
+          "type": "string",
+          "enum": ["boros", "chat"]
+        }
+      },
+      "required": ["url"],
+      "additionalProperties": false
+    },
+    "codeMap": {
+      "type": "string",
+      "enum": ["builtin"]
+    },
+    "issues": {
+      "type": "object",
+      "properties": {
+        "repository": {
+          "type": "string",
+          "maxLength": 140,
+          "pattern": "^[A-Za-z0-9](?:-?[A-Za-z0-9])*\\/(?!\\.{1,2}$)[A-Za-z0-9._-]+$"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 50,
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9 ._:-]*[A-Za-z0-9])?$"
+        },
+        "authors": {
+          "minItems": 1,
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 39,
+            "pattern": "^[A-Za-z0-9](?:-?[A-Za-z0-9])*$"
+          }
+        }
+      },
+      "required": ["repository", "label", "authors"],
+      "additionalProperties": false
+    },
+    "checks": {
+      "type": "object",
+      "properties": {
+        "repository": {
+          "type": "string",
+          "maxLength": 140,
+          "pattern": "^[A-Za-z0-9](?:-?[A-Za-z0-9])*\\/(?!\\.{1,2}$)[A-Za-z0-9._-]+$"
+        },
+        "timeoutMinutes": {
+          "default": 60,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 240
+        },
+        "reruns": {
+          "default": 2,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5
+        },
+        "certain": {
+          "default": [],
+          "maxItems": 12,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          }
+        }
+      },
+      "required": ["repository"],
+      "additionalProperties": false
+    },
+    "pullRequests": {
+      "type": "object",
+      "properties": {
+        "repository": {
+          "type": "string",
+          "maxLength": 140,
+          "pattern": "^[A-Za-z0-9](?:-?[A-Za-z0-9])*\\/(?!\\.{1,2}$)[A-Za-z0-9._-]+$"
+        }
+      },
+      "required": ["repository"],
+      "additionalProperties": false
+    },
+    "improve": {
+      "readOnly": true,
+      "type": "object",
+      "properties": {
+        "perDay": {
+          "default": 1,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6
+        },
+        "open": {
+          "default": 1,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": ["id", "organization", "repository"],
+  "additionalProperties": false
+}
