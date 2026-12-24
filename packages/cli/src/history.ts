@@ -9,6 +9,7 @@ import {
   totalTokens,
 } from "@boros/kernel";
 import { costShown, counted, durationShown, tokensShown } from "./format.ts";
+import { EVIDENCE_KEPT, withEvidence } from "./history-evidence.ts";
 import { saidOfOrder } from "./history-orders.ts";
 import { oneLine, short, whoOf } from "./history-words.ts";
 
@@ -269,13 +270,14 @@ function usageOf(event: StoredEvent["body"]): RunUsage | undefined {
 
 /**
  * One line per event, in the order given, and under a refusing gate what it printed: when it happened, what it says, and what its session
- * consumed. Nothing of a line can command the terminal it is written to.
+ * consumed. A line that names a folder of the stream whose evidence was removed says so. Nothing of a line can command the terminal it is written to.
  */
-export function historyLines(history: readonly StoredEvent[]): string[] {
+export function historyLines(history: readonly StoredEvent[], evidence = EVIDENCE_KEPT): string[] {
   return history.flatMap(({ meta, body }, index) => {
     const usage = usageOf(body);
     const tail = usage ? `  (${consumed(usage)})` : "";
     const line = said(body, meta.actor, history[index - 1]?.body);
-    return [`${until(meta.occurredAt)}  ${harmless(line)}${tail}`, ...outputOf(body)];
+    const lines = [`${until(meta.occurredAt)}  ${harmless(line)}${tail}`, ...outputOf(body)];
+    return lines.map((shown) => withEvidence(shown, evidence));
   });
 }

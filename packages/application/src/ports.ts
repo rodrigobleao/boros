@@ -345,6 +345,35 @@ export interface UnderWay {
 }
 
 /**
+ * What became of the folders that the runs and the gates of a stream left: kept, or removed after so
+ * many days. A removal that began and was cut short is `removing`, with the days of its record: some
+ * of it may be gone already, and only a removal asked again finishes it. What a stream leaves after a
+ * removal, once it is taken up again, is no part of that removal: the stream is `kept` until a removal
+ * takes that too.
+ */
+export type LeftoversStatus =
+  | { readonly status: "kept" }
+  | { readonly status: "removing"; readonly afterDays: number }
+  | { readonly status: "removed"; readonly afterDays: number };
+
+/**
+ * What the runs and the gates of a stream leave on the disk, its evidence among it, and the way to
+ * remove all of it once the stream ended. The log of the stream is no part of it, and stays.
+ */
+export interface Leftovers {
+  /**
+   * Removes for good everything that the runs and the gates of the stream left, and keeps the record
+   * that it was removed after `afterDays`. It may be asked twice, of a stream that left nothing, and
+   * after a process that died halfway through it: it then finishes what was begun, and the record of
+   * the first time stays. While it is cut short, nothing of the stream may look like work under way.
+   * What the stream left after an earlier removal is removed with days of its own.
+   */
+  remove(stream: StreamId, afterDays: number): Promise<void>;
+  /** Whether what the stream left was removed, or its removal is still to be finished, and after how many days. It changes nothing. */
+  statusOf(stream: StreamId): Promise<LeftoversStatus>;
+}
+
+/**
  * Tells the outside that a stream is over. A notice may be delivered more than once, and carries an
  * id so that whoever receives it can tell. A project that wants no notices gets none.
  */
@@ -393,6 +422,8 @@ export type Application = {
   readonly gates: GateRunner;
   /** The runs and the gates that are under way, to end the ones a stream no longer waits for. */
   readonly underWay: UnderWay;
+  /** What the runs and the gates of each stream left on the disk, to remove once the stream ended. */
+  readonly leftovers: Leftovers;
   readonly notifier: Notifier;
   /** Makes the map of a project for whoever plans a request of it, when the project asks for one. */
   readonly codeMap: CodeMap;

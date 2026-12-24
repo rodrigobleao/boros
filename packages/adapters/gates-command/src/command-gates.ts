@@ -23,11 +23,18 @@ import {
   isUnderWay,
   markStopped,
   OUTPUT_FILE,
+  removeByWayOf,
   runCommand,
   stopJob,
   stopMarkOf,
 } from "@boros/jobs";
-import { EffectIdSchema, type GateOutcome, MAX_GATE_DETAIL_CHARS, StreamIdSchema } from "@boros/kernel";
+import {
+  EffectIdSchema,
+  type GateOutcome,
+  MAX_GATE_DETAIL_CHARS,
+  type StreamId,
+  StreamIdSchema,
+} from "@boros/kernel";
 
 /** What a gate may see of the environment of boros. Nothing else is passed on, secrets least of all. */
 const PASSED_ON = ["PATH", "HOME", "TMPDIR", "LANG"];
@@ -238,6 +245,21 @@ export class CommandGates implements GateRunner {
     const folder = this.folderOf(ref);
     markStopped(folder);
     for (const gate of foldersIn(folder)) await stopJob(join(folder, gate));
+  }
+
+  /** The folder that holds the evidence of every round of a stream, and nothing of another. */
+  folderOfStream(stream: StreamId): string {
+    return join(this.evidenceDir, StreamIdSchema.parse(stream));
+  }
+
+  /**
+   * Removes for good the evidence of every round of a stream, with what its gates left in their
+   * folders, by way of `aside`, a place outside the folder of the evidence: whoever looks for gates
+   * finds all of a round or nothing. It may be asked again, and finishes a removal that was cut
+   * short. No other stream is touched.
+   */
+  removeStream(stream: StreamId, aside: string): void {
+    removeByWayOf(this.folderOfStream(stream), aside);
   }
 
   /** The rounds that have a gate under way, whoever started them. */
