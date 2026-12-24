@@ -16,10 +16,21 @@ how to fix the problem.
 | `boros/application-boundary`  | `packages/application`                  | Any import other than `zod`, the kernel and its own files         |
 | `boros/package-boundary`      | Everywhere                              | A relative import that climbs out of its package                  |
 | `noFloatingPromises`          | Everywhere                              | A promise that nobody waits for, such as `fc.assert` not awaited  |
+| `noFocusedTests`              | Everywhere                              | A test or a group that runs alone: `it.only`, `describe.only`     |
+| `noSkippedTests`              | Everywhere                              | A test or a group switched off: `it.skip`, `xit`                  |
 
 The first five are GritQL plugins in this folder. The others are Biome rules configured in
-`biome.json`: `noRestrictedGlobals`, `noRestrictedImports` and `noFloatingPromises`. The last one needs
-the types of the whole project, so it is tested by itself in `lint-rules.test.ts` and not by a fixture.
+`biome.json`: `noRestrictedGlobals`, `noRestrictedImports`, `noFloatingPromises`, `noFocusedTests` and
+`noSkippedTests`. `noFloatingPromises` needs the types of the whole project, so it is tested by itself
+in `lint-rules.test.ts` and not by a fixture.
+
+`pnpm lint` runs `biome ci --error-on-warnings`, so every rule of Biome's recommended set that warns
+refuses the work too. A rule that only informs never refuses, so the ones that matter are named at
+`error` in `biome.json`. The two rules about tests belong to Biome's group of rules for tests, which a
+package turns on when its own `package.json` declares a test runner, and none does. They are named one
+by one: turning the whole group on would bring `noExportsInTest`, which refuses every contract suite of
+`@boros/application/testing`. `vitest.config.ts` sets `allowOnly: false`, so the test runner refuses a
+focused test wherever it runs, and not only where `CI` is set.
 
 `boros/no-clock-bound` reads `Date.now()` and `performance.now()` inside the `expect`, or in a `const` of
 the same function that holds their difference. A reading of the clock that reaches the `expect` any other

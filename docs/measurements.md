@@ -939,3 +939,16 @@ The code under test changed six times during the day, by hand, from 2292bb60 to 
 
 What the test did not cover: a kill while the database migrates, a loss of power (what reaches the disk depends on `fullfsync`, which was off), a disk that is full, two services started on one data folder, and any system but macOS.
 Whether work was carried out twice after a kill was not counted: the log records each run, and a run that a kill cut short is started again by design.
+
+## The linter, once a warning refuses
+
+Measured on 2026-12-24, on the code that the change making a warning refuse was written on.
+`biome ci --error-on-warnings .` and `biome lint --diagnostic-level=info .` were run over the whole repository.
+
+- 1036 files were checked.
+
+- No rule reported a place: 0 errors, 0 warnings and 0 findings of information, in every package and in every tool.
+
+- With `noFocusedTests` and `noSkippedTests` named at `error`, no test of the repository runs alone or is switched off.
+
+So the change mends nothing in the code, and no rule waits behind a list of exceptions.

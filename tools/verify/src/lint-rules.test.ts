@@ -21,6 +21,12 @@ const PLUGIN_CATEGORY = "plugin";
 /** A plugin finding starts with its rule name: "boros/no-loose-number: give this number a name." */
 const PLUGIN_RULE_NAME = /^(boros\/[a-z-]+):/;
 const FIRST_LINE = 1;
+/**
+ * `pnpm lint` runs Biome with `--error-on-warnings`, so a warning refuses the work as an error does.
+ * A finding at the level "information" never refuses, whatever the flag.
+ */
+const REFUSING_SEVERITIES: readonly string[] = ["error", "warning"];
+const ERROR_ON_WARNINGS = "--error-on-warnings";
 
 /**
  * The one rule that needs the types of the whole project. With it on, Biome looks at every folder
@@ -39,6 +45,7 @@ const ReportSchema = z.object({
   diagnostics: z.array(
     z.object({
       category: z.string(),
+      severity: z.string(),
       message: z.string(),
       location: z.object({ path: z.string(), start: z.object({ line: z.number() }) }),
     }),
@@ -64,7 +71,11 @@ function expectedFindings(): string[] {
   );
 }
 
-function reportedFindings(): string[] {
+const PackageSchema = z.object({ scripts: z.object({ lint: z.string() }) });
+
+type Report = z.infer<typeof ReportSchema>;
+
+function fixtureReport(): Report {
   const run = spawnSync(
     BIOME_BIN,
     [
@@ -77,8 +88,11 @@ function reportedFindings(): string[] {
     ],
     { cwd: REPO_ROOT, encoding: "utf8" },
   );
-  const report = ReportSchema.parse(JSON.parse(run.stdout));
-  return report.diagnostics.map((diagnostic) => {
+  return ReportSchema.parse(JSON.parse(run.stdout));
+}
+
+function reportedFindings(): string[] {
+  return fixtureReport().diagnostics.map((diagnostic) => {
     const rule =
       diagnostic.category === PLUGIN_CATEGORY
         ? (PLUGIN_RULE_NAME.exec(diagnostic.message)?.[1] ?? diagnostic.message)
@@ -92,6 +106,15 @@ describe("the lint rules", () => {
     expect(reportedFindings().sort()).toEqual(expectedFindings().sort());
   });
 
+  it("refuse every line they report, since the lint command refuses a warning too", () => {
+    const lint = PackageSchema.parse(JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8")));
+    expect(lint.scripts.lint.split(" ")).toContain(ERROR_ON_WARNINGS);
+    const notRefusing = fixtureReport().diagnostics.filter(
+      (diagnostic) => !REFUSING_SEVERITIES.includes(diagnostic.severity),
+    );
+    expect(notRefusing).toEqual([]);
+  });
+
   it("have at least one marked line per rule, so no rule goes untested", () => {
     const tested = new Set(expectedFindings().map((finding) => finding.split(" ")[1]));
     expect([...tested].sort()).toEqual([
@@ -102,6 +125,9 @@ describe("the lint rules", () => {
       "boros/no-type-assertion",
       "lint/style/noRestrictedGlobals",
       "lint/style/noRestrictedImports",
+      "lint/style/useConst",
+      "lint/suspicious/noFocusedTests",
+      "lint/suspicious/noSkippedTests",
     ]);
   });
 
