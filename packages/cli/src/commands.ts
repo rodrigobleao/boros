@@ -6,6 +6,7 @@ import {
   askForWork,
   type CommandResult,
   changedNothing,
+  openTroubles,
   type ProjectConfig,
   type Steering,
   standingOf,
@@ -32,6 +33,7 @@ import { costShown, counted, durationShown, shortened, tokensShown, usageShown }
 import { acquireInstanceLock } from "./instance-lock.ts";
 import { Proposals } from "./proposals.ts";
 import { Readings } from "./readings.ts";
+import { troubleLines } from "./troubles.ts";
 
 /**
  * A step as it is written in a request: what an agent is asked to do, in words. A step may bring a
@@ -154,13 +156,18 @@ export async function overview(app: Application): Promise<string[]> {
 
 /**
  * What `boros status` prints: how many streams of the project are under way, neither merged nor parked,
- * and how many reached the trunk in the days that `boros summary` reads by default; then the overview.
- * The two numbers are the ones that the API gives of the whole boros, counted in the same place.
+ * and how many reached the trunk in the days that `boros summary` reads by default; then the overview;
+ * then the troubles that are open, when there are any. The two numbers and the troubles are the ones
+ * that the API gives of the whole boros, read in the same place.
  */
 export async function status(app: Application, project: ProjectConfig): Promise<string[]> {
   const { underWay, merged } = await standingOf(app, project, DEFAULT_SUMMARY_DAYS);
   const hours = DEFAULT_SUMMARY_DAYS * HOURS_PER_DAY;
-  return [`${underWay} under way, ${merged} merged in the last ${hours} hours`, ...(await overview(app))];
+  return [
+    `${underWay} under way, ${merged} merged in the last ${hours} hours`,
+    ...(await overview(app)),
+    ...troubleLines(await openTroubles(app)),
+  ];
 }
 
 const shown = (value: number | undefined, show: (value: number) => string) =>

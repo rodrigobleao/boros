@@ -1,4 +1,5 @@
 import { THE_OPEN_STREAMS } from "./open-streams.ts";
+import { THE_OPEN_TROUBLES } from "./troubles.ts";
 
 /** How long a statement waits for another connection to release the database. */
 export const BUSY_TIMEOUT_MS = 5_000;
@@ -116,6 +117,7 @@ export const MIGRATIONS: readonly string[] = [
   A_PROJECT_IN_THE_ORDER_IT_WAS_RECORDED,
   THE_OPEN_STREAMS,
   A_FAILED_EFFECT_WAITS,
+  THE_OPEN_TROUBLES,
 ];
 
 /** The version of the tables this program reads and writes. A database written by a newer one is refused. */

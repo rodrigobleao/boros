@@ -12,8 +12,8 @@ import {
 } from "@boros/application/testing";
 import { InstantSchema, PolicySchema, StreamIdSchema } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { CLOCK } from "./clock.ts";
 import { overview, RequestSchema, reportLines, submit, tell, work } from "./commands.ts";
-import { CLOCK } from "./compose.ts";
 import { shortened } from "./format.ts";
 
 const intent = "Sell books in the shop.";

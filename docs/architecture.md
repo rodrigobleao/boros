@@ -163,18 +163,18 @@ routes in `packages/api/src/routes.ts` is what the server answers from and what 
 describes, so the document says nothing that the server does not do. A handler reads and writes nothing
 by itself: it calls the front of the application.
 
-| Route                                                     | What it answers                                                          |
-| --------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `GET /service`                                            | The version and the commit of the code, since when it serves, the bounds |
-| `GET /quota`                                              | How much of the plan of each runtime of the policy is used               |
-| `GET /projects`                                           | The projects, each with what a screen draws with                         |
-| `POST /projects/{project}/requests`                       | Asks for work, and names the stream it became                            |
-| `GET /projects/{project}/streams`                         | The streams as cards, and the cursor to follow them from                 |
-| `GET /projects/{project}/feed`                            | Every event of the project as it is recorded, on a line that stays open  |
-| `GET /projects/{project}/streams/{stream}`                | One stream, as its card                                                  |
-| `GET /projects/{project}/streams/{stream}/events`         | Every event of a stream: all that `boros history` shows                  |
-| `POST .../streams/{stream}/cancel`, `resume`, `authorize` | The three orders, each answering the stream as it is afterwards          |
-| `GET /projects/{project}/report`, `summary`               | How the work went, and what happened over the last days                  |
+| Route                                                     | What it answers                                                         |
+| --------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `GET /service`                                            | The version and commit, since when it serves, the bounds, open troubles |
+| `GET /quota`                                              | How much of the plan of each runtime of the policy is used              |
+| `GET /projects`                                           | The projects, each with what a screen draws with                        |
+| `POST /projects/{project}/requests`                       | Asks for work, and names the stream it became                           |
+| `GET /projects/{project}/streams`                         | The streams as cards, and the cursor to follow them from                |
+| `GET /projects/{project}/feed`                            | Every event of the project as it is recorded, on a line that stays open |
+| `GET /projects/{project}/streams/{stream}`                | One stream, as its card                                                 |
+| `GET /projects/{project}/streams/{stream}/events`         | Every event of a stream: all that `boros history` shows                 |
+| `POST .../streams/{stream}/cancel`, `resume`, `authorize` | The three orders, each answering the stream as it is afterwards         |
+| `GET /projects/{project}/report`, `summary`               | How the work went, and what happened over the last days                 |
 
 - **What is shown of a project** is its name, its organization, its trunk, the names of its gates,
   whether it follows a remote and tells the end of a stream somewhere, and where its issues, its checks
@@ -198,7 +198,8 @@ by itself: it calls the front of the application.
 - **The quota** is read at most once in half a minute for each runtime, since reading it starts the
   program of the vendor. Readings asked together share one program, and one that the program does not
   answer in half a minute fails, and that program and everything it started are ended. `/service`
-  counts the streams as the first line of `boros status` does.
+  counts the streams as the first line of `boros status` does, and lists the troubles that are open as
+  its last lines do.
 
 ### The feed
 
@@ -345,6 +346,20 @@ opens it again. It tells everything that is wrong with one thing at that moment,
 every pass, and nothing when all is well with it again. One adapter stands behind it, in the command
 line: it writes each trouble on the error output of boros once for as long as it lasts, and again when
 it was over and came back, as one short line even when it quotes a program that wrote many. It is not a log: what went well, and what boros is doing, are not said there.
+
+The same adapter keeps the troubles that are open in the store, in the words they were said in, so
+that a boros that starts again still has them. Each telling is recorded by a use case of the
+application, `recordTelling`, in one transaction of its own, one telling after another in the order
+they were told; a command waits for those under way before it closes the store, and one that could
+not be recorded is said on the error output, once while that lasts. A trouble is open from when it is
+told until its thing is told again with nothing wrong, which the adapters that tell a trouble do as
+soon as what they tried works, or until `troubles.forgetAfterDays` of the policy pass with no new
+telling of it. `openTroubles` reads the open ones, the one told first first, and the owner sees them in
+three places that all read them that way: `boros status`, after the streams; `boros service status`,
+after what launchd says; and `GET /v1/service`. Each shows what a trouble is about, its words as they
+were told, and when it was told first and last. `boros service status` reads them from the database of
+the data folder it is given without opening it as the store does: the service may be running there, or
+an older or a newer boros, so it changes nothing, and what it cannot read it says and goes on.
 
 ## Before the trunk
 
@@ -572,7 +587,8 @@ anything.
   has its share of the text, so the kind with the most facts does not crowd out the others, and a
   kind that does not use its share leaves it to the next. Within a kind the most frequent or the
   most recent comes first. No model writes any of it. The same log gives the same text all through
-  a day, and the text never passes its size. Troubles are not among the facts: nothing keeps them.
+  a day, and the text never passes its size. Troubles are not among the facts: the log does not hold them,
+  and the store keeps only those that are still open.
 - **Who proposes.** One run, by the route `propose` of the policy, or whoever plans when none is
   named. It reads the repository of the project itself, where no file is checked out, and may
   write nowhere. It answers with requests, or with none: a name, an intent in the words a request
@@ -735,6 +751,14 @@ transaction that appends its events, by a rule of the kernel, `isOpen`, and the 
 streams only. The store reads no event to tell. It is a projection: nothing is in it that the log
 does not say, and a stream that it wrongly takes for open is read once more and changes nothing.
 
+The store has room for one thing that the log does not say: the troubles that are open, each with
+what it is about, its words, and when it was told first and last, so that a boros that starts again
+still has them. Rules of the kernel, in `packages/kernel/src/troubles`, merge a telling into them: a
+trouble told again keeps when it was told first, and one of that thing that is told no more is
+dropped. One not told again for `troubles.forgetAfterDays` of the policy is no longer open. A backup
+leaves them out: they say what was wrong on one machine at one instant, and a boros restored from it
+tells again whatever is still wrong where it works.
+
 The store writes an event as it is given and parses it each time it reads it, so nothing may be
 written that could not be read again. The rules of the kernel fit every text in the field of its
 event, and a property test holds them to it with commands as long as their fields allow. Under that,
@@ -750,7 +774,7 @@ sense: it takes no command and waits for nothing. The work, the listings and a b
 other stream, the feed leaves that event out, and the stream is told as a trouble. Nothing in the log
 is changed: the row is there for a person to look at.
 
-`boros backup` copies the database and the repositories while boros works. `boros rehearse` restores
+`boros backup` copies the database, without its troubles, and the repositories while boros works. `boros rehearse` restores
 that copy aside and checks it as a whole, down to every merged stream being in the restored trunk, and
 `boros restore` puts it in place where nothing is yet.
 

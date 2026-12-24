@@ -1,4 +1,11 @@
-import { type CommandId, type EffectId, EffectSchema, type Instant, type StreamId } from "@boros/kernel";
+import {
+  type CommandId,
+  type EffectId,
+  EffectSchema,
+  type Instant,
+  type KeptTrouble,
+  type StreamId,
+} from "@boros/kernel";
 import { CursorSchema, type PlacedEvent } from "../cursor.ts";
 import { UnreadableLog, whyNoEvent } from "../log.ts";
 import type {
@@ -20,6 +27,7 @@ type Tables = {
   effects: EffectRow[];
   /** Whether each stream is open, in the order the streams were created. */
   open: Map<StreamId, boolean>;
+  troubles: KeptTrouble[];
 };
 
 function copyOf(tables: Tables): Tables {
@@ -28,6 +36,7 @@ function copyOf(tables: Tables): Tables {
     events: [...tables.events],
     effects: tables.effects.map((row) => ({ ...row })),
     open: new Map(tables.open),
+    troubles: [...tables.troubles],
   };
 }
 
@@ -67,6 +76,25 @@ function eventsIn(events: readonly StoredEvent[], stream: StreamId): StoredEvent
   const why = own[first] && whyUnreadable(own[first]);
   if (why === undefined) return own;
   throw new UnreadableLog(stream, own.slice(0, first), why);
+}
+
+/** The one told first first, and between two told first together, what they are about and then their words. */
+function troubleOrder(one: KeptTrouble, other: KeptTrouble): number {
+  if (one.firstTold !== other.firstTold) return one.firstTold - other.firstTold;
+  if (one.about !== other.about) return one.about < other.about ? -1 : 1;
+  return one.words < other.words ? -1 : Number(one.words > other.words);
+}
+
+/** The troubles of `about` in place of those it had, refused when one is about anything else. */
+function keptIn(
+  kept: readonly KeptTrouble[],
+  about: string,
+  troubles: readonly KeptTrouble[],
+): KeptTrouble[] {
+  const stray = troubles.find((trouble) => trouble.about !== about);
+  if (stray) throw new Error(`A trouble about ${stray.about} is not one about ${about}.`);
+  const unique = new Map(troubles.map((trouble) => [trouble.words, trouble]));
+  return [...kept.filter((trouble) => trouble.about !== about), ...unique.values()];
 }
 
 /** The place of an event is how many events were recorded up to it: the log in memory is one list. */
@@ -127,6 +155,13 @@ function transactionOver(draft: Tables): WorkTransaction {
         .slice(0, limit)
         .filter(({ event }) => whyUnreadable(event) === undefined),
     lastCursor: () => CursorSchema.parse(draft.events.length),
+    troubles: () => [...draft.troubles].sort(troubleOrder),
+    keepTroubles: (about, troubles) => {
+      draft.troubles = keptIn(draft.troubles, about, troubles);
+    },
+    forgetTroubles: (before) => {
+      draft.troubles = draft.troubles.filter((trouble) => trouble.lastTold >= before);
+    },
   };
 }
 
@@ -135,7 +170,7 @@ function transactionOver(draft: Tables): WorkTransaction {
  * suite as the store on disk, which is what makes it a fair substitute.
  */
 export class MemoryStore implements WorkStore {
-  private tables: Tables = { commands: new Map(), events: [], effects: [], open: new Map() };
+  private tables: Tables = { commands: new Map(), events: [], effects: [], open: new Map(), troubles: [] };
   private readonly turns = new Turns();
 
   transaction<Value>(work: (tx: WorkTransaction) => Awaitable<Value>): Promise<Value> {

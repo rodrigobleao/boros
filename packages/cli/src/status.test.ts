@@ -1,4 +1,10 @@
-import { type Application, ProjectConfigSchema, runUntilIdle, summaryOver } from "@boros/application";
+import {
+  type Application,
+  ProjectConfigSchema,
+  recordTelling,
+  runUntilIdle,
+  summaryOver,
+} from "@boros/application";
 import {
   directoryOf,
   handClock,
@@ -82,5 +88,35 @@ describe("boros status", () => {
     expect((await summaryOver(app, BLOG, DEFAULT_SUMMARY_DAYS)).merged).toHaveLength(1);
     expect(ofShop.slice(1)).toEqual(await overview(app));
     expect(ofBlog.slice(1)).toHaveLength(3);
+  });
+
+  it("ends with the troubles that are open, the one told first first, each on its line", async () => {
+    const clock = handClock(START_MS);
+    const app = testApplication({ clock });
+    await plan(app, id("books"), oneStep);
+    await recordTelling(app, "the quota of claude", ["Claude Code is not signed in."]);
+    clock.advance(60_000);
+    await recordTelling(app, "what is asked of the project shop", ["GitHub answered 401."]);
+    clock.advance(60_000);
+    await recordTelling(app, "the quota of claude", ["Claude Code is not signed in."]);
+
+    const lines = await status(app, TEST_PROJECT);
+    expect(lines.slice(0, 2)).toEqual([
+      "1 under way, 0 merged in the last 24 hours",
+      ...(await overview(app)),
+    ]);
+    expect(lines.slice(2)).toEqual([
+      "2 open troubles, the oldest first:",
+      "  the quota of claude: Claude Code is not signed in. (first told 1970-01-01T00:00:01.000Z, last told 1970-01-01T00:02:01.000Z)",
+      "  what is asked of the project shop: GitHub answered 401. (first told 1970-01-01T00:01:01.000Z, last told 1970-01-01T00:01:01.000Z)",
+    ]);
+    await recordTelling(app, "the quota of claude", []);
+    expect((await status(app, TEST_PROJECT)).slice(2)).toEqual([
+      "1 open trouble, the oldest first:",
+      "  what is asked of the project shop: GitHub answered 401. (first told 1970-01-01T00:01:01.000Z, last told 1970-01-01T00:01:01.000Z)",
+    ]);
+    // Told no more for the days of the policy, the last one is over too, and no title is left.
+    clock.advance(app.policy.troubles.forgetAfterDays * DAY_MS);
+    expect(await status(app, TEST_PROJECT)).toHaveLength(2);
   });
 });

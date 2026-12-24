@@ -3,100 +3,33 @@ import { DatabaseSync } from "node:sqlite";
 import {
   type Awaitable,
   type Cursor,
-  CursorSchema,
   type Origin,
   type PendingEffect,
   type PlacedEvent,
   type RecordedCommand,
-  refusalOf,
   type StoredEvent,
   Turns,
   UnreadableLog,
   type WorkStore,
   type WorkTransaction,
-  whyNoEvent,
 } from "@boros/application";
 import {
   type CommandId,
   type EffectId,
-  EffectIdSchema,
-  EffectSchema,
-  EventMetaSchema,
   type Instant,
-  InstantSchema,
-  OrganizationIdSchema,
-  ProjectIdSchema,
-  StreamEventSchema,
+  type KeptTrouble,
   type StreamId,
   StreamIdSchema,
 } from "@boros/kernel";
 import { z } from "zod";
 import { OPEN_STREAMS, PENDING_EFFECTS } from "./open-streams.ts";
+import { eventIn, pendingIn, toCursor } from "./rows.ts";
 import { BUSY_TIMEOUT_MS, MIGRATIONS, SCHEMA_VERSION } from "./schema.ts";
+import { forgetTroubles, keepTroubles, keptTroubles } from "./troubles.ts";
 
-const OriginSchema = z.object({ organization: OrganizationIdSchema, project: ProjectIdSchema });
-const EventRowSchema = z.object({ meta: z.string(), body: z.string() });
-const EffectRowSchema = z.object({
-  id: z.string(),
-  stream: z.string(),
-  origin: z.string(),
-  body: z.string(),
-  retry_at: z.number().nullable(),
-});
 const StreamRowSchema = z.object({ stream: z.string() });
-const PlaceRowSchema = z.object({ position: z.number() });
-
 const CountRowSchema = z.object({ failures: z.number() });
 const VersionRowSchema = z.object({ user_version: z.number() });
-
-/** What a text of a row says, read as JSON. Nothing for a text that is not JSON, which no schema then takes. */
-function jsonIn(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-}
-
-/** A row of the log as it was read: its event, or why it is no event that this program reads. */
-type RowRead =
-  | { readonly kind: "event"; readonly event: StoredEvent }
-  | { readonly kind: "unreadable"; readonly why: string };
-
-/**
- * What is read from the database is parsed again: a row is outside data like any other. A row that
- * is refused is not thrown as it is: whoever asked says what becomes of the rows around it.
- */
-function eventIn(row: unknown): RowRead {
-  const texts = EventRowSchema.parse(row);
-  const [envelope, said] = [jsonIn(texts.meta), jsonIn(texts.body)];
-  const meta = EventMetaSchema.safeParse(envelope);
-  const body = StreamEventSchema.safeParse(said);
-  if (meta.success && body.success) return { kind: "event", event: { meta: meta.data, body: body.data } };
-  const why = refusalOf("envelope", EventMetaSchema, envelope) ?? whyNoEvent(said) ?? "";
-  return { kind: "unreadable", why };
-}
-
-/** The place of a row in the log is the cursor to go on from once it was read. */
-function toCursor(row: unknown): Cursor {
-  return CursorSchema.parse(PlaceRowSchema.parse(row).position);
-}
-
-/** The effect of a row, or none when it is no effect that this program reads: nothing could carry it out. */
-function pendingIn(row: unknown): PendingEffect[] {
-  const { id, stream, origin, body, retry_at: retryAt } = EffectRowSchema.parse(row);
-  const effect = EffectSchema.safeParse(jsonIn(body));
-  if (!effect.success) return [];
-  return [
-    {
-      id: EffectIdSchema.parse(id),
-      stream: StreamIdSchema.parse(stream),
-      origin: OriginSchema.parse(JSON.parse(origin)),
-      effect: effect.data,
-      ...(retryAt === null ? {} : { retryAt: InstantSchema.parse(retryAt) }),
-    },
-  ];
-}
 
 class SqliteTransaction implements WorkTransaction {
   private readonly db: DatabaseSync;
@@ -220,6 +153,18 @@ class SqliteTransaction implements WorkTransaction {
   lastCursor(): Cursor {
     return toCursor(this.db.prepare("select coalesce(max(position), 0) as position from events").get());
   }
+
+  troubles(): KeptTrouble[] {
+    return keptTroubles(this.db);
+  }
+
+  keepTroubles(about: string, troubles: readonly KeptTrouble[]): void {
+    keepTroubles(this.db, about, troubles);
+  }
+
+  forgetTroubles(before: Instant): void {
+    forgetTroubles(this.db, before);
+  }
 }
 
 /**
@@ -266,12 +211,20 @@ export class SqliteStore implements WorkStore {
   }
 
   /**
-   * Writes a copy of the whole database to a new file, as it is at this instant, while boros goes
-   * on working. The copy is a database like any other, and a file must not be there already.
+   * Writes a copy of the work to a new file, as it is at this instant, while boros goes on working.
+   * The copy is a database like any other, and a file must not be there already. The troubles are
+   * left out of it: they say what was wrong on this machine at that instant, and a boros restored
+   * from the copy, later or elsewhere, tells again whatever is still wrong where it works.
    */
   backupTo(path: string): Promise<void> {
     return this.turns.take(() => {
       this.db.prepare("vacuum into ?").run(path);
+      this.db.prepare("attach database ? as copy").run(path);
+      try {
+        this.db.exec("delete from copy.troubles");
+      } finally {
+        this.db.exec("detach database copy");
+      }
     });
   }
 

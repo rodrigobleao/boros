@@ -8,6 +8,7 @@ import {
   CommandIdSchema,
   EffectIdSchema,
   InstantSchema,
+  KeptTroubleSchema,
   OrganizationIdSchema,
   ProjectIdSchema,
   StreamIdSchema,
@@ -148,6 +149,27 @@ describe("the store on disk", () => {
     expect(await restored.transaction((tx) => tx.hasCommand(CommandIdSchema.parse("command-2")))).toBe(false);
     restored.close();
     await expect(new SqliteStore(file).backupTo(copy)).rejects.toThrow();
+  });
+
+  it("leaves the troubles out of its copy, and keeps them itself", async () => {
+    const file = newFile();
+    const copy = newFile();
+    const store = new SqliteStore(file);
+    const told = { about: "the quota of claude", words: "Not signed in.", firstTold: 1, lastTold: 2 };
+    const trouble = KeptTroubleSchema.parse(told);
+    await store.transaction((tx) => tx.keepTroubles(trouble.about, [trouble]));
+    await store.backupTo(copy);
+    // A second one, from the same store, is made the same way.
+    const again = newFile();
+    await store.backupTo(again);
+
+    expect(await store.transaction((tx) => tx.troubles())).toEqual([trouble]);
+    store.close();
+    for (const made of [copy, again]) {
+      const restored = new SqliteStore(made);
+      expect(await restored.transaction((tx) => tx.troubles())).toEqual([]);
+      restored.close();
+    }
   });
 
   it("refuses a database written by a newer version", async () => {
