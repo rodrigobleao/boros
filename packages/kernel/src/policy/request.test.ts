@@ -17,12 +17,14 @@ const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 
 const [, , manifest, secret, , , fewerTests, guide] = CHANGES;
 
-/** A policy of the owner in which what judges a change asks for tiers of its own. */
-const withJudges = fc
-  .tuple(policy, tier, tier)
-  .map(([owner, checks, tests]) =>
-    PolicySchema.parse({ ...owner, risk: { ...owner.risk, judges: { tier: checks, testsTier: tests } } }),
-  );
+/**
+ * A policy of the owner in which what judges a change asks for any tiers, and the lists of what does
+ * are fixed at the default ones, which name the manifest, the guide for agents and the tests.
+ */
+const withDefaultJudgeLists = policy.map((owner) => {
+  const { tier: checks, testsTier } = owner.risk.judges;
+  return PolicySchema.parse({ ...owner, risk: { ...owner.risk, judges: { tier: checks, testsTier } } });
+});
 
 /** Where the change of a stream of one step ends once it is committed and, when it is read, approved. */
 function ending(limits: Policy, changed: Change | undefined): StreamState {
@@ -79,7 +81,7 @@ describe("the policy that one stream is held to", () => {
 describe("the change of a request that names up to which tier it enters the trunk by itself", () => {
   it("enters by itself exactly when its tier is at most the one named, whatever the policy says", async () => {
     await fc.assert(
-      fc.property(withJudges, tier, change, (owner, autonomy, changed) => {
+      fc.property(policy, tier, change, (owner, autonomy, changed) => {
         const assessed = assess(changed, owner.risk).tier;
         const end = ending(policyOfStream(owner, { own: false, autonomy }), changed);
         if (isAtLeast(autonomy, assessed)) expect(end.status).toBe("integrating");
@@ -90,7 +92,7 @@ describe("the change of a request that names up to which tier it enters the trun
 
   it("enters by itself exactly when its tier is at most the one of the policy, when the request names none", async () => {
     await fc.assert(
-      fc.property(withJudges, change, (owner, changed) => {
+      fc.property(policy, change, (owner, changed) => {
         const assessed = assess(changed, owner.risk).tier;
         const end = ending(policyOfStream(owner, { own: false, autonomy: undefined }), changed);
         if (isAtLeast(owner.risk.autonomy, assessed)) expect(end.status).toBe("integrating");
@@ -101,7 +103,7 @@ describe("the change of a request that names up to which tier it enters the trun
 
   it("is read from the tier that the policy says, whatever tier the request names", async () => {
     await fc.assert(
-      fc.property(withJudges, named, change, (owner, autonomy, changed) => {
+      fc.property(policy, named, change, (owner, autonomy, changed) => {
         const assessed = assess(changed, owner.risk).tier;
         const first = reviewing(policyOfStream(owner, { own: false, autonomy }), changed);
         expect(first.status === "reviewing").toBe(isAtLeast(assessed, owner.review.fromTier));
@@ -112,7 +114,7 @@ describe("the change of a request that names up to which tier it enters the trun
   it("is raised to the tier of what judges it before it is compared with the tier named", async () => {
     await fc.assert(
       fc.property(
-        withJudges,
+        withDefaultJudgeLists,
         tier,
         fc.constantFrom(manifest, fewerTests, guide),
         (owner, autonomy, touched) => {
@@ -138,7 +140,7 @@ describe("the change of a request that names up to which tier it enters the trun
 describe("the change of a stream that boros opened for itself, whatever tier its request names", () => {
   it("never enters by itself above the cap of such work, nor above what the owner allows the rest", async () => {
     await fc.assert(
-      fc.property(withJudges, named, change, (owner, autonomy, changed) => {
+      fc.property(policy, named, change, (owner, autonomy, changed) => {
         const own = policyOfStream(owner, { own: true, autonomy });
         const assessed = assess(changed, own.risk).tier;
         const allowed = isAtLeast(CAP_OF_OWN_WORK, assessed) && isAtLeast(owner.risk.autonomy, assessed);
@@ -165,7 +167,7 @@ describe("the change of a stream that boros opened for itself, whatever tier its
 describe("the way into the trunk that a stream names when its change ended above what its request lets in", () => {
   it("is to ask again with the tier of the change, or to let this one in, when somebody asked for the work", async () => {
     await fc.assert(
-      fc.property(withJudges, named, change, (owner, autonomy, changed) => {
+      fc.property(policy, named, change, (owner, autonomy, changed) => {
         const held = policyOfStream(owner, { own: false, autonomy });
         const { tier } = assess(changed, held.risk);
         const end = ending(held, changed);
@@ -178,7 +180,7 @@ describe("the way into the trunk that a stream names when its change ended above
 
   it("is only to let this one in when boros asked the work of itself: nobody can ask for it again", async () => {
     await fc.assert(
-      fc.property(withJudges, named, change, (owner, autonomy, changed) => {
+      fc.property(policy, named, change, (owner, autonomy, changed) => {
         const held = policyOfStream(owner, { own: true, autonomy });
         const { tier } = assess(changed, held.risk);
         const end = ending(held, changed);

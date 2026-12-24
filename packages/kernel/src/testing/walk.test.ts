@@ -1,0 +1,91 @@
+import * as fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { StreamEventSchema } from "../work/events.ts";
+import { unreadable } from "../work/evolution.ts";
+import { ABSENT, isUnfinished, type StreamState, type StreamStatus } from "../work/state.ts";
+import { plan, policy, TEST_POLICY } from "./arbitraries.ts";
+import { cancelled, planned } from "./telling.ts";
+import { answers, commitNumber, walk } from "./walk.ts";
+
+const WALK_COUNT = 3_000;
+const WALK_SEED = 1;
+const SAME_WALKS_EVERY_TIME = { numRuns: WALK_COUNT, seed: WALK_SEED };
+const WITHOUT_SHRINKING = { endOnFailure: true };
+
+const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
+const startOfWalk = fc.tuple(plan, policy, choices);
+
+const drawnTurns = (await fc.sample(startOfWalk, SAME_WALKS_EVERY_TIME)).flatMap(([steps, limits, picks]) =>
+  walk(steps, limits, picks, true),
+);
+
+type Reach = "reached" | { readonly neverReachedBecause: string };
+
+const REACH_OF_STATUS: Record<StreamStatus, Reach> = {
+  absent: "reached",
+  queued: "reached",
+  planning: "reached",
+  ready: "reached",
+  running: "reached",
+  verifying: "reached",
+  diagnosing: "reached",
+  replanning: "reached",
+  sealing: "reached",
+  assessing: "reached",
+  reviewing: "reached",
+  integrating: "reached",
+  reverifying: "reached",
+  stopping: "reached",
+  merged: "reached",
+  parked: "reached",
+  inconsistent: {
+    neverReachedBecause:
+      "A walk records only what the kernel decides, and that always follows what came before.",
+  },
+};
+
+const EVENT_TYPES = StreamEventSchema.options.map((option) => option.shape.type.value);
+
+describe("the walks that a property draws", () => {
+  it("find an answer for every state that has work ahead of it", async () => {
+    await fc.assert(
+      fc.property(startOfWalk, ([steps, limits, picks]) => {
+        const unanswered = walk(steps, limits, picks, true)
+          .map(({ after }) => after)
+          .filter((state) => isUnfinished(state) && answers(state, 0, steps).length === 0)
+          .map(({ status }) => status);
+        expect(unanswered, "statuses with work ahead that got no answer").toEqual([]);
+      }),
+      { ...SAME_WALKS_EVERY_TIME, ...WITHOUT_SHRINKING },
+    );
+  });
+
+  it("reach every status, but for the ones that no walk can reach", () => {
+    const reached = new Set<string>(drawnTurns.flatMap(({ before, after }) => [before.status, after.status]));
+    const statuses = Object.entries(REACH_OF_STATUS);
+    const missed = statuses.filter(([status, reach]) => reach === "reached" && !reached.has(status));
+    const wronglyMarked = statuses.filter(([status, reach]) => reach !== "reached" && reached.has(status));
+    expect(missed, "statuses that no walk reached").toEqual([]);
+    expect(wronglyMarked, "statuses marked as never reached that a walk reached").toEqual([]);
+  });
+
+  it("produce every kind of event", () => {
+    const produced = new Set(drawnTurns.flatMap(({ events }) => events.map((event) => event.type)));
+    const missed = EVENT_TYPES.filter((type) => !produced.has(type));
+    expect(missed, "kinds of event that no walk produced").toEqual([]);
+  });
+});
+
+describe("a stream that waits for nothing", () => {
+  const waitingForNothing: StreamState[] = [
+    ABSENT,
+    { status: "merged", commit: commitNumber(1) },
+    cancelled(TEST_POLICY, planned()),
+    unreadable(planned()),
+  ];
+
+  it.each(waitingForNothing)("gets no answer while it is $status", (state) => {
+    expect(isUnfinished(state)).toBe(false);
+    expect(answers(state, 0)).toEqual([]);
+  });
+});

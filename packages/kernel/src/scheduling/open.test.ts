@@ -1,6 +1,5 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { PolicySchema } from "../policy/policy.ts";
 import { StreamIdSchema } from "../shared/ids.ts";
 import { plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
 import { apply, instantAt, lastState, walk } from "../testing/walk.ts";
@@ -25,9 +24,6 @@ const streams: fc.Arbitrary<StreamSnapshot[]> = fc
 
 const now = fc.nat({ max: 40 }).map(instantAt);
 const reasons = fc.constantFrom(...ParkReasonSchema.options);
-const turns = fc
-  .record({ times: fc.integer({ min: 0, max: 5 }), afterMinutes: fc.integer({ min: 1, max: 1_440 }) })
-  .map((revisit) => PolicySchema.parse({ ...TEST_POLICY, revisit }));
 
 const onePlan = PlanSchema.parse([{ title: "Add the file", instructions: "Write it." }]);
 const ready = apply(ABSENT, { type: "PlanStream", intent: "a request", plan: onePlan }, TEST_POLICY).after;
@@ -61,7 +57,7 @@ describe("the streams that are open", () => {
 
   it("include every stopped stream that boros takes up again by itself", async () => {
     await fc.assert(
-      fc.property(reasons, turns, fc.nat({ max: 9 }), (reason, limits, revisits) => {
+      fc.property(reasons, policy, fc.nat({ max: 9 }), (reason, limits, revisits) => {
         const due = revisitAt({ reason, at: instantAt(5), revisits }, limits);
         if (due !== undefined) expect(isOpen(stoppedFor(reason))).toBe(true);
       }),

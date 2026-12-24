@@ -2,7 +2,7 @@ import * as fc from "fast-check";
 import type { Actor } from "../envelope/actor.ts";
 import type { CommandMeta } from "../envelope/command.ts";
 import { type EventPlacement, FIRST_SEQUENCE, SequenceSchema } from "../envelope/event.ts";
-import { PolicySchema } from "../policy/policy.ts";
+import { type Policy, PolicySchema } from "../policy/policy.ts";
 import {
   ActorIdSchema,
   CommandIdSchema,
@@ -20,6 +20,7 @@ import {
   PlanSchema,
 } from "../work/plan.ts";
 import type { Hold } from "../work/state.ts";
+import { CHANGES } from "./walk.ts";
 
 /** Generators of valid kernel values for property tests. Each one goes through the real schema. */
 
@@ -141,7 +142,6 @@ export const hold: fc.Arbitrary<Hold> = fc.record(
   { requiredKeys: ["runtime", "until", "why"] },
 );
 
-/** Budgets small enough for a walk to reach them: the runs of a walk cost up to a few dollars each. */
 const tier = fc.constantFrom("T0", "T1", "T2", "T3");
 
 /**
@@ -160,27 +160,83 @@ const routes = fc.record(
   { requiredKeys: ["implement"] },
 );
 
+/** Every file that a change of a walk touches, in any folder: a walk of long texts puts it under one of its own. */
+const CHANGED_FILES = [...new Set(CHANGES.flatMap(({ paths }) => paths))].map((path) => `**/${path}`);
+
+/**
+ * Rules of risk as an owner may leave or write them: the default ones, none at all, or one for each
+ * file that a walk changes, at a tier of its own.
+ */
+const rules = fc.oneof(
+  fc.constant(TEST_POLICY.risk.rules),
+  fc.constant([]),
+  fc.tuple(...CHANGED_FILES.map((file) => tier.map((own) => ({ tier: own, paths: [file] })))),
+);
+
+/** What judges a change, with and without each of the files that a walk changes, and the tiers that it asks for. */
+const judges = fc.record({
+  tier,
+  testsTier: tier,
+  paths: fc.subarray(["AGENTS.md", "package.json"]),
+  tests: fc.subarray(["*.test.*"]),
+});
+
+/** The size of each change of a walk: at any of them, that change is not a large one and every larger one is. */
+const largeChangeLines = fc.constantFrom(...new Set(CHANGES.map(({ lines }) => lines)));
+
+/** Every number of revisits that the schema takes, after every wait that it takes. */
+const revisit = fc.record({
+  times: fc.integer({ min: 0, max: 5 }),
+  afterMinutes: fc.integer({ min: 1, max: 1_440 }),
+});
+
+/** Every pause and every longest hold of a runtime that the schema takes. */
+const quota = fc.record({
+  retryMinutes: fc.integer({ min: 1, max: 240 }),
+  longestHoldMinutes: fc.integer({ min: 1, max: 1_440 }),
+});
+
+/**
+ * Policies of owners who tuned what a stream is held to: the attempts at a step, the streams at the
+ * same time, the routes, the budget of a stream, the autonomy, the rules of risk, what judges a
+ * change, the size of a large change, the reruns of the gates, the review, the new plans, the
+ * revisits and the quota. The rest is at its default, and so is the tier of a path that no rule
+ * names. The budgets are small enough for a walk to reach them: its runs cost up to a few dollars each.
+ */
 export const policy = fc
   .record({
     maxAttemptsPerStep: fc.integer({ min: 1, max: 5 }),
     maxConcurrentStreams: fc.integer({ min: 1, max: 16 }),
     routes,
     budget: fc.record({ streamUsd: fc.integer({ min: 1, max: 12 }) }),
-    risk: fc.record({ autonomy: tier }),
+    risk: fc.record({ autonomy: tier, rules, judges, largeChangeLines }),
     gates: fc.record({ rerunsOnFailure: fc.integer({ min: 0, max: 3 }) }),
     review: fc.record({ fromTier: tier, maxRounds: fc.integer({ min: 1, max: 4 }) }),
     replan: fc.record({ times: fc.integer({ min: 0, max: 1 }) }),
+    revisit,
+    quota,
   })
   .map((raw) => PolicySchema.parse(raw));
 
 /**
+ * The same policy with its rules of risk fixed at the default ones, for what rests on the tier that
+ * they give a file: `.env.production` is T3, and `README.md` is T0.
+ */
+export function withDefaultRules(limits: Policy): Policy {
+  return PolicySchema.parse({ ...limits, risk: { ...limits.risk, rules: TEST_POLICY.risk.rules } });
+}
+
+/**
  * Policies under which a change of T3 ends above what boros takes into the trunk by itself, and a
  * step has a second attempt: a change that was let in can then be repaired for a trunk that moved.
+ * Their rules of risk are fixed at the default ones, so that `.env.production` is such a change.
  */
-export const letInPolicy = fc.tuple(policy, fc.constantFrom("T0", "T1", "T2")).map(([limits, autonomy]) =>
-  PolicySchema.parse({
-    ...limits,
-    maxAttemptsPerStep: Math.max(2, limits.maxAttemptsPerStep),
-    risk: { ...limits.risk, autonomy },
-  }),
-);
+export const letInPolicy = fc
+  .tuple(policy.map(withDefaultRules), fc.constantFrom("T0", "T1", "T2"))
+  .map(([limits, autonomy]) =>
+    PolicySchema.parse({
+      ...limits,
+      maxAttemptsPerStep: Math.max(2, limits.maxAttemptsPerStep),
+      risk: { ...limits.risk, autonomy },
+    }),
+  );

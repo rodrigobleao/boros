@@ -1,6 +1,10 @@
+import { InstantSchema, MS_PER_MINUTE } from "@boros/kernel";
+import { policy } from "@boros/kernel/testing";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { refusalOf } from "./ask-runtime.ts";
+import { refusalOf, waitUntil } from "./ask-runtime.ts";
+import { handClock } from "./testing/clocks.ts";
 import { zodSays } from "./testing/zod-says.ts";
 
 const OPENING = "The agent ended without the report that was asked.";
@@ -57,5 +61,21 @@ describe("the reason an answer that failed its schema was refused", () => {
 
     expect(told).toHaveLength(500);
     expect(told.endsWith(" [cut]")).toBe(true);
+  });
+});
+
+describe("the wait for a runtime that refused work", () => {
+  it("ends at the instant it named, or after the longest hold of the policy, or after its pause when it named none", async () => {
+    const named = fc.option(fc.integer({ min: 1, max: 3_000 }), { nil: undefined });
+    await fc.assert(
+      fc.property(policy, named, (limits, minutes) => {
+        const clock = handClock();
+        const now = clock.now();
+        const told = minutes === undefined ? undefined : InstantSchema.parse(now + minutes * MS_PER_MINUTE);
+        const { retryMinutes, longestHoldMinutes } = limits.quota;
+        const waited = minutes === undefined ? retryMinutes : Math.min(minutes, longestHoldMinutes);
+        expect(waitUntil({ clock, policy: limits }, told)).toBe(now + waited * MS_PER_MINUTE);
+      }),
+    );
   });
 });

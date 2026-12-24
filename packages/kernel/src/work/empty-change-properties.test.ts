@@ -2,7 +2,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
 import { reviewerOf } from "../policy/routing.ts";
-import { plan, policy } from "../testing/arbitraries.ts";
+import { plan, policy, withDefaultRules } from "../testing/arbitraries.ts";
 import { apply, askOf, CHANGES, FINDING, usageAt, walk } from "../testing/walk.ts";
 import type { Plan } from "./plan.ts";
 import { assess, type Change, ChangeSchema, filesOf, isAtLeast } from "./risk.ts";
@@ -60,7 +60,7 @@ const rejected = (state: StreamState, limits: Policy) =>
     limits,
   );
 
-/** Of every tier, and above what any request lets in: a change that is always read. */
+/** Of the highest tier under the default rules of risk, whatever else the policy says: always read there. */
 const SECRET: Change = { paths: [".env.production"], lines: 1 };
 
 describe("a change that changes no file", () => {
@@ -87,8 +87,9 @@ describe("a change that changes no file", () => {
   });
 
   it("goes back to the one who wrote it when the review rejects it, as a change of some files does", async () => {
+    // The rules of risk are fixed at the default ones, under which the change of some files is always read.
     await fc.assert(
-      fc.property(plan, anyPolicy, choices, empty, (steps, limits, picks, change) => {
+      fc.property(plan, anyPolicy.map(withDefaultRules), choices, empty, (steps, limits, picks, change) => {
         for (const state of assessing(steps, limits, picks)) {
           const ofNothing = rejected(changed(state, change, limits).after, limits);
           const ofSome = rejected(changed(state, SECRET, limits).after, limits);

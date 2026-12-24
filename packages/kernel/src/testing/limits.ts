@@ -178,7 +178,11 @@ export function atItsLimits(command: StreamCommand): StreamCommand {
       return command.why === undefined ? command : { ...command, why: summary(command.why) };
     case "RecordChange":
       return { ...command, record: fullPlace(command.record) };
-    default:
+    case "StartWork":
+    case "ReportSeal":
+    case "ReportIntegration":
+    case "ResumeStream":
+    case "AuthorizeStream":
       return command;
   }
 }

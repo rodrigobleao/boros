@@ -65,8 +65,9 @@ function refusalAt(turn: number) {
 }
 
 /**
- * What a stream may have changed, from text that nobody runs to a secret. The first needs no
- * review. The last two touch what judges a change: a test that lost lines, and the guide for agents.
+ * What a stream may have changed, from text that nobody runs to a secret. Under the default policy,
+ * the first needs no review, and the last two touch what judges a change: a test that lost lines, and
+ * the guide for agents.
  */
 export const CHANGES: readonly Change[] = [
   { paths: ["README.md"], lines: 4 },
@@ -187,7 +188,10 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
         // The record of the change is opened while the trunk is asked, and the stream waits for none of it.
         recordAt(turn),
       ];
-    default:
+    case "absent":
+    case "merged":
+    case "parked":
+    case "inconsistent":
       return [];
   }
 }

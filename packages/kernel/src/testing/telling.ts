@@ -24,7 +24,10 @@ export const SEALED = commitNumber(7);
 
 const [, , MANIFEST] = CHANGES;
 
-/** Changes of a test that names them: what a walk may also report, without the walk to pick them. */
+/**
+ * Changes of a test that names them: what a walk may also report, without the walk to pick them. The
+ * tiers and the judges are the ones of the default policy.
+ */
 export const NAMED_CHANGES = {
   /** Text that nobody runs: T0, and it touches none of its judges. */
   text: { paths: ["README.md"], lines: 4 },

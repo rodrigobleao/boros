@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
-import { NO_REPLAN_POLICY, plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
+import { NO_REPLAN_POLICY, plan, policy, TEST_POLICY, withDefaultRules } from "../testing/arbitraries.ts";
 import { answers, apply, askOf, lastState, walk } from "../testing/walk.ts";
 import type { StreamCommand } from "./commands.ts";
 import { decide } from "./decide.ts";
@@ -15,6 +15,15 @@ const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 
 /** The same policy with money to spare, for properties that are not about the budget. */
 const generous = (limits: Policy) => PolicySchema.parse({ ...limits, budget: { streamUsd: 1_000 } });
+
+/**
+ * The same policy with its rules of risk and its size of a large change fixed at the default ones: a
+ * few lines of text are then T0, which every owner lets into the trunk by itself.
+ */
+function lettingTextIn(limits: Policy): Policy {
+  const { largeChangeLines } = TEST_POLICY.risk;
+  return PolicySchema.parse({ ...limits, risk: { ...withDefaultRules(limits).risk, largeChangeLines } });
+}
 
 describe("a stream, whatever is asked of it and in whatever order", () => {
   it("never reaches an inconsistent state", async () => {
@@ -113,7 +122,7 @@ describe("a stream whose effects always succeed", () => {
       fc.property(plan, policy, (steps, limits) => {
         // Four turns for each step, then the look at the change, a review if the policy wants one, and the trunk.
         const alwaysTheFirstAnswer = Array.from({ length: steps.length * 4 + 4 }, () => 0);
-        const turns = walk(steps, generous(limits), alwaysTheFirstAnswer, false);
+        const turns = walk(steps, lettingTextIn(generous(limits)), alwaysTheFirstAnswer, false);
         const sealed = turns.flatMap((turn) => turn.events).filter((event) => event.type === "StepSealed");
         expect(lastState(turns).status).toBe("merged");
         expect(sealed.map((event) => event.step)).toEqual(steps.map((_, index) => index));

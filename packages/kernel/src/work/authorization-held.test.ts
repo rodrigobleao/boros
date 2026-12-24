@@ -34,7 +34,10 @@ const REPAIRED_AGAIN = commitNumber(10);
 const UNNAMED =
   "It touches more files of its judges than can be named, so it may touch one that the change that was let in did not.";
 
-/** Code of the project, larger than a change that enters by itself: T2, and it touches none of its judges. */
+/**
+ * Code of the project, larger than a change that enters by itself: T2 under the default policy, as
+ * are the tiers and the judges of the changes below, and it touches none of its judges.
+ */
 const large: Change = { paths: ["src/model.ts"], lines: 900 };
 /** Ordinary code: T1, and it touches none of its judges. */
 const code: Change = { paths: ["src/model.ts"], lines: 12 };

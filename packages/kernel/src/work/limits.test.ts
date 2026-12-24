@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { PolicySchema } from "../policy/policy.ts";
-import { NO_REPLAN_POLICY, policy } from "../testing/arbitraries.ts";
+import { NO_REPLAN_POLICY, policy, withDefaultRules } from "../testing/arbitraries.ts";
 import { atItsLimits, filled, fullPlanOf } from "../testing/limits.ts";
 import { apply, askOf, CHANGES, commitNumber, FINDING, lastState, type Turn, walk } from "../testing/walk.ts";
 import { type StreamCommand, StreamCommandSchema } from "./commands.ts";
@@ -27,7 +27,8 @@ const [, , manifest] = CHANGES;
 
 /**
  * What a stream is told when its reviewer never lets a change in and its changes always ask for
- * more than text does: the way to the park of a stream whose reviews do not converge.
+ * more than text does: the way to the park of a stream whose reviews do not converge. The manifest
+ * does so under the default rules of risk, so the policies of its property have these rules fixed.
  */
 function neverApproved(command: StreamCommand): StreamCommand {
   if (command.type === "ReportChange" && manifest) return { ...command, change: manifest };
@@ -58,7 +59,7 @@ describe("a stream that is told texts as long as their fields hold", () => {
     const forwards = Array.from({ length: 120 }, () => 0);
     const told = (command: StreamCommand) => atItsLimits(neverApproved(command));
     await fc.assert(
-      fc.property(fc.integer({ min: 1, max: 2 }), policy, (steps, limits) => {
+      fc.property(fc.integer({ min: 1, max: 2 }), policy.map(withDefaultRules), (steps, limits) => {
         const turns = walk(fullPlanOf(steps), limits, forwards, false, told);
         for (const turn of turns) expectReadable(turn);
         // A policy that wants no review of such a change lets it in.

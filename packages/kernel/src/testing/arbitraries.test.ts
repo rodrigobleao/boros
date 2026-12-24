@@ -1,0 +1,111 @@
+import * as fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { type Policy, PolicySchema } from "../policy/policy.ts";
+import { assess, type Change, type Risk, type Tier, TierSchema } from "../work/risk.ts";
+import { letInPolicy, policy, TEST_POLICY } from "./arbitraries.ts";
+import { atItsLimits } from "./limits.ts";
+import { NAMED_CHANGES } from "./telling.ts";
+import { CHANGES } from "./walk.ts";
+
+/** Enough policies, the same ones every time, for each choice of the generator to be drawn. */
+const drawn = await fc.sample(policy, { numRuns: 1_000, seed: 7 });
+
+const TIERS: readonly Tier[] = TierSchema.options;
+const FILES = [...new Set(CHANGES.flatMap(({ paths }) => paths))];
+const SIZES = [...new Set(CHANGES.map(({ lines }) => lines))];
+
+/** The rules of risk without what judges a change, which may ask for a higher tier than they do. */
+const withoutJudges = (risk: Risk): Risk => ({ ...risk, judges: { ...risk.judges, paths: [], tests: [] } });
+
+/** Only the size of a change can ask for more than T1 here. */
+const bySizeAlone = (risk: Risk): Risk => ({ ...withoutJudges(risk), rules: [] });
+
+const inOrder = (tiers: Iterable<Tier>) => [...new Set(tiers)].sort();
+
+describe("the policies that a property draws", () => {
+  it.each(FILES)("put %s at every tier", (path) => {
+    const tiers = drawn.map(({ risk }) => assess({ paths: [path], lines: 0 }, withoutJudges(risk)).tier);
+    expect(inOrder(tiers)).toEqual(TIERS);
+  });
+
+  it("have the default rules of risk some of the times, and none at others", () => {
+    const rules = drawn.map(({ risk }) => risk.rules);
+    expect(rules).toContainEqual(TEST_POLICY.risk.rules);
+    expect(rules).toContainEqual([]);
+  });
+
+  it.each(["AGENTS.md", "package.json"])("take %s for a judge of a change, or do not", (path) => {
+    const named = drawn.map(({ risk }) => assess({ paths: [path], lines: 0 }, risk).judges?.checks);
+    expect(named).toContainEqual([path]);
+    expect(named).toContain(undefined);
+  });
+
+  it("take a test that loses lines for a judge of a change, or do not", () => {
+    const path = "src/model.test.ts";
+    const change = { paths: [path], lines: 0, tookFrom: [path] };
+    const named = drawn.map(({ risk }) => assess(change, risk).judges?.tests);
+    expect(named).toContainEqual([path]);
+    expect(named).toContain(undefined);
+  });
+
+  it("ask for every tier of a change to a check, with every tier of one that takes from a test", () => {
+    const pairs = new Set(drawn.map(({ risk }) => `${risk.judges.tier} ${risk.judges.testsTier}`));
+    expect(pairs.size).toBe(TIERS.length * TIERS.length);
+  });
+
+  it("count as large any number of the sizes that a change of a walk has, but for the smallest", () => {
+    const large = drawn.map(({ risk }) => {
+      const tierOf = (lines: number) => assess({ paths: ["src/model.ts"], lines }, bySizeAlone(risk)).tier;
+      return SIZES.filter((lines) => tierOf(lines) === "T2").length;
+    });
+    expect(new Set(large)).toEqual(new Set(SIZES.keys()));
+  });
+
+  it.each([
+    ["times of a revisit", (n: number) => ({ revisit: { times: n } }), (l: Policy) => l.revisit.times],
+    [
+      "wait before a revisit",
+      (n: number) => ({ revisit: { afterMinutes: n } }),
+      (l: Policy) => l.revisit.afterMinutes,
+    ],
+    [
+      "pause of a runtime",
+      (n: number) => ({ quota: { retryMinutes: n } }),
+      (l: Policy) => l.quota.retryMinutes,
+    ],
+    [
+      "longest hold of a runtime",
+      (n: number) => ({ quota: { longestHoldMinutes: n } }),
+      (l: Policy) => l.quota.longestHoldMinutes,
+    ],
+  ])("go from the lowest to the highest %s that the schema takes", (_what, tuned, tunedValueOf) => {
+    const values = drawn.map(tunedValueOf);
+    const takes = (n: number) => PolicySchema.safeParse({ ...TEST_POLICY, ...tuned(n) }).success;
+    expect(takes(Math.min(...values) - 1)).toBe(false);
+    expect(takes(Math.max(...values) + 1)).toBe(false);
+  });
+
+  it("give a change the same tier when its paths are as long as they may be", async () => {
+    const long = (change: Change): Change => {
+      const command = atItsLimits({ type: "ReportChange", ask: 1, change });
+      return command.type === "ReportChange" ? command.change : change;
+    };
+    await fc.assert(
+      fc.property(policy, fc.constantFrom(...CHANGES), ({ risk }, change) => {
+        expect(assess(long(change), risk).tier).toBe(assess(change, risk).tier);
+      }),
+    );
+  });
+});
+
+describe("the policies under which a change is let in", () => {
+  it("put a secret at T3, above what enters the trunk by itself, and leave a second attempt at a step", async () => {
+    await fc.assert(
+      fc.property(letInPolicy, ({ risk, maxAttemptsPerStep }) => {
+        expect(assess(NAMED_CHANGES.secret, risk).tier).toBe("T3");
+        expect(risk.autonomy).not.toBe("T3");
+        expect(maxAttemptsPerStep).toBeGreaterThan(1);
+      }),
+    );
+  });
+});
