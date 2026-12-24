@@ -24,14 +24,14 @@ beforeEach(async () => {
     "README.md": "A shop.\n",
     "src/model.ts": "export const book = 1;\n",
     "src/routes/books.ts": "export const books = [];\n",
-    "docs/preço de capa.md": "10\n",
+    "docs/résumé draft.md": "10\n",
     ".gitignore": "*.log\nnode_modules/\n",
   });
   project = ProjectConfigSchema.parse({ id: "shop", organization: "acme", repository });
   workspaces = new GitWorkspaces(join(folder, "workspaces"));
 });
 
-const TRACKED = [".gitignore", "README.md", "docs/preço de capa.md", "src/model.ts", "src/routes/books.ts"];
+const TRACKED = [".gitignore", "README.md", "docs/résumé draft.md", "src/model.ts", "src/routes/books.ts"];
 
 describe("the files that git tracks in the workspace of a stream", () => {
   it("are named from the top of the workspace, as they are written, in whatever alphabet", async () => {

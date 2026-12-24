@@ -126,9 +126,9 @@ describe("what a stream changes, written as a patch", () => {
 
   it("writes a path as it is, in whatever alphabet", async () => {
     const { path } = await workspaces.prepare(project, stream);
-    writeFileSync(join(path, "preço.txt"), "12\n");
+    writeFileSync(join(path, "façade.txt"), "12\n");
 
-    expect(told(await patchOf(stream))).toContain("+++ b/preço.txt");
+    expect(told(await patchOf(stream))).toContain("+++ b/façade.txt");
   });
 
   it("is the same whatever the repository is set to do with a comparison", async () => {

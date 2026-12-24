@@ -240,7 +240,7 @@ describe("the issues of a project", () => {
     ["two labels in one", { label: "boros,urgent" }],
     ["a label that starts with a space", { label: " boros" }],
     ["a label that ends with a space", { label: "boros " }],
-    ["a label with a letter of another alphabet", { label: "bóros" }],
+    ["a label with a letter of another alphabet", { label: "naïve" }],
     ["a label of two lines", { label: "boros\nurgent" }],
     ["a label longer than GitHub takes", { label: "b".repeat(51) }],
     ["nobody who may ask", { authors: [] }],

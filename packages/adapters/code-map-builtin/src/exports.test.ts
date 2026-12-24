@@ -27,8 +27,8 @@ describe("the names that a file exports", () => {
     ],
     [
       "a name in another alphabet, or with a dollar or an underscore",
-      "export const preço$_1 = 3;",
-      ["preço$_1"],
+      "export const façade$_1 = 3;",
+      ["façade$_1"],
     ],
   ])("holds %s", (_what, source, names) => {
     expect(exportedNames(source)).toEqual(names);

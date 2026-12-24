@@ -17,7 +17,9 @@ import {
 import { documentFindings } from "./documents.ts";
 import { everyFileFindings } from "./every-file.ts";
 import { describeFinding, type Finding } from "./finding.ts";
+import { listMessagesOfCommitsOfHead } from "./git-commits.ts";
 import { listPathsGitDoesNotIgnore } from "./git-paths.ts";
+import { languageFindings } from "./language.ts";
 import { namesNotCommentsFindings } from "./names-not-comments.ts";
 
 const FLAG_OF_PREFIXES_READ_AS_IF_SWEPT = "--as-if-swept";
@@ -51,6 +53,7 @@ function collectFindings(prefixesReadAsIfSwept: readonly string[]): Finding[] {
       patchOfChangeUnderReview(".", process.env, KEPT_LOG_DIR),
     ),
     ...documentFindings(repository),
+    ...languageFindings(repository, listMessagesOfCommitsOfHead(repository.root)),
   ];
 }
 
