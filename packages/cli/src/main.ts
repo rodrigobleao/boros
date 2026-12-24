@@ -8,7 +8,6 @@ import {
   quotasOf,
   reportOn,
   type Steering,
-  streamOf,
   summaryOver,
 } from "@boros/application";
 import { backup, type Rehearsal, rehearse, restore } from "./backup.ts";
@@ -24,7 +23,7 @@ import {
 } from "./constants.ts";
 import { doctor } from "./doctor.ts";
 import { answered, commitGiven, misused, refused, streamGiven } from "./given.ts";
-import { historyLines } from "./history.ts";
+import { historyOf } from "./history-command.ts";
 import { initiate } from "./init.ts";
 import { Opening } from "./installed.ts";
 import { sayKeptCommit, sayResult } from "./orders.ts";
@@ -218,12 +217,12 @@ const COMMANDS: Readonly<Record<string, (asked: Asked) => Promise<number>>> = {
   async history({ asked, project, opening }) {
     const stream = streamGiven(asked.argument);
     if (stream.kind !== "read") return answered(stream);
-    const found = await streamOf(opening.open(), project, stream.value);
-    if (!found) {
+    const lines = await historyOf(opening.open(), project, asked.dataDir, stream.value);
+    if (!lines) {
       process.stderr.write(`boros: no stream ${stream.value} in project ${project.id}\n`);
       return EXIT_FAILED;
     }
-    for (const line of historyLines(found.history)) say(line);
+    for (const line of lines) say(line);
     return EXIT_OK;
   },
   async backup({ asked, project, opening }) {

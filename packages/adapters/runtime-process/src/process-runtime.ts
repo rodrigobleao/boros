@@ -8,8 +8,16 @@ import {
   type RunRequest,
   type Troubles,
 } from "@boros/application";
-import { foldersIn, isUnderWay, type JobCommand, startJob, stopJob, waitForJob } from "@boros/jobs";
-import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
+import {
+  foldersIn,
+  isUnderWay,
+  type JobCommand,
+  removeByWayOf,
+  startJob,
+  stopJob,
+  waitForJob,
+} from "@boros/jobs";
+import { EffectIdSchema, type StreamId, StreamIdSchema } from "@boros/kernel";
 import { REQUEST_FILE } from "./constants.ts";
 import { writeRequest } from "./run-folder.ts";
 
@@ -65,6 +73,20 @@ export class ProcessRuntime implements AgentRuntime {
   /** Where a run keeps what was asked, what it printed and its report. */
   folderOf(run: EffectRef): string {
     return join(this.runsDir, run.stream, run.id);
+  }
+
+  /** The folder that holds every run of a stream, and nothing of another. */
+  folderOfStream(stream: StreamId): string {
+    return join(this.runsDir, StreamIdSchema.parse(stream));
+  }
+
+  /**
+   * Removes for good the folders of every run of a stream, by way of `aside`, a place outside the
+   * folder of the runs: whoever looks for runs finds all of them or none. It may be asked again,
+   * and finishes a removal that was cut short. No other stream is touched.
+   */
+  removeStream(stream: StreamId, aside: string): void {
+    removeByWayOf(this.folderOfStream(stream), aside);
   }
 
   async resume(run: EffectRef): Promise<RunReport | undefined> {

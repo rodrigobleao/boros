@@ -10,6 +10,7 @@ import { acquireInstanceLock } from "./instance-lock.ts";
 import { WATCHING_EVERY_MS, watchTheLog } from "./log-watch.ts";
 import { PROPOSING_EVERY_MS, Proposals } from "./proposals.ts";
 import { READING_EVERY_MS, Readings } from "./readings.ts";
+import { Removals } from "./removals.ts";
 import { Shelvings } from "./shelvings.ts";
 import { Wakes } from "./wakes.ts";
 
@@ -85,10 +86,11 @@ export function addressOf(listen: string): { readonly host: string; readonly por
  * boros asks of them by itself is looked for when it starts and then every `proposingEveryMs`. Where
  * the log ends is read every `watchingEveryMs`, so that what another process wrote to the store, such
  * as an order of the command line, wakes the work as a call of the API does. The streams that stopped
- * for long give the folders of their workspaces back while nothing works. Closing ends once the
- * reading, the look and the watch under way have ended, so nothing asks the projects, the inbox or
- * the store for them after it. It does not wait for a run under way: a run is a job that outlives
- * boros, goes on in its own processes, and the next boros finds it again.
+ * for long give the folders of their workspaces back while nothing works, and the ones that ended
+ * long ago lose what their runs and gates left on the disk. Closing ends once the reading, the look
+ * and the watch under way have ended, so nothing asks the projects, the inbox or the store for them
+ * after it. It does not wait for a run under way: a run is a job that outlives boros, goes on in its
+ * own processes, and the next boros finds it again.
  */
 export async function serve(
   app: Application,
@@ -117,6 +119,7 @@ export async function serve(
     },
   });
   const shelvings = new Shelvings(app);
+  const removals = new Removals(app);
   const door = Promise.withResolvers<Serving>();
   const working = workUntilTold(app, {
     // The door opens once what a boros that died left under way is ended, and before the work.
@@ -144,7 +147,11 @@ export async function serve(
     },
     wait: (ms) => wakes.wait(ms),
     asked: () => wakes.asked(),
-    whenIdle: () => shelvings.whenIdle(),
+    whenIdle: async () => {
+      const shelving = await shelvings.whenIdle();
+      const removing = await removals.whenIdle();
+      return InstantSchema.parse(Math.min(shelving, removing));
+    },
     // A boros that serves goes on after a failure of its work, which is told as a trouble.
     afterFailure: "goesOn",
   });

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Application, ProjectConfigSchema, type RunRequest } from "@boros/application";
 import { credentialProgram } from "@boros/issues-github/testing";
@@ -129,6 +129,29 @@ describe("the quota of the runtimes, once the adapters are put together", () => 
     try {
       expect(await app.quotas.read("scripted")).toBeUndefined();
       expect(await app.quotas.read("no-such-runtime")).toBeUndefined();
+    } finally {
+      await app.store.close();
+    }
+  });
+});
+
+describe("what the streams leave, once the adapters are put together", () => {
+  it("is removed for one stream from the folders of its runs and of its gates, and from no other stream", async () => {
+    const app = compose(installed);
+    const books = StreamIdSchema.parse("books");
+    const left = (stream: string) => [
+      join(installed.dataDir, "runs", stream, "run-1"),
+      join(installed.dataDir, "evidence", stream, "round-1", "1-check"),
+    ];
+    for (const folder of [...left("books"), ...left("maps")]) {
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, "output.log"), "what it printed\n");
+    }
+    try {
+      await app.leftovers.remove(books, 30);
+      expect(left("books").filter((folder) => existsSync(folder))).toEqual([]);
+      expect(left("maps").filter((folder) => existsSync(folder))).toEqual(left("maps"));
+      expect(await app.leftovers.statusOf(books)).toEqual({ status: "removed", afterDays: 30 });
     } finally {
       await app.store.close();
     }

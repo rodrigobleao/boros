@@ -11,6 +11,7 @@ import type { Troubles } from "../troubles.ts";
 import { FakeChecks } from "./checks.ts";
 import { sequentialIds, tickingClock } from "./clocks.ts";
 import { FakeInbox } from "./inbox.ts";
+import { MemoryLeftovers } from "./memory-leftovers.ts";
 import { MemoryStore } from "./memory-store.ts";
 import { directoryOf, TEST_POLICY, TEST_PROJECT } from "./projects.ts";
 import { FakeRecords } from "./records.ts";
@@ -20,6 +21,8 @@ import { FakeWorld } from "./world.ts";
 export type TestApplication = Application & {
   readonly store: WorkStore;
   readonly world: FakeWorld;
+  /** What the runs and the gates of each stream left, in memory, for a test to set and to read. */
+  readonly leftovers: MemoryLeftovers;
   /** The parts that look at themselves. There is none until a test adds one. */
   readonly parts: Examinable[];
 };
@@ -37,6 +40,7 @@ export function testApplication(parts: {
   records?: ChangeRecords;
   troubles?: Troubles;
   quotas?: Quotas;
+  leftovers?: MemoryLeftovers;
 }): TestApplication {
   const world = parts.world ?? new FakeWorld();
   return {
@@ -49,6 +53,7 @@ export function testApplication(parts: {
     workspaces: world,
     gates: world,
     underWay: world,
+    leftovers: parts.leftovers ?? new MemoryLeftovers(),
     notifier: world,
     codeMap: world,
     inbox: parts.inbox ?? new FakeInbox(),
