@@ -43,6 +43,12 @@ export const MAX_GUIDE_CHARS = 30_000;
 /** How long a run has to end after it was asked to, before its process is ended. */
 export const INTERRUPT_GRACE_MS = 10 * MS_PER_SECOND;
 
+/**
+ * How long a reading of the quota waits for Claude Code to start and answer the usage request: it
+ * takes a few seconds, and `boros quota` and `GET /v1/quota` must not hang on a program that does not.
+ */
+export const QUOTA_READ_LIMIT_MS = 30 * MS_PER_SECOND;
+
 /** Claude Code reports the instant a limit resets in seconds. */
 export const MS_PER_RESET_UNIT = MS_PER_SECOND;
 

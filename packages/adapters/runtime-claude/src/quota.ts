@@ -1,7 +1,9 @@
 import { query, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import { type Instant, InstantSchema } from "@boros/kernel";
+import { type Instant, InstantSchema, MS_PER_SECOND } from "@boros/kernel";
 import { z } from "zod";
 import type { StartSession } from "./claude-runtime.ts";
+import { QUOTA_READ_LIMIT_MS } from "./constants.ts";
+import { ProcessGroups } from "./process-group.ts";
 
 /**
  * The request behind the `/usage` of Claude Code. The Agent SDK marks it as experimental and says
@@ -12,6 +14,8 @@ import type { StartSession } from "./claude-runtime.ts";
 const USAGE_REQUEST = "usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET";
 
 const REQUEST_GONE = "The Claude Agent SDK no longer has the request that reads the usage of the plan.";
+
+const TOO_LATE = `Claude Code did not answer the usage request within ${QUOTA_READ_LIMIT_MS / MS_PER_SECOND} seconds.`;
 
 const WindowSchema = z
   .object({ utilization: z.number().nullable(), resets_at: z.string().nullable() })
@@ -74,23 +78,50 @@ export function quotaFrom(answer: unknown): QuotaReading {
   return { windows: WINDOWS.flatMap(({ key, name }) => windowOf(name, rate_limits[key])) };
 }
 
+/** What `work` answers, or a failure that says so once the limit of a reading passes first. */
+async function withinLimit<T>(work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const passed = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(TOO_LATE)), QUOTA_READ_LIMIT_MS);
+  });
+  try {
+    return await Promise.race([work, passed]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Reads how much of the plan of Claude is used. It starts Claude Code, sends it no message, so no
- * model answers and nothing is spent, asks for the usage and ends the process.
+ * model answers and nothing is spent, asks for the usage and ends the process with all it started.
+ * A reading that is asked while another is under way gets that one, so one program answers both.
  */
 export class ClaudeQuota {
   private readonly startSession: StartSession;
+  private underWay: Promise<QuotaReading> | undefined;
 
   constructor(startSession: StartSession = query) {
     this.startSession = startSession;
   }
 
-  async read(): Promise<QuotaReading> {
+  read(): Promise<QuotaReading> {
+    if (this.underWay) return this.underWay;
+    const reading = this.readOnce();
+    this.underWay = reading;
+    const settled = () => {
+      this.underWay = undefined;
+    };
+    reading.then(settled, settled);
+    return reading;
+  }
+
+  private async readOnce(): Promise<QuotaReading> {
     let finish: () => void = () => {};
     const done = new Promise<void>((resolve) => {
       finish = resolve;
     });
     const abort = new AbortController();
+    const groups = new ProcessGroups();
     const session = this.startSession({
       prompt: noMessage(done),
       options: {
@@ -99,16 +130,24 @@ export class ClaudeQuota {
         tools: [],
         permissionMode: "dontAsk",
         abortController: abort,
+        spawnClaudeCodeProcess: groups.spawn,
       },
     });
     try {
       const request: unknown = Reflect.get(session, USAGE_REQUEST);
       if (typeof request !== "function") throw new Error(REQUEST_GONE);
-      return quotaFrom(await Reflect.apply(request, session, [{ skipBehaviors: true }]));
+      const answered: Promise<unknown> = Promise.resolve(
+        Reflect.apply(request, session, [{ skipBehaviors: true }]),
+      );
+      return quotaFrom(await withinLimit(answered));
     } finally {
-      finish();
-      session.close();
-      abort.abort();
+      try {
+        finish();
+        session.close();
+        abort.abort();
+      } finally {
+        groups.end();
+      }
     }
   }
 }

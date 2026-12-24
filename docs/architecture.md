@@ -196,7 +196,9 @@ by itself: it calls the front of the application.
   of problem and never changes, such as `urn:boros:problem:not-found`, a `title`, the `status` and a
   `detail`. The `type` is a name to tell the kinds apart by, not an address.
 - **The quota** is read at most once in half a minute for each runtime, since reading it starts the
-  program of the vendor. `/service` counts the streams as the first line of `boros status` does.
+  program of the vendor. Readings asked together share one program, and one that the program does not
+  answer in half a minute fails, and that program and everything it started are ended. `/service`
+  counts the streams as the first line of `boros status` does.
 
 ### The feed
 

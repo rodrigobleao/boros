@@ -33,4 +33,9 @@ describe("the runtimes, by the name that a route gives them", () => {
     expect(await RUNTIMES["claude"]?.quota?.()).toBeInstanceOf(ClaudeQuota);
     expect(RUNTIMES["scripted"]?.quota).toBeUndefined();
   });
+
+  it("has one reader of the quota of Claude for the whole process, so that readings asked together share it", async () => {
+    const first = await RUNTIMES["claude"]?.quota?.();
+    expect(await RUNTIMES["claude"]?.quota?.()).toBe(first);
+  });
 });

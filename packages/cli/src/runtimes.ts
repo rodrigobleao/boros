@@ -16,6 +16,9 @@ export type RuntimeParts = {
 
 export type Runtimes = Readonly<Record<string, RuntimeParts>>;
 
+/** The one reader of the quota of Claude in this process, so that readings asked together share a program. */
+let claudeQuota: Promise<ClaudeQuota> | undefined;
+
 /**
  * The runtimes by the name that a route gives them. This is the only place where such a name
  * becomes an adapter: the process of a run and the reading of the quota both look here.
@@ -23,7 +26,10 @@ export type Runtimes = Readonly<Record<string, RuntimeParts>>;
 export const RUNTIMES: Runtimes = {
   claude: {
     runtime: async () => new (await import("@boros/runtime-claude")).ClaudeRuntime(),
-    quota: async () => new (await import("@boros/runtime-claude")).ClaudeQuota(),
+    quota: () => {
+      claudeQuota ??= import("@boros/runtime-claude").then((claude) => new claude.ClaudeQuota());
+      return claudeQuota;
+    },
     checkup: async () => new (await import("@boros/runtime-claude")).ClaudeCheckup(),
     sandboxed: true,
   },
