@@ -24,13 +24,18 @@ const START_GRACE_MS = 3 * MS_PER_MINUTE;
 const MAX_CHECKS = 100;
 
 /** The ways a check ends that do not refuse the work. */
-const PASSING: ReadonlySet<string> = new Set(["success", "neutral", "skipped"]);
+const PASSING: ReadonlySet<string | null> = new Set(["success", "neutral", "skipped"]);
 
 /**
  * The ways a check ends that say nothing of the work: the forge ended it, or never ran it. The
  * work is not refused for them: the forge is asked to run the check again.
  */
-const NOT_JUDGED: ReadonlySet<string> = new Set(["cancelled", "startup_failure", "stale"]);
+const NOT_JUDGED: ReadonlySet<string | null> = new Set(["cancelled", "startup_failure", "stale"]);
+
+const SKIPPED_RUN_WEIGHT = 0;
+const ENDED_RUN_WEIGHT = 1;
+const UNFINISHED_RUN_WEIGHT = 2;
+const REFUSING_RUN_WEIGHT = 3;
 
 const RunSchema = z.object({
   id: z.number().int(),
@@ -54,11 +59,21 @@ export type GitHubChecksOptions = {
   readonly pause?: (ms: number) => Promise<unknown>;
 };
 
-/** The last check of each name: a check that was run again answers for the earlier ones. */
-function latest(runs: readonly Run[]): Run[] {
+function weightOfRun(run: Run): number {
+  if (run.status !== "completed") return UNFINISHED_RUN_WEIGHT;
+  if (run.conclusion === "skipped") return SKIPPED_RUN_WEIGHT;
+  return PASSING.has(run.conclusion) || NOT_JUDGED.has(run.conclusion)
+    ? ENDED_RUN_WEIGHT
+    : REFUSING_RUN_WEIGHT;
+}
+
+function answeringRunOfEachCheck(runs: readonly Run[]): Run[] {
   const byName = new Map<string, Run>();
   // GitHub numbers the runs as it makes them, so the one that comes last by number is the newest.
-  for (const run of [...runs].sort((one, other) => one.id - other.id)) byName.set(run.name, run);
+  for (const run of [...runs].sort((one, other) => one.id - other.id)) {
+    const kept = byName.get(run.name);
+    if (!kept || weightOfRun(run) >= weightOfRun(kept)) byName.set(run.name, run);
+  }
   return [...byName.values()].sort((one, other) => one.name.localeCompare(other.name));
 }
 
@@ -190,7 +205,7 @@ export class GitHubChecks implements RemoteChecks {
     }
     const [first] = dropped;
     if (!first) return { kind: "passed" };
-    const ran = every.filter((run) => run.name === first.name).length;
+    const ran = every.filter((run) => run.name === first.name && run.conclusion !== "skipped").length;
     const told = `the check ${first.name} ended as ${first.conclusion}. Times it was run: ${ran}.${whereOf(first)}`;
     if (ran > asked.reruns) throw notJudged(commit, told);
     // For GitHub Actions the check run is the job, under one number.
@@ -211,7 +226,7 @@ export class GitHubChecks implements RemoteChecks {
     // Every run of each check and not only its newest: how many there are is how many times it was run.
     const path = `/repos/${repository}/commits/${commit}/check-runs?per_page=${MAX_CHECKS}&filter=all`;
     const every = RunsSchema.parse(await call(reach, "GET", path)).check_runs;
-    const runs = latest(every);
+    const runs = answeringRunOfEachCheck(every);
     const unpassed = runs.filter((run) => run.status === "completed" && !PASSING.has(run.conclusion ?? ""));
     const dropped = unpassed.filter((run) => NOT_JUDGED.has(run.conclusion ?? ""));
     const failed = unpassed.filter((run) => !dropped.includes(run));

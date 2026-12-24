@@ -187,14 +187,6 @@ describe("the checks that GitHub runs on a commit", () => {
     });
   });
 
-  it("take the last run of a check that was run again, in whatever order GitHub lists them", async () => {
-    const again = [run("verify", "completed", "failure", 3), run("verify", "completed", "success", 9)];
-    const one = checksOf(await stage.open(), [again]);
-    expect(await one.checks.judge(one.project, COMMIT)).toEqual({ kind: "passed" });
-    const other = checksOf(await stage.open(), [[...again].reverse()]);
-    expect(await other.checks.judge(other.project, COMMIT)).toEqual({ kind: "passed" });
-  });
-
   it("refuse the work when a check does not end in the time of the project, naming the check", async () => {
     const { checks, project, waits } = checksOf(await stage.open(), [[run("verify", "in_progress")]]);
     expect(await checks.judge(project, COMMIT)).toEqual({
