@@ -4,10 +4,8 @@ export const MAX_GLOSSARY_TERMS = 15;
 /** A decision record explains a choice that is hard to reverse. A long list means they record behavior instead. */
 export const MAX_DECISION_RECORDS = 25;
 
-/** A record is kept under a page: context, decision, consequences. */
 export const MAX_DECISION_RECORD_LINES = 70;
 
-/** Records that were past the limit of lines when it was set. The list only shrinks. */
 export const DECISION_RECORDS_LONGER_THAN_THE_LIMIT: readonly string[] = [
   "0017-a-stream-can-be-stopped-taken-up-again-and-let-in.md",
 ];

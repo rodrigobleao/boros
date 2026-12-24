@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { isThere } from "./absent.ts";
+import { isAnythingAtPath } from "./absent.ts";
 import { unobservableIn } from "./marks.ts";
 import { mutantsOf, spread } from "./mutants.ts";
 import type { Target } from "./outcome.ts";
@@ -37,7 +37,6 @@ export function isNotRead(file: string, settings: Settings): boolean {
 export type Offered = {
   readonly targets: readonly Target[];
   readonly excused: readonly Excused[];
-  /** The lines that say no test can see them go wrong, and name no kind of line that this tool knows. */
   readonly unkinded: readonly Excused[];
   /** How many lines offer a wrong change, the excused ones among them. */
   readonly lines: number;
@@ -69,7 +68,7 @@ export function offeredIn(root: string, lines: ChangedLines, settings: Settings)
   const reader = new Reader();
   try {
     const each = [...lines]
-      .filter(([file]) => isTried(file, settings) && isThere(join(root, file)))
+      .filter(([file]) => isTried(file, settings) && isAnythingAtPath(join(root, file)))
       .sort(([one], [other]) => one.localeCompare(other))
       .map(([file, changed]) => offeredBy(reader, root, file, changed));
     return {
@@ -96,17 +95,12 @@ export function limited(targets: readonly Target[], most: number): Target[] {
     .filter((target) => target.mutants.length > 0);
 }
 
-/** What a change does to the code and to the tests, counted apart from the wrong changes it offers. */
 export type Touched = {
-  /** Lines of code that it adds or rewrites. */
   readonly codeAdded: number;
-  /** Lines of code that it takes out. */
   readonly codeRemoved: number;
-  /** Test files that it adds, changes or takes out. */
   readonly testFiles: number;
 };
 
-/** What a change does to the code that is tried and to the tests, as its patch says. */
 export function touchedBy({ added, removed }: ReadPatch, settings: Settings): Touched {
   const codeAdded = [...added].filter(([file]) => isTried(file, settings));
   const codeRemoved = [...removed].filter(([file]) => isTried(file, settings));

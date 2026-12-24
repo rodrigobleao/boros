@@ -96,10 +96,6 @@ const TEXT = new Set<SyntaxKind>([
   SyntaxKind.TemplateExpression,
 ]);
 
-/**
- * The value that is used when another is missing, left out: `a ?? b` as `a`. An empty one is tried
- * too: where no test can make the value missing, the line says so, or its type is made to say it.
- */
 function withoutDefault({ node, source }: Site): Change[] {
   if (!isBinaryExpression(node) || node.operatorToken.kind !== SyntaxKind.QuestionQuestionToken) return [];
   const start = startOf(source, node);
@@ -133,13 +129,11 @@ export function negations({ node, parent, source }: Site): Change[] {
   return [{ kind: "negation", start, end: startOf(source, node.operand), replacement: "", at: start, shown }];
 }
 
-/** The sign that starts a value, when it is one: a plus or a minus, and not the first of `++` or `--`. */
 const SIGN = /^[-+](?![-+])/;
 
 const MINUS = "-";
 const PLUS = "+";
 
-/** A sign before a value turned: `at(-1)` for the last, as `at(+1)` for the second. */
 export function unarySigns({ node, source }: Site): Change[] {
   if (!isPrefixUnaryExpression(node)) return [];
   const code = codeOf(source, node);

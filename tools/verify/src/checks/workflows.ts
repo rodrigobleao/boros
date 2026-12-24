@@ -175,10 +175,10 @@ function checkoutCredentialFindings(path: string, workflow: Workflow): Finding[]
 }
 
 function filterMatchesBranch(filter: string, branch: string): boolean {
-  const literal = (part: string) => part.replace(/[.^${}()|\\]/g, "\\$&");
+  const escapeRegularExpressionCharacters = (part: string) => part.replace(/[.^${}()|\\]/g, "\\$&");
   const source = filter
     .split("**")
-    .map((part) => part.split("*").map(literal).join("[^/]*"))
+    .map((part) => part.split("*").map(escapeRegularExpressionCharacters).join("[^/]*"))
     .join(".*");
   return new RegExp(`^${source}$`).test(branch);
 }

@@ -152,7 +152,6 @@ diff --git a/logo.png b/logo.png
   });
 });
 
-/** How many lines a patch takes out of each file, by the name the file had. */
 function removedBy(patch: string): Record<string, number> {
   return Object.fromEntries(readPatch(patch).removed);
 }

@@ -23,11 +23,3 @@ export function ended(stop: () => void): "already_ended" | "ended" {
     return "already_ended";
   }
 }
-
-export function stopUntilSwept(stop: () => void): void {
-  try {
-    stop();
-  } catch {
-    // A comment is no way out: the sweep refuses it, and the catch left empty is refused then.
-  }
-}

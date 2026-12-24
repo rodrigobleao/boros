@@ -2,18 +2,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-/**
- * The message of a rule of boros's own is what an agent reads when it is refused, and it does what the
- * message says. So each one names the rule, says what is wrong, and names one way out that mends the
- * code: never a comment, a suppression or a cast, which only hide what the rule saw.
- */
-
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..");
 const LINT_RULES_DIR = "lint-rules";
 const BIOME_CONFIGURATION = "biome.json";
 const MESSAGE_OF_A_PLUGIN = /message="([^"]*)"/g;
 const KEYS_WHOSE_TEXTS_ARE_MESSAGES = new Set(["message", "deniedGlobals"]);
-/** The name of the rule, what is wrong, and at least one more sentence: the way out. */
 const FORM_OF_A_MESSAGE = /^boros\/[a-z-]+: .+\. [A-Z].*\.$/s;
 const WAYS_OUT_THAT_HIDE = [
   /\bcomments?\b/i,

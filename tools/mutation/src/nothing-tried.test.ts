@@ -14,7 +14,6 @@ afterAll(() => rmSync(folder, { recursive: true, force: true }));
 const root = join(folder, "shop");
 makeShop(root);
 
-/** Runs the tool as the program it is on a patch, and answers how it ended and what it printed. */
 function mutationOf(patchText: string, where = root) {
   const patch = join(folder, "change.patch");
   writeFileSync(patch, patchText);

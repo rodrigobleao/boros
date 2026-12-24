@@ -5,10 +5,10 @@ import { join } from "node:path";
 const END_OF_PATH_IN_GIT_LIST = "\0";
 
 function isPathThere(path: string): boolean {
+  // why: existsSync takes a path that cannot be looked at for one that is gone; held by "fail on a path that cannot be looked at, and do not take it for one that is gone"
   return statSync(path, { throwIfNoEntry: false }) !== undefined;
 }
 
-/** The paths of the repository that are there. One that cannot be looked at fails, and is not taken for one that is gone. */
 export function listPathsGitDoesNotIgnore(repositoryRoot: string): string[] {
   const listedByGit = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
     cwd: repositoryRoot,

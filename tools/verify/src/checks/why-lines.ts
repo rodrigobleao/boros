@@ -77,7 +77,7 @@ function refuseWhyLineWithoutTest(where: string, testName: string): Finding {
   };
 }
 
-function refuseWhyLineWithTestOnACondition(where: string, testName: string): Finding {
+function refuseReasonHeldByConditionalTest(where: string, testName: string): Finding {
   return {
     rule: "boros/why-line-test",
     where,
@@ -125,7 +125,7 @@ function measurementAnchorFindings(
 
 function heldByTestFindings(where: string, testName: string, titles: TitlesOfTests): Finding[] {
   if (titles.alwaysRun.has(testName)) return [];
-  if (titles.runOnACondition.has(testName)) return [refuseWhyLineWithTestOnACondition(where, testName)];
+  if (titles.runOnACondition.has(testName)) return [refuseReasonHeldByConditionalTest(where, testName)];
   return [refuseWhyLineWithoutTest(where, testName)];
 }
 

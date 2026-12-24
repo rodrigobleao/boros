@@ -121,8 +121,6 @@ describe("the mutation tool, on a workspace whose runner breaks once", () => {
     const { status, printed } = gateOn(breakingOnce(starts), ["--copies", "1"]);
     expect(printed.trimEnd().split("\n").at(-1)).toBe(EVERY_ONE);
     expect(status).toBe(0);
-    // Once for the test on the code as it is, once for it on the file broken at its top, which is the
-    // run that broke and is started once more, and once for each of the two wrong changes.
     expect(readFileSync(starts, "utf8")).toBe("started\n".repeat(5));
   });
 });

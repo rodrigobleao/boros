@@ -137,13 +137,8 @@ export function endAll(): number {
   return underWay.size;
 }
 
-/** How the runner names, in what it counts, the test files that failed. A test that fails makes its file one of them. */
 const FAILED_FILES = "numFailedTestSuites";
 
-/**
- * How many test files the runner says failed. None when it left no count, or one cut short. A count
- * that is there and cannot be read is a failure of its own, and is not taken for none.
- */
 function failuresIn(file: string): number {
   const text = unlessNothingThere(() => readFileSync(file, "utf8"), "");
   try {
@@ -155,7 +150,6 @@ function failuresIn(file: string): number {
   }
 }
 
-/** How a run that ended badly ended: it failed when the runner counted a test file that failed. */
 function endingByCount(counts: string): Ending {
   return failuresIn(counts) > 0 ? "failed" : "broke";
 }

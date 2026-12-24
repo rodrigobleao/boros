@@ -78,7 +78,7 @@ function refuseBlocksOutOfPlannedOrder(
   ];
 }
 
-function refuseMarkHeldInOneFileOnly(prefix: string, isSwept: boolean): Finding {
+function refuseMarkInOneFileOnly(prefix: string, isSwept: boolean): Finding {
   const markedSwept = isSwept ? SWEPT_LIST_PATH : BIOME_CONFIGURATION_PATH;
   const markedPlanned = isSwept ? BIOME_CONFIGURATION_PATH : SWEPT_LIST_PATH;
   return {
@@ -99,6 +99,6 @@ export function functionSizeListFindings(
   if (blocksOutOfOrder.length > 0) return blocksOutOfOrder;
   return plannedSweepOrder.flatMap((prefix, index) => {
     const isSwept = sweptPathPrefixes.includes(prefix);
-    return blocks[index]?.holdsSize === isSwept ? [] : [refuseMarkHeldInOneFileOnly(prefix, isSwept)];
+    return blocks[index]?.holdsSize === isSwept ? [] : [refuseMarkInOneFileOnly(prefix, isSwept)];
   });
 }
