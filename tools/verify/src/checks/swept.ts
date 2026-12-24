@@ -31,7 +31,7 @@ export const SWEEP_OF_EACH_PLANNED_PREFIX: readonly SweepOfPrefix[] = [
   },
   {
     prefix: "packages/adapters/sandbox-srt/",
-    swept: false,
+    swept: true,
   },
   {
     prefix: "packages/adapters/notices-webhook/",

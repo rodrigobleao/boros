@@ -10,7 +10,7 @@ import { nodeJob } from "@boros/jobs";
 import { InstantSchema } from "@boros/kernel";
 import { WebhookNotifier } from "@boros/notices-webhook";
 import { ProcessRuntime } from "@boros/runtime-process";
-import { sandboxFor } from "@boros/sandbox-srt";
+import { holdCommandsInSandbox } from "@boros/sandbox-srt";
 import { SqliteStore } from "@boros/store-sqlite";
 import { GitWorkspaces } from "@boros/workspace-git";
 import { DATABASE_FILE, EVIDENCE_FOLDER, RUNS_FOLDER, WORKSPACES_FOLDER } from "./constants.ts";
@@ -79,7 +79,7 @@ export function compose({ dataDir, project, others, settings, listen }: Installa
   const repositories = projects.map((each) => each.repository);
   const isolation = { ...onThisMachine, protectedPaths: [...onThisMachine.protectedPaths, ...repositories] };
   // The gates run what an agent wrote, so they are held to the limits of a run.
-  const held = isolation.gates === "sandboxed" ? { wrap: sandboxFor(isolation) } : {};
+  const held = isolation.gates === "sandboxed" ? { wrap: holdCommandsInSandbox(isolation) } : {};
   // One for all: the troubles of the issues and of the runs are said on the error output with the others, each once.
   const troubles = new TroublesSaidOnce();
   const runtime = new ProcessRuntime(

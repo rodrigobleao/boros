@@ -1,2 +1,2 @@
 export { SandboxCheckup, type SandboxNeeds } from "./checkup.ts";
-export { sandboxFor, sandboxWorks } from "./sandbox.ts";
+export { holdCommandsInSandbox, isSandboxUsableOnMachine } from "./sandbox.ts";

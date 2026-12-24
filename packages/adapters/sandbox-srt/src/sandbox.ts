@@ -5,38 +5,28 @@ import type { Isolation } from "@boros/application";
 import { type ExecSpec, type ExecWrapper, runCommand } from "@boros/jobs";
 import { z } from "zod";
 
-/** The files a sandboxed command keeps in the folder of its job. */
-const SETTINGS_FILE = "sandbox.json";
-const TEMP_FOLDER = "tmp";
+const SANDBOX_SETTINGS_FILE_OF_JOB = "sandbox.json";
+const TEMPORARY_FOLDER_OF_JOB = "tmp";
 
-/** The file that ties a workspace to its repository. No command of a gate may write it. */
-const WORKSPACE_LINK = ".git";
+const FILE_TYING_WORKSPACE_TO_REPOSITORY = ".git";
 
-/** The program that sets a variable for one command. It is named by its path, so no search path is needed. */
-const ENV_PROGRAM = "/usr/bin/env";
+const PATH_OF_PROGRAM_SETTING_VARIABLE = "/usr/bin/env";
 
-/**
- * Where the runtime looks for its shell when the command was given no search path of its own. These
- * are the folders every system has.
- */
-const SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
+const SEARCH_PATH_OF_EVERY_SYSTEM = "/usr/bin:/bin:/usr/sbin:/sbin";
 
 const PackageSchema = z.object({ bin: z.object({ srt: z.string().min(1) }) });
 
-/** Where the command line of the Sandbox Runtime is, as its own package says. */
-function runtimeCli(): string {
+function pathOfSandboxRuntimeCommandLine(): string {
   const manifest = createRequire(import.meta.url).resolve("@anthropic-ai/sandbox-runtime/package.json");
   const { bin } = PackageSchema.parse(JSON.parse(readFileSync(manifest, "utf8")));
   return join(dirname(manifest), bin.srt);
 }
 
-/** A word of a command as a shell reads it back unchanged, whatever it holds. */
-function quoted(word: string): string {
+function quoteWordForShell(word: string): string {
   return `'${word.replaceAll("'", "'\\''")}'`;
 }
 
-/** A sandbox matches the real path of a folder, so a path through a link is given both ways. */
-function bothNames(path: string): string[] {
+function pathAsGivenAndAsResolved(path: string): string[] {
   try {
     const real = realpathSync(path);
     return real === path ? [path] : [path, real];
@@ -45,26 +35,23 @@ function bothNames(path: string): string[] {
   }
 }
 
-/**
- * Holds a command in the sandbox of the Anthropic Sandbox Runtime, the one Claude Code uses for the
- * shell of an agent. The command writes only in its working folder, in a temporary folder of its
- * own and where the isolation adds, reads nothing the isolation denies, and reaches only the hosts
- * the isolation allows.
- */
-export function sandboxFor(isolation: Isolation): ExecWrapper {
-  const cli = runtimeCli();
+export function holdCommandsInSandbox(isolation: Isolation): ExecWrapper {
+  const cli = pathOfSandboxRuntimeCommandLine();
   return (spec: ExecSpec, dir: string): ExecSpec => {
-    const temp = join(dir, TEMP_FOLDER);
+    const temp = join(dir, TEMPORARY_FOLDER_OF_JOB);
     mkdirSync(temp, { recursive: true });
-    const settings = join(dir, SETTINGS_FILE);
-    const writable = [spec.cwd, temp, ...isolation.writablePaths].flatMap(bothNames);
+    const settings = join(dir, SANDBOX_SETTINGS_FILE_OF_JOB);
+    const writable = [spec.cwd, temp, ...isolation.writablePaths].flatMap(pathAsGivenAndAsResolved);
     writeFileSync(
       settings,
       JSON.stringify({
         filesystem: {
-          denyRead: isolation.deniedReadPaths.flatMap(bothNames),
+          denyRead: isolation.deniedReadPaths.flatMap(pathAsGivenAndAsResolved),
           allowWrite: writable,
-          denyWrite: [join(spec.cwd, WORKSPACE_LINK), ...isolation.protectedPaths].flatMap(bothNames),
+          denyWrite: [
+            join(spec.cwd, FILE_TYING_WORKSPACE_TO_REPOSITORY),
+            ...isolation.protectedPaths,
+          ].flatMap(pathAsGivenAndAsResolved),
         },
         network: {
           allowedDomains: [...isolation.allowedDomains],
@@ -73,35 +60,30 @@ export function sandboxFor(isolation: Isolation): ExecWrapper {
         },
       }),
     );
-    // The runtime takes one string and gives it to a shell, so every word is quoted here. It also
-    // points the temporary folder at one of its own: the command gets the one it may write.
-    const command = [ENV_PROGRAM, `TMPDIR=${temp}`, spec.program, ...spec.args].map(quoted).join(" ");
+    const command = [PATH_OF_PROGRAM_SETTING_VARIABLE, `TMPDIR=${temp}`, spec.program, ...spec.args]
+      .map(quoteWordForShell)
+      .join(" ");
     return {
       ...spec,
-      env: { PATH: SYSTEM_PATH, ...spec.env },
+      env: { PATH: SEARCH_PATH_OF_EVERY_SYSTEM, ...spec.env },
       program: process.execPath,
       args: [cli, "--settings", settings, "-c", command],
     };
   };
 }
 
-/** A command that does nothing, to see whether the sandbox can hold a command at all. */
-const NOTHING = ["-e", "0"];
-const PROBE_TIMEOUT_MS = 30_000;
+const NODE_ARGUMENTS_DOING_NOTHING = ["-e", "0"];
+const TIME_LIMIT_OF_SANDBOX_PROBE_MS = 30_000;
 
-/**
- * Whether this machine can hold a command in the sandbox. It needs what the system offers for that,
- * which a machine may lack. `scratch` is a folder the probe may use and leave behind.
- */
-export async function sandboxWorks(scratch: string, isolation: Isolation): Promise<boolean> {
+export async function isSandboxUsableOnMachine(scratch: string, isolation: Isolation): Promise<boolean> {
   const spec = {
     program: process.execPath,
-    args: NOTHING,
+    args: NODE_ARGUMENTS_DOING_NOTHING,
     cwd: scratch,
     env: {},
-    timeoutMs: PROBE_TIMEOUT_MS,
+    timeoutMs: TIME_LIMIT_OF_SANDBOX_PROBE_MS,
   };
   mkdirSync(scratch, { recursive: true });
-  const result = await runCommand(scratch, sandboxFor(isolation)(spec, scratch));
+  const result = await runCommand(scratch, holdCommandsInSandbox(isolation)(spec, scratch));
   return result?.exitCode === 0;
 }

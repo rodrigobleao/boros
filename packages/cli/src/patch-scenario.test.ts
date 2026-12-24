@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { IsolationSchema, type ProjectConfig, ProjectConfigSchema } from "@boros/application";
 import { containersWork } from "@boros/container-docker";
 import { TEST_IMAGE } from "@boros/container-docker/testing";
-import { sandboxWorks } from "@boros/sandbox-srt";
+import { isSandboxUsableOnMachine } from "@boros/sandbox-srt";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { overview, submit, work } from "./commands.ts";
 import { compose } from "./compose.ts";
@@ -95,7 +95,7 @@ describe("the gates of a stream, with real git and a real database", () => {
 });
 
 const scratch = mkdtempSync(join(tmpdir(), "boros-probe-"));
-const canSandbox = await sandboxWorks(scratch, IsolationSchema.parse({}));
+const canSandbox = await isSandboxUsableOnMachine(scratch, IsolationSchema.parse({}));
 rmSync(scratch, { recursive: true, force: true });
 
 describe.skipIf(!canSandbox)("the gates of a stream, held in a sandbox", () => {

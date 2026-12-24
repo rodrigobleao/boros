@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { IsolationSchema, ProjectConfigSchema } from "@boros/application";
 import { StreamIdSchema } from "@boros/kernel";
-import { sandboxWorks } from "@boros/sandbox-srt";
+import { isSandboxUsableOnMachine } from "@boros/sandbox-srt";
 import { branchesOf, commitAt, fileAt, subjectsOf } from "@boros/workspace-git/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { overview, RequestSchema, submit, work } from "./commands.ts";
@@ -224,7 +224,7 @@ describe("a request written for an agent", () => {
 
 /** The sandbox needs what the system offers for it. Where that is missing, there is nothing to prove here. */
 const scratch = mkdtempSync(join(tmpdir(), "boros-probe-"));
-const canSandbox = await sandboxWorks(scratch, IsolationSchema.parse({}));
+const canSandbox = await isSandboxUsableOnMachine(scratch, IsolationSchema.parse({}));
 rmSync(scratch, { recursive: true, force: true });
 
 describe.skipIf(!canSandbox)(

@@ -1,0 +1,140 @@
+{
+  "prefixes": ["packages/adapters/sandbox-srt/"],
+  "rows": [
+    {
+      "file": "packages/adapters/sandbox-srt/src/sandbox.ts",
+      "name": "SETTINGS_FILE",
+      "to": "SANDBOX_SETTINGS_FILE_OF_JOB"
+    },
+    {
+      "file": "packages/adapters/sandbox-srt/src/sandbox.ts",
+      "name": "TEMP_FOLDER",
+      "to": "TEMPORARY_FOLDER_OF_JOB"
+    },
+    {
+      "file": "packages/adapters/sandbox-srt/src/sandbox.ts",
+      "name": "WORKSPACE_LINK",
+      "to": "FILE_TYING_WORKSPACE_TO_REPOSITORY"
+    },
+    {
+      "file": "packages/adapters/sandbox-srt/src/sandbox.ts",
+      "name": "ENV_PROGRAM",
+      "to": "PATH_OF_PROGRAM_SETTING_VARIABLE"
+    },
+    {
+      "file": "packages/adapters/sandbox-srt/src/sandbox.ts",
+      "name": "SYSTEM_PATH",
+      "to": "SEARCH_PATH_OF_EVERY_SYSTEM"
+    },
+    {
+      "file": "packages/adapters/sandbox-srt/src/sandbox.ts",
+      "name": "runtimeCli",
+      "to": "pathOfSandboxRuntimeCommandLine"
+    },
+    { "file": "packages/adapters/sandbox-srt/src/sandbox.ts", "name": "quoted", "to": "quoteWordForShell" },
+    {
+      "file": "packages/adapters/sandbox-srt/src/sandbox.ts",
+      "name": "bothNames",
+      "to": "pathAsGivenAndAsResolved"
+    },
+    {
+      "file": "packages/adapters/sandbox-srt/src/sandbox.ts",
+      "name": "sandboxFor",
+      "to": "holdCommandsInSandbox"
+    },
+    {
+      "file": "packages/adapters/sandbox-srt/src/sandbox.ts",
+      "name": "NOTHING",
+      "to": "NODE_ARGUMENTS_DOING_NOTHING"
+    },
+    {
+      "file": "packages/adapters/sandbox-srt/src/sandbox.ts",
+      "name": "PROBE_TIMEOUT_MS",
+      "to": "TIME_LIMIT_OF_SANDBOX_PROBE_MS"
+    },
+    {
+      "file": "packages/adapters/sandbox-srt/src/sandbox.ts",
+      "name": "sandboxWorks",
+      "to": "isSandboxUsableOnMachine"
+    },
+    {
+      "file": "packages/adapters/sandbox-srt/src/checkup.ts",
+      "name": "needsOfThisSystem",
+      "to": "askSandboxRuntimeForSystemNeeds"
+    },
+    {
+      "file": "packages/adapters/sandbox-srt/src/checkup.ts",
+      "name": "NEVER_UNFENCED",
+      "to": "WORK_WITHOUT_SANDBOX_NEVER_UNFENCED"
+    },
+    {
+      "file": "packages/adapters/sandbox-srt/src/checkup.ts",
+      "name": "asked",
+      "within": "SandboxCheckup",
+      "to": "isAnythingHeldInSandbox"
+    },
+    {
+      "file": "packages/adapters/sandbox-srt/src/checkup.ts",
+      "name": "named",
+      "within": "asked",
+      "to": "routesOfPolicy"
+    },
+    {
+      "file": "packages/adapters/sandbox-srt/src/checkup.ts",
+      "name": "routes",
+      "within": "asked",
+      "to": "routesWithStandInsWhileHeld"
+    },
+    {
+      "file": "packages/adapters/sandbox-srt/src/checkup.test.ts",
+      "name": "policyWith",
+      "to": "policyRoutingToRuntimes"
+    },
+    {
+      "file": "packages/adapters/sandbox-srt/src/checkup.test.ts",
+      "name": "system",
+      "to": "systemAnsweringSandboxNeeds"
+    },
+    {
+      "file": "packages/adapters/sandbox-srt/src/sandbox.test.ts",
+      "name": "wrapOpen",
+      "to": "wrapWithMachinePortsOpen"
+    },
+    {
+      "file": "packages/adapters/sandbox-srt/src/sandbox.test.ts",
+      "name": "held",
+      "to": "runNodeScriptHeldBy"
+    },
+    {
+      "file": "packages/adapters/sandbox-srt/src/sandbox.test.ts",
+      "name": "ON_LINUX",
+      "to": "SANDBOX_HAS_OWN_NETWORK"
+    },
+    {
+      "file": "packages/adapters/sandbox-srt/src/sandbox.test.ts",
+      "name": "COULD_NOT_LISTEN",
+      "to": "EXIT_OF_SCRIPT_THAT_COULD_NOT_LISTEN"
+    },
+    {
+      "file": "packages/adapters/sandbox-srt/src/sandbox.test.ts",
+      "name": "COULD_NOT_CALL",
+      "to": "EXIT_OF_SCRIPT_WHOSE_CALL_FAILED"
+    },
+    {
+      "file": "packages/adapters/sandbox-srt/src/sandbox.test.ts",
+      "name": "callTo",
+      "to": "scriptCallingPortOfMachine"
+    },
+    {
+      "file": "packages/adapters/sandbox-srt/src/sandbox.test.ts",
+      "name": "SERVE_ITSELF",
+      "to": "SCRIPT_SERVING_AND_CALLING_ITSELF"
+    },
+    {
+      "file": "packages/adapters/sandbox-srt/src/sandbox.test.ts",
+      "name": "serveOnce",
+      "to": "scriptServingOneCallNotingPort"
+    },
+    { "file": "packages/adapters/sandbox-srt/src/sandbox.test.ts", "name": "probe", "to": "probeOfSandbox" }
+  ]
+}
