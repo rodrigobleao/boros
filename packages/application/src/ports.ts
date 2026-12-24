@@ -34,9 +34,14 @@ export interface Clock {
   now(): Instant;
 }
 
-/** A source of new ids. Each call gives one that was never given before. */
+/**
+ * A source of ids. `next` gives one that was never given before. `of` gives the id of a text: the
+ * same for the same text, in this process and in any other, and another for another text. The
+ * application computes no digest, so an id that has to be found again comes from here.
+ */
 export interface IdSource {
   next(): string;
+  of(text: string): string;
 }
 
 export type StoredEvent = {

@@ -21,7 +21,20 @@ export function handClock(startMs = 1_000): HandClock {
   };
 }
 
+/**
+ * The id of each text that was asked about, for every source of the process: a process that starts
+ * again over the same store finds the same id, as with a digest. Numbered, so two texts never meet.
+ */
+const derived = new Map<string, string>();
+
+function derivedOf(text: string): string {
+  const known = derived.get(text) ?? `derived-${derived.size}`;
+  derived.set(text, known);
+  return known;
+}
+
+/** Ids that count up from a prefix, and the id of a text, which is the same whatever the prefix. */
 export function sequentialIds(prefix = "id"): IdSource {
   let last = 0;
-  return { next: () => `${prefix}-${++last}` };
+  return { next: () => `${prefix}-${++last}`, of: derivedOf };
 }

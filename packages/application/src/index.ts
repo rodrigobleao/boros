@@ -47,6 +47,7 @@ export type {
   CodeMapRequest,
   GateRequest,
   GateRunner,
+  IdSource,
   MarkLeft,
   Notifier,
   Origin,

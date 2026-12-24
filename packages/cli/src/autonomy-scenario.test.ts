@@ -7,6 +7,7 @@ import { commitAt, createRemote, fileAt } from "@boros/workspace-git/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { overview, work } from "./commands.ts";
 import { compose } from "./compose.ts";
+import { DERIVED_ID_CHARS } from "./ids.ts";
 import { GITHUB_API_VARIABLE } from "./issues.ts";
 import {
   installTestProject,
@@ -200,7 +201,7 @@ describe("an issue that says by a label up to which tier its change enters the t
             "",
             "This issue stays open, and nothing waits for it\\. `boros authorize issue-1` lets this change into the trunk as it is\\. A new issue that also carries a label such as `autonomy:T3` asks again, and says what may enter\\.",
             "",
-            "<!-- boros:parked [0-9a-f-]{36} -->$",
+            `<!-- boros:parked [0-9a-f]{${DERIVED_ID_CHARS}} -->$`,
           ].join("\n"),
         ),
       );

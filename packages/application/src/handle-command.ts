@@ -1,6 +1,7 @@
 import {
   type CommandMeta,
   decide,
+  type Effect,
   EffectIdSchema,
   EffectSchema,
   EventIdSchema,
@@ -20,7 +21,7 @@ import {
 } from "@boros/kernel";
 import { openedAs, originOf } from "./history.ts";
 import { logOf, refusedIn } from "./log.ts";
-import type { Application, PendingEffect, StoredEvent, WorkTransaction } from "./ports.ts";
+import type { Application, Origin, PendingEffect, StoredEvent, WorkTransaction } from "./ports.ts";
 
 /**
  * What became of a command.
@@ -64,12 +65,43 @@ function record(
   });
   const calledFor = effectsAfter(before, happened);
   const effects = calledFor.effects.map((effect) => ({
-    id: EffectIdSchema.parse(app.ids.next()),
+    id: EffectIdSchema.parse(
+      effect.kind === "Announce" ? app.ids.of(noticeText(origin, stream, effect, history)) : app.ids.next(),
+    ),
     stream,
     origin,
     effect,
   }));
   return { events, effects, after: calledFor.state };
+}
+
+/** The events that end a stream, each of which calls for a notice. */
+const ENDS: ReadonlySet<StreamEvent["type"]> = new Set([
+  // unobservable: a stream in the trunk is never taken up again, so no end follows a merge in a history
+  "StreamMerged",
+  "StreamParked",
+]);
+
+/**
+ * What a notice tells, from which its id is made: the same end of the same stream gives the same
+ * text, however often it is found again after a commit of the store was lost. Which end it is, is
+ * counted in ends, not in events: the events recorded on the way back may differ in number, the
+ * ends before this one cannot. A stream taken up again that ends again is told under another id.
+ */
+function noticeText(
+  origin: Origin,
+  stream: StreamId,
+  { ending }: Extract<Effect, { kind: "Announce" }>,
+  history: readonly StoredEvent[],
+): string {
+  return JSON.stringify({
+    organization: origin.organization,
+    project: origin.project,
+    stream,
+    // unobservable: one end of one stream has one ending; the text holds it so that it says all the notice tells
+    ending,
+    ends: history.filter(({ body }) => ENDS.has(body.type)).length,
+  });
 }
 
 /**

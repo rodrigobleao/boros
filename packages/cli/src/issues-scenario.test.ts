@@ -15,6 +15,7 @@ import { commitAt, createRemote, fileAt } from "@boros/workspace-git/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { overview, submit, tell, work } from "./commands.ts";
 import { compose } from "./compose.ts";
+import { DERIVED_ID_CHARS } from "./ids.ts";
 import { GITHUB_API_VARIABLE } from "./issues.ts";
 import { Readings } from "./readings.ts";
 import { serve } from "./serve.ts";
@@ -123,7 +124,7 @@ describe("a project whose work is asked in the issues of its repository", () => 
         taken("issue-1"),
         expect.stringMatching(
           new RegExp(
-            `^The work of the stream \`issue-1\` is in the trunk, as the commit ${commit}\\.\n\n<!-- boros:merged [0-9a-f-]{36} -->$`,
+            `^The work of the stream \`issue-1\` is in the trunk, as the commit ${commit}\\.\n\n<!-- boros:merged [0-9a-f]{${DERIVED_ID_CHARS}} -->$`,
           ),
         ),
       ]);
@@ -181,7 +182,7 @@ describe("a project whose work is asked in the issues of its repository", () => 
           "",
           "This issue stays open\\. `boros resume issue-1` takes the stream up again\\.",
           "",
-          "<!-- boros:parked [0-9a-f-]{36} -->$",
+          `<!-- boros:parked [0-9a-f]{${DERIVED_ID_CHARS}} -->$`,
         ].join("\n"),
       );
       expect(asked.comments).toEqual([taken("issue-1"), expect.stringMatching(parked)]);

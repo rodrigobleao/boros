@@ -158,15 +158,27 @@ function transactionOver(draft: Tables): WorkTransaction {
  */
 export class MemoryStore implements WorkStore {
   private tables: Tables = { commands: new Map(), events: [], effects: [], open: new Map(), looks: [] };
+  /** The tables from before the last transaction that recorded a command, for a test to lose it. */
+  private beforeLastCommand = this.tables;
   private readonly turns = new Turns();
 
   transaction<Value>(work: (tx: WorkTransaction) => Awaitable<Value>): Promise<Value> {
     return this.turns.take(async () => {
       const draft = copyOf(this.tables);
       const value = await work(transactionOver(draft));
+      if (draft.commands.size > this.tables.commands.size) this.beforeLastCommand = this.tables;
       this.tables = draft;
       return value;
     });
+  }
+
+  /**
+   * Loses the last commit, as a store on disk may when the machine stops: the last transaction that
+   * recorded a command, and whatever was written after it. A transaction that only read is no
+   * commit. A test asks for it; a store that is never asked keeps everything.
+   */
+  loseLastCommit(): void {
+    this.tables = this.beforeLastCommand;
   }
 
   close(): void {}

@@ -9,6 +9,11 @@ import { isAtWork, isUnfinished, needsAuthorization, type Steady } from "./state
 
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 
+/** Where a stream is parked: where it was, but for what was let in, since what parks it is new since that word. */
+function keptOf<At extends object>(at: At): At | (At & { letIn: undefined }) {
+  return "letIn" in at ? { ...at, letIn: undefined } : at;
+}
+
 describe("a stream that is told to stop, whatever it is doing", () => {
   it("stops exactly when it has work ahead of it or is parked, is not entering the trunk and was not told already", async () => {
     await fc.assert(
@@ -34,7 +39,7 @@ describe("a stream that is told to stop, whatever it is doing", () => {
           const { record, ...doing } = before;
           const expected = isAtWork(before)
             ? { status: "stopping", at: doing, ask: askOf(before) }
-            : { status: "parked", reason: "cancelled", at: doing };
+            : { status: "parked", reason: "cancelled", at: keptOf(doing) };
           expect(after).toMatchObject(expected);
           expect(after.record).toStrictEqual(record);
         }

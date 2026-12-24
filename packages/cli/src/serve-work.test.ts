@@ -251,6 +251,9 @@ describe("a boros that serves", () => {
       next: (): string => {
         throw new Error("There are no ids left.");
       },
+      of: (): string => {
+        throw new Error("There are no ids left.");
+      },
     };
     const { written, troubles } = saidAndWritten();
     serving = await serve(testApplication({ ids, troubles }), dataDir, access, "127.0.0.1:0");
