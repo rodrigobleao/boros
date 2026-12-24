@@ -34,6 +34,18 @@ export interface Clock {
   now(): Instant;
 }
 
+/**
+ * The free space of the volume that holds the data folder, as a port: the application asks for it
+ * and never reads the machine by itself.
+ */
+export interface Disk {
+  /**
+   * How many bytes of that volume boros may still write: a whole number, never negative. It reads,
+   * changes nothing, and may be asked again at any time. It fails when the reading fails.
+   */
+  freeBytes(): Promise<number>;
+}
+
 /** A source of new ids. Each call gives one that was never given before. */
 export interface IdSource {
   next(): string;
@@ -406,6 +418,8 @@ export type Application = {
   readonly troubles: Troubles;
   /** How much of the plan of each runtime is used. */
   readonly quotas: Quotas;
+  /** How much room is left on the disk of the data folder. */
+  readonly disk: Disk;
   readonly skills: Skills;
   /** What every run may touch besides its own workspace. */
   readonly isolation: Isolation;

@@ -4,8 +4,12 @@ import { commitAt, fileAt, messageAt } from "@boros/workspace-git/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { overview, RequestSchema, submit, work } from "./commands.ts";
 import { compose } from "./compose.ts";
-import { settingsFrom } from "./settings.ts";
-import { installTestProject, requestOf, type TestInstallation } from "./testing/installation.ts";
+import {
+  installTestProject,
+  requestOf,
+  scenarioSettings,
+  type TestInstallation,
+} from "./testing/installation.ts";
 
 let installed: TestInstallation;
 beforeEach(async () => {
@@ -16,7 +20,7 @@ afterEach(() => installed.remove());
 /** The settings of the tests, with the reviewer of the scripted runtime that the test names. */
 function reviewedBy(reviewer?: string) {
   const review = { runtime: "scripted", ...(reviewer === undefined ? {} : { model: reviewer }) };
-  return settingsFrom({
+  return scenarioSettings({
     routes: { implement: { runtime: "scripted" }, review },
     isolation: { gates: "open" },
   });

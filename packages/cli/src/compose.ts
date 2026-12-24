@@ -15,6 +15,7 @@ import { sandboxFor } from "@boros/sandbox-srt";
 import { SqliteStore } from "@boros/store-sqlite";
 import { GitWorkspaces } from "@boros/workspace-git";
 import { DATABASE_FILE, EVIDENCE_FOLDER, RUNS_FOLDER, WORKSPACES_FOLDER } from "./constants.ts";
+import { VolumeDisk } from "./disk.ts";
 import { partsOf } from "./doctor-parts.ts";
 import { withGitHub } from "./issues.ts";
 import { keptFor, quotasFrom } from "./quota.ts";
@@ -103,6 +104,8 @@ export function compose({ dataDir, project, others, settings }: Installation): A
     codeMap,
     troubles,
     quotas: keptFor(quotasFrom(), CLOCK),
+    // The volume of the data folder holds the workspaces, the evidence and the database together.
+    disk: new VolumeDisk(dataDir),
     skills: {
       plan: skill("plan"),
       implement: skill("implement"),

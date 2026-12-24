@@ -4,8 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { overview, RequestSchema, reportLines, submit, work } from "./commands.ts";
 import { compose } from "./compose.ts";
 import { historyLines } from "./history.ts";
-import { settingsFrom } from "./settings.ts";
-import { installTestProject, type TestInstallation } from "./testing/installation.ts";
+import { installTestProject, scenarioSettings, type TestInstallation } from "./testing/installation.ts";
 
 let installed: TestInstallation;
 beforeEach(async () => {
@@ -14,7 +13,7 @@ beforeEach(async () => {
 afterEach(() => installed.remove());
 
 /** Every rung of the ladder, each one a name of the scripted runtime so that the history tells them apart. */
-const everyRung = settingsFrom({
+const everyRung = scenarioSettings({
   routes: {
     implement: { runtime: "scripted" },
     plan: { runtime: "scripted", model: "planner" },

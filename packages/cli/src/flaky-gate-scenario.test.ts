@@ -7,8 +7,12 @@ import { overview, submit, work } from "./commands.ts";
 import { compose } from "./compose.ts";
 import { RUNS_FOLDER } from "./constants.ts";
 import { historyLines } from "./history.ts";
-import { settingsFrom } from "./settings.ts";
-import { installTestProject, requestOf, type TestInstallation } from "./testing/installation.ts";
+import {
+  installTestProject,
+  requestOf,
+  scenarioSettings,
+  type TestInstallation,
+} from "./testing/installation.ts";
 
 /**
  * A check that does not always give the same answer: it fails the first time it runs, says why, and
@@ -23,7 +27,7 @@ process.exit(1);
 `;
 
 /** Every change is read, by a reviewer that follows a script, so that what it is told can be seen. */
-const settings = settingsFrom({
+const settings = scenarioSettings({
   routes: { implement: { runtime: "scripted" }, review: { runtime: "scripted" } },
   review: { fromTier: "T0" },
   isolation: { gates: "open" },

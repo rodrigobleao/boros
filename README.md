@@ -177,11 +177,14 @@ goes on alone, the next `boros run` finds it, and the stream reaches the trunk i
 
 - **A look at the installation.** `boros doctor --project <project.json>` looks at this machine and this
   installation and says, part by part, whether boros has what it needs: Node, git, the repository and the
-  remote of the project, the data folder and its database, the runtime and its sign-in, the sandbox,
-  GitHub, the service. It changes nothing and spends nothing. Each line starts with `ok`, `WRONG` or `--`
-  (a part the project does not ask for, or a data folder or a database that is not there yet), and a
-  `WRONG` one says what to do. On the installation of the trial above, on a Mac where the service is installed, it ended
-  with `16 looked at: 12 ok, 0 wrong, 4 absent. boros has what it needs here.`
+  remote of the project, the data folder, the free space of its disk and its database, the runtime and
+  its sign-in, the sandbox, GitHub, the service. It changes nothing and spends nothing. Each line starts
+  with `ok`, `WRONG` or `--` (a part the project does not ask for, the disk when the policy sets its floor
+  to 0, or a data folder or a database that is not there yet), and a `WRONG` one says what to do. On the
+  installation of the trial above, on a Mac where the service is installed, it ended with
+  `16 looked at: 12 ok, 0 wrong, 4 absent. boros has what it needs here.` That was before the disk had a
+  line: with the default floor and room above it, the disk is one more `ok`, and the same installation
+  ends with `17 looked at: 13 ok, 0 wrong, 4 absent.`
 - **A data folder.** `.boros` where boros is started, or `--data`. `submit`, `run` and `serve` start a
   new installation in a folder that holds no database, and say so on the error output. The commands that
   only read or steer, and `backup`, refuse such a folder, so that the wrong folder is never taken for an
