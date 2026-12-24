@@ -289,7 +289,7 @@ What checking it showed:
 - With a real reviewer: a change that breaks a rule of the code and edits the test of that rule to fit, so that every check passes, was refused by Claude Sonnet 5.5 at low effort, told as boros tells it that the change takes lines away from that test.
   It gave two findings, the rule that changed and the expectation that was changed to fit it, for six cents.
   This is one change and one reading: it shows that the whole path works, not how often a reviewer catches such a change.
-  `packages/adapters/runtime-claude/src/smoke-judges.ts` is the check.
+  `packages/adapters/runtime-claude/src/smoke/smoke-judges.ts` is the check.
 
 - 27 deliberate wrong changes to the rule, from the reading of git to the brief of the reviewer, are all caught by the tests.
 

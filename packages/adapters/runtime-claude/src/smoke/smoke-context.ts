@@ -1,20 +1,18 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { type Options, query } from "@anthropic-ai/claude-agent-sdk";
-import { LEAN_PROMPT, LEAN_TOOLS, TOOLS } from "./constants.ts";
-import { environmentFor } from "./options.ts";
+import { LEAN_PROMPT, LEAN_TOOLS, TOOLS } from "../constants.ts";
+import { environmentFor } from "../options.ts";
+import { createTemporaryFolder, removeTemporaryFolder } from "./smoke-bench.ts";
 
 /**
- * A measurement run by hand: `node src/context-probe.ts`. It asks Claude Code for one word under a
- * few ways of starting a session and prints how many tokens the model read each time, which is
- * what every turn of a run pays before the work itself. It costs a few cents.
+ * A measurement run by hand: `node src/smoke/smoke-context.ts`. It asks Claude Code for one word
+ * under a few ways of starting a session and prints how many tokens the model read each time, which
+ * is what every turn of a run pays before the work itself. It costs a few cents.
  */
 
 /** The width of the column of numbers, so the lines can be compared at a glance. */
 const NUMBER_COLUMN_CHARS = 7;
 
-const folder = mkdtempSync(join(tmpdir(), "boros-probe-"));
+const folder = createTemporaryFolder("probe");
 
 const ways: Record<string, Partial<Options>> = {
   "the prompt of Claude Code, six tools": {
@@ -58,4 +56,4 @@ for (const [name, way] of Object.entries(ways)) {
     );
   }
 }
-rmSync(folder, { recursive: true, force: true });
+removeTemporaryFolder(folder);

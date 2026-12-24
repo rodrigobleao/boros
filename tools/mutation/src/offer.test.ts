@@ -35,7 +35,7 @@ describe("the code that is tried", () => {
     expect(isTried("tools/mutation/src/testing/shop.ts")).toBe(false);
     expect(isTried("packages/cli/src/fixtures/sample.ts")).toBe(false);
     expect(isTried("packages/api/src/types.d.ts")).toBe(false);
-    expect(isTried("packages/adapters/runtime-claude/src/smoke-tools.ts")).toBe(false);
+    expect(isTried("packages/adapters/runtime-claude/src/smoke/smoke-tools.ts")).toBe(false);
   });
 
   it("is nothing outside the sources: not a document, not a setting, not a script of another kind", () => {
