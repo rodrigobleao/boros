@@ -852,7 +852,7 @@ which the adapter and the fake of the tests both pass: `describeWorkStore`, `des
 `describeAgentRuntime`, `describeVendorRuntime`, `describeInbox`, `describeUnderWay`,
 `describeRemoteChecks`, `describeGateRunner`, `describeNotifier` and `describeCodeMap`. So a use case
 that works against the world in memory is not contradicted by git, by GitHub, by the database, by the
-processes of the machine or by the commands of a project. `ChangeRecords` has one adapter and a double,
-and no contract suite yet: nothing holds that double to what the adapter does.
+processes of the machine or by the commands of a project. `ChangeRecords` has a contract suite too,
+`describeChangeRecords`, which its double passes, and which its adapter of GitHub does not run yet.
 
 `docs/adr/0009-effects-run-at-least-once.md` has the reasons and the case that led to the last rule.

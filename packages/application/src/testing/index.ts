@@ -22,6 +22,7 @@ export { openOwn } from "./own.ts";
 export { runPastPauses } from "./pauses.ts";
 export { measured, proposal } from "./proposing.ts";
 export { FakeRecords } from "./records.ts";
+export { describeChangeRecords, type HeldRecord, type RecordsUnderTest } from "./records-contract.ts";
 export {
   fromOwner,
   historyOf,
