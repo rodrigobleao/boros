@@ -8,6 +8,7 @@ export type MutantKind =
   | "logic"
   | "arithmetic"
   | "negation"
+  | "sign"
   | "boolean"
   | "statement"
   | "argument"
@@ -16,6 +17,8 @@ export type MutantKind =
   | "case"
   | "schema"
   | "pattern"
+  | "call"
+  | "chain"
   | "text";
 
 /** A wrong change to a file: a piece of its text, and what stands in its place. */

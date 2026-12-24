@@ -50,6 +50,10 @@ describe("the kind of a wrong change", () => {
     expect(kindsOf("switch (a) {\n  case b:\n    return c;\n}")).toEqual(["case"]);
     expect(kindsOf("const s = z.string().min(a);")).toEqual(["schema"]);
     expect(kindsOf("const p = /^a/;")).toEqual(["pattern"]);
+    expect(kindsOf("const p = q.some(r);")).toEqual(["call"]);
+    expect(kindsOf("const p = q?.r;")).toEqual(["chain"]);
+    expect(kindsOf("const p = -q;")).toEqual(["sign"]);
+    expect(kindsOf("const p = q % r;")).toEqual(["arithmetic"]);
     expect(kindsOf('const x = "word";')).toEqual(["text"]);
   });
 });

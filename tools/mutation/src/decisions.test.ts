@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { trying, value } from "./testing/tried.ts";
 
-const { after, close } = trying();
+const { tried, after, close } = trying();
 afterAll(close);
 
 describe("a condition", () => {
@@ -69,7 +69,7 @@ describe("a sign between two values", () => {
     expect(after("const x = a / b;")).toEqual(["const x = a * b;"]);
     expect(after("x += 1;", "arithmetic")).toEqual(["x -= 1;"]);
     expect(after("x -= 1;", "arithmetic")).toEqual(["x += 1;"]);
-    expect(after("const x = a % b;")).toEqual([]);
+    expect(after("const x = a % b;")).toEqual(["const x = a * b;"]);
   });
 
   it("leaves the plus that joins pieces of text, on either side", () => {
@@ -90,8 +90,28 @@ describe("a not", () => {
     expect(after("if (!a && b) c();", "negation")).toEqual(["if (a && b) c();"]);
   });
 
-  it("is the only sign before a value that is tried", () => {
-    expect(after("const x = -a;")).toEqual([]);
+  it("is left alone by the sign that turns a value", () => {
+    expect(after("const x = ~a;")).toEqual([]);
+  });
+});
+
+describe("a sign before a value", () => {
+  it("is turned", () => {
+    expect(after("const last = events.at(-1);")).toEqual(["const last = events.at(+1);"]);
+    expect(after("const x = +a;")).toEqual(["const x = -a;"]);
+    expect(after("const x = -a * b;")).toEqual(["const x = +a * b;", "const x = -a / b;"]);
+    expect(after("const x = !-a;")).toEqual(["const x = -a;", "const x = !+a;"]);
+  });
+
+  it("is not the first of an increment", () => {
+    expect(after("const x = ++a;")).toEqual([]);
+    expect(after("const x = --a;")).toEqual([]);
+  });
+
+  it("is said in words, on its line", () => {
+    expect(
+      tried("const a = b;\nconst x = -c;", [2]).map(({ line, kind, shown }) => `${line} ${kind} ${shown}`),
+    ).toEqual(["2 sign `-c` with `+` for `-`"]);
   });
 });
 

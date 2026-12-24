@@ -280,7 +280,7 @@ it("takes a minute", async () => { await new Promise((done) => setTimeout(done, 
       "the file that the variable\nBOROS_PATCH names, which boros sets for the gates of a stream",
     );
     expect(complained).toContain(
-      "The wrong changes are: a condition taken as true and as false; a limit moved by one; one sign for\nanother; a `!`, a statement, an argument, a field, an entry or a `case` left out; the stand-in after\n`??` left out; a constraint of a schema left out, and a strict object made loose; an anchor of a\npattern left out, and a class of it turned around; a text cut in half or emptied.\n",
+      "The wrong changes are: a condition taken as true and as false; a limit moved by one; one sign for\nanother, between two values or before one; a `!`, a statement, an argument, a field, an entry or a\n`case` left out; the stand-in after `??` left out, and `?.` made plain; `filter` left out, `some`\nfor `every` and `min` for `max`; a constraint of a schema left out, and a strict object made loose;\nan anchor of a pattern left out, and a class of it turned around; a text cut in half or emptied.\n",
     );
   });
 });
