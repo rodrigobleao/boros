@@ -31,6 +31,7 @@ export {
   StreamIdSchema,
 } from "./shared/ids.ts";
 export { type Instant, InstantSchema } from "./shared/instant.ts";
+export { MAX_TIMER_DELAY_MS, timerDelayMs } from "./shared/timer.ts";
 export {
   HOURS_PER_DAY,
   MICRO_USD_PER_USD,

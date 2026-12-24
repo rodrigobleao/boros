@@ -22,6 +22,7 @@ import {
   PlanSchema,
   type StreamId,
   type StreamState,
+  timerDelayMs,
   totalTokens,
 } from "@boros/kernel";
 import { ScriptSchema } from "@boros/runtime-scripted";
@@ -92,7 +93,7 @@ export async function work(app: Application, dataDir: string, wait = false): Pro
         await new Proposals(app).propose();
       },
       // The sleep answers that there is work again. With nothing to sleep for, the work is over.
-      wait: (ms) => wait && ms !== undefined && sleep(ms, true),
+      wait: (ms) => wait && ms !== undefined && sleep(timerDelayMs(ms), true),
     });
   } finally {
     lock.release();

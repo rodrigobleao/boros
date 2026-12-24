@@ -1,3 +1,5 @@
+import { timerDelayMs } from "@boros/kernel";
+
 /**
  * What tells the work of a boros that serves to go on: a call of the API, a reading that opened
  * streams, or the time that the work said to wait. A word that comes while boros works is kept for
@@ -40,7 +42,7 @@ export class Wakes {
     return new Promise((resolve) => {
       this.answer = resolve;
       if (this.woken || this.closed) return this.settle();
-      if (ms !== undefined) this.timer = setTimeout(() => this.wake(), ms);
+      if (ms !== undefined) this.timer = setTimeout(() => this.wake(), timerDelayMs(ms));
     });
   }
 

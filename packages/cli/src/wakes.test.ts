@@ -1,3 +1,4 @@
+import { MAX_TIMER_DELAY_MS, MS_PER_DAY } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Wakes } from "./wakes.ts";
 
@@ -24,6 +25,16 @@ describe("the wait of a boros that serves", () => {
   it("goes on until the time given is over, and then says to work again", async () => {
     const waited = watching(new Wakes().wait(500));
     await after(499);
+    expect(waited.answer).toBeUndefined();
+    await after(1);
+    expect(waited.answer).toBe(true);
+  });
+
+  it("hands the timer no more than the cap for a wait past the limit of Node, and ends when the cap is over", async () => {
+    const waited = watching(new Wakes().wait(30 * MS_PER_DAY));
+    await after(1);
+    expect(waited.answer).toBeUndefined();
+    await after(MAX_TIMER_DELAY_MS - 2);
     expect(waited.answer).toBeUndefined();
     await after(1);
     expect(waited.answer).toBe(true);
