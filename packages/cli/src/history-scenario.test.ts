@@ -1,9 +1,22 @@
 import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { CommandGates } from "@boros/gates-command";
+import { nodeJob } from "@boros/jobs";
+import { EffectIdSchema } from "@boros/kernel";
+import { ProcessRuntime } from "@boros/runtime-process";
+import { SqliteStore } from "@boros/store-sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { EXIT_FAILED, EXIT_OK, EXIT_USAGE } from "./constants.ts";
+import {
+  DATABASE_FILE,
+  EVIDENCE_FOLDER,
+  EXIT_FAILED,
+  EXIT_OK,
+  EXIT_USAGE,
+  RUNS_FOLDER,
+} from "./constants.ts";
 import { STREAM_ID_RULE } from "./given.ts";
+import { leftoversOf } from "./leftovers.ts";
 import {
   installTestProject,
   requestOf,
@@ -11,6 +24,7 @@ import {
   TEST_POLICY_FILE,
   type TestInstallation,
 } from "./testing/installation.ts";
+import { COMMIT, listed, STREAM, USAGE } from "./testing/stored-events.ts";
 
 /** These tests run the command line itself, with real git and a real database. Each run takes seconds. */
 const TIMEOUT_MS = 60_000;
@@ -87,6 +101,52 @@ describe("the history of a stream, asked of the command line", () => {
       expect(wrong.status).toBe(EXIT_USAGE);
       expect(wrong.stdout).toBe("");
       expect(wrong.stderr).toBe(`boros: "not a stream" is not a stream id: ${STREAM_ID_RULE}\n`);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "of a stream whose evidence was removed shows every event, and says it where a line points at a folder of the stream",
+    async () => {
+      startInstallation(installed);
+      // The data folder is named whole, as the folders that the log names were.
+      const data = ["--project", "project.json", "--data", installed.dataDir, "--policy", "policy.yaml"];
+      const runtime = new ProcessRuntime(join(installed.dataDir, RUNS_FOLDER), (dir) =>
+        nodeJob("unused.ts", [dir]),
+      );
+      const gates = new CommandGates(join(installed.dataDir, EVIDENCE_FOLDER));
+      const run = runtime.folderOf({ stream: STREAM, id: EffectIdSchema.parse("run-1") });
+      const gate = join(gates.folderOf({ stream: STREAM, id: EffectIdSchema.parse("round-1") }), "1-check");
+      for (const dir of [run, gate]) mkdirSync(dir, { recursive: true });
+      const store = new SqliteStore(join(installed.dataDir, DATABASE_FILE));
+      const log = listed([
+        { type: "StreamPlanned", intent: "Sell books", plan: [{ title: "a", instructions: "do a" }] },
+        { type: "RunFailed", step: 0, attempt: 1, usage: USAGE, why: `No report. Its folder is ${run}.` },
+        { type: "GatesFailed", purpose: "step", gate: "check", detail: `Its folder is ${gate}.` },
+        { type: "StreamMerged", commit: COMMIT },
+      ]);
+      await store.transaction((tx) => tx.append(log));
+      store.close();
+      const before = boros("history", STREAM, ...data)
+        .stdout.trimEnd()
+        .split("\n");
+
+      // The record holds the days of the policy of the removal, which are not the thirty of this one.
+      await leftoversOf(installed.dataDir, runtime, gates).remove(STREAM, 45);
+      expect([existsSync(run), existsSync(gate)]).toEqual([false, false]);
+
+      const history = boros("history", STREAM, ...data);
+      expect(history.status).toBe(EXIT_OK);
+      expect(history.stderr).toBe("");
+      const removed = "  (the evidence was removed after 45 days)";
+      expect(before).toHaveLength(5);
+      expect(history.stdout.trimEnd().split("\n")).toEqual([
+        before[0],
+        `${before[1]}${removed}`,
+        before[2],
+        `  Its folder is ${gate}.${removed}`,
+        before[4],
+      ]);
     },
     TIMEOUT_MS,
   );

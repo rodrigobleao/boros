@@ -16,6 +16,8 @@ export {
 export { describeGateRunner, type GatesUnderTest } from "./gates-contract.ts";
 export { FakeInbox, waitingRequest } from "./inbox.ts";
 export { describeInbox, type InboxUnderTest } from "./inbox-contract.ts";
+export { describeLeftovers, type LeftoversUnderTest } from "./leftovers-contract.ts";
+export { MemoryLeftovers } from "./memory-leftovers.ts";
 export { MemoryStore } from "./memory-store.ts";
 export { describeNotifier, type NotifierUnderTest } from "./notifier-contract.ts";
 export { openOwn } from "./own.ts";

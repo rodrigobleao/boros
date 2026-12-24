@@ -17,6 +17,7 @@ import { GitWorkspaces } from "@boros/workspace-git";
 import { DATABASE_FILE, EVIDENCE_FOLDER, RUNS_FOLDER, WORKSPACES_FOLDER } from "./constants.ts";
 import { partsOf } from "./doctor-parts.ts";
 import { withGitHub } from "./issues.ts";
+import { leftoversOf } from "./leftovers.ts";
 import { keptFor, quotasFrom } from "./quota.ts";
 import {
   deniedOnThisMachine,
@@ -94,6 +95,7 @@ export function compose({ dataDir, project, others, settings }: Installation): A
     workspaces,
     gates,
     underWay: underWayOf(runtime, gates),
+    leftovers: leftoversOf(dataDir, runtime, gates),
     ...withGitHub(new WebhookNotifier(), troubles),
     codeMap,
     troubles,

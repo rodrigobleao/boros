@@ -753,6 +753,11 @@ that copy aside and checks it as a whole, down to every merged stream being in t
 A stream keeps its workspace and its branch while it has work ahead of it, and while it is parked,
 since it may be taken up again. Once it is in the trunk it gives both back, with the copy that its
 gates read: what is left of it is its events, the evidence of its gates and the reports of its runs.
+Those are folders of the data folder, `runs/<stream>` and `evidence/<stream>`, and the port `Leftovers`
+can remove them for good, keeping in `removed/<stream>.json` the record that it did and after how many
+days: they are moved first to `removing`, where nothing looks for work under way, and deleted there.
+The record is written first, and while any of those folders is left the removal is still to be
+finished: a boros that died in the middle of it finishes it at its next pass, with the days of the record.
 
 A stream that has been parked for more than `workspaces.shelveAfterDays` of the policy, three unless
 told otherwise and never when it says zero, has its workspace shelved by a boros that serves, while
@@ -760,6 +765,16 @@ no effect is carried out: what its folder holds that a seal would commit is kept
 its branch and the folder is removed, without what the project ignores, which its setup makes again,
 and whatever needs the folder next brings it back as it was, with what no commit holds still loose.
 A workspace where something is at work or half done is not shelved, and boros says why as a trouble.
+
+A stream that ended, in the trunk or cancelled, loses those folders of its runs and gates once its last
+event is more than `evidence.removeAfterDays` of the policy old, thirty unless told otherwise and never
+when it says zero. A stream parked for any other reason, under way or inconsistent keeps them, as does
+one with work still under way, which boros says as a trouble. A boros that serves does it in the idle
+moments of the work, in a pass over the projects at most once a day and a few streams at each moment,
+so that the work goes on between them. The event log is never touched: it stays the record.
+`boros history` of such a stream still tells every event of its log, and a line that names one of
+those folders, as the reason of a run or a gate that ended without saying how does, says that the
+evidence was removed after the days that the record holds, not those of the policy of today.
 
 `docs/adr/0016-the-store-may-be-on-another-machine.md` has the reasons, and what is not built.
 
@@ -860,13 +875,13 @@ named there: a method that a port gets is died at from then on, and the only cal
 are the ones that read, as the exception, each with its reason. A test that dies at every call says
 how many calls its work makes, so that a call that is added is not left out.
 
-The store, the workspaces, what starts a run, what carries one out, the inbox, what is under way, the
-checks at the remote, the gates, the notifier, the records of a forge and the map of a project each
-have one contract suite, which the adapter and the fake of the tests both pass: `describeWorkStore`,
-`describeWorkspaces`, `describeAgentRuntime`, `describeVendorRuntime`, `describeInbox`,
-`describeUnderWay`, `describeRemoteChecks`, `describeGateRunner`, `describeNotifier`,
-`describeChangeRecords` and `describeCodeMap`. So a use case that works against the world in memory is
-not contradicted by git, by GitHub, by the database, by the processes of the machine or by the commands
-of a project.
+The store, the workspaces, what starts a run, what carries one out, the inbox, what is under way, what
+the streams leave on the disk, the checks at the remote, the gates, the notifier, the records of a
+forge and the map of a project each have one contract suite, which the adapter and the fake of the
+tests both pass: `describeWorkStore`, `describeWorkspaces`, `describeAgentRuntime`,
+`describeVendorRuntime`, `describeInbox`, `describeUnderWay`, `describeLeftovers`,
+`describeRemoteChecks`, `describeGateRunner`, `describeNotifier`, `describeChangeRecords` and
+`describeCodeMap`. So a use case that works against the world in memory is not contradicted by git, by
+GitHub, by the database, by the processes of the machine or by the commands of a project.
 
 `docs/adr/0009-effects-run-at-least-once.md` has the reasons and the case that led to the last rule.
