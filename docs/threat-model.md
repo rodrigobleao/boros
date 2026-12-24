@@ -163,6 +163,8 @@ Each of these is a decision to take before boros works for people who do not tru
 
 - **An issue is trusted as far as its repository is.**
   Whoever may edit issues there can change the text of an issue of the owner before boros takes it, and can put the label on one.
+  The text is taken as its page shows it: a comment of the markup, a character that cannot be seen, an image, a hidden element, an attribute or an entity never reaches the agents, even inside a block of code, where the page would have shown it.
+  The address of a link and the lines that define a label for links, which the page does not show, are still taken.
   Whoever may label issues there can also put `autonomy:T3` on an issue of the owner before boros takes it, and so raise what that request lets into the trunk by itself, up to the highest tier.
   Such a change is still read by the reviewer, from the tier of the policy.
   A mark of boros that someone else wrote in an issue keeps boros from writing its own comment there, and takes nothing in.

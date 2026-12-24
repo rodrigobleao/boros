@@ -21,6 +21,7 @@ import {
 import { commandOf, issueOf, streamOf } from "./names.ts";
 import { call, listOf, type Paging, type Reach } from "./rest.ts";
 import { tokenFrom } from "./token.ts";
+import { visibleTextOf } from "./visible.ts";
 
 /**
  * An issue as GitHub lists it, down to what boros reads of it. A pull request is listed among the
@@ -187,7 +188,7 @@ export class GitHubIssues implements Inbox, Notifier {
         command: commandOf(repository, issue.number),
         by: ActorIdSchema.parse(by),
         title: issue.title,
-        body: issue.body ?? "",
+        body: visibleTextOf(issue.body ?? ""),
         autonomy: autonomy.tier,
         askedIn: pageOf(issue),
       });

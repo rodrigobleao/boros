@@ -597,6 +597,15 @@ One that would be a request but has an empty title is ignored too, and said once
   The card of the stream links it.
   It is read from that event and never from the name of the stream: a stream that is only named like an issue was asked nowhere.
 
+- The text of the issue is taken as its page shows it, so that the intent holds only what a reader of the page saw.
+  Five kinds of text that the page hides are taken out: comments of the markup, characters that cannot be seen but for the two joiners, images whole with their alternative text, elements that an attribute hides with what they hold and the attributes of every tag, and entities, which are not decoded.
+  A tag is read as a browser reads it, also with no space between its attributes.
+  A tag that is not finished, because it reaches the end of the text, a blank line or another `<` before its `>`, or opens a quote it never closes, is text, as the page shows it.
+  Only when it opens a block of markup at the start of a line, where GitHub hands it to the browser as it is, does it hide the rest of the text, as a comment that is never closed does.
+  Each part of the text is read a bounded number of times, so that a long text is read in a time that grows with its length.
+  Taking one piece out can join what was around it into more hidden text, so the text is read again, at most eight times; a text that still changes after that is taken as empty.
+  The title is taken as it was written, since GitHub shows it as plain text.
+
 - A second label on the issue, from `autonomy:T0` to `autonomy:T3`, says up to which tier its change enters the trunk by itself, as `autonomy` does in a request.
   It is read with the issue, once, and the comment that says the issue was taken repeats what was understood.
   Without it the policy says.
