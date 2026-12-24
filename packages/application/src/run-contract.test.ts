@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  BriefSchema,
   REVIEW_VERDICT_JSON_SCHEMA,
   ReviewVerdictSchema,
   RUN_VERDICT_JSON_SCHEMA,
@@ -70,4 +71,15 @@ describe("a run that its runtime put off", () => {
   it("holds the whole runtime when it names no model", () => {
     expect(RunEndingSchema.parse({ kind: "postponed", why: "Out of quota." })).not.toHaveProperty("model");
   });
+});
+
+describe("the brief of a run", () => {
+  it.each(["opening", "followUp"])(
+    "is taken with an %s as long as the limit, and refused one longer",
+    (part) => {
+      const briefWith = (length: number) => ({ opening: "Write it.", [part]: "x".repeat(length) });
+      expect(BriefSchema.safeParse(briefWith(80_000)).success).toBe(true);
+      expect(BriefSchema.safeParse(briefWith(80_001)).success).toBe(false);
+    },
+  );
 });

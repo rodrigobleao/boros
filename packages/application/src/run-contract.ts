@@ -19,8 +19,8 @@ const MAX_LISTED = 200;
 /** The longest name a host can have. */
 const MAX_DOMAIN_CHARS = 253;
 
-/** The instructions of a step, the frame around them and the end of what a gate printed. */
-const MAX_BRIEF_CHARS = 40_000;
+// why: a review brief may hold every part at its own limit, and a request with a longer one never starts; held by "parses as a run request with every part of it as long as it may be"
+const MAX_BRIEF_CHARS = 80_000;
 
 /** What a runtime says about how a run ended. It is clipped again before it becomes an event. */
 export const MAX_ENDING_CHARS = 10_000;

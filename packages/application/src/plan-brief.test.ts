@@ -17,7 +17,7 @@ describe("the brief of the first plan", () => {
       "A stream holds 20 steps at most: a longer plan is refused, and work that needs more is more than one stream.",
     );
     const reviewer = told.indexOf(
-      "A reviewer is shown the start of a long step, its first 2000 characters, so put early in its instructions whatever must hold in review.",
+      "A reviewer is shown a plan whole up to 20000 characters of instructions in all; in a longer one the longest steps lose their end, so put early in the instructions of a step whatever must hold in review.",
     );
     const carrier = told.indexOf(
       "Whoever carries out a step is shown the request, as the goal of the whole work, and that step: not the other steps of the plan.",
@@ -30,7 +30,7 @@ describe("the brief of the first plan", () => {
     const told = planBriefOf({ ...asked, gates: [] });
 
     expect(told).toContain("A stream holds 20 steps at most");
-    expect(told).toContain("A reviewer is shown the start of a long step");
+    expect(told).toContain("A reviewer is shown a plan whole up to");
     expect(told).toContain("Whoever carries out a step is shown the request");
   });
 

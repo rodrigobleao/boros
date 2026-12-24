@@ -15,8 +15,9 @@ import { InstantSchema } from "../shared/instant.ts";
 import { PlaceSchema } from "../work/place.ts";
 import {
   CommitIdSchema,
-  MAX_REVIEWED_INSTRUCTIONS_CHARS,
-  MAX_TITLE_CHARS,
+  MAX_INSTRUCTIONS_CHARS,
+  MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS,
+  MAX_STEPS,
   PlanSchema,
 } from "../work/plan.ts";
 import type { Hold } from "../work/state.ts";
@@ -80,22 +81,33 @@ export const step = fc.record({
 
 export const plan = fc.array(step, { minLength: 1, maxLength: 4 }).map((steps) => PlanSchema.parse(steps));
 
-/** Instructions around what a review is shown of them: one shorter, as long, one longer, or far longer. */
-const aroundTheCut = fc.oneof(
-  fc.integer({ min: -1, max: 1 }).map((by) => "x".repeat(MAX_REVIEWED_INSTRUCTIONS_CHARS + by)),
-  fc.string({ minLength: MAX_REVIEWED_INSTRUCTIONS_CHARS, maxLength: 2 * MAX_REVIEWED_INSTRUCTIONS_CHARS }),
+const lengthsOfShortAndLongSteps = fc.array(
+  fc.oneof(
+    fc.integer({ min: 1, max: 80 }),
+    fc.integer({ min: 500, max: 5_000 }),
+    fc.integer({ min: 1, max: MAX_INSTRUCTIONS_CHARS }),
+  ),
+  { minLength: 1, maxLength: MAX_STEPS, size: "max" },
 );
 
-/** A plan whose steps may ask more than a review is shown of them, with titles as long as they may be. */
-export const wordyPlan = fc
-  .array(
-    fc.record({
-      title: fc.string({ minLength: 1, maxLength: MAX_TITLE_CHARS }),
-      instructions: fc.oneof(fc.string({ minLength: 1, maxLength: 80 }), aroundTheCut),
+const lengthsAroundTheReviewLimit = fc
+  .record({
+    others: fc.array(fc.integer({ min: 1, max: 1_000 }), {
+      minLength: 1,
+      maxLength: MAX_STEPS - 1,
+      size: "max",
     }),
-    { minLength: 1, maxLength: 4 },
-  )
-  .map((steps) => PlanSchema.parse(steps));
+    overTheLimit: fc.integer({ min: -1, max: 1 }),
+  })
+  .map(({ others, overTheLimit }) => {
+    const inOthers = others.reduce((sum, length) => sum + length, 0);
+    return [...others, MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS + overTheLimit - inOthers];
+  });
+
+export const instructionLengthsOfWordyPlan = fc.oneof(
+  lengthsOfShortAndLongSteps,
+  lengthsAroundTheReviewLimit,
+);
 
 /** A policy with the defaults, and a runtime that exists only in tests. */
 export const TEST_POLICY = PolicySchema.parse({ routes: { implement: { runtime: "scripted" } } });

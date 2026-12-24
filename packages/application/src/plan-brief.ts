@@ -1,4 +1,4 @@
-import { MAX_REVIEWED_INSTRUCTIONS_CHARS, MAX_STEPS } from "@boros/kernel";
+import { MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS, MAX_STEPS } from "@boros/kernel";
 import { commandsOf } from "./brief.ts";
 import type { GateSpec } from "./project.ts";
 
@@ -24,7 +24,7 @@ const MAP =
 /** What the planner cannot see from here: what a stream holds, and who reads a step and what of it. */
 const READERS = [
   `A stream holds ${MAX_STEPS} steps at most: a longer plan is refused, and work that needs more is more than one stream.`,
-  `A reviewer is shown the start of a long step, its first ${MAX_REVIEWED_INSTRUCTIONS_CHARS} characters, so put early in its instructions whatever must hold in review.`,
+  `A reviewer is shown a plan whole up to ${MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS} characters of instructions in all; in a longer one the longest steps lose their end, so put early in the instructions of a step whatever must hold in review.`,
   "Whoever carries out a step is shown the request, as the goal of the whole work, and that step: not the other steps of the plan.",
 ].join("\n");
 

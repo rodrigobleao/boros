@@ -1,8 +1,9 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
+import { MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS, MAX_STEPS } from "../work/plan.ts";
 import { assess, type Change, type Risk, type Tier, TierSchema } from "../work/risk.ts";
-import { letInPolicy, policy, TEST_POLICY } from "./arbitraries.ts";
+import { instructionLengthsOfWordyPlan, letInPolicy, policy, TEST_POLICY } from "./arbitraries.ts";
 import { atItsLimits } from "./limits.ts";
 import { NAMED_CHANGES } from "./telling.ts";
 import { CHANGES } from "./walk.ts";
@@ -107,5 +108,32 @@ describe("the policies under which a change is let in", () => {
         expect(maxAttemptsPerStep).toBeGreaterThan(1);
       }),
     );
+  });
+});
+
+describe("the lengths of the instructions of a plan that a property draws", () => {
+  const isShort = (length: number) => length <= 80;
+  const isLong = (length: number) => length > MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS / MAX_STEPS;
+  const lengthsOfPlans = fc.sample(instructionLengthsOfWordyPlan, { numRuns: 1_000, seed: 7 });
+
+  it("go from one step to as many as a plan may have", async () => {
+    const counts = (await lengthsOfPlans).map((lengths) => lengths.length);
+    expect(new Set(counts).size).toBe(MAX_STEPS);
+    expect(Math.min(...counts)).toBe(1);
+    expect(Math.max(...counts)).toBe(MAX_STEPS);
+  });
+
+  it("add up to far under what a review is shown, one less, as much, one more, and far over", async () => {
+    const overTheLimit = (await lengthsOfPlans).map(
+      (lengths) => lengths.reduce((sum, length) => sum + length, 0) - MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS,
+    );
+    expect(overTheLimit).toEqual(expect.arrayContaining([-1, 0, 1]));
+    expect(Math.min(...overTheLimit)).toBeLessThan(-MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS / 2);
+    expect(Math.max(...overTheLimit)).toBeGreaterThan(MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS);
+  });
+
+  it("mix short steps with long ones in one plan", async () => {
+    const mixed = (await lengthsOfPlans).filter((lengths) => lengths.some(isShort) && lengths.some(isLong));
+    expect(mixed.length).toBeGreaterThan(100);
   });
 });

@@ -56,7 +56,7 @@ describe("a request that says only what is wanted", () => {
         "Use as few steps as the work has.",
         [
           "A stream holds 20 steps at most: a longer plan is refused, and work that needs more is more than one stream.",
-          "A reviewer is shown the start of a long step, its first 2000 characters, so put early in its instructions whatever must hold in review.",
+          "A reviewer is shown a plan whole up to 20000 characters of instructions in all; in a longer one the longest steps lose their end, so put early in the instructions of a step whatever must hold in review.",
           "Whoever carries out a step is shown the request, as the goal of the whole work, and that step: not the other steps of the plan.",
         ].join("\n"),
         "Answer with the steps, in the order they are carried out, and with what you took for granted where the request did not say.",

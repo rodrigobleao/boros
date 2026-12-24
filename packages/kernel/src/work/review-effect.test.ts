@@ -1,7 +1,8 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
-import { TEST_POLICY, wordyPlan } from "../testing/arbitraries.ts";
+import { instructionLengthsOfWordyPlan, TEST_POLICY } from "../testing/arbitraries.ts";
+import { fullPlanOf, planWithInstructionsOfLengths } from "../testing/limits.ts";
 import {
   changed,
   effectsOfTurn,
@@ -17,7 +18,14 @@ import {
 } from "../testing/telling.ts";
 import { apply, CHANGES, commitNumber, instantAt } from "../testing/walk.ts";
 import { type Effect, EffectSchema } from "./effects.ts";
-import { MAX_ASSUMPTIONS, MAX_REVIEWED_INSTRUCTIONS_CHARS, type Plan, PlanSchema } from "./plan.ts";
+import {
+  MAX_ASSUMPTIONS,
+  MAX_INSTRUCTIONS_CHARS,
+  MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS,
+  MAX_STEPS,
+  type Plan,
+  PlanSchema,
+} from "./plan.ts";
 import { ABSENT, type StreamState } from "./state.ts";
 
 /** One attempt at a step, and a planner: a step that fails once has what is left of the plan planned again. */
@@ -52,43 +60,102 @@ function reviewOf(
   return effectsOfTurn(turn).find((effect) => effect.kind === "ReviewChange");
 }
 
-describe("the review of a change", () => {
-  it("is told the title and the instructions of each step, in the order of the plan, cut to what a review is shown", async () => {
+function stepsShownOf(plan: Plan) {
+  const review = reviewOf(planned(TEST_POLICY, plan), plan);
+  if (review?.kind !== "ReviewChange") throw new Error("The stream asked for no review.");
+  expect(EffectSchema.parse(review)).toEqual(review);
+  return review.steps.map(({ title, instructions = "", omittedChars }) => ({
+    title,
+    instructions,
+    ...(omittedChars === undefined ? {} : { omittedChars }),
+  }));
+}
+
+const sumOf = (lengths: readonly number[]) => lengths.reduce((sum, length) => sum + length, 0);
+
+function lengthsShownOf(...lengths: number[]): number[] {
+  return stepsShownOf(planWithInstructionsOfLengths(lengths)).map((step) => step.instructions.length);
+}
+
+type ShownStep = ReturnType<typeof stepsShownOf>[number];
+
+function expectStartOfStep(shown: ShownStep, { title, instructions }: Plan[number]): void {
+  const omittedChars = instructions.length - shown.instructions.length;
+  expect({ ...shown, instructions: instructions.startsWith(shown.instructions) }).toStrictEqual({
+    title,
+    instructions: true,
+    ...(omittedChars === 0 ? {} : { omittedChars }),
+  });
+}
+
+function expectLimitSharedBySteps(shown: readonly ShownStep[], lengths: readonly number[]): void {
+  const equalShare = Math.floor(MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS / lengths.length);
+  const lengthsShown = shown.map((step) => step.instructions.length);
+  const longestShown = Math.max(...lengthsShown);
+  expect(longestShown).toBeGreaterThanOrEqual(equalShare);
+  expect(lengthsShown).toEqual(lengths.map((length) => Math.min(length, longestShown)));
+  const cutSteps = shown.filter((step) => step.omittedChars !== undefined);
+  const unusedChars = MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS - sumOf(lengthsShown);
+  expect(unusedChars).toBeGreaterThanOrEqual(0);
+  expect(unusedChars).toBeLessThan(cutSteps.length);
+}
+
+describe("the review of a plan, short or long", () => {
+  it("is told the whole plan when its instructions fit the limit, and a share of it for each step when they do not", async () => {
     await fc.assert(
-      fc.property(wordyPlan, (plan) => {
-        const review = reviewOf(planned(TEST_POLICY, plan), plan);
-        expect(review).toMatchObject({ kind: "ReviewChange" });
-        if (review?.kind !== "ReviewChange") return;
-        expect(review.steps.map((step) => step.title)).toEqual(plan.map((step) => step.title));
-        review.steps.forEach((step, at) => {
-          const asked = plan[at]?.instructions ?? "";
-          expect(step.instructions?.length).toBe(Math.min(asked.length, MAX_REVIEWED_INSTRUCTIONS_CHARS));
-          expect(asked.startsWith(step.instructions ?? "")).toBe(true);
-          const cut = asked.length - MAX_REVIEWED_INSTRUCTIONS_CHARS;
-          if (cut > 0) expect(step.omittedChars).toBe(cut);
-          else expect(step).not.toHaveProperty("omittedChars");
-        });
-        expect(EffectSchema.parse(review)).toEqual(review);
+      fc.property(instructionLengthsOfWordyPlan, (lengths) => {
+        const plan = planWithInstructionsOfLengths(lengths);
+        const shown = stepsShownOf(plan);
+        expect(stepsShownOf(planWithInstructionsOfLengths(lengths))).toEqual(shown);
+        expect(shown).toHaveLength(plan.length);
+        for (const [index, step] of shown.entries()) expectStartOfStep(step, plan[index] ?? step);
+        if (sumOf(lengths) > MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS) expectLimitSharedBySteps(shown, lengths);
+        else expect(shown.map((step) => step.instructions.length)).toEqual(lengths);
       }),
     );
   });
 
-  it("is told longer instructions cut to exactly the limit, with how much was cut, and shorter ones whole", () => {
-    const longer = "a".repeat(MAX_REVIEWED_INSTRUCTIONS_CHARS + 1);
-    const asLong = "b".repeat(MAX_REVIEWED_INSTRUCTIONS_CHARS);
-    const plan = PlanSchema.parse([
-      { title: "Add the model", instructions: longer },
-      { title: "Add the endpoint", instructions: asLong },
-      { title: "Add the page", instructions: "Show the books." },
-    ]);
-    const review = reviewOf(planned(TEST_POLICY, plan), plan);
-    expect(review?.kind === "ReviewChange" ? review.steps : []).toEqual([
-      { title: "Add the model", instructions: "a".repeat(MAX_REVIEWED_INSTRUCTIONS_CHARS), omittedChars: 1 },
-      { title: "Add the endpoint", instructions: asLong },
-      { title: "Add the page", instructions: "Show the books." },
+  it("is told the whole of a plan of one step that asks as much as a step may", () => {
+    const [step] = fullPlanOf(1);
+    expect(step?.instructions).toHaveLength(MAX_INSTRUCTIONS_CHARS);
+    expect(stepsShownOf(fullPlanOf(1))).toStrictEqual([step]);
+  });
+
+  it("is told three steps of the median length of the log whole", () => {
+    const plan = planWithInstructionsOfLengths([3_610, 3_610, 3_610]);
+    expect(stepsShownOf(plan)).toStrictEqual([...plan]);
+  });
+
+  it("is told a plan as long as the limit whole, and one a character longer without the last of its longest step", () => {
+    const asLong = planWithInstructionsOfLengths([5_000, 12_000, 3_000]);
+    expect(stepsShownOf(asLong)).toStrictEqual([...asLong]);
+    const longer = planWithInstructionsOfLengths([5_000, 12_001, 3_000]);
+    const [first, longest, last] = longer;
+    const start = longest?.instructions.slice(0, 12_000);
+    expect(stepsShownOf(longer)).toStrictEqual([
+      first,
+      { title: "Step 1", instructions: start, omittedChars: 1 },
+      last,
     ]);
   });
 
+  it("is told the short steps of a long plan whole, while the long ones share what these leave", () => {
+    const lengths = [9_000, 100, 20_000, 400, 6_500, 8_000];
+    expect(lengthsShownOf(...lengths)).toEqual([4_875, 100, 4_875, 400, 4_875, 4_875]);
+  });
+
+  it("is told a step as long as its share whole, and what the division left goes to the longer ones", () => {
+    expect(lengthsShownOf(10_000, 6_666, 10_000)).toEqual([6_667, 6_666, 6_667]);
+  });
+
+  it("is told the same start of every step of the longest plan there may be", () => {
+    const shown = stepsShownOf(fullPlanOf(MAX_STEPS));
+    expect(shown.map((step) => step.instructions.length)).toEqual(Array(MAX_STEPS).fill(1_000));
+    expect(shown.map((step) => step.omittedChars)).toEqual(Array(MAX_STEPS).fill(19_000));
+  });
+});
+
+describe("the review of a change", () => {
   it("is told what the planner took for granted", () => {
     const review = reviewOf(plannedBy(TWO_STEPS, ["Prices are in cents."]), TWO_STEPS);
     expect(review).toMatchObject({ kind: "ReviewChange", assumptions: ["Prices are in cents."] });
@@ -170,12 +237,23 @@ describe("a review effect that was stored", () => {
     expect(EffectSchema.parse(told)).toEqual(told);
   });
 
-  it("holds no instructions longer than a review is shown", () => {
+  it("holds no step longer than a review is shown of a whole plan", () => {
     const step = (length: number) => ({ title: "Add the file", instructions: "x".repeat(length) });
-    const asLong = { ...stored, steps: [step(MAX_REVIEWED_INSTRUCTIONS_CHARS)] };
+    const asLong = { ...stored, steps: [step(MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS)] };
     expect(EffectSchema.parse(asLong)).toEqual({ ...asLong, assumptions: [] });
-    const longer = { ...stored, steps: [step(MAX_REVIEWED_INSTRUCTIONS_CHARS + 1)] };
+    const longer = { ...stored, steps: [step(MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS + 1)] };
     expect(EffectSchema.safeParse(longer).success).toBe(false);
+  });
+
+  it("is read back when its steps hold more in all than a review is shown of a plan now", () => {
+    const steps = Array.from({ length: MAX_STEPS }, (_, index) => ({
+      title: `Step ${index}`,
+      instructions: "x".repeat(2_000),
+      omittedChars: 1_610,
+    }));
+    const old = { ...stored, steps, assumptions: [] };
+    expect(sumOf(steps.map((step) => step.instructions.length))).toBe(40_000);
+    expect(EffectSchema.parse(old)).toEqual(old);
   });
 
   it("is read back with how much of the instructions of a step was cut", () => {

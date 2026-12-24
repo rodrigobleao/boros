@@ -8,11 +8,8 @@ export const MAX_TITLE_CHARS = 120;
 /** Room for a detailed step, and small enough to keep the first read of an agent cheap. */
 export const MAX_INSTRUCTIONS_CHARS = 20_000;
 
-/**
- * What a review is shown of the instructions of each step. A plan holds up to `MAX_STEPS` steps: this
- * keeps the whole brief small enough to read in one sitting, and still holds the sentences of a normal step.
- */
-export const MAX_REVIEWED_INSTRUCTIONS_CHARS = 2_000;
+// why: a plan of one step is shown to its reviewer whole, however much that step asks; held by "is told the whole of a plan of one step that asks as much as a step may"
+export const MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS = 20_000;
 
 /** An intent is one paragraph: the result wanted, why, and the constraints. */
 export const MAX_INTENT_CHARS = 2_000;

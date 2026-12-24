@@ -6,7 +6,8 @@ import {
   AssumptionsSchema,
   CommitIdSchema,
   IntentSchema,
-  MAX_REVIEWED_INSTRUCTIONS_CHARS,
+  MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS,
+  type Plan,
   type Step,
   TitleSchema,
 } from "./plan.ts";
@@ -24,8 +25,8 @@ const ReviewedStepSchema = z.preprocess(
   (raw) => (typeof raw === "string" ? { title: raw } : raw),
   z.object({
     title: TitleSchema,
-    instructions: z.string().min(1).max(MAX_REVIEWED_INSTRUCTIONS_CHARS).optional(),
-    /** How many characters of the instructions were cut off their end, when they were longer than a review is shown. */
+    instructions: z.string().min(1).max(MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS).optional(),
+    /** How many characters were cut off the end of the instructions, when the whole plan was longer than a review is shown. */
     omittedChars: z.number().int().positive().optional(),
   }),
 );
@@ -39,6 +40,7 @@ export const ReviewChangeSchema = z.object({
   route: RouteSchema,
   /** What the stream is for and what its steps asked, so the review reads the change against them. */
   intent: IntentSchema,
+  // why: a review stored when each step had a limit of its own may hold more than a whole plan is shown now, and one that is refused is never carried out; held by "is read back when its steps hold more in all than a review is shown of a plan now"
   steps: z.array(ReviewedStepSchema),
   /** What the planners took for granted where the intent did not say. A review asked for before kept none. */
   assumptions: AssumptionsSchema.default([]),
@@ -50,21 +52,37 @@ export const ReviewChangeSchema = z.object({
   notBefore: InstantSchema.optional(),
 });
 
-/** A step cut to what a review is shown, saying how much was cut, so the reviewer knows it does not see all of it. */
-function reviewed({ title, instructions }: Step): z.infer<typeof ReviewedStepSchema> {
-  const omittedChars = instructions.length - MAX_REVIEWED_INSTRUCTIONS_CHARS;
+type ReviewedStep = z.infer<typeof ReviewedStepSchema>;
+
+function mostCharsShownOfEachStep(plan: Plan): number {
+  const shortestFirst = plan.map(({ instructions }) => instructions.length).sort((one, other) => one - other);
+  let charsLeft = MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS;
+  for (const [index, length] of shortestFirst.entries()) {
+    const share = Math.floor(charsLeft / (shortestFirst.length - index));
+    if (length > share) return share;
+    charsLeft -= length;
+  }
+  return MAX_REVIEWED_PLAN_INSTRUCTIONS_CHARS;
+}
+
+function cutStepForReview({ title, instructions }: Step, mostChars: number): ReviewedStep {
+  const omittedChars = instructions.length - mostChars;
   return {
     title,
-    instructions: instructions.slice(0, MAX_REVIEWED_INSTRUCTIONS_CHARS),
+    instructions: instructions.slice(0, mostChars),
     ...(omittedChars > 0 ? { omittedChars } : {}),
   };
+}
+
+function fitPlanForReview(plan: Plan): ReviewedStep[] {
+  const mostChars = mostCharsShownOfEachStep(plan);
+  return plan.map((step) => cutStepForReview(step, mostChars));
 }
 
 /** A review that was put off waits for the instant its runtime gave. */
 export function review(after: StreamState): Wanted[] {
   if (after.status !== "reviewing") return [];
   const { head, tier, reviewer, intent, plan, assumptions, reviewRound, hold, judges, flaked } = after;
-  const steps = plan.map(reviewed);
   const wanted: Wanted = {
     kind: "ReviewChange",
     head,
@@ -72,7 +90,7 @@ export function review(after: StreamState): Wanted[] {
     tier,
     route: reviewer,
     intent,
-    steps,
+    steps: fitPlanForReview(plan),
     assumptions: [...assumptions],
     ...(judges ? { judges } : {}),
     ...(flaked ? { flaked } : {}),

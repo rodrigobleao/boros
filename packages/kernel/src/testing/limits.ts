@@ -63,6 +63,17 @@ export function fullPlanOf(steps: number): Plan {
   );
 }
 
+const COUNTING_TEXT = every(MAX_INSTRUCTIONS_CHARS, (index) => ` ${index}`).join("");
+
+export function planWithInstructionsOfLengths(lengths: readonly number[]): Plan {
+  return PlanSchema.parse(
+    lengths.map((length, index) => ({
+      title: `Step ${index}`,
+      instructions: `${index}:${COUNTING_TEXT}`.slice(0, length),
+    })),
+  );
+}
+
 /** The address with a question that makes it as long as the log keeps. Another address stays another. */
 function fullPlace(place: Place): Place {
   const asked = `${place.address}?`;

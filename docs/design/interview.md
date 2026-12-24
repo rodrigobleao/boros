@@ -77,7 +77,7 @@ Checks 1 to 3 refuse; checks 4 and 5 mark.
 - The text is `packages/cli/skills/interview.md`, the field is `Skills.interview` (`ports.ts:292`), and `boros doctor` names the file in `OWN_FILES` (`packages/cli/src/doctor-machine.ts:69`); `doctor-runtimes.ts:13`, beside it, already walks every route the policy gains.
 - Its brief holds, in this order: the frame, which says to answer in English and to ask nothing; how to read the trunk at the commit; the guide as the trunk has it; the streams that are open and what entered lately, by title and state; the command, as data; the earlier answer, as data, when the command corrects one; the text; what to answer.
 - The command and an earlier answer are handed over each under a line that says it is data, in the form of `printedBy` of `#2104` (`docs/design/agent-texts.md`), with what a person cannot see taken out by `harmless` (`docs/design/exits.md`), when those are in the trunk; `#1918` waits for neither.
-- The brief never passes 40,000 characters (`run-contract.ts:23`): the command, the text and an earlier answer go whole, and the guide is cut to the room left, with a sentence on how to read the rest.
+- The brief never passes 40,000 characters, half of what a run request takes (`run-contract.ts:23`): the command, the text and an earlier answer go whole, and the guide is cut to the room left, with a sentence on how to read the rest.
 - A command of more than 4,000 characters is refused before any run.
 - An interview leaves no stream, no effect and no timer, and holds no place of the policy; when its runtime takes no work, the command says until when, and ends.
 
