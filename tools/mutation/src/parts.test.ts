@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { trying } from "./testing/tried.ts";
 
-const { after, close } = trying();
+const { tried, after, close } = trying();
 afterAll(close);
 
 describe("a statement", () => {
@@ -75,5 +75,58 @@ describe("an entry of a list", () => {
 
   it("is not what takes a list apart", () => {
     expect(after("const [a, b] = x;")).toEqual([]);
+  });
+});
+
+describe("a case of a switch", () => {
+  it("is left out with its body", () => {
+    const code = 'switch (a) {\n  case "one":\n    return first();\n  case "two":\n    return second();\n}';
+    expect(after(code, "case")).toEqual([
+      'switch (a) {\n  \n  case "two":\n    return second();\n}',
+      'switch (a) {\n  case "one":\n    return first();\n  \n}',
+    ]);
+  });
+
+  it("that shares its body with other labels is left out whole, and each label alone", () => {
+    const code =
+      'switch (a) {\n  case "one":\n  case "two":\n    return both();\n  case "three":\n    return third();\n}';
+    expect(after(code, "case")).toEqual([
+      'switch (a) {\n  \n  case "three":\n    return third();\n}',
+      'switch (a) {\n  \n  case "two":\n    return both();\n  case "three":\n    return third();\n}',
+      'switch (a) {\n  case "one":\n  \n    return both();\n  case "three":\n    return third();\n}',
+      'switch (a) {\n  case "one":\n  case "two":\n    return both();\n  \n}',
+    ]);
+  });
+
+  it("is named for what is left out, on the line of its first label", () => {
+    const code = 'switch (a) {\n  case "one":\n  case "two":\n    return both();\n}';
+    expect(tried(code, [2]).map((mutant) => `${mutant.line} ${mutant.kind} ${mutant.shown}`)).toEqual([
+      '2 case `case "one": case "two": return both();` left out',
+      '2 case `case "one":` left out of the labels that share a body',
+      '2 text the text "one" emptied',
+    ]);
+    expect(tried(code, [3]).map((mutant) => mutant.shown)).toEqual([
+      '`case "two":` left out of the labels that share a body',
+      'the text "two" emptied',
+    ]);
+  });
+
+  it("stays when default takes its body too, since a label beside default changes nothing", () => {
+    const sharing =
+      'switch (a) {\n  case "one":\n  default:\n  case "two":\n    return any();\n  case "three":\n    return third();\n}';
+    expect(after(sharing, "case")).toEqual([
+      'switch (a) {\n  case "one":\n  default:\n  case "two":\n    return any();\n  \n}',
+    ]);
+    const before =
+      'switch (a) {\n  case "one":\n  default:\n    return any();\n  case "two":\n    return second();\n}';
+    expect(after(before, "case")).toEqual([
+      'switch (a) {\n  case "one":\n  default:\n    return any();\n  \n}',
+    ]);
+  });
+
+  it("is not tried when it has no body, at the end of the switch, where it changes nothing", () => {
+    expect(after('switch (a) {\n  case "one":\n    first();\n    break;\n  case "two":\n}', "case")).toEqual([
+      'switch (a) {\n  \n  case "two":\n}',
+    ]);
   });
 });

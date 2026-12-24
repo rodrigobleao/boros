@@ -1,7 +1,7 @@
 import { isBlock, isFunctionLikeDeclaration, isTypeNode, type Node, SyntaxKind } from "typescript/ast";
 import { booleans, conditions, negations, signs } from "./decisions.ts";
 import { MODULE, type Mutant, type Operator } from "./mutant.ts";
-import { elements, fields, handedOver, statements } from "./parts.ts";
+import { cases, elements, fields, handedOver, statements } from "./parts.ts";
 import { lineOf, type Source, startOf } from "./source.ts";
 import { texts } from "./texts.ts";
 
@@ -11,6 +11,7 @@ const OPERATORS: readonly Operator[] = [
   handedOver,
   fields,
   elements,
+  cases,
   conditions,
   signs,
   negations,
