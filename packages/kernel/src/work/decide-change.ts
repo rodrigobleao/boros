@@ -1,8 +1,9 @@
-import { type Policy, reviewerOf } from "../policy/policy.ts";
+import type { Policy } from "../policy/policy.ts";
 import type { Held } from "../policy/request.ts";
+import { reviewerOf, reviewRoutingOf } from "../policy/routing.ts";
 import { accept } from "../shared/result.ts";
 import { askedAgain } from "./decide-step.ts";
-import { type CommandOf, type Decision, reject, type StateIn } from "./decision.ts";
+import { type CommandOf, type Decision, heldBy, movedBy, reject, type StateIn } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
 import { climb } from "./ladder.ts";
 import { MAX_SUMMARY_CHARS } from "./plan.ts";
@@ -107,8 +108,9 @@ export function onReviewReport(
         ...afterNoVerdict(state, policy),
       ]);
     case "postponed": {
-      const { until, why } = outcome;
-      return accept([{ type: "ReviewPostponed", round, runtime: state.reviewer.runtime, until, why, usage }]);
+      const held = heldBy(state.reviewer, outcome);
+      const moved = movedBy({ asked: state.reviewer, ...state }, reviewRoutingOf(policy).whileHeld, held);
+      return accept([{ type: "ReviewPostponed", round, ...held, ...moved, usage }]);
     }
   }
 }

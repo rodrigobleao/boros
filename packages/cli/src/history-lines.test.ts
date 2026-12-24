@@ -21,6 +21,15 @@ function outputShown(type: string, detail: string): string[] {
   return historyLines(listed([{ type, purpose: "step", gate: "test", detail }])).slice(1);
 }
 
+const reviewPostponed = {
+  type: "ReviewPostponed",
+  round: 1,
+  runtime: "claude",
+  until: UNTIL_MS,
+  why: "no\nquota",
+  usage: USAGE,
+};
+
 const assessed = { type: "ChangeAssessed", head: COMMIT, tier: "T0", because: "It changes\nonly documents." };
 
 describe("what each kind of event says in the history of a stream", () => {
@@ -29,6 +38,11 @@ describe("what each kind of event says in the history of a stream", () => {
       "planning that starts, and who plans",
       { type: "PlanningStarted", route: OPUS },
       "planning started by claude opus high",
+    ],
+    [
+      "planning on the route used while its own is held, and the held route it stands in for",
+      { type: "PlanningStarted", route: SONNET, standsInFor: OPUS },
+      "planning started by claude sonnet medium fast, in place of claude opus high, which was held",
     ],
     [
       "planning that gave no plan, and why",
@@ -55,6 +69,11 @@ describe("what each kind of event says in the history of a stream", () => {
       "a run that starts, and everything of who runs it",
       { type: "RunStarted", step: 0, attempt: 1, route: SONNET },
       "run started, step 1, attempt 1, by claude sonnet medium fast",
+    ],
+    [
+      "a run on the route used while its own is held, and the held route it stands in for",
+      { type: "RunStarted", step: 0, attempt: 1, route: SONNET, standsInFor: OPUS },
+      "run started, step 1, attempt 1, by claude sonnet medium fast, in place of claude opus high, which was held",
     ],
     [
       "a run that succeeded, and what it says it did",
@@ -172,14 +191,7 @@ describe("what each kind of event says in the history of a stream", () => {
     ],
     [
       "a review that was put off",
-      {
-        type: "ReviewPostponed",
-        round: 1,
-        runtime: "claude",
-        until: UNTIL_MS,
-        why: "no\nquota",
-        usage: USAGE,
-      },
+      reviewPostponed,
       `review postponed, round 1, claude until ${UNTIL}: no quota${CONSUMED}`,
     ],
     ["a stream that was rebased", { type: "StreamRebased", head: COMMIT }, "stream rebased to 0123456789"],

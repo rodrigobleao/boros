@@ -19,6 +19,7 @@ import {
   MAX_TITLE_CHARS,
   PlanSchema,
 } from "../work/plan.ts";
+import type { Hold } from "../work/state.ts";
 
 /** Generators of valid kernel values for property tests. Each one goes through the real schema. */
 
@@ -104,26 +105,57 @@ export const TEST_POLICY = PolicySchema.parse({ routes: { implement: { runtime: 
  */
 export const NO_REPLAN_POLICY = PolicySchema.parse({ ...TEST_POLICY, replan: { times: 0 } });
 
-export const route = fc.record({
-  runtime: fc.constantFrom("scripted", "claude"),
-  model: fc.constantFrom("small", "large"),
-});
+/** The runtimes and models that the routes of a generated policy name. A route may name no model. */
+export const RUNTIMES = ["scripted", "claude"] as const;
+export const MODELS = ["small", "large"] as const;
+
+export const route = fc.record(
+  { runtime: fc.constantFrom(...RUNTIMES), model: fc.constantFrom(...MODELS) },
+  { requiredKeys: ["runtime"] },
+);
+
+/**
+ * A route of a policy: with or without a route of its own to use while it is held, which may be
+ * another model of the same runtime, another runtime, or even the same route.
+ */
+export const policyRoute = fc.record(
+  {
+    runtime: fc.constantFrom(...RUNTIMES),
+    model: fc.constantFrom(...MODELS),
+    whileHeld: route,
+  },
+  { requiredKeys: ["runtime"] },
+);
+
+/**
+ * A runtime that refused work until an instant of the first half minute: for the whole runtime, or
+ * for one of its models alone.
+ */
+export const hold: fc.Arbitrary<Hold> = fc.record(
+  {
+    runtime: fc.constantFrom(...RUNTIMES),
+    model: fc.constantFrom(...MODELS),
+    until: fc.nat({ max: 30 }).map((seconds) => InstantSchema.parse(seconds * 1_000)),
+    why: fc.constant("out of quota"),
+  },
+  { requiredKeys: ["runtime", "until", "why"] },
+);
 
 /** Budgets small enough for a walk to reach them: the runs of a walk cost up to a few dollars each. */
 const tier = fc.constantFrom("T0", "T1", "T2", "T3");
 
 /**
  * Routes with and without a planner, a reviewer and the rungs of the ladder of their own, as an
- * owner may or may not name them.
+ * owner may or may not name them, each with or without a route to use while it is held.
  */
 const routes = fc.record(
   {
-    implement: route,
-    plan: route,
-    review: route,
-    rescue: route,
-    diagnose: route,
-    compete: fc.array(route, { maxLength: 3 }),
+    implement: policyRoute,
+    plan: policyRoute,
+    review: policyRoute,
+    rescue: policyRoute,
+    diagnose: policyRoute,
+    compete: fc.array(policyRoute, { maxLength: 3 }),
   },
   { requiredKeys: ["implement"] },
 );

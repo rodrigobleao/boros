@@ -17,9 +17,15 @@ some paths and not in others.
 - A runtime that cannot take work ends the run as `postponed`, with the instant it takes work again when
   it knows it. That is not a failure: the attempt is not spent, and the next run of the step goes on
   from what the postponed one left.
-- The stream that was refused holds the runtime until that instant. The scheduler starts nothing on a
-  runtime that any stream holds. So a runtime is asked again once, at the instant it gave, and not once
-  per waiting stream.
+- The stream that was refused holds the runtime until that instant, or only the model it asked when
+  the runtime refused for the limit of that model. The scheduler starts nothing on a runtime, or on a
+  model of a runtime, that any stream holds. So a runtime is asked again once, at the instant it gave,
+  and not once per waiting stream.
+- A route of the policy may name, in `whileHeld`, one other route to use while it is held. The work of
+  that role then goes there, and the event that starts it, or that moves an ask there, names the held
+  route it stands in for. When both are held, the work waits for the first of the two to take work
+  again. A role that names none waits for its own route. A stream that went on without its route still
+  tells the scheduler of that hold until its instant passes.
 - There is one rule about low quota: none. boros works until a runtime refuses, and waits for exactly
   what the runtime said. When it said nothing, it asks again after an interval set in policy.
 - The budget of a stream is a rule of the kernel: when a run would be needed and the stream has spent

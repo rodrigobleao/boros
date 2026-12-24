@@ -1,4 +1,6 @@
 import type { Policy } from "../policy/policy.ts";
+import { holdsInForce } from "../scheduling/schedule.ts";
+import { StreamIdSchema } from "../shared/ids.ts";
 import { InstantSchema } from "../shared/instant.ts";
 import type { StreamCommand } from "../work/commands.ts";
 import { decide } from "../work/decide.ts";
@@ -40,6 +42,21 @@ export function usageAt(turn: number): RunUsage {
 /** Each turn of a walk is one second, so a postponement of a few turns ends inside the walk. */
 export function instantAt(turn: number) {
   return InstantSchema.parse(turn * 1_000);
+}
+
+/**
+ * A runtime that could not take the work until three turns later. Two refusals in three name a
+ * model, one of those that the routes of a generated policy name, so a walk is held for the whole
+ * runtime, for the model it asked, and for a model it did not ask.
+ */
+function postponedAt(turn: number) {
+  const model = [undefined, "small", "large"][turn % 3];
+  return {
+    kind: "postponed",
+    until: instantAt(turn + 3),
+    why: "out of quota",
+    ...(model === undefined ? {} : { model }),
+  } as const;
 }
 
 /** What gates that refuse the work say, different at each turn so that one refusal is told from another. */
@@ -96,12 +113,22 @@ const SOME_PLAN: Plan = [{ title: "Do the work", instructions: "Do it." }];
 /** What a planner could send back, for the first plan of a stream or for a new plan of what is left. */
 function plannings(ask: number, turn: number, plan: Plan): StreamCommand[] {
   const told = { type: "ReportPlan", ask, usage: usageAt(turn) } as const;
-  const until = instantAt(turn + 3);
   return [
     { ...told, outcome: { kind: "planned", plan, assumptions: ["The price is in cents."] } },
     { ...told, outcome: { kind: "failed", why: "the planner gave no plan" } },
-    { ...told, outcome: { kind: "postponed", until, why: "out of quota" } },
+    { ...told, outcome: postponedAt(turn) },
   ];
+}
+
+const WALKED = StreamIdSchema.parse("walked");
+
+/**
+ * The go of the scheduler, as it gives it: with the holds that the stream knows and that are in
+ * force at the turn, the only stream that a walk has. Or with nothing, as an older one did.
+ */
+function starts(state: StreamState, turn: number): StreamCommand[] {
+  const held = holdsInForce([{ id: WALKED, state }], instantAt(turn));
+  return [{ type: "StartWork", held }, { type: "StartWork" }];
 }
 
 /** The reports that whatever the stream is waiting for could send back. `plan` is what a planner answers. */
@@ -110,26 +137,24 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
   switch (state.status) {
     case "queued":
     case "ready":
-      return [{ type: "StartWork" }];
+      return starts(state, turn);
     case "planning":
     case "replanning":
       return plannings(ask, turn, plan);
     case "running": {
       const ran = { type: "ReportRun", ask, usage: usageAt(turn) } as const;
-      const until = instantAt(turn + 3);
       return [
         { ...ran, outcome: { kind: "succeeded", summary: "done" }, session: `session-${turn}` },
         { ...ran, outcome: { kind: "failed", why: "the agent gave up" } },
-        { ...ran, outcome: { kind: "postponed", until, why: "out of quota" }, session: `session-${turn}` },
+        { ...ran, outcome: postponedAt(turn), session: `session-${turn}` },
       ];
     }
     case "diagnosing": {
       const told = { type: "ReportDiagnosis", ask, usage: usageAt(turn) } as const;
-      const until = instantAt(turn + 3);
       return [
         { ...told, outcome: { kind: "diagnosed", ...DIAGNOSIS } },
         { ...told, outcome: { kind: "failed", why: "the diagnosis gave no cause" } },
-        { ...told, outcome: { kind: "postponed", until, why: "out of quota" } },
+        { ...told, outcome: postponedAt(turn) },
       ];
     }
     case "verifying":
@@ -148,7 +173,7 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
         { ...reviewed, outcome: { kind: "approved" } },
         { ...reviewed, outcome: { kind: "rejected", findings: [FINDING] } },
         { ...reviewed, outcome: { kind: "failed", why: "the reviewer gave no verdict" } },
-        { ...reviewed, outcome: { kind: "postponed", until: instantAt(turn + 3), why: "out of quota" } },
+        { ...reviewed, outcome: postponedAt(turn) },
       ];
     }
     case "stopping":

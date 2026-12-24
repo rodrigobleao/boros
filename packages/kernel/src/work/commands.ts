@@ -16,9 +16,24 @@ import {
   DiagnosisSchema,
   FindingsSchema,
   GateFailureSchema,
+  HoldSchema,
+  ModelNameSchema,
   RunUsageSchema,
   SessionRefSchema,
 } from "./run.ts";
+
+/**
+ * A runtime that could not take the work now, as when its quota is used up, until the instant it
+ * gave. `model` says that the runtime refused for the limit of that one model alone, and its other
+ * models still take work. Without it, the whole runtime refused.
+ */
+const PostponedSchema = z.object({
+  kind: z.literal("postponed"),
+  until: InstantSchema,
+  why: SummarySchema,
+  model: ModelNameSchema.optional(),
+});
+export type Postponed = z.infer<typeof PostponedSchema>;
 
 /**
  * How a run ended. `postponed` is not a failure: the runtime could not take the work now, as when
@@ -27,7 +42,7 @@ import {
 const RunOutcomeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("succeeded"), summary: SummarySchema }),
   z.object({ kind: z.literal("failed"), why: SummarySchema }),
-  z.object({ kind: z.literal("postponed"), until: InstantSchema, why: SummarySchema }),
+  PostponedSchema,
 ]);
 export type RunOutcome = z.infer<typeof RunOutcomeSchema>;
 
@@ -63,7 +78,7 @@ const ReviewOutcomeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("approved") }),
   z.object({ kind: z.literal("rejected"), findings: FindingsSchema }),
   z.object({ kind: z.literal("failed"), why: SummarySchema }),
-  z.object({ kind: z.literal("postponed"), until: InstantSchema, why: SummarySchema }),
+  PostponedSchema,
 ]);
 export type ReviewOutcome = z.infer<typeof ReviewOutcomeSchema>;
 
@@ -74,7 +89,7 @@ export type ReviewOutcome = z.infer<typeof ReviewOutcomeSchema>;
 const PlanningOutcomeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("planned"), plan: PlanSchema, assumptions: AssumptionsSchema.default([]) }),
   z.object({ kind: z.literal("failed"), why: SummarySchema }),
-  z.object({ kind: z.literal("postponed"), until: InstantSchema, why: SummarySchema }),
+  PostponedSchema,
 ]);
 export type PlanningOutcome = z.infer<typeof PlanningOutcomeSchema>;
 
@@ -85,9 +100,16 @@ export type PlanningOutcome = z.infer<typeof PlanningOutcomeSchema>;
 const DiagnosisOutcomeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("diagnosed"), ...DiagnosisSchema.shape }),
   z.object({ kind: z.literal("failed"), why: SummarySchema }),
-  z.object({ kind: z.literal("postponed"), until: InstantSchema, why: SummarySchema }),
+  PostponedSchema,
 ]);
 export type DiagnosisOutcome = z.infer<typeof DiagnosisOutcomeSchema>;
+
+/**
+ * What the scheduler saw when it chose to start a stream: every hold of a runtime, or of one model
+ * of it, that was in force at that instant. With it the stream starts on the route that the
+ * scheduler found free. Without it, the stream starts on the own route of its role.
+ */
+const HeldSeenSchema = z.array(HoldSchema);
 
 /** What every report says first: which ask of the stream it answers. */
 const answering = { ask: AskSchema };
@@ -99,7 +121,8 @@ const answering = { ask: AskSchema };
  * Either may say up to which tier its change enters the trunk by itself: what the owner says of
  * that one task, when asking. Left out, the policy says it. A request that was asked in a place
  * outside boros, such as an issue, says where.
- * `StartWork` comes from the scheduler, and the reports from whatever carried out an effect.
+ * `StartWork` comes from the scheduler, with the holds it saw, and the reports from whatever
+ * carried out an effect.
  * `ReportPlan` answers the planning of a stream and also a new plan of what is left of one.
  *
  * The last three come from whoever answers for the work, at the moment they choose: boros never
@@ -125,7 +148,7 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
     plan: PlanSchema,
     autonomy: TierSchema.optional(),
   }),
-  z.object({ type: z.literal("StartWork") }),
+  z.object({ type: z.literal("StartWork"), held: HeldSeenSchema.optional() }),
   z.object({
     type: z.literal("ReportPlan"),
     ...answering,

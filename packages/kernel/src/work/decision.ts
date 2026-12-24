@@ -1,9 +1,11 @@
 import { type Policy, streamBudgetMicroUsd } from "../policy/policy.ts";
 import { type Result, refuse } from "../shared/result.ts";
 import { MICRO_USD_PER_USD } from "../shared/units.ts";
-import type { StreamCommand } from "./commands.ts";
+import type { Postponed, StreamCommand } from "./commands.ts";
 import type { StreamEvent } from "./events.ts";
-import type { StreamState, StreamStatus } from "./state.ts";
+import { movedAfter, remembered, type Start } from "./held.ts";
+import type { Route } from "./run.ts";
+import type { Hold, StreamState, StreamStatus } from "./state.ts";
 
 /** What the rules of a stream share, whatever the part of its life they decide about. */
 
@@ -52,4 +54,38 @@ export function parkedForBudget(spentMicroUsd: number, policy: Policy): StreamEv
   if (spentMicroUsd < budget) return [];
   const detail = `The stream spent ${dollars(spentMicroUsd)} of the ${dollars(budget)} it may spend.`;
   return [{ type: "StreamParked", reason: "budget_exhausted", detail }];
+}
+
+/**
+ * What the event of work put off says of who could not take it. The model goes in only when it is
+ * the model of the route that was asked. A refusal that names another one says nothing sure of the
+ * route that was asked, so the whole runtime waits, as it does for a refusal that names none.
+ */
+export function heldBy(route: Route, outcome: Postponed): Hold {
+  const { until, why, model } = outcome;
+  const ofTheRoute = model !== undefined && model === route.model;
+  return { runtime: route.runtime, ...(ofTheRoute ? { model } : {}), until, why };
+}
+
+/**
+ * Who a rung or a review asked, the route that one stood in for, and the holds that the stream
+ * keeps aside. The hold that the ask waited for is not needed: it is of the route that was refused
+ * again, and the refusal ends later.
+ */
+type Asked = {
+  readonly asked: Route;
+  readonly standsInFor: Route | undefined;
+  readonly otherHolds: readonly Hold[];
+};
+
+/**
+ * What the event of an ask put off says of where the next ask goes, when that is not the route
+ * that refused it: the other route of its role, or back to its own. See `movedAfter`. `whileHeld`
+ * is the route that the role names to use while its own is held.
+ */
+export function movedBy(asking: Asked, whileHeld: Route | undefined, refused: Hold): { movesTo?: Start } {
+  const { asked, standsInFor, otherHolds } = asking;
+  const known = remembered(otherHolds, refused);
+  const movesTo = movedAfter(asked, standsInFor, whileHeld, known);
+  return movesTo === undefined ? {} : { movesTo };
 }

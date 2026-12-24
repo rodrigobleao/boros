@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { InstantSchema } from "../shared/instant.ts";
 import { PlaceSchema } from "./place.ts";
 import {
   AssumptionsSchema,
@@ -19,8 +18,8 @@ import {
   FeedbackSchema,
   FindingsSchema,
   GateFailureSchema,
+  HoldSchema,
   RouteSchema,
-  RuntimeNameSchema,
   RunUsageSchema,
   SessionRefSchema,
 } from "./run.ts";
@@ -32,6 +31,28 @@ const ranFields = {
   usage: RunUsageSchema,
   session: SessionRefSchema.optional(),
 };
+
+/**
+ * What every event about work that a runtime could not take says: which runtime, until when and
+ * what it said. With `model`, only that model of the runtime is held, and it is the model of the
+ * route that was asked. Without it, as in every log written before models were held apart, the
+ * whole runtime is.
+ */
+const heldFields = HoldSchema.shape;
+
+/**
+ * Said by an event that starts work on the route that its role names to use while its own route is
+ * held: the own route, which this one stands in for. Absent, as in every log written before a route
+ * could stand in for another, the route ran as its own.
+ */
+const standsInFor = RouteSchema.optional();
+
+/**
+ * Said by the event of an ask put off that sends the next ask to the other route of its role: the
+ * route asked next, and the own route that it stands in for, absent when the ask goes back to its
+ * own. Absent, the next ask goes to the route that was refused, once its hold ends.
+ */
+const movesTo = z.object({ route: RouteSchema, standsInFor }).optional();
 
 /**
  * Everything that can happen to a stream. Events are facts: they are recorded once, never changed,
@@ -48,13 +69,11 @@ export const StreamEventSchema = z.discriminatedUnion("type", [
     /** Where the request was asked, when that was a place outside boros, such as an issue. */
     askedIn: PlaceSchema.optional(),
   }),
-  z.object({ type: z.literal("PlanningStarted"), route: RouteSchema }),
+  z.object({ type: z.literal("PlanningStarted"), route: RouteSchema, standsInFor }),
   z.object({ type: z.literal("PlanningFailed"), why: SummarySchema, usage: RunUsageSchema }),
   z.object({
     type: z.literal("PlanningPostponed"),
-    runtime: RuntimeNameSchema,
-    until: InstantSchema,
-    why: SummarySchema,
+    ...heldFields,
     usage: RunUsageSchema,
   }),
   z.object({
@@ -73,15 +92,14 @@ export const StreamEventSchema = z.discriminatedUnion("type", [
     step: StepIndexSchema,
     attempt: AttemptSchema,
     route: RouteSchema,
+    standsInFor,
   }),
   z.object({ type: z.literal("RunSucceeded"), ...ranFields, summary: SummarySchema }),
   z.object({ type: z.literal("RunFailed"), ...ranFields, why: SummarySchema }),
   z.object({
     type: z.literal("RunPostponed"),
     ...ranFields,
-    runtime: RuntimeNameSchema,
-    until: InstantSchema,
-    why: SummarySchema,
+    ...heldFields,
   }),
   z.object({ type: z.literal("GatesPassed"), purpose: GatePurposeSchema }),
   z.object({ type: z.literal("GatesFailed"), purpose: GatePurposeSchema, ...GateFailureSchema.shape }),
@@ -125,9 +143,8 @@ export const StreamEventSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("DiagnosisPostponed"),
     step: StepIndexSchema,
-    runtime: RuntimeNameSchema,
-    until: InstantSchema,
-    why: SummarySchema,
+    ...heldFields,
+    movesTo,
     usage: RunUsageSchema,
   }),
   /** Nothing finished the step, and a new plan is asked for it and for every step after it. */
@@ -148,9 +165,8 @@ export const StreamEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ReplanningFailed"), why: SummarySchema, usage: RunUsageSchema }),
   z.object({
     type: z.literal("ReplanningPostponed"),
-    runtime: RuntimeNameSchema,
-    until: InstantSchema,
-    why: SummarySchema,
+    ...heldFields,
+    movesTo,
     usage: RunUsageSchema,
   }),
   z.object({ type: z.literal("StepSealed"), step: StepIndexSchema, commit: CommitIdSchema }),
@@ -182,9 +198,8 @@ export const StreamEventSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("ReviewPostponed"),
     round: z.number().int().positive(),
-    runtime: RuntimeNameSchema,
-    until: InstantSchema,
-    why: SummarySchema,
+    ...heldFields,
+    movesTo,
     usage: RunUsageSchema,
   }),
   z.object({ type: z.literal("StreamRebased"), head: CommitIdSchema }),

@@ -162,7 +162,10 @@ export type SealLabel = {
   readonly step: number;
   readonly attempt: number;
   readonly title: string;
-  /** Who did the work, for the record that the commit carries: the runtime and its model. */
+  /**
+   * Who did the work, for the record that the commit carries: the runtime and its model, and the
+   * held route that it stood in for, when the work went to the route used while its own was held.
+   */
   readonly madeBy?: string;
 };
 

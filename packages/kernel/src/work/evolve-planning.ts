@@ -1,0 +1,66 @@
+import { type EventOf, from, holdOf, inconsistent, isIn, keptAtStart } from "./evolution.ts";
+import { FIRST_ATTEMPT, FIRST_STEP, NOTHING_ASKED } from "./plan.ts";
+import type { StreamState } from "./state.ts";
+
+/** What becomes of a stream when it is planned: its planning starts, gives its steps, or gives none. */
+
+/**
+ * The planning of a stream starts, on the route of the planner or on the one that stands in for it.
+ * A stream that starts on that one keeps aside the hold it waited for.
+ */
+export function afterPlanningStarted(state: StreamState, event: EventOf<"PlanningStarted">): StreamState {
+  return from(state, "queued", event, (queued) => ({
+    status: "planning",
+    intent: queued.intent,
+    spentMicroUsd: queued.spentMicroUsd,
+    failures: queued.failures,
+    ask: queued.ask,
+    otherHolds: keptAtStart(queued, event.standsInFor),
+    route: event.route,
+  }));
+}
+
+/** The stream has its steps: the ones its author wrote, or the ones that boros planned from the intent. */
+export function afterPlanned(state: StreamState, event: EventOf<"StreamPlanned">): StreamState {
+  if (!isIn(state, "absent") && !isIn(state, "planning")) return inconsistent(state, event);
+  const planned = isIn(state, "planning") ? state : { spentMicroUsd: 0, ask: NOTHING_ASKED, otherHolds: [] };
+  return {
+    status: "ready",
+    intent: event.intent,
+    plan: event.plan,
+    assumptions: event.assumptions ?? [],
+    step: FIRST_STEP,
+    attempt: FIRST_ATTEMPT,
+    spentMicroUsd: planned.spentMicroUsd + (event.usage?.costMicroUsd ?? 0),
+    session: undefined,
+    feedback: undefined,
+    interrupted: false,
+    rescued: false,
+    reviewRound: 0,
+    flaked: undefined,
+    diagnosis: undefined,
+    contender: undefined,
+    startsClean: false,
+    replans: 0,
+    allSealed: false,
+    ask: planned.ask,
+    otherHolds: planned.otherHolds,
+    hold: undefined,
+  };
+}
+
+/** A planning that gave no plan, or that its runtime could not take, puts the stream back in the queue. */
+export function afterNoPlan(
+  state: StreamState,
+  event: EventOf<"PlanningFailed" | "PlanningPostponed">,
+): StreamState {
+  return from(state, "planning", event, ({ intent, spentMicroUsd, failures, ask, otherHolds }) => ({
+    status: "queued",
+    intent,
+    spentMicroUsd: spentMicroUsd + event.usage.costMicroUsd,
+    failures: event.type === "PlanningFailed" ? failures + 1 : failures,
+    ask,
+    otherHolds,
+    hold: event.type === "PlanningPostponed" ? holdOf(event) : undefined,
+  }));
+}

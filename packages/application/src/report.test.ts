@@ -157,6 +157,42 @@ describe("the report of the work of a project", () => {
     expect(report).toMatchObject({ merged: 1, gatesAskedAgain: 2, gateRefusalsNotRepeated: 2 });
   });
 
+  it("counts the sessions that ran on another route while their own was held, and none where no route names one", async () => {
+    const writer = { runtime: "fake", model: "the-writer" };
+    const standIn = { runtime: "fake", model: "the-stand-in" };
+    const until = InstantSchema.parse(60_000);
+    const refused = { kind: "postponed", why: "You've hit your limit", until, model: writer.model } as const;
+    const working = (policy: unknown) => {
+      const app = testApplication({ policy: PolicySchema.parse(policy), clock: handClock(1_000) });
+      // The writer is out of quota for the whole test, and any other model takes the work.
+      app.world.onRun = ({ route }) =>
+        route.model === writer.model ? refused : { kind: "succeeded", summary: "done" };
+      return app;
+    };
+    const waiting = working({ ...TEST_POLICY, routes: { implement: writer } });
+    await plan(waiting, id("waits"), twoSteps);
+    await runUntilIdle(waiting);
+    const going = working({ ...TEST_POLICY, routes: { implement: { ...writer, whileHeld: standIn } } });
+    await plan(going, id("goes-on"), twoSteps);
+    await runUntilIdle(going);
+    const ordinary = testApplication({});
+    await plan(ordinary, id("ordinary"), twoSteps);
+    await runUntilIdle(ordinary);
+
+    // Without a route to use meanwhile, the stream waits for the writer and no session runs anywhere else.
+    expect(reportOf(await historiesOf(waiting, "waits"))).toMatchObject({
+      merged: 0,
+      sessionsOnOtherRoute: 0,
+    });
+    // The first step is refused by the writer, and both steps are then run by the route that stands in.
+    const stoodIn = await historiesOf(going, "goes-on");
+    expect(reportOf(stoodIn)).toMatchObject({ merged: 1, sessionsOnOtherRoute: 2 });
+    const plain = await historiesOf(ordinary, "ordinary");
+    expect(reportOf(plain)).toMatchObject({ merged: 1, sessionsOnOtherRoute: 0 });
+    expect(reportOf([...stoodIn, ...plain, ...stoodIn]).sessionsOnOtherRoute).toBe(4);
+    expect(reportOf([]).sessionsOnOtherRoute).toBe(0);
+  });
+
   it("leaves out the streams that began before the time it is asked about", async () => {
     const clock = handClock(1_000);
     const app = testApplication({ clock });

@@ -6,8 +6,15 @@
 /** A refusal is one short sentence. A longer text that holds the sentence is the agent quoting it. */
 const MAX_REFUSAL_CHARS = 200;
 
-/** "You've hit your 5-hour limit · resets 4:50pm (America/Fortaleza)" */
-const LIMIT_REACHED = /^you(?:'|’)ve hit your [^·\n]*?limit\b[^\n]*$/i;
+/**
+ * "You've hit your 5-hour limit · resets 4:50pm (America/Fortaleza)". The words between "your" and
+ * "limit" say which limit: a window of time, or a model ("You've hit your Opus limit") when the plan
+ * holds one model while the others still take work.
+ */
+const LIMIT_REACHED = /^you(?:'|’)ve hit your ([^·\n]*?)limit\b[^\n]*$/i;
+
+/** A word of a limit that names a window of time, not a model: "5-hour", "weekly". */
+const WINDOW_OF_TIME = /^(?:\d+-(?:minute|hour|day|week)s?|hourly|daily|weekly|monthly)$/i;
 
 /**
  * A compaction that failed for quota wraps the refusal in its own complaint. The context did not
@@ -31,10 +38,41 @@ const NOT_ABOUT_THE_WORK: Readonly<Record<string, string>> = {
   cloud_credential_error: "The cloud credentials that Claude Code uses are not valid.",
 };
 
+/** The words that say which limit was hit, when the text is, as a whole, a refusal for quota. */
+function limitOf(text: string): string | undefined {
+  const sentence = text.trim().replace(FAILED_COMPACTION, "");
+  if (sentence.length > MAX_REFUSAL_CHARS) return undefined;
+  return LIMIT_REACHED.exec(sentence)?.[1];
+}
+
 /** Whether a text is, as a whole, the refusal of Claude Code for quota. */
 export function isQuotaRefusal(text: string): boolean {
-  const sentence = text.trim().replace(FAILED_COMPACTION, "");
-  return sentence.length <= MAX_REFUSAL_CHARS && LIMIT_REACHED.test(sentence);
+  return limitOf(text) !== undefined;
+}
+
+/** The model that a refusal names, in its words ("Opus"). Nothing when the limit is of the whole plan. */
+export function modelNamedBy(text: string): string | undefined {
+  const words = (limitOf(text) ?? "")
+    .split(/\s+/)
+    .filter((word) => word !== "" && !WINDOW_OF_TIME.test(word));
+  return words.length === 0 ? undefined : words.join(" ");
+}
+
+/**
+ * The model that a refusal holds, spelled as the run asked for it: the requested model, when every
+ * word the refusal names is part of its name ("Opus" in `claude-opus-5-6`). Nothing when the refusal
+ * names no model or another one, and then the whole runtime is held.
+ */
+export function modelRefused(text: string, requested: string | undefined): string | undefined {
+  const named = modelNamedBy(text);
+  if (named === undefined || requested === undefined) return undefined;
+  const name = requested.toLowerCase();
+  return named
+    .toLowerCase()
+    .split(" ")
+    .every((word) => name.includes(word))
+    ? requested
+    : undefined;
 }
 
 /** Why a failed request means that Claude cannot take work now. Nothing when the failure is about the work. */

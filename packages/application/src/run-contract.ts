@@ -144,7 +144,9 @@ export type RunRequest = z.infer<typeof RunRequestSchema>;
  * `postponed` means the runtime could not take the work, with the instant it takes work again when
  * the runtime knows it. `unopened` says why: the program of the runtime could not be started, or it
  * ended before it said anything, and `why` is what the system said. Without it, the runtime opened
- * and refused the work, as it does when it is out of quota.
+ * and refused the work, as it does when it is out of quota. `model` says that only that model of the
+ * runtime is held, spelled as the route of the request spells it, while its other models still take
+ * work. Without it, the whole runtime is held.
  */
 export const RunEndingSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("answered"), answer: z.unknown() }),
@@ -154,6 +156,7 @@ export const RunEndingSchema = z.discriminatedUnion("kind", [
     why: z.string().max(MAX_ENDING_CHARS),
     until: InstantSchema.optional(),
     unopened: z.literal(true).optional(),
+    model: RouteSchema.unwrap().shape.model,
   }),
 ]);
 export type RunEnding = z.infer<typeof RunEndingSchema>;

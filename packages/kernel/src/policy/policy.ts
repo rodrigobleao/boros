@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { MICRO_USD_PER_USD } from "../shared/units.ts";
 import { RiskSchema, TierSchema } from "../work/risk.ts";
-import { type Route, RouteSchema } from "../work/run.ts";
+import { RouteSchema } from "../work/run.ts";
 
 const MIN_ATTEMPTS_PER_STEP = 1;
 
@@ -148,25 +148,44 @@ const ReviewSchema = z
   .readonly();
 
 /**
+ * One route of the policy: a runtime, with the model and the effort when the runtime has them, and
+ * the route to use instead while the runtime refuses work for that model, or for all of its models.
+ */
+const PolicyRouteSchema = z
+  .strictObject({
+    ...RouteSchema.unwrap().shape,
+    /**
+     * Who does this work while this route is held, when the policy names one: work goes there and
+     * comes back once the hold ends. Without it the work waits for this route. When both are held,
+     * the work waits for the first of the two to take work again. It is a route of its own, with no
+     * other route behind it.
+     */
+    whileHeld: RouteSchema.optional(),
+  })
+  .readonly();
+export type PolicyRoute = z.infer<typeof PolicyRouteSchema>;
+
+/**
  * Who does each kind of work. Only the one that implements is required. A plan and a review fall to
- * it when no other is named. The last three are rungs of the ladder that a step climbs when it
- * keeps failing, and a rung that is not named is skipped.
+ * it when no other is named, with the route it names to use while it is held. The last three are
+ * rungs of the ladder that a step climbs when it keeps failing, and a rung that is not named is
+ * skipped. Every route may name the route to use while it is held: see `whileHeld`.
  */
 const RoutesSchema = z
   .strictObject({
-    implement: RouteSchema,
+    implement: PolicyRouteSchema,
     /** Who turns an intent into the steps of a stream. */
-    plan: RouteSchema.optional(),
+    plan: PolicyRouteSchema.optional(),
     /** Who reads a change before it enters the trunk. Another family of models sees what the first missed. */
-    review: RouteSchema.optional(),
+    review: PolicyRouteSchema.optional(),
     /** Who takes over a step that the usual route could not finish: the strongest model there is. */
-    rescue: RouteSchema.optional(),
+    rescue: PolicyRouteSchema.optional(),
     /** Who reads what boros measured in its own work and proposes what to improve. Whoever plans, when not named. */
-    propose: RouteSchema.optional(),
+    propose: PolicyRouteSchema.optional(),
     /** Who says why a step keeps failing, before anyone else tries it. It reads the work and writes nothing. */
-    diagnose: RouteSchema.optional(),
+    diagnose: PolicyRouteSchema.optional(),
     /** Who tries the step after the rescue, one after the other and each once: other models, in this order. */
-    compete: z.array(RouteSchema).max(MAX_CONTENDERS).default([]),
+    compete: z.array(PolicyRouteSchema).max(MAX_CONTENDERS).default([]),
   })
   .readonly();
 
@@ -300,35 +319,6 @@ export const PolicySchema = z
   })
   .readonly();
 export type Policy = z.infer<typeof PolicySchema>;
-
-/** Whose hands a stream is in: the ones it was handed to when its usual route could not finish a step. */
-export type Hands = { readonly rescued: boolean; readonly contender: number | undefined };
-
-/**
- * Who carries out a run of a step: the usual route, the rescue once the stream was handed to it, or
- * the contender that took it after the rescue.
- */
-export function routeOf(policy: Policy, hands: Hands): Route {
-  const { implement, rescue, compete } = policy.routes;
-  // No place is the place of a stream that no contender holds, or of one whose contender the policy no longer names.
-  const contender = compete.find((_, place) => place === hands.contender);
-  return contender ?? (hands.rescued ? (rescue ?? implement) : implement);
-}
-
-/** Who plans a stream: the route named for it, or the one that implements when there is no other. */
-export function plannerOf(policy: Policy): Route {
-  return policy.routes.plan ?? policy.routes.implement;
-}
-
-/** Who proposes what boros improves by itself: the route named for it, or whoever plans when there is no other. */
-export function proposerOf(policy: Policy): Route {
-  return policy.routes.propose ?? plannerOf(policy);
-}
-
-/** Who reviews a change: the route named for it, or the one that implements when there is no other. */
-export function reviewerOf(policy: Policy): Route {
-  return policy.routes.review ?? policy.routes.implement;
-}
 
 /** What a stream may spend, in the unit that usage is counted in. */
 export function streamBudgetMicroUsd(policy: Policy): number {

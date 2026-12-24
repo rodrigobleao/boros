@@ -1,4 +1,5 @@
 import {
+  holdsInForce,
   type Instant,
   InstantSchema,
   isInFlight,
@@ -35,7 +36,7 @@ async function retriesIn(tx: WorkTransaction, now: Instant): Promise<Instant[]> 
 }
 
 /** A stream that is open, as a pass reads it: its events, and the state that they give. */
-type OpenStream = StreamSnapshot & { readonly history: readonly StoredEvent[] };
+type OpenStream = StreamSnapshot & { readonly history: readonly StoredEvent[]; readonly origin: Origin };
 
 /**
  * The streams that a pass looks at: the open ones, each with its events. A stream that ended is
@@ -49,18 +50,25 @@ async function openIn(tx: WorkTransaction, troubles?: Troubles): Promise<OpenStr
   const open: OpenStream[] = [];
   for (const id of await tx.openStreams()) {
     const { history, state } = await logOf(tx, id, troubles);
-    if (state.status !== "inconsistent") open.push({ id, history, state });
+    const origin = originOf(history);
+    if (origin && state.status !== "inconsistent") open.push({ id, history, state, origin });
   }
   return open;
 }
 
-/** Starts the next step of every stream the scheduler picks. Answers how many it started. */
+/**
+ * Starts the next step of every stream the scheduler picks. Each one is told the holds that the
+ * scheduler saw, so that it starts on the route that the scheduler found free: its own, or the one
+ * that its role names to use while its own is held. Answers how many it started.
+ */
 export function startReadyStreams(app: Application): Promise<number> {
   return app.store.transaction(async (tx) => {
-    const startable = selectStartable(await openIn(tx, app.troubles), app.policy, app.clock.now());
-    for (const id of startable) {
-      const origin = originOf(await tx.eventsOf(id));
-      if (origin) await handleCommand(app, tx, systemCommandMeta(app, origin), id, { type: "StartWork" });
+    const open = await openIn(tx, app.troubles);
+    const at = app.clock.now();
+    const startable = selectStartable(open, app.policy, at);
+    const start = { type: "StartWork", held: holdsInForce(open, at) } as const;
+    for (const { id, origin } of open) {
+      if (startable.includes(id)) await handleCommand(app, tx, systemCommandMeta(app, origin), id, start);
     }
     return startable.length;
   });

@@ -1,6 +1,15 @@
 import type { Policy } from "../policy/policy.ts";
+import { diagnoseRoutingOf, planRoutingOf } from "../policy/routing.ts";
 import { accept } from "../shared/result.ts";
-import { type CommandOf, type Decision, parkedForBudget, reject, type StateIn } from "./decision.ts";
+import {
+  type CommandOf,
+  type Decision,
+  heldBy,
+  movedBy,
+  parkedForBudget,
+  reject,
+  type StateIn,
+} from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
 import { climb, failureOf, parkReasonOf } from "./ladder.ts";
 import { MAX_STEPS, MAX_SUMMARY_CHARS } from "./plan.ts";
@@ -44,8 +53,9 @@ export function onDiagnosisReport(
     case "failed":
       return accept([{ type: "DiagnosisFailed", step, why: outcome.why, usage }, ...onwards]);
     case "postponed": {
-      const { until, why } = outcome;
-      return accept([{ type: "DiagnosisPostponed", step, runtime: state.route.runtime, until, why, usage }]);
+      const held = heldBy(state.route, outcome);
+      const moved = movedBy({ asked: state.route, ...state }, diagnoseRoutingOf(policy)?.whileHeld, held);
+      return accept([{ type: "DiagnosisPostponed", step, ...held, ...moved, usage }]);
     }
   }
 }
@@ -92,8 +102,9 @@ export function onReplanReport(
     case "failed":
       return accept(withoutNewPlan(state, outcome.why, usage));
     case "postponed": {
-      const { until, why } = outcome;
-      return accept([{ type: "ReplanningPostponed", runtime: state.route.runtime, until, why, usage }]);
+      const held = heldBy(state.route, outcome);
+      const moved = movedBy({ asked: state.route, ...state }, planRoutingOf(policy).whileHeld, held);
+      return accept([{ type: "ReplanningPostponed", ...held, ...moved, usage }]);
     }
   }
 }

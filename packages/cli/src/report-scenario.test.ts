@@ -46,6 +46,7 @@ describe("the report of a project, with real git and a real database", () => {
         "replans   0 new plans of what was left, 0 carried out to the last step",
         "plans     0 streams planned by boros, 0 plannings that gave no plan",
         "gates     0 refusals asked again, 0 of them did not repeat",
+        "routes    0 sessions on another route while their own was held",
         "owner     stepped in 0 times in 0 streams: 0 resumed, 0 let in afterwards, 0 cancelled or stopped; 1 stream reached the trunk without it",
         "spent     0 tokens, $0.00",
       ]);
@@ -66,6 +67,17 @@ describe("the report of a project, as a person reads it", () => {
   it("says how many refusals of the gates were asked again, and how many of those did not repeat", () => {
     const lines = reportLines({ ...reportOf([]), gatesAskedAgain: 3, gateRefusalsNotRepeated: 2 });
     expect(lines).toContain("gates     3 refusals asked again, 2 of them did not repeat");
+  });
+
+  it("says how many sessions ran on another route while their own was held, and none when none did", () => {
+    const lines = reportLines({ ...reportOf([]), sessionsOnOtherRoute: 3 });
+    expect(lines).toContain("routes    3 sessions on another route while their own was held");
+    expect(reportLines({ ...reportOf([]), sessionsOnOtherRoute: 1 })).toContain(
+      "routes    1 session on another route while their own was held",
+    );
+    expect(reportLines(reportOf([]))).toContain(
+      "routes    0 sessions on another route while their own was held",
+    );
   });
 
   it("says how often the owner stepped in and in how many streams, and how many streams needed nobody", () => {

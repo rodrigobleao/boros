@@ -1,17 +1,48 @@
 import { describe, expect, it } from "vitest";
-import { cannotTakeWork, isQuotaRefusal } from "./refusal.ts";
-import { QUOTA_REFUSAL } from "./testing/messages.ts";
+import { cannotTakeWork, isQuotaRefusal, modelNamedBy, modelRefused } from "./refusal.ts";
+import { MODEL_REFUSAL, QUOTA_REFUSAL } from "./testing/messages.ts";
+
+const WEEKLY_REFUSAL = "You’ve hit your weekly limit · resets 9pm (America/Fortaleza)";
 
 describe("the words of a refusal", () => {
   it("are recognized as a whole short sentence, and not inside a longer text", () => {
     expect(isQuotaRefusal(QUOTA_REFUSAL)).toBe(true);
-    expect(isQuotaRefusal("You’ve hit your weekly limit · resets 9pm (America/Fortaleza)")).toBe(true);
+    expect(isQuotaRefusal(WEEKLY_REFUSAL)).toBe(true);
     expect(isQuotaRefusal("You've hit your limit")).toBe(true);
     expect(isQuotaRefusal(`The log says: ${QUOTA_REFUSAL}`)).toBe(false);
     expect(isQuotaRefusal(`${QUOTA_REFUSAL} ${"and then the agent went on explaining. ".repeat(8)}`)).toBe(
       false,
     );
     expect(isQuotaRefusal("Prompt is too long")).toBe(false);
+    expect(isQuotaRefusal(MODEL_REFUSAL)).toBe(true);
+    const longest = `You've hit your limit ${"·".repeat(200 - 22)}`;
+    expect(longest).toHaveLength(200);
+    expect(isQuotaRefusal(longest)).toBe(true);
+    expect(isQuotaRefusal(`${longest}·`)).toBe(false);
+    expect(isQuotaRefusal(`The log says: ${MODEL_REFUSAL}`)).toBe(false);
+  });
+
+  it("name a model when the limit is of one model, and none when it is of a window of time", () => {
+    expect(modelNamedBy(MODEL_REFUSAL)).toBe("Opus");
+    expect(modelNamedBy(`Prompt is too long · automatic compaction failed: ${MODEL_REFUSAL}`)).toBe("Opus");
+    expect(modelNamedBy("You've hit your Opus weekly limit")).toBe("Opus");
+    expect(modelNamedBy(QUOTA_REFUSAL)).toBeUndefined();
+    expect(modelNamedBy(WEEKLY_REFUSAL)).toBeUndefined();
+    expect(modelNamedBy("You've hit your limit")).toBeUndefined();
+    expect(modelNamedBy("You've hit your 7-day limit")).toBeUndefined();
+    expect(modelNamedBy(`The log says: ${MODEL_REFUSAL}`)).toBeUndefined();
+  });
+
+  it("hold the model of the run, as the run spells it, only when they name that model", () => {
+    expect(modelRefused(MODEL_REFUSAL, "opus")).toBe("opus");
+    expect(modelRefused(MODEL_REFUSAL, "claude-opus-5-6")).toBe("claude-opus-5-6");
+    expect(modelRefused("You've hit your Opus 5 limit", "claude-opus-5-6")).toBe("claude-opus-5-6");
+    expect(modelRefused("You've hit your Opus 5 limit", "claude-opus-4-6")).toBeUndefined();
+    expect(modelRefused(MODEL_REFUSAL, "claude-sonnet-5-6")).toBeUndefined();
+    expect(modelRefused(MODEL_REFUSAL, undefined)).toBeUndefined();
+    for (const plan of [QUOTA_REFUSAL, WEEKLY_REFUSAL, "You've hit your limit"]) {
+      expect(modelRefused(plan, "claude-opus-5-6")).toBeUndefined();
+    }
   });
 
   it("tell an error about the account or the service from an error about the work", () => {

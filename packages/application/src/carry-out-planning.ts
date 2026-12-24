@@ -11,7 +11,7 @@ import {
   PlanSchema,
 } from "@boros/kernel";
 import { z } from "zod";
-import { clip, clipTo, isolationFor, limitsOf, refusalOf, reportOf, waitUntil } from "./ask-runtime.ts";
+import { clip, clipTo, isolationFor, limitsOf, postponedBy, refusalOf, reportOf } from "./ask-runtime.ts";
 import { planBriefOf } from "./plan-brief.ts";
 import type { Application, PendingEffect, WorkspaceRef } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
@@ -71,7 +71,7 @@ export function planningOutcomeOf(
     case "failed":
       return { kind: "failed", why: clip(ending.why) };
     case "postponed":
-      return { kind: "postponed", why: clip(ending.why), until: waitUntil(app, ending.until) };
+      return postponedBy(app, ending);
   }
 }
 

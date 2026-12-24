@@ -84,16 +84,67 @@ export function sessionsOf(history: readonly StoredEvent[]): number {
   return history.filter(({ body }) => "usage" in body && body.usage !== undefined).length;
 }
 
+/**
+ * Whether the work that follows an event is on the route that its role names to use while its own
+ * is held. The event that starts a planning or a run says so itself. A diagnosis, a new plan and a
+ * review start on their own route, and go to the other one, or come back from it, when the event
+ * of an ask put off says where the next ask goes. Any other event leaves the work where it was.
+ */
+function inPlaceAfter(body: StoredEvent["body"], before: boolean): boolean {
+  switch (body.type) {
+    case "PlanningStarted":
+    case "RunStarted":
+      return body.standsInFor !== undefined;
+    case "DiagnosisStarted":
+    case "ReplanningStarted":
+    case "ChangeAssessed":
+      return false;
+    case "DiagnosisPostponed":
+    case "ReplanningPostponed":
+    case "ReviewPostponed":
+      return body.movesTo === undefined ? before : body.movesTo.standsInFor !== undefined;
+    default:
+      return before;
+  }
+}
+
+/**
+ * How many of the sessions of a stream that are over ran on the route that their role names to use
+ * while its own is held: plannings, runs, diagnoses and reviews, however they ended. None in a
+ * stream whose policy names no such route.
+ */
+export function sessionsInPlace(history: readonly StoredEvent[]): number {
+  let inPlace = false;
+  let sessions = 0;
+  for (const { body } of history) {
+    if (inPlace && "usage" in body && body.usage !== undefined) sessions += 1;
+    inPlace = inPlaceAfter(body, inPlace);
+  }
+  return sessions;
+}
+
 /** Who carries out a run, as a commit says it: the runtime and its model. */
 function nameOf({ runtime, model }: Route): string {
   return model === undefined ? runtime : `${runtime}/${model}`;
 }
 
-/** Who carried out the last run of a step, as the commit of the step will say: the runtime and its model. */
+/**
+ * Who carries out a run, as the event that started it says: the runtime and its model, and the
+ * route that this one stood in for when the run went to the route used while its own was held.
+ */
+function ranBy({ route, standsInFor }: Extract<StoredEvent["body"], { type: "RunStarted" }>): string {
+  const by = nameOf(route);
+  return standsInFor === undefined ? by : `${by}, in place of ${nameOf(standsInFor)}, which was held`;
+}
+
+/**
+ * Who carried out the last run of a step, as the commit of the step will say: the runtime and its
+ * model, and the route it stood in for when it did.
+ */
 export function madeBy(history: readonly StoredEvent[], step: number): string | undefined {
   const started = history.findLast((event) => event.body.type === "RunStarted" && event.body.step === step);
   if (started?.body.type !== "RunStarted") return undefined;
-  return nameOf(started.body.route);
+  return ranBy(started.body);
 }
 
 /**
@@ -119,7 +170,7 @@ export function failedAttempts(history: readonly StoredEvent[], step: number): F
   for (const { body } of history) {
     if (body.type === "StreamReplanned") failed = [];
     if (body.type === "RunStarted") {
-      run = body.step === step ? { attempt: body.attempt, by: nameOf(body.route) } : undefined;
+      run = body.step === step ? { attempt: body.attempt, by: ranBy(body) } : undefined;
     }
     if (!run) continue;
     if (body.type === "RunFailed") failed.push({ ...run, stopped: { kind: "run_failed", why: body.why } });

@@ -8,12 +8,18 @@ export {
   SequenceSchema,
 } from "./envelope/event.ts";
 export { policyOfOwnWork } from "./policy/own-work.ts";
-export { type Policy, PolicySchema, proposerOf } from "./policy/policy.ts";
+export { type Policy, PolicySchema } from "./policy/policy.ts";
 export { type Opening, policyOfStream } from "./policy/request.ts";
+export { proposeRoutingOf, proposerOf, type Routing } from "./policy/routing.ts";
 export { nextEffectTryAt } from "./scheduling/effect-tries.ts";
 export { isOpen } from "./scheduling/open.ts";
 export { type Happened, revisitAt, revisitsSinceProgress, type Stopped } from "./scheduling/revisit.ts";
-export { nextRelease, type StreamSnapshot, selectStartable } from "./scheduling/schedule.ts";
+export {
+  holdsInForce,
+  nextRelease,
+  type StreamSnapshot,
+  selectStartable,
+} from "./scheduling/schedule.ts";
 export {
   type ActorId,
   ActorIdSchema,
@@ -47,6 +53,7 @@ export type {
   GateOutcome,
   IntegrationOutcome,
   PlanningOutcome,
+  Postponed,
   ReviewOutcome,
   RunOutcome,
   StreamCommand,

@@ -68,6 +68,20 @@ describe("a look at the sandbox", () => {
     expect(await look({ projects: [PROJECT], policy: none, isolation: OPEN })).toEqual([NOT_ASKED]);
   });
 
+  it("counts a runtime that is fenced only where a route, or a contender, names it to use while it is held", async () => {
+    const whileHeld = { runtime: "claude", model: "sonnet" };
+    const plain = policyWith("scripted", "scripted", undefined, "scripted");
+    const ofRoute = { ...plain.routes, plan: { runtime: "scripted", whileHeld } };
+    const ofContender = { ...plain.routes, compete: [{ runtime: "scripted", whileHeld }] };
+    const lacking = { errors: ["bubblewrap (bwrap) not installed"], warnings: [] };
+    for (const routes of [ofRoute, ofContender]) {
+      const installed = { projects: [PROJECT], policy: { ...plain, routes }, isolation: OPEN };
+      expect(await look(installed)).toEqual([WORKS]);
+      expect(await look(installed, lacking)).toMatchObject([{ name: "sandbox", status: "wrong" }]);
+    }
+    expect(await look({ projects: [PROJECT], policy: plain, isolation: OPEN }, lacking)).toEqual([NOT_ASKED]);
+  });
+
   it("is ok for the gates alone, when the policy holds them and a project names no container", async () => {
     const installed = { projects: [CONTAINED, PROJECT], policy: policyWith("scripted"), isolation: HELD };
     expect(await look(installed)).toEqual([WORKS]);

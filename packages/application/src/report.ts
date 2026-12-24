@@ -8,7 +8,7 @@ import {
   totalTokens,
 } from "@boros/kernel";
 import { z } from "zod";
-import { changedNothing, refusalsNotRepeated, stateOf, usageOf } from "./history.ts";
+import { changedNothing, refusalsNotRepeated, sessionsInPlace, stateOf, usageOf } from "./history.ts";
 import type { StoredEvent } from "./ports.ts";
 import { climbsOf, LadderReportSchema, ladderOf } from "./report-ladder.ts";
 
@@ -66,6 +66,11 @@ export const WorkReportSchema = z.object({
    */
   gatesAskedAgain: count,
   gateRefusalsNotRepeated: count,
+  /**
+   * The sessions that ran on the route that their role names to use while its own is held. None
+   * where the policy names no such route: every session then waits for its own.
+   */
+  sessionsOnOtherRoute: count,
   /** How often the owner had to step in, and in how many streams: boros is for work that needs nobody. */
   owner: OwnerStepsSchema,
   /** Of the streams that reached the trunk, the ones that got there without the owner stepping in. */
@@ -196,6 +201,7 @@ export function reportOf(
     planningsFailed: sum(inTime.map((history) => eventsOfType(history, "PlanningFailed"))),
     gatesAskedAgain: sum(doubts.map((each) => each.askedAgain)),
     gateRefusalsNotRepeated: sum(doubts.map((each) => each.notRepeated)),
+    sessionsOnOtherRoute: sum(inTime.map(sessionsInPlace)),
     owner: {
       resumed: sum(owner.map((each) => each.resumed)),
       authorized: sum(owner.map((each) => each.authorized)),
