@@ -1,6 +1,7 @@
 import type { Examinable, Finding } from "@boros/application";
 import { DEFAULT_LISTEN } from "./serve.ts";
-import { agentOf, type Machine, problemWithAddress } from "./service.ts";
+import { agentOf, type Machine } from "./service.ts";
+import { problemWithAddress } from "./service-problems.ts";
 
 type ListenAddress = {
   readonly address: string;

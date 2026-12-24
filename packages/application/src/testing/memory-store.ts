@@ -1,4 +1,11 @@
-import { type CommandId, type EffectId, EffectSchema, type Instant, type StreamId } from "@boros/kernel";
+import {
+  type CommandId,
+  type EffectId,
+  EffectSchema,
+  type Instant,
+  type KeptTrouble,
+  type StreamId,
+} from "@boros/kernel";
 import { CursorSchema, type PlacedEvent } from "../cursor.ts";
 import { UnreadableLog, whyNoEvent } from "../log.ts";
 import { type Look, LookSchema } from "../look.ts";
@@ -23,6 +30,7 @@ type Tables = {
   open: Map<StreamId, boolean>;
   /** The looks at the projects, in the order they were recorded. */
   looks: Look[];
+  troubles: KeptTrouble[];
 };
 
 function copyOf(tables: Tables): Tables {
@@ -32,6 +40,7 @@ function copyOf(tables: Tables): Tables {
     effects: tables.effects.map((row) => ({ ...row })),
     open: new Map(tables.open),
     looks: [...tables.looks],
+    troubles: [...tables.troubles],
   };
 }
 
@@ -85,6 +94,37 @@ function eventsIn(events: readonly StoredEvent[], stream: StreamId): StoredEvent
   const why = own[first] && whyUnreadable(own[first]);
   if (why === undefined) return own;
   throw new UnreadableLog(stream, own.slice(0, first), why);
+}
+
+/**
+ * Which of two texts comes first by their code points, as the store on disk orders them. `<` compares
+ * the halves that an emoji is written in, and puts it before characters that it comes after.
+ */
+function textOrder(one: string, other: string): number {
+  const [ours, theirs] = [[...one], [...other]];
+  const at = ours.findIndex((character, index) => character !== theirs[index]);
+  // No character differs: the texts are the same, or the first is how the other begins.
+  if (at === -1) return ours.length - theirs.length;
+  return (ours[at]?.codePointAt(0) ?? -1) - (theirs[at]?.codePointAt(0) ?? -1);
+}
+
+/** The one told first first, and between two told first together, what they are about and then their words. */
+function troubleOrder(one: KeptTrouble, other: KeptTrouble): number {
+  return (
+    one.firstTold - other.firstTold || textOrder(one.about, other.about) || textOrder(one.words, other.words)
+  );
+}
+
+/** The troubles of `about` in place of those it had, refused when one is about anything else. */
+function keptIn(
+  kept: readonly KeptTrouble[],
+  about: string,
+  troubles: readonly KeptTrouble[],
+): KeptTrouble[] {
+  const stray = troubles.find((trouble) => trouble.about !== about);
+  if (stray) throw new Error(`A trouble about ${stray.about} is not one about ${about}.`);
+  const unique = new Map(troubles.map((trouble) => [trouble.words, trouble]));
+  return [...kept.filter((trouble) => trouble.about !== about), ...unique.values()];
 }
 
 /** The place of an event is how many events were recorded up to it: the log in memory is one list. */
@@ -149,6 +189,13 @@ function transactionOver(draft: Tables): WorkTransaction {
       if (!draft.looks.some((known) => isOf(known, look) && known.run === look.run)) draft.looks.push(look);
     },
     looksOf: (origin) => draft.looks.filter((look) => isOf(look, origin)).flatMap(readLook),
+    troubles: () => [...draft.troubles].sort(troubleOrder),
+    keepTroubles: (about, troubles) => {
+      draft.troubles = keptIn(draft.troubles, about, troubles);
+    },
+    forgetTroubles: (before) => {
+      draft.troubles = draft.troubles.filter((trouble) => trouble.lastTold >= before);
+    },
   };
 }
 
@@ -157,7 +204,14 @@ function transactionOver(draft: Tables): WorkTransaction {
  * suite as the store on disk, which is what makes it a fair substitute.
  */
 export class MemoryStore implements WorkStore {
-  private tables: Tables = { commands: new Map(), events: [], effects: [], open: new Map(), looks: [] };
+  private tables: Tables = {
+    commands: new Map(),
+    events: [],
+    effects: [],
+    open: new Map(),
+    looks: [],
+    troubles: [],
+  };
   /** The tables from before the last transaction that recorded a command, for a test to lose it. */
   private beforeLastCommand = this.tables;
   private readonly turns = new Turns();
