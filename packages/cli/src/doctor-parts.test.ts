@@ -2,13 +2,14 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { credentialProgram, FakeGitHub, reachOnly } from "@boros/issues-github/testing";
 import { createRemote, createRepository } from "@boros/workspace-git/testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { compose } from "./compose.ts";
 import { doctor } from "./doctor.ts";
 import { partsOf } from "./doctor-parts.ts";
 import { acquireInstanceLock } from "./instance-lock.ts";
 import { GITHUB_API_VARIABLE } from "./issues.ts";
+import { DEFAULT_LISTEN } from "./serve.ts";
 import { TEST_POLICY_FILE } from "./testing/installation.ts";
 import { serviceBench } from "./testing/service-bench.ts";
 
@@ -24,6 +25,7 @@ async function run(
     projectFiles: [join(bench.folder, "shop.json")],
     policyFile: join(bench.folder, "policy.yaml"),
     json: false,
+    listen: DEFAULT_LISTEN,
     ...more,
   };
   const code = await doctor(asked, (line) => said.push(line), parts);
@@ -55,13 +57,14 @@ describe("the parts of an installation", () => {
     "GitHub",
     "notices",
     "service",
+    "listen address",
   ];
   let github: FakeGitHub | undefined;
   afterEach(() => github?.close());
 
   it("are told in one order, and making them looks at nothing and makes nothing", () => {
     const dataDir = join(bench.folder, "data");
-    expect(partsOf(dataDir).map((part) => part.about)).toEqual(ABOUTS);
+    expect(partsOf(dataDir, DEFAULT_LISTEN).map((part) => part.about)).toEqual(ABOUTS);
     expect(existsSync(dataDir)).toBe(false);
     expect(bench.calls()).toEqual([]);
   });
@@ -80,6 +83,30 @@ describe("the parts of an installation", () => {
       ]);
     } finally {
       await app.store.close();
+    }
+  });
+
+  it("say where a boros that works was told to listen, or the default when it was told nothing", async () => {
+    const repository = await shop();
+    const project = z.any().parse({ id: "shop", organization: "acme", repository, trunk: "main" });
+    vi.stubEnv("HOME", bench.home);
+    const seenBy = async (told: { listen?: string }) => {
+      const app = compose({ dataDir: join(bench.folder, "data"), project, ...told });
+      try {
+        return await app.parts.find((part) => part.about === "listen address")?.examine({ projects: [] });
+      } finally {
+        await app.store.close();
+      }
+    };
+    try {
+      expect(await seenBy({ listen: "localhost:9000" })).toMatchObject([
+        { status: "ok", seen: expect.stringContaining("boros listens on localhost:9000,") },
+      ]);
+      expect(await seenBy({})).toMatchObject([
+        { status: "ok", seen: expect.stringContaining(`boros listens on ${DEFAULT_LISTEN},`) },
+      ]);
+    } finally {
+      vi.unstubAllEnvs();
     }
   });
 
@@ -102,7 +129,7 @@ describe("the parts of an installation", () => {
     // Wiring that is wrong fails here, and never asks the real GitHub.
     const undo = reachOnly(github.url);
     const { said } = await run(
-      partsOf(join(bench.folder, "data"), bench.machine({}, "linux"), environment),
+      partsOf(join(bench.folder, "data"), "localhost:9000", bench.machine({}, "linux"), environment),
     ).finally(undo);
 
     const marked = said.map((line) => line.slice(0, 35).trimEnd());
@@ -111,6 +138,9 @@ describe("the parts of an installation", () => {
     expect(marked).toContain("WRONG  database");
     expect(marked).toContain("--     service");
     expect(marked).toContain("ok     data folder");
+    expect(said).toContain(
+      "ok     listen address               boros listens on localhost:9000, which is this machine only: the address that the command line gives with `--listen`.",
+    );
     expect(github.calls.length).toBeGreaterThan(0);
     expect(github.calls.every((call) => call.method === "GET")).toBe(true);
     expect(said.join("\n")).not.toContain(github.token);
@@ -128,14 +158,16 @@ describe("the parts of an installation", () => {
     mkdirSync(dataDir, { mode: 0o700 });
     const lock = await acquireInstanceLock(dataDir);
     try {
-      const signed = await run(partsOf(dataDir, bench.machine(), { SHOP_NOTICE_SECRET: "set" }));
+      const signed = await run(
+        partsOf(dataDir, DEFAULT_LISTEN, bench.machine(), { SHOP_NOTICE_SECRET: "set" }),
+      );
       expect(signed.said).toContain(
         "ok     notices (shop)               The variable SHOP_NOTICE_SECRET, which signs the notices, is set.",
       );
       expect(signed.said).toContain(
         `ok     lock                         A boros is working in the data folder now: process ${process.pid}.`,
       );
-      const unsigned = await run(partsOf(dataDir, bench.machine(), {}));
+      const unsigned = await run(partsOf(dataDir, DEFAULT_LISTEN, bench.machine(), {}));
       expect(unsigned.said.some((line) => line.startsWith("WRONG  notices (shop)"))).toBe(true);
     } finally {
       lock.release();
@@ -144,7 +176,7 @@ describe("the parts of an installation", () => {
 
   it("send the secret of a project to this machine or to GitHub, and nowhere else", () => {
     const elsewhere = { [GITHUB_API_VARIABLE]: "https://example.test" };
-    expect(() => partsOf(join(bench.folder, "data"), bench.machine(), elsewhere)).toThrow(
+    expect(() => partsOf(join(bench.folder, "data"), DEFAULT_LISTEN, bench.machine(), elsewhere)).toThrow(
       GITHUB_API_VARIABLE,
     );
   });

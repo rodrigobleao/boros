@@ -70,7 +70,7 @@ describe("the API, to anyone", () => {
       content: { "application/json": { schema: expect.objectContaining({ type: "object" }) } },
     });
     expect(listed?.["404"]?.description).toBe("There is no such thing here.");
-    expect(Object.keys(listed ?? {}).sort()).toEqual(["200", "400", "401", "404", "409"]);
+    expect(Object.keys(listed ?? {}).sort()).toEqual(["200", "400", "401", "404", "409", "421"]);
     expect(document.paths["/v1/projects/{project}/requests"]?.["post"]?.requestBody).toMatchObject({
       content: { "application/json": { schema: { type: "object", required: ["intent"] } } },
     });

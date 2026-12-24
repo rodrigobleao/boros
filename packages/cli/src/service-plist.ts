@@ -79,6 +79,16 @@ export function variablesOf(list: string): string[] {
   return [...environment.matchAll(/<key>([^<]*)<\/key>/g)].map((found) => unescapeXml(found[1] ?? ""));
 }
 
+/**
+ * The address that an installed service is told to listen on, as its property list says: what follows
+ * `--listen` in the arguments of the program, in the next one or after an equals sign.
+ */
+export function listenAddressOf(list: string): string | undefined {
+  const found = /<string>--listen(?:=|<\/string>\s*<string>)([^<]*)<\/string>/.exec(list);
+  const written = found?.[1];
+  return written === undefined ? undefined : unescapeXml(written);
+}
+
 /** The log file that an installed service writes to, as its property list says. */
 export function logFileOf(list: string): string | undefined {
   const found = /<key>StandardOutPath<\/key>\s*<string>([^<]*)<\/string>/.exec(list);

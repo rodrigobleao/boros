@@ -5,6 +5,7 @@ import {
   CONFLICT,
   EVENT_STREAM_TYPE,
   JSON_TYPE,
+  MISDIRECTED_REQUEST,
   NOT_FOUND,
   PROBLEM_TYPE,
   SERVICE_UNAVAILABLE,
@@ -25,6 +26,7 @@ const PROBLEMS: readonly (readonly [number, string])[] = [
   [UNAUTHORIZED, "Who is asking is not known."],
   [NOT_FOUND, "There is no such thing here."],
   [CONFLICT, "The request conflicts with what exists."],
+  [MISDIRECTED_REQUEST, "The Host of the request is not this machine."],
 ];
 
 /** What a feed answers besides, when as many clients as it serves follow already. */

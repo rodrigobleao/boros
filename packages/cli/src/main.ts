@@ -273,6 +273,7 @@ async function main(): Promise<number> {
       project,
       others,
       settings: loadSettings(asked.dataDir, asked.policyFile),
+      listen: asked.listen,
     }),
   );
   try {

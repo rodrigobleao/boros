@@ -1,8 +1,9 @@
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
+import { isIPv6 } from "node:net";
 import { type AccessFile, AccessFileSchema, createApi, mintToken, TokenAccess } from "@boros/api";
 import { type Application, type Clock, saidBy, workUntilTold } from "@boros/application";
-import { InstantSchema, MS_PER_DAY } from "@boros/kernel";
+import { InstantSchema, isThisMachine, MS_PER_DAY } from "@boros/kernel";
 import { parse, stringify } from "yaml";
 import { commitOf } from "./commit.ts";
 import { VERSION } from "./constants.ts";
@@ -23,6 +24,8 @@ const THE_API = "the API";
 
 /** The address the API listens on when none is given: this machine only. */
 export const DEFAULT_LISTEN = "127.0.0.1:8787";
+
+const MAX_PORT = 65_535;
 
 export function loadAccess(path: string): AccessFile {
   if (!existsSync(path)) return AccessFileSchema.parse({});
@@ -54,13 +57,18 @@ export function addToken(path: string, asked: TokenRequest, clock: Clock): strin
   return token;
 }
 
+/** The URL of a host and a port. The colons of an IPv6 address are told from the one of the port by brackets. */
+export function urlAt(host: string, port: number): string {
+  return `http://${isIPv6(host) ? `[${host}]` : host}:${port}`;
+}
+
 function listening(server: Server, host: string, port: number): Promise<string> {
   return new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, host, () => {
       const address = server.address();
       if (address === null || typeof address === "string") return reject(new Error("The API has no port."));
-      resolve(`http://${host}:${address.port}`);
+      resolve(urlAt(host, address.port));
     });
   });
 }
@@ -72,15 +80,24 @@ export type Serving = {
   close(): Promise<void>;
 };
 
-/** The host and the port of an address to listen on, or why it is not one. */
+/**
+ * The host and the port of an address to listen on, or why it is not one. boros listens only on this
+ * machine, whatever the installation asks: a host that names anywhere else is refused. The brackets
+ * of an IPv6 address are not part of the host: Node takes one that has them for a name to look up.
+ */
 export function addressOf(listen: string): { readonly host: string; readonly port: number } {
   const separator = listen.lastIndexOf(":");
   const host = listen.slice(0, separator);
   const port = Number(listen.slice(separator + 1));
-  if (separator <= 0 || !Number.isInteger(port) || port < 0) {
+  if (separator <= 0 || !Number.isInteger(port) || port < 0 || port > MAX_PORT) {
     throw new Error(`The address to listen on is a host and a port, as in ${DEFAULT_LISTEN}.`);
   }
-  return { host, port };
+  if (!isThisMachine(host)) {
+    throw new Error(
+      `boros listens only on this machine, and ${host} is not it: name localhost, an address in 127.0.0.0/8 or [::1], as in ${DEFAULT_LISTEN}.`,
+    );
+  }
+  return { host: host.replace(/^\[(.*)\]$/, "$1"), port };
 }
 
 /**

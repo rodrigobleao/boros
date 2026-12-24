@@ -9,6 +9,7 @@ import { z } from "zod";
 import { EXIT_FAILED, EXIT_OK } from "./constants.ts";
 import { doctor, doctorLines } from "./doctor.ts";
 import { partsOf } from "./doctor-parts.ts";
+import { DEFAULT_LISTEN } from "./serve.ts";
 import { TEST_POLICY_FILE } from "./testing/installation.ts";
 import { serviceBench } from "./testing/service-bench.ts";
 
@@ -83,7 +84,7 @@ const OutputSchema = z.strictObject({ canWork: z.boolean(), findings: z.array(Fi
 /** Runs the command in this process with the parts that a test gives, and answers what it said and how it ended. */
 async function run(
   parts: Parameters<typeof doctor>[2],
-  more: { json?: boolean; projectFiles?: string[] } = {},
+  more: { json?: boolean; projectFiles?: string[]; listen?: string } = {},
 ) {
   const said: string[] = [];
   const asked = {
@@ -91,6 +92,7 @@ async function run(
     projectFiles: [join(bench.folder, "shop.json")],
     policyFile: join(bench.folder, "policy.yaml"),
     json: false,
+    listen: DEFAULT_LISTEN,
     ...more,
   };
   const code = await doctor(asked, (line) => said.push(line), parts);
@@ -175,13 +177,16 @@ describe("the doctor command", () => {
     writeFileSync(bench.agent(), "<plist/>");
     const machine = bench.machine({ print: { code: 0, out: "state = waiting" } });
 
-    const { code, said } = await run(partsOf(join(bench.folder, "data"), machine));
+    const { code, said } = await run(partsOf(join(bench.folder, "data"), DEFAULT_LISTEN, machine));
 
     expect(code).toBe(EXIT_FAILED);
     const at = said.indexOf(
       "WRONG  service                      The service is installed and is not running.",
     );
     expect(at).toBeGreaterThan(0);
+    expect(said).toContain(
+      "ok     listen address               boros listens on 127.0.0.1:8787, which is this machine only: the address that the installed service is started with.",
+    );
     expect(said[at + 1]).toMatch(/^ {7}do: Read service\.log in the data folder/);
     expect(said.at(-1)).toMatch(/ 1 wrong, .*boros cannot work here until what is WRONG is put right\.$/);
     expect(existsSync(join(bench.folder, "data"))).toBe(false);

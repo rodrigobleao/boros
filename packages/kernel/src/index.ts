@@ -49,6 +49,7 @@ export {
   StreamIdSchema,
 } from "./shared/ids.ts";
 export { type Instant, InstantSchema } from "./shared/instant.ts";
+export { isThisMachine } from "./shared/this-machine.ts";
 export { MAX_TIMER_DELAY_MS, timerDelayMs } from "./shared/timer.ts";
 export {
   BYTES_PER_GIGABYTE,

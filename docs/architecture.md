@@ -192,6 +192,10 @@ Every path is under `/v1`, takes the token in the `Authorization` header, and an
 The list of routes in `packages/api/src/routes.ts` is what the server answers from and what `/v1/openapi.json` describes, so the document says nothing that the server does not do.
 A handler reads and writes nothing by itself: it calls the front of the application.
 
+A request whose `Host` header does not name this machine, or that has none, is answered 421 with a problem document, before its path, its token or its body is looked at.
+That holds on every path, `/healthz`, `/v1/openapi.json` and the feed included, so a page of another site that points a name of its own at this machine is refused.
+The port in the header is not compared, and a proxy in front of boros sends a host of this machine.
+
 | Route                                                     | What it answers                                                          |
 | --------------------------------------------------------- | ------------------------------------------------------------------------ |
 | `GET /service`                                            | The version and the commit of the code, since when it serves, the bounds |
@@ -885,6 +889,7 @@ What cannot be known without writing or spending is said as not known.
 | GitHub                        | `issues-github`                    | Readings with the secret, and what GitHub tells of its rights |
 | The notices                   | `notices-webhook`                  | The variable that signs them is set                           |
 | The service of the system     | The command line                   | Its file, and what launchd says of it                         |
+| Where boros listens           | The command line                   | The address the service or the command line gives             |
 
 The command line also reads the project files and the policy file that it is given, and a file that is missing or wrong is the first finding.
 It then looks at everything that does not need that file.
@@ -895,6 +900,7 @@ A finding is data: a name that is the same every time, the project it is of when
 `wrong` is what keeps boros from working or will fail a stream, and makes `boros doctor` end with 1.
 `absent` is a part that the installation does not ask for, or a data folder, a database or a backup that is not there yet.
 The disk is `absent` when the policy sets its floor to 0.
+The address is the one in the file of the service when the service is installed, and else the one of the command line, and it is `wrong` when boros would refuse to listen on it.
 A finding may also hold a path of the machine and what a program or a file said, as it said it.
 Those two stay on the machine: the command line shows them under a finding that is wrong, `--json` gives them, and the API never sends them.
 

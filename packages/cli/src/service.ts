@@ -3,10 +3,12 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { saidBy } from "@boros/application";
 import { z } from "zod";
 import { EXIT_FAILED, EXIT_OK, EXIT_USAGE, USAGE } from "./constants.ts";
 import { makeDataFolder } from "./folders.ts";
-import { logFileOf, propertyList, variablesOf } from "./service-plist.ts";
+import { addressOf, DEFAULT_LISTEN } from "./serve.ts";
+import { listenAddressOf, logFileOf, propertyList, variablesOf } from "./service-plist.ts";
 import { uptimeLine } from "./service-uptime.ts";
 
 /** The program that talks to launchd. It is named here and nowhere else, so that a test can put another in its place. */
@@ -177,8 +179,23 @@ function misused(machine: Machine): number {
   return EXIT_USAGE;
 }
 
+/** Why boros could not listen on the address given, or undefined. */
+export function problemWithAddress(listen: string): string | undefined {
+  try {
+    addressOf(listen);
+    return undefined;
+  } catch (error) {
+    return saidBy(error);
+  }
+}
+
 function install(machine: Machine, settings: ServiceSettings): number {
   if (settings.projectFiles.length === 0) return misused(machine);
+  const addressProblem = problemWithAddress(settings.listen);
+  if (addressProblem) {
+    machine.complain(`boros: ${addressProblem}`);
+    return EXIT_FAILED;
+  }
   for (const projectFile of settings.projectFiles) {
     const problem = problemWith(resolve(projectFile));
     if (problem) {
@@ -237,12 +254,21 @@ export function stateOf(machine: Machine): ServiceState {
   return { status: "running", pid: /\bpid = (\d+)/.exec(printed.output)?.[1] };
 }
 
-/** The file of the service, and the names of the variables it is started with: none when there is no file. It only reads. */
-export function agentOf(machine: Machine): { readonly file: string; readonly variables: readonly string[] } {
+/** What the file of the service says: the names of the variables it is started with, and the address it listens on. */
+export type Agent = {
+  readonly file: string;
+  readonly variables: readonly string[];
+  /** The default when the file names no address, as `serve` takes it. Undefined only when there is no file. */
+  readonly listen: string | undefined;
+};
+
+/** The file of the service, and what it says: no variable and no address when there is no file. It only reads. */
+export function agentOf(machine: Machine): Agent {
   const file = agentFile(machine);
+  if (!existsSync(file)) return { file, variables: [], listen: undefined };
   // unobservable: a Buffer is turned into the same text when the pattern reads it, so "utf8" changes nothing here.
-  const variables = existsSync(file) ? variablesOf(readFileSync(file, "utf8")) : [];
-  return { file, variables };
+  const list = readFileSync(file, "utf8");
+  return { file, variables: variablesOf(list), listen: listenAddressOf(list) ?? DEFAULT_LISTEN };
 }
 
 function status(machine: Machine): number {

@@ -20,6 +20,7 @@ import { makeDataFolder } from "./folders.ts";
 import { IDS } from "./ids.ts";
 import { withGitHub } from "./issues.ts";
 import { keptFor, quotasFrom } from "./quota.ts";
+import { DEFAULT_LISTEN } from "./serve.ts";
 import {
   deniedOnThisMachine,
   isolationOn,
@@ -55,6 +56,8 @@ export type Installation = {
   readonly others?: readonly ProjectConfig[];
   /** The settings to work under. Read from the data folder when not given. */
   readonly settings?: Settings;
+  /** The address that boros is told to listen on, which the look at the installation says. The default when not given. */
+  readonly listen?: string;
 };
 
 /** The clock of the machine: the one place of boros that reads the time. */
@@ -64,7 +67,7 @@ export const CLOCK: Clock = { now: () => InstantSchema.parse(Date.now()) };
  * Builds the application with real adapters. This is the only place that knows which adapter
  * stands behind each port.
  */
-export function compose({ dataDir, project, others, settings }: Installation): Application {
+export function compose({ dataDir, project, others, settings, listen }: Installation): Application {
   makeDataFolder(dataDir);
   const projects = [project, ...(others ?? [])];
   const { policy, isolation: tuned } = settings ?? loadSettings(dataDir);
@@ -115,6 +118,6 @@ export function compose({ dataDir, project, others, settings }: Installation): A
       diagnose: skill("diagnose"),
     },
     isolation,
-    parts: partsOf(dataDir),
+    parts: partsOf(dataDir, listen ?? DEFAULT_LISTEN),
   };
 }

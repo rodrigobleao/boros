@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Application } from "@boros/application";
-import type { Instant } from "@boros/kernel";
+import { type Instant, isThisMachine } from "@boros/kernel";
 import { z } from "zod";
 import type { Access, Caller } from "./access.ts";
 import {
@@ -17,6 +17,7 @@ import { Feeds, type Pause, timedPause } from "./feed.ts";
 import { openApiOf } from "./openapi.ts";
 import {
   failed,
+  misdirected,
   notFound,
   notJson,
   Problem,
@@ -48,6 +49,17 @@ export type ApiParts = {
 };
 
 const BEARER = /^Bearer ([A-Za-z0-9_-]{1,200})$/;
+
+/** The port at the end of a Host header, which is not compared: `[::1]:8787` names ::1. */
+const HOST_PORT = /:[0-9]*$/;
+
+/**
+ * Whether the Host header of a request names this machine. A page that points a name of its own at
+ * this machine sends that name, and a request with no Host names no machine.
+ */
+function isAddressedToThisMachine(request: IncomingMessage): boolean {
+  return isThisMachine((request.headers.host ?? "").replace(HOST_PORT, ""));
+}
 
 type Matched = { readonly route: Route; readonly params: Record<string, string> };
 
@@ -178,8 +190,10 @@ export function createApi(parts: ApiParts): Server {
     pause: parts.pause ?? timedPause,
     onFailure: (error) => parts.onFailure?.(error),
   });
-  const server = createServer(async (request, response) => {
+  // why: Node would answer a request with no Host by itself, with no problem, before boros could refuse it; held by "refuses a request with no Host, or an empty one, the same way"
+  const server = createServer({ requireHostHeader: false }, async (request, response) => {
     try {
+      if (!isAddressedToThisMachine(request)) throw misdirected();
       const url = new URL(request.url ?? "/", "http://boros");
       const reply = open(parts, request, url) ?? (await serve(parts, request, url));
       if ("body" in reply) return send(response, reply.status, JSON_TYPE, JSON.stringify(reply.body));

@@ -10,6 +10,7 @@ export const METHOD_NOT_ALLOWED = 405;
 export const CONFLICT = 409;
 export const PAYLOAD_TOO_LARGE = 413;
 export const UNSUPPORTED_MEDIA_TYPE = 415;
+export const MISDIRECTED_REQUEST = 421;
 export const INTERNAL_ERROR = 500;
 export const SERVICE_UNAVAILABLE = 503;
 

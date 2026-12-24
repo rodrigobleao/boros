@@ -146,6 +146,7 @@ describe("a data folder that holds no installation", () => {
         ["submit", "missing.json", ...withProject],
         ["submit", "request.json", ...project, "--policy", "missing.yaml"],
         ["serve", "--listen", "nowhere", ...withProject],
+        ["serve", "--listen", "0.0.0.0:8787", ...withProject],
         ["serve", "--listen", "127.0.0.1:0", "--access", "broken.yaml", ...withProject],
         ["rehearse", "no-backup", ...withProject],
       ];

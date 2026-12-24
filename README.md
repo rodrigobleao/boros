@@ -178,14 +178,17 @@ goes on alone, the next `boros run` finds it, and the stream reaches the trunk i
 - **A look at the installation.** `boros doctor --project <project.json>` looks at this machine and this
   installation and says, part by part, whether boros has what it needs: Node, git, the repository and the
   remote of the project, the data folder, the free space of its disk, its database and whether it is
-  whole, when the newest backup was taken, the runtime and its sign-in, the sandbox, GitHub, the service.
+  whole, when the newest backup was taken, the runtime and its sign-in, the sandbox, GitHub, the service,
+  and where boros listens: at the address in the file of the service when it is installed, or else at the
+  one that `--listen` gives or the default, and `WRONG` when it is not this machine.
   It changes nothing and spends nothing. Each line starts with `ok`, `WRONG` or `--` (a part the project
   does not ask for, the disk when the policy sets its floor to 0, or a data folder, a database or a backup
   that is not there yet), and a `WRONG` one says what to do. On the installation of the trial above, on a
   Mac where the service is installed, it ended with `16 looked at: 12 ok, 0 wrong, 4 absent. boros has
-  what it needs here.` That was before the disk and the backups had a line: with the default floor and
-  room above it, the disk is one more `ok`, and since the trial never served it has no backup yet, so the
-  same installation ends with `18 looked at: 13 ok, 0 wrong, 5 absent.`
+  what it needs here.` That was before the disk, the backups and the address had a line: with the default
+  floor and room above it, and an address on this machine, the disk and the address are two more `ok`, and
+  since the trial never served it has no backup yet, so the same installation ends with
+  `19 looked at: 14 ok, 0 wrong, 5 absent.`
 - **A data folder.** `.boros` where boros is started, or `--data`. `submit`, `run` and `serve` start a
   new installation in a folder that holds no database, and say so on the error output. The commands that
   only read or steer, and `backup`, refuse such a folder, so that the wrong folder is never taken for an
@@ -227,7 +230,9 @@ goes on alone, the next `boros run` finds it, and the stream reaches the trunk i
   changes from what it measured in the log of the project, and carry them out like any request. Such a
   change is always read by the reviewer, and one that touches what judges it enters only by its owner.
 - **The API and the service.** `boros serve` works on what it is asked and serves the HTTP API on
-  `127.0.0.1:8787`, with its document at `/v1/openapi.json`. `boros token --name <who>` makes the token
+  `127.0.0.1:8787`, with its document at `/v1/openapi.json`. It listens only on this machine: `--listen`
+  may name `localhost`, an address in 127.0.0.0/8 or `[::1]`, and anything else is refused at start. A
+  request whose `Host` header names another host is refused too. `boros token --name <who>` makes the token
   a caller sends. On macOS, `boros service install` runs `serve` at sign-in, and again when it ends.
   A `serve` whose work is stuck ends itself, so that it is started again: see `longestPassMinutes`.
   `GET /v1/service` says how long ago its work last made a pass, in `lastPassEndedMsAgo`.

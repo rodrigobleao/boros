@@ -51,7 +51,7 @@ describe("a client that reads slower than boros writes", () => {
     const socket = connect(Number(port), hostname);
     socket.pause();
     socket.write(
-      `GET ${SHOP}/feed?after=0 HTTP/1.1\r\nHost: boros\r\nAuthorization: Bearer ${served.tokens.ana}\r\n\r\n`,
+      `GET ${SHOP}/feed?after=0 HTTP/1.1\r\nHost: ${hostname}\r\nAuthorization: Bearer ${served.tokens.ana}\r\n\r\n`,
     );
     try {
       await held.reached(1);

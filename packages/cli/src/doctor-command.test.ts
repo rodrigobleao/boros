@@ -29,7 +29,7 @@ describe("boros doctor, from the command line", () => {
       expect(result.status).toBe(0);
       expect(marked(result.stdout)).toEqual(ALL_OK);
       expect(result.stdout).toMatch(
-        /\n\n18 looked at: 8 ok, 0 wrong, 10 absent\. boros has what it needs here\.\n$/,
+        /\n\n19 looked at: 9 ok, 0 wrong, 10 absent\. boros has what it needs here\.\n$/,
       );
       expect(result.stdout).toContain(
         "ok     repository (shop)            The repository is there and holds the trunk main.\n",
@@ -62,6 +62,7 @@ describe("boros doctor, from the command line", () => {
         "ok     runtime scripted",
         "--     sandbox",
         "--     service",
+        "ok     listen address",
       ]);
       expect(result.stdout).toContain("The project file is not a JSON document.");
       expect(result.stdout).toContain(`       at: ${join(realpathSync(installed.folder), "project.json")}\n`);
@@ -165,6 +166,27 @@ describe("boros doctor, from the command line", () => {
   );
 
   it(
+    "says where boros listens: the address that --listen gives, which is wrong when it is not this machine",
+    () => {
+      const here = boros("doctor", ...USUAL, "--listen", "localhost:9000");
+      expect(here.status).toBe(0);
+      expect(here.stdout).toContain(
+        "ok     listen address               boros listens on localhost:9000, which is this machine only: the address that the command line gives with `--listen`.\n",
+      );
+
+      const elsewhere = boros("doctor", ...USUAL, "--listen", "0.0.0.0:9000");
+      expect(elsewhere.status).toBe(1);
+      expect(elsewhere.stderr).toBe("");
+      expect(marked(elsewhere.stdout)).toEqual(
+        ALL_OK.map((line) => line.replace("ok     listen address", "WRONG  listen address")),
+      );
+      expect(elsewhere.stdout).toContain("and 0.0.0.0 is not it");
+      expect(elsewhere.stdout).toContain("       said: 0.0.0.0:9000\n");
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     "looks at several projects at once, each under its own name",
     () => {
       const blog = { ...installed.project, id: "blog", repository: join(installed.folder, "blog.git") };
@@ -183,7 +205,7 @@ describe("boros doctor, from the command line", () => {
     const told = USAGE.replace(/\s+/g, " ");
     expect(USAGE).toMatch(/^ {2}doctor \[--json\] {9}look at this machine/m);
     expect(told).toContain(
-      "doctor [--json] look at this machine and this installation, and say of each part whether boros has what it needs there and what to do about what is wrong; it changes nothing, spends nothing, and ends with 0 when nothing is wrong; --project may be given several times, or not at all",
+      "doctor [--json] look at this machine and this installation, and say of each part whether boros has what it needs there and what to do about what is wrong; it changes nothing, spends nothing, and ends with 0 when nothing is wrong; --project may be given several times, or not at all; --listen is the address that serve is given, when it is not the default",
     );
   });
 });

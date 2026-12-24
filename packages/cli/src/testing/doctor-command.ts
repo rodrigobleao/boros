@@ -30,6 +30,7 @@ export const ALL_OK = [
   "--     GitHub (shop)",
   "--     notices (shop)",
   "--     service",
+  "ok     listen address",
 ];
 
 /** The mark and the name at the start of each line of a finding: what was looked at, and how it is. */

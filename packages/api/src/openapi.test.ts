@@ -57,7 +57,28 @@ describe("the document of the API", () => {
     const paths: unknown = Reflect.get(Object(document), "paths");
     const feed: unknown = Reflect.get(Object(paths), "/v1/projects/{project}/feed");
     const responses: unknown = Reflect.get(Object(Reflect.get(Object(feed), "get")), "responses");
-    expect(Object.keys(Object(responses)).sort()).toEqual(["200", "400", "401", "404", "409", "503"]);
+    expect(Object.keys(Object(responses)).sort()).toEqual(["200", "400", "401", "404", "409", "421", "503"]);
+  });
+
+  it("says of every route that a request whose Host is not this machine is refused", () => {
+    for (const route of ROUTES) {
+      expect(document).toMatchObject({
+        paths: {
+          [`/v1${route.path}`]: {
+            [route.method.toLowerCase()]: {
+              responses: {
+                "421": {
+                  description: "The Host of the request is not this machine.",
+                  content: {
+                    "application/problem+json": { schema: { $ref: "#/components/schemas/Problem" } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+    }
   });
 
   it("answers JSON, and no 503, on every route that is not a feed", () => {

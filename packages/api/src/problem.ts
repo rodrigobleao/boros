@@ -3,6 +3,7 @@ import {
   CONFLICT,
   INTERNAL_ERROR,
   METHOD_NOT_ALLOWED,
+  MISDIRECTED_REQUEST,
   NOT_FOUND,
   PAYLOAD_TOO_LARGE,
   PROBLEM_KIND_PREFIX,
@@ -59,6 +60,15 @@ export const wrongMethod = () =>
     "method-not-allowed",
     "The method is not allowed",
     "This path does not take this method.",
+  );
+
+/** What a request is answered with when its Host header names another machine, or nothing. */
+export const misdirected = () =>
+  new Problem(
+    MISDIRECTED_REQUEST,
+    "misdirected-request",
+    "The request is addressed to another host",
+    "boros answers only requests addressed to this machine: localhost, an address in 127.0.0.0/8 or [::1].",
   );
 
 export const conflict = (detail: string) =>

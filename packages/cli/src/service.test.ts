@@ -107,7 +107,7 @@ describe("service install", () => {
       dataDir: "relative-data",
       policyFile: "policy.yaml",
       projectFiles: [a, b],
-      listen: "0.0.0.0:9000",
+      listen: "127.0.0.2:9000",
     });
     const args = strings(readFileSync(AGENT(), "utf8"), "ProgramArguments").slice(3);
     expect(args).toEqual([
@@ -121,7 +121,7 @@ describe("service install", () => {
       "--project",
       join(cwd, b),
       "--listen",
-      "0.0.0.0:9000",
+      "127.0.0.2:9000",
     ]);
     rmSync(join(cwd, "relative-data"), { recursive: true, force: true });
   });
@@ -176,13 +176,13 @@ describe("service install", () => {
     writeFileSync(file, JSON.stringify({ repository: join(bench.folder, "repository.git"), notices }));
     vi.stubEnv("SHOP_NOTICES_SECRET", "the-signing-secret");
     try {
-      expect(agentOf(bench.machine()).variables).toEqual([]);
+      expect(agentOf(bench.machine())).toEqual({ file: AGENT(), variables: [], listen: undefined });
       expect(run("install", { projectFiles: [file] })).toBe(EXIT_OK);
     } finally {
       vi.unstubAllEnvs();
     }
     const list = readFileSync(AGENT(), "utf8");
-    expect(agentOf(bench.machine())).toEqual({ file: AGENT(), variables: ["PATH"] });
+    expect(agentOf(bench.machine())).toEqual({ file: AGENT(), variables: ["PATH"], listen: DEFAULT_LISTEN });
     expect(list).not.toContain("SHOP_NOTICES_SECRET");
     expect(list).not.toContain("the-signing-secret");
   });
@@ -232,6 +232,16 @@ describe("service install", () => {
       `boros: the project file ${join(bench.folder, "none.json")} names no repository`,
     );
     expect(bench.calls()).toEqual([]);
+  });
+
+  it("refuses an address that is not this machine, and changes nothing", () => {
+    expect(run("install", { listen: "0.0.0.0:9000" })).toBe(EXIT_FAILED);
+    expect(bench.complained).toEqual([
+      `boros: boros listens only on this machine, and 0.0.0.0 is not it: name localhost, an address in 127.0.0.0/8 or [::1], as in ${DEFAULT_LISTEN}.`,
+    ]);
+    expect(bench.calls()).toEqual([]);
+    expect(readdirSync(bench.home)).toEqual([]);
+    expect(existsSync(join(bench.folder, "data"))).toBe(false);
   });
 
   it("answers the usage error without a project, and changes nothing", () => {

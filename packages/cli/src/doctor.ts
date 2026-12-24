@@ -40,7 +40,11 @@ export function doctorLines(findings: readonly Finding[]): string[] {
   return [...findings.flatMap(linesOf), "", `${counts} ${verdict}`];
 }
 
-export type DoctorAsked = FilesNamed & { readonly json: boolean };
+export type DoctorAsked = FilesNamed & {
+  readonly json: boolean;
+  /** The address of the command line, or the default: where boros listens when no service is installed. */
+  readonly listen: string;
+};
 
 /**
  * `boros doctor`: looks at this machine and at this installation, says what it found, and ends with
@@ -51,7 +55,7 @@ export type DoctorAsked = FilesNamed & { readonly json: boolean };
 export async function doctor(
   asked: DoctorAsked,
   say: (line: string) => void,
-  parts: readonly Examinable[] = partsOf(asked.dataDir),
+  parts: readonly Examinable[] = partsOf(asked.dataDir, asked.listen),
 ): Promise<number> {
   const read = readFiles(asked);
   const findings = [...read.findings, ...(await checkUp(parts, read.installed))];

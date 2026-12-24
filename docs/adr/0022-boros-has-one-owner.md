@@ -28,5 +28,7 @@ used has to be kept right by every later change, and read by everyone who works 
 
 - An agent that could reach the API with a token could let its own change in. It cannot reach it: a
   run has no network but the hosts of the policy, and no token.
+- boros listens only on this machine, and refuses at start an address anywhere else: what
+  `0015-the-api-answers-one-organization-at-a-time.md` left to the installation is now a rule of boros.
 - An access file written before this is refused: it names principals. A token is made again.
 - Bringing any of this back starts from that branch, and from the ports that were left in place.

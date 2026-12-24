@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import { performance } from "node:perf_hooks";
 import { describe, expect, it, vi } from "vitest";
 import { LAUNCHCTL, PS, SERVICE_LABEL, SERVICE_LOG_FILE, thisMachine } from "./service.ts";
-import { logFileOf, propertyList, variablesOf } from "./service-plist.ts";
+import { listenAddressOf, logFileOf, propertyList, variablesOf } from "./service-plist.ts";
 
 const SPEC = {
   label: "x.y",
@@ -73,6 +73,24 @@ describe("the variables that a property list carries", () => {
   it("come back as they were written when a name was escaped", () => {
     const list = "<key>EnvironmentVariables</key> <dict> <key>A&amp;B&lt;C</key> <string>x</string> </dict>";
     expect(variablesOf(list)).toEqual(["A&B<C"]);
+  });
+});
+
+describe("the address that a property list tells boros to listen on", () => {
+  const told = (...listen: string[]) =>
+    listenAddressOf(propertyList({ ...SPEC, arguments: ["/node", "serve", ...listen, "--data", "/w"] }));
+
+  it("is what follows --listen, in the next argument or after an equals sign, as it was written", () => {
+    expect(told("--listen", "127.0.0.1:8787")).toBe("127.0.0.1:8787");
+    expect(told("--listen=0.0.0.0:8787")).toBe("0.0.0.0:8787");
+    expect(told("--listen", "a&b<c:1")).toBe("a&b<c:1");
+    expect(told("--listen", "")).toBe("");
+  });
+
+  it("is none when the arguments name none", () => {
+    expect(told()).toBeUndefined();
+    expect(told("--listener", "127.0.0.1:8787")).toBeUndefined();
+    expect(listenAddressOf("<plist/>")).toBeUndefined();
   });
 });
 
