@@ -74,6 +74,8 @@ return attempt * 250; // expect: boros/no-loose-number
 
 `tools/verify/src/lint-rules.test.ts` runs Biome over the fixtures with the real configuration and checks
 that it reports exactly the marked lines. `fixtures/kernel` is linted as if it were kernel code.
+`fixtures/swept` is linted as if it were code of a swept prefix: `fixture-config/biome.json` sets the
+limit of lines of a function there, at the level and with the options of the swept blocks of `biome.json`.
 Every rule that `biome.json` names at `error`, and every plugin it runs, must have a marked line, so an
 upgrade of Biome that changes what a rule refuses is seen. `noFloatingPromises` and `noImportCycles` are
 the exceptions, each with its own case.

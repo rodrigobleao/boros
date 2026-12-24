@@ -3,5 +3,20 @@
   "files": {
     "includes": ["**"]
   },
-  "plugins": ["../no-fixed-wait.grit"]
+  "plugins": ["../no-fixed-wait.grit"],
+  "overrides": [
+    {
+      "includes": ["lint-rules/fixtures/swept/**"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noExcessiveLinesPerFunction": {
+              "level": "error",
+              "options": { "maxLines": 40, "skipBlankLines": true }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

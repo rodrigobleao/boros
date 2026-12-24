@@ -200,6 +200,7 @@ describe("the lint rules", () => {
       "boros/no-swallowed-failure",
       "boros/no-type-assertion",
       "lint/complexity/noExcessiveCognitiveComplexity",
+      "lint/complexity/noExcessiveLinesPerFunction",
       "lint/complexity/noUselessCatch",
       "lint/complexity/noUselessTernary",
       "lint/correctness/noUnusedImports",
