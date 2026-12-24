@@ -52,13 +52,23 @@ function changeOf(request: GateRequest): Record<string, string> {
   return request.patch === undefined ? {} : { [PATCH_VARIABLE]: request.patch };
 }
 
-/** The end of a file, without reading the rest of it. */
+/** The code the system gives when a path is not there. */
+const ABSENT_CODE = "ENOENT";
+
+/** Whether a failure of the system says that the path is not there. */
+function isAbsence(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && error.code === ABSENT_CODE;
+}
+
+/** The end of a file, without reading the rest of it. Nothing when it is not there. */
 function tailOf(path: string): string {
   let file: number;
   try {
     file = openSync(path, "r");
-  } catch {
-    return "";
+  } catch (error) {
+    // An output that cannot be read is evidence lost: an empty detail would hide that it is.
+    if (isAbsence(error)) return "";
+    throw error;
   }
   try {
     const { size } = fstatSync(file);
@@ -107,8 +117,10 @@ function askedOf(gate: GateSpec, request: GateRequest): string {
 function textOf(path: string): string | undefined {
   try {
     return readFileSync(path, "utf8");
-  } catch {
-    return undefined;
+  } catch (error) {
+    // A file that cannot be read would be taken for another question, and the answer of the gate thrown away.
+    if (isAbsence(error)) return undefined;
+    throw error;
   }
 }
 

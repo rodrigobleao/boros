@@ -838,3 +838,23 @@ with the stronger model and under one cent with the weakest.
   was produced in seven looks, so those paths have only their tests.
 - The timer of a boros that serves, another day, and more than one request at once.
 - Another project. These have a dozen files, and each trouble had one cause that one command finds.
+
+## After the phases: a gate that ran no test, or could not start
+
+The adapter of the gates had never been read for a command that runs no test, or whose program is
+not there. Its tests now say what it does.
+
+- **A command that ran no test passes.** `node --test` in a folder with no test file prints
+  "tests 0" and exits with zero, and the gate gives `{ kind: "passed" }`: the same result as a gate
+  whose tests ran and passed. Nothing in the outcome tells the two apart. Only the evidence of the
+  gate, its `output.log`, says "tests 0". Held by "a gate whose command ran no test passes, and
+  names it as any other pass", in `unreadable.test.ts` of the adapter.
+- **A program that is not there fails the gate.** The result is failed, and its detail says
+  "could not start: ...". Held by "fail a command that does not exist, and say so", in
+  `command-gates.test.ts`.
+- **A file that cannot be read is no longer taken for one that is not there.** The two catches of
+  the adapter answer "not there" only for `ENOENT`, and any other failure fails the round. Before, an
+  `asked.json` that could not be read was taken for another question, so the gate was emptied and run
+  again, and its answer was lost; and an `output.log` that could not be read gave a failed gate with
+  an empty detail. Held by the tests of `unreadable.test.ts`, which also keep the answer for a file
+  that is not there.
