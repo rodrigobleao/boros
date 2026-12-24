@@ -130,8 +130,11 @@ export const RunRequestSchema = z
     isolation: IsolationSchema,
     /** Variables of the project that the agent gets on top of what its runtime passes on. */
     environment: z.record(z.string(), z.string()).default({}),
-    /** Whether the run may change its workspace. One that only reads, such as a review, may not. */
-    access: z.enum(["write", "read"]).default("write"),
+    /**
+     * Whether the run may change its workspace. One that only reads, such as a review, may not. The
+     * request must say it: left out, it would give a run write access that nobody chose.
+     */
+    access: z.enum(["write", "read"]),
     /** The JSON Schema that the answer of the agent is held to. */
     answer: z.record(z.string(), z.unknown()),
   })
