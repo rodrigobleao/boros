@@ -2,11 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { listMessagesOfCommitsOfHead } from "./git-commits.ts";
-import { listPathsGitDoesNotIgnore } from "./git-paths.ts";
 import { languageFindings } from "./language.ts";
 
-const REPOSITORY_ROOT = join(import.meta.dirname, "..", "..", "..");
 const LINE_IN_PORTUGUESE = "Isso não funciona.\n";
 
 const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
@@ -65,11 +62,5 @@ describe("the language of a repository", () => {
         fix: "Run the rules from the root of the repository, or correct which files the check reads in tools/verify.",
       },
     ]);
-  });
-
-  it("of this repository and of the messages of its commits is English", () => {
-    const repository = { root: REPOSITORY_ROOT, paths: listPathsGitDoesNotIgnore(REPOSITORY_ROOT) };
-
-    expect(languageFindings(repository, listMessagesOfCommitsOfHead(REPOSITORY_ROOT))).toEqual([]);
   });
 });

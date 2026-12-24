@@ -23,7 +23,7 @@ function hasRepositoryCommits(repositoryRoot: string): boolean {
 /** The messages of the commits that HEAD reaches: all of them on a machine, the one checked out in a shallow clone. */
 export function listMessagesOfCommitsOfHead(repositoryRoot: string): CommitMessage[] {
   if (!hasRepositoryCommits(repositoryRoot)) return [];
-  const log = execFileSync("git", ["log", FORMAT_OF_EACH_COMMIT, "HEAD"], {
+  const log = execFileSync("git", ["log", FORMAT_OF_EACH_COMMIT], {
     cwd: repositoryRoot,
     encoding: "utf8",
   });

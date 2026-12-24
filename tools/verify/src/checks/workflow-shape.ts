@@ -3,7 +3,9 @@ import { z } from "zod";
 
 const VariablesSchema = z.record(z.string(), z.unknown());
 
-const PermissionsSchema = z.union([z.string(), z.record(z.string(), z.string())]);
+const LevelSchema = z.enum(["read", "write", "none"]);
+
+const PermissionsSchema = z.union([z.string(), z.record(z.string(), LevelSchema)]);
 
 const StepSchema = z.object({
   uses: z.string().optional(),
@@ -46,8 +48,10 @@ export function readWorkflow(text: string): ReadWorkflow {
   }
   const workflow = WorkflowSchema.safeParse(document);
   if (!workflow.success) {
-    const [issue] = workflow.error.issues;
-    return { unreadable: `${issue?.path.join(".") || "the top level"}: ${issue?.message}` };
+    const issues = workflow.error.issues.map(
+      (issue) => `${issue.path.join(".") || "the top level"}: ${issue.message}`,
+    );
+    return { unreadable: issues.join("; ") };
   }
   return { workflow: { ...workflow.data, document } };
 }
@@ -78,12 +82,11 @@ export function eventsThatStartWorkflow(workflow: Workflow): string[] {
 const EXPRESSION = /\$\{\{(.*?)\}\}/gs;
 
 export function expressionsIn(text: string): string[] {
-  return [...text.matchAll(EXPRESSION)].map((match) => match[1]?.trim() ?? "");
+  return [...text.matchAll(EXPRESSION)].map(([, inside = ""]) => inside.trim());
 }
 
 export function textsOfDocument(document: unknown): string[] {
   if (typeof document === "string") return [document];
-  if (Array.isArray(document)) return document.flatMap(textsOfDocument);
   if (typeof document === "object" && document !== null)
     return Object.values(document).flatMap(textsOfDocument);
   return [];

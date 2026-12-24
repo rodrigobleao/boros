@@ -10,7 +10,7 @@ import {
   workflowOf,
 } from "./testing/workflows.ts";
 import { readWorkflow } from "./workflow-shape.ts";
-import { runsOnUnreadWork } from "./workflows.ts";
+import { filterMatchesBranch, runsOnUnreadWork } from "./workflows.ts";
 
 const OUTSIDE_TEXT_RULE = "boros/workflow-outside-text";
 
@@ -51,7 +51,7 @@ describe("a script of a workflow", () => {
   });
 
   it("is refused when it pastes a variable that was filled from such a text, at any level", () => {
-    const step = `        env:\n          TITLE: "${pasted("github.event.issue.title")}"\n`;
+    const step = `        env:\n          TITLE: "${pasted("env.OTHER")} ${pasted("github.event.issue.title")}"\n`;
     const pastesTitle = stepWith(`echo ${pasted("env.OTHER")} ${pasted("env.TITLE")}`, step);
     expect(rulesOf(workflowOf({ steps: pastesTitle }))).toEqual([OUTSIDE_TEXT_RULE]);
     const job = `    env:\n      BRANCH: ${pasted("github.head_ref")}\n`;
@@ -107,6 +107,7 @@ describe("work that nobody has read", () => {
     expect(isRunOnUnreadWork("on:\n  push:\n    branches: [boros.checks/**]\n")).toBe(false);
     expect(isRunOnUnreadWork("on:\n  push:\n    branches: [checks/**]\n")).toBe(false);
     expect(isRunOnUnreadWork("on:\n  push:\n    branches: [boros/checks]\n")).toBe(false);
+    expect(isRunOnUnreadWork("on:\n  push:\n    branches: [boros/checks/a-str.eam]\n")).toBe(false);
     expect(isRunOnUnreadWork("on:\n  push:\n    branches: [main, '!boros/checks/**']\n")).toBe(false);
     expect(isRunOnUnreadWork("on:\n  push:\n    branches: [main, 3]\n")).toBe(false);
     expect(isRunOnUnreadWork('on:\n  schedule:\n    - cron: "17 6 * * 1"\n  workflow_dispatch:\n')).toBe(
@@ -179,5 +180,13 @@ describe("work that nobody has read", () => {
     ]);
     const named = "    uses: ./.github/workflows/publish.yml\n    secrets:\n      one: x\n";
     expect(findingsOf(workflowOf({ on: ON_THE_TRUNK, job: named }))).toEqual([]);
+  });
+});
+
+describe("a filter of branches", () => {
+  it("reads a sign of a regular expression as itself", () => {
+    expect(filterMatchesBranch("release/v1.2", "release/v1.2")).toBe(true);
+    expect(filterMatchesBranch("release/v1.2", "release/v1x2")).toBe(false);
+    expect(filterMatchesBranch("release/v1.*", "release/v1.2")).toBe(true);
   });
 });

@@ -24,7 +24,7 @@ const FOLDER_OF_THE_TOOLS = /^tools\/[^/]+$/;
 
 type Layer = Readonly<{
   folder: RegExp;
-  mayDependOn: (dependency: string, namesOfTheTools: ReadonlySet<string>) => boolean;
+  mayDependOn: (dependency: string, namesOfTheTools: ReadonlySet<string | undefined>) => boolean;
   knows: string;
   fix: string;
 }>;
@@ -65,15 +65,22 @@ const LAYERS: readonly Layer[] = [
   },
 ];
 
+const DependenciesSchema = z.record(z.string(), z.unknown()).optional();
+
 const ManifestSchema = z.object({
   name: z.string().optional(),
-  dependencies: z.record(z.string(), z.string()).optional(),
-  devDependencies: z.record(z.string(), z.string()).optional(),
-  peerDependencies: z.record(z.string(), z.string()).optional(),
-  optionalDependencies: z.record(z.string(), z.string()).optional(),
+  dependencies: DependenciesSchema,
+  devDependencies: DependenciesSchema,
+  peerDependencies: DependenciesSchema,
+  optionalDependencies: DependenciesSchema,
 });
 
-type PackageOfBoros = Readonly<{ folder: string; manifestPath: string; name: string; declared: string[] }>;
+type PackageOfBoros = Readonly<{
+  folder: string;
+  manifestPath: string;
+  name: string | undefined;
+  declared: string[];
+}>;
 
 export function isManifestOfAPackage(path: string): boolean {
   return MANIFEST_OF_A_PACKAGE.test(path);
@@ -84,7 +91,7 @@ function packageOfManifest(manifest: Manifest): PackageOfBoros {
   return {
     folder: manifest.path.slice(0, -MANIFEST_FILE.length),
     manifestPath: manifest.path,
-    name: read.name ?? "",
+    name: read.name,
     declared: [
       read.dependencies,
       read.devDependencies,
@@ -94,7 +101,10 @@ function packageOfManifest(manifest: Manifest): PackageOfBoros {
   };
 }
 
-function edgeFindings(packageOfBoros: PackageOfBoros, namesOfTheTools: ReadonlySet<string>): Finding[] {
+function edgeFindings(
+  packageOfBoros: PackageOfBoros,
+  namesOfTheTools: ReadonlySet<string | undefined>,
+): Finding[] {
   if (packageOfBoros.folder === FOLDER_OF_THE_PACKAGE_THAT_WIRES_ALL) return [];
   const layer = LAYERS.find((candidate) => candidate.folder.test(packageOfBoros.folder));
   if (layer === undefined) {

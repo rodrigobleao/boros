@@ -131,7 +131,12 @@ describe("the lint rules of the repository", () => {
 
   it("read as rule files only the .grit files at the top of lint-rules", () => {
     const findings = lintRuleRegisteredFindings({
-      repositoryPaths: ["lint-rules/fixtures/one.grit", "tools/two.grit", "lint-rules/three.grit.md"],
+      repositoryPaths: [
+        "lint-rules/fixtures/one.grit",
+        "tools/two.grit",
+        "lint-rules/three.grit.md",
+        "old/lint-rules/four.grit",
+      ],
       biomeConfigurationJson: "{}",
       fixtureConfigurationJson: "{}",
       lintRulesReadme: "",
@@ -148,7 +153,8 @@ describe("the lint rules of the repository", () => {
         message: "see boros/kernel-purity: it",
       }),
       fixtureConfigurationJson: "{}",
-      lintRulesReadme: "Read `boros/kernel-purity` here.\n|`boros/kernel-boundary`| it |",
+      lintRulesReadme:
+        "Read `boros/kernel-purity` here.\n|`boros/kernel-boundary`| it |\n| A rule | `boros/kernel-gone` |",
     });
 
     expect(findings).toEqual([]);

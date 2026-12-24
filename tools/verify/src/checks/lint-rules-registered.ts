@@ -7,7 +7,7 @@ export const LINT_RULES_README_PATH = "lint-rules/README.md";
 export const FIXTURE_CONFIGURATION_PATH = "lint-rules/fixture-config/biome.json";
 
 const FOLDER_OF_THE_FIXTURE_CONFIGURATION = posix.dirname(FIXTURE_CONFIGURATION_PATH);
-const FOLDER_OF_THE_ROOT = ".";
+const FOLDER_OF_THE_ROOT = posix.dirname(BIOME_CONFIGURATION_PATH);
 
 const PLUGIN_FILE = /^lint-rules\/([a-z0-9-]+)\.grit$/;
 const RULE_THAT_STARTS_A_MESSAGE_OF_BIOME = /"(boros\/[a-z0-9-]+):/g;
@@ -47,7 +47,7 @@ function unknownPluginFindings(
 }
 
 function namesFound(text: string, pattern: RegExp): Set<string> {
-  return new Set([...text.matchAll(pattern)].map((match) => match[1] ?? ""));
+  return new Set([...text.matchAll(pattern)].map(([, name = ""]) => name));
 }
 
 function pluginFindings(pluginFiles: readonly string[], plugins: PluginsOfEachConfiguration): Finding[] {
@@ -86,6 +86,8 @@ function readmeFindings(rules: ReadonlySet<string>, rows: ReadonlySet<string>): 
   ];
 }
 
+const ENDING_OF_A_PLUGIN_FILE = ".grit";
+
 export function lintRuleRegisteredFindings(places: PlacesOfTheLintRules): Finding[] {
   const pluginFiles = places.repositoryPaths.filter((path) => PLUGIN_FILE.test(path));
   const plugins = {
@@ -93,7 +95,9 @@ export function lintRuleRegisteredFindings(places: PlacesOfTheLintRules): Findin
     keptOff: pluginsOfConfiguration(places.fixtureConfigurationJson, FOLDER_OF_THE_FIXTURE_CONFIGURATION),
   };
   const rules = new Set([
-    ...pluginFiles.map((file) => `${PREFIX_OF_A_RULE_OF_BOROS}${PLUGIN_FILE.exec(file)?.[1] ?? ""}`),
+    ...pluginFiles.map(
+      (file) => `${PREFIX_OF_A_RULE_OF_BOROS}${posix.basename(file, ENDING_OF_A_PLUGIN_FILE)}`,
+    ),
     ...namesFound(places.biomeConfigurationJson, RULE_THAT_STARTS_A_MESSAGE_OF_BIOME),
   ]);
   return [

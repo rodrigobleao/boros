@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { parse, parseAllDocuments } from "yaml";
 import { z } from "zod";
 import type { Finding } from "../finding.ts";
@@ -33,7 +34,6 @@ const ManifestSchema = z.record(z.string(), z.unknown());
 const WorkspaceSchema = z.looseObject({
   minimumReleaseAge: z.number().optional(),
   allowBuilds: z.record(z.string(), z.unknown()).optional(),
-  dangerouslyAllowAllBuilds: z.unknown().optional(),
   overrides: VersionsSchema.optional(),
 });
 
@@ -147,7 +147,8 @@ function buildFindings(workspace: z.infer<typeof WorkspaceSchema>): Finding[] {
       ),
     );
   }
-  if (workspace.dangerouslyAllowAllBuilds !== undefined && workspace.dangerouslyAllowAllBuilds !== false) {
+  const { dangerouslyAllowAllBuilds } = workspace;
+  if (dangerouslyAllowAllBuilds !== undefined && dangerouslyAllowAllBuilds !== false) {
     findings.push(
       dependencyFinding(
         WORKSPACE_PATH,
@@ -184,12 +185,10 @@ export function workspaceFindings(text: string | undefined): Finding[] {
 }
 
 function isFromTheRegistry(resolution: Readonly<Record<string, unknown>>): boolean {
-  const keys = Object.keys(resolution);
-  return keys.length === INTEGRITY_ONLY.length && keys.every((key) => INTEGRITY_ONLY.includes(key));
+  return isDeepStrictEqual(Object.keys(resolution), INTEGRITY_ONLY);
 }
 
-export function lockFindings(text: string | undefined): Finding[] {
-  if (text === undefined) return [];
+export function lockFindings(text: string): Finding[] {
   return parseAllDocuments(text).flatMap((document) => {
     if (document.errors.length > 0) return [unreadableFinding(LOCK_PATH, document.errors[0])];
     const lock = LockSchema.safeParse(document.toJS());

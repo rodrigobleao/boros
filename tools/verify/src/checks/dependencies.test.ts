@@ -97,9 +97,16 @@ describe("the settings of the package manager", () => {
   it("are refused when they cannot be read", () => {
     expect(workspaceFindings("packages: [x\n")[0]?.problem).toContain("cannot read the file: YAMLParseError");
     expect(workspaceFindings("just a line\n")[0]?.problem).toContain("cannot read the file: [");
-    expect(workspaceFindings(`${SETTINGS}minimumReleaseAge: a day\n`)[0]?.rule).toBe(
-      "boros/dependencies-unreadable",
-    );
+    const unreadable = [
+      "allowBuilds: {}\nminimumReleaseAge: a day\n",
+      `minimumReleaseAge: ${MINIMUM_RELEASE_AGE_MINUTES}\nallowBuilds: [esbuild]\n`,
+      `${SETTINGS}overrides: 3\n`,
+    ];
+    expect(unreadable.map((text) => workspaceFindings(text).map((finding) => finding.rule))).toEqual([
+      ["boros/dependencies-unreadable"],
+      ["boros/dependencies-unreadable"],
+      ["boros/dependencies-unreadable"],
+    ]);
   });
 
   it("say how old a release must be, at the least the age of the check", () => {
@@ -114,9 +121,7 @@ describe("the settings of the package manager", () => {
     const younger = workspaceFindings(
       `minimumReleaseAge: ${MINIMUM_RELEASE_AGE_MINUTES - 1}\nallowBuilds: {}\n`,
     );
-    expect(younger.map((finding) => finding.problem)).toEqual([
-      "The file lets a release in at 1439 minutes old.",
-    ]);
+    expect(younger).toEqual([{ ...missing, problem: "The file lets a release in at 1439 minutes old." }]);
   });
 
   it("list the packages that may run a script when installed, and never let all of them", () => {
@@ -159,6 +164,7 @@ describe("the settings of the package manager", () => {
     }
     expect(workspaceFindings(`${SETTINGS}"@acme:registry": https://example.test\n`)).toHaveLength(1);
     expect(workspaceFindings(`${SETTINGS}registryNotes: x\npackages: [a]\n`)).toEqual([]);
+    expect(workspaceFindings(`${SETTINGS}"@acme:registry-notes": x\n`)).toEqual([]);
   });
 
   it("give an exact version to every package they put in another's place", () => {
@@ -205,6 +211,8 @@ describe("the lock", () => {
       "    resolution: {type: git, repo: https://example.test/one.git, commit: abc}\n",
       "    resolution: {directory: ../one, type: directory}\n",
       "    resolution: {}\n",
+      "    resolution: {integrity: sha512-AAAA, path: {to: one}}\n",
+      "    resolution: {tarball: https://example.test/one.tgz, integrity: sha512-AAAA}\n",
     ];
     const findings = lockFindings(lockWith(FROM_THE_REGISTRY, ...other));
     expect(findings.map((finding) => finding.problem)).toEqual(
@@ -217,11 +225,10 @@ describe("the lock", () => {
     });
   });
 
-  it("is read in each of its documents, and may be absent", () => {
+  it("is read in each of its documents", () => {
     const second = lockWith("    resolution: {tarball: x}\n");
     expect(lockFindings(`---\n${lockWith(FROM_THE_REGISTRY)}\n---\n${second}`)).toHaveLength(1);
     expect(lockFindings("lockfileVersion: '9.0'\n")).toEqual([]);
-    expect(lockFindings(undefined)).toEqual([]);
   });
 
   it("is refused when it cannot be read", () => {
@@ -229,5 +236,8 @@ describe("the lock", () => {
     expect(broken?.rule).toBe("boros/dependencies-unreadable");
     expect(broken?.where).toBe(LOCK_PATH);
     expect(lockFindings("packages:\n  one: 3\n")[0]?.problem).toContain("cannot read the file: [");
+    expect(lockFindings("lockfileVersion: '9.0'\nimporters: [x\n")[0]?.problem).toContain(
+      "cannot read the file: YAMLParseError",
+    );
   });
 });

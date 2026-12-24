@@ -74,6 +74,14 @@ describe("a path that a document names", () => {
     ]);
   });
 
+  it("is read as written when a dot and a slash come only later in it", () => {
+    const document = { path: "AGENTS.md", text: "`tools/verify/./src/cli.ts`\n" };
+
+    expect(pathMentionFindings(document, REPOSITORY_PATHS).map((finding) => finding.problem)).toEqual([
+      "It names tools/verify/./src/cli.ts, which is not in the repository.",
+    ]);
+  });
+
   it("is read without the anchor or the line that follow it", () => {
     const document = {
       path: "AGENTS.md",
@@ -154,6 +162,12 @@ describe("a script that the guide names", () => {
     const guide = { path: "AGENTS.md", text: "`pnpm verify`\n" };
 
     expect(scriptMentionFindings(guide, "{}")).toHaveLength(1);
+  });
+
+  it("is read by its name only, whatever the script runs", () => {
+    const guide = { path: "AGENTS.md", text: "`pnpm verify`\n" };
+
+    expect(scriptMentionFindings(guide, JSON.stringify({ scripts: { verify: ["a", "b"] } }))).toEqual([]);
   });
 
   it("is not a property that every object has", () => {

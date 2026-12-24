@@ -213,6 +213,16 @@ describe("the command of the repository rules", () => {
     expect(rules.stderr).toContain(".github/workflows/one.yml  boros/workflow-pin\n");
   });
 
+  it("refuses a file that is not in English", () => {
+    const repositoryRoot = makeFixtureRepository();
+    writeFileSync(join(repositoryRoot, "docs/notes.md"), `${["is", "so"].join("")} here\n`);
+
+    const rules = runRulesIn(repositoryRoot, "");
+
+    expect(rules.stdout).toBe("Repository rules: 2 broken.\n");
+    expect(rules.stderr).toContain("docs/notes.md:1  boros/one-language\n");
+  });
+
   it("refuses a dependency asked for by a range, and a proof of the threat model that is not there", () => {
     const repositoryRoot = makeFixtureRepository();
     writeFileSync(join(repositoryRoot, "package.json"), JSON.stringify({ dependencies: { zod: "^4.6.7" } }));

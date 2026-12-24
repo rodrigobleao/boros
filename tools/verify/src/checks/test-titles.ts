@@ -13,8 +13,8 @@ const CALLEES_WHOSE_TESTS_NEVER_RUN = new Set(["describe.skip"]);
 
 export type TitlesOfTests = Readonly<{ alwaysRun: Set<string>; runOnACondition: Set<string> }>;
 
-function calleeOfCalledCall(calledExpression: Node): string | undefined {
-  return isCallExpression(calledExpression) ? calledExpression.expression.getText() : undefined;
+function calleeOfCalledCall(calledExpression: Node): string {
+  return isCallExpression(calledExpression) ? calledExpression.expression.getText() : "";
 }
 
 function declaresTestThatAlwaysRuns(calledExpression: Node): boolean {
@@ -25,13 +25,13 @@ function declaresTestThatAlwaysRuns(calledExpression: Node): boolean {
 }
 
 function declaresTestOnACondition(calledExpression: Node): boolean {
-  return CALLEES_THAT_DECLARE_ONE_TEST_ON_A_CONDITION.has(calleeOfCalledCall(calledExpression) ?? "");
+  return CALLEES_THAT_DECLARE_ONE_TEST_ON_A_CONDITION.has(calleeOfCalledCall(calledExpression));
 }
 
 function opensGroupOnACondition(node: Node): boolean {
   return (
     isCallExpression(node) &&
-    CALLEES_THAT_DECLARE_A_GROUP_ON_A_CONDITION.has(calleeOfCalledCall(node.expression) ?? "")
+    CALLEES_THAT_DECLARE_A_GROUP_ON_A_CONDITION.has(calleeOfCalledCall(node.expression))
   );
 }
 

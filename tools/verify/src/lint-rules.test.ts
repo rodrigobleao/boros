@@ -35,10 +35,11 @@ const ERROR_ON_WARNINGS = "--error-on-warnings";
  */
 const TYPED_RULE = "nursery/noFloatingPromises";
 
-/** A test whose property assertion is not awaited: its failure would be reported outside the test. */
-const FLOATING_ASSERTION = `import * as fc from "fast-check";
+const FLOATING_ASSERTION = `async function holds(): Promise<boolean> {
+  return true;
+}
 
-fc.assert(fc.property(fc.nat(), (n) => n >= 0));
+holds();
 `;
 
 const ReportSchema = z.object({
@@ -188,7 +189,7 @@ describe("the lint rules", () => {
     expect(rulesThatRefuse().filter((rule) => !tested.has(rule))).toEqual([]);
   });
 
-  it("report a promise that nobody waits for, such as a property assertion that is not awaited", () => {
+  it("report a promise that nobody waits for, such as an assertion that is not awaited", () => {
     // Inside the repository and not in the fixtures, so the normal configuration is the one that applies.
     const dir = mkdtempSync(join(REPO_ROOT, "tools", "verify", "floating-"));
     try {

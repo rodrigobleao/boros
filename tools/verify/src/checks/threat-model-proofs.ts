@@ -23,10 +23,10 @@ function isPathThere(name: string, paths: readonly string[]): boolean {
 }
 
 function isNamedThere(proof: string, match: RegExpExecArray, given: WhatProofsMayName): boolean {
-  const name = match[1] ?? "";
+  const [whole, name = ""] = match;
   const before = proof.slice(0, match.index);
   if (before.endsWith(NAMES_A_JOB)) {
-    const workflow = WORKFLOW_OF_THE_JOB.exec(proof.slice(match.index + match[0].length))?.[1] ?? "";
+    const [, workflow = ""] = WORKFLOW_OF_THE_JOB.exec(proof.slice(match.index + whole.length)) ?? [];
     return (given.jobsOfEachWorkflow[workflow] ?? []).includes(name);
   }
   if (before.endsWith(NAMES_A_WORKFLOW)) return Object.hasOwn(given.jobsOfEachWorkflow, name);
@@ -47,7 +47,8 @@ export function threatModelProofFindings(threatModel: string, given: WhatProofsM
   const lines = threatModel.split("\n");
   return lines.flatMap((line, index) => {
     if (!line.startsWith(CELL_SEPARATOR)) return [];
-    const headings = cellsOf(lines[firstLineOfTable(lines, index)] ?? "");
+    const [lineOfHeadings = ""] = lines.slice(firstLineOfTable(lines, index));
+    const headings = cellsOf(lineOfHeadings);
     const cells = cellsOf(line);
     const proof = cells[headings.indexOf(PROOF_HEADING)] ?? "";
     return [...proof.matchAll(NAMED)]

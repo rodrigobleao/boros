@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { everyFileFindings } from "./every-file.ts";
-import { listPathsGitDoesNotIgnore } from "./git-paths.ts";
 
 const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
   "packages/kernel/src/ids.test.ts": "// @ts-expect-error\nexport const one: number = 'one';\n",
@@ -60,12 +59,5 @@ describe("the rules that hold for every file of a repository", () => {
         fix: "Run the rules from the root of the repository, or correct which files the check reads in tools/verify.",
       },
     ]);
-  });
-
-  it("hold for the packages of this repository and what their files import", () => {
-    const repositoryRoot = join(import.meta.dirname, "..", "..", "..");
-    const repository = { root: repositoryRoot, paths: listPathsGitDoesNotIgnore(repositoryRoot) };
-
-    expect(everyFileFindings(repository)).toEqual([]);
   });
 });

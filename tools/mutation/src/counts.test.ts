@@ -51,6 +51,15 @@ describe("the count that a runner leaves", () => {
     expect((await runTests(copy, ["a.test.ts"], LIMITS, RUNNER)).ending).toBe("failed");
   });
 
+  it.each([
+    ["counts none", "JSON.stringify({ numFailedTestSuites: 0 })"],
+    ["counts something else", "JSON.stringify({ numFailedTests: 1 })"],
+  ])("broke when it %s, since the runner ended badly with no test file that failed", async (_what, count) => {
+    const copy = copyWithRunnerThatLeaves(`writeFileSync(counts, ${count});`);
+
+    expect((await runTests(copy, ["a.test.ts"], LIMITS, RUNNER)).ending).toBe("broke");
+  });
+
   it("broke when the count was cut short, as one that is not there", async () => {
     const copy = copyWithRunnerThatLeaves('writeFileSync(counts, "{ \\"numFailedTes");');
 

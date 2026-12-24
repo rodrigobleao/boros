@@ -133,9 +133,9 @@ describe("what a package depends on", () => {
   });
 
   it.each(["devDependencies", "peerDependencies", "optionalDependencies"])(
-    "is read in the %s too",
+    "is read in the %s too, by the names only, whatever stands for the versions",
     (field) => {
-      const text = JSON.stringify({ name: "@boros/kernel", [field]: { yaml: "2.9.1" } });
+      const text = JSON.stringify({ name: "@boros/kernel", [field]: { yaml: 2 } });
 
       expect(packageEdgeFindings([{ path: "packages/kernel/package.json", text }], [])).toHaveLength(1);
     },
@@ -152,19 +152,28 @@ describe("what a package depends on", () => {
     ]);
   });
 
-  it.each(["packages/kernel-extra", "packages/applications", "packages/apis", "packages/adapters/a/b"])(
-    "is held to no layer by a folder that only looks like one: %s",
-    (folder) => {
-      expect(packageEdgeFindings([manifest(folder, {})], [])[0]?.problem).toBe(
-        `${folder} is a package of no layer, so nothing says what it may depend on.`,
-      );
-    },
-  );
+  it.each([
+    "packages/kernel-extra",
+    "packages/applications",
+    "packages/apis",
+    "packages/adapters/a/b",
+    "vendor/packages/kernel",
+    "vendor/packages/jobs",
+    "vendor/packages/api",
+    "vendor/packages/adapters/a",
+    "vendor/tools/a",
+    "tools/a/b",
+  ])("is held to no layer by a folder that only looks like one: %s", (folder) => {
+    expect(packageEdgeFindings([manifest(folder, {})], [])[0]?.problem).toBe(
+      `${folder} is a package of no layer, so nothing says what it may depend on.`,
+    );
+  });
 });
 
 describe("what a file of a package imports", () => {
   const kernel = manifest("packages/kernel", { zod: "4.6.7" });
   const adapter = manifest("packages/adapters/store-sqlite", { "@boros/application": workspace("*") });
+  const fileOfTheKernel = "packages/kernel/src/ids.ts";
 
   it("is let through when it is a file, a module of node, the package itself or a declared package", () => {
     const findings = packageEdgeFindings(
@@ -189,8 +198,8 @@ describe("what a file of a package imports", () => {
     expect(findings).toEqual([]);
   });
 
-  it("is refused when the package does not declare it, with the line and the fix", () => {
-    const findings = packageEdgeFindings([kernel], imports("packages/kernel/src/ids.ts", "zod", "yaml/util"));
+  it("is refused when the package does not declare it, with the line and the fix, a dot inside or not", () => {
+    const findings = packageEdgeFindings([kernel], imports(fileOfTheKernel, "zod", "yaml/./util"));
 
     expect(findings).toEqual([
       {
@@ -203,10 +212,7 @@ describe("what a file of a package imports", () => {
   });
 
   it("is named by its scope and its name when it is scoped", () => {
-    const findings = packageEdgeFindings(
-      [kernel],
-      imports("packages/kernel/src/ids.ts", "@anthropic-ai/sdk/lib"),
-    );
+    const findings = packageEdgeFindings([kernel], imports(fileOfTheKernel, "@anthropic-ai/sdk/lib"));
 
     expect(findings[0]?.problem).toBe(
       "It imports @anthropic-ai/sdk, which packages/kernel/package.json does not declare.",

@@ -17,7 +17,7 @@ const FOLDERS_OF_THE_REPOSITORY_THAT_A_DOCUMENT_NAMES = [
 
 const NAME_IN_BACKTICKS = /`([^`\s]+)`( \((?:planned|example)\))?/g;
 const START_OF_A_PATH_FROM_HERE = /^\.\//;
-const ANCHOR_OR_LINE_AFTER_A_PATH = /(?:#|:\d).*$/;
+const ANCHOR_OR_LINE_AFTER_A_PATH = /(?:#|:\d).*/;
 const FIRST_SIGN_OF_A_PATTERN = /[*<{]/;
 const FOLDER_SEPARATOR = "/";
 const NOT_FOUND = -1;
@@ -26,16 +26,16 @@ const SCRIPT_IN_BACKTICKS = /`pnpm (?:run )?([a-z][\w:-]*)/g;
 const COMMANDS_OF_PNPM_THAT_ARE_NOT_SCRIPTS = new Set(["exec", "install", "add", "dlx"]);
 const TEST_FILE_IN_BACKTICKS = /`([^`\s]*\.test\.ts)`/g;
 
-const RootPackageSchema = z.object({ scripts: z.record(z.string(), z.string()).optional() });
+const RootPackageSchema = z.object({ scripts: z.record(z.string(), z.unknown()).optional() });
 
 type NameOnLine = Readonly<{ name: string; line: number; isMarked: boolean }>;
 
 function namesInBackticksOnEachLine(text: string, pattern: RegExp): NameOnLine[] {
   return text.split("\n").flatMap((lineText, index) =>
-    [...lineText.matchAll(pattern)].map((match) => ({
-      name: match[1] ?? "",
+    [...lineText.matchAll(pattern)].map(([, name = "", mark]) => ({
+      name,
       line: index + 1,
-      isMarked: match[2] !== undefined,
+      isMarked: mark !== undefined,
     })),
   );
 }

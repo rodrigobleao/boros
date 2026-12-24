@@ -34,6 +34,7 @@ describe("the workflows of a repository", () => {
       ".github/workflows/one.yml": UNPINNED,
       ".github/workflows/two.yaml": UNPINNED,
       ".github/workflows/notes.txt": UNPINNED,
+      ".github/workflows/old.yml.txt": UNPINNED,
       ".github/actions/three.yml": UNPINNED,
       "docs/workflows/four.yml": UNPINNED,
     });

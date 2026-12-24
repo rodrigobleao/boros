@@ -14,7 +14,7 @@ import {
 
 export const WORKFLOWS_FOLDER = ".github/workflows/";
 
-export const WORKFLOWS_CHECK_PATH = "tools/verify/src/checks/workflows.ts";
+const WORKFLOWS_CHECK_PATH = "tools/verify/src/checks/workflows.ts";
 
 export const WRITES_ALLOWED_TO_WORKFLOWS: Readonly<Record<string, readonly string[]>> = {};
 
@@ -132,8 +132,8 @@ function variablesFilledFromOutside(workflow: Workflow): string[] {
 
 function isOutsideText(expression: string, filledFromOutside: readonly string[]): boolean {
   if (OUTSIDE_TEXT.test(expression)) return true;
-  return [...expression.matchAll(VARIABLE_OF_THE_WORKFLOW)].some(([, name]) =>
-    filledFromOutside.includes(name ?? ""),
+  return [...expression.matchAll(VARIABLE_OF_THE_WORKFLOW)].some(([, name = ""]) =>
+    filledFromOutside.includes(name),
   );
 }
 
@@ -174,7 +174,7 @@ function checkoutCredentialFindings(path: string, workflow: Workflow): Finding[]
     );
 }
 
-function filterMatchesBranch(filter: string, branch: string): boolean {
+export function filterMatchesBranch(filter: string, branch: string): boolean {
   const literal = (part: string) => part.replace(/[.^${}()|\\]/g, "\\$&");
   const source = filter
     .split("**")

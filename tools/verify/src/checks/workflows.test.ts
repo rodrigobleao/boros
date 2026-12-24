@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CHECKOUT, findingsOf, rulesOf, WORKFLOW_PATH, workflowOf } from "./testing/workflows.ts";
-import { WORKFLOWS_CHECK_PATH, workflowFindings } from "./workflows.ts";
+import { workflowFindings } from "./workflows.ts";
 
 describe("the check of the workflows", () => {
   it("passes a workflow that names its actions by commit, only reads, and keeps no token", () => {
@@ -38,6 +38,13 @@ describe("the check of the workflows", () => {
     );
     expect(findingsOf("just a line\n")[0]?.problem).toContain("workflow: the top level: ");
     expect(findingsOf("on: push\npermissions: {}\n")[0]?.problem).toContain("workflow: jobs: Invalid input");
+    expect(
+      findingsOf("on: push\njobs:\n  build:\n    permissions:\n      contents: lots\n")[0]?.problem,
+    ).toBe("The check cannot read the workflow: jobs.build.permissions: Invalid input");
+    const [both] = findingsOf("permissions: {}\n");
+    expect(both?.problem).toMatch(
+      /^The check cannot read the workflow: on: Invalid input[^;]*; jobs: Invalid input/,
+    );
   });
 });
 
@@ -67,6 +74,8 @@ describe("an action of a workflow", () => {
   it("that is an image is named by its digest, and not by a commit or a tag", () => {
     const digest = `docker://busybox@sha256:${"5b".repeat(32)}`;
     expect(findingsOf(workflowOf({ steps: `      - uses: ${digest}\n` }))).toEqual([]);
+    const longer = `${digest}0`;
+    expect(rulesOf(workflowOf({ steps: `      - uses: ${longer}\n` }))).toEqual(["boros/workflow-pin"]);
     const byCommit = `docker://busybox@${"5b".repeat(20)}`;
     expect(rulesOf(workflowOf({ steps: `      - uses: ${byCommit}\n` }))).toEqual(["boros/workflow-pin"]);
     expect(rulesOf(workflowOf({ steps: "      - uses: docker://busybox:1.37.0\n" }))).toEqual([
@@ -93,9 +102,12 @@ describe("the permissions of a workflow", () => {
       "The workflow may write `contents`. A workflow of this repository only reads.",
       "The workflow may write `pull-requests`. A workflow of this repository only reads.",
     ]);
-    expect(findings[0]?.fix).toBe(
-      `Take the write away. If this workflow must write, name the scope for it in \`WRITES_ALLOWED_TO_WORKFLOWS\`, in ${WORKFLOWS_CHECK_PATH}, where a person reads the change.`,
-    );
+    expect(findings[0]).toEqual({
+      rule: "boros/workflow-permissions",
+      where: WORKFLOW_PATH,
+      problem: "The workflow may write `contents`. A workflow of this repository only reads.",
+      fix: "Take the write away. If this workflow must write, name the scope for it in `WRITES_ALLOWED_TO_WORKFLOWS`, in tools/verify/src/checks/workflows.ts, where a person reads the change.",
+    });
   });
 
   it("refuse every scope at once, and pass a workflow that may only read all", () => {
@@ -104,6 +116,9 @@ describe("the permissions of a workflow", () => {
     );
     expect(findingsOf(workflowOf({ permissions: "permissions: read-all\n" }))).toEqual([]);
     expect(findingsOf(workflowOf({ permissions: "permissions: {}\n" }))).toEqual([]);
+    expect(
+      findingsOf(workflowOf({ permissions: "permissions:\n  contents: read\n  packages: none\n" })),
+    ).toEqual([]);
   });
 
   it("let a workflow write what the list of the check names for it, and nothing more", () => {

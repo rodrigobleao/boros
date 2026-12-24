@@ -42,6 +42,14 @@ describe("the imports of a file of code", () => {
     expect(importsOfText(text)).toEqual([]);
   });
 
+  it("are read inside the name of a module that is not written out", () => {
+    const text = 'export const loaded = import((await import("./names.ts")).first);\n';
+
+    expect(importsOfText(text)).toEqual([
+      { path: "packages/kernel/src/a.ts", line: 1, specifier: "./names.ts" },
+    ]);
+  });
+
   it("are read after the comments that come before them", () => {
     expect(importsOfText('// a first line\n\n/* more */ import { z } from "zod";\n')).toEqual([
       { path: "packages/kernel/src/a.ts", line: 3, specifier: "zod" },

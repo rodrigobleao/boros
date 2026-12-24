@@ -4,9 +4,6 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { MAX_DECISION_RECORD_LINES } from "./constants.ts";
 import { documentFindings } from "./documents.ts";
-import { listPathsGitDoesNotIgnore } from "./git-paths.ts";
-
-const REPOSITORY_ROOT = join(import.meta.dirname, "..", "..", "..");
 
 const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
   "AGENTS.md": "# Guide\n\n`pnpm verify`, `pnpm gone`, and `tools/verify`.\n",
@@ -14,6 +11,7 @@ const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
   "docs/threat-model.md": "# Threats\n\n`gone.test.ts`, `kept.test.ts`\n",
   "docs/design/a-note.md": "# A note\n\n`tools/verify/src/new.ts` (planned), `tools/verify/src/old.ts`\n",
   "docs/adr/0001-a-decision.md": "line\n".repeat(MAX_DECISION_RECORD_LINES + 1),
+  "docs/design/a-long-note.md": "line\n".repeat(MAX_DECISION_RECORD_LINES + 1),
   "biome.json": JSON.stringify({ plugins: [] }),
   "lint-rules/no-loose-number.grit": "`$number`\n",
   "lint-rules/README.md": "| `boros/no-loose-number` | Everywhere | A number |\n",
@@ -68,11 +66,5 @@ describe("the documents of a repository", () => {
       problem: "The check boros/doc-path found no file to read, so it would pass having read nothing.",
       fix: "Run the rules from the root of the repository, or correct which files the check reads in tools/verify.",
     });
-  });
-
-  it("of this repository name only what is in it", () => {
-    const repository = { root: REPOSITORY_ROOT, paths: listPathsGitDoesNotIgnore(REPOSITORY_ROOT) };
-
-    expect(documentFindings(repository)).toEqual([]);
   });
 });

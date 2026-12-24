@@ -35,7 +35,9 @@ export function dependencyFindingsOfRepository(repository: RepositoryFiles): Fin
       .filter((path) => path === MANIFEST_NAME || path.endsWith(`/${MANIFEST_NAME}`))
       .flatMap((path) => manifestFindings({ path, text: readTextOfRepositoryFile(repository, path) })),
     ...workspaceFindings(textIfThere(repository, WORKSPACE_PATH)),
-    ...lockFindings(textIfThere(repository, LOCK_PATH)),
+    ...(repository.paths.includes(LOCK_PATH)
+      ? lockFindings(readTextOfRepositoryFile(repository, LOCK_PATH))
+      : []),
     ...settingsFileFindings(repository.paths),
   ];
 }

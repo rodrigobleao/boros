@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { z } from "zod";
-import { isNoSuchProcess, unlessNothingThere } from "./absent.ts";
+import { isNoSuchProcess, isThere } from "./absent.ts";
 import { INSTALLED, OUTPUT_TAIL_CHARS, PACKAGE_FILE } from "./constants.ts";
 
 /**
@@ -141,23 +141,19 @@ export function endAll(): number {
 const FAILED_FILES = "numFailedTestSuites";
 
 /**
- * How many test files the runner says failed. None when it left no count, or one cut short. A count
- * that is there and cannot be read is a failure of its own, and is not taken for none.
+ * How a run that ended badly ended: it failed when the runner counted a test file that failed. It
+ * broke when the runner left no count, or one cut short. A count that is there and cannot be read
+ * is a failure of its own, and is not taken for none.
  */
-function failuresIn(file: string): number {
-  const text = unlessNothingThere(() => readFileSync(file, "utf8"), "");
+function endingByCount(file: string): Ending {
+  if (!isThere(file)) return "broke";
   try {
-    const counts: unknown = JSON.parse(text);
-    return Number(Reflect.get(Object(counts), FAILED_FILES) ?? 0);
+    const counts: unknown = JSON.parse(readFileSync(file).toString());
+    return Number(Reflect.get(Object(counts), FAILED_FILES)) > 0 ? "failed" : "broke";
   } catch (error) {
-    if (error instanceof SyntaxError) return 0;
+    if (error instanceof SyntaxError) return "broke";
     throw error;
   }
-}
-
-/** How a run that ended badly ended: it failed when the runner counted a test file that failed. */
-function endingByCount(counts: string): Ending {
-  return failuresIn(counts) > 0 ? "failed" : "broke";
 }
 
 /**
