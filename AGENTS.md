@@ -102,7 +102,7 @@ verification runs after you, at the forge, which has what those tests need, and 
 
 - A source file has at most 300 lines (a comment of several lines is one). Split by responsibility, not count.
 - No default exports. One declaration per `const`. Everything here is in English, whatever the language of a request.
-- No comments but the kinds a program reads: `.claude/skills/names-not-comments/SKILL.md` says which.
+- No comments but the kinds a program reads, on every line a change adds, in every package: `.claude/skills/names-not-comments/SKILL.md` says which.
 
 ## Git
 

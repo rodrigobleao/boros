@@ -25,18 +25,27 @@ export function isCommentKeptInSweptCode(commentText: string, path: string): boo
   return commentText.startsWith(WHY_LINE_OPENING) || isCommentReadByProgram(commentText, path);
 }
 
-export function commentFindings(file: ParsedSourceFile): Finding[] {
+type CommentOfFile = Readonly<{ text: string; firstLine: number; lastLine: number }>;
+
+function isCommentOnLineHeld(comment: CommentOfFile, linesHeld: ReadonlySet<number> | undefined): boolean {
+  if (linesHeld === undefined) return true;
+  return [...linesHeld].some((line) => line >= comment.firstLine && line <= comment.lastLine);
+}
+
+export function commentFindings(file: ParsedSourceFile, linesHeld?: ReadonlySet<number>): Finding[] {
   return scanTokensKeepingComments(file)
     .filter(isCommentToken)
     .map((token) => ({
       text: file.text.slice(token.start, token.end),
-      line: lineOfPosition(file.text, token.start),
+      firstLine: lineOfPosition(file.text, token.start),
+      lastLine: lineOfPosition(file.text, token.end),
     }))
     .filter((comment) => !isCommentKeptInSweptCode(comment.text, file.path))
+    .filter((comment) => isCommentOnLineHeld(comment, linesHeld))
     .map((comment) => ({
       rule: "boros/no-comment",
-      where: `${file.path}:${comment.line}`,
-      problem: "This is a comment, and code that was swept carries none.",
+      where: `${file.path}:${comment.firstLine}`,
+      problem: "This is a comment, and the code of boros carries none but the kinds a program reads.",
       fix: `Say it in a name, in a test, in the contract suite of a port or in docs/architecture.md, as ${NAMES_NOT_COMMENTS_SKILL_PATH} tells under "Removing a comment".`,
     }));
 }

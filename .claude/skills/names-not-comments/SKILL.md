@@ -7,7 +7,8 @@ description: The rule of this repository that code carries no comments and that 
 
 In this repository a reader learns what the code does from names, types and tests, and from nothing
 else. There are no comments. That is a rule the linter holds, package by package, so writing a
-comment in a package that was swept fails `pnpm rules`.
+comment in a package that was swept fails `pnpm rules`. In a package not yet swept it holds, with the
+rules of names, of reasons and of the size of a function, for every line that a change adds or changes.
 
 The reason is that most of the readers are agents. An agent reads a slice of the code in each
 session and believes what it reads. A name is read every time the function is called and is

@@ -26,7 +26,10 @@ const TEXT_OF_THE_LINT_RULES_README = readFileSync(
 const TEXT_OF_EACH_LINT_RULE_FILE = Object.fromEntries(
   readdirSync(join(ROOT_OF_THIS_REPOSITORY, "lint-rules"))
     .filter((name) => name.endsWith(".grit"))
-    .map((name) => [`lint-rules/${name}`, ""]),
+    .map((name) => [
+      `lint-rules/${name}`,
+      readFileSync(join(ROOT_OF_THIS_REPOSITORY, "lint-rules", name), "utf8"),
+    ]),
 );
 
 const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
@@ -51,6 +54,9 @@ const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
   "packages/kernel/src/ids.test.ts":
     "export const one = 1;\n// @ts-expect-error\nexport const two: number = 'two';\n",
 };
+
+const NOTICE_OF_NO_CHANGE_UNDER_REVIEW =
+  "No change under review: BOROS_PATCH names no patch and git finds no origin/main to compare with. The rule of names and no comments holds only for the prefixes swept in tools/verify/src/checks/swept.ts, not for the lines a change adds elsewhere.\n\n";
 
 const RECORDED_LINE = `${KEPT_LOG_DIR}/events/StreamMerged.into-the-trunk.json`;
 
@@ -173,6 +179,40 @@ describe("the command of the repository rules", () => {
     expect(rules.stderr).toContain(
       `${RECORDED_LINE}  boros/kept-log\n  The change edits a recorded line of the kept log.`,
     );
+  });
+
+  it("says that only the swept code is held when there is no patch and no trunk to compare with", () => {
+    const rules = runRulesIn(fixture);
+
+    expect(rules.stderr.startsWith(NOTICE_OF_NO_CHANGE_UNDER_REVIEW)).toBe(true);
+  });
+
+  it("holds the lines that the patch of the change adds outside swept code, and says why", () => {
+    const touched = "packages/kernel/src/commented.ts";
+    const patch = `diff --git a/${touched} b/${touched}\n--- a/${touched}\n+++ b/${touched}\n@@ -0,0 +1 @@\n+// a comment in code that was not swept\n`;
+
+    const rules = runRulesIn(fixture, patch);
+
+    expect(rules.stdout).toBe("Repository rules: 2 broken.\n");
+    expect(rules.stderr).toContain(
+      `${touched}:1  boros/no-comment\n  This is a comment, and the code of boros carries none but the kinds a program reads. The rule holds for this line because the change under review adds or changes it, though its package is not swept yet.\n`,
+    );
+    expect(rules.stderr).not.toContain(NOTICE_OF_NO_CHANGE_UNDER_REVIEW);
+  });
+
+  it("holds the lines that the change adds against where it left the trunk, when boros hands over no patch", () => {
+    const repositoryRoot = makeFixtureRepository();
+    commitAsTheTrunk(repositoryRoot);
+    writeFileSync(
+      join(repositoryRoot, "packages/kernel/src/commented.ts"),
+      "// a comment in code that was not swept\nexport const three = 3;\nexport function get(): void {}\n",
+    );
+
+    const rules = runRulesIn(repositoryRoot);
+
+    expect(rules.stdout).toBe("Repository rules: 2 broken.\n");
+    expect(rules.stderr).toContain("packages/kernel/src/commented.ts:3  boros/function-name-says-nothing\n");
+    expect(rules.stderr).not.toContain("boros/no-comment");
   });
 
   it("holds a file to the rule of names and no comments as if it were enrolled, when asked", () => {
