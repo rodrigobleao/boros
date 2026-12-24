@@ -2,15 +2,16 @@ name: dependencies
 
 # Looks at what boros is built from: fails when a package has a known flaw of high severity, and
 # keeps the list of everything that goes into a build. It runs on every push to the trunk, and once a
-# week, because a flaw is found in a package long after the package was chosen. It runs too on what
-# boros offers of a stream, so that a new dependency is audited before it enters the trunk: boros
-# waits for every check of that commit.
+# week, because a flaw is found in a package long after the package was chosen. The workflow
+# `dependencies-of-a-stream` calls it on what boros offers of a stream that changes a manifest, the
+# lock or a setting of pnpm, so that a new dependency is audited before it enters the trunk.
 on:
   push:
-    branches: [main, "boros/checks/**"]
+    branches: [main]
   schedule:
     - cron: "17 6 * * 1"
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read

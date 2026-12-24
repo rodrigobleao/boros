@@ -41,7 +41,7 @@ const EVENTS_AN_OUTSIDER_STARTS = [
   "discussion_comment",
 ];
 
-const EVENTS_ON_UNREAD_WORK = ["pull_request"];
+const EVENTS_ON_UNREAD_WORK = ["pull_request", "workflow_call"];
 const PUSH = "push";
 const BRANCHES = "branches";
 const BRANCH_OF_UNREAD_WORK = "boros/checks/a-stream";
