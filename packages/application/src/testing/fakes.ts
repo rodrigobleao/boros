@@ -2,7 +2,7 @@ import type { Policy } from "@boros/kernel";
 import type { ChangeRecords } from "../change-record.ts";
 import type { Examinable } from "../checkup.ts";
 import type { Inbox } from "../inbox.ts";
-import type { Application, Clock, IdSource, WorkStore } from "../ports.ts";
+import type { Application, Clock, Disk, IdSource, WorkStore } from "../ports.ts";
 import type { ProjectConfig } from "../project.ts";
 import type { Quotas } from "../quota.ts";
 import type { RemoteChecks } from "../remote-checks.ts";
@@ -10,6 +10,7 @@ import { IsolationSchema } from "../run-contract.ts";
 import type { Troubles } from "../troubles.ts";
 import { FakeChecks } from "./checks.ts";
 import { sequentialIds, tickingClock } from "./clocks.ts";
+import { FakeDisk } from "./disk.ts";
 import { FakeInbox } from "./inbox.ts";
 import { MemoryStore } from "./memory-store.ts";
 import { directoryOf, TEST_POLICY, TEST_PROJECT } from "./projects.ts";
@@ -37,6 +38,7 @@ export function testApplication(parts: {
   records?: ChangeRecords;
   troubles?: Troubles;
   quotas?: Quotas;
+  disk?: Disk;
 }): TestApplication {
   const world = parts.world ?? new FakeWorld();
   return {
@@ -57,6 +59,8 @@ export function testApplication(parts: {
     troubles: parts.troubles ?? new RecordedTroubles(),
     // The runtime of these tests has no quota that anything reads, unless a test hands one in.
     quotas: parts.quotas ?? { read: async () => undefined },
+    // Far more room than any floor, unless a test hands in a disk that it fills.
+    disk: parts.disk ?? new FakeDisk(),
     skills: {
       plan: "Use as few steps as the work has.",
       implement: "Leave your changes uncommitted.",

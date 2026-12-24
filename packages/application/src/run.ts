@@ -8,6 +8,7 @@ import {
   type StreamSnapshot,
   selectStartable,
 } from "@boros/kernel";
+import { DISK_LOOK_AGAIN_MS, type DiskReading, lookAtDisk, ROOM, waitsForDisk } from "./disk.ts";
 import { dispatch, systemCommandMeta } from "./dispatch.ts";
 import { handleCommand } from "./handle-command.ts";
 import { originOf, stoppedOf } from "./history.ts";
@@ -132,59 +133,80 @@ const never = () => new Promise<never>(() => {});
  * overtaken: a stream that waits for an effect asks for no other, and the notice of its end is
  * given up once it is taken up again.
  *
+ * The disk of the data folder is looked at, and told as a trouble, each time the store is. While it
+ * is under the floor of the policy, no stream starts and no effect that starts a run or a round of
+ * gates is carried out: they wait as for a runtime on hold, and spend no attempt. What only touches
+ * the repository is carried out, and what is already under way is left to end. It answers what its
+ * last pass saw of the disk, for `nextWake`: what that pass held back for the disk is in no state of
+ * the store, so only that reading knows of it.
+ *
  * `asked` answers a promise that settles the next time something is asked from outside: a request,
  * or a word to a stream. Then the store is looked at again at once, so what was asked of one
  * stream does not wait for the work of another to end. Without it, the store is looked at each
  * time an effect ends.
  */
-export async function runUntilIdle(app: Application, asked: () => Promise<unknown> = never): Promise<void> {
+export async function runUntilIdle(
+  app: Application,
+  asked: () => Promise<unknown> = never,
+): Promise<DiskReading> {
   await releaseStranded(app);
   await revisitStopped(app);
   const underWay = new Map<StreamId, Promise<void>>();
   for (;;) {
     // Taken before the store is read: what is asked while it is read is then not missed.
     const news = asked();
-    await startReadyStreams(app);
+    const disk = await lookAtDisk(app);
+    if (disk.kind !== "short") await startReadyStreams(app);
     const now = app.clock.now();
     for (const pending of await app.store.transaction((tx) => tx.pendingEffects())) {
-      if (underWay.has(pending.stream) || !isDue(pending, now)) continue;
+      if (underWay.has(pending.stream) || !isDue(pending, now) || waitsForDisk(disk, pending)) continue;
       const carried = dispatch(app, pending).finally(() => underWay.delete(pending.stream));
       underWay.set(pending.stream, carried);
     }
-    if (underWay.size === 0) return;
+    if (underWay.size === 0) return disk;
     await Promise.race([...underWay.values(), news]);
   }
 }
 
 /**
  * When there will be work again: the instant the next runtime on hold takes work, the instant an
- * effect that failed is tried again, or the instant boros takes up again a stream that stopped for
- * a reason outside its work, whichever comes first.
+ * effect that failed is tried again, the instant boros takes up again a stream that stopped for a
+ * reason outside its work, or, while the disk of the data folder is short, the next look at it,
+ * whichever comes first.
  * A stream waits for its runtime before a run, and a change waits for its reviewer, and both say
  * so in their state. Nothing when nothing waits.
  *
  * `looked` is the instant from which the work last looked for something to do: now, when nobody
  * says. Whoever worked meanwhile hands in the instant before that work, so an instant that came
  * while it worked is answered, and not taken for one that the work already saw.
+ *
+ * `seen` is what the last pass of the work saw of the disk, as `runUntilIdle` answers it: room, when
+ * nobody says. The disk is not read again here. Room that came back since that pass would otherwise
+ * leave what the pass held back with no wake at all, since the store says nothing of it.
  */
 export function nextWake(
   app: Pick<Application, "store" | "clock" | "policy">,
   looked?: Instant,
+  seen: DiskReading = ROOM,
 ): Promise<Instant | undefined> {
   const now = app.clock.now();
   const since = looked ?? now;
+  // Nothing started while the disk was short, so the next look at it is the wake: it is never now, or the work would spin.
+  const short = seen.kind === "short";
+  const disk = short ? [InstantSchema.parse(now + DISK_LOOK_AGAIN_MS)] : [];
   return app.store.transaction(async (tx) => {
     const open = await openIn(tx);
     // A hold that ended after the last pass looked for what to start is a wake now: without it,
     // the work would end with that stream still waiting for a runtime that already takes work.
     const startable = new Set(selectStartable(open, app.policy, now));
-    if (open.some(({ id, state }) => startable.has(id) && "hold" in state && state.hold)) return now;
+    const held = open.some(({ id, state }) => startable.has(id) && "hold" in state && state.hold);
+    if (held && !short) return now;
     const released = nextRelease(open, since);
     const revisits = revisitsOf(app, open)
       .map(({ at }) => at)
       .filter((at) => at > since);
     const retries = await retriesIn(tx, since);
-    const instants = [...(released === undefined ? [] : [released]), ...retries, ...revisits];
+    const instants = [...(released === undefined ? [] : [released]), ...retries, ...revisits, ...disk];
     return instants.length === 0 ? undefined : InstantSchema.parse(Math.min(...instants));
   });
 }

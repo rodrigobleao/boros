@@ -44,6 +44,7 @@ export type {
   Clock,
   CodeMap,
   CodeMapRequest,
+  Disk,
   GateRequest,
   GateRunner,
   MarkLeft,

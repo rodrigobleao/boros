@@ -13,15 +13,17 @@ import { type Settings, settingsFrom } from "../settings.ts";
  * The policy of the tests, as it is written in a file. The work is done by the runtime that follows
  * scripts, and the gates run open: what they run is written by the test, and a sandbox per gate
  * would only make every test slower. The sandbox has tests of its own. An effect that fails is
- * tried again at once: these tests run on the clock of the machine, and must not wait for it.
+ * tried again at once: these tests run on the clock of the machine, and must not wait for it. The
+ * disk has no floor: they use the disk of the machine, and must not depend on how full it is.
  */
 export const TEST_POLICY_FILE =
-  "routes:\n  implement:\n    runtime: scripted\nisolation:\n  gates: open\neffectTries:\n  firstPauseSeconds: 0\n";
+  "routes:\n  implement:\n    runtime: scripted\nisolation:\n  gates: open\neffectTries:\n  firstPauseSeconds: 0\ndisk:\n  floorGigabytes: 0\n";
 
 const TEST_SETTINGS = settingsFrom({
   routes: { implement: { runtime: "scripted" } },
   isolation: { gates: "open" },
   effectTries: { firstPauseSeconds: 0 },
+  disk: { floorGigabytes: 0 },
 });
 
 /**

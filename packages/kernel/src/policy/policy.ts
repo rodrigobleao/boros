@@ -2,6 +2,7 @@ import { z } from "zod";
 import { MICRO_USD_PER_USD } from "../shared/units.ts";
 import { RiskSchema, TierSchema } from "../work/risk.ts";
 import { type Route, RouteSchema } from "../work/run.ts";
+import { DiskSchema } from "./disk.ts";
 
 const MIN_ATTEMPTS_PER_STEP = 1;
 
@@ -297,6 +298,7 @@ export const PolicySchema = z
     review: ReviewSchema.default(ReviewSchema.parse({})),
     replan: ReplanSchema.default(ReplanSchema.parse({})),
     workspaces: WorkspacesSchema.default(WorkspacesSchema.parse({})),
+    disk: DiskSchema.default(DiskSchema.parse({})),
   })
   .readonly();
 export type Policy = z.infer<typeof PolicySchema>;

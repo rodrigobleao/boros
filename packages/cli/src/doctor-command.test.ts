@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { FindingSchema } from "@boros/application";
+import { MAX_DISK_FLOOR_GIGABYTES } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { USAGE } from "./constants.ts";
@@ -49,6 +50,7 @@ const ALL_OK = [
   "ok     repository (shop)",
   "--     remote (shop)",
   "--     data folder",
+  "--     disk",
   "--     database",
   "ok     lock",
   "ok     runtime scripted",
@@ -70,7 +72,7 @@ describe("boros doctor, from the command line", () => {
       expect(result.status).toBe(0);
       expect(marked(result.stdout)).toEqual(ALL_OK);
       expect(result.stdout).toMatch(
-        /\n\n16 looked at: 8 ok, 0 wrong, 8 absent\. boros has what it needs here\.\n$/,
+        /\n\n17 looked at: 8 ok, 0 wrong, 9 absent\. boros has what it needs here\.\n$/,
       );
       expect(result.stdout).toContain(
         "ok     repository (shop)            The repository is there and holds the trunk main.\n",
@@ -96,6 +98,7 @@ describe("boros doctor, from the command line", () => {
         "ok     installation",
         "ok     git",
         "--     data folder",
+        "--     disk",
         "--     database",
         "ok     lock",
         "ok     runtime scripted",
@@ -105,7 +108,7 @@ describe("boros doctor, from the command line", () => {
       expect(result.stdout).toContain("The project file is not a JSON document.");
       expect(result.stdout).toContain(`       at: ${join(realpathSync(installed.folder), "project.json")}\n`);
       expect(result.stdout).toMatch(
-        /1 wrong, 4 absent\. boros cannot work here until what is WRONG is put right\.\n$/,
+        /1 wrong, 5 absent\. boros cannot work here until what is WRONG is put right\.\n$/,
       );
     },
     TIMEOUT_MS,
@@ -149,6 +152,34 @@ describe("boros doctor, from the command line", () => {
       );
       expect(result.stdout).toContain("The repository of the project is not there.");
       expect(result.stdout).toContain("       do: A project that names no remote needs a bare repository");
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "says that the disk is under the floor of the policy, that no new work starts, and fails",
+    () => {
+      const floor = `disk:\n  floorGigabytes: ${MAX_DISK_FLOOR_GIGABYTES}\n`;
+      writeFileSync(
+        join(installed.folder, "policy.yaml"),
+        TEST_POLICY_FILE.replace("disk:\n  floorGigabytes: 0\n", floor),
+      );
+      const result = boros("doctor", ...USUAL);
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toBe("");
+      expect(marked(result.stdout)).toEqual(ALL_OK.map((line) => line.replace("--     disk", "WRONG  disk")));
+      expect(result.stdout).toMatch(
+        new RegExp(
+          `WRONG  disk {25}The disk of the data folder has \\d+ GB free, under the floor of ${MAX_DISK_FLOOR_GIGABYTES} GB of the policy: boros starts no run, gate or review until there is room\\.\n`,
+        ),
+      );
+      // The data folder is not there: the disk is read where it would be made, and nothing is made.
+      expect(result.stdout).toContain(`       at: ${realpathSync(installed.folder)}\n`);
+      expect(result.stdout).toContain(
+        "lower `disk.floorGigabytes` in the policy file, where 0 turns the floor off.",
+      );
+      expect(existsSync(installed.dataDir)).toBe(false);
     },
     TIMEOUT_MS,
   );

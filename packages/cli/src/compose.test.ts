@@ -1,3 +1,4 @@
+import { statfsSync } from "node:fs";
 import { join } from "node:path";
 import { type Application, ProjectConfigSchema, type RunRequest } from "@boros/application";
 import { credentialProgram } from "@boros/issues-github/testing";
@@ -128,6 +129,22 @@ describe("the quota of the runtimes, once the adapters are put together", () => 
     try {
       expect(await app.quotas.read("scripted")).toBeUndefined();
       expect(await app.quotas.read("no-such-runtime")).toBeUndefined();
+    } finally {
+      await app.store.close();
+    }
+  });
+});
+
+/** Other programs write on the disk of the machine between two readings: this much is no difference. */
+const SLACK_BYTES = 1_000_000_000;
+
+describe("the disk, once the adapters are put together", () => {
+  it("is the volume of the data folder, read from the system", async () => {
+    const app = compose(installed);
+    try {
+      const free = await app.disk.freeBytes();
+      const { bavail, bsize } = statfsSync(installed.dataDir);
+      expect(Math.abs(free - bavail * bsize)).toBeLessThan(SLACK_BYTES);
     } finally {
       await app.store.close();
     }

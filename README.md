@@ -177,7 +177,7 @@ goes on alone, the next `boros run` finds it, and the stream reaches the trunk i
 
 - **A look at the installation.** `boros doctor --project <project.json>` looks at this machine and this
   installation and says, part by part, whether boros has what it needs: Node, git, the repository and the
-  remote of the project, the data folder and its database, the runtime and its sign-in, the sandbox,
+  remote of the project, the data folder, the free space of its disk and its database, the runtime and its sign-in, the sandbox,
   GitHub, the service. It changes nothing and spends nothing. Each line starts with `ok`, `WRONG` or `--`
   (a part the project does not ask for, or a data folder or a database that is not there yet), and a
   `WRONG` one says what to do. On the installation of the trial above, on a Mac where the service is installed, it ended

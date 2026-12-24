@@ -12,6 +12,7 @@ import {
   StreamIdSchema,
 } from "@boros/kernel";
 import { clip, isolationFor, limitsOf, refusalOf } from "./ask-runtime.ts";
+import { readDisk } from "./disk.ts";
 import { evidenceOf } from "./evidence.ts";
 import { recordRequest, streamsOf } from "./front.ts";
 import { ownOpening, restingOn, stateOf } from "./history.ts";
@@ -64,7 +65,10 @@ const NO_ANSWER = "The proposer ended without the proposals that were asked.";
 
 /** A stream that boros opened for itself: its events, and the first of them. */
 type Own = { readonly opened: StoredEvent; readonly history: readonly StoredEvent[] };
-type Proposer = Pick<Application, "store" | "clock" | "ids" | "policy" | "runtime" | "skills" | "isolation">;
+type Proposer = Pick<
+  Application,
+  "store" | "clock" | "ids" | "policy" | "runtime" | "skills" | "isolation" | "disk"
+>;
 
 /**
  * How many requests boros may still make for itself now: what is left of the requests of a day,
@@ -222,9 +226,10 @@ function requestOf(
 
 /**
  * Looks at the work of a project and asks, for boros itself, for what a proposer finds worth
- * asking: nothing for a project that does not say `improve`, nothing past its counts, and nothing
- * when nothing was measured that went wrong. Whatever it opens is a request like any other, and
- * goes through the same gates, the review and the authorization.
+ * asking: nothing for a project that does not say `improve`, nothing past its counts, nothing
+ * when nothing was measured that went wrong, and nothing while the disk of the data folder is
+ * short. Whatever it opens is a request like any other, and goes through the same gates, the
+ * review and the authorization.
  */
 export async function propose(app: Proposer, project: ProjectConfig): Promise<Proposed> {
   const bounds = project.improve;
@@ -239,6 +244,8 @@ export async function propose(app: Proposer, project: ProjectConfig): Promise<Pr
   if (room <= 0) return NOTHING;
   const evidence = evidenceOf(project.id, histories, now);
   if (evidence.signals === 0) return NOTHING;
+  // A proposal is a run too, and none starts while the disk is short: the next look finds the same work.
+  if ((await readDisk(app)).kind === "short") return NOTHING;
   const round = `${Math.floor(now / MS_PER_DAY)}-${own.length}`;
   const told = { evidence: evidence.text, most: room };
   const { ending } = await reportOf(app, project, round, (run, attempt) =>
