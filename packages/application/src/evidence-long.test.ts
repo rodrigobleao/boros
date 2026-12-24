@@ -61,4 +61,22 @@ describe("the time that a long stream took", () => {
       "long: busy took 4 sessions and 4 minutes for 1 step after a wait of 4 minutes, and is inconsistent",
     ]);
   });
+
+  it("says no wait that rounds to no minute, however much of the time of the stream it was", () => {
+    const quick = (wait: number) =>
+      historyOfBodies("quick", [
+        [SINCE, planned()],
+        ...[1, 2, 3, 4].map((n): [number, unknown] => [SINCE + (n * wait) / 4, failed]),
+      ]);
+    // Its sessions say they took no time: all of its time was a wait.
+    expect(ofKind("long", quick(4))).toEqual([
+      "long: quick took 4 sessions and 0 minutes for 1 step, and is inconsistent",
+    ]);
+    expect(ofKind("long", quick(MS_PER_MINUTE / 2 - 4))).toEqual([
+      "long: quick took 4 sessions and 0 minutes for 1 step, and is inconsistent",
+    ]);
+    expect(ofKind("long", quick(MS_PER_MINUTE / 2))).toEqual([
+      "long: quick took 4 sessions and 0 minutes for 1 step after a wait of 1 minute, and is inconsistent",
+    ]);
+  });
 });

@@ -170,7 +170,7 @@ const shown = (value: number | undefined, show: (value: number) => string) =>
 function ladderLines({ attempts, diagnosis, rescue, contenders, replan }: WorkReport["ladder"]): string[] {
   return [
     `attempts  ${counted(attempts.reached, "step")} tried, ${attempts.solved} finished by the hands that started them`,
-    `diagnoses ${diagnosis.asked} asked, ${diagnosis.answered} answered, ${counted(diagnosis.finished, "step")} finished after one`,
+    `diagnoses ${diagnosis.asked} asked, ${diagnosis.answered} answered, ${counted(diagnosis.finished, "step")} finished after one, ${diagnosis.replanned} went on to a new plan`,
     `rescues   ${counted(rescue.reached, "step")} handed to the rescue, ${rescue.solved} finished by it`,
     ...contenders.map(
       (each, place) =>

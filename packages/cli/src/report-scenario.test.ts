@@ -41,7 +41,7 @@ describe("the report of a project, with real git and a real database", () => {
         "reviews   0 changes read, 0 approved at the first reading",
         "steps     2 committed, 2 at their first run",
         "attempts  2 steps tried, 2 finished by the hands that started them",
-        "diagnoses 0 asked, 0 answered, 0 steps finished after one",
+        "diagnoses 0 asked, 0 answered, 0 steps finished after one, 0 went on to a new plan",
         "rescues   0 steps handed to the rescue, 0 finished by it",
         "replans   0 new plans of what was left, 0 carried out to the last step",
         "plans     0 streams planned by boros, 0 plannings that gave no plan",

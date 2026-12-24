@@ -40,7 +40,7 @@ function workOf(history: History, first: number): number {
  * The streams of the window that took more sessions than their steps ask for when all goes well,
  * the ones that took the most first: each of those sessions is a run, a planning or a reading that
  * had to be done again. The minutes are those of its work, and its wait is said apart when it was
- * most of the time from when the stream was asked to when it was last heard of.
+ * most of the time from when the stream was asked to when it was last heard of, and a minute or more.
  */
 export function longIn(histories: readonly History[], since: Instant): Ranked {
   return new Map(
@@ -54,9 +54,11 @@ export function longIn(histories: readonly History[], since: Instant): Ranked {
       const span = Math.max(...instants) - first;
       const work = workOf(history, first);
       const wait = span - work;
+      const waitMinutes = Math.round(wait / MS_PER_MINUTE);
+      // A wait that rounds to no minute is no wait that a person would notice, whatever its share.
       const waited =
-        wait > span * WAIT_SAID_ABOVE_SHARE
-          ? ` after a wait of ${some(Math.round(wait / MS_PER_MINUTE), "minute")}`
+        wait > span * WAIT_SAID_ABOVE_SHARE && waitMinutes > 0
+          ? ` after a wait of ${some(waitMinutes, "minute")}`
           : "";
       const minutes = some(Math.round(work / MS_PER_MINUTE), "minute");
       const told = `long: ${history[0]?.meta.stream} took ${sessions} sessions and ${minutes} for ${some(steps, "step")}${waited}, and is ${stateOf(history).status}`;

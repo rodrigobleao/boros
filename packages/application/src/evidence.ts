@@ -1,4 +1,11 @@
-import { type Instant, InstantSchema, MS_PER_DAY, MS_PER_MINUTE, type ProjectId } from "@boros/kernel";
+import {
+  type Instant,
+  InstantSchema,
+  MS_PER_DAY,
+  MS_PER_MINUTE,
+  type ProjectId,
+  saidWithoutNewPlan,
+} from "@boros/kernel";
 import { climbedIn, whereIs } from "./evidence-ladder.ts";
 import { longIn } from "./evidence-long.ts";
 import { FACT_MARK, fact, fitted, SHARE_PERCENT, said, some } from "./evidence-room.ts";
@@ -65,20 +72,32 @@ function counted(seen: readonly Seen[]): Counted[] {
   return [...byWhat.values()];
 }
 
+/** A run that ended without its work, and the words it said. */
+type FailedRun = { readonly run: Seen; readonly why: string };
+
+/**
+ * The runs that a park tells: those that said its words, alone or as the kernel writes them after a
+ * planning that gave no plan, which cuts the end of long ones.
+ */
+function toldBy(detail: string, runs: readonly FailedRun[]): Seen[] {
+  return runs.filter(({ why }) => detail === why || detail === saidWithoutNewPlan(why)).map(({ run }) => run);
+}
+
 /**
  * What the events of the window tell, each under the name of what caused it: a gate, a file, a
  * reason. A run that was repeated is no fact by itself: it is told with the gate that refused its
  * work or the file a review found a problem in, and counted over all streams when it names neither.
- * A run that ended without its work and after which its stream was parked is told by the park, which
- * names the stream and says the same words: told again, one cause would look like two.
+ * A run that ended without its work and after which its stream was parked is told by the park when
+ * the park says the same words, alone or after what a planning that gave no plan said: told again,
+ * one cause would look like two. A run that said other words is another cause, and is still told.
  */
 function seenIn(events: History, climbed: ReadonlyMap<string, string>) {
   const parked: Seen[] = [];
   const refused: Seen[] = [];
   const found: Seen[] = [];
   const repeated: Seen[] = [];
-  // The runs of each stream that ended without their work so far, and those that a park after them told.
-  const failedRuns = new Map<string, Seen[]>();
+  // The runs of each stream that ended without their work so far, with their words, and those that a park after them told.
+  const failedRuns = new Map<string, FailedRun[]>();
   const toldByPark = new Set<Seen>();
   for (const { body, meta } of events) {
     const { stream, occurredAt: at } = meta;
@@ -88,7 +107,7 @@ function seenIn(events: History, climbed: ReadonlyMap<string, string>) {
         // A change that ended above what its request lets into the trunk went as it was asked: nothing went wrong.
         if (body.reason === "needs_authorization") break;
         parked.push(seen(`${stream}, ${body.reason}`, body.detail));
-        for (const run of failedRuns.get(stream) ?? []) toldByPark.add(run);
+        for (const run of toldBy(body.detail, failedRuns.get(stream) ?? [])) toldByPark.add(run);
         break;
       case "GatesFailed":
         refused.push(seen(body.gate, body.detail));
@@ -96,7 +115,7 @@ function seenIn(events: History, climbed: ReadonlyMap<string, string>) {
       case "RunFailed": {
         const run = seen(`a run ended without its work: ${said(body.why)}`);
         repeated.push(run);
-        failedRuns.set(stream, [...(failedRuns.get(stream) ?? []), run]);
+        failedRuns.set(stream, [...(failedRuns.get(stream) ?? []), { run, why: body.why }]);
         break;
       }
       case "ReviewRejected":

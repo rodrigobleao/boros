@@ -141,6 +141,36 @@ describe("a fact of what boros measured", () => {
     expect(evidenceOf(TEST_PROJECT.id, [gaveUp], NOW).signals).toBe(1);
   });
 
+  it("still tells a run whose words the park of its stream does not say: another cause, or a park for another reason", () => {
+    const late = { ...failed, why: "The run passed its time limit of 30 minutes." };
+    const twoCauses = historyOfBodies("two-causes", [
+      [SINCE, planned()],
+      [SINCE + 10, late],
+      [SINCE + 20, { ...failed, attempt: 2 }],
+      [SINCE + 30, parked("It gave up.")],
+    ]);
+    expect(ofKind("again", twoCauses)).toEqual([
+      "again: 1 time in 1 stream, a run ended without its work: The run passed its time limit of 30 minutes.",
+    ]);
+    const cancelled = historyOfBodies("cancel", [
+      [SINCE, planned()],
+      [SINCE + 10, late],
+      [SINCE + 20, parked("Cancelled by the owner.", "cancelled")],
+    ]);
+    expect(ofKind("again", cancelled)).toEqual([
+      "again: 1 time in 1 stream, a run ended without its work: The run passed its time limit of 30 minutes.",
+    ]);
+    // Words that only end like those of the run are other words.
+    const alike = historyOfBodies("alike", [
+      [SINCE, planned()],
+      [SINCE + 10, failed],
+      [SINCE + 20, parked("Then It gave up.")],
+    ]);
+    expect(ofKind("again", alike)).toEqual([
+      "again: 1 time in 1 stream, a run ended without its work: It gave up.",
+    ]);
+  });
+
   it("still tells a run that ended without its work when its stream went on, was parked before it, or was parked only to be let in", () => {
     const wentOn = historyOfBodies("went-on", [
       [SINCE, planned()],

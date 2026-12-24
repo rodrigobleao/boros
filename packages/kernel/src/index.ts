@@ -52,6 +52,7 @@ export type {
   StreamCommand,
 } from "./work/commands.ts";
 export { decide, type Rejection } from "./work/decide.ts";
+export { saidWithoutNewPlan } from "./work/decide-ladder.ts";
 export { type Effect, EffectSchema, effectsAfter } from "./work/effects.ts";
 export { type StreamEvent, StreamEventSchema } from "./work/events.ts";
 export { unreadable } from "./work/evolution.ts";

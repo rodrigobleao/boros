@@ -113,7 +113,7 @@ describe("a step that keeps failing, with real git and a real database", () => {
     );
     expect(report.slice(4, 10)).toEqual([
       "attempts  1 step tried, 0 finished by the hands that started them",
-      "diagnoses 1 asked, 1 answered, 1 step finished after one",
+      "diagnoses 1 asked, 1 answered, 1 step finished after one, 0 went on to a new plan",
       "rescues   1 step handed to the rescue, 0 finished by it",
       "contender 1  1 step handed over, 0 finished there",
       "contender 2  1 step handed over, 1 finished there",
@@ -193,7 +193,7 @@ describe("a step that keeps failing, with real git and a real database", () => {
     expect(said).toContain("stream planned again from step 1 in 2 steps: Add the model; Add the endpoint");
     expect(report.slice(4, 10)).toEqual([
       "attempts  3 steps tried, 2 finished by the hands that started them",
-      "diagnoses 1 asked, 1 answered, 0 steps finished after one",
+      "diagnoses 1 asked, 1 answered, 0 steps finished after one, 1 went on to a new plan",
       "rescues   1 step handed to the rescue, 0 finished by it",
       "contender 1  1 step handed over, 0 finished there",
       "contender 2  1 step handed over, 0 finished there",

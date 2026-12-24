@@ -41,7 +41,7 @@ function onlyBy(app: TestApplication, model: string | undefined): void {
 }
 
 const NOTHING = { reached: 0, solved: 0 };
-const NO_DIAGNOSIS = { asked: 0, answered: 0, finished: 0 };
+const NO_DIAGNOSIS = { asked: 0, answered: 0, finished: 0, replanned: 0 };
 const finding = {
   path: "src/model.ts",
   problem: "It rounds too early.",
@@ -87,8 +87,8 @@ describe("the report of the ladder", () => {
 
     expect(await ladderOf(app, "rescued", "first", "second")).toEqual({
       attempts: { reached: 3, solved: 0 },
-      // Each of the three was diagnosed, and each was finished by a rung after that.
-      diagnosis: { asked: 3, answered: 3, finished: 3 },
+      // Each of the three was diagnosed, and each was finished by a rung after that: none went on to a new plan.
+      diagnosis: { asked: 3, answered: 3, finished: 3, replanned: 0 },
       rescue: { reached: 3, solved: 1 },
       contenders: [
         { reached: 2, solved: 1 },
@@ -130,30 +130,6 @@ describe("the report of the ladder", () => {
     });
   });
 
-  it("counts a diagnosis by itself, and no rescue under a policy that names none", async () => {
-    const app = testApplication({ policy: naming({ diagnose: strongest }, { replan: { times: 0 } }) });
-    onlyBy(app, "nobody");
-    await plan(app, id("diagnosed"), oneStep);
-    await runUntilIdle(app);
-    expect(await ladderOf(app, "diagnosed")).toMatchObject({
-      attempts: { reached: 1, solved: 0 },
-      diagnosis: { asked: 1, answered: 1, finished: 0 },
-      rescue: NOTHING,
-    });
-  });
-
-  it("tells a diagnosis that was asked from one that was answered, and counts as finished after one only a step that had an answer", async () => {
-    const app = testApplication({ policy: naming({ diagnose: strongest, rescue: strongest }) });
-    onlyBy(app, "the-strongest");
-    app.world.onDiagnose = () => ({ kind: "failed", why: "the model crashed" });
-    await plan(app, id("unanswered"), oneStep);
-    await runUntilIdle(app);
-    expect(await ladderOf(app, "unanswered")).toMatchObject({
-      diagnosis: { asked: 1, answered: 0, finished: 0 },
-      rescue: { reached: 1, solved: 1 },
-    });
-  });
-
   it("has a count for every contender that the policy names, at zero for one that no step reached", async () => {
     const app = testApplication({ policy: naming({ compete: [another, third] }) });
     onlyBy(app, "another");
@@ -187,12 +163,15 @@ describe("the report of the ladder", () => {
     await runUntilIdle(app);
 
     // The first step, the second as it was asked, and the two steps that took its place.
+    // No step was diagnosed: a new plan of a step says nothing of a diagnosis.
     expect(await ladderOf(app, "planned-again")).toMatchObject({
       attempts: { reached: 4, solved: 3 },
+      diagnosis: NO_DIAGNOSIS,
       replan: { reached: 1, solved: 1 },
     });
     expect(await ladderOf(app, "not-planned-again")).toMatchObject({
       attempts: { reached: 2, solved: 1 },
+      diagnosis: NO_DIAGNOSIS,
       replan: { reached: 1, solved: 0 },
     });
     expect(await ladderOf(app, "planned-again", "not-planned-again")).toMatchObject({

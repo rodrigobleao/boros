@@ -170,7 +170,7 @@ describe("the report as a person reads it", () => {
   it("has a line for each rung of the ladder, and one for each contender, in words that count one thing as one", () => {
     const ladder = {
       attempts: { reached: 12, solved: 9 },
-      diagnosis: { asked: 4, answered: 3, finished: 1 },
+      diagnosis: { asked: 4, answered: 3, finished: 1, replanned: 1 },
       rescue: { reached: 3, solved: 1 },
       contenders: [
         { reached: 2, solved: 1 },
@@ -181,7 +181,7 @@ describe("the report as a person reads it", () => {
     const lines = reportLines({ ...reportOf([]), ladder });
     expect(lines.slice(4, 10)).toEqual([
       "attempts  12 steps tried, 9 finished by the hands that started them",
-      "diagnoses 4 asked, 3 answered, 1 step finished after one",
+      "diagnoses 4 asked, 3 answered, 1 step finished after one, 1 went on to a new plan",
       "rescues   3 steps handed to the rescue, 1 finished by it",
       "contender 1  2 steps handed over, 1 finished there",
       "contender 2  1 step handed over, 0 finished there",
@@ -193,7 +193,7 @@ describe("the report as a person reads it", () => {
     const one = { reached: 1, solved: 1 };
     const ladder = {
       attempts: one,
-      diagnosis: { asked: 1, answered: 1, finished: 2 },
+      diagnosis: { asked: 1, answered: 1, finished: 2, replanned: 2 },
       rescue: one,
       contenders: [],
       replan: one,
@@ -212,7 +212,7 @@ describe("the report as a person reads it", () => {
       "reviews   1 change read, 0 approved at the first reading",
       "steps     0 committed, 0 at their first run",
       "attempts  1 step tried, 1 finished by the hands that started them",
-      "diagnoses 1 asked, 1 answered, 2 steps finished after one",
+      "diagnoses 1 asked, 1 answered, 2 steps finished after one, 2 went on to a new plan",
       "rescues   1 step handed to the rescue, 1 finished by it",
       "replans   1 new plan of what was left, 1 carried out to the last step",
       "plans     1 stream planned by boros, 1 planning that gave no plan",

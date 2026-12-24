@@ -13,6 +13,15 @@ import type { StreamState } from "./state.ts";
 const NO_NEW_PLAN = "A new plan of what was left was asked for, and none came.";
 
 /**
+ * Why a stream is parked when no new plan came: that one was asked for, and then what had failed,
+ * cut to what a detail holds. Whoever looks for the words of a failure in a park makes them here, so
+ * that a failure the park cut short is still known as its own.
+ */
+export function saidWithoutNewPlan(failure: string): string {
+  return `${NO_NEW_PLAN} ${failure}`.slice(0, MAX_SUMMARY_CHARS);
+}
+
+/**
  * What comes of a diagnosis. With one or without, the step goes on to the next rung: the ladder
  * never stops for a diagnosis. Only a runtime that could not take the work is waited for.
  */
@@ -47,7 +56,7 @@ export function onDiagnosisReport(
  */
 function withoutNewPlan(state: StateIn<"replanning">, why: string, usage: RunUsage): StreamEvent[] {
   const { failure } = state;
-  const detail = `${NO_NEW_PLAN} ${failureOf(failure)}`.slice(0, MAX_SUMMARY_CHARS);
+  const detail = saidWithoutNewPlan(failureOf(failure));
   return [
     { type: "ReplanningFailed", why, usage },
     { type: "StreamParked", reason: parkReasonOf(failure), detail },

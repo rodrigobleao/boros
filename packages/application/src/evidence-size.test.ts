@@ -82,9 +82,9 @@ describe("the shares of the kinds of fact", () => {
       gate: 8,
       review: 8,
       ladder: 6,
-      long: 4,
+      long: 6,
       again: 7,
-      own: 7,
+      own: 6,
       numbers: 3,
       assumed: 2,
     });

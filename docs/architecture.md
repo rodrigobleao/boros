@@ -326,7 +326,8 @@ said on top of the trunk, and is parked as `broken_after_rebase` only when no ru
 
 `boros report` says how many steps reached each rung and how many it finished, so that a rung that
 solves nothing can be seen and left out of the policy. A diagnosis finishes no step, so it has a
-count of its own: asked, answered, and the steps that were finished after one. Every contender that
+count of its own: asked, answered, the steps that were finished after one, and those that went on to
+a new plan instead, which the diagnosis did not fail but sent elsewhere. Every contender that
 the policy names has a line, also one that no step reached.
 `docs/adr/0024-a-failing-step-climbs-a-fixed-ladder.md` has the reasons.
 
@@ -558,9 +559,10 @@ anything.
   first words of what each said the last time, with the ones that passed when asked again; what
   reviews found, by file; the streams handed to the rescue; the streams that took more sessions
   than their steps ask for, with the minutes of their sessions and gates, and their wait in the
-  queue apart when it was most of their time; the runs that ended without their work, by what they
-  said, but for those of a stream that was parked after them, which its park tells; what boros
-  asked for itself before; the numbers of the report; and last, a few lines of what planners took
+  queue apart when it was most of their time and a minute or more; the runs that ended without their
+  work, by what they said, but for those of a stream that was parked after them with their words,
+  which its park tells; what boros asked for itself before; the numbers of the report; and last, a
+  few lines of what planners took
   for granted, only in streams that were then parked, sent back by a review or rescued. A run that
   was repeated is no fact by itself: it is told with the gate or the file that caused it. Each kind
   has its share of the text, so the kind with the most facts does not crowd out the others, and a

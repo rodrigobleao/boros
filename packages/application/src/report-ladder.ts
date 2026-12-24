@@ -18,8 +18,11 @@ export const LadderReportSchema = z.object({
   /**
    * The steps whose failure someone was asked to explain, the ones that got an answer, and of those
    * the ones that were committed afterwards. A diagnosis finishes no step: this says what it was worth.
+   * `replanned` counts the answered steps that were not committed and for which a new plan was then
+   * asked: the diagnosis sent them on to a new plan, which is not the same as being of no help. A step
+   * counts in at most one of `finished` and `replanned`.
    */
-  diagnosis: z.object({ asked: count, answered: count, finished: count }),
+  diagnosis: z.object({ asked: count, answered: count, finished: count, replanned: count }),
   /** The steps that were handed to the rescue, and the ones that the rescue finished. */
   rescue: RungSchema,
   /**
@@ -48,9 +51,13 @@ export class Climbs {
   /** The new plans that were asked for, and how many of them had every step committed afterwards. */
   replans = 0;
   replansCarriedOut = 0;
-  /** The steps whose failure someone was asked to explain, and the ones that got an answer. */
+  /**
+   * The steps whose failure someone was asked to explain, the ones that got an answer, and the ones
+   * for which a new plan was asked after that answer, in the same plan.
+   */
   readonly asked = new Set<Climb>();
   readonly answered = new Set<Climb>();
+  readonly replanned = new Set<Climb>();
   /** The steps that had a run repeated, and the ones that were committed, whatever came after. */
   readonly repeated = new Set<Climb>();
   readonly sealed = new Set<Climb>();
@@ -93,9 +100,12 @@ export class Climbs {
         this.sealed.add(this.at(body.step));
         this.at(body.step).solvedOn = this.at(body.step).on;
         return;
-      case "ReplanningStarted":
+      case "ReplanningStarted": {
         this.replans += 1;
+        const climb = this.current.get(body.step);
+        if (climb && this.answered.has(climb)) this.replanned.add(climb);
         return;
+      }
       case "StreamReplanned":
         this.current = new Map();
         return;
@@ -136,12 +146,14 @@ export function ladderOf(histories: readonly (readonly StoredEvent[])[], named: 
   const length = Math.max(named, ...places.map((place) => place + 1));
   const contenders = Array.from({ length }, (_, place) => rungCount(steps, place));
   const answered = climbs.flatMap((each) => [...each.answered]);
+  const replanned = climbs.flatMap((each) => [...each.replanned]);
   return {
     attempts: rungCount(steps, "attempts"),
     diagnosis: {
       asked: sum(climbs.map((each) => each.asked.size)),
       answered: answered.length,
       finished: answered.filter((step) => step.solvedOn !== undefined).length,
+      replanned: replanned.filter((step) => step.solvedOn === undefined).length,
     },
     rescue: rungCount(steps, "rescue"),
     contenders,
