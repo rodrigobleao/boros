@@ -52,6 +52,16 @@ export const QUOTA_READ_LIMIT_MS = 30 * MS_PER_SECOND;
 /** Claude Code reports the instant a limit resets in seconds. */
 export const MS_PER_RESET_UNIT = MS_PER_SECOND;
 
+export const MODEL_CREDENTIAL_VARIABLES = [
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_AUTH_TOKEN",
+  "CLAUDE_CODE_OAUTH_TOKEN",
+  "AWS_ACCESS_KEY_ID",
+  "AWS_SECRET_ACCESS_KEY",
+  "AWS_SESSION_TOKEN",
+  "GOOGLE_APPLICATION_CREDENTIALS",
+];
+
 /**
  * What the process of the agent may see of the environment of boros: what a program needs to run,
  * and what tells Claude Code how to reach its model. Nothing else is passed on.
@@ -66,11 +76,8 @@ export const PASSED_ON = [
   "LC_ALL",
   "TMPDIR",
   "TERM",
-  "ANTHROPIC_API_KEY",
-  "ANTHROPIC_AUTH_TOKEN",
   "ANTHROPIC_BASE_URL",
   "CLAUDE_CONFIG_DIR",
-  "CLAUDE_CODE_OAUTH_TOKEN",
   "CLAUDE_CODE_USE_BEDROCK",
   "CLAUDE_CODE_USE_VERTEX",
   "CLAUDE_CODE_USE_FOUNDRY",
@@ -78,8 +85,5 @@ export const PASSED_ON = [
   "CLOUD_ML_REGION",
   "AWS_PROFILE",
   "AWS_REGION",
-  "AWS_ACCESS_KEY_ID",
-  "AWS_SECRET_ACCESS_KEY",
-  "AWS_SESSION_TOKEN",
-  "GOOGLE_APPLICATION_CREDENTIALS",
+  ...MODEL_CREDENTIAL_VARIABLES,
 ];

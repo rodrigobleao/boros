@@ -1,3 +1,4 @@
+import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { IsolationSchema, REVIEW_VERDICT_JSON_SCHEMA, RUN_VERDICT_JSON_SCHEMA } from "@boros/application";
 import { runRequest } from "@boros/application/testing";
 import { describe, expect, it } from "vitest";
@@ -159,6 +160,55 @@ describe("what the agent sees of the environment of boros", () => {
       CLAUDE_CODE_USE_BEDROCK: "1",
     });
     expect(optionsFor(request, parts).env).toEqual({ PATH: "/usr/bin", HOME: "/home/ana" });
+  });
+});
+
+describe("the credentials of the model that are given through the environment", () => {
+  const ordinary = { PATH: "/usr/bin", HOME: "/home/ana", CLAUDE_CODE_USE_BEDROCK: "1" };
+  const credentials = {
+    ANTHROPIC_API_KEY: "fake-anthropic-key",
+    ANTHROPIC_AUTH_TOKEN: "fake-anthropic-token",
+    CLAUDE_CODE_OAUTH_TOKEN: "fake-sign-in-token",
+    AWS_ACCESS_KEY_ID: "fake-aws-id",
+    AWS_SECRET_ACCESS_KEY: "fake-aws-secret",
+    AWS_SESSION_TOKEN: "fake-aws-session",
+    GOOGLE_APPLICATION_CREDENTIALS: "/fake/google.json",
+  };
+  const given = { ...parts, environment: { ...ordinary, ...credentials } };
+  const lean = { ...request.route, variant: "lean" };
+
+  function shellEnvironment({ env = {}, sandbox }: Options): Record<string, string | undefined> {
+    const denied = sandbox?.credentials?.envVars?.filter(({ mode }) => mode === "deny") ?? [];
+    return Object.fromEntries(
+      Object.entries(env).filter(([variable]) => !denied.some(({ name }) => name === variable)),
+    );
+  }
+
+  function variablesCarryingCredentials(environment: Record<string, string | undefined>): string[] {
+    const secrets = Object.values(credentials);
+    return Object.keys(environment).filter((name) =>
+      secrets.some((secret) => environment[name]?.includes(secret)),
+    );
+  }
+
+  it.each([
+    ["writes", optionsFor(request, given)],
+    ["only reads", optionsFor({ ...request, access: "read" }, given)],
+    ["writes in the lean variant", optionsFor({ ...request, route: lean }, given)],
+    ["only reads in the lean variant", optionsFor({ ...request, access: "read", route: lean }, given)],
+    ["goes on from another session", optionsFor(request, { ...given, resume: "session-a" })],
+  ])("reach the session of a run that %s, and not its shell", (_run, options) => {
+    expect(options.env).toEqual({ ...ordinary, ...credentials });
+    expect(variablesCarryingCredentials(shellEnvironment(options))).toEqual([]);
+    expect(shellEnvironment(options)).toEqual(ordinary);
+  });
+
+  it("are kept from the shell also when the variables of the project bring them", () => {
+    const project = { ...request, environment: { ...credentials, CI: "1" } };
+    const options = optionsFor(project, { ...parts, environment: ordinary });
+    expect(options.env).toEqual({ ...ordinary, ...credentials, CI: "1" });
+    expect(variablesCarryingCredentials(shellEnvironment(options))).toEqual([]);
+    expect(shellEnvironment(options)).toEqual({ ...ordinary, CI: "1" });
   });
 });
 

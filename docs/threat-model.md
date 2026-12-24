@@ -43,6 +43,7 @@ Someone who already has the user account that boros runs under is not kept out b
 | 19  | Work goes on for a stream that was stopped, starts after it, or is paid for and left on no record                     | What the stream waited for is given up with the cancel, or its last word is what parks the stream; a stopped job keeps a mark that the job and its starter both look for; a run that is stopped says what it consumed first; a boros that starts ends what nothing waits for                    | `stop.test.ts`; `steer-scenario.test.ts`, with real processes; a real run, in the measurements                              |
 | 28  | A file of the project makes boros read outside the workspace, or passes for a line of what a planner is told          | The map of a project is made from the files that git lists, in the repository that boros knows; a path that leads out of the workspace or goes through a link is not read; a name is written without the characters that end a line or command a terminal; the map never passes its size        | `tracked.test.ts`, `builtin-code-map.test.ts`, `render.test.ts`                                                             |
 | 40  | An agent turns the guide of its workspace into a link, and the next session is handed a file its sandbox may not read | boros reads the guide outside the sandbox only when it is a regular file that lies inside the workspace: not a link, not under a folder that is one, not a device or a pipe; a guide that is refused counts as none, and the next name is tried; a reviewer is handed no guide                  | `guide.test.ts`                                                                                                             |
+| 43  | Code that an agent runs reads the credential of the model that was given through the environment                      | The session gets the credential, which it needs to call the model; the sandbox unsets each variable that boros passes one on in, for the shell and everything the shell starts, in every run, also when the variables of the project bring it                                                   | `options.test.ts` shows what Claude Code is told; the unsetting is the vendor's, not tried here against the real service    |
 
 ### The gates
 
@@ -128,8 +129,9 @@ Each of these is a decision to take before boros works for people who do not tru
   The list of hosts of the policy does not apply to it, so a check that needs the network cannot run in one.
   On Linux a container shares the kernel of the machine: how far that is a boundary is a choice of how Docker is installed there.
 
-- **A credential of the model that is given through the environment is in the environment of the agent**, and so in reach of the commands it runs.
-  The sandbox keeps it from most of the network, not from a file of the workspace.
+- **The process of the session holds the credential of the model that is given through the environment.**
+  It needs the credential to call the model.
+  That no command of the agent gets it, from its own environment or from that process, rests on the sandbox of the vendor.
   The files where the agents keep their own sign-in are denied to what an agent runs.
   A vault that hands a short-lived credential to each run is not built.
 
