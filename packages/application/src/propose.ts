@@ -9,7 +9,6 @@ import {
   MS_PER_DAY,
   proposeRoutingOf,
   type Route,
-  type Routing,
   type StreamId,
   StreamIdSchema,
 } from "@boros/kernel";
@@ -29,7 +28,8 @@ import {
   ProposalsAnswerSchema,
   proposeBriefOf,
 } from "./proposal.ts";
-import type { EffectRef, RunEnding, RunReport, RunRequest } from "./run-contract.ts";
+import { type Asking, following } from "./propose-route.ts";
+import type { EffectRef, RunReport, RunRequest } from "./run-contract.ts";
 import { PROPOSING } from "./work.ts";
 
 /**
@@ -59,9 +59,15 @@ const MIN_QUOTE_CHARS = 12;
 
 /**
  * How many runs a round may take: a second one when the first ended without an answer, as when
- * its runtime could not take the work or its model was held, and never a third.
+ * its runtime could not take the work, and never a third.
  */
 const MAX_ROUND_RUNS = 2;
+
+/**
+ * How many runs more a round may take once it goes to the route that the proposer names to use while
+ * its own is held: that run says whether the other route is held too, and takes the place of none.
+ */
+const RUNS_ON_OTHER_ROUTE = 1;
 
 const NO_ANSWER = "The proposer ended without the proposals that were asked.";
 
@@ -125,28 +131,12 @@ function lookedAt(app: Proposer, project: ProjectConfig, ran: Ran): Promise<void
 }
 
 /**
- * The route to ask after a run of a round on `asked` that ended so: the route that the proposer
- * names to use while its own is held, when that run was its own and its runtime refused it for the
- * limit of its model. Nothing otherwise.
- */
-function standingIn(asked: Route, ending: RunEnding, routing: Routing): Route | undefined {
-  const { own, whileHeld } = routing;
-  const heldModel = ending.kind === "postponed" && ending.model !== undefined && ending.model === own.model;
-  return heldModel && asked === own ? whileHeld : undefined;
-}
-
-/** Whether a run was put off until an instant that has not come yet: the round asks nothing before it. */
-function waitsUntilLater(ending: RunEnding, now: Instant): boolean {
-  return ending.kind === "postponed" && ending.until !== undefined && ending.until > now;
-}
-
-/**
  * The report of the run of a round: the one that already happened, found again, or a new one. A
- * run that ended without an answer is followed by one more, and not before the instant that its
- * runtime gave when it could not take the work. A run that its runtime refused for the limit of
- * its model is followed at once by one on the route that the proposer names to use while its own
- * is held, when it names one: the round does not end for a model that is held. The one that is
- * passed over is recorded then: it consumed what it consumed, and nothing records it later.
+ * run that ended without an answer is followed by one more, and not before the route it is asked
+ * of takes work again. A run that finds its route held is followed at once by one on the route that
+ * the proposer names to use meanwhile, when it names one, and the round may then take one run more:
+ * it has as many left as without it. When both are held, the round waits for the first of the two. The
+ * run that is passed over is recorded then: it consumed what it consumed, and nothing records it later.
  */
 async function reportOf(
   app: Proposer,
@@ -154,22 +144,23 @@ async function reportOf(
   round: string,
   request: (run: EffectRef, attempt: number, route: Route) => RunRequest,
 ): Promise<Ran> {
-  const routing = proposeRoutingOf(app.policy);
-  let attempt = FIRST_ATTEMPT;
-  let route = routing.own;
-  for (;;) {
+  const { own, whileHeld } = proposeRoutingOf(app.policy);
+  let asking: Asking = { route: own, holds: [] };
+  let most = MAX_ROUND_RUNS;
+  for (let attempt = FIRST_ATTEMPT; ; attempt += 1) {
     const run = runOf(project, round, attempt);
     const earlier = await app.runtime.resume(run);
-    const report = earlier ?? (await app.runtime.start(request(run, attempt, route)));
+    const report = earlier ?? (await app.runtime.start(request(run, attempt, asking.route)));
     const ran = { run, report };
-    const { ending } = report;
-    if (ending.kind === "answered" || attempt === MAX_ROUND_RUNS) return ran;
-    const other = standingIn(route, ending, routing);
-    if (other === undefined && (earlier === undefined || waitsUntilLater(ending, app.clock.now())))
-      return ran;
+    if (report.ending.kind === "answered") return ran;
+    const next = following(asking, report.ending, whileHeld);
+    const toOther = next.moved?.standsInFor !== undefined;
+    if (toOther) most = MAX_ROUND_RUNS + RUNS_ON_OTHER_ROUTE;
+    const isHeld = next.until !== undefined && next.until > app.clock.now();
+    const later = isHeld || (earlier === undefined && !toOther);
+    if (attempt === most || later) return ran;
     await lookedAt(app, project, ran);
-    attempt += 1;
-    if (other !== undefined) route = other;
+    asking = next.asking;
   }
 }
 

@@ -60,10 +60,12 @@ export type {
 } from "./work/commands.ts";
 export { decide, type Rejection } from "./work/decide.ts";
 export { saidWithoutNewPlan } from "./work/decide-ladder.ts";
+export { heldBy } from "./work/decision.ts";
 export { type Effect, EffectSchema, effectsAfter } from "./work/effects.ts";
 export { type StreamEvent, StreamEventSchema } from "./work/events.ts";
 export { unreadable } from "./work/evolution.ts";
 export { evolve } from "./work/evolve.ts";
+export { holdOn, movedAfter, remembered, type Start } from "./work/held.ts";
 export { type Place, PlaceSchema } from "./work/place.ts";
 export {
   AssumptionsSchema,

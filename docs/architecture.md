@@ -599,7 +599,9 @@ anything.
   parked. A parked one holds no place, whatever it was parked for: a parked stream is over, and
   boros waits for nobody. A look is named after its day and the number of streams boros opened
   so far, and its run is found again by that name: one that opened nothing is not taken again that
-  day. A run that ended without an answer is followed by one more, and never by a third. Each run
+  day. A run that ended without an answer is followed by one more, and never by a third. When the
+  proposer names a route to use while its own is held, a look that goes there may take one run more,
+  and one whose two routes are held waits for the first of them, as any other work does. Each run
   is recorded with what it consumed, whatever it came to, and an answer that was read once opens
   nothing when it is found again.
 - **The fences.** A stream that boros opened for itself is read by the reviewer before the trunk,
