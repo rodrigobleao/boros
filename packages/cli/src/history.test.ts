@@ -14,7 +14,7 @@ describe("the history of a stream as lines", () => {
     );
     expect(lines).toEqual([
       `${new Date(FIRST_MS + STEP_MS).toISOString()}  stream opened by ana: Add books`,
-      `${new Date(FIRST_MS + 2 * STEP_MS).toISOString()}  stream resumed`,
+      `${new Date(FIRST_MS + 2 * STEP_MS).toISOString()}  stream resumed by ana`,
       `${new Date(FIRST_MS + 3 * STEP_MS).toISOString()}  stream merged at 0123456789`,
     ]);
   });
@@ -160,6 +160,59 @@ describe("the history of a stream as lines", () => {
     );
     expect(by(planned, { kind: "person", id: "ana" })).toMatch(
       / {2}stream planned in 1 step by ana: Add books$/,
+    );
+  });
+
+  it("says who gave each order to a stream: the name of whoever did, or boros when it gave it itself", () => {
+    const cancelled = { type: "StreamParked", reason: "cancelled", detail: "Dropped." };
+    const orders = [
+      cancelled,
+      { type: "StreamResumed" },
+      { type: "StreamStopping", why: "Dropped." },
+      cancelled,
+      { type: "StreamAuthorized", head: COMMIT },
+    ];
+    const by = (actor: object) =>
+      historyLines(
+        listed(orders).map((event) => ({
+          ...event,
+          meta: { ...event.meta, actor: ActorSchema.parse(actor) },
+        })),
+      ).map((line) => line.replace(/^\S+ {2}/, ""));
+
+    expect(by({ kind: "system" })).toEqual([
+      "stream parked, cancelled by boros itself: Dropped.",
+      "stream resumed by boros itself",
+      "stream stopping by boros itself: Dropped.",
+      // The parking that ends the work a stop asked for is not an order, and names nobody.
+      "stream parked, cancelled: Dropped.",
+      "stream authorized by boros itself at 0123456789",
+    ]);
+    expect(by({ kind: "service", id: "ci" })).toEqual([
+      "stream parked, cancelled by ci: Dropped.",
+      "stream resumed by ci",
+      "stream stopping by ci: Dropped.",
+      "stream parked, cancelled: Dropped.",
+      "stream authorized by ci at 0123456789",
+    ]);
+  });
+
+  it("names who cancelled a stream that was not at work, and nobody when the parking ends work that was stopped", () => {
+    const parked = { type: "StreamParked", reason: "cancelled", detail: "Dropped." };
+    const last = (bodies: object[]) =>
+      historyLines(listed(bodies))
+        .at(-1)
+        ?.replace(/^\S+ {2}/, "");
+
+    expect(last([parked])).toBe("stream parked, cancelled by ana: Dropped.");
+    expect(last([{ type: "StreamResumed" }, parked])).toBe("stream parked, cancelled by ana: Dropped.");
+    expect(last([{ type: "StreamStopping", why: "Dropped." }, parked])).toBe(
+      "stream parked, cancelled: Dropped.",
+    );
+    expect(last([{ type: "WorkStopped", usage: USAGE }, parked])).toBe("stream parked, cancelled: Dropped.");
+    // A parking for another reason names nobody, whatever came before it.
+    expect(last([{ type: "StreamResumed" }, { ...parked, reason: "attempts_exhausted" }])).toBe(
+      "stream parked, attempts_exhausted: Dropped.",
     );
   });
 

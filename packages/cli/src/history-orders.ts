@@ -1,0 +1,43 @@
+import type { StoredEvent } from "@boros/application";
+import type { Actor } from "@boros/kernel";
+import { oneLine, short, whoOf } from "./history-words.ts";
+
+type Body = StoredEvent["body"];
+
+/** The events that the orders to a stream leave: stop, go on, enter the trunk, and the end of work that was stopped. */
+export type OrderEvent = Extract<
+  Body,
+  { type: "StreamStopping" | "WorkStopped" | "StreamParked" | "StreamResumed" | "StreamAuthorized" }
+>;
+
+/**
+ * What comes before the parking that ends work a cancel stopped. That parking follows the last word of
+ * the work, not an order, so it names nobody: the order is on the line of the stop.
+ */
+const END_OF_STOPPED_WORK: ReadonlySet<Body["type"]> = new Set(["StreamStopping", "WorkStopped"]);
+
+/** Who parked a stream, when an order did: a cancel of a stream that was not at work. */
+function parkedBy(event: Extract<Body, { type: "StreamParked" }>, actor: Actor, before?: Body): string {
+  if (event.reason !== "cancelled") return "";
+  if (before !== undefined && END_OF_STOPPED_WORK.has(before.type)) return "";
+  return ` by ${whoOf(actor)}`;
+}
+
+/**
+ * What an event of an order says, and who gave the order: the owner, a service, or boros when it
+ * took a stream up again by itself. The event before it tells a parking that ends stopped work.
+ */
+export function saidOfOrder(event: OrderEvent, actor: Actor, before?: Body): string {
+  switch (event.type) {
+    case "StreamStopping":
+      return `stream stopping by ${whoOf(actor)}: ${oneLine(event.why)}`;
+    case "WorkStopped":
+      return "work stopped";
+    case "StreamParked":
+      return `stream parked, ${event.reason}${parkedBy(event, actor, before)}: ${oneLine(event.detail)}`;
+    case "StreamResumed":
+      return `stream resumed by ${whoOf(actor)}`;
+    case "StreamAuthorized":
+      return `stream authorized by ${whoOf(actor)} at ${short(event.head)}`;
+  }
+}

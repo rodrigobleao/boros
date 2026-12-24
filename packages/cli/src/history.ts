@@ -8,8 +8,9 @@ import {
   type Tier,
   totalTokens,
 } from "@boros/kernel";
-import { SHORT_COMMIT_CHARS } from "./constants.ts";
 import { costShown, counted, durationShown, tokensShown } from "./format.ts";
+import { saidOfOrder } from "./history-orders.ts";
+import { oneLine, short, whoOf } from "./history-words.ts";
 
 /** What sets the output of a gate under the line of its event. */
 const OUTPUT_INDENT = "  ";
@@ -31,11 +32,6 @@ const UNSEEN = /[\p{Cc}\p{Cf}]/gu;
 
 /** The step a person counts is one more than the index the kernel keeps. */
 const FIRST_STEP_NUMBER_OFFSET = 1;
-
-/** Free text as one line: every run of white space, line breaks included, becomes one space. */
-function oneLine(text: string): string {
-  return text.replace(/\s+/g, " ").trim();
-}
 
 /** Text that only shows: without the sequences that command a terminal, and without what is left of them. */
 function harmless(text: string): string {
@@ -74,11 +70,6 @@ function outputOf(event: StoredEvent["body"]): string[] {
   }
 }
 
-/** Who is behind an event: boros when it acted for itself, or the name of whoever asked. */
-function whoOf(actor: Actor): string {
-  return actor.kind === "system" ? "boros itself" : actor.id;
-}
-
 /** The events of the two rungs of the ladder that only ask: a diagnosis, and a new plan of what is left. */
 type RungEvent = Extract<
   StoredEvent["body"],
@@ -98,10 +89,6 @@ type RungEvent = Extract<
 /** Up to which tier a request lets its change into the trunk by itself, when it said so, in the word of the request. */
 function autonomyShown(autonomy: Tier | undefined): string {
   return autonomy === undefined ? "" : `, autonomy ${autonomy}`;
-}
-
-function short(commit: string): string {
-  return commit.slice(0, SHORT_COMMIT_CHARS);
 }
 
 function stepShown(step: number, attempt: number): string {
@@ -183,9 +170,9 @@ function saidOfRung(event: RungEvent): string {
 
 /**
  * What an event says, in words, without when it happened and without what its session consumed. The
- * event that opens a stream says who asked for it.
+ * event that opens a stream says who asked for it, and one that an order left says who gave it.
  */
-function said(event: StoredEvent["body"], actor: Actor): string {
+function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["body"]): string {
   switch (event.type) {
     case "StreamOpened":
       return `stream opened by ${whoOf(actor)}${autonomyShown(event.autonomy)}: ${oneLine(event.intent)}`;
@@ -244,15 +231,11 @@ function said(event: StoredEvent["body"], actor: Actor): string {
     case "StreamMerged":
       return `stream merged at ${short(event.commit)}`;
     case "StreamStopping":
-      return `stream stopping: ${oneLine(event.why)}`;
     case "WorkStopped":
-      return "work stopped";
     case "StreamParked":
-      return `stream parked, ${event.reason}: ${oneLine(event.detail)}`;
     case "StreamResumed":
-      return "stream resumed";
     case "StreamAuthorized":
-      return `stream authorized at ${short(event.head)}`;
+      return saidOfOrder(event, actor, before);
     case "ChangeRecorded":
       return `change recorded at ${event.record.address}`;
   }
@@ -289,9 +272,10 @@ function usageOf(event: StoredEvent["body"]): RunUsage | undefined {
  * consumed. Nothing of a line can command the terminal it is written to.
  */
 export function historyLines(history: readonly StoredEvent[]): string[] {
-  return history.flatMap(({ meta, body }) => {
+  return history.flatMap(({ meta, body }, index) => {
     const usage = usageOf(body);
     const tail = usage ? `  (${consumed(usage)})` : "";
-    return [`${until(meta.occurredAt)}  ${harmless(said(body, meta.actor))}${tail}`, ...outputOf(body)];
+    const line = said(body, meta.actor, history[index - 1]?.body);
+    return [`${until(meta.occurredAt)}  ${harmless(line)}${tail}`, ...outputOf(body)];
   });
 }

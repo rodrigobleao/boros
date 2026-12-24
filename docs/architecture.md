@@ -583,9 +583,10 @@ anything.
   names an `autonomy`: a proposal that tries has none.
 
 `boros summary` lists what boros asked for itself, with the facts each request rests on and what
-became of it, and `boros history` says who asked for a stream. In a project that asks for pull
-requests, the record of such a stream says that boros asked for it by itself and from how many
-facts. The facts stay in the log: they may quote a reviewer or name a folder of the machine.
+became of it, and `boros history` says who asked for a stream and who stopped it, took it up again
+or let it in: the owner, or boros when it took a parked stream up again by itself. In a project
+that asks for pull requests, the record of such a stream says that boros asked for it by itself and
+from how many facts. The facts stay in the log: they may quote a reviewer or name a folder of the machine.
 
 `docs/adr/0025-what-boros-asks-of-itself-is-told-apart-and-held-tighter.md` has the reasons, and
 what is not built.

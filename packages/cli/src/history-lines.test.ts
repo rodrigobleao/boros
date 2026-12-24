@@ -186,7 +186,7 @@ describe("what each kind of event says in the history of a stream", () => {
     [
       "a stream told to stop, and why",
       { type: "StreamStopping", why: "wrong\nrequest" },
-      "stream stopping: wrong request",
+      "stream stopping by ana: wrong request",
     ],
     [
       "work that stopped, and what it had consumed",
@@ -194,9 +194,15 @@ describe("what each kind of event says in the history of a stream", () => {
       `work stopped${CONSUMED}`,
     ],
     [
-      "a stream that was let in",
+      "a stream parked by a cancel, who cancelled it, and why",
+      { type: "StreamParked", reason: "cancelled", detail: "wrong\nrequest" },
+      "stream parked, cancelled by ana: wrong request",
+    ],
+    ["a stream taken up again, and who took it up", { type: "StreamResumed" }, "stream resumed by ana"],
+    [
+      "a stream that was let in, who let it in, and which commit",
       { type: "StreamAuthorized", head: COMMIT },
-      "stream authorized at 0123456789",
+      "stream authorized by ana at 0123456789",
     ],
     [
       "where the record of a change is seen, by its address alone",

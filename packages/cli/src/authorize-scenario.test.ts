@@ -153,6 +153,40 @@ describe("the authorize command", () => {
   );
 });
 
+describe("the history of a stream that was cancelled, taken up again and let in", () => {
+  it(
+    "names on the line of each order the one who asked for the stream, who gave them all",
+    async () => {
+      const request = requestOf("secret", {
+        title: "Add the settings of production",
+        path: ".env.production",
+        content: "TOKEN=abc\n",
+      });
+      writeFileSync(join(installed.folder, "secret.json"), JSON.stringify(request));
+      expect(boros("submit", "secret.json", ...withProject).stdout).toBe("secret  accepted\n");
+      expect(boros("cancel", "secret", "--why", "Not now.", ...withProject).stdout).toBe(
+        "secret  accepted\n",
+      );
+      expect(boros("resume", "secret", ...withProject).stdout).toBe("secret  accepted\n");
+      expect(boros("run", ...withProject).stdout).toMatch(/^secret {2}parked: needs_authorization\./);
+      const kept = await commitAt(installed.project.repository, "boros/secret");
+      expect(boros("authorize", "secret", ...withProject).stdout).toBe("secret  accepted\n");
+      await mergedExactly(kept);
+
+      const said = boros("history", "secret", ...withProject)
+        .stdout.split("\n")
+        .map((line) => line.replace(/^\S+ {2}/, ""));
+      const asker = /^stream (?:opened|planned in \d+ steps?) by ([^,:]+)/.exec(said[0] ?? "")?.[1];
+      expect(asker).toBeDefined();
+      expect(asker).not.toBe("boros itself");
+      expect(said).toContain(`stream parked, cancelled by ${asker}: Not now.`);
+      expect(said).toContain(`stream resumed by ${asker}`);
+      expect(said).toContain(`stream authorized by ${asker} at ${kept.slice(0, SHORT_COMMIT_CHARS)}`);
+    },
+    TIMEOUT_MS,
+  );
+});
+
 describe("an order to a stream that is not the name of one", () => {
   it(
     "is answered in one sentence that says what a stream id is made of, with no usage",

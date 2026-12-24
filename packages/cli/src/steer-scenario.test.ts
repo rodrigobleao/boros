@@ -103,6 +103,14 @@ describe("the cancel command, while another boros works", () => {
       expect(existsSync(join(installed.folder, "data", "workspaces", "slow", "slow.txt"))).toBe(false);
       // A boros that works again starts nothing for it.
       expect(boros("run", ...withProject).stdout).toMatch(/^slow {2}parked: cancelled\./);
+      // The stop names who asked for the stream, who gave the order; the parking after the last word names nobody.
+      const said = boros("history", "slow", ...withProject)
+        .stdout.split("\n")
+        .map((line) => line.replace(/^\S+ {2}/, ""));
+      const asker = /^stream (?:opened|planned in \d+ steps?) by ([^,:]+)/.exec(said[0] ?? "")?.[1];
+      expect(asker).toBeDefined();
+      expect(said).toContain(`stream stopping by ${asker}: The feature was dropped.`);
+      expect(said).toContain("stream parked, cancelled: The feature was dropped.");
     },
     TIMEOUT_MS,
   );
