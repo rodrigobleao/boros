@@ -107,6 +107,34 @@ describe("an effect that failed", () => {
   });
 });
 
+describe("a run whose report cannot be read", () => {
+  it("fails its effect at every try, and is never started again: the stream is told why", async () => {
+    const clock = handClock();
+    const app = testApplication({ clock });
+    const why = "The report of the run cannot be read. Its folder is /data/runs/books/1.";
+    let looked = 0;
+    app.world.resume = async () => {
+      looked += 1;
+      throw new Error(why);
+    };
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+    expect(await pendingOf(app)).toMatchObject([
+      { effect: { kind: "ExecuteRun" }, retryAt: clock.now() + FIRST_PAUSE_MS },
+    ]);
+
+    clock.advance(FIRST_PAUSE_MS);
+    await runUntilIdle(app);
+    clock.advance(SECOND_PAUSE_MS);
+    await runUntilIdle(app);
+
+    const parked = { status: "parked", reason: "effect_failed", detail: why };
+    expect(await statusOf(app, stream)).toMatchObject(parked);
+    expect(looked).toBe(3);
+    expect(app.world.requests).toEqual([]);
+  });
+});
+
 describe("a boros that works until it is told to stop", () => {
   it("sleeps until an effect that failed is tried again, and then tries it", async () => {
     const clock = handClock();

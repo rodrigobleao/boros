@@ -1,4 +1,4 @@
-export { OUTPUT_FILE } from "./constants.ts";
+export { OUTPUT_FILE, RESULT_FILE } from "./constants.ts";
 export {
   inspectJob,
   isUnderWay,

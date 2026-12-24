@@ -341,8 +341,10 @@ them, so the application says them through
 a port of their own, `Troubles`. A runtime whose program could not be started, or ended before it
 said anything, is one too: no attempt is spent on it, its runs wait for the interval of the policy as
 for a runtime out of quota, and what the system said is told as a trouble of that runtime until a run
-opens it again. It tells everything that is wrong with one thing at that moment, at
-every pass, and nothing when all is well with it again. One adapter stands behind it, in the command
+opens it again. A run whose process is gone without a report is one more: it is started again and
+paid again, and the trouble names the run and its folder. That is said too of a run that `boros stop`
+ended, by the next boros to carry it out. The port tells everything that is wrong with one thing at
+that moment, at every pass, and nothing when all is well with it again. One adapter stands behind it, in the command
 line: it writes each trouble on the error output of boros once for as long as it lasts, and again when
 it was over and came back, as one short line even when it quotes a program that wrote many. It is not a log: what went well, and what boros is doing, are not said there.
 
@@ -677,6 +679,10 @@ delivers it.
   one keeps the work that is there, and picks up the session of the agent when the runtime has one.
 - The report says how the run ended and what it consumed. A runtime that cannot take work says so, and
   the stream waits for it without spending an attempt.
+- A report that is there and cannot be read, such as one that another version of boros wrote, fails
+  the effect that asked for the run, and the failure names the folder of the run. The run is not
+  started again: it was carried out and paid. Only a run whose process is gone without a report is
+  started again, and that is told as a trouble.
 
 A run goes through two seams, and each has its contract suite. The application asks for it at the
 first, `AgentRuntime`: what starts a run, or finds one that already started. One adapter stands behind

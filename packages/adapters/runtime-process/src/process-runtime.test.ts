@@ -1,10 +1,10 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { describeAgentRuntime, runRequest } from "@boros/application/testing";
-import { inspectJob, nodeJob } from "@boros/jobs";
+import { describeAgentRuntime, RecordedTroubles, runRequest } from "@boros/application/testing";
+import { inspectJob, nodeJob, RESULT_FILE } from "@boros/jobs";
 import { afterAll, describe, expect, it } from "vitest";
 import { ProcessRuntime } from "./process-runtime.ts";
 
@@ -12,11 +12,19 @@ const root = mkdtempSync(join(tmpdir(), "boros-runs-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const RUNNER = fileURLToPath(new URL("./testing/runner.ts", import.meta.url));
+/** The process of a run that leaves its result as another version of boros would. */
+const OLD_RUNNER = fileURLToPath(new URL("./testing/old-runner.ts", import.meta.url));
 const runs = join(root, "runs");
+const POLL_MS = 50;
 
 /** A new instance over the same folder is what a boros that starts again is. */
-const newRuntime = () => new ProcessRuntime(runs, (dir) => nodeJob(RUNNER, [dir]), 50);
+const newRuntime = (troubles?: RecordedTroubles) =>
+  new ProcessRuntime(runs, (dir) => nodeJob(RUNNER, [dir]), POLL_MS, troubles);
 const runtime = newRuntime();
+
+/** What is said of a run whose report cannot be read, whoever met it. */
+const unreadableIn = (folder: string) =>
+  `The report of the run cannot be read, and the run is not started again. Its folder is ${folder}.`;
 
 let cases = 0;
 function asked(instructions: string, limits = { costUsd: 1, timeoutMs: 30_000 }) {
@@ -128,6 +136,64 @@ describe("a run whose process is killed", () => {
     const again = { ...request, instructions: "count" };
     expect((await runtime.start(again)).ending.kind).toBe("answered");
     expect(await fileIn(request.workspace.path, "count.txt")).toBe("xx");
+  });
+});
+
+describe("a run that was lost", () => {
+  it("is told as a trouble that names it and its folder, the same way each time it is found", async () => {
+    const troubles = new RecordedTroubles();
+    const telling = newRuntime(troubles);
+    const request = asked("count die");
+    const { id, stream } = request.run;
+    await expect(telling.start(request)).rejects.toThrow("ended without a report");
+    expect(troubles.told).toEqual([]);
+
+    expect(await telling.resume(request.run)).toBeUndefined();
+    expect(await telling.resume(request.run)).toBeUndefined();
+
+    const told = {
+      about: `the run ${id} of the stream ${stream}`,
+      wrong: [
+        `The run ${id} of the stream ${stream} was lost without a report, and is started again. Its folder is ${telling.folderOf(request.run)}.`,
+      ],
+    };
+    expect(troubles.told).toEqual([told, told]);
+    expect(troubles.ofRuntimes).toEqual([]);
+  });
+
+  it("is no trouble when it never started, or when it ended with its report", async () => {
+    const troubles = new RecordedTroubles();
+    const telling = newRuntime(troubles);
+
+    expect(await telling.resume(asked("count").run)).toBeUndefined();
+    const request = asked("count");
+    const report = await telling.start(request);
+    expect(await telling.resume(request.run)).toEqual(report);
+
+    expect(troubles.told).toEqual([]);
+    expect(troubles.ofRuntimes).toEqual([]);
+  });
+});
+
+describe("a run whose report cannot be read", () => {
+  it("fails whoever looks for it, naming its folder, and is not carried out again", async () => {
+    const request = asked("count");
+    await runtime.start(request);
+    const folder = runtime.folderOf(request.run);
+    writeFileSync(join(folder, RESULT_FILE), JSON.stringify({ outcome: "done" }));
+
+    await expect(newRuntime().resume(request.run)).rejects.toThrow(new Error(unreadableIn(folder)));
+    await expect(newRuntime().resume(request.run)).rejects.toThrow(new Error(unreadableIn(folder)));
+    expect(await fileIn(request.workspace.path, "count.txt")).toBe("x");
+  });
+
+  it("fails whoever started it the same way, when its process left it in another form", async () => {
+    const old = new ProcessRuntime(runs, (dir) => nodeJob(OLD_RUNNER, [dir]), POLL_MS);
+    const request = asked("count");
+    const folder = old.folderOf(request.run);
+
+    await expect(old.start(request)).rejects.toThrow(new Error(unreadableIn(folder)));
+    await expect(newRuntime().resume(request.run)).rejects.toThrow(new Error(unreadableIn(folder)));
   });
 });
 

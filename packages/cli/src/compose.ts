@@ -75,15 +75,20 @@ export function compose({ dataDir, project, others, settings }: Installation): A
   const isolation = { ...onThisMachine, protectedPaths: [...onThisMachine.protectedPaths, ...repositories] };
   // The gates run what an agent wrote, so they are held to the limits of a run.
   const held = isolation.gates === "sandboxed" ? { wrap: sandboxFor(isolation) } : {};
-  const runtime = new ProcessRuntime(join(dataDir, RUNS_FOLDER), (dir) => nodeJob(RUNNER_MAIN, [dir]));
+  // One for all: the troubles of the issues and of the runs are said on the error output with the others, each once.
+  const troubles = new TroublesSaidOnce();
+  const runtime = new ProcessRuntime(
+    join(dataDir, RUNS_FOLDER),
+    (dir) => nodeJob(RUNNER_MAIN, [dir]),
+    undefined,
+    troubles,
+  );
   const workspaces = new GitWorkspaces(join(dataDir, WORKSPACES_FOLDER));
   // The map of a project is made from the files that git tracks in a workspace: nothing that the project ignores.
   const codeMap = new BuiltinCodeMap((of, workspace) => workspaces.tracked(of, workspace.stream));
   // A project that names a container has its gates run in it, whatever holds the gates of the others.
   const inContainer = { check: checkContainer, wrap: containerFor };
   const gates = new CommandGates(join(dataDir, EVIDENCE_FOLDER), { ...held, inContainer });
-  // One for all: the troubles of the issues are said on the error output with the others, each once.
-  const troubles = new TroublesSaidOnce();
   return {
     store: new SqliteStore(join(dataDir, DATABASE_FILE)),
     clock: CLOCK,

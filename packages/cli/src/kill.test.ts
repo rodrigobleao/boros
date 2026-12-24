@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileAt, subjectsOf } from "@boros/workspace-git/testing";
@@ -190,7 +190,7 @@ describe("the boros command", () => {
 
 describe("the stop command", () => {
   it(
-    "ends the boros that is working and the run under way, and the next run delivers the request",
+    "ends the boros that is working and the run under way, and the next run says that run was lost and delivers the request",
     async () => {
       const slow = requestOf("slow", {
         title: "Take a while",
@@ -213,8 +213,14 @@ describe("the stop command", () => {
       );
       expect(boros("stop", ...withProject).stdout).toBe("stopped 0 under way\n");
 
+      // The run that was ended left no report. It is paid again, so the next boros says so, once.
+      // It names the folder as it finds it, from the folder it was started in.
+      const runs = join(realpathSync(installed.folder), "data", "runs", "slow");
+      const run = readdirSync(runs).join();
       const again = boros("run", ...withProject);
-      expect(again.stderr).toBe("");
+      expect(again.stderr).toBe(
+        `boros: The run ${run} of the stream slow was lost without a report, and is started again. Its folder is ${join(runs, run)}.\n`,
+      );
       expect(again.stdout).toMatch(/^slow {2}merged at [0-9a-f]{10} {2}\(1 session, /);
     },
     TIMEOUT_MS,

@@ -275,6 +275,8 @@ export interface AgentRuntime {
   /**
    * The report of a run that already started: at once if it finished, or when it finishes if it
    * is still running. Nothing when the run never started or left no report, and so has to start.
+   * It fails, and does not answer nothing, when the run left a report that cannot be read: the run
+   * was carried out, and answering nothing would start it again and pay it twice.
    */
   resume(run: EffectRef): Promise<RunReport | undefined>;
   /** Carries out the run in its workspace, and answers when it ends. */
