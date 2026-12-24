@@ -1,3 +1,5 @@
+import { MIN_COMMIT_PREFIX_CHARS } from "@boros/kernel";
+
 /** The version of this boros. A release takes its number from the tag it is built from. */
 export const VERSION = "0.5.0-alpha.0";
 
@@ -69,7 +71,9 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
   authorize <stream> [--commit <id>]
                           let into the trunk, afterwards, a change that ended above what its
                           request lets in; with --commit, only if that is the commit that the
-                          stream keeps; boros never waits for this
+                          stream keeps; a beginning of its id of at least ${MIN_COMMIT_PREFIX_CHARS} characters is
+                          enough, such as the one that history and status show; boros never
+                          waits for this
   quota                   say how much of its plan each runtime that the routes of the policy
                           send work to has used, without spending any, and name each runtime
                           whose quota boros cannot read

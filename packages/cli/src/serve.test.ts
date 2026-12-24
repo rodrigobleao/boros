@@ -127,6 +127,7 @@ describe("the token command", () => {
       for (const days of ["0", "-3", "1.5", "soon", "", "36501", "1000000000"]) {
         const bad = boros("token", "--data", "data", "--name", "bia", `--days=${days}`);
         expect(bad.status).toBe(2);
+        expect(bad.stderr).toBe(`boros: --days takes a whole number of days, from 1 to ${MAX_TOKEN_DAYS}\n`);
       }
 
       tokenFor("cai");

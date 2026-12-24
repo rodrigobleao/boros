@@ -1,18 +1,29 @@
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { TEST_POLICY } from "../testing/arbitraries.ts";
+import { anyCommitId, TEST_POLICY } from "../testing/arbitraries.ts";
 import {
+  addressed,
   approved,
   authorize,
   cancelled,
+  changed,
   effectsOfTurn,
+  ONE_STEP,
+  passed,
+  planned,
+  ran,
   resume,
   reviewing,
   SEALED,
+  sealed,
+  start,
   told,
 } from "../testing/telling.ts";
 import { apply, askOf, CHANGES, commitNumber } from "../testing/walk.ts";
+import { StreamCommandSchema } from "./commands.ts";
 import { decide } from "./decide.ts";
 import { evolve } from "./evolve.ts";
+import { type CommitId, CommitPrefixSchema, MAX_COMMIT_ID_CHARS, MIN_COMMIT_PREFIX_CHARS } from "./plan.ts";
 
 const [, , , secret] = CHANGES;
 
@@ -63,5 +74,79 @@ describe("a change that ended above what its request lets into the trunk", () =>
       status: "inconsistent",
       event: "StreamResumed",
     });
+  });
+});
+
+/** A stream whose change, sealed as this commit, waits for whoever answers for the work to let it in. */
+function waitingOn(commit: CommitId) {
+  const steps = [start, ran, passed, { ...sealed, commit }, changed(secret), approved];
+  return told(TEST_POLICY, planned(TEST_POLICY, ONE_STEP), ...steps).after;
+}
+
+/** The authorization as whoever answers for the work sends it: through the schema of the commands. */
+function authorizing(head: string) {
+  return addressed(waitingOn(SEALED), { type: "AuthorizeStream", head });
+}
+
+describe("an authorization that names its commit by a beginning of the id", () => {
+  it("lets in the commit that the stream keeps by any beginning of seven characters or more, and names it whole", async () => {
+    await fc.assert(
+      fc.property(anyCommitId, (kept) => {
+        const waiting = waitingOn(kept);
+        for (let length = MIN_COMMIT_PREFIX_CHARS; length <= kept.length; length++) {
+          const command = addressed(waiting, { type: "AuthorizeStream", head: kept.slice(0, length) });
+          const turn = apply(waiting, command, TEST_POLICY);
+          expect(turn.events).toEqual([{ type: "StreamAuthorized", head: kept }]);
+          expect(turn.after).toMatchObject({ status: "integrating", head: kept });
+        }
+      }),
+    );
+  });
+
+  it("refuses a beginning of another commit, of any length", async () => {
+    await fc.assert(
+      fc.property(anyCommitId, anyCommitId, fc.nat(), (kept, other, n) => {
+        const given = other.slice(
+          0,
+          MIN_COMMIT_PREFIX_CHARS + (n % (other.length - MIN_COMMIT_PREFIX_CHARS + 1)),
+        );
+        fc.pre(!kept.startsWith(given));
+        const waiting = waitingOn(kept);
+        const command = addressed(waiting, { type: "AuthorizeStream", head: given });
+        expect(decide(waiting, command, TEST_POLICY)).toEqual({
+          ok: false,
+          refusal: { reason: "another_commit", status: "parked" },
+        });
+      }),
+    );
+  });
+
+  it("refuses a longer id that begins with the commit the stream keeps: that one is another commit", () => {
+    const longer = `${SEALED}${"0".repeat(MAX_COMMIT_ID_CHARS - SEALED.length)}`;
+    expect(decide(waitingOn(SEALED), authorizing(longer), TEST_POLICY)).toEqual({
+      ok: false,
+      refusal: { reason: "another_commit", status: "parked" },
+    });
+  });
+
+  it("takes seven lower-case hexadecimal characters, up to the sixty-four of the longest id", async () => {
+    await fc.assert(
+      fc.property(anyCommitId, (commit) => {
+        expect(CommitPrefixSchema.safeParse(commit).success).toBe(true);
+        expect(CommitPrefixSchema.safeParse(commit.slice(0, MIN_COMMIT_PREFIX_CHARS)).success).toBe(true);
+        expect(CommitPrefixSchema.safeParse(commit.slice(0, MIN_COMMIT_PREFIX_CHARS - 1)).success).toBe(
+          false,
+        );
+      }),
+    );
+    expect(CommitPrefixSchema.safeParse("0123abc").success).toBe(true);
+    expect(CommitPrefixSchema.safeParse("a".repeat(64)).success).toBe(true);
+  });
+
+  it("refuses six characters, upper case, what is not hexadecimal, and more than sixty-four characters", () => {
+    for (const wrong of ["0123ab", "0123ABC", "0123abz", "z0123abc", "0123 abc", "a".repeat(65), ""]) {
+      expect(CommitPrefixSchema.safeParse(wrong).success).toBe(false);
+      expect(StreamCommandSchema.safeParse({ type: "AuthorizeStream", head: wrong }).success).toBe(false);
+    }
   });
 });

@@ -3,6 +3,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { EXIT_FAILED, EXIT_OK, EXIT_USAGE } from "./constants.ts";
+import { STREAM_ID_RULE } from "./given.ts";
 import {
   installTestProject,
   requestOf,
@@ -75,14 +76,17 @@ describe("the history of a stream, asked of the command line", () => {
   );
 
   it(
-    "answers how it is used when the stream is missing or is not the name of one",
+    "answers how it is used when the stream is missing, and in one sentence when it is not the name of one",
     () => {
-      for (const asked of [[], ["not a stream"]]) {
-        const history = boros("history", ...asked, ...withProject);
-        expect(history.status).toBe(EXIT_USAGE);
-        expect(history.stdout).toBe("");
-        expect(history.stderr).toContain("history <stream>");
-      }
+      const missing = boros("history", ...withProject);
+      expect(missing.status).toBe(EXIT_USAGE);
+      expect(missing.stdout).toBe("");
+      expect(missing.stderr).toContain("history <stream>");
+
+      const wrong = boros("history", "not a stream", ...withProject);
+      expect(wrong.status).toBe(EXIT_USAGE);
+      expect(wrong.stdout).toBe("");
+      expect(wrong.stderr).toBe(`boros: "not a stream" is not a stream id: ${STREAM_ID_RULE}\n`);
     },
     TIMEOUT_MS,
   );

@@ -1,4 +1,5 @@
 import { ProjectConfigSchema } from "@boros/application";
+import { MIN_COMMIT_PREFIX_CHARS } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { USAGE } from "./constants.ts";
 
@@ -32,7 +33,9 @@ describe("the usage text", () => {
   it("says that a request may name up to which tier its change enters the trunk, and never that boros waits to let one in", () => {
     expect(USAGE).toContain("autonomy (T0 to T3), the request says up to which tier its change");
     expect(USAGE).toContain("what ended above what its request lets into");
-    expect(USAGE).toContain("stream keeps; boros never waits for this");
+    expect(USAGE.replace(/\s+/g, " ")).toContain(
+      `only if that is the commit that the stream keeps; a beginning of its id of at least ${MIN_COMMIT_PREFIX_CHARS} characters is enough, such as the one that history and status show; boros never waits for this`,
+    );
     expect(USAGE).not.toMatch(/waits to be let in|commit that waits/);
   });
 

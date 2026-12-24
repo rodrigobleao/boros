@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { EXIT_FAILED, EXIT_OK, EXIT_USAGE } from "./constants.ts";
+import { EXIT_FAILED, EXIT_OK, EXIT_USAGE, USAGE } from "./constants.ts";
 import { DEFAULT_LISTEN } from "./serve.ts";
 import { agentOf, LAUNCHCTL, LOAD_TRIES, SERVICE_LABEL, SERVICE_LOG_FILE } from "./service.ts";
 import { serviceBench, UID } from "./testing/service-bench.ts";
@@ -197,6 +197,7 @@ describe("service install", () => {
 
   it("answers the usage error without a project, and changes nothing", () => {
     expect(run("install", { projectFiles: [] })).toBe(EXIT_USAGE);
+    expect(bench.complained).toEqual([USAGE.trimEnd()]);
     expect(bench.calls()).toEqual([]);
     expect(readdirSync(bench.home)).toEqual([]);
     expect(existsSync(join(bench.folder, "data"))).toBe(false);

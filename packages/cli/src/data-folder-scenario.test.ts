@@ -68,15 +68,19 @@ const READ_OR_STEER: readonly (readonly string[])[] = [
 const MISUSED: readonly (readonly string[])[] = [
   ["submit"],
   ["history"],
-  ["history", "not a stream"],
   ["cancel"],
   ["resume"],
   ["authorize"],
+  ["backup"],
+  ["no-such-command"],
+];
+
+/** Commands given a value that their schema refuses: one sentence says so, and not the usage. */
+const REFUSED: readonly (readonly string[])[] = [
+  ["history", "not a stream"],
   ["authorize", "books", "--commit", "not-a-commit"],
   ["report", "--days=0"],
   ["summary", "--days=0"],
-  ["backup"],
-  ["no-such-command"],
 ];
 
 /** What a command must not say of a folder it never looked into, nor of one it never made. */
@@ -110,7 +114,7 @@ describe("a data folder that holds no installation", () => {
   );
 
   it(
-    "is never looked at by a command that was asked wrongly: the usage error comes first, and nothing is made",
+    "is never looked at by a command that was asked wrongly: the usage, or the sentence on the refused value, comes first, and nothing is made",
     () => {
       for (const asked of MISUSED) {
         const result = boros(...asked, ...withProject);
@@ -118,6 +122,14 @@ describe("a data folder that holds no installation", () => {
         expect(result.status, command).toBe(EXIT_USAGE);
         expect(result.stdout, command).toBe("");
         expect(result.stderr, command).toContain("usage: boros <command>");
+        expectNothingStarted(result, command);
+      }
+      for (const asked of REFUSED) {
+        const result = boros(...asked, ...withProject);
+        const command = asked.join(" ");
+        expect(result.status, command).toBe(EXIT_USAGE);
+        expect(result.stdout, command).toBe("");
+        expect(result.stderr, command).toMatch(/^boros: [^\n]+\n$/);
         expectNothingStarted(result, command);
       }
     },

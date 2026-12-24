@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { EXIT_FAILED, EXIT_OK, EXIT_USAGE } from "./constants.ts";
+import { EXIT_FAILED, EXIT_OK, EXIT_USAGE, USAGE } from "./constants.ts";
 import { logFileOf, propertyList, variablesOf } from "./service-plist.ts";
 import { uptimeLine } from "./service-uptime.ts";
 
@@ -166,8 +166,14 @@ function problemWith(file: string): string | undefined {
     : `the repository of ${file} is a relative path, and the service does not start where you are: write it as an absolute path`;
 }
 
+/** Says how boros is used: the action does not exist, or the project it needs was left out. */
+function misused(machine: Machine): number {
+  machine.complain(USAGE.trimEnd());
+  return EXIT_USAGE;
+}
+
 function install(machine: Machine, settings: ServiceSettings): number {
-  if (settings.projectFiles.length === 0) return EXIT_USAGE;
+  if (settings.projectFiles.length === 0) return misused(machine);
   for (const projectFile of settings.projectFiles) {
     const problem = problemWith(resolve(projectFile));
     if (problem) {
@@ -259,7 +265,7 @@ function status(machine: Machine): number {
 
 /** `boros service <install|remove|status>`: the exit code of the command. */
 export function service(action: string | undefined, settings: ServiceSettings, machine: Machine): number {
-  if (action !== "install" && action !== "remove" && action !== "status") return EXIT_USAGE;
+  if (action !== "install" && action !== "remove" && action !== "status") return misused(machine);
   if (machine.platform !== SUPPORTED_PLATFORM) {
     machine.complain(`boros does not know how to run a service on ${machine.platform}`);
     return EXIT_FAILED;
