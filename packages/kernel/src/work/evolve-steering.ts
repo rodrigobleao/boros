@@ -51,7 +51,7 @@ export function afterWorkStopped(state: StreamState, event: EventOf<"WorkStopped
  */
 export function afterResumed(state: StreamState, event: EventOf<"StreamResumed">): StreamState {
   return from(state, "parked", event, (parked) =>
-    needsAuthorization(parked) ? inconsistent(parked, event) : resumed(parked),
+    needsAuthorization(parked) ? inconsistent(parked, event) : resumed(parked, event.repair === true),
   );
 }
 

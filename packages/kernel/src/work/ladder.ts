@@ -29,12 +29,18 @@ export function failureOf(feedback: Feedback): string {
       return `${STILL_FINDS}${feedback.findings[0]?.problem ?? ""}`.slice(0, MAX_SUMMARY_CHARS);
     case "conflict":
       return CONFLICT;
+    case "broken_after_rebase":
+      return `The gate ${feedback.gate} refused the stream once it was put on top of the trunk.`;
   }
 }
 
-/** Why a stream stops when no rung is left: its reviews do not converge, or its attempts are over. */
+/**
+ * Why a stream stops when no rung is left: its reviews do not converge, the trunk moved under it and
+ * broke it, or its attempts are over.
+ */
 export function parkReasonOf(feedback: Feedback): ParkReason {
-  return feedback.kind === "review_rejected" ? "review_not_converging" : "attempts_exhausted";
+  if (feedback.kind === "review_rejected") return "review_not_converging";
+  return feedback.kind === "broken_after_rebase" ? "broken_after_rebase" : "attempts_exhausted";
 }
 
 /** One rung of the ladder, with what whoever takes it has to know. */
@@ -63,8 +69,9 @@ function triesLeft(progress: Progress, policy: Policy, feedback: Feedback): bool
  * a contender holds is past the rescue even when the policy named one only later.
  *
  * A stream whose steps were all sealed is a change that is committed. It is repaired where it is,
- * with what a review found or what the trunk took first, so the rungs that start a step again are
- * not for it: it has its tries and the rescue, which goes on from the commit.
+ * with what a review found, what the trunk took first, or what its gates said once it was put on
+ * top of a trunk that moved under it, so the rungs that start a step again are not for it: it has
+ * its tries and the rescue, which goes on from the commit.
  */
 export function nextRung(progress: Progress, policy: Policy, feedback: Feedback): Rung {
   if (triesLeft(progress, policy, feedback)) return { kind: "retry" };

@@ -115,6 +115,16 @@ describe("what each kind of event says in the history of a stream", () => {
       "retry granted, step 1, attempt 2, after a trunk that took the same lines",
     ],
     [
+      "one more attempt after the trunk moved under the work and its gates refused it there",
+      {
+        type: "StepRetryGranted",
+        step: 0,
+        attempt: 2,
+        feedback: { kind: "broken_after_rebase", gate: "test", detail: "x" },
+      },
+      "retry granted, step 1, attempt 2, after a trunk that moved under the work and broke it",
+    ],
+    [
       "the attempt that goes to the rescue",
       {
         type: "StepRetryGranted",

@@ -312,8 +312,10 @@ for their runtime when it is out of quota or could not be opened. The budget is 
 stream up again gives it every rung anew.
 
 A change that is committed is not started again. Once every step of a stream was sealed, a review
-that sends the change back and a trunk that took the same lines first leave a commit to repair, in
-the folder that holds it: such a stream has its tries and the rescue, and then it is parked.
+that sends the change back, a trunk that took the same lines first, and a trunk that moved under the
+work and broke it, with no clash of lines, leave a commit to repair, in the folder that holds it: such
+a stream has its tries and the rescue, and then it is parked. The last one is told what the gates
+said on top of the trunk, and is parked as `broken_after_rebase` only when no rung is left.
 
 `boros report` says how many steps reached each rung and how many it finished, so that a rung that
 solves nothing can be seen and left out of the policy. A diagnosis finishes no step, so it has a
@@ -600,7 +602,10 @@ orders, on the command line and in the API.
   it too, and only a new request brings it again.
 - **Resume** takes a parked stream up again. It keeps where it stopped: work that was refused is done
   again with what was found, a run that was stopped midway goes on from its work, and anything else is
-  asked for again as it was. A stream that was cancelled once it was parked goes on as it would have
+  asked for again as it was. A stream that broke on top of the trunk is work that was refused: it is
+  repaired with what its gates said, and not sent to the same gates with the same commit. The event
+  that takes it up says so, because a log written before sent such a stream back to its gates, and is
+  still read that way. A stream that was cancelled once it was parked goes on as it would have
   without the cancel. It spends nothing while the budget of the stream is spent.
 - **Authorize** lets into the trunk, afterwards, the commit of a stream that ended above what its
   request lets in. It may name that commit. boros never waits for it.
@@ -626,6 +631,11 @@ changed the same lines the file is left with both versions, marked. An agent set
 attempt of the last step, told what happened. Then the stream goes its whole way again: its gates, its
 commit, which is now one commit for the whole stream, a reading with all its rounds, and the trunk. It
 stops only when that step has no attempt left.
+
+A stream that is put on top of the trunk with no clash of lines, and that its gates refuse there once
+they were asked again, is not stopped either. Its branch is already at the work on top of the trunk,
+so the next attempt goes on from it, told which gate refused it, what the gate printed, and that the
+trunk moved under the work. Then it goes the same whole way again.
 
 ## A run
 

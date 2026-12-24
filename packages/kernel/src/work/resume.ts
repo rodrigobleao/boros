@@ -5,12 +5,14 @@ type Parked = Extract<StreamState, { status: "parked" }>;
 
 /**
  * The reasons a stream stops because its work was judged and was not enough: a run that gave up, or
- * a gate or a review that refused it, with nothing left to try again with. Such work is done again.
+ * a gate or a review that refused it, also on top of a trunk that moved, with nothing left to try
+ * again with. Such work is done again.
  */
 const REFUSED: ReadonlySet<ParkReason> = new Set([
   "attempts_exhausted",
   "budget_exhausted",
   "review_not_converging",
+  "broken_after_rebase",
 ]);
 
 /**
@@ -19,6 +21,23 @@ const REFUSED: ReadonlySet<ParkReason> = new Set([
  * with what it had left.
  */
 const OUT_OF_TRIES: ReadonlySet<ParkReason> = new Set([...REFUSED, "planning_failed", "review_failed"]);
+
+/**
+ * Whether a parked stream is work that its gates refused on top of the trunk, which a run repairs
+ * when the stream is taken up again. Said by the event that takes it up, so that a log written
+ * before, which took such a stream back to its gates, is still read as it was written.
+ */
+export function repairedOnTop(parked: Parked): boolean {
+  return parked.at.status === "reverifying" && REFUSED.has(stoppedFor(parked));
+}
+
+/**
+ * Whether the work of a parked stream was judged and was not enough, and is done again. Work that
+ * its gates refused on top of the trunk is, only when the event that takes it up says so.
+ */
+function isRefused(parked: Parked, repair: boolean): boolean {
+  return REFUSED.has(stoppedFor(parked)) && (parked.at.status !== "reverifying" || repair);
+}
 
 /** The statuses whose next move is a session of an agent, which costs money. */
 const STARTS_A_SESSION: ReadonlySet<Steady["status"]> = new Set([
@@ -66,15 +85,16 @@ function toBePlanned(at: Extract<Steady, { status: "queued" | "planning" }>, afr
 
 /**
  * Where a parked stream goes on from when it is taken up again. Work that was refused is done
- * again, with what was found. A run that was stopped midway goes on from what it left. Anything
- * else is asked for again as it was: the stream stopped for a reason that was not in its work.
- * What the stream spent stays spent. A stream that was cancelled once it was parked goes on as it
- * would have without the cancel.
+ * again, with what was found: by a run, by its gates or by its review, by the trunk that took the
+ * same lines, or by its gates once it was put on top of a trunk that moved, when `repair` says so.
+ * A run that was stopped midway goes on from what it left. Anything else is asked for again as it
+ * was: the stream stopped for a reason that was not in its work. What the stream spent stays spent.
+ * A stream that was cancelled once it was parked goes on as it would have without the cancel.
  */
-export function resumed(parked: Parked): Steady {
+export function resumed(parked: Parked, repair: boolean): Steady {
   const { at } = parked;
   const reason = stoppedFor(parked);
-  const refused = REFUSED.has(reason);
+  const refused = isRefused(parked, repair);
   const afresh = OUT_OF_TRIES.has(reason);
   switch (at.status) {
     case "queued":
@@ -88,21 +108,21 @@ export function resumed(parked: Parked): Steady {
         ? anew(at, false)
         : { ...progressOf(at), status: "ready", interrupted: true, hold: undefined };
     case "verifying":
-      return refused ? anew(at, false) : at;
+    case "reverifying":
     case "diagnosing":
     case "replanning":
-      // Stopped on a rung that only asks: with nothing left to try the step is done again, and
+      // Refused by its gates, also on top of the trunk, or stopped on a rung that only asks: with
+      // nothing left to try the work is done again, and not asked about the same commit, and
       // otherwise the same is asked again.
       return refused ? anew(at, false) : at;
     case "reviewing":
       if (refused) return anew(at, false);
       return afresh ? { ...at, failures: 0, hold: undefined } : at;
     case "integrating":
-      // The one judgement of a stream that the trunk was asked to take: it clashes with the trunk.
+      // A stream that the trunk was asked to take is judged by it in one way: it clashes with the trunk.
       return refused ? anew({ ...at, feedback: { kind: "conflict" } }, false) : at;
     case "sealing":
     case "assessing":
-    case "reverifying":
       return at;
   }
 }

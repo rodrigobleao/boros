@@ -3,7 +3,6 @@ import { PolicySchema } from "../policy/policy.ts";
 import { NO_REPLAN_POLICY, TEST_POLICY } from "../testing/arbitraries.ts";
 import {
   addressed,
-  approved,
   cancel,
   cancelled,
   changed,
@@ -23,7 +22,7 @@ import {
   stoppedRun,
   told,
 } from "../testing/telling.ts";
-import { apply, askOf, commitNumber, FINDING } from "../testing/walk.ts";
+import { apply, askOf, FINDING } from "../testing/walk.ts";
 import { decide } from "./decide.ts";
 import { NO_USAGE } from "./run.ts";
 import { ABSENT } from "./state.ts";
@@ -180,18 +179,6 @@ describe("a stream that is taken up again", () => {
       status: "queued",
       failures: 1,
     });
-  });
-
-  it("tries the gates again after a rebase that broke them", () => {
-    const integrating = told(TEST_POLICY, reviewing(), approved).after;
-    const rebased = {
-      type: "ReportIntegration",
-      ask: 0,
-      outcome: { kind: "rebased", head: commitNumber(9) },
-    };
-    const afterBreak = told(TEST_POLICY, integrating, rebased, ...refusedForGood, resume);
-    expect(afterBreak.after).toMatchObject({ status: "reverifying", head: commitNumber(9) });
-    expect(effectsOfTurn(afterBreak)).toMatchObject([{ kind: "RunGates", purpose: "integration" }]);
   });
 
   it("spends nothing more while its budget is spent, and goes on once the policy gives it more", () => {

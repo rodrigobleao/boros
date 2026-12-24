@@ -114,9 +114,11 @@ export function onReviewReport(
 }
 
 /**
- * A stream that was rebased and no longer passes its gates is not repaired here. It is parked, once
- * the gates were asked again as the policy says: finished work is not thrown away for a check that
- * fails now and then.
+ * A stream that was put on top of a trunk that moved, with no clash of lines, and that its gates
+ * refuse there, is repaired as a change that is committed: the ladder gives it to the same hands,
+ * told what the gates said and that the trunk moved under the work, then to the rescue, and parks
+ * it only when no rung is left. The gates are asked again first, as the policy says: finished work
+ * is not sent back for a check that fails now and then.
  */
 export function onIntegrationGates(
   state: StreamState,
@@ -130,7 +132,7 @@ export function onIntegrationGates(
   if (again.length > 0) return accept(again);
   return accept([
     { type: "GatesFailed", purpose: "integration", gate, detail },
-    { type: "StreamParked", reason: "broken_after_rebase", detail: `The gate ${gate} failed.` },
+    ...climb(state, state.spentMicroUsd, policy, { kind: "broken_after_rebase", gate, detail }),
   ]);
 }
 

@@ -209,25 +209,53 @@ describe("gates that refuse a stream that was rebased", () => {
     expect(effectsOfTurn(turn)).toMatchObject([{ kind: "Integrate", head: commitNumber(9) }]);
   });
 
-  it("park the stream when they refuse it again", () => {
-    const turn = told(TEST_POLICY, reverifying(), ...refusedForGood);
+  it("give the stream back to the same hands when they refuse it again, told that the trunk moved under it", () => {
+    const inSession = { ...ran, session: "s-1" };
+    const reviewed = told(
+      TEST_POLICY,
+      planned(TEST_POLICY, ONE_STEP),
+      start,
+      inSession,
+      passed,
+      sealed,
+      changed(),
+      approved,
+    );
+    const turn = told(TEST_POLICY, reviewed.after, rebased, ...refusedForGood);
+    const feedback = { kind: "broken_after_rebase", ...REFUSAL };
     expect(turn.events).toEqual([
       { type: "GatesFailed", purpose: "integration", ...REFUSAL },
-      { type: "StreamParked", reason: "broken_after_rebase", detail: "The gate tests failed." },
+      { type: "StepRetryGranted", step: 0, attempt: 2, feedback, rescue: false, clean: false },
     ]);
+    expect(turn.after).toMatchObject({ status: "ready", attempt: 2, feedback, reviewRound: 0 });
+    expect(turn.after).not.toHaveProperty("doubts");
+    const run = told(TEST_POLICY, turn.after, start);
+    expect(effectsOfTurn(run)).toMatchObject([
+      { kind: "ExecuteRun", attempt: 2, continues: { feedback, interrupted: false, session: "s-1" } },
+    ]);
+    expect(effectsOfTurn(run)[0]).not.toHaveProperty("continues.clean");
   });
 
-  it("park it at once when the policy asks them no second time", () => {
+  it("give it back at once when the policy asks them no second time", () => {
     const turn = told(believed, reverifying(believed), refusedByGate);
-    expect(turn.after).toMatchObject({ status: "parked", reason: "broken_after_rebase" });
+    expect(turn.events.map((event) => event.type)).toEqual(["GatesFailed", "StepRetryGranted"]);
+    expect(turn.after).toMatchObject({ status: "ready", attempt: 2 });
   });
 
-  it("park it at once when the gate is certain of its answer", () => {
-    const turn = told(patient, reverifying(patient), refusedForCertain);
+  it("park it at once when the gate is certain of its answer and the stream has no try left", () => {
+    const turn = told(oneAttempt, reverifying(oneAttempt), refusedForCertain);
     expect(turn.events).toEqual([
       { type: "GatesFailed", purpose: "integration", ...REFUSAL },
-      { type: "StreamParked", reason: "broken_after_rebase", detail: "The gate tests failed." },
+      {
+        type: "StreamParked",
+        reason: "broken_after_rebase",
+        detail: "The gate tests refused the stream once it was put on top of the trunk.",
+      },
     ]);
+    expect(turn.after).toMatchObject({
+      status: "parked",
+      at: { status: "reverifying", feedback: { kind: "broken_after_rebase", ...REFUSAL } },
+    });
   });
 
   it("are doubted anew after each rebase", () => {

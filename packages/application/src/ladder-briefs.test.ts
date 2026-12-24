@@ -54,6 +54,11 @@ const STOPPED: [string, Feedback, string][] = [
     { kind: "conflict" },
     "The work of this step was done, and then the trunk took other work that changed the same lines.",
   ],
+  [
+    "work that broke on top of a trunk that moved",
+    { kind: "broken_after_rebase", gate: "tests", detail: "expected 2, got 3" },
+    "The work of this request was done, checked and read. Then the trunk took other work and moved under it, and the work was put on top of the trunk as it is now, with no clash of lines. There the check tests refused it. The end of what the check printed:\nexpected 2, got 3",
+  ],
 ];
 
 describe("the brief of a run that starts a step again", () => {

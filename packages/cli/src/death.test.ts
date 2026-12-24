@@ -2,6 +2,7 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Application } from "@boros/application";
 import { callsIn, type Death, everyDeath, mortal } from "@boros/application/testing";
+import { PolicySchema } from "@boros/kernel";
 import { fileAt, subjectsOf } from "@boros/workspace-git/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { overview, type Request, submit, work } from "./commands.ts";
@@ -94,10 +95,17 @@ describe("with real git and a real database, the process dying at any call to th
 
 /**
  * Two requests that pass their gate alone and fail it together. One of them enters the trunk. The
- * other is rebased on top of it, fails the gate there and must be parked, whenever the process dies.
+ * other is rebased on top of it, fails the gate there and must be parked, whenever the process dies:
+ * under a policy of one attempt and no rescue, the ladder has no rung left to repair it with.
  */
 const left = requestOf("left", { title: "Add the left half", path: "left.txt", content: "left\n" });
 const right = requestOf("right", { title: "Add the right half", path: "right.txt", content: "right\n" });
+
+/** The same installation under a policy of one attempt per step, and no rescue. */
+function withOneAttempt(installation: TestInstallation): TestInstallation {
+  const policy = PolicySchema.parse({ ...installation.settings.policy, maxAttemptsPerStep: 1 });
+  return { ...installation, settings: { ...installation.settings, policy } };
+}
 
 /**
  * Seven calls for the request that gets there first: its workspace made ready, its run, the
@@ -108,6 +116,10 @@ const right = requestOf("right", { title: "Add the right half", path: "right.txt
 const CALLS_WITH_A_REBASE = 18;
 
 describe("a request that breaks on top of the trunk, the process dying at any call", () => {
+  beforeEach(() => {
+    installed = withOneAttempt(installed);
+  });
+
   it("dies at every call that the work makes: none is left out", async () =>
     expect(await callsToDeliver(left, right)).toBe(CALLS_WITH_A_REBASE));
 
@@ -118,7 +130,7 @@ describe("a request that breaks on top of the trunk, the process dying at any ca
       const lines = await surviveAndFinish();
 
       // The two work at once from the same trunk, so either half may get there first. The other one
-      // is rebased on top of it, fails the gate there, and must stay out.
+      // is rebased on top of it, fails the gate there, has no rung left, and must stay out.
       const { repository } = installed.project;
       const subjects = await subjectsOf(repository, "main");
       expect(subjects).toHaveLength(2);
@@ -127,7 +139,7 @@ describe("a request that breaks on top of the trunk, the process dying at any ca
       const endings = lines.map((line) => line.replace(/^\w+ {2}/, "").replace(/ {2}\(.*$/, "")).sort();
       expect(endings).toEqual([
         expect.stringMatching(/^merged at [0-9a-f]{10}$/),
-        "parked: broken_after_rebase. The gate check failed.",
+        "parked: broken_after_rebase. The gate check refused the stream once it was put on top of the trunk.",
       ]);
     },
   );

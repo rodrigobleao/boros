@@ -55,8 +55,10 @@ started a moment after. And whoever lets a risky change in has to know which com
   runtime does not listen is ended after a moment, and then what it consumed is on no record.
 - A stream that was told to stop holds its place until the last word of its work arrives. That takes a
   boros that works: told to stop while none does, it is parked when the next one starts.
-- A conflict with the trunk and a rebase that broke the gates are still not repaired by boros. Taking such
-  a stream up tries the same thing again, which helps only when something else changed.
+- A conflict with the trunk and a rebase that broke the gates were not repaired by boros then. Both now
+  climb the ladder of record 0024, and a stream parked after either is repaired when it is taken up.
+  The event that takes up a stream that broke on top of the trunk says so, and a log written before,
+  which sent such a stream back to the same gates, is still read as it was written.
 - Whoever may ask for work may stop any stream and take any up again, and let a held change in: boros has
   one owner.
 

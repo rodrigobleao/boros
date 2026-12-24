@@ -141,6 +141,7 @@ const AFTER: Readonly<Record<Granted["feedback"]["kind"], string>> = {
   gate_failed: "a gate that refused",
   review_rejected: "a review that found problems",
   conflict: "a trunk that took the same lines",
+  broken_after_rebase: "a trunk that moved under the work and broke it",
 };
 
 /** Whose hands a retry puts the step in, when they are not the ones it was in, and where they start from. */
