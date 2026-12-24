@@ -83,8 +83,8 @@ events. The linter refuses the rest.
 - The adapters and the fake of a port pass its suite, in `@boros/application/testing`. The one list of the
   ports and their suites is in `docs/architecture.md`, under "Dying at any moment".
 - A test that still passes when the line it covers is wrong proves nothing. A gate, `pnpm mutation`, makes a
-  wrong change to each line you changed, one at a time (a condition turned, a line, a `case`, a `??` default or
-  a constraint left out, a limit moved, a text cut, a pattern loosened: see its README), and refuses the work
+  wrong change to each line you changed (a condition turned, a line, a `case`, a `filter`, a `??` default or a
+  constraint left out, a limit moved, a text cut, a pattern loosened: see its README), and refuses the work
   unless a test of the package fails for each. Only a line that no test can see go wrong may say so, right above
   it, with the reason: `// unobservable: ...`. A reviewer reads every one. `--since main` tries your own work.
 

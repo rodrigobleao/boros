@@ -84,6 +84,7 @@ const SWAPPED = new Map<SyntaxKind, Swap>([
   [SyntaxKind.MinusToken, sum("+")],
   [SyntaxKind.AsteriskToken, sum("/")],
   [SyntaxKind.SlashToken, sum("*")],
+  [SyntaxKind.PercentToken, sum("*")],
   [SyntaxKind.PlusEqualsToken, sum("-=")],
   [SyntaxKind.MinusEqualsToken, sum("+=")],
 ]);
@@ -130,6 +131,24 @@ export function negations({ node, parent, source }: Site): Change[] {
   const start = startOf(source, node);
   const shown = `\`${clip(codeOf(source, node))}\` without the \`!\``;
   return [{ kind: "negation", start, end: startOf(source, node.operand), replacement: "", at: start, shown }];
+}
+
+/** The sign that starts a value, when it is one: a plus or a minus, and not the first of `++` or `--`. */
+const SIGN = /^[-+](?![-+])/;
+
+const MINUS = "-";
+const PLUS = "+";
+
+/** A sign before a value turned: `at(-1)` for the last, as `at(+1)` for the second. */
+export function unarySigns({ node, source }: Site): Change[] {
+  if (!isPrefixUnaryExpression(node)) return [];
+  const code = codeOf(source, node);
+  const sign = SIGN.exec(code)?.[0];
+  if (sign === undefined) return [];
+  const turned = sign === MINUS ? PLUS : MINUS;
+  const start = startOf(source, node);
+  const shown = `\`${clip(code)}\` with \`${turned}\` for \`${sign}\``;
+  return [{ kind: "sign", start, end: start + sign.length, replacement: turned, at: start, shown }];
 }
 
 const OPPOSITE = new Map<SyntaxKind, string>([

@@ -952,3 +952,28 @@ Measured on 2026-12-24, on the code that the change making a warning refuse was 
 - With `noFocusedTests` and `noSkippedTests` named at `error`, no test of the repository runs alone or is switched off.
 
 So the change mends nothing in the code, and no rule waits behind a list of exceptions.
+
+## After the phases: the gate tries more kinds of wrong change
+
+The mutation gate learned seven kinds of wrong change that it did not make: a `case` left out, the stand-in of every `??` left out, a constraint of a schema left out, a pattern made loose, a text of marks emptied, a call that selects made wrong, and `?.` and a sign turned.
+The question was how much longer a round takes with them, and whether the most that one round tries, 600 by hand and 3,000 at the forge, can stay.
+
+The same change was tried twice on 2026-12-24, once with the tool as it was before the new kinds and once with all of them: a patch that adds every line of three files of the kernel, `work/effects.ts`, `shared/glob.ts` and `scheduling/schedule.ts`.
+It ran on a laptop with 8 processors and 8 GB of memory, with two copies (`--copies 2`), and the machine was not idle: other tests ran beside both rounds.
+
+| The tool             | Wrong changes | Not noticed | The round took |
+| -------------------- | ------------- | ----------- | -------------- |
+| As it was            | 304           | 18          | 9 min 38 s     |
+| With the seven kinds | 358           | 21          | 8 min 2 s      |
+
+- The new kinds offered 54 more wrong changes in these files, 18 in a hundred more.
+  30 of them are the cases of the two switches of `effects.ts` that say what a stream waits for, and the tests of the kernel noticed every one.
+
+- What they found is in the schemas: `.int()` and `.min(1)` of the two schemas of `effects.ts` (lines 58 and 79) can be left out and no test of the kernel fails.
+
+- One comparison of `schedule.ts` (line 44) went unnoticed in the first round and was noticed in the second; it is not among the new kinds.
+
+- The time of a round did not grow with the count: the second round was the shorter one.
+  Most of a round on the kernel is the tests on the code as it is and the run of each wrong change, about 1.3 to 1.9 seconds each here, and the load of the machine moved that more than the 54 changes did.
+
+- So the most that one round tries stays as it is: 600 when not said, 3,000 at the forge.

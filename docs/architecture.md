@@ -494,7 +494,9 @@ It makes a wrong change to each line that the stream changed, one at a time, in 
 
 - a statement, an argument, a field, an entry or a `case` left out
 
-- the stand-in of a `??` left out
+- the stand-in of a `??` left out, and `?.` made plain
+
+- a `filter` left out, `some` for `every`, `min` for `max`, a sign turned
 
 - a constraint of a schema left out, and a pattern made loose
 
