@@ -42,11 +42,13 @@ function fieldOf(path: readonly PropertyKey[]): string {
   return path.length === 0 ? WHOLE_ANSWER : path.map(String).join(".");
 }
 
+export type ProblemOfAnswer = Readonly<Pick<z.core.$ZodIssue, "path" | "message">>;
+
 /**
  * Why an answer that failed its schema was refused: the sentence that says so, and which fields
  * were wrong and how, so that whoever is asked again knows what to answer differently.
  */
-export function refusalOf(opening: string, error: z.ZodError): string {
+export function refusalOf(opening: string, error: { readonly issues: readonly ProblemOfAnswer[] }): string {
   const told = error.issues
     .slice(0, MAX_TOLD_ISSUES)
     .map((issue) => `${fieldOf(issue.path)} (${issue.message})`);
@@ -98,7 +100,7 @@ export function limitsOf(app: Pick<Application, "policy">): RunLimits {
 }
 
 /** A text on one line: what a program wrote over several lines, joined. */
-function oneLine(text: string): string {
+export function oneLine(text: string): string {
   return text.replaceAll(/\s+/g, " ").trim();
 }
 
