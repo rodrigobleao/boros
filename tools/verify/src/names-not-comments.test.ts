@@ -94,6 +94,8 @@ describe("the rule of names and no comments, over a repository", () => {
       "boros/parameter-name at tools/verify/src/named.ts:1",
       "boros/function-name-taken at tools/verify/src/gate.ts:1",
       "boros/function-name-taken at tools/verify/src/door.ts:1",
+      "boros/function-body-taken at tools/verify/src/gate.ts:1",
+      "boros/function-body-taken at tools/verify/src/door.ts:1",
     ]);
   });
 

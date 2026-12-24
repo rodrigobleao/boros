@@ -40,7 +40,7 @@ to what. Prefer a longer name that cannot be misread to a short one that can.
 1. **Say the action and its object.** Start with a verb for what it does, and name what it does it
    to: `openWorkspaceForRun`, not `opened`. A yes-or-no answer starts with `is`, `has` or `can`:
    `isStreamOpen`. A function that only gives a value back may be named for the value:
-   `newestCheckRunOfEachName`.
+   `newestCheckRunOfEachName`. A function named by one word is refused, but for a term of the glossary.
 2. **Whole words.** The only short forms are `id`, `url`, `api`, `http`, `json`, `sql`, and a unit
    at the end of a constant (`_MS`, `_CHARS`, `_TOKENS`).
 3. **One meaning, one name, in the whole repository.** Two functions share a name only when they do
@@ -133,6 +133,9 @@ level above, and that is where to cut.
   than `off`.
 - Rename with the language service (the editor's rename, or `ts-morph`), never with search and
   replace: a text match also changes strings, documents and names that only look the same.
+- Merge before you rename. Two functions with the same parameters and the same body are one function:
+  keep the one that both may import and delete the other, in a change of its own, and only then rename
+  what is left. A sweep merges none.
 - Behaviour does not change. No test changes except for the names it imports. If a rename makes a
   test fail, the rename is wrong.
 - A renamed function is a changed line, and the mutation gate tries every changed line. A wrong
