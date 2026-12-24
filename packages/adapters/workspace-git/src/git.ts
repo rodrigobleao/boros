@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { accessSync, constants, rmSync, statSync, writeFileSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
+import type { ProjectConfig } from "@boros/application";
 import { MS_PER_MINUTE } from "@boros/kernel";
 
 /** No git operation of boros on a local repository should take longer than this. */
@@ -139,6 +140,11 @@ function environment(
  */
 export function branchRef(name: string): string {
   return `refs/heads/${name}`;
+}
+
+/** The trunk of a project by its whole name, so that no tag of the same name is taken for it. */
+export function trunkOf(project: ProjectConfig): string {
+  return branchRef(project.trunk);
 }
 
 export type GitResult = {

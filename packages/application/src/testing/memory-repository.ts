@@ -1,4 +1,5 @@
-import { type Change, type CommitId, CommitIdSchema } from "@boros/kernel";
+import { type AddedLine, type Change, type CommitId, CommitIdSchema } from "@boros/kernel";
+import { compareLinesOfTexts } from "./line-diff.ts";
 
 /** What each file of a folder or of a commit says, by its path. */
 export type Files = ReadonlyMap<string, string>;
@@ -16,23 +17,13 @@ export function said(files: Files, path: string): string {
   return files.get(path) ?? "";
 }
 
-/** The lines of a text, each with what ends it. */
-function linesOf(text: string): string[] {
-  return text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
-}
-
-/** How many lines of one text the other does not have. */
-function missing(text: string, other: string): number {
-  const there = new Set(linesOf(other));
-  return linesOf(text).filter((line) => !there.has(line)).length;
-}
-
 /** What one set of files changed compared with another: the files, the lines, and the files that lost any. */
 export function changeBetween(before: Files, after: Files): Change {
   const all = [...new Set([...before.keys(), ...after.keys()])].sort();
   const paths = all.filter((path) => said(before, path) !== said(after, path));
-  const removed = (path: string) => missing(said(before, path), said(after, path));
-  const added = (path: string) => missing(said(after, path), said(before, path));
+  const compared = (path: string) => compareLinesOfTexts(said(before, path), said(after, path));
+  const removed = (path: string) => compared(path).removed;
+  const added = (path: string) => compared(path).added.length;
   const lines = paths.reduce((sum, path) => sum + removed(path) + added(path), 0);
   return { paths, lines, tookFrom: paths.filter((path) => removed(path) > 0) };
 }
@@ -87,6 +78,15 @@ export class MemoryRepository {
   /** What a commit changed since its line left the trunk, whatever the trunk did since. */
   changeSince(head: CommitId): Change {
     return changeBetween(this.filesOf(this.forkOf(head)), this.filesOf(head));
+  }
+
+  addedSince(head: CommitId): AddedLine[] {
+    const before = this.filesOf(this.forkOf(head));
+    const after = this.filesOf(head);
+    const paths = changeBetween(before, after).paths;
+    return paths.flatMap((path) =>
+      compareLinesOfTexts(said(before, path), said(after, path)).added.map((added) => ({ path, ...added })),
+    );
   }
 
   /** Other work enters the trunk: a commit on top of it that changes one file. */

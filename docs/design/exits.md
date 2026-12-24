@@ -9,7 +9,7 @@ When all of it is in, boros refuses a candidate that adds a key or a shape that 
 - `#1985` a candidate that adds a key is refused; two steps, the answer `added` of the port of the workspaces and then the check; the first step names the git adapter, which is T2 since the line of 2026-12-24, so expect T2; **the first of four additions to `carry-out-gates.ts`, one open at a time**.
 - `#1986` a key is not told in a notice or in what a gate printed; T2; after `#1985`.
 - `#1987` a candidate that changes what defines the remote checks is not offered, and one function says whether a refusal is certain; T2; after `#1986`.
-- `#1988` a candidate holds ordinary files and visible text; after `#1987`; it reads `added` and asks nothing more of the adapter, so expect T2.
+- `#1988` a candidate holds ordinary files and visible text; after `#1987`; it reads `added`, and adds to it whether each path is a file or a link, which names the git adapter.
 - `#1942` one function makes text harmless, for every line that boros prints and for the forge adapter; T2; after `#1941`, which makes `text.ts`, and before `#2048`, the pivot of the entry file of the command line.
 - `#1992` the subject of a commit; T2, git adapter; after `#1941`.
 - By hand, in no file of the repository: a token of this one repository that cannot change a workflow, the unused runners removed, two patterns in the policy of the installation.
@@ -23,13 +23,13 @@ What a candidate adds.
 
 - The application reads no file, and is handed the patch as the name of one (`candidate.ts:15`), so a new answer of the port gives it the lines.
 - `Workspaces.added(project, stream, candidate)` answers what the candidate adds against where the stream left the trunk, between the same two commits as the patch (`patch.ts:44`).
-- For each file it answers the path as the tree has it, whether it is a file or a link, and each line it adds with its number; for a link the one line is where it points.
-- A file or a line too long to hand over is named as too long, and never left out.
+- It answers each line it adds with the path as the tree has it and its number; for a link the one line is where it points, as the patch has it. Whether a path is a file or a link is `#1988`'s to add.
+- The git adapter reads the whole patch, however long; a line too long to check is named by the check, and never left out.
 - The fake and the git adapter pass the same cases of `describeWorkspaces` for it.
 
 boros's own checks of a candidate.
 
-- They live in one file of the application beside `carry-out-gates.ts`, which calls one function after the candidate is taken (`carry-out-gates.ts:100`) and before any gate of the project runs (`:108`).
+- They live in one file of the application beside `carry-out-gates.ts`, `own-checks.ts`, and `carry-out-gates.ts` calls its one function, `refusalByOwnChecks`, after the candidate is taken and before any gate of the project runs.
 - They run in this order, under these gate names: `keys`, `shape`, `checks-definition`; the first that refuses ends the round.
 - Each refuses as `conflict-marks` and `candidate` do (`:21`, `:38`): a refusal that is certain, in words for whoever did the work.
 - `keys` runs for every project, also one that names no remote and no checks.
@@ -38,16 +38,20 @@ boros's own checks of a candidate.
 
 The key check.
 
-- `keysIn(text)` is a pure function in `packages/application/src/keys.ts`; for each key it answers the line and the kind, and never the key.
-- The table is fixed: 22 kinds of a published table (AWS, GitHub, GitLab, Slack, Anthropic, OpenAI, Google, Stripe live, npm, PyPI, Hugging Face, SendGrid, Shopify, DigitalOcean, Databricks, Terraform Cloud, Grafana, Postman, Pulumi, Sentry, Telegram, Azure client secret), a private key block that is not encrypted, and a token of boros.
-- The prefix of a token of boros is declared once: it moves from `packages/api/src/constants.ts:30` to the application, and the API reads it there.
-- A value that says it is made up is not a key: it holds `example`, `placeholder`, `dummy`, `sample` or `changeme`, or its last twenty characters hold fewer than six different ones.
-- A line too long to check is refused by name: "too long to check" is a kind like the others.
-- The refusal of `keys` says the path, the line and the kind, and then: "A key never goes into a repository. Read it from the environment when the program runs, and say in your report that a key was in your work, so that whoever owns it can replace it."
+- `findKeysInPatch(patch)` is a pure function of the kernel, in `packages/kernel/src/keys`: it reads the lines that a patch adds, as `git diff` prints one, and for each key it answers the path, the line and the kind, and never the key.
+- `findKeysInAddedLines` does the same for lines already read, and `kindsOfKeysInText` answers the kinds in one text, for a notice and for what a gate printed.
+- The table is fixed, one pattern for each kind, with the length and the alphabet of the provider: GitHub, classic and fine-grained, GitLab, Slack, AWS access key ids, Anthropic, OpenAI, Google API keys, Stripe live secret keys, npm, a private key block, and a token of boros.
+- More kinds of a published table (PyPI, Hugging Face, SendGrid, Shopify and others) can be added, each with its fixture.
+- The format of a token of boros is in the kernel, `BOROS_TOKEN_PREFIX` and `BOROS_TOKEN_RANDOM_CHARS`, and a test of the API holds `TOKEN_PREFIX` and the tokens it makes to them.
+- A value that says it is made up is not a key: it holds, in any case, a word of `MADE_UP_WORDS`, such as `example`, `fake`, `dummy`, `test`, `placeholder`, `not-a-real`, `redacted`, `xxxx` or `changeme`.
+- A line longer than `MAX_CHECKED_LINE_CHARS` is refused by name: "line too long to check" is a kind like the others.
+- The refusal of `keys` says the path, the line and the kind, and then: "Take each key out of the work: a key never goes into a repository. Read it from the environment when the program runs, and say in your report that a key was in your work, so that whoever owns it can replace it. A value that is made up and only looks like a key says so: it holds a word such as example, fake or placeholder."
+- For a line too long to check it says instead, or as well: "A line that long is not read for keys, so it is not let through: break it into shorter lines, or leave that file out of the work."
 - In a notice and in what a gate printed, a key is replaced by `[a key: <kind>]`.
 - In a notice, `noticeOf` (`notice.ts:51`) does it to `detail`.
 - In what a gate printed, `withTail` (`carry-out-gates.ts:55`) does it before it cuts, so the event of a refusal never holds the key.
-- Every kind has a test that builds a matching value from parts, a prefix and a tail that a generator makes: no file of the repository holds a line that the table matches.
+- Every kind has a fixture line built from parts, and a test fails for a kind without one; the generators of keys and patches are in `packages/kernel/src/testing`.
+- No test file of the repository holds a line that the check refuses, and a test of `tools/verify` holds it.
 
 Text that is not seen.
 
@@ -77,7 +81,7 @@ The other shapes.
 | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------- |
 | The names `keys`, `shape`, `checks-definition`       | Fixed here                                                                                                                              | A gate name is written in the events of a refusal and quoted in the facts boros keeps of its own work                                       | `events.ts:87`; `evidence.ts:112`                      | one-way for what the log already holds                            |
 | How the application learns what a candidate adds     | One new answer of the port, `added`, built once and read by `keys` and `shape`                                                          | The rule stays in the application, where a second adapter cannot forget it; the adapter reads git, as it does for `marksLeft` and `changes` | `ports.ts:219`, `:256`; the dependency rule of the map | costly: a port, its suite, the fake and the git adapter           |
-| Where `keysIn` lives                                 | The application, in a file of its own                                                                                                   | A table of formats changes when a provider changes a token, and the kernel holds the rules of the work, not the formats of a provider       | `AGENTS.md`, "Where things are"                        | cheap                                                             |
+| Where the check of keys lives                        | The kernel, in `packages/kernel/src/keys`, a folder of its own that the application calls                                               | One pure rule serves the three places, a candidate, a notice and what a gate printed, and gets property tests as the kernel's rules do      | `AGENTS.md`, "The kernel is pure"                      | cheap                                                             |
 | A change to what defines the remote checks (`#1987`) | A refusal by a gate of boros's own, not a park; the stream is parked only by the ladder, when the step cannot be done without that file | A round of gates can answer `passed` or `failed` and nothing else; a park by name needs a new outcome in the kernel                         | `commands.ts:34`                                       | cheap to widen later; the park itself would be one-way in the log |
 | What defines the remote checks                       | A fixed list beside the port, `.github/workflows/**` and `.github/actions/**`; no key of the project file                               | The project file already says that the checks are GitHub's; a key can be added later and default to this list                               | `project.ts:238`; `remote-checks.ts:10`                | cheap                                                             |
 | What a line too long to check is                     | A refusal by name                                                                                                                       | A check that did not read a line has not cleared it                                                                                         | judgment                                               | cheap                                                             |
