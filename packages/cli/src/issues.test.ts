@@ -5,7 +5,7 @@ import { type Notice, NoticeSchema, type Notifier, ProjectConfigSchema } from "@
 import { TEST_PROJECT } from "@boros/application/testing";
 import { credentialProgram } from "@boros/issues-github/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { apiFrom, GITHUB_API_VARIABLE, toEvery, withGitHub } from "./issues.ts";
+import { apiFrom, GITHUB_API_VARIABLE, type Receiver, toEvery, withGitHub } from "./issues.ts";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -30,16 +30,25 @@ const notice: Notice = NoticeSchema.parse({
   at: 1_766_000_000_000,
 });
 
-/** A notifier that writes down what it was told, and fails when a test says so. */
-function listening(failure?: Error): Notifier & { readonly told: Notice[] } {
+/** A notifier that writes down what it was told, and fails with what a test gives it, while it is given. */
+type Listening = Notifier & { readonly told: Notice[]; failure: unknown };
+
+function listening(failure?: unknown): Listening {
   const told: Notice[] = [];
-  return {
+  const listener: Listening = {
     told,
+    failure,
     announce: async (_project, heard) => {
       told.push(heard);
-      if (failure) throw failure;
+      if (listener.failure !== undefined) throw listener.failure;
     },
   };
+  return listener;
+}
+
+/** A place where the end of a stream is told, under the name that a test gives it. */
+function named(name: string, notifier: Notifier): Receiver {
+  return { name, notifier };
 }
 
 describe("the address of the API of GitHub", () => {
@@ -79,22 +88,65 @@ describe("the address of the API of GitHub", () => {
 describe("the end of a stream, told in more than one place", () => {
   it("is told in every one of them", async () => {
     const [chat, issues] = [listening(), listening()];
-    await toEvery([chat, issues]).announce(TEST_PROJECT, notice);
+    await toEvery([named("the chat", chat), named("the issues", issues)]).announce(TEST_PROJECT, notice);
 
     expect(chat.told).toEqual([notice]);
     expect(issues.told).toEqual([notice]);
   });
 
-  it("is told in the others when one of them fails, and then fails, to be tried again", async () => {
-    const away = new Error("The receiver is away.");
-    const [chat, issues] = [listening(away), listening()];
+  it("is told once in a chat that answered, however often a place that fails makes it be tried again", async () => {
+    const [chat, issues] = [listening(), listening(new Error("GitHub is away."))];
+    const every = toEvery([named("the chat", chat), named("the issues", issues)]);
+    for (const _try of [1, 2, 3]) await expect(every.announce(TEST_PROJECT, notice)).rejects.toThrow();
 
-    await expect(toEvery([chat, issues]).announce(TEST_PROJECT, notice)).rejects.toBe(away);
-    expect(issues.told).toEqual([notice]);
+    expect(chat.told).toEqual([notice]);
+    expect(issues.told).toEqual([notice, notice, notice]);
+  });
 
-    const [first, second] = [listening(), listening(away)];
-    await expect(toEvery([first, second]).announce(TEST_PROJECT, notice)).rejects.toBe(away);
-    expect(first.told).toEqual([notice]);
+  it("is told at the next try only where it was not taken, and then forgotten: told again, it is a new delivery", async () => {
+    const [chat, issues] = [listening(), listening(new Error("GitHub is away."))];
+    const every = toEvery([named("the chat", chat), named("the issues", issues)]);
+    await expect(every.announce(TEST_PROJECT, notice)).rejects.toThrow();
+    issues.failure = undefined;
+    await every.announce(TEST_PROJECT, notice);
+
+    expect(chat.told).toEqual([notice]);
+    expect(issues.told).toEqual([notice, notice]);
+
+    await every.announce(TEST_PROJECT, notice);
+    expect(chat.told).toEqual([notice, notice]);
+    expect(issues.told).toEqual([notice, notice, notice]);
+  });
+
+  it("is kept apart from the end of another stream, which every place takes on its own", async () => {
+    const other: Notice = NoticeSchema.parse({ ...notice, id: "effect-2", stream: "music" });
+    const [chat, issues] = [listening(), listening(new Error("GitHub is away."))];
+    const every = toEvery([named("the chat", chat), named("the issues", issues)]);
+    await expect(every.announce(TEST_PROJECT, notice)).rejects.toThrow();
+    await expect(every.announce(TEST_PROJECT, other)).rejects.toThrow();
+
+    expect(chat.told).toEqual([notice, other]);
+    expect(issues.told).toEqual([notice, other]);
+  });
+
+  it("fails with the name of the place that did not take it, and what that place said", async () => {
+    const [chat, issues] = [listening(), listening(new Error("GitHub is away."))];
+    const every = toEvery([named("the chat", chat), named("the issues", issues)]);
+
+    await expect(every.announce(TEST_PROJECT, notice)).rejects.toThrow(
+      new Error("The notice effect-1 was not taken everywhere. the issues failed with: GitHub is away."),
+    );
+  });
+
+  it("fails with the name of every place that did not take it, and not of the first only", async () => {
+    const [chat, issues] = [listening("the chat is away"), listening(new Error("GitHub is away."))];
+    const every = toEvery([named("the chat", chat), named("the issues", issues)]);
+
+    await expect(every.announce(TEST_PROJECT, notice)).rejects.toThrow(
+      new Error(
+        "The notice effect-1 was not taken everywhere. the chat failed with: the chat is away And the issues failed with: GitHub is away.",
+      ),
+    );
   });
 });
 
@@ -129,6 +181,43 @@ describe("the issues of GitHub, put together", () => {
           ],
         ],
       ]);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("name the receiver of notices and the issue of GitHub when neither took the end of its stream", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "boros-issues-"));
+    try {
+      const helper = credentialProgram(folder, "a-secret");
+      const project = ProjectConfigSchema.parse({
+        ...TEST_PROJECT,
+        remote: { url: "https://github.com/acme/shop.git", credentials: helper.program },
+        issues: { repository: "acme/shop", label: "boros", authors: ["ana"] },
+      });
+      const issue = {
+        number: 7,
+        state: "open",
+        title: "Sell books",
+        user: { login: "ana" },
+        labels: [{ name: "boros" }],
+      };
+      vi.stubGlobal("fetch", async () => new Response(JSON.stringify([issue]), { status: 200 }));
+      const { inbox, notifier } = withGitHub(
+        listening(new Error("The receiver is away.")),
+        { tell: () => {} },
+        {},
+      );
+      const [request] = await inbox.waiting(project);
+      if (!request) throw new Error("The issue does not wait.");
+      vi.stubGlobal("fetch", async () => new Response("{}", { status: 503 }));
+      const ended: Notice = { ...notice, stream: request.stream, openedBy: request.command };
+
+      await expect(notifier.announce(project, ended)).rejects.toThrow(
+        new Error(
+          "The notice effect-1 was not taken everywhere. the receiver of notices failed with: The receiver is away. And the issues of GitHub failed with: The issue 7 of acme/shop was not answered: GitHub answered 503 to GET /repos/acme/shop/issues/7/comments?per_page=100&page=1",
+        ),
+      );
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }

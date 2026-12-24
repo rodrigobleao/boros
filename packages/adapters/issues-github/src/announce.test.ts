@@ -1,6 +1,8 @@
+import { join } from "node:path";
 import type { WaitingRequest } from "@boros/application";
 import { afterEach, describe, expect, it } from "vitest";
 import { GitHubIssues } from "./github-issues.ts";
+import { credentialProgram } from "./testing/credentials.ts";
 import { type NoticeParts, noticeOf, REPOSITORY, type Stage, shopWith, stages } from "./testing/shop.ts";
 
 const stage = stages();
@@ -123,7 +125,7 @@ describe("the end of the stream of an issue", () => {
     const { issues, request } = await taken(opened);
     opened.github.answer = (call) => (call.method === "PATCH" ? { status: 503, body: {} } : undefined);
     await expect(issues.announce(opened.project, merged(request))).rejects.toThrow(
-      new Error(`GitHub answered 503 to PATCH ${ISSUES}/1`),
+      new Error(`The issue 1 of ${REPOSITORY} was not answered: GitHub answered 503 to PATCH ${ISSUES}/1`),
     );
     opened.github.answer = () => undefined;
     await issues.announce(opened.project, merged(request));
@@ -131,6 +133,33 @@ describe("the end of the stream of an issue", () => {
     const [issue] = opened.github.issuesOf(REPOSITORY);
     expect(issue?.comments).toEqual([MERGED]);
     expect(issue?.state).toBe("closed");
+  });
+
+  it("fails with an error that names the issue and its repository when GitHub refuses the comment", async () => {
+    const opened = await stage.open();
+    const { issues, request } = await taken(opened);
+    opened.github.answer = (call) =>
+      call.method === "POST" ? { status: 500, body: { message: "Away." } } : undefined;
+
+    await expect(issues.announce(opened.project, parked(request))).rejects.toThrow(
+      new Error(
+        `The issue 1 of acme/shop was not answered: GitHub answered 500 to POST ${ISSUES}/1/comments: Away.`,
+      ),
+    );
+    expect(opened.github.issuesOf(REPOSITORY)[0]).toMatchObject({ state: "open", comments: [] });
+  });
+
+  it("fails with an error that names the issue and its repository when the secret of GitHub cannot be had", async () => {
+    const opened = await stage.open();
+    const { issues, request } = await taken(opened);
+    const failing = shopWith(credentialProgram(join(opened.folder, "failing"), "unused", "exit 3").program);
+
+    await expect(issues.announce(failing, parked(request))).rejects.toThrow(
+      new Error(
+        "The issue 1 of acme/shop was not answered: The credential program of the project did not hand over the secret of github.com: it failed, or took too long.",
+      ),
+    );
+    expect(opened.github.calls).toEqual([]);
   });
 });
 

@@ -1,4 +1,4 @@
-import type { Application, Notifier, Troubles } from "@boros/application";
+import { type Application, type Notifier, saidBy, type Troubles } from "@boros/application";
 import { GITHUB_API, GitHubChecks, GitHubIssues, GitHubPullRequests } from "@boros/issues-github";
 
 /**
@@ -23,16 +23,40 @@ export function apiFrom(environment: Readonly<Record<string, string | undefined>
   return named;
 }
 
+/** One place where the end of a stream is told, with the short name that an error gives it. */
+export type Receiver = { readonly name: string; readonly notifier: Notifier };
+
 /**
  * Tells every one of them that a stream is over. One that fails does not keep the others from
- * being told: the failure is passed on when all were told, so that the notice is tried again, and
- * each of them may then get it twice, as a notice may be.
+ * being told: the failure is passed on when all were told, so that the notice is tried again, with
+ * the name of each that did not take it and what it failed with. Which of them took each notice is
+ * kept, so that a try again tells only the others, and forgotten when all took it. A boros that
+ * started again keeps nothing, and each of them may then get it twice, as a notice may be.
  */
-export function toEvery(notifiers: readonly Notifier[]): Notifier {
+export function toEvery(receivers: readonly Receiver[]): Notifier {
+  const taken = new Map<string, Set<Receiver>>();
   return {
     announce: async (project, notice) => {
-      const told = await Promise.allSettled(notifiers.map((each) => each.announce(project, notice)));
-      for (const one of told) if (one.status === "rejected") throw one.reason;
+      const took = taken.get(notice.id) ?? new Set<Receiver>();
+      const left = receivers.filter((each) => !took.has(each));
+      const failed = await Promise.all(
+        left.map(async (receiver) => {
+          try {
+            await receiver.notifier.announce(project, notice);
+            took.add(receiver);
+            return [];
+          } catch (error) {
+            return [`${receiver.name} failed with: ${saidBy(error)}`];
+          }
+        }),
+      );
+      const said = failed.flat();
+      if (said.length === 0) {
+        taken.delete(notice.id);
+        return;
+      }
+      taken.set(notice.id, took);
+      throw new Error(`The notice ${notice.id} was not taken everywhere. ${said.join(" And ")}`);
     },
   };
 }
@@ -51,7 +75,10 @@ export function withGitHub(
   const api = apiFrom(environment);
   const issues = new GitHubIssues({ api, troubles });
   return {
-    notifier: toEvery([notifier, issues]),
+    notifier: toEvery([
+      { name: "the receiver of notices", notifier },
+      { name: "the issues of GitHub", notifier: issues },
+    ]),
     inbox: issues,
     checks: new GitHubChecks({ api }),
     records: new GitHubPullRequests({ api }),

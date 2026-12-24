@@ -166,7 +166,7 @@ Each of these is a decision to take before boros works for people who do not tru
   Whoever may label issues there can also put `autonomy:T3` on an issue of the owner before boros takes it, and so raise what that request lets into the trunk by itself, up to the highest tier.
   Such a change is still read by the reviewer, from the tier of the policy.
   A mark of boros that someone else wrote in an issue keeps boros from writing its own comment there, and takes nothing in.
-  The comment that says how a stream ended is tried three times, with a longer pause before each try, as any notice is, and then given up: an issue may stay open and silent about work that is over.
+  The comment that says how a stream ended is tried three times, with a longer pause before each try, as any notice is, and then given up: an issue may stay open and silent about work that is over, and the trouble that says so names it.
   boros asks GitHub again a minute after GitHub refused it, also when GitHub said to wait longer.
   Two projects of one boros cannot both take the issue of the same number.
 

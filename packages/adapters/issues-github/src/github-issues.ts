@@ -1,4 +1,12 @@
-import type { Inbox, Notice, Notifier, ProjectConfig, Troubles, WaitingRequest } from "@boros/application";
+import {
+  type Inbox,
+  type Notice,
+  type Notifier,
+  type ProjectConfig,
+  saidBy,
+  type Troubles,
+  type WaitingRequest,
+} from "@boros/application";
 import { ActorIdSchema, type Tier, TierSchema } from "@boros/kernel";
 import { z } from "zod";
 import { markOf, overComment, TAKEN_MARK, takenComment } from "./comments.ts";
@@ -201,7 +209,9 @@ export class GitHubIssues implements Inbox, Notifier {
   /**
    * Says in an issue how its stream ended, and closes the issue when the work is in the trunk. A
    * stream is the one of an issue when the command that opened it is the command of that issue:
-   * one that only has the name of an issue is told nowhere.
+   * one that only has the name of an issue is told nowhere. When the secret cannot be had, or GitHub
+   * refuses the comment or the closing, the error names the issue, which is left unanswered if no
+   * try gets through.
    */
   async announce(project: ProjectConfig, notice: Notice): Promise<void> {
     const asked = project.issues;
@@ -209,9 +219,13 @@ export class GitHubIssues implements Inbox, Notifier {
     if (asked === undefined || issue === undefined) return;
     if (notice.openedBy !== commandOf(asked.repository, issue)) return;
     const place = `/repos/${asked.repository}/issues/${issue}`;
-    const reach = await this.reach(project);
-    await say(reach, place, markOf(notice), overComment(notice));
-    if (notice.ending !== "merged") return;
-    await call(reach, "PATCH", place, JSON.stringify({ state: "closed", state_reason: "completed" }));
+    try {
+      const reach = await this.reach(project);
+      await say(reach, place, markOf(notice), overComment(notice));
+      if (notice.ending !== "merged") return;
+      await call(reach, "PATCH", place, JSON.stringify({ state: "closed", state_reason: "completed" }));
+    } catch (error) {
+      throw new Error(`The issue ${issue} of ${asked.repository} was not answered: ${saidBy(error)}`);
+    }
   }
 }

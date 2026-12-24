@@ -601,6 +601,8 @@ One that would be a request but has an empty title is ignored too, and said once
 - When the stream reaches the trunk, the issue gets a comment with the commit and is closed.
   When the stream is parked, the issue gets a comment with the reason and stays open.
   A comment carries a mark and is written once, and a stream that is taken up again says each of its ends.
+  The end is told in the issue and to the receiver of notices, and a try again goes only to the one of them that did not take it.
+  When the issue still refuses it at the last try, the trouble names the issue and why: what GitHub said, or that the secret of github.com could not be had.
 
 - The issues are read when `boros run` starts, and every minute while boros serves.
   A reading that fails stops nothing and parks nothing: it is said once on the error output, and tried again.
