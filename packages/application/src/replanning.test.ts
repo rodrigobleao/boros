@@ -1,6 +1,7 @@
 import { InstantSchema, MS_PER_MINUTE, PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { nextWake, runUntilIdle } from "./run.ts";
+import { PlanAnswerSchema } from "./run-contract.ts";
 import { handClock, sequentialIds } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { DIAGNOSED } from "./testing/endings.ts";
@@ -13,6 +14,7 @@ import {
 } from "./testing/fakes.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
 import { historyOf, oneStep, plan, statusOf, stream, tell, twoSteps, until } from "./testing/requests.ts";
+import { zodSays } from "./testing/zod-says.ts";
 
 const planner = { runtime: "fake", model: "the-planner" };
 const strongest = { runtime: "fake", model: "the-strongest" };
@@ -138,7 +140,7 @@ describe("a stream whose step nothing finished", () => {
     [
       "an answer that is not a plan",
       { opinion: "it is hard" },
-      "The planner ended without the plan that was asked. What was wrong: steps (Invalid input: expected array, received undefined).",
+      `The planner ended without the plan that was asked. What was wrong: steps (${zodSays(PlanAnswerSchema, { opinion: "it is hard" }, "steps")}).`,
     ],
     ["a planner that fails", { kind: "failed", why: "the model crashed" }, "the model crashed"],
     [

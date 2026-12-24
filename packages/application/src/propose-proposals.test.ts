@@ -2,12 +2,14 @@ import { IntentSchema, type StreamCommand } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { handleCommand } from "./handle-command.ts";
 import { openedAs } from "./history.ts";
+import { ProposalsAnswerSchema } from "./proposal.ts";
 import { propose } from "./propose.ts";
 import { runUntilIdle } from "./run.ts";
 import { openOwn } from "./testing/own.ts";
 import { COUNTED, id, measured, opened, PARKED, proposal, REFUSED } from "./testing/proposing.ts";
 import { fromOwner, historyOf, oneStep, plan, statusOf } from "./testing/requests.ts";
 import { spoil } from "./testing/unreadable.ts";
+import { zodSays } from "./testing/zod-says.ts";
 
 describe("a proposal that tries to say up to which tier its change enters the trunk by itself", () => {
   it("opens a stream that names none, and is held to what boros may let in of its own work", async () => {
@@ -136,12 +138,12 @@ describe("a proposal that does not become a stream", () => {
     [
       "is no list of proposals",
       { verdict: "approve" },
-      "proposals (Invalid input: expected array, received undefined)",
+      `proposals (${zodSays(ProposalsAnswerSchema, { verdict: "approve" }, "proposals")})`,
     ],
     [
       "holds a request that asks nothing",
       { proposals: [proposal("blank", [PARKED], " ")] },
-      "proposals.0.intent (Too small: expected string to have >=1 characters)",
+      `proposals.0.intent (${zodSays(ProposalsAnswerSchema, { proposals: [proposal("blank", [PARKED], " ")] }, "proposals.0.intent")})`,
     ],
   ])("comes in an answer that %s: nothing of it is opened", async (_why, answer, wrong) => {
     const { app, project } = await measured();

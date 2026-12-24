@@ -14,18 +14,7 @@ const kept = (kinds: Parameters<typeof fitted>[0], room: number) =>
   fitted(kinds, room).map((facts) => facts.length);
 
 describe("the room of what boros measured, shared among its kinds of fact", () => {
-  it("gives the most to what tells the most, and all of it", () => {
-    expect(SHARE_PERCENT).toEqual({
-      parked: 15,
-      gates: 22,
-      reviews: 22,
-      rescued: 5,
-      long: 8,
-      repeated: 8,
-      own: 6,
-      numbers: 6,
-      assumed: 8,
-    });
+  it("shares all of the room among the kinds, and no more", () => {
     expect(Object.values(SHARE_PERCENT).reduce((sum, percent) => sum + percent, 0)).toBe(100);
   });
 

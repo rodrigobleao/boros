@@ -41,3 +41,4 @@ export { describeUnderWay, type UnderWayUnderTest } from "./under-way-contract.t
 export { describeVendorRuntime } from "./vendor-runtime-contract.ts";
 export { describeWorkspaces } from "./workspaces-contract.ts";
 export type { WorkspacesUnderTest } from "./workspaces-under-test.ts";
+export { zodSays } from "./zod-says.ts";

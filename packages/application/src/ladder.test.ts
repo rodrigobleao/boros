@@ -1,11 +1,13 @@
 import { InstantSchema, MS_PER_MINUTE, PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import { DiagnosisAnswerSchema } from "./diagnosis-answer.ts";
 import { restingOn } from "./history.ts";
 import { nextWake, runUntilIdle } from "./run.ts";
 import { handClock } from "./testing/clocks.ts";
 import { DIAGNOSED } from "./testing/endings.ts";
 import { type FakeEnding, TEST_POLICY, type TestApplication, testApplication } from "./testing/fakes.ts";
 import { historyOf, oneStep, plan, statusOf, stream, tell, until } from "./testing/requests.ts";
+import { zodSays } from "./testing/zod-says.ts";
 
 const diagnoser = { runtime: "fake", model: "the-diagnoser" };
 const strongest = { runtime: "fake", model: "the-strongest" };
@@ -33,8 +35,12 @@ const gaveUp: FakeEnding = { kind: "failed", why: "it does not build" };
 const openings = (app: TestApplication) =>
   app.world.opened.filter((line) => !line.startsWith("export")).map((line) => line.split(" ")[0]);
 
-const MISSING = "Invalid input: expected string, received undefined";
 const eventsOf = async (app: TestApplication) => (await historyOf(app, stream)).map((event) => event.body);
+
+/** Two answers that are no diagnosis, and what zod says of a field that the first leaves out. */
+const NO_DIAGNOSIS = { opinion: "it is hard" };
+const NO_EVIDENCE = { ...DIAGNOSED, evidence: "" };
+const missing = (field: string) => zodSays(DiagnosisAnswerSchema, NO_DIAGNOSIS, field);
 
 /**
  * A step that the usual route and the rescue cannot do, and the first contender neither: the first
@@ -177,13 +183,13 @@ describe("the diagnosis of a step", () => {
   it.each([
     [
       "an answer that is not a diagnosis",
-      () => ({ opinion: "it is hard" }),
-      `The diagnosis ended without the answer that was asked. What was wrong: cause (${MISSING}); evidence (${MISSING}); advice (${MISSING}).`,
+      () => NO_DIAGNOSIS,
+      `The diagnosis ended without the answer that was asked. What was wrong: cause (${missing("cause")}); evidence (${missing("evidence")}); advice (${missing("advice")}).`,
     ],
     [
       "a diagnosis with no evidence",
-      () => ({ ...DIAGNOSED, evidence: "" }),
-      "The diagnosis ended without the answer that was asked. What was wrong: evidence (Too small: expected string to have >=1 characters).",
+      () => NO_EVIDENCE,
+      `The diagnosis ended without the answer that was asked. What was wrong: evidence (${zodSays(DiagnosisAnswerSchema, NO_EVIDENCE, "evidence")}).`,
     ],
     ["a diagnoser that fails", () => ({ kind: "failed", why: "the model crashed" }), "the model crashed"],
   ])("goes on to the rescue without one after %s, and says why there is none", async (_what, answer, why) => {

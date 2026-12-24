@@ -1,4 +1,4 @@
-import { MS_PER_DAY, StreamIdSchema } from "@boros/kernel";
+import { MS_PER_DAY, StreamEventSchema, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { streamOf, streamsOf } from "./front.ts";
@@ -13,6 +13,7 @@ import { runPastPauses } from "./testing/pauses.ts";
 import { historyOf, oneStep, plan, statusOf, stream, tell } from "./testing/requests.ts";
 import { RecordedTroubles } from "./testing/troubles.ts";
 import { spoil, TOO_LONG, WHY_TOO_LONG } from "./testing/unreadable.ts";
+import { zodSays } from "./testing/zod-says.ts";
 import { stopStrays } from "./work.ts";
 
 const other = StreamIdSchema.parse("stream-2");
@@ -89,16 +90,18 @@ describe("the log of a stream, read so that it stops no other", () => {
   it("says why a value is no event: the kind it says it is of, the field, and what is wrong with it", () => {
     expect(whyNoEvent({ type: "StreamResumed" })).toBeUndefined();
     expect(whyNoEvent(TOO_LONG)).toBe(WHY_TOO_LONG);
-    expect(whyNoEvent(undefined)).toBe(
-      "Its body is refused: Invalid input: expected object, received undefined",
+    expect(whyNoEvent(undefined)).toBe(`Its body is refused: ${zodSays(StreamEventSchema, undefined)}`);
+    const kindless = { reason: "cancelled" };
+    expect(whyNoEvent(kindless)).toBe(
+      `Its body is refused: type: ${zodSays(StreamEventSchema, kindless, "type")}`,
     );
-    expect(whyNoEvent({ reason: "cancelled" })).toMatch("Its body is refused: type: Invalid ");
   });
 
   it("names the part of a row that a schema refuses, and every field that is wrong in it", () => {
     const RowSchema = z.object({ name: z.string().max(2), size: z.number() });
-    expect(refusalOf("row", RowSchema, { name: "abc", size: "big" })).toBe(
-      "Its row is refused: name: Too big: expected string to have <=2 characters; size: Invalid input: expected number, received string",
+    const row = { name: "abc", size: "big" };
+    expect(refusalOf("row", RowSchema, row)).toBe(
+      `Its row is refused: name: ${zodSays(RowSchema, row, "name")}; size: ${zodSays(RowSchema, row, "size")}`,
     );
     expect(refusalOf("row", RowSchema, { name: "ab", size: 1 })).toBeUndefined();
   });

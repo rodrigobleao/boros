@@ -1,4 +1,5 @@
 import {
+  EffectSchema,
   MAX_SUMMARY_CHARS,
   MAX_TITLE_CHARS,
   type StreamCommand,
@@ -15,6 +16,7 @@ import { FakeWorld, type TestApplication, testApplication } from "./testing/fake
 import { MemoryStore } from "./testing/memory-store.ts";
 import { runPastPauses } from "./testing/pauses.ts";
 import { fromOwner, historyOf, oneStep, plan, statusOf, stream } from "./testing/requests.ts";
+import { zodSays } from "./testing/zod-says.ts";
 import { saidBy } from "./troubles.ts";
 
 const other = StreamIdSchema.parse("stream-2");
@@ -67,8 +69,9 @@ describe("an event or an effect that could not be read again", () => {
     const failure = await failureOf(app, "cancel-1", { type: "CancelStream", why });
 
     expect(failure).toBeInstanceOf(NotRecorded);
+    const parked = { type: "StreamParked", reason: "cancelled", detail: why };
     expect(saidBy(failure)).toBe(
-      "The stream stream-1 cannot record the event StreamParked: detail: Too big: expected string to have <=500 characters",
+      `The stream stream-1 cannot record the event StreamParked: detail: ${zodSays(StreamEventSchema, parked, "detail")}`,
     );
     expect(await heldBy(app)).toEqual(before);
     const known = await app.store.transaction((tx) => tx.hasCommand(fromOwner("cancel-1").id));
@@ -89,8 +92,9 @@ describe("an event or an effect that could not be read again", () => {
     }));
 
     expect(failure).toBeInstanceOf(NotRecorded);
+    const run = { kind: "ExecuteRun", title: "T".repeat(MAX_TITLE_CHARS + 1) };
     expect(saidBy(failure)).toBe(
-      "The stream stream-1 cannot ask for the effect ExecuteRun: title: Too big: expected string to have <=120 characters",
+      `The stream stream-1 cannot ask for the effect ExecuteRun: title: ${zodSays(EffectSchema, run, "title")}`,
     );
     expect(await heldBy(app)).toEqual(before);
   });
@@ -110,8 +114,7 @@ describe("an event or an effect that could not be read again", () => {
 /** The name of a check as an adapter that cuts nothing would hand it in: longer than any gate name. */
 const LONG_NAME = "build / test (ubuntu-latest, node 22, pnpm 9, postgres 16) / ".padEnd(200, "x");
 
-const NOT_HELD =
-  "The stream stream-1 cannot record the event GatesAskedAgain: gate: Too big: expected string to have <=60 characters";
+const NOT_HELD = `The stream stream-1 cannot record the event GatesAskedAgain: gate: ${zodSays(StreamEventSchema, { type: "GatesAskedAgain", gate: LONG_NAME }, "gate")}`;
 
 /** A world whose gates refuse the work of the first stream under a name that no event holds, and pass the other. */
 function worldOfALongName(): FakeWorld {

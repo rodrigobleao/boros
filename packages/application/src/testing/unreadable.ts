@@ -1,5 +1,12 @@
-import { EventIdSchema, SequenceSchema, type StreamEvent, type StreamId } from "@boros/kernel";
+import {
+  EventIdSchema,
+  SequenceSchema,
+  type StreamEvent,
+  StreamEventSchema,
+  type StreamId,
+} from "@boros/kernel";
 import type { WorkStore } from "../ports.ts";
+import { zodSays } from "./zod-says.ts";
 
 /**
  * An event that no program reads: its detail is one character longer than a detail may be. It is
@@ -13,8 +20,7 @@ export const TOO_LONG: StreamEvent = {
 };
 
 /** What a store says of that event, after which event it is and of which stream. */
-export const WHY_TOO_LONG =
-  "Its body, which says it is a StreamParked, is refused: detail: Too big: expected string to have <=500 characters";
+export const WHY_TOO_LONG = `Its body, which says it is a StreamParked, is refused: detail: ${zodSays(StreamEventSchema, TOO_LONG, "detail")}`;
 
 /**
  * Writes an event that cannot be read at the end of the log of a stream, past the application, the

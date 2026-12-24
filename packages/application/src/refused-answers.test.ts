@@ -1,8 +1,10 @@
 import { PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { runUntilIdle } from "./run.ts";
+import { RunVerdictSchema } from "./run-contract.ts";
 import { TEST_POLICY, testApplication } from "./testing/fakes.ts";
 import { historyOf, oneStep, plan, statusOf, stream } from "./testing/requests.ts";
+import { zodSays } from "./testing/zod-says.ts";
 
 const reviewer = { runtime: "other-family", model: "reader" };
 const withReviewer = PolicySchema.parse({
@@ -79,18 +81,19 @@ describe("an approval that lists findings", () => {
 });
 
 describe("a report of a run that leaves out a field", () => {
+  const WITHOUT_SUMMARY = { status: "done" };
+
   it("fails the run naming the field, and the next attempt is told it", async () => {
     const app = testApplication({});
     let runs = 0;
     app.world.onRun = () =>
       ++runs === 1
-        ? { kind: "answered", answer: { status: "done" } }
+        ? { kind: "answered", answer: WITHOUT_SUMMARY }
         : { kind: "succeeded", summary: "Done this time." };
     await plan(app, stream, oneStep);
     await runUntilIdle(app);
 
-    const why =
-      "The agent ended without the report that was asked. What was wrong: summary (Invalid input: expected string, received undefined).";
+    const why = `The agent ended without the report that was asked. What was wrong: summary (${zodSays(RunVerdictSchema, WITHOUT_SUMMARY, "summary")}).`;
     const failed = (await historyOf(app, stream)).find((event) => event.body.type === "RunFailed");
     expect(failed?.body).toMatchObject({ why });
     expect(app.world.requests[1]?.brief.opening).toContain(why);

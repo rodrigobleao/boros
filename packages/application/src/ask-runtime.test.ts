@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { refusalOf } from "./ask-runtime.ts";
+import { zodSays } from "./testing/zod-says.ts";
 
 const OPENING = "The agent ended without the report that was asked.";
 
@@ -14,35 +15,40 @@ const fourFields = z.object({ a: z.string(), b: z.string(), c: z.string(), d: z.
 
 describe("the reason an answer that failed its schema was refused", () => {
   it("names the field that was wrong, and how", () => {
-    const error = errorOf(z.object({ status: z.string(), summary: z.string() }), { status: "done" });
+    const schema = z.object({ status: z.string(), summary: z.string() });
+    const answer = { status: "done" };
 
-    expect(refusalOf(OPENING, error)).toBe(
-      `${OPENING} What was wrong: summary (Invalid input: expected string, received undefined).`,
+    expect(refusalOf(OPENING, errorOf(schema, answer))).toBe(
+      `${OPENING} What was wrong: summary (${zodSays(schema, answer, "summary")}).`,
     );
   });
 
   it("names a field inside a list by its whole path", () => {
     const schema = z.object({ steps: z.array(z.object({ title: z.string().min(1) })) });
 
-    expect(refusalOf(OPENING, errorOf(schema, { steps: [{ title: "" }] }))).toBe(
-      `${OPENING} What was wrong: steps.0.title (Too small: expected string to have >=1 characters).`,
+    const answer = { steps: [{ title: "" }] };
+
+    expect(refusalOf(OPENING, errorOf(schema, answer))).toBe(
+      `${OPENING} What was wrong: steps.0.title (${zodSays(schema, answer, "steps.0.title")}).`,
     );
   });
 
   it("speaks of the answer as a whole when the problem has no path", () => {
-    expect(refusalOf(OPENING, errorOf(z.object({}), "done"))).toBe(
-      `${OPENING} What was wrong: the answer as a whole (Invalid input: expected object, received string).`,
+    const schema = z.object({});
+
+    expect(refusalOf(OPENING, errorOf(schema, "done"))).toBe(
+      `${OPENING} What was wrong: the answer as a whole (${zodSays(schema, "done")}).`,
     );
   });
 
   it("tells three problems, and counts the others", () => {
-    const missing = "Invalid input: expected string, received undefined";
+    const missing = (field: string) => zodSays(fourFields, {}, field);
 
     expect(refusalOf(OPENING, errorOf(fourFields, {}))).toBe(
-      `${OPENING} What was wrong: a (${missing}); b (${missing}); c (${missing}); and 1 more.`,
+      `${OPENING} What was wrong: a (${missing("a")}); b (${missing("b")}); c (${missing("c")}); and 1 more.`,
     );
     expect(refusalOf(OPENING, errorOf(fourFields, { d: "" }))).toBe(
-      `${OPENING} What was wrong: a (${missing}); b (${missing}); c (${missing}).`,
+      `${OPENING} What was wrong: a (${missing("a")}); b (${missing("b")}); c (${missing("c")}).`,
     );
   });
 

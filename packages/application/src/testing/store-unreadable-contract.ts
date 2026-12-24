@@ -15,6 +15,7 @@ import { describe, expect, it } from "vitest";
 import { START_OF_LOG } from "../cursor.ts";
 import { UnreadableLog } from "../log.ts";
 import type { Awaitable, PendingEffect, StoredEvent, WorkStore } from "../ports.ts";
+import { TOO_LONG, WHY_TOO_LONG } from "./unreadable.ts";
 
 const first = StreamIdSchema.parse("stream-a");
 const second = StreamIdSchema.parse("stream-b");
@@ -22,16 +23,6 @@ const origin = { organization: OrganizationIdSchema.parse("acme"), project: Proj
 
 const ASKED: StreamEvent = { type: "StreamOpened", intent: "Sell books." };
 const STARTED: StreamEvent = { type: "PlanningStarted", route: { runtime: "fake" } };
-
-/**
- * An event that no program reads: its detail is one character longer than a detail may be. A store
- * records it as it is given, since the application is what holds a command to the schemas, so a
- * log may hold one that an earlier program wrote.
- */
-const TOO_LONG: StreamEvent = { type: "StreamParked", reason: "effect_failed", detail: "x".repeat(501) };
-
-const WHY =
-  "Its body, which says it is a StreamParked, is refused: detail: Too big: expected string to have <=500 characters";
 
 function event(stream: StreamId, sequence: number, body: StreamEvent): StoredEvent {
   return {
@@ -62,7 +53,11 @@ function failureOf(store: WorkStore, stream: StreamId): Promise<unknown> {
     );
 }
 
-/** One stream with an event that cannot be read between two that can, and another stream beside it. */
+/**
+ * One stream with an event that cannot be read between two that can, and another stream beside it.
+ * A store records that event as it is given, since the application is what holds a command to the
+ * schemas, so a log may hold one that an earlier program wrote.
+ */
 async function spoiled(store: WorkStore): Promise<void> {
   await store.transaction((tx) => tx.append([event(first, 1, ASKED), event(second, 1, ASKED)]));
   await store.transaction((tx) => tx.append([event(first, 2, TOO_LONG), event(second, 2, STARTED)]));
@@ -87,7 +82,7 @@ export function describeUnreadable(
 
       expect(failure).toBeInstanceOf(UnreadableLog);
       expect(failure).toMatchObject({
-        message: `The event 2 of the stream stream-a cannot be read. ${WHY}`,
+        message: `The event 2 of the stream stream-a cannot be read. ${WHY_TOO_LONG}`,
         before: [event(first, 1, ASKED)],
       });
       await store.close();
@@ -152,7 +147,7 @@ export function describeUnreadable(
       await store.transaction((tx) => tx.append([event(first, 1, TOO_LONG), event(first, 2, ASKED)]));
 
       expect(await failureOf(store, first)).toMatchObject({
-        message: `The event 1 of the stream stream-a cannot be read. ${WHY}`,
+        message: `The event 1 of the stream stream-a cannot be read. ${WHY_TOO_LONG}`,
         before: [],
       });
       await store.close();

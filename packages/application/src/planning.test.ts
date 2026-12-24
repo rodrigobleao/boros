@@ -1,11 +1,13 @@
-import { InstantSchema, MS_PER_MINUTE, PolicySchema } from "@boros/kernel";
+import { InstantSchema, MS_PER_MINUTE, PlanSchema, PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { nextWake, runUntilIdle } from "./run.ts";
+import { PlanAnswerSchema } from "./run-contract.ts";
 import { handClock, sequentialIds } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
 import { FakeWorld, TEST_POLICY, testApplication } from "./testing/fakes.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
 import { historyOf, open, statusOf, stream } from "./testing/requests.ts";
+import { zodSays } from "./testing/zod-says.ts";
 
 const planner = { runtime: "fake", model: "the-planner" };
 const withPlanner = PolicySchema.parse({ ...TEST_POLICY, routes: { ...TEST_POLICY.routes, plan: planner } });
@@ -97,22 +99,23 @@ describe("a request that says only what is wanted", () => {
     [
       "an answer that is not a plan",
       { opinion: "it is easy" },
-      "steps (Invalid input: expected array, received undefined)",
+      `steps (${zodSays(PlanAnswerSchema, { opinion: "it is easy" }, "steps")})`,
     ],
     [
       "a plan with no step",
       { steps: [], assumptions: [] },
-      "steps (Too small: expected array to have >=1 items)",
+      `steps (${zodSays(PlanAnswerSchema, { steps: [], assumptions: [] }, "steps")})`,
     ],
     [
       "a step with no instructions",
       { steps: [{ title: "Do it", instructions: "" }], assumptions: [] },
-      "steps.0.instructions (Too small: expected string to have >=1 characters)",
+      `steps.0.instructions (${zodSays(PlanAnswerSchema, { steps: [{ title: "Do it", instructions: "" }], assumptions: [] }, "steps.0.instructions")})`,
     ],
     [
       "a step whose title is only spaces",
       { steps: [{ title: " \n ", instructions: "Do it." }], assumptions: [] },
-      "steps.0.title (Too small: expected string to have >=1 characters)",
+      // The title is read on one line, and so becomes empty before it is held to the limits of a plan.
+      `steps.0.title (${zodSays(PlanSchema, [{ title: "", instructions: "Do it." }], "0.title")})`,
     ],
   ])("counts %s as no plan, and says which field was wrong", async (_what, answer, wrong) => {
     const app = testApplication({});
