@@ -94,15 +94,15 @@ An agent that boros runs works in a sandbox where no program may listen on a por
 may list the processes of the machine. The tests that serve HTTP or follow processes cannot pass there,
 and some wait minutes before they fail: the ones of `packages/api`, `packages/jobs`, `tools/mutation`,
 the scenarios of `packages/cli` and the adapters that start programs. So `pnpm verify` and `pnpm test`
-end at once there, saying so. Run `pnpm lint`, `pnpm typecheck` and the tests that concern your change,
-one file at a time, as in `pnpm exec vitest run packages/kernel/src/work/risk.test.ts`. The whole
+end at once there, saying so. Run `pnpm lint`, `pnpm typecheck`, `pnpm rules` and the tests that concern
+your change, one file at a time, as in `pnpm exec vitest run packages/kernel/src/work/risk.test.ts`. The whole
 verification runs after you, at the forge, which has what those tests need, and what it finds comes back to you.
 
 ## Files
 
 - A source file has at most 300 lines (a comment of several lines is one). Split by responsibility, not count.
 - No default exports. One declaration per `const`. Everything here is in English, whatever the language of a request.
-- No comments but the kinds a program reads, on every line a change adds, in every package: `.claude/skills/names-not-comments/SKILL.md` says which.
+- No comments but the kinds a program reads, on every line a change adds, in every package: `.claude/skills/names-not-comments/SKILL.md` says which. Read also the skill in `.claude/skills/` of each front your change touches.
 
 ## Git
 

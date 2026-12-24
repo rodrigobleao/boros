@@ -977,3 +977,7 @@ It ran on a laptop with 8 processors and 8 GB of memory, with two copies (`--cop
   Most of a round on the kernel is the tests on the code as it is and the run of each wrong change, about 1.3 to 1.9 seconds each here, and the load of the machine moved that more than the 54 changes did.
 
 - So the most that one round tries stays as it is: 600 when not said, 3,000 at the forge.
+
+## The checks of the repository inside the sandbox of a run
+
+On 2026-12-24, inside the sandbox of a real run of boros, with the options boros gives its agents and in a workspace made the way boros makes one, `pnpm rules` ended with 0 in about 1 second ("Repository rules: all hold.") and `pnpm lint` ended with 0 in about 3 seconds.
