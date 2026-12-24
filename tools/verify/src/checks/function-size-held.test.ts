@@ -4,14 +4,26 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { BIOME_CONFIGURATION_PATH, patternsThatHoldFunctionSize } from "./function-size-list.ts";
+import { BIOME_CONFIGURATION_PATH, patternsOfBlockForPrefix } from "./function-size-list.ts";
 
 const REPOSITORY_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 const BIOME_PROGRAM = join(REPOSITORY_ROOT, "node_modules", ".bin", "biome");
 const RULE_OF_FUNCTION_SIZE = "noExcessiveLinesPerFunction";
 const LINES_AT_THE_LIMIT = 40;
 
+const PREFIXES_OF_FIXTURE = ["swept/", "unswept/"];
+const LEVEL_OF_BLOCK_OF_SWEPT_PREFIX = "error";
+
 const ConfigurationSchema = z.object({ overrides: z.array(z.looseObject({})) });
+const BlockSchema = z.object({
+  linter: z.object({
+    rules: z.object({
+      complexity: z.object({
+        noExcessiveLinesPerFunction: z.object({ level: z.string(), options: z.unknown() }),
+      }),
+    }),
+  }),
+});
 const ReportSchema = z.object({
   diagnostics: z.array(z.object({ category: z.string(), location: z.object({ path: z.string() }) })),
 });
@@ -41,10 +53,26 @@ const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
 
 function writeConfigurationHoldingSizeFor(sweptPathPrefixes: readonly string[]): string {
   const ownConfiguration = JSON.parse(readFileSync(join(REPOSITORY_ROOT, BIOME_CONFIGURATION_PATH), "utf8"));
-  const overridesHoldingSize = ConfigurationSchema.parse(ownConfiguration)
-    .overrides.filter((override) => JSON.stringify(override).includes(RULE_OF_FUNCTION_SIZE))
-    .map((override) => ({ ...override, includes: patternsThatHoldFunctionSize(sweptPathPrefixes) }));
-  return JSON.stringify({ overrides: overridesHoldingSize });
+  const blockOfFirstPrefix = BlockSchema.parse(
+    ConfigurationSchema.parse(ownConfiguration).overrides.find((override) =>
+      JSON.stringify(override).includes(RULE_OF_FUNCTION_SIZE),
+    ),
+  );
+  const { options } = blockOfFirstPrefix.linter.rules.complexity.noExcessiveLinesPerFunction;
+  const blocks = PREFIXES_OF_FIXTURE.map((prefix) => ({
+    includes: patternsOfBlockForPrefix(prefix),
+    linter: {
+      rules: {
+        complexity: {
+          noExcessiveLinesPerFunction: {
+            level: sweptPathPrefixes.includes(prefix) ? LEVEL_OF_BLOCK_OF_SWEPT_PREFIX : "off",
+            options,
+          },
+        },
+      },
+    },
+  }));
+  return JSON.stringify({ overrides: blocks });
 }
 
 function pathsRefusedForFunctionSize(sweptPathPrefixes: readonly string[]): string[] {

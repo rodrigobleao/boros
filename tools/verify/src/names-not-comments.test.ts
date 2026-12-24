@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { SWEPT_PATH_PREFIXES } from "./checks/swept.ts";
+import { patternsOfBlockForPrefix } from "./checks/function-size-list.ts";
+import { PLANNED_SWEEP_ORDER, SWEPT_PATH_PREFIXES } from "./checks/swept.ts";
 import { namesNotCommentsFindings } from "./names-not-comments.ts";
 
 const REPOSITORY_ROOT = join(import.meta.dirname, "..", "..", "..");
@@ -10,12 +11,12 @@ const FOLDERS_THAT_HOLD_NO_SOURCE = new Set(["node_modules", ".git", ".claude", 
 
 const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
   "biome.json": JSON.stringify({
-    overrides: [
-      {
-        includes: ["tools/verify/**", "!**/*.test.ts", "!**/testing/**"],
-        linter: { rules: { complexity: { noExcessiveLinesPerFunction: "error" } } },
+    overrides: PLANNED_SWEEP_ORDER.map((prefix) => ({
+      includes: patternsOfBlockForPrefix(prefix),
+      linter: {
+        rules: { complexity: { noExcessiveLinesPerFunction: prefix === "tools/verify/" ? "error" : "off" } },
       },
-    ],
+    })),
   }),
   "tools/verify/src/commented.ts": "// a comment in TypeScript\nexport const one = 1;\n",
   "tools/verify/src/commented.mts": "// a comment in a module of TypeScript\nexport const two = 2;\n",
@@ -96,9 +97,9 @@ describe("the rule of names and no comments, over a repository", () => {
     ]);
   });
 
-  it("reads no code while no prefix is enrolled, and still asks Biome to hold no path", () => {
+  it("reads no code while no prefix is enrolled, and still holds Biome to the marks of the list", () => {
     expect(rulesRefusedInFixture(Object.keys(TEXT_OF_EACH_FIXTURE_PATH), [])).toEqual([
-      "boros/function-size-list at biome.json",
+      "boros/function-size-mark at biome.json",
     ]);
   });
 
@@ -106,7 +107,7 @@ describe("the rule of names and no comments, over a repository", () => {
     expect(rulesRefusedInFixture(Object.keys(TEXT_OF_EACH_FIXTURE_PATH), ["packages/kernel/src/un"])).toEqual(
       [
         "boros/swept-list at tools/verify/src/checks/swept.ts",
-        "boros/function-size-list at biome.json",
+        "boros/function-size-mark at biome.json",
         "boros/no-comment at packages/kernel/src/unswept.ts:1",
       ],
     );

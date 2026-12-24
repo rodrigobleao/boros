@@ -128,7 +128,9 @@ level above, and that is where to cut.
 ## Renaming safely
 
 - One package at a time, in the order of `tools/verify/src/checks/swept.ts`, which lists the
-  packages the rule is held for. Add the package to the list in the same change that sweeps it.
+  packages the rule is held for. Enrol the package in the same change that sweeps it: its block there
+  says `swept: true`, and its block of `biome.json` holds `noExcessiveLinesPerFunction` at a level other
+  than `off`.
 - Rename with the language service (the editor's rename, or `ts-morph`), never with search and
   replace: a text match also changes strings, documents and names that only look the same.
 - Behaviour does not change. No test changes except for the names it imports. If a rename makes a

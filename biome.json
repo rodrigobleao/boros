@@ -164,16 +164,260 @@
       }
     },
     {
-      "includes": ["!**/*.test.ts", "!**/testing/**"],
+      "includes": ["tools/verify/**", "!**/*.test.ts", "!**/testing/**"],
       "linter": {
         "rules": {
           "complexity": {
             "noExcessiveLinesPerFunction": {
-              "level": "error",
-              "options": {
-                "maxLines": 40,
-                "skipBlankLines": true
-              }
+              "level": "off",
+              "options": { "maxLines": 40, "skipBlankLines": true }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["lint-rules/**", "!**/*.test.ts", "!**/testing/**"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noExcessiveLinesPerFunction": {
+              "level": "off",
+              "options": { "maxLines": 40, "skipBlankLines": true }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["vitest.config.ts", "!**/*.test.ts", "!**/testing/**"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noExcessiveLinesPerFunction": {
+              "level": "off",
+              "options": { "maxLines": 40, "skipBlankLines": true }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/adapters/runtime-process/**", "!**/*.test.ts", "!**/testing/**"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noExcessiveLinesPerFunction": {
+              "level": "off",
+              "options": { "maxLines": 40, "skipBlankLines": true }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/adapters/runtime-scripted/**", "!**/*.test.ts", "!**/testing/**"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noExcessiveLinesPerFunction": {
+              "level": "off",
+              "options": { "maxLines": 40, "skipBlankLines": true }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/adapters/sandbox-srt/**", "!**/*.test.ts", "!**/testing/**"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noExcessiveLinesPerFunction": {
+              "level": "off",
+              "options": { "maxLines": 40, "skipBlankLines": true }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/adapters/notices-webhook/**", "!**/*.test.ts", "!**/testing/**"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noExcessiveLinesPerFunction": {
+              "level": "off",
+              "options": { "maxLines": 40, "skipBlankLines": true }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/adapters/gates-command/**", "!**/*.test.ts", "!**/testing/**"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noExcessiveLinesPerFunction": {
+              "level": "off",
+              "options": { "maxLines": 40, "skipBlankLines": true }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/adapters/container-docker/**", "!**/*.test.ts", "!**/testing/**"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noExcessiveLinesPerFunction": {
+              "level": "off",
+              "options": { "maxLines": 40, "skipBlankLines": true }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/adapters/code-map-builtin/**", "!**/*.test.ts", "!**/testing/**"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noExcessiveLinesPerFunction": {
+              "level": "off",
+              "options": { "maxLines": 40, "skipBlankLines": true }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/adapters/store-sqlite/**", "!**/*.test.ts", "!**/testing/**"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noExcessiveLinesPerFunction": {
+              "level": "off",
+              "options": { "maxLines": 40, "skipBlankLines": true }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/adapters/runtime-claude/**", "!**/*.test.ts", "!**/testing/**"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noExcessiveLinesPerFunction": {
+              "level": "off",
+              "options": { "maxLines": 40, "skipBlankLines": true }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/api/**", "!**/*.test.ts", "!**/testing/**"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noExcessiveLinesPerFunction": {
+              "level": "off",
+              "options": { "maxLines": 40, "skipBlankLines": true }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/adapters/issues-github/**", "!**/*.test.ts", "!**/testing/**"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noExcessiveLinesPerFunction": {
+              "level": "off",
+              "options": { "maxLines": 40, "skipBlankLines": true }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["tools/mutation/**", "!**/*.test.ts", "!**/testing/**"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noExcessiveLinesPerFunction": {
+              "level": "off",
+              "options": { "maxLines": 40, "skipBlankLines": true }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/adapters/workspace-git/**", "!**/*.test.ts", "!**/testing/**"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noExcessiveLinesPerFunction": {
+              "level": "off",
+              "options": { "maxLines": 40, "skipBlankLines": true }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/cli/**", "!**/*.test.ts", "!**/testing/**"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noExcessiveLinesPerFunction": {
+              "level": "off",
+              "options": { "maxLines": 40, "skipBlankLines": true }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/jobs/**", "!**/*.test.ts", "!**/testing/**"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noExcessiveLinesPerFunction": {
+              "level": "off",
+              "options": { "maxLines": 40, "skipBlankLines": true }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/application/**", "!**/*.test.ts", "!**/testing/**"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noExcessiveLinesPerFunction": {
+              "level": "off",
+              "options": { "maxLines": 40, "skipBlankLines": true }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/kernel/**", "!**/*.test.ts", "!**/testing/**"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noExcessiveLinesPerFunction": {
+              "level": "off",
+              "options": { "maxLines": 40, "skipBlankLines": true }
             }
           }
         }
