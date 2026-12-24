@@ -93,10 +93,10 @@ events. The linter refuses the rest.
 An agent that boros runs works in a sandbox where no program may listen on a port and, on macOS, none
 may list the processes of the machine. The tests that serve HTTP or follow processes cannot pass there,
 and some wait minutes before they fail: the ones of `packages/api`, `packages/jobs`, `tools/mutation`,
-the scenarios of `packages/cli` and the adapters that start programs. So do not run `pnpm verify` or
-`pnpm test` there. Run `pnpm lint`, `pnpm typecheck` and the tests that concern your change, one file at
-a time, as in `pnpm exec vitest run packages/kernel/src/work/risk.test.ts`. The whole verification runs
-after you, at the forge, which has what those tests need, and what it finds comes back to you.
+the scenarios of `packages/cli` and the adapters that start programs. So `pnpm verify` and `pnpm test`
+end at once there, saying so. Run `pnpm lint`, `pnpm typecheck` and the tests that concern your change,
+one file at a time, as in `pnpm exec vitest run packages/kernel/src/work/risk.test.ts`. The whole
+verification runs after you, at the forge, which has what those tests need, and what it finds comes back to you.
 
 ## Files
 

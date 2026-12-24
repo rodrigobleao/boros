@@ -11,6 +11,11 @@ const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
   "tools/old.js": "// eslint-disable\n",
   "packages/kernel/src/clean.ts": "// a comment that turns nothing off\nexport const three = 3;\n",
   "docs/notes.md": "// @ts-ignore is what a document may name\n",
+  "docs/release-1.0.md": "# Release notes\n",
+  "docs/plan.md": "# The plan for 1.0\n",
+  "docs/charter.md": "# Charter of boros 0.5\n\nVersion 1.0 is declared by the owner.\n",
+  "tools/v1.0.ts": "export const one = 1;\n",
+  "tools/plan.txt": "# The plan for 1.0\n",
 };
 
 const fixtureRoot = mkdtempSync(join(tmpdir(), "boros-verify-every-file-"));
@@ -22,7 +27,7 @@ for (const [path, text] of Object.entries(TEXT_OF_EACH_FIXTURE_PATH)) {
 }
 
 describe("the rules that hold for every file of a repository", () => {
-  it("refuse a line that turns a check off in every file of code, swept or not, and read no document", () => {
+  it("refuse a line that turns a check off in every file of code, swept or not, and a document named after 1.0", () => {
     const findings = everyFileFindings({ root: fixtureRoot, paths: Object.keys(TEXT_OF_EACH_FIXTURE_PATH) });
 
     expect(findings.map((finding) => `${finding.rule} at ${finding.where}`)).toEqual([
@@ -30,6 +35,8 @@ describe("the rules that hold for every file of a repository", () => {
       "boros/no-suppression at packages/cli/src/main.mts:2",
       "boros/no-suppression at tools/script.mjs:2",
       "boros/no-suppression at tools/old.js:1",
+      "boros/release-name at docs/release-1.0.md",
+      "boros/release-name at docs/plan.md:1",
     ]);
   });
 });

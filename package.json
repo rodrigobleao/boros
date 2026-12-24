@@ -9,12 +9,12 @@
     "node": ">=24"
   },
   "scripts": {
-    "verify": "pnpm run lint && pnpm run typecheck && pnpm run rules && pnpm run test",
+    "verify": "node tools/verify/src/outside-a-run.ts && pnpm run lint && pnpm run typecheck && pnpm run rules && pnpm run test",
     "lint": "biome ci .",
     "format": "biome check --write .",
     "typecheck": "pnpm -r run typecheck",
     "rules": "node tools/verify/src/cli.ts",
-    "test": "vitest run",
+    "test": "node tools/verify/src/outside-a-run.ts && vitest run",
     "mutation": "node tools/mutation/src/cli.ts",
     "check:dependencies": "pnpm audit --audit-level high",
     "sbom": "pnpm sbom --sbom-format cyclonedx --sbom-type application --out sbom.cdx.json"
