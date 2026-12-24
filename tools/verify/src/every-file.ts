@@ -1,3 +1,4 @@
+import { checkMatchedNothingFindings } from "./checks/matched-nothing.ts";
 import {
   isDocumentPath,
   releaseNameInPathFindings,
@@ -9,12 +10,15 @@ import { isSourcePath, type RepositoryFiles, readTextOfRepositoryFile } from "./
 import { withTypeScriptParser } from "./typescript-parser.ts";
 
 function suppressionFindingsOfRepository(repository: RepositoryFiles): Finding[] {
-  return withTypeScriptParser((parseSourceFile) =>
-    repository.paths
-      .filter(isSourcePath)
-      .map((path) => parseSourceFile(path, readTextOfRepositoryFile(repository, path)))
-      .flatMap(suppressionFindings),
-  );
+  const sourcePaths = repository.paths.filter(isSourcePath);
+  return [
+    ...checkMatchedNothingFindings("boros/no-suppression", "**/*.ts", sourcePaths),
+    ...withTypeScriptParser((parseSourceFile) =>
+      sourcePaths
+        .map((path) => parseSourceFile(path, readTextOfRepositoryFile(repository, path)))
+        .flatMap(suppressionFindings),
+    ),
+  ];
 }
 
 /** The rules that hold for every file of the repository, swept or not. */

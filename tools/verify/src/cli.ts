@@ -14,6 +14,7 @@ import {
   GLOSSARY_PATH,
   KEPT_LOG_DIR,
 } from "./constants.ts";
+import { documentFindings } from "./documents.ts";
 import { everyFileFindings } from "./every-file.ts";
 import { describeFinding, type Finding } from "./finding.ts";
 import { listPathsGitDoesNotIgnore } from "./git-paths.ts";
@@ -49,6 +50,7 @@ function collectFindings(prefixesReadAsIfSwept: readonly string[]): Finding[] {
       repository.paths,
       patchOfChangeUnderReview(".", process.env, KEPT_LOG_DIR),
     ),
+    ...documentFindings(repository),
   ];
 }
 

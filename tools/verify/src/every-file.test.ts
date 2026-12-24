@@ -39,4 +39,16 @@ describe("the rules that hold for every file of a repository", () => {
       "boros/release-name at docs/plan.md:1",
     ]);
   });
+
+  it("are refused when the repository has no file of code, since the check would have read nothing", () => {
+    expect(everyFileFindings({ root: fixtureRoot, paths: ["docs/notes.md"] })).toEqual([
+      {
+        rule: "boros/check-matched-nothing",
+        where: "**/*.ts",
+        problem:
+          "The check boros/no-suppression found no file to read, so it would pass having read nothing.",
+        fix: "Run the rules from the root of the repository, or correct which files the check reads in tools/verify.",
+      },
+    ]);
+  });
 });
