@@ -1,5 +1,5 @@
 import { type Application, saidBy, type Troubles, takeIn } from "@boros/application";
-import { MS_PER_MINUTE } from "@boros/kernel";
+import { MS_PER_MINUTE, timerDelayMs } from "@boros/kernel";
 
 /**
  * How often the places where work is asked are read while boros serves. Whoever asks waits a
@@ -43,7 +43,7 @@ export function atAPace(
     if (stopped) return;
     troubles.tell(about, wrong);
     if (opened > 0) onOpened();
-    timer = setTimeout(() => void round(), everyMs);
+    timer = setTimeout(() => void round(), timerDelayMs(everyMs));
   };
   void round();
   return {

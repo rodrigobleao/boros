@@ -8,6 +8,7 @@ import {
   testApplication,
   waitingRequest,
 } from "@boros/application/testing";
+import { MAX_TIMER_DELAY_MS, MS_PER_DAY } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { READING_EVERY_MS, Readings } from "./readings.ts";
 import { TroublesSaidOnce } from "./troubles.ts";
@@ -107,6 +108,21 @@ describe("readings at a pace", () => {
     expect(inbox.readings).toBe(4);
     await vi.advanceTimersByTimeAsync(2_000);
     expect(inbox.readings).toBe(8);
+    pace.stop();
+  });
+
+  it("with a pace longer than a timer of Node can hold, come again once the cap has passed, not at once", async () => {
+    const { inbox, readings } = staged();
+    const pace = readings.every(30 * MS_PER_DAY, () => {});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(inbox.readings).toBe(2);
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(inbox.readings).toBe(2);
+    await vi.advanceTimersByTimeAsync(MAX_TIMER_DELAY_MS - 1_001);
+    expect(inbox.readings).toBe(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(inbox.readings).toBe(4);
     pace.stop();
   });
 

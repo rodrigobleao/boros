@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { join } from "node:path";
+import { timerDelayMs } from "@boros/kernel";
 import { COMMAND_FILE } from "./constants.ts";
 import { type ExecResult, ExecSpecSchema } from "./exec.ts";
 import { readJson } from "./job-files.ts";
@@ -18,7 +19,7 @@ const child = spawn(spec.program, spec.args, { cwd: spec.cwd, env: spec.env, std
 const limit = setTimeout(() => {
   timedOut = true;
   child.kill("SIGKILL");
-}, spec.timeoutMs);
+}, timerDelayMs(spec.timeoutMs));
 
 function end(result: ExecResult): never {
   clearTimeout(limit);

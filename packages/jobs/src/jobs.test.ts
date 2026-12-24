@@ -106,6 +106,13 @@ describe("a command run as a job", () => {
 
     expect(await gone(await pidIn(pidFile))).toBe(true);
   });
+
+  it("runs to its end under a time limit longer than a timer of Node can hold", async () => {
+    const thirtyDaysMs = 30 * 24 * 60 * 60 * 1_000;
+    const ends = script("setTimeout(() => process.exit(0), 300);", thirtyDaysMs);
+
+    expect(await runCommand(newFolder(), ends)).toEqual({ exitCode: 0, timedOut: false });
+  });
 });
 
 describe("a job whose starter is gone", () => {
