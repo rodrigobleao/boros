@@ -76,7 +76,7 @@ describe("the documents of a repository", () => {
     roots.push(libraryRoot);
     const textOfEachPath: Record<string, string> = {
       ".claude/skills/tests/SKILL.md":
-        "---\nname: tests\ndescription: Tests.\n---\n# Tests\n\n`boros/no-loose-number`, `boros/kernel-purity`, `boros/doc-test`, `boros/gone`\n",
+        "---\nname: tests\ndescription: Tests.\nhand-only: true\n---\n# Tests\n\n`boros/no-loose-number`, `boros/kernel-purity`, `boros/doc-test`, `boros/gone`\n",
       ".claude/skills/run.sh": "echo\n",
       "biome.json": JSON.stringify({ overrides: [{ message: "boros/kernel-purity: the clock." }] }),
       "lint-rules/no-loose-number.grit": "`$number`\n",
@@ -91,7 +91,7 @@ describe("the documents of a repository", () => {
     const findings = documentFindings({ root: libraryRoot, paths: Object.keys(textOfEachPath) });
 
     expect(findings.filter((finding) => finding.rule.startsWith("boros/skill-"))).toEqual([
-      expect.objectContaining({ rule: "boros/skill-rule-id", where: ".claude/skills/tests/SKILL.md:7" }),
+      expect.objectContaining({ rule: "boros/skill-rule-id", where: ".claude/skills/tests/SKILL.md:8" }),
       expect.objectContaining({ rule: "boros/skill-file", where: ".claude/skills/run.sh" }),
     ]);
     expect(findings.find((finding) => finding.rule === "boros/skill-rule-id")?.problem).toContain(

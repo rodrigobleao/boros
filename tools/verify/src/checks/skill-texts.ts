@@ -157,13 +157,13 @@ function endOfInShort(text: string): number | undefined {
 function inShortFindings(skillText: TextOfFile, reading: ReadingOfFrontMatter): Finding[] {
   const end = endOfInShort(skillText.text);
   if (end === undefined) {
-    if (reading.kind !== "read" || reading.frontMatter["hand-only"] !== false) return [];
+    if (reading.kind !== "read" || reading.frontMatter["hand-only"] === true) return [];
     return [
       {
         rule: "boros/skill-short",
         where: skillText.path,
         problem:
-          'It has no "## In short" section, and a text that a brief may be given needs one. Until the library is rewritten, a text whose front matter does not say hand-only is let through without it.',
+          'It has no "## In short" section, and every text that a brief may be given needs one: a brief joins a text from its start.',
         fix: "Write a ## In short section right after the title, or say hand-only: true if no brief is ever given the text.",
       },
     ];

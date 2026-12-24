@@ -11,11 +11,13 @@ const PATH = ".claude/skills/tests/SKILL.md";
 
 const RULE_IDS = new Set(["boros/no-comment", "boros/no-loose-number"]);
 
-function textWith(frontMatter: string, body = "# Tests\n\nA body.\n"): string {
+function textWith(frontMatter: string, body = "# Tests\n\n## In short\n\nA body.\n"): string {
   return `---\n${frontMatter}\n---\n\n${body}`;
 }
 
 const GOOD_FRONT_MATTER = "name: tests\ndescription: How to write a test.";
+
+const BODY_WITHOUT_IN_SHORT = "# Tests\n\nA body.\n";
 
 function findingsOfText(text: string, repositoryPaths: readonly string[] = [PATH]) {
   return skillTextFindings({ repositoryPaths, skillTexts: [{ path: PATH, text }], ruleIds: RULE_IDS });
@@ -36,7 +38,9 @@ describe("the front matter of a skill text", () => {
   });
 
   it("holds when it says the text is given by hand only", () => {
-    expect(findingsOfText(textWith(`${GOOD_FRONT_MATTER}\nhand-only: true`))).toEqual([]);
+    expect(findingsOfText(textWith(`${GOOD_FRONT_MATTER}\nhand-only: true`, BODY_WITHOUT_IN_SHORT))).toEqual(
+      [],
+    );
   });
 
   it("is refused when the text does not start with one, with the fix", () => {
@@ -146,13 +150,16 @@ describe("the In short section of a skill text", () => {
     expect(problemsOfText(text)).toHaveLength(1);
   });
 
-  it("is required in a text whose front matter says it is not given by hand only", () => {
-    expect(findingsOfText(textWith(`${GOOD_FRONT_MATTER}\nhand-only: false`))).toEqual([
+  it.each([
+    ["does not say hand-only", GOOD_FRONT_MATTER],
+    ["says hand-only: false", `${GOOD_FRONT_MATTER}\nhand-only: false`],
+  ])("is required in a text whose front matter %s", (_what, frontMatter) => {
+    expect(findingsOfText(textWith(frontMatter, BODY_WITHOUT_IN_SHORT))).toEqual([
       {
         rule: "boros/skill-short",
         where: PATH,
         problem:
-          'It has no "## In short" section, and a text that a brief may be given needs one. Until the library is rewritten, a text whose front matter does not say hand-only is let through without it.',
+          'It has no "## In short" section, and every text that a brief may be given needs one: a brief joins a text from its start.',
         fix: "Write a ## In short section right after the title, or say hand-only: true if no brief is ever given the text.",
       },
     ]);
@@ -171,18 +178,18 @@ describe("the In short section of a skill text", () => {
 
 describe("the ids of rules that a skill text names", () => {
   it("hold when each is reported by a check or a lint rule", () => {
-    const body = "# Tests\n\n`boros/no-comment`, and boros/no-loose-number.\n";
+    const body = "# Tests\n\n## In short\n\n`boros/no-comment`, and boros/no-loose-number.\n";
 
     expect(findingsOfText(textWith(GOOD_FRONT_MATTER, body))).toEqual([]);
   });
 
   it("are refused when one is reported by nothing, with its line", () => {
-    const body = "# Tests\n\nThe rule `boros/no-such-rule` holds.\n";
+    const body = "# Tests\n\n## In short\n\nThe rule `boros/no-such-rule` holds.\n";
 
     expect(findingsOfText(textWith(GOOD_FRONT_MATTER, body))).toEqual([
       {
         rule: "boros/skill-rule-id",
-        where: `${PATH}:8`,
+        where: `${PATH}:10`,
         problem: "It names boros/no-such-rule, which no check of tools/verify and no lint rule reports.",
         fix: "Write the id as the check or the lint rule reports it, or take the sentence out.",
       },
@@ -197,7 +204,7 @@ describe("the ids of rules that a skill text names", () => {
     "myboros/x",
     "my-boros/x",
   ])("leave out a name that is not an id of a rule: %s", (name) => {
-    expect(findingsOfText(textWith(GOOD_FRONT_MATTER, `# Tests\n\n${name}\n`))).toEqual([]);
+    expect(findingsOfText(textWith(GOOD_FRONT_MATTER, `# Tests\n\n## In short\n\n${name}\n`))).toEqual([]);
   });
 
   it("are read from the literals that the checks report, and not from their tests or helpers", () => {
