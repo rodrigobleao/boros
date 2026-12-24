@@ -1,4 +1,4 @@
-import { ActorIdSchema, MS_PER_DAY, StreamIdSchema } from "@boros/kernel";
+import { ActorIdSchema, MS_PER_DAY, NO_USAGE, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import {
   type Asker,
@@ -16,6 +16,7 @@ import { handClock } from "./testing/clocks.ts";
 import { TEST_PROJECT, testApplication } from "./testing/fakes.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
 import { oneStep } from "./testing/requests.ts";
+import { lookAt } from "./testing/stored.ts";
 
 const BLOG = ProjectConfigSchema.parse({ ...TEST_PROJECT, id: "blog" });
 const ELSEWHERE = ProjectConfigSchema.parse({ ...TEST_PROJECT, organization: "other" });
@@ -142,5 +143,25 @@ describe("the report and the summary of a project", () => {
     const later = await summaryOver(app, TEST_PROJECT, 1);
     expect(later.window).toEqual({ since: 5_000 + MS_PER_DAY, until: 5_000 + 2 * MS_PER_DAY });
     expect(later.merged).toEqual([]);
+  });
+
+  it("count the looks of the project that the store keeps, in the same days, and none of another project", async () => {
+    const { app, clock } = standing();
+    const usage = { ...NO_USAGE, inputTokens: 500, costMicroUsd: 30_000 };
+    const elsewhere = { ...lookAt("propose-blog", 5_000, usage), project: BLOG.id };
+    await app.store.transaction(async (tx) => {
+      await tx.recordLook(lookAt("propose-old", 5_000, usage, ["improve-tests"]));
+      await tx.recordLook(elsewhere);
+    });
+    clock.advance(2 * MS_PER_DAY);
+    await app.store.transaction((tx) => tx.recordLook(lookAt("propose-new", clock.now(), usage)));
+
+    const all = await reportOn(app, TEST_PROJECT);
+    expect(all.looks).toMatchObject({ runs: 2, askedForWork: 1, usage: { costMicroUsd: 60_000 } });
+    expect(all.usage.costMicroUsd).toBe(60_000);
+    expect((await reportOn(app, TEST_PROJECT, 1)).looks).toMatchObject({ runs: 1, askedForWork: 0 });
+    const today = await summaryOver(app, TEST_PROJECT, 1);
+    expect(today.looks).toMatchObject({ runs: 1, askedForWork: 0, usage: { costMicroUsd: 30_000 } });
+    expect(today.consumed).toEqual({ usage: today.looks.usage, sessions: 1 });
   });
 });

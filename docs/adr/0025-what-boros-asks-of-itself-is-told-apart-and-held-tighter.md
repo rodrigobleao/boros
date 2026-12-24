@@ -44,5 +44,8 @@ kept of why it was opened.
   not wait for anyone: honest work edits tests too often for every such change to wait.
 - A look is not taken twice only while the runtime finds a run again by its name. The one that
   boros has does, from the folder of the run.
+- Each run of a look is recorded once, under its name, apart from the streams, with what it
+  consumed, how it ended and the streams it opened, so that its cost is in the log too, and in
+  the total of the report and of the summary.
 - Not built: a number that a change is meant to move, and its revert when the number does not
   move. Troubles are kept nowhere, so they are not among the facts.

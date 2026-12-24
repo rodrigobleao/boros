@@ -47,6 +47,7 @@ describe("the report of a project, with real git and a real database", () => {
         "plans     0 streams planned by boros, 0 plannings that gave no plan",
         "gates     0 refusals asked again, 0 of them did not repeat",
         "owner     stepped in 0 times in 0 streams: 0 resumed, 0 let in afterwards, 0 cancelled or stopped; 1 stream reached the trunk without it",
+        "looks     0 looks at the evidence, 0 of them asked for work: 0 tokens, $0.00, 0s",
         "spent     0 tokens, $0.00",
       ]);
       expect((await reportOn(app, project, 7)).streams).toBe(1);

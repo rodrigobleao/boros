@@ -15,6 +15,7 @@ import {
 } from "@boros/kernel";
 import { z } from "zod";
 import { changedNothing, ownOpening, refusalsNotRepeated, restingOn, stateOf } from "./history.ts";
+import { type Look, LooksCountSchema, looksCounted, NO_LOOKS } from "./look.ts";
 import type { StoredEvent } from "./ports.ts";
 
 const count = z.number().int().nonnegative();
@@ -79,7 +80,12 @@ export const WorkSummarySchema = z.object({
       }),
     )
     .default([]),
-  /** What the sessions that ended inside the window consumed. */
+  /**
+   * The looks at the project that boros took by itself inside the window, how many asked for work
+   * and what they consumed. A summary written before looks were counted has none.
+   */
+  looks: LooksCountSchema.default(NO_LOOKS),
+  /** What the window consumed: the sessions that ended inside it, and each look as one session more. */
   consumed: z.object({ usage: RunUsageSchema, sessions: count }),
 });
 export type WorkSummary = z.infer<typeof WorkSummarySchema>;
@@ -205,18 +211,26 @@ function changedMinds(histories: readonly (readonly StoredEvent[])[], inWindow: 
     .map(([gate, entry]) => ({ gate, times: entry.times, streams: [...entry.streams] }));
 }
 
+/** The looks of a summary that is given none. */
+const NO_LOOK: readonly Look[] = [];
+
 /**
- * The summary of the events that happened from `since` to `until`, both included. Each history is
- * the events of one stream, in order.
+ * The summary of the events that happened from `since` to `until`, and of the looks recorded then,
+ * both ends included. Each history is the events of one stream, in order.
  */
 export function summaryOf(
   histories: readonly (readonly StoredEvent[])[],
   since: Instant,
   until: Instant,
+  recorded = NO_LOOK,
 ): WorkSummary {
   const inWindow: Window = ({ meta }) => meta.occurredAt >= since && meta.occurredAt <= until;
   const parked = histories.map((history) => parkedNow(history, inWindow));
-  const consumed = histories.map((history) => consumedIn(history, inWindow));
+  const looks = looksCounted(recorded, ({ recordedAt }) => recordedAt >= since && recordedAt <= until);
+  const consumed = [
+    ...histories.map((history) => consumedIn(history, inWindow)),
+    { usage: looks.usage, sessions: looks.runs },
+  ];
   return {
     window: { since, until },
     merged: histories.flatMap((history) => mergedIn(history, inWindow)).sort(byTime),
@@ -225,6 +239,7 @@ export function summaryOf(
     assumptions: histories.flatMap((history) => assumedIn(history, inWindow)).sort(byTime),
     proposed: histories.flatMap((history) => proposedIn(history, inWindow)).sort(byTime),
     checksThatChangedTheirMind: changedMinds(histories, inWindow),
+    looks,
     consumed: {
       usage: consumed.reduce((total, each) => addUsage(total, each.usage), NO_USAGE),
       sessions: consumed.reduce((total, each) => total + each.sessions, 0),

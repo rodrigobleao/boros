@@ -1,3 +1,4 @@
+import type { WorkReport } from "@boros/application";
 import {
   MICRO_USD_PER_USD,
   MS_PER_SECOND,
@@ -41,6 +42,16 @@ export function durationShown(ms: number): string {
 
 export function costShown(microUsd: number): string {
   return `$${(microUsd / MICRO_USD_PER_USD).toFixed(CENT_DIGITS)}`;
+}
+
+/**
+ * The looks that boros took by itself, in one phrase: how many, how many of them asked for work,
+ * and what they consumed.
+ */
+export function looksShown({ runs, askedForWork, usage }: WorkReport["looks"]): string {
+  const tokens = `${tokensShown(totalTokens(usage))} tokens`;
+  const consumed = [tokens, costShown(usage.costMicroUsd), durationShown(usage.durationMs)].join(", ");
+  return `${counted(runs, "look")} at the evidence, ${askedForWork} of them asked for work: ${consumed}`;
 }
 
 /** What the sessions of a stream consumed, in one phrase: its plannings, its runs and its reviews. */

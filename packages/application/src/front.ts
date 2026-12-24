@@ -18,6 +18,7 @@ import { z } from "zod";
 import { type CommandResult, handleCommand } from "./handle-command.ts";
 import { originOf, sessionsOf, usageOf } from "./history.ts";
 import { type Log, logOf } from "./log.ts";
+import type { Look } from "./look.ts";
 import type { Application, Awaitable, StoredEvent, WorkTransaction } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
 import { reportOf, type WorkReport } from "./report.ts";
@@ -218,6 +219,12 @@ async function historiesOf(app: Reader, project: ProjectConfig): Promise<(readon
   return (await streamsOf(app, project)).map((reading) => reading.history);
 }
 
+/** The looks at a project that boros took by itself, in the order they were recorded. */
+function looksOf(app: Reader, project: ProjectConfig): Promise<Look[]> {
+  const origin = { organization: project.organization, project: project.id };
+  return app.store.transaction((tx) => tx.looksOf(origin));
+}
+
 /** Where the last days start, counted back from an instant: never before the first instant there is. */
 function daysBefore(now: Instant, days: number): Instant {
   return InstantSchema.parse(Math.max(0, now - days * MS_PER_DAY));
@@ -231,7 +238,8 @@ export async function reportOn(
 ): Promise<WorkReport> {
   const now = app.clock.now();
   const since = days === undefined ? undefined : daysBefore(now, days);
-  return reportOf(await historiesOf(app, project), since, app.policy.routes.compete.length);
+  const histories = await historiesOf(app, project);
+  return reportOf(histories, since, app.policy.routes.compete.length, await looksOf(app, project));
 }
 
 /** What boros did in a project over the last days, for a person to read. */
@@ -241,7 +249,8 @@ export async function summaryOver(
   days: number,
 ): Promise<WorkSummary> {
   const now = app.clock.now();
-  return summaryOf(await historiesOf(app, project), daysBefore(now, days), now);
+  const histories = await historiesOf(app, project);
+  return summaryOf(histories, daysBefore(now, days), now, await looksOf(app, project));
 }
 
 /** What an entry point hands to the work: the application has no timer, and does not know when to end. */

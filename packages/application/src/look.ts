@@ -1,0 +1,66 @@
+import {
+  addUsage,
+  EffectIdSchema,
+  InstantSchema,
+  NO_USAGE,
+  OrganizationIdSchema,
+  ProjectIdSchema,
+  RunUsageSchema,
+  StreamIdSchema,
+} from "@boros/kernel";
+import { z } from "zod";
+import type { RunEnding } from "./run-contract.ts";
+
+/**
+ * How a run of a look ended, by the kind of its ending. Every kind that a runtime may answer is
+ * here, so a look is recorded however its run ended.
+ */
+const ENDINGS = {
+  answered: "answered",
+  failed: "failed",
+  postponed: "postponed",
+} as const satisfies { readonly [Kind in RunEnding["kind"]]: Kind };
+
+/**
+ * One run of a look at a project, as the store keeps it apart from the streams: a look is no
+ * stream, and what it consumed would otherwise be counted nowhere. A round that took two runs is
+ * two looks, and a look that opened nothing is recorded too.
+ */
+export const LookSchema = z
+  .object({
+    /** The name of the run, which names it again after a crash: a run is recorded once under it. */
+    run: EffectIdSchema,
+    organization: OrganizationIdSchema,
+    project: ProjectIdSchema,
+    recordedAt: InstantSchema,
+    usage: RunUsageSchema,
+    ending: z.enum(ENDINGS),
+    /** The streams that the look opened, none when it opened nothing. */
+    opened: z.array(StreamIdSchema).readonly(),
+  })
+  .readonly();
+export type Look = z.infer<typeof LookSchema>;
+
+/** The looks of a period, counted: what a report and a summary say of them. */
+export const LooksCountSchema = z.object({
+  /** How many runs of a look there were. */
+  runs: z.number().int().nonnegative(),
+  /** Of them, the ones that asked for work: they opened a stream at least. */
+  askedForWork: z.number().int().nonnegative(),
+  /** What they consumed, together. */
+  usage: RunUsageSchema,
+});
+export type LooksCount = z.infer<typeof LooksCountSchema>;
+
+/** The count of no look, as a period without one has. */
+export const NO_LOOKS: LooksCount = { runs: 0, askedForWork: 0, usage: NO_USAGE };
+
+/** The looks counted, of the ones that `inPeriod` takes. */
+export function looksCounted(looks: readonly Look[], inPeriod: (look: Look) => boolean): LooksCount {
+  const taken = looks.filter(inPeriod);
+  return {
+    runs: taken.length,
+    askedForWork: taken.filter((look) => look.opened.length > 0).length,
+    usage: taken.reduce((total, look) => addUsage(total, look.usage), NO_USAGE),
+  };
+}

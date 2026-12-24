@@ -21,6 +21,7 @@ import type { ChangeRecords } from "./change-record.ts";
 import type { Examinable } from "./checkup.ts";
 import type { Cursor, PlacedEvent } from "./cursor.ts";
 import type { Inbox } from "./inbox.ts";
+import type { Look } from "./look.ts";
 import type { Notice } from "./notice.ts";
 import type { Container, GateSpec, ProjectConfig } from "./project.ts";
 import type { Quotas } from "./quota.ts";
@@ -135,6 +136,17 @@ export interface WorkTransaction {
   eventsAfter(origin: Origin, after: Cursor, limit: number): Awaitable<PlacedEvent[]>;
   /** The cursor of the last event that was recorded, of any project. The start of the log when there is none. */
   lastCursor(): Awaitable<Cursor>;
+  /**
+   * Records a run of a look at a project, apart from the events: a look is no stream. A look whose
+   * run is recorded already for the same organization and project changes nothing and does not
+   * fail, since an operation may run twice after a crash.
+   */
+  recordLook(look: Look): Awaitable<void>;
+  /**
+   * The looks of one project, in the order they were recorded. One that cannot be read is left
+   * out, and the ones after it are given, as `eventsAfter` does with an event.
+   */
+  looksOf(origin: Origin): Awaitable<Look[]>;
 }
 
 /**
