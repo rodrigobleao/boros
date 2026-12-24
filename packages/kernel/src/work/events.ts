@@ -228,5 +228,17 @@ export const StreamEventSchema = z.discriminatedUnion("type", [
    * this is where it is seen. It is said again only when the record is somewhere else.
    */
   z.object({ type: z.literal("ChangeRecorded"), record: PlaceSchema }),
+  /**
+   * The checks refused the trunk after the change of the stream entered it, and that does not count
+   * yet: they are asked again about the same commit. A check that fails now and then is not the
+   * trunk being broken.
+   */
+  z.object({ type: z.literal("TrunkAskedAgain"), ...GateFailureSchema.shape }),
+  /** The checks passed the trunk after the change of the stream entered it: it is green. */
+  z.object({ type: z.literal("TrunkPassed") }),
+  /** The checks refused the trunk after the change of the stream entered it, each time they were asked: it is red. */
+  z.object({ type: z.literal("TrunkFailed"), ...GateFailureSchema.shape }),
+  /** Nothing could be read of the trunk after the change of the stream entered it: it is neither green nor red. */
+  z.object({ type: z.literal("TrunkUnread"), why: SummarySchema }),
 ]);
 export type StreamEvent = z.infer<typeof StreamEventSchema>;

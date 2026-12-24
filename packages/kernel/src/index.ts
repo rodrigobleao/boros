@@ -117,3 +117,4 @@ export {
   totalTokens,
 } from "./work/run.ts";
 export { ABSENT, type Hold, isInFlight, isOver, type StreamState } from "./work/state.ts";
+export type { TrunkOutcome } from "./work/trunk.ts";

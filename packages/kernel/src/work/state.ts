@@ -106,9 +106,17 @@ export type Stopping = {
 export type Unfinished = Steady | Stopping;
 
 /**
+ * What is known of the trunk after the change of a stream entered it: which reading of its checks
+ * is awaited, or what they said. `unread` is neither green nor red: nothing could be read of it.
+ */
+export type TrunkReading =
+  | { readonly kind: "asked"; readonly reading: number }
+  | { readonly kind: "read"; readonly verdict: "green" | "red" | "unread" };
+
+/**
  * What a stream is doing. Besides the statuses of a stream with work ahead of it:
  * - `absent`: nothing. It has no event yet.
- * - `merged`: nothing. Its change is in the trunk.
+ * - `merged`: nothing. Its change is in the trunk, which is read after it.
  * - `parked`: nothing. It is over, unless whoever answers for it takes it up again or lets its
  *   change in. Nothing is asked on its behalf, and nobody is asked.
  * - `inconsistent`: nothing. Its log holds an event that could not follow the previous ones, or
@@ -117,7 +125,7 @@ export type Unfinished = Steady | Stopping;
 type Doing =
   | { readonly status: "absent" }
   | Unfinished
-  | { readonly status: "merged"; readonly commit: CommitId }
+  | { readonly status: "merged"; readonly commit: CommitId; readonly trunk: TrunkReading }
   | {
       readonly status: "parked";
       readonly reason: ParkReason;
@@ -179,7 +187,7 @@ const AT_WORK: ReadonlySet<StreamStatus> = new Set([
 
 /**
  * Statuses in which a stream waits for no work and holds no place. A merged stream never moves
- * again. A parked one moves only when someone who answers for it takes it up again or lets its
+ * again: only what is known of the trunk after it is added. A parked one moves only when someone who answers for it takes it up again or lets its
  * change in.
  */
 const OVER: ReadonlySet<StreamStatus> = new Set(["merged", "parked", "inconsistent"]);

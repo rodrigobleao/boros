@@ -35,12 +35,27 @@ const short = (commit: string | undefined) => commit?.slice(0, SHORT_COMMIT_CHAR
 const letIn = (stream: string, head: string | undefined) =>
   head === undefined ? `boros authorize ${stream}` : `boros authorize ${stream} --commit ${head}`;
 
+/**
+ * What the trunk read after an entry, in words that tell red, green and unread apart at a glance.
+ * Red names the check that refused it; unread is said as nothing read, never as green.
+ */
+function trunkShown(trunk: WorkSummary["merged"][number]["trunk"]): string {
+  switch (trunk.kind) {
+    case "green":
+      return "trunk green after it";
+    case "red":
+      return `trunk red after it, gate ${trunk.gate}`;
+    case "unread":
+      return "trunk not read after it";
+  }
+}
+
 /** A summary as a person reads it, from top to bottom. What was consumed is the total of the window, with the looks. */
 export function summaryLines(found: WorkSummary): string[] {
   const { since, until } = found.window;
   const merged = found.merged.map(
     (each) =>
-      `${named(each.stream, each.intent)}  commit ${short(each.commit)}${each.changedNothing ? ": the request already held, nothing was changed" : ""}`,
+      `${named(each.stream, each.intent)}  commit ${short(each.commit)}, ${trunkShown(each.trunk)}${each.changedNothing ? ": the request already held, nothing was changed" : ""}`,
   );
   const stopped = found.stopped.map(
     (each) => `${named(each.stream, each.intent)}  ${each.reason}: ${each.detail}`,

@@ -169,7 +169,7 @@ describe("a stream that waits for a new plan of what is left", () => {
     const ready = planned();
     const started = { type: "ReplanningStarted", step: 0, feedback: GAVE_UP, route: planner } as const;
     expect(evolve(ready, started)).toMatchObject({ status: "inconsistent", previous: "ready" });
-    const merged = { status: "merged", commit: SEALED } as const;
+    const merged = { status: "merged", commit: SEALED, trunk: { kind: "asked", reading: 1 } } as const;
     const failed = { type: "ReplanningFailed", why: "nothing", usage: NO_USAGE } as const;
     expect(evolve(merged, failed)).toMatchObject({ status: "inconsistent", event: "ReplanningFailed" });
   });

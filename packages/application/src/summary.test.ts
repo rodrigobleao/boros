@@ -5,6 +5,7 @@ import { summaryOf, WorkSummarySchema } from "./summary.ts";
 import { handClock } from "./testing/clocks.ts";
 import { TEST_POLICY, type TestApplication, testApplication } from "./testing/fakes.ts";
 import { historyOf, oneStep, open, plan } from "./testing/requests.ts";
+import { historyOfBodies, planned } from "./testing/stored.ts";
 
 const id = (name: string) => StreamIdSchema.parse(name);
 const at = (ms: number) => InstantSchema.parse(ms);
@@ -12,6 +13,7 @@ const BEGINNING = at(0);
 const FAR_AWAY = at(1_000_000);
 const FAR_FUTURE = at(1_000_000_000_000);
 const DAY_MS = 86_400_000;
+const UNREAD = { kind: "unread" };
 
 async function historiesOf(app: TestApplication, ...names: string[]) {
   return Promise.all(names.map((name) => historyOf(app, id(name))));
@@ -37,7 +39,7 @@ describe("the summary of what boros did over a window", () => {
 
     const summary = summaryOf(await historiesOf(app, "good"), BEGINNING, FAR_AWAY);
     expect(summary.merged).toEqual([
-      { stream: id("good"), intent: "Sell books", commit: app.world.trunk, at: at(5_000) },
+      { stream: id("good"), intent: "Sell books", commit: app.world.trunk, trunk: UNREAD, at: at(5_000) },
     ]);
     expect(summary.stopped).toEqual([]);
   });
@@ -53,8 +55,15 @@ describe("the summary of what boros did over a window", () => {
     const summary = summaryOf(await historiesOf(app, "empty", "full"), BEGINNING, FAR_AWAY);
     const commit = expect.any(String);
     expect(summary.merged).toEqual([
-      { stream: id("empty"), intent: "Sell books", commit, changedNothing: true, at: at(5_000) },
-      { stream: id("full"), intent: "Sell books", commit, at: at(5_000) },
+      {
+        stream: id("empty"),
+        intent: "Sell books",
+        commit,
+        changedNothing: true,
+        trunk: UNREAD,
+        at: at(5_000),
+      },
+      { stream: id("full"), intent: "Sell books", commit, trunk: UNREAD, at: at(5_000) },
     ]);
     // The summary is a document that the API answers: its schema reads back all of what it says.
     expect(WorkSummarySchema.parse(JSON.parse(JSON.stringify(summary))).merged).toEqual(summary.merged);
@@ -242,5 +251,50 @@ describe("the summary of what boros did over a window", () => {
     expect(
       CommitIdSchema.safeParse(summaryOf(histories, BEGINNING, FAR_AWAY).merged[0]?.commit).success,
     ).toBe(true);
+  });
+});
+
+describe("what the summary says of the trunk after an entry", () => {
+  const COMMIT = "c".repeat(40);
+  const refusal = (detail: string) => ({ gate: "verify", detail });
+  const entry = [
+    [5_000, planned()],
+    [5_000, { type: "StreamMerged", commit: COMMIT }],
+  ] as const;
+  /** What the summary up to the entry says of the trunk, read back from its JSON as a program reads it. */
+  const after = (...read: (readonly [number, unknown])[]) => {
+    const summary = summaryOf([historyOfBodies("good", [...entry, ...read])], BEGINNING, at(5_000));
+    return WorkSummarySchema.parse(JSON.parse(JSON.stringify(summary))).merged.map((each) => each.trunk);
+  };
+
+  it("is red only when refused twice, with the gate and detail of the second refusal", () => {
+    const first = { type: "TrunkAskedAgain", ...refusal("1 test failed") };
+    const second = { type: "TrunkFailed", ...refusal("2 tests failed") };
+    expect(after([5_000, first], [5_000, second])).toEqual([{ kind: "red", ...refusal("2 tests failed") }]);
+    // Refused once and asked again, with no answer yet: neither red nor green.
+    expect(after([5_000, first])).toEqual([UNREAD]);
+  });
+
+  it("is green when the checks passed it, at once or after a refusal", () => {
+    expect(after([5_000, { type: "TrunkPassed" }])).toEqual([{ kind: "green" }]);
+    const first = { type: "TrunkAskedAgain", ...refusal("flaky") };
+    expect(after([5_000, first], [5_000, { type: "TrunkPassed" }])).toEqual([{ kind: "green" }]);
+  });
+
+  it("is unread, never green, when nothing was read or the question failed", () => {
+    expect(after()).toEqual([UNREAD]);
+    expect(after([5_000, { type: "TrunkUnread", why: "no check was started for it" }])).toEqual([UNREAD]);
+  });
+
+  it("is taken from a reading recorded after the window, which belongs to the entry", () => {
+    const second = { type: "TrunkFailed", ...refusal("2 tests failed") };
+    const read = after([9_000, { type: "TrunkAskedAgain", ...refusal("no") }], [DAY_MS, second]);
+    expect(read).toEqual([{ kind: "red", ...refusal("2 tests failed") }]);
+  });
+
+  it("is unread in a summary written before the trunk was read", () => {
+    const written = { stream: "good", commit: COMMIT, at: 5_000 };
+    const parsed = WorkSummarySchema.parse({ ...summaryOf([], BEGINNING, FAR_AWAY), merged: [written] });
+    expect(parsed.merged).toEqual([{ ...written, trunk: UNREAD }]);
   });
 });

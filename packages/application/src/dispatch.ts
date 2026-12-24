@@ -3,12 +3,15 @@ import {
   type Change,
   CommandIdSchema,
   type CommandMeta,
+  type CommitId,
+  type Effect,
   MAX_CHANGED_PATH_CHARS,
   MAX_CHANGED_PATHS,
   MAX_SUMMARY_CHARS,
   nextEffectTryAt,
   type Place,
   type StreamCommand,
+  type TrunkOutcome,
 } from "@boros/kernel";
 import { carryOutDiagnosis } from "./carry-out-diagnosis.ts";
 import { carryOutGates } from "./carry-out-gates.ts";
@@ -117,6 +120,42 @@ function noteRecord(app: Application, pending: PendingEffect, record: Place): Pr
   );
 }
 
+/**
+ * What the checks at the remote say of the trunk at the commit that took a change: the trunk as the
+ * remote holds it after the entry. A question that nothing answered, as when no check judged the
+ * commit, is the trunk unread, and the effect does not fail for it.
+ */
+async function trunkAt(app: Application, project: ProjectConfig, commit: CommitId): Promise<TrunkOutcome> {
+  try {
+    const outcome = await app.checks.judge(project, commit);
+    if (outcome.kind === "passed") return outcome;
+    return { kind: "refused", gate: outcome.gate, detail: outcome.detail };
+  } catch (error) {
+    return { kind: "unread", why: saidBy(error).slice(0, MAX_SUMMARY_CHARS) };
+  }
+}
+
+/**
+ * Reads the trunk after a stream entered it, and tells the stream what was read, at which reading.
+ * It is no report: a merged stream waits for nothing, and takes a reading once however many times
+ * it is told. A project with no checks at its remote has nothing to read the trunk with.
+ */
+async function readTrunk(
+  app: Application,
+  project: ProjectConfig,
+  pending: PendingEffect,
+  effect: Extract<Effect, { kind: "ReadTrunk" }>,
+): Promise<undefined> {
+  if (!project.checks) return undefined;
+  const outcome = await trunkAt(app, project, effect.commit);
+  const meta = systemCommandMeta(app, pending.origin);
+  const { commit, reading } = effect;
+  await app.store.transaction((tx) =>
+    handleCommand(app, tx, meta, pending.stream, { type: "ReportTrunk", commit, reading, outcome }),
+  );
+  return undefined;
+}
+
 /** Carries out one effect through the ports, and says what it found. An announcement finds nothing. */
 async function perform(app: Application, pending: PendingEffect): Promise<Answer | undefined> {
   const project = app.projects.find(pending.origin.project);
@@ -125,6 +164,8 @@ async function perform(app: Application, pending: PendingEffect): Promise<Answer
   switch (effect.kind) {
     case "Announce":
       return announce(app, project, pending);
+    case "ReadTrunk":
+      return readTrunk(app, project, pending, effect);
     case "PlanWork":
       return carryOutPlanning(app, project, pending, effect);
     case "ExecuteRun":
@@ -176,14 +217,21 @@ function reportOf(pending: PendingEffect, result: Attempt): StreamCommand | unde
   return result.answer === undefined ? undefined : { ...result.answer, ask: effect.ask };
 }
 
+/** What an effect that asks nothing is, in the words of the trouble that says it was given up. */
+function lostOf(pending: PendingEffect): string {
+  return pending.effect.kind === "ReadTrunk"
+    ? `The reading of the trunk after the stream ${pending.stream} entered it`
+    : `The notice that the stream ${pending.stream} is over`;
+}
+
 /**
  * Says that an effect was given up which asked nothing, so that no stream is told of it: the
- * notice that a stream is over. Nothing else would ever say that nobody received it, or why. It is
- * a trouble of that one effect, which stays given up: it is said once.
+ * notice that a stream is over, or the reading of the trunk after it. Nothing else would ever say
+ * that it was lost, or why. It is a trouble of that one effect, which stays given up: it is said once.
  */
 function tellLost(app: Pick<Application, "troubles">, pending: PendingEffect, why: string): void {
   app.troubles.tell(`the effect ${pending.id}`, [
-    `The notice that the stream ${pending.stream} is over was given up after ${MAX_EFFECT_ATTEMPTS} tries, spread over the pauses of the policy: ${why}`,
+    `${lostOf(pending)} was given up after ${MAX_EFFECT_ATTEMPTS} tries, spread over the pauses of the policy: ${why}`,
   ]);
 }
 

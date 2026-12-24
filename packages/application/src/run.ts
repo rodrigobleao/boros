@@ -128,9 +128,9 @@ const never = () => new Promise<never>(() => {});
  *
  * Everything it knows is in the store, so it may be stopped at any moment and started again.
  * Streams that wait for a runtime on hold, and effects that wait for the next try after a failed
- * one, are left waiting: `nextWake` says until when. Nothing of their stream comes after them to be
- * overtaken: a stream that waits for an effect asks for no other, and the notice of its end is
- * given up once it is taken up again.
+ * one, are left waiting: `nextWake` says until when. What their stream asked for after them waits
+ * behind them, as the reading of the trunk behind the notice that a stream is in it, and the notice
+ * of the end of a stream is given up once it is taken up again.
  *
  * `asked` answers a promise that settles the next time something is asked from outside: a request,
  * or a word to a stream. Then the store is looked at again at once, so what was asked of one
@@ -144,14 +144,24 @@ export async function runUntilIdle(app: Application, asked: () => Promise<unknow
   for (;;) {
     // Taken before the store is read: what is asked while it is read is then not missed.
     const news = asked();
+    // Work that ends while the store is read leaves its stream with more to do, which this pass read too early to see.
+    const busy = underWay.size > 0;
     await startReadyStreams(app);
     const now = app.clock.now();
+    // A stream whose effect waits keeps the ones it asked for after it waiting too, as a merged stream
+    // keeps the reading of the trunk behind the notice that it is in it.
+    const waiting = new Set<StreamId>();
     for (const pending of await app.store.transaction((tx) => tx.pendingEffects())) {
-      if (underWay.has(pending.stream) || !isDue(pending, now)) continue;
+      if (underWay.has(pending.stream) || waiting.has(pending.stream)) continue;
+      if (!isDue(pending, now)) {
+        waiting.add(pending.stream);
+        continue;
+      }
       const carried = dispatch(app, pending).finally(() => underWay.delete(pending.stream));
       underWay.set(pending.stream, carried);
     }
-    if (underWay.size === 0) return;
+    if (underWay.size === 0 && !busy) return;
+    if (underWay.size === 0) continue;
     await Promise.race([...underWay.values(), news]);
   }
 }
