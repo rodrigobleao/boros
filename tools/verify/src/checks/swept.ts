@@ -15,7 +15,7 @@ export const SWEEP_OF_EACH_PLANNED_PREFIX: readonly SweepOfPrefix[] = [
   },
   {
     prefix: "lint-rules/",
-    swept: false,
+    swept: true,
   },
   {
     prefix: "vitest.config.ts",

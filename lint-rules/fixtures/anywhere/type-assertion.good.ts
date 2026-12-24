@@ -13,7 +13,6 @@ export function length(value: unknown): number {
 export const first = { status: "planned" } satisfies { status: State };
 export const kinds = KINDS;
 
-// Renaming an import or an export is not an assertion.
 import { join as joinPath } from "node:path";
 
 export { joinPath, length as sizeOf };

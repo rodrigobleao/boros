@@ -214,7 +214,7 @@
         "rules": {
           "complexity": {
             "noExcessiveLinesPerFunction": {
-              "level": "off",
+              "level": "error",
               "options": { "maxLines": 40, "skipBlankLines": true }
             }
           }

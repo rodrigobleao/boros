@@ -24,7 +24,6 @@ it("may compare what is no reading of the clock: an order of events, a count, a 
   const whole = performance.now() - before;
   expect(order.indexOf("started")).toBeLessThan(order.indexOf("ended"));
   expect(order.length).toBeLessThanOrEqual(2);
-  // What the work measured of itself is no more than what the test measured around it.
   expect(took).toBeLessThanOrEqual(whole);
 });
 

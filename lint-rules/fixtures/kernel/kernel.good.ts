@@ -6,7 +6,6 @@ const NAME_MAX_CHARS = 64;
 
 export const NameSchema = z.string().max(NAME_MAX_CHARS);
 
-/** The clock is a parameter, so the same input always gives the same answer. */
 export function isDue(dueAtMs: number, nowMs: number): boolean {
   return nowMs >= dueAtMs;
 }
