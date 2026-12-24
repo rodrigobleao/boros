@@ -146,14 +146,15 @@ describe("what the streams of a project left on the disk", () => {
     expect([...leftovers.left]).toEqual([back, held, going, waiting, ready]);
   });
 
-  it("is removed whole where a removal was cut short, before or after it moved anything, with the days of its record", async () => {
+  it("is removed whole where a removal was cut short, with the days of its record", async () => {
     const { app, clock, leftovers } = await staged();
     clock.advance(1);
-    // Each was recorded as removed by a boros that died then: one before it moved anything, one after.
-    leftovers.removals.set(done, 7);
-    leftovers.removals.set(cut, 7);
-    leftovers.left.delete(cut);
-    leftovers.aside.add(cut);
+    // Each was taken by a removal of a boros that died before it deleted all.
+    for (const stream of [done, cut]) {
+      leftovers.removals.set(stream, 7);
+      leftovers.left.delete(stream);
+      leftovers.aside.add(stream);
+    }
 
     expect((await removeEnded(app, TEST_PROJECT)).removed).toEqual(ended);
     expect(removedIn(leftovers)).toEqual(ended);

@@ -211,7 +211,11 @@ describe("what each kind of event says in the history of a stream", () => {
 
 describe("the lines that point at a folder of a stream whose evidence was removed", () => {
   const [RUNS, ROUNDS] = ["/data/runs/books", "/data/evidence/books"];
-  const removed = (afterDays: number) => ({ status: "removed", afterDays, folders: [RUNS, ROUNDS] }) as const;
+  /** What a removal of run-1 and round-1 after so many days records. */
+  const removed = (afterDays: number) => [
+    { folder: `${RUNS}/run-1`, afterDays },
+    { folder: `${ROUNDS}/round-1`, afterDays },
+  ];
   const failed = (folder: string) => ({
     type: "RunFailed",
     step: 0,
@@ -247,9 +251,23 @@ describe("the lines that point at a folder of a stream whose evidence was remove
     expect(historyLines(log, removed(1))[1]).toMatch(/ {2}\(the evidence was removed after 1 day\)$/);
   });
 
-  it("are as they were when the evidence is kept, or when the folder is of another stream", () => {
+  it("say the days of the removal that took each folder", () => {
+    const twice = [...removed(30), { folder: `${RUNS}/run-2`, afterDays: 60 }];
+    const both = listed([failed(`${RUNS}/run-2`), failed(`${RUNS}/run-1`)]);
+    const lines = historyLines(both, twice);
+    expect(lines[0]).toMatch(/run-2\. {2}\(consumed [^)]*\) {2}\(the evidence was removed after 60 days\)$/);
+    expect(lines[1]).toMatch(/run-1\. {2}\(consumed [^)]*\) {2}\(the evidence was removed after 30 days\)$/);
+  });
+
+  it("are as they were when the evidence is kept, or when the folder is one that no removal took", () => {
     expect(historyLines(log, EVIDENCE_KEPT)).toEqual(historyLines(log));
-    const other = listed([failed("/data/runs/books-2/run-1"), failed("/data/runs/books")]);
+    // Another stream, the folder of all the runs, runs whose names go on, and a run and a round made after the removal.
+    const others = ["/data/runs/books-2/run-1", RUNS, `${RUNS}/run-3`];
+    const goingOn = ["0", "b", "B", "_b", "-b"].map((more) => `${RUNS}/run-1${more}`);
+    const other = listed([
+      ...[...others, ...goingOn].map((folder) => failed(folder)),
+      { ...gate, detail: `Its folder is ${ROUNDS}/round-9/1-lint.` },
+    ]);
     expect(historyLines(other, removed(30))).toEqual(historyLines(other));
   });
 });

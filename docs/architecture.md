@@ -754,10 +754,12 @@ A stream keeps its workspace and its branch while it has work ahead of it, and w
 since it may be taken up again. Once it is in the trunk it gives both back, with the copy that its
 gates read: what is left of it is its events, the evidence of its gates and the reports of its runs.
 Those are folders of the data folder, `runs/<stream>` and `evidence/<stream>`, and the port `Leftovers`
-can remove them for good, keeping in `removed/<stream>.json` the record that it did and after how many
-days: they are moved first to `removing`, where nothing looks for work under way, and deleted there.
-The record is written first, and while any of those folders is left the removal is still to be
-finished: a boros that died in the middle of it finishes it at its next pass, with the days of the record.
+can remove them for good, keeping in `removed/<stream>.json` the record of each removal: after how many
+days, and which folders of runs and of rounds it took. They are moved first to `removing`, where nothing
+looks for work under way, and deleted there. The record is written first, and while any folder that it
+took is left the removal is still to be finished: a boros that died in the middle of it finishes it at
+its next pass, with the days of the record. A cancelled stream that is taken up again after a removal
+makes new folders, which no removal took: they are kept, and a later removal takes them with its own days.
 
 A stream that has been parked for more than `workspaces.shelveAfterDays` of the policy, three unless
 told otherwise and never when it says zero, has its workspace shelved by a boros that serves, while
@@ -772,9 +774,9 @@ when it says zero. A stream parked for any other reason, under way or inconsiste
 one with work still under way, which boros says as a trouble. A boros that serves does it in the idle
 moments of the work, in a pass over the projects at most once a day and a few streams at each moment,
 so that the work goes on between them. The event log is never touched: it stays the record.
-`boros history` of such a stream still tells every event of its log, and a line that names one of
-those folders, as the reason of a run or a gate that ended without saying how does, says that the
-evidence was removed after the days that the record holds, not those of the policy of today.
+`boros history` of such a stream still tells every event of its log, and a line that names a folder
+that a removal took, as the reason of a run or a gate that ended without saying how does, says that the
+evidence was removed after the days of that removal in the record, not those of the policy of today.
 
 `docs/adr/0016-the-store-may-be-on-another-machine.md` has the reasons, and what is not built.
 

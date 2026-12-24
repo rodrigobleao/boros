@@ -106,7 +106,7 @@ describe("the history of a stream, asked of the command line", () => {
   );
 
   it(
-    "of a stream whose evidence was removed shows every event, and says it where a line points at a folder of the stream",
+    "of a stream whose evidence was removed shows every event, and says it where a line points at a folder that the removal took",
     async () => {
       startInstallation(installed);
       // The data folder is named whole, as the folders that the log names were.
@@ -117,6 +117,8 @@ describe("the history of a stream, asked of the command line", () => {
       const gates = new CommandGates(join(installed.dataDir, EVIDENCE_FOLDER));
       const run = runtime.folderOf({ stream: STREAM, id: EffectIdSchema.parse("run-1") });
       const gate = join(gates.folderOf({ stream: STREAM, id: EffectIdSchema.parse("round-1") }), "1-check");
+      // A run that the stream makes once it is taken up again, after the removal.
+      const later = runtime.folderOf({ stream: STREAM, id: EffectIdSchema.parse("run-2") });
       for (const dir of [run, gate]) mkdirSync(dir, { recursive: true });
       const store = new SqliteStore(join(installed.dataDir, DATABASE_FILE));
       const log = listed([
@@ -124,6 +126,7 @@ describe("the history of a stream, asked of the command line", () => {
         { type: "RunFailed", step: 0, attempt: 1, usage: USAGE, why: `No report. Its folder is ${run}.` },
         { type: "GatesFailed", purpose: "step", gate: "check", detail: `Its folder is ${gate}.` },
         { type: "StreamMerged", commit: COMMIT },
+        { type: "RunFailed", step: 0, attempt: 2, usage: USAGE, why: `No report. Its folder is ${later}.` },
       ]);
       await store.transaction((tx) => tx.append(log));
       store.close();
@@ -134,19 +137,23 @@ describe("the history of a stream, asked of the command line", () => {
       // The record holds the days of the policy of the removal, which are not the thirty of this one.
       await leftoversOf(installed.dataDir, runtime, gates).remove(STREAM, 45);
       expect([existsSync(run), existsSync(gate)]).toEqual([false, false]);
+      mkdirSync(later, { recursive: true });
 
       const history = boros("history", STREAM, ...data);
       expect(history.status).toBe(EXIT_OK);
       expect(history.stderr).toBe("");
       const removed = "  (the evidence was removed after 45 days)";
-      expect(before).toHaveLength(5);
+      expect(before).toHaveLength(6);
       expect(history.stdout.trimEnd().split("\n")).toEqual([
         before[0],
         `${before[1]}${removed}`,
         before[2],
         `  Its folder is ${gate}.${removed}`,
         before[4],
+        before[5],
       ]);
+      expect(before[5]).toContain(later);
+      expect(existsSync(later)).toBe(true);
     },
     TIMEOUT_MS,
   );

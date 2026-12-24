@@ -6,7 +6,10 @@ export type LeftoversUnderTest = {
   readonly leftovers: Leftovers;
   /** What looks for the work under way over the same world. */
   readonly underWay: UnderWay;
-  /** Leaves what a run and a round of gates of the stream leave behind them, as a stream that ended. */
+  /**
+   * Leaves what a run and a round of gates of the stream leave behind them, as a stream that ended.
+   * Each time it is a new run and a new round, as the stream that is taken up again makes.
+   */
   leave(stream: StreamId): Promise<void>;
   /** Whether anything that the stream left is still there, wherever it is. */
   holds(stream: StreamId): Promise<boolean>;
@@ -72,6 +75,30 @@ export function describeLeftovers(
       await leftovers.remove(stream, 90);
       expect(await holds(stream)).toBe(false);
       expect(await leftovers.statusOf(stream)).toEqual(removedAfter(7));
+    });
+
+    it("keeps what a stream left after it was removed, as one taken up again leaves it, until a removal takes it with days of its own", async () => {
+      const { leftovers, leave, holds, again } = await make();
+      const stream = fresh();
+      await leave(stream);
+      await leftovers.remove(stream, 30);
+      await leave(stream);
+
+      expect(await holds(stream)).toBe(true);
+      expect(await leftovers.statusOf(stream)).toEqual(KEPT);
+      expect(await (await again()).statusOf(stream)).toEqual(KEPT);
+      await leftovers.remove(stream, 60);
+      expect(await holds(stream)).toBe(false);
+      expect(await leftovers.statusOf(stream)).toEqual(removedAfter(60));
+    });
+
+    it("says nothing was removed of a stream that left nothing and whose removal was never asked", async () => {
+      const { leftovers, holds, again } = await make();
+      const stream = fresh();
+
+      expect(await holds(stream)).toBe(false);
+      expect(await leftovers.statusOf(stream)).toEqual(KEPT);
+      expect(await (await again()).statusOf(stream)).toEqual(KEPT);
     });
 
     it("may be asked of a stream that left nothing, and says then that it was removed", async () => {

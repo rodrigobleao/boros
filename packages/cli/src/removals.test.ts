@@ -171,7 +171,8 @@ describe("the passes over what the streams that ended left", () => {
     // its place, and the runs of the second moved aside.
     mkdirSync(join(dataDir, "removed"), { recursive: true });
     for (const stream of [first, second]) {
-      writeFileSync(join(dataDir, "removed", `${stream}.json`), JSON.stringify({ afterDays: 45 }));
+      const removal = { afterDays: 45, runs: [RUN], rounds: [ROUND] };
+      writeFileSync(join(dataDir, "removed", `${stream}.json`), JSON.stringify({ removals: [removal] }));
     }
     mkdirSync(join(dataDir, "removing"), { recursive: true });
     renameSync(join(dataDir, "runs", `${second}`), join(dataDir, "removing", `${second}`));

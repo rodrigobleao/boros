@@ -333,7 +333,9 @@ export interface UnderWay {
 /**
  * What became of the folders that the runs and the gates of a stream left: kept, or removed after so
  * many days. A removal that began and was cut short is `removing`, with the days of its record: some
- * of it may be gone already, and only a removal asked again finishes it.
+ * of it may be gone already, and only a removal asked again finishes it. What a stream leaves after a
+ * removal, once it is taken up again, is no part of that removal: the stream is `kept` until a removal
+ * takes that too.
  */
 export type LeftoversStatus =
   | { readonly status: "kept" }
@@ -350,6 +352,7 @@ export interface Leftovers {
    * that it was removed after `afterDays`. It may be asked twice, of a stream that left nothing, and
    * after a process that died halfway through it: it then finishes what was begun, and the record of
    * the first time stays. While it is cut short, nothing of the stream may look like work under way.
+   * What the stream left after an earlier removal is removed with days of its own.
    */
   remove(stream: StreamId, afterDays: number): Promise<void>;
   /** Whether what the stream left was removed, or its removal is still to be finished, and after how many days. It changes nothing. */
