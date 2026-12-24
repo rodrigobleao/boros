@@ -1,0 +1,15 @@
+{
+  "name": "@boros/sweep",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Takes the comments out of a package, applies a reviewed table of names, and proves that nothing else changed.",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@boros/verify": "workspace:*",
+    "typescript": "7.1.2",
+    "zod": "4.6.7"
+  }
+}

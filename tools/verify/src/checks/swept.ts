@@ -6,6 +6,10 @@ export type SweepOfPrefix = Readonly<{ prefix: string; swept: boolean }>;
 
 export const SWEEP_OF_EACH_PLANNED_PREFIX: readonly SweepOfPrefix[] = [
   {
+    prefix: "tools/sweep/",
+    swept: false,
+  },
+  {
     prefix: "tools/verify/",
     swept: false,
   },
