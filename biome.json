@@ -37,6 +37,8 @@
             "maxAllowedComplexity": 15
           }
         },
+        "noUselessCatch": "error",
+        "noUselessTernary": "error",
         "useLiteralKeys": "off"
       },
       "correctness": {
@@ -65,10 +67,14 @@
           }
         },
         "useImportType": "error",
-        "useSingleVarDeclarator": "error"
+        "useNodejsImportProtocol": "error",
+        "useSingleVarDeclarator": "error",
+        "useTemplate": "error"
       },
       "suspicious": {
-        "noExplicitAny": "error"
+        "noExplicitAny": "error",
+        "noFocusedTests": "error",
+        "noSkippedTests": "error"
       },
       "nursery": {
         "noFloatingPromises": "error"

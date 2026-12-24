@@ -12,5 +12,6 @@ export default defineConfig({
     include: ["packages/**/src/**/*.test.ts", "tools/*/src/**/*.test.ts"],
     testTimeout: TEST_TIMEOUT_MS,
     hookTimeout: TEST_TIMEOUT_MS,
+    allowOnly: false,
   },
 });

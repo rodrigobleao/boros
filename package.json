@@ -10,7 +10,7 @@
   },
   "scripts": {
     "verify": "node tools/verify/src/outside-a-run.ts && pnpm run lint && pnpm run typecheck && pnpm run rules && pnpm run test",
-    "lint": "biome ci .",
+    "lint": "biome ci --error-on-warnings .",
     "format": "biome check --write .",
     "typecheck": "pnpm -r run typecheck",
     "rules": "node tools/verify/src/cli.ts",
