@@ -23,7 +23,8 @@ const OWN = StreamIdSchema.parse("improve-note-the-gate");
 
 /** What was measured that the proposal quotes, and the whole fact that it is found in. */
 const QUOTED = "broken, attempts_exhausted";
-const FACT = "parked: broken, attempts_exhausted, 1 time. The last time: The gate check failed.";
+const FACT =
+  "parked: broken, attempts_exhausted, 1 time. The last time: The gate check failed. It reported: exit code 1";
 
 /** The request that the scripted proposer makes: its intent is a plan, which is what the scripted planner reads. */
 const INTENT = JSON.stringify({

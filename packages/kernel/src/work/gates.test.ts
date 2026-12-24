@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PolicySchema } from "../policy/policy.ts";
 import { NO_REPLAN_POLICY, TEST_POLICY } from "../testing/arbitraries.ts";
+import { filled } from "../testing/limits.ts";
 import {
   addressed,
   approved,
@@ -20,6 +21,9 @@ import {
   told,
 } from "../testing/telling.ts";
 import { apply, askOf, commitNumber } from "../testing/walk.ts";
+import { StreamEventSchema } from "./events.ts";
+import { MAX_SUMMARY_CHARS } from "./plan.ts";
+import { MAX_GATE_DETAIL_CHARS } from "./run.ts";
 
 const REFUSAL = { gate: "tests", detail: "1 failed" };
 
@@ -249,13 +253,26 @@ describe("gates that refuse a stream that was rebased", () => {
       {
         type: "StreamParked",
         reason: "broken_after_rebase",
-        detail: "The gate tests refused the stream once it was put on top of the trunk.",
+        detail:
+          "The gate tests refused the stream once it was put on top of the trunk. It reported: 1 failed",
       },
     ]);
     expect(turn.after).toMatchObject({
       status: "parked",
       at: { status: "reverifying", feedback: { kind: "broken_after_rebase", ...REFUSAL } },
     });
+  });
+
+  it("park it with the start of what the gate printed, cut to what an event holds", () => {
+    const printed = filled("Survived: src/price.ts:12 condition turned around.", MAX_GATE_DETAIL_CHARS);
+    const loud = { ...refusedForCertain, outcome: { ...refusedForCertain.outcome, detail: printed } };
+    const turn = told(oneAttempt, reverifying(oneAttempt), loud);
+    const parked = turn.events.find((event) => event.type === "StreamParked");
+    expect(parked).toMatchObject({ reason: "broken_after_rebase" });
+    const detail = parked?.type === "StreamParked" ? parked.detail : "";
+    expect(detail).toContain("It reported: Survived: src/price.ts:12");
+    expect(detail.length).toBeLessThanOrEqual(MAX_SUMMARY_CHARS);
+    for (const event of turn.events) expect(StreamEventSchema.parse(event)).toEqual(event);
   });
 
   it("are doubted anew after each rebase", () => {

@@ -15,22 +15,39 @@ const CONFLICT = "The stream changes the same lines as a commit that entered the
 /** Said before the first problem of a review, in why a stream is parked for its reviews. */
 const STILL_FINDS = "The review still finds problems. The first one: ";
 
+/** Said before what a gate reported, so that whoever reads the park sees what refused it without the history. */
+const IT_REPORTED = " It reported: ";
+
+/**
+ * The sentence that names the gate, then the start of what it reported when it reported anything.
+ * What a gate prints spans lines, and a park is read on one: the status of a stream, a line of its history.
+ */
+function refusal(sentence: string, detail: string): string {
+  const reported = detail.replaceAll(/\s+/g, " ").trim();
+  if (reported === "") return sentence;
+  return `${sentence}${IT_REPORTED}${reported}`.slice(0, MAX_SUMMARY_CHARS);
+}
+
 /**
  * What was wrong, in one sentence, for whoever reads why a stream is parked. It is the detail of an
- * event, which holds less than a problem of a review may be long, so the end of a long one is left out.
+ * event, which holds less than a problem of a review or what a gate printed may be long, so the end
+ * of a long one is left out.
  */
 export function failureOf(feedback: Feedback): string {
   switch (feedback.kind) {
     case "run_failed":
       return feedback.why;
     case "gate_failed":
-      return `The gate ${feedback.gate} failed.`;
+      return refusal(`The gate ${feedback.gate} failed.`, feedback.detail);
     case "review_rejected":
       return `${STILL_FINDS}${feedback.findings[0]?.problem ?? ""}`.slice(0, MAX_SUMMARY_CHARS);
     case "conflict":
       return CONFLICT;
     case "broken_after_rebase":
-      return `The gate ${feedback.gate} refused the stream once it was put on top of the trunk.`;
+      return refusal(
+        `The gate ${feedback.gate} refused the stream once it was put on top of the trunk.`,
+        feedback.detail,
+      );
   }
 }
 

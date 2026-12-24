@@ -67,7 +67,7 @@ describe("a scripted request, with real git, a real database and a real gate", (
     // By default what is left is planned again, and the runtime of these tests has no new plan to give.
     expect(lines).toEqual([
       expect.stringMatching(
-        /^broken {2}parked: attempts_exhausted\. A new plan of what was left was asked for, and none came\. The gate check failed\. {2}\(3 sessions, /,
+        /^broken {2}parked: attempts_exhausted\. A new plan of what was left was asked for, and none came\. The gate check failed\. It reported: exit code 1 {2}\(3 sessions, /,
       ),
     ]);
     expect(await commitAt(installed.project.repository, "main")).toBe(trunkBefore);

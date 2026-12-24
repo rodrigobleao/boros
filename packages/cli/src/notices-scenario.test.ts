@@ -81,7 +81,7 @@ describe("a project that names where to be told", () => {
     expect(notices.find((notice) => notice.stream === "broken")).toMatchObject({
       ending: "parked",
       reason: "attempts_exhausted",
-      detail: "The gate check failed.",
+      detail: "The gate check failed. It reported: exit code 1",
     });
   });
 });

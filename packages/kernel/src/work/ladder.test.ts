@@ -155,7 +155,11 @@ describe("the event that takes a rung", () => {
       { type: "StreamParked", reason: "attempts_exhausted", detail: "it does not build" },
     ]);
     expect(climb(spent(), 0, NO_RUNG, REFUSED)).toEqual([
-      { type: "StreamParked", reason: "attempts_exhausted", detail: "The gate tests failed." },
+      {
+        type: "StreamParked",
+        reason: "attempts_exhausted",
+        detail: "The gate tests failed. It reported: 1 failed",
+      },
     ]);
     expect(climb(spent({ allSealed: true }), 0, NO_RUNG, CLASHED)).toEqual([
       {

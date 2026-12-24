@@ -36,7 +36,12 @@ describe("the end of a stream", () => {
     await runUntilIdle(app);
 
     expect(app.world.notices).toMatchObject([
-      { ending: "parked", reason: "attempts_exhausted", detail: "The gate tests failed.", sessions: 2 },
+      {
+        ending: "parked",
+        reason: "attempts_exhausted",
+        detail: "The gate tests failed. It reported: expected 2, got 3",
+        sessions: 2,
+      },
     ]);
     expect(app.world.notices[0]).not.toHaveProperty("commit");
   });

@@ -139,7 +139,7 @@ describe("a request that breaks on top of the trunk, the process dying at any ca
       const endings = lines.map((line) => line.replace(/^\w+ {2}/, "").replace(/ {2}\(.*$/, "")).sort();
       expect(endings).toEqual([
         expect.stringMatching(/^merged at [0-9a-f]{10}$/),
-        "parked: broken_after_rebase. The gate check refused the stream once it was put on top of the trunk.",
+        "parked: broken_after_rebase. The gate check refused the stream once it was put on top of the trunk. It reported: exit code 1",
       ]);
     },
   );
