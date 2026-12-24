@@ -79,9 +79,8 @@ events. The linter refuses the rest.
 - An operation of an adapter may run twice after a crash. Make it give the same result when repeated, and
   test it by repeating it.
 - A use case is tested with the process dying before and after every call of every port: see `mortal`.
-- The adapters and the fake of a port pass its suite, in `@boros/application/testing`: `describeWorkStore`,
-  `describeWorkspaces`, `describeInbox`, `describeAgentRuntime`, `describeVendorRuntime`, `describeUnderWay`,
-  `describeRemoteChecks`, `describeGateRunner`, `describeNotifier`, `describeCodeMap`.
+- The adapters and the fake of a port pass its suite, in `@boros/application/testing`. The one list of the
+  ports and their suites is in `docs/architecture.md`, under "Dying at any moment".
 - A test that still passes when the line it covers is wrong proves nothing. A gate, `pnpm mutation`,
   makes a wrong change to each line you changed, one at a time (a condition turned around, a line or a
   field left out, a limit moved by one, a text cut), and refuses the work unless a test of the package

@@ -86,7 +86,9 @@ last three hold something the code does not, and that thing is moved first.
    (`describeWorkStore`, `describeWorkspaces` and the others in `@boros/application/testing`). If
    the case is missing, add it there, where the adapter and the fake both have to pass it.
 6. **It records a design decision.** One sentence in `docs/architecture.md`, where the part is
-   described. A decision that is hard to reverse already has a record in `docs/adr`.
+   described. Write it on a line of its own, as a sentence, an item or a paragraph of its own, never
+   as a clause in the middle of a list item that another change may be editing: the map says why at
+   its head. A decision that is hard to reverse already has a record in `docs/adr`.
 
 An example of kind 4. The workspace adapter puts the commits of a stream on a new trunk without
 `git rebase`, and a long comment says why: a `git rebase` keeps working in the folder after the

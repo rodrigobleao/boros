@@ -1,7 +1,11 @@
 # Architecture map
 
-This is the map. It says where things live and which way dependencies point. The reasons are in
-`docs/adr`.
+This is the map.
+It says where things live and which way dependencies point.
+The reasons are in `docs/adr`.
+
+Many changes correct this file at once, so it holds one sentence a line, an empty line between two items of a list, and every list as a list: two changes then meet only where they change the same sentence or item.
+What a change adds is a sentence, an item or a paragraph of its own, never a clause in the middle of a sentence or an item that another change may be editing.
 
 ## Layers
 
@@ -34,24 +38,30 @@ Dependencies point inward.
 | Adapter     | The ports it implements, and its own vendor |
 | Entry point | Everything. It is the only place that wires |
 
-The linter enforces the first two lines. The other two are held by what each package may depend on.
+The linter enforces the first two lines.
+The other two are held by what each package may depend on.
 
 ## What the kernel may not do
 
-It may not read the clock, the environment or randomness, and it may not log, schedule or do I/O. It takes
-those values as parameters, and it returns values and events. This is what makes four things true:
+It may not read the clock, the environment or randomness, and it may not log, schedule or do I/O.
+It takes those values as parameters, and it returns values and events.
+This is what makes four things true:
 
-- A test passes values and checks values. Nothing needs to be set up.
+- A test passes values and checks values.
+  Nothing needs to be set up.
+
 - The compiler demands that every pair of state and event is handled.
+
 - The event log is the complete history of every decision.
+
 - After a crash, replaying the events rebuilds the state.
 
 ## Commands and events
 
-Every command and every event carries an envelope: the organization, the project and the actor, plus an
-id and an instant. An event copies the organization, project and actor of the command that caused it, so
-work can never cross from one organization to another. One user alone is the particular case of an
-organization with one member. There are not two code paths.
+Every command and every event carries an envelope: the organization, the project and the actor, plus an id and an instant.
+An event copies the organization, project and actor of the command that caused it, so work can never cross from one organization to another.
+One user alone is the particular case of an organization with one member.
+There are not two code paths.
 
 See `packages/kernel/src/envelope`.
 
@@ -65,12 +75,13 @@ See `packages/kernel/src/envelope`.
 | Skills           | How to plan, implement, review and diagnose               | Short documents with typed output   |
 | Decision records | Why a hard-to-reverse choice was made                     | Markdown, at most 25                |
 
-A decision record is not behavior. If someone must read one to know how the system acts, code or policy is
-missing.
+A decision record is not behavior.
+If someone must read one to know how the system acts, code or policy is missing.
 
 ## The three homes of a value
 
-No value sits loose in the logic. Who changes the value decides where it lives.
+No value sits loose in the logic.
+Who changes the value decides where it lives.
 
 | Home             | Holds                                        | Changed by                    |
 | ---------------- | -------------------------------------------- | ----------------------------- |
@@ -78,8 +89,7 @@ No value sits loose in the logic. Who changes the value decides where it lives.
 | Module constants | Engineering decisions: timeouts, batch sizes | A programmer, by pull request |
 | Shared constants | Units, event names, error codes              | A programmer, rarely          |
 
-A module constant is `UPPER_SNAKE_CASE`, at the top of the file or in the module's `constants.ts`, with the
-unit in the name and one line saying why this value.
+A module constant is `UPPER_SNAKE_CASE`, at the top of the file or in the module's `constants.ts`, with the unit in the name and one line saying why this value.
 
 ## Packages
 
@@ -106,64 +116,70 @@ unit in the name and one line saying why this value.
 
 ## Who may ask
 
-boros has one owner. The command line belongs to whoever can run it on the machine. The API takes a
-token, and whoever holds one that works may do everything the API does.
+boros has one owner.
+The command line belongs to whoever can run it on the machine.
+The API takes a token, and whoever holds one that works may do everything the API does.
 
-- A token has a name and may stop working at a date. The file of tokens keeps a digest of each, never
-  the token. The name is who the events say asked.
+- A token has a name and may stop working at a date.
+  The file of tokens keeps a digest of each, never the token.
+  The name is who the events say asked.
+
 - A path names a project, and a stream of another project is answered as not found.
+
 - No run holds a token or reaches the API: the sandbox gives a run no network but the hosts of the policy.
 
 `docs/adr/0022-boros-has-one-owner.md` has the reasons, and where the roles that were built are kept.
 
 ## What an entry point does
 
-The command line, the API and the inbox do not write commands, read the store or order the work by
-themselves. They say who asks and of which project, and call the front of the application,
-`packages/application/src/front.ts`. It does four things, and each rule below is written there once.
+The command line, the API and the inbox do not write commands, read the store or order the work by themselves.
+They say who asks and of which project, and call the front of the application, `packages/application/src/front.ts`.
+It does four things, and each rule below is written there once.
 
-- **Ask for work.** A request is the same wherever it is asked: an intent, the steps when whoever asks
-  already knows them, a name for the stream, and up to which tier its change enters the trunk by
-  itself, `autonomy`, which the policy says when the request does not. It gets its envelope and
-  becomes a command there. With
-  a key from whoever asks, the same request sent twice is one command to one stream. The API has such
-  a key, in a header, and the command line has none.
-- **Tell a stream.** Cancel, resume and authorize reach a stream of the project of whoever asks. A
-  stream of another project, or one that does not exist, is not found, and nothing is recorded.
-- **Read.** One stream of a project or all of them, each with its events, its state, its sessions and
-  what they consumed, and the report and the summary of a project. A number of days is counted back
-  from now in one place. Beside it, in files of their own: the streams of a project with the cursor to
-  follow them from and the events after a cursor (`follow.ts`), the title of a stream and who asked
-  (`label.ts`), what is shown of a project (`outline.ts`), what this boros is and how its work stands
-  (`service.ts`), and the quota of the runtimes, behind a port (`quota.ts`).
-- **Work until told to stop.** boros ends what a boros that died left under way, then the entry point
-  reads what is asked outside and opens its door, and then boros works until nothing is left to do
-  now, waits, and works again. The application has no timer: the entry point hands it the wait, and
-  the wait says when to stop. `boros run` stops the first time nothing is left to do, `boros run --wait`
-  sleeps until a runtime on hold takes work again or an effect that failed is tried again, and
-  `boros serve` waits for that or for something new, until it is closed. A timer is handed at most
-  `MAX_TIMER_DELAY_MS`, 24 days, since Node fires a longer one at once: a wait that wakes early
-  finds nothing due and waits again. A hold lasts until the
-  instant the runtime gave, but never longer than the longest hold of the policy, sixty minutes by
-  default, since a limit may be lifted before that instant. The work that waited then asks the
-  runtime again, and is put off again, with no attempt spent, while the runtime still refuses.
+- **Ask for work.**
+  A request is the same wherever it is asked: an intent, the steps when whoever asks already knows them, a name for the stream, and up to which tier its change enters the trunk by itself, `autonomy`, which the policy says when the request does not.
+  It gets its envelope and becomes a command there.
+  With a key from whoever asks, the same request sent twice is one command to one stream.
+  The API has such a key, in a header, and the command line has none.
 
-Work that is asked while other work is under way does not wait for it. The boros that serves raises a
-signal after each command that its API took, after its inbox took a request in, and when the end of
-its log, which it reads every second, has moved: a command of the command line is written to the store
-by a process of its own, which tells the boros that serves nothing else. The work that is under way
-then looks at once at what is new. The effects of one stream are still carried out one after
-the other, in the order they were asked for, and those of different streams at the same time. A
-notice of the end of a stream that waits for its next try is given up once the stream is taken up
-again: told later it would say nothing, and the work that follows does not wait for it. `boros run`
-has no such signal: it looks again each time an effect ends.
+- **Tell a stream.**
+  Cancel, resume and authorize reach a stream of the project of whoever asks.
+  A stream of another project, or one that does not exist, is not found, and nothing is recorded.
+
+- **Read.**
+  One stream of a project or all of them, each with its events, its state, its sessions and what they consumed, and the report and the summary of a project.
+  A number of days is counted back from now in one place.
+  Beside it, in files of their own:
+  - the streams of a project with the cursor to follow them from and the events after a cursor (`follow.ts`)
+
+  - the title of a stream and who asked (`label.ts`)
+
+  - what is shown of a project (`outline.ts`)
+
+  - the quota of the runtimes, behind a port (`quota.ts`)
+
+  - what this boros is and how its work stands (`service.ts`)
+
+- **Work until told to stop.**
+  boros ends what a boros that died left under way, then the entry point reads what is asked outside and opens its door, and then boros works until nothing is left to do now, waits, and works again.
+  The application has no timer: the entry point hands it the wait, and the wait says when to stop.
+  `boros run` stops the first time nothing is left to do, `boros run --wait` sleeps until a runtime on hold takes work again or an effect that failed is tried again, and `boros serve` waits for that or for something new, until it is closed.
+  A timer is handed at most `MAX_TIMER_DELAY_MS`, 24 days, since Node fires a longer one at once: a wait that wakes early finds nothing due and waits again.
+  A hold lasts until the instant the runtime gave, but never longer than the longest hold of the policy, sixty minutes by default, since a limit may be lifted before that instant.
+  The work that waited then asks the runtime again, and is put off again, with no attempt spent, while the runtime still refuses.
+
+Work that is asked while other work is under way does not wait for it.
+The boros that serves raises a signal after each command that its API took, after its inbox took a request in, and when the end of its log, which it reads every second, has moved: a command of the command line is written to the store by a process of its own, which tells the boros that serves nothing else.
+The work that is under way then looks at once at what is new.
+The effects of one stream are still carried out one after the other, in the order they were asked for, and those of different streams at the same time.
+A notice of the end of a stream that waits for its next try is given up once the stream is taken up again: told later it would say nothing, and the work that follows does not wait for it.
+`boros run` has no such signal: it looks again each time an effect ends.
 
 ## The API
 
-Every path is under `/v1`, takes the token in the `Authorization` header, and answers JSON. The list of
-routes in `packages/api/src/routes.ts` is what the server answers from and what `/v1/openapi.json`
-describes, so the document says nothing that the server does not do. A handler reads and writes nothing
-by itself: it calls the front of the application.
+Every path is under `/v1`, takes the token in the `Authorization` header, and answers JSON.
+The list of routes in `packages/api/src/routes.ts` is what the server answers from and what `/v1/openapi.json` describes, so the document says nothing that the server does not do.
+A handler reads and writes nothing by itself: it calls the front of the application.
 
 | Route                                                     | What it answers                                                          |
 | --------------------------------------------------------- | ------------------------------------------------------------------------ |
@@ -178,640 +194,631 @@ by itself: it calls the front of the application.
 | `POST .../streams/{stream}/cancel`, `resume`, `authorize` | The three orders, each answering the stream as it is afterwards          |
 | `GET /projects/{project}/report`, `summary`               | How the work went, and what happened over the last days                  |
 
-- **What is shown of a project** is its name, its organization, its trunk, the names of its gates,
-  whether it follows a remote and tells the end of a stream somewhere, and where its issues, its checks
-  and its pull requests are when it names them. Nothing of the machine leaves: no folder, no command,
-  no variable, no address that takes a secret, no program that hands one over, and no name of who may
-  ask in issues.
-- **A card** is a stream of the list: a title, which is the first line of what was asked, who asked,
-  which is a person or boros itself, its status with its step and its attempt, why it is parked and
-  where it stopped, what it consumed, and when it began and last moved. boros may come to say a status
-  that a client does not know, and a client shows it as it is.
-- **A card says where its stream is seen outside boros,** in two parts that are there only when the
-  log holds them: `record`, where the pull request of the stream is, once one was opened, and
-  `askedIn`, where its issue is, when the work was asked in one. Each is the address of a page as the
-  forge gave it, with the number it has there when it has one. An address is of the web, `http` or
-  `https`, and of two thousand characters at most: boros makes none from parts, and one that is
-  anything else is not kept. A stream that was asked through the API, of a project with no pull
-  requests, has neither.
-- **A request that cannot be served** is answered with a problem document: a `type` that names the kind
-  of problem and never changes, such as `urn:boros:problem:not-found`, a `title`, the `status` and a
-  `detail`. The `type` is a name to tell the kinds apart by, not an address.
-- **The quota** is read at most once in half a minute for each runtime, since reading it starts the
-  program of the vendor. Readings asked together share one program, and one that the program does not
-  answer in half a minute fails, and that program and everything it started are ended. `/service`
-  counts the streams as the first line of `boros status` does.
+- **What is shown of a project** is:
+  - its name
+
+  - its organization
+
+  - its trunk
+
+  - the names of its gates
+
+  - whether it follows a remote and tells the end of a stream somewhere
+
+  - where its issues, its checks and its pull requests are when it names them
+
+  Nothing of the machine leaves: no folder, no command, no variable, no address that takes a secret, no program that hands one over, and no name of who may ask in issues.
+
+- **A card** is a stream of the list:
+  - a title, which is the first line of what was asked
+
+  - who asked, which is a person or boros itself
+
+  - its status with its step and its attempt
+
+  - why it is parked and where it stopped
+
+  - what it consumed
+
+  - when it began and last moved
+
+  boros may come to say a status that a client does not know, and a client shows it as it is.
+
+- **A card says where its stream is seen outside boros,** in two parts that are there only when the log holds them: `record`, where the pull request of the stream is, once one was opened, and `askedIn`, where its issue is, when the work was asked in one.
+  Each is the address of a page as the forge gave it, with the number it has there when it has one.
+  An address is of the web, `http` or `https`, and of two thousand characters at most: boros makes none from parts, and one that is anything else is not kept.
+  A stream that was asked through the API, of a project with no pull requests, has neither.
+
+- **A request that cannot be served** is answered with a problem document: a `type` that names the kind of problem and never changes, such as `urn:boros:problem:not-found`, a `title`, the `status` and a `detail`.
+  The `type` is a name to tell the kinds apart by, not an address.
+
+- **The quota** is read at most once in half a minute for each runtime, since reading it starts the program of the vendor.
+  Readings asked together share one program, and one that the program does not answer in half a minute fails, and that program and everything it started are ended.
+  `/service` counts the streams as the first line of `boros status` does.
 
 ### The feed
 
-`GET /v1/projects/{project}/feed` answers `text/event-stream`. Every event of the project is one
-message, in the order it was recorded across the streams: `id` is a cursor and `data` is the event as
-the events of a stream give it. A line that starts with a colon is a comment that carries nothing.
+`GET /v1/projects/{project}/feed` answers `text/event-stream`.
+Every event of the project is one message, in the order it was recorded across the streams: `id` is a cursor and `data` is the event as the events of a stream give it.
+A line that starts with a colon is a comment that carries nothing.
 
-- **A cursor is the place of an event in the log.** The store keeps it with the event, so it grows
-  with every event of any project and means the same after boros starts again or is restored from a
-  backup. A client that names one gets what came after it, and then what happens: in the header
-  `Last-Event-ID`, as a client sends when it comes back, or in the address as `?after=`. The header
-  counts when both are there. A client that names none gets only what happens from now on. A cursor
-  after the end of the log is answered 409: the log was put back as it was earlier, and the client
-  reads the streams again.
-- **The store is asked again every half second** when nothing is new, because another process may
-  write to it, such as `boros submit` in a terminal. A reading gives at most two hundred events, and
-  one that came back full is followed by the next at once. A client that reads slower than boros
-  writes is waited for.
-- **A comment is sent when the line opens and after fifteen quiet seconds,** so that a proxy does not
-  cut a line that says nothing.
-- **Sixteen clients may follow at once.** The next is answered 503 with a problem document. A client
-  that goes away frees its place at once. A line ends when its token stops working, when the store
-  cannot be read, and when the server closes, which ends them all.
+- **A cursor is the place of an event in the log.**
+  The store keeps it with the event, so it grows with every event of any project and means the same after boros starts again or is restored from a backup.
+  A client that names one gets what came after it, and then what happens: in the header `Last-Event-ID`, as a client sends when it comes back, or in the address as `?after=`.
+  The header counts when both are there.
+  A client that names none gets only what happens from now on.
+  A cursor after the end of the log is answered 409: the log was put back as it was earlier, and the client reads the streams again.
 
-The token goes in the header here too, and is never taken from the address, where a proxy would log
-it. The `EventSource` of a browser sends no header, so a front reads the feed with `fetch` and a
-reader of the body. The API sends no header that lets a page of another origin call it, sets no
-cookie and keeps no session: a front is served from the same origin as the API, or through a proxy of
-its own that adds the token. A page of any other site that the owner visits then cannot call boros.
+- **The store is asked again every half second** when nothing is new, because another process may write to it, such as `boros submit` in a terminal.
+  A reading gives at most two hundred events, and one that came back full is followed by the next at once.
+  A client that reads slower than boros writes is waited for.
+
+- **A comment is sent when the line opens and after fifteen quiet seconds,** so that a proxy does not cut a line that says nothing.
+
+- **Sixteen clients may follow at once.**
+  The next is answered 503 with a problem document.
+  A client that goes away frees its place at once.
+  A line ends when its token stops working, when the store cannot be read, and when the server closes, which ends them all.
+
+The token goes in the header here too, and is never taken from the address, where a proxy would log it.
+The `EventSource` of a browser sends no header, so a front reads the feed with `fetch` and a reader of the body.
+The API sends no header that lets a page of another origin call it, sets no cookie and keeps no session: a front is served from the same origin as the API, or through a proxy of its own that adds the token.
+A page of any other site that the owner visits then cannot call boros.
 
 ### For whoever builds a front
 
-- **To draw the board,** call `GET /v1/service` and `GET /v1/projects` once, and
-  `GET /v1/projects/{project}/streams` for each project: every stream comes as a card, with a `cursor`.
-  A card links to its pull request by `record.address` and to its issue by `askedIn.address`, when
-  it has them.
-- **To follow it live,** open `GET /v1/projects/{project}/feed?after=<that cursor>` with `fetch`. For
-  each message, read again the card of `meta.stream`, and keep the `id`: when the line ends, open it
-  again with that id in `Last-Event-ID`. Nothing is missed and an event may come twice.
-- **To ask and to steer,** `POST` a request or an order with an `Idempotency-Key` header of your own,
-  so that sending it twice is taking it once, and tell the kinds of refusal apart by `type`.
+- **To draw the board,** call `GET /v1/service` and `GET /v1/projects` once, and `GET /v1/projects/{project}/streams` for each project: every stream comes as a card, with a `cursor`.
+  A card links to its pull request by `record.address` and to its issue by `askedIn.address`, when it has them.
+
+- **To follow it live,** open `GET /v1/projects/{project}/feed?after=<that cursor>` with `fetch`.
+  For each message, read again the card of `meta.stream`, and keep the `id`: when the line ends, open it again with that id in `Last-Event-ID`.
+  Nothing is missed and an event may come twice.
+
+- **To ask and to steer,** `POST` a request or an order with an `Idempotency-Key` header of your own, so that sending it twice is taking it once, and tell the kinds of refusal apart by `type`.
 
 ## The life of a request
 
-A request says what is wanted. It is asked on the command line, through the API, or in an issue of
-the repository of its project. It may bring the steps to carry it out. When it brings none, a planner
-reads the repository and writes them, together with what it took for granted where the request did not
-say. Nobody is asked: the assumptions are recorded with the plan.
+A request says what is wanted.
+It is asked on the command line, through the API, or in an issue of the repository of its project.
+It may bring the steps to carry it out.
+When it brings none, a planner reads the repository and writes them, together with what it took for granted where the request did not say.
+Nobody is asked: the assumptions are recorded with the plan.
 
-A project may ask for a map, with `codeMap` in its file. Then the planner is given, in what it is
-told, a short text that a program makes at that moment from the files that git tracks in the
-workspace: the modules of the project, which are its packages and its top folders, the files of each
-with their number of lines, and the names that the TypeScript and JavaScript files export. No model
-makes it, and the same files give the same text. It has a size that it never passes. What does not
-fit is left out in a fixed order, first the names and then the files of the modules with the fewest
-lines, and the text says what is missing. At a size too small for that, it says only that it was
-cut, and at one too small even for a word of it, the map is empty, which the planner reads as none. The map is behind a port of its own, with one adapter. A
-map that cannot be made stops nothing: the planner goes without it, and boros says why on its error
-output.
+A project may ask for a map, with `codeMap` in its file.
+Then the planner is given, in what it is told, a short text that a program makes at that moment from the files that git tracks in the workspace: the modules of the project, which are its packages and its top folders, the files of each with their number of lines, and the names that the TypeScript and JavaScript files export.
+No model makes it, and the same files give the same text.
+It has a size that it never passes.
+What does not fit is left out in a fixed order, first the names and then the files of the modules with the fewest lines, and the text says what is missing.
+At a size too small for that, it says only that it was cut, and at one too small even for a word of it, the map is empty, which the planner reads as none.
+The map is behind a port of its own, with one adapter.
+A map that cannot be made stops nothing: the planner goes without it, and boros says why on its error output.
 
-1. A command is recorded. In the same transaction, the rules of the stream decide which events happen,
-   and each event that needs the outside world leaves an effect to carry out.
+1. A command is recorded.
+   In the same transaction, the rules of the stream decide which events happen, and each event that needs the outside world leaves an effect to carry out.
+
 2. The dispatcher takes the oldest pending effect of each stream and carries it out through a port:
-   plan the work, run the step in a workspace, run the gates, have a failing step diagnosed or
-   planned again, commit, list what changed, have it reviewed, or move the trunk.
-3. The answer comes back as a report, which is a command like any other. It names the ask it answers,
-   and the report and the completion of the effect are recorded together.
-4. The scheduler starts the oldest streams that wait for a start, within what the policy allows and on
-   a runtime that takes work: the planning of a stream that has no plan, or the next step of one that
-   has.
+   - plan the work
 
-5. When a stream is over, in the trunk or parked, that is announced: a notice goes to the address that
-   the project names, as JSON or as a chat message, signed, with what was asked, how it ended and what
-   it consumed. It is the one effect that nothing answers. boros asks nobody anything, so this is how
-   its owner hears of the work.
+   - run the step in a workspace
 
-Gates that refuse the work are asked again on the same work before the refusal counts, as many times
-as the policy says: once, unless it says otherwise. A check that fails now and then is not the work
-being wrong, and it should cost a stream neither an attempt nor, after a rebase, its place in the
-trunk. A refusal that did not repeat stays in the log with what the check printed, is counted by the
-report, and is shown to whoever reviews the change, who judges whether the change is behind it.
+   - run the gates
+
+   - have a failing step diagnosed or planned again
+
+   - commit
+
+   - list what changed
+
+   - have it reviewed
+
+   - move the trunk
+
+3. The answer comes back as a report, which is a command like any other.
+   It names the ask it answers, and the report and the completion of the effect are recorded together.
+
+4. The scheduler starts the oldest streams that wait for a start, within what the policy allows and on a runtime that takes work: the planning of a stream that has no plan, or the next step of one that has.
+
+5. When a stream is over, in the trunk or parked, that is announced: a notice goes to the address that the project names, as JSON or as a chat message, signed, with what was asked, how it ended and what it consumed.
+   It is the one effect that nothing answers.
+   boros asks nobody anything, so this is how its owner hears of the work.
+
+Gates that refuse the work are asked again on the same work before the refusal counts, as many times as the policy says: once, unless it says otherwise.
+A check that fails now and then is not the work being wrong, and it should cost a stream neither an attempt nor, after a rebase, its place in the trunk.
+A refusal that did not repeat stays in the log with what the check printed, is counted by the report, and is shown to whoever reviews the change, who judges whether the change is behind it.
 
 ## A step that keeps failing
 
-A step whose run gives up, or whose work the gates refuse, climbs a ladder. One function of the kernel
-says what comes next, in an order that is fixed and that no model chooses, and a rung that the policy
-does not name is skipped.
+A step whose run gives up, or whose work the gates refuse, climbs a ladder.
+One function of the kernel says what comes next, in an order that is fixed and that no model chooses, and a rung that the policy does not name is skipped.
 
-1. The same hands try again, in the folder that holds the work, told what was wrong: as many attempts
-   as `maxAttemptsPerStep` says.
-2. `routes.diagnose` says why the step keeps failing. It reads the folder as the last attempt left it
-   and may write nothing, and answers with a cause, what shows it and an advice. It is told that the
-   work it reads is put aside afterwards and what a run may do, so that its advice stands without
-   that work and asks for nothing a run cannot do. The stream is `diagnosing` meanwhile. A diagnosis
-   that fails is recorded, and the step goes on without one.
-3. `routes.rescue`, the strongest model, starts the step again from the last commit that passed, in a
-   clean folder, told the last failure and the diagnosis.
-4. Each route of `routes.compete`, at most three, does the same in turn, told the diagnosis and
-   nothing of what the others did. The first whose work passes the gates goes on, and the others never
-   run. Whoever finished the step keeps the stream for the steps that follow.
-5. The planner plans again what is left: steps that take the place of the step that failed and of
-   every step after it. The stream is `replanning` meanwhile. The steps that are sealed stay, and the
-   first new step has every rung once more. `replan.times` says how many times, one or none.
+1. The same hands try again, in the folder that holds the work, told what was wrong: as many attempts as `maxAttemptsPerStep` says.
 
-Whoever starts the step again, and whoever plans it again, is told what the gates answered to the
-earlier tries: each distinct refusal once, the gate and the end of what it printed, the latest when
-there are many. They are read from the log of the stream when the brief is made. Nothing of the work
-of the earlier tries is told with them: what an attempt wrote, did or reported stays its own.
+2. `routes.diagnose` says why the step keeps failing.
+   It reads the folder as the last attempt left it and may write nothing, and answers with a cause, what shows it and an advice.
+   It is told that the work it reads is put aside afterwards and what a run may do, so that its advice stands without that work and asks for nothing a run cannot do.
+   The stream is `diagnosing` meanwhile.
+   A diagnosis that fails is recorded, and the step goes on without one.
 
-A run is told that the gates are run for it after it ends, where they can run. A gate that it cannot
-execute in its sandbox does not block it: it finishes the work and says which gate it could not run.
-6. The stream is parked for its attempts. Its sealed steps stay on its branch, and nothing of it
-enters the trunk.
+3. `routes.rescue`, the strongest model, starts the step again from the last commit that passed, in a clean folder, told the last failure and the diagnosis.
 
-A diagnosis and a planning of what is left are sessions like a run: they hold one of the places of the
-policy, count against the budget of the stream, are stopped when the stream is cancelled, and wait
-for their runtime when it is out of quota or could not be opened. The budget is checked before every rung. Taking a parked
-stream up again gives it every rung anew.
+4. Each route of `routes.compete`, at most three, does the same in turn, told the diagnosis and nothing of what the others did.
+   The first whose work passes the gates goes on, and the others never run.
+   Whoever finished the step keeps the stream for the steps that follow.
 
-A change that is committed is not started again. Once every step of a stream was sealed, a review
-that sends the change back, a trunk that took the same lines first, and a trunk that moved under the
-work and broke it, with no clash of lines, leave a commit to repair, in the folder that holds it: such
-a stream has its tries and the rescue, and then it is parked. The last one is told what the gates
-said on top of the trunk, and is parked as `broken_after_rebase` only when no rung is left.
+5. The planner plans again what is left: steps that take the place of the step that failed and of every step after it.
+   The stream is `replanning` meanwhile.
+   The steps that are sealed stay, and the first new step has every rung once more.
+   `replan.times` says how many times, one or none.
 
-`boros report` says how many steps reached each rung and how many it finished, so that a rung that
-solves nothing can be seen and left out of the policy. A diagnosis finishes no step, so it has a
-count of its own: asked, answered, the steps that were finished after one, and those that went on to
-a new plan instead, which the diagnosis did not fail but sent elsewhere. Every contender that
-the policy names has a line, also one that no step reached.
+Whoever starts the step again, and whoever plans it again, is told what the gates answered to the earlier tries: each distinct refusal once, the gate and the end of what it printed, the latest when there are many.
+They are read from the log of the stream when the brief is made.
+Nothing of the work of the earlier tries is told with them: what an attempt wrote, did or reported stays its own.
+
+A run is told that the gates are run for it after it ends, where they can run.
+A gate that it cannot execute in its sandbox does not block it: it finishes the work and says which gate it could not run.
+
+6. The stream is parked for its attempts.
+   Its sealed steps stay on its branch, and nothing of it enters the trunk.
+
+A diagnosis and a planning of what is left are sessions like a run: they hold one of the places of the policy, count against the budget of the stream, are stopped when the stream is cancelled, and wait for their runtime when it is out of quota or could not be opened.
+The budget is checked before every rung.
+Taking a parked stream up again gives it every rung anew.
+
+A change that is committed is not started again.
+Once every step of a stream was sealed, a review that sends the change back, a trunk that took the same lines first, and a trunk that moved under the work and broke it, with no clash of lines, leave a commit to repair, in the folder that holds it: such a stream has its tries and the rescue, and then it is parked.
+The last one is told what the gates said on top of the trunk, and is parked as `broken_after_rebase` only when no rung is left.
+
+`boros report` says how many steps reached each rung and how many it finished, so that a rung that solves nothing can be seen and left out of the policy.
+A diagnosis finishes no step, so it has a count of its own: asked, answered, the steps that were finished after one, and those that went on to a new plan instead, which the diagnosis did not fail but sent elsewhere.
+Every contender that the policy names has a line, also one that no step reached.
 `docs/adr/0024-a-failing-step-climbs-a-fixed-ladder.md` has the reasons.
 
 ## What goes wrong and stops no work
 
-Some things go wrong and stop no work: a notice that nobody received after three tries, which wait
-for each other longer each time, a map that could not be made, a place where work is asked that could
-not be read, a pull request that could not be opened, a stream whose log holds an event that cannot be
-read, a failure of the work of a boros that serves. No stream waits for them and no event tells of
-them, so the application says them through
-a port of their own, `Troubles`. A runtime whose program could not be started, or ended before it
-said anything, is one too: no attempt is spent on it, its runs wait for the interval of the policy as
-for a runtime out of quota, and what the system said is told as a trouble of that runtime until a run
-opens it again. A run whose process is gone without a report is one more: it is started again and
-paid again, and the trouble names the run and its folder. That is said too of a run that `boros stop`
-ended, by the next boros to carry it out. The port tells everything that is wrong with one thing at
-that moment, at every pass, and nothing when all is well with it again. One adapter stands behind it, in the command
-line: it writes each trouble on the error output of boros once for as long as it lasts, and again when
-it was over and came back, as one short line even when it quotes a program that wrote many. It is not a log: what went well, and what boros is doing, are not said there.
+Some things go wrong and stop no work:
+
+- a notice that nobody received after three tries, which wait for each other longer each time
+
+- a map that could not be made
+
+- a place where work is asked that could not be read
+
+- a pull request that could not be opened
+
+- a stream whose log holds an event that cannot be read
+
+- a failure of the work of a boros that serves
+
+No stream waits for them and no event tells of them, so the application says them through a port of their own, `Troubles`.
+A runtime whose program could not be started, or ended before it said anything, is one too: no attempt is spent on it, its runs wait for the interval of the policy as for a runtime out of quota, and what the system said is told as a trouble of that runtime until a run opens it again.
+A run whose process is gone without a report is one more: it is started again and paid again, and the trouble names the run and its folder.
+That is said too of a run that `boros stop` ended, by the next boros to carry it out.
+The port tells everything that is wrong with one thing at that moment, at every pass, and nothing when all is well with it again.
+One adapter stands behind it, in the command line: it writes each trouble on the error output of boros once for as long as it lasts, and again when it was over and came back, as one short line even when it quotes a program that wrote many.
+It is not a log: what went well, and what boros is doing, are not said there.
 
 ## Before the trunk
 
-When the last step of a stream is committed, boros lists what the stream changed and the kernel gives
-the change a risk tier, from the paths and the size, with the rules of the policy.
+When the last step of a stream is committed, boros lists what the stream changed and the kernel gives the change a risk tier, from the paths and the size, with the rules of the policy.
 
 - Below the tier that the policy wants reviewed, the change goes to the trunk on the proof of its gates.
-  A change that changes no file is the exception: it is read whatever its tier and whatever the policy
-  says, because it claims that the trunk already does what was asked, and nothing else checks that.
-  The reviewer is told that the diff is empty and asked only whether the trunk does all of the request:
-  a rejection names, for each part that is not done, the place in the code where it is missing. When
-  it comes back still empty, the whole request is asked about again, and not only what was found.
-  When such a stream reaches the trunk, `boros status`, the notice, the summary and the report say
-  that the request already held and nothing was changed, and not only that it merged. A change that
-  its owner let in and that was then repaired for a trunk that took other work first is read too,
-  whatever its tier: it is no longer the change that was let in.
-- From that tier on, another model reads it first, against the request, the title and the instructions
-  of each step, and what the planner took for granted. The reviewer may change nothing, and only a
-  finding with evidence sends the work back. The fix is read again against those findings, and a
-  review after an approval, as when a clash at the trunk was settled, reads the whole change again.
-  A review whose answer could not be used is asked again, and that reviewer is told why it was refused.
-  After the rounds of the policy the work goes once to the strongest model, and then the stream is
-  parked.
-- What enters the trunk by itself is said before the work, never during it: a request may name the
-  tier with `autonomy`, lower or higher than the policy, and `risk.autonomy` of the policy says it for
-  a request that names none. A change above that is done, read by the reviewer when its tier asks for
-  one, and kept on its branch, and its stream ends parked. Nobody is asked and nothing waits for it:
-  it holds no place, boros never takes it up, what boros measures leaves it out, and a summary tells it
-  for the days it ended in, with the command that lets it in. The owner may let that commit in
-  afterwards, or ask again with a request that names the tier.
-- A change that touches what judges it is at least of the tier that is reviewed: one that changes what
-  decides the checks or the guide for agents, or that takes lines away from a test. The reviewer is told
-  which files those are, and takes no guide from the change it reads.
+  A change that changes no file is the exception: it is read whatever its tier and whatever the policy says, because it claims that the trunk already does what was asked, and nothing else checks that.
+  The reviewer is told that the diff is empty and asked only whether the trunk does all of the request: a rejection names, for each part that is not done, the place in the code where it is missing.
+  When it comes back still empty, the whole request is asked about again, and not only what was found.
+  When such a stream reaches the trunk, `boros status`, the notice, the summary and the report say that the request already held and nothing was changed, and not only that it merged.
+  A change that its owner let in and that was then repaired for a trunk that took other work first is read too, whatever its tier: it is no longer the change that was let in.
 
-`docs/adr/0014-a-change-is-held-to-its-tier.md`,
-`docs/adr/0017-a-stream-can-be-stopped-taken-up-again-and-let-in.md` and
-`docs/adr/0018-a-change-is-not-judged-by-what-it-rewrote.md` have the reasons.
+- From that tier on, another model reads it first, against the request, the title and the instructions of each step, and what the planner took for granted.
+  The reviewer may change nothing, and only a finding with evidence sends the work back.
+  The fix is read again against those findings, and a review after an approval, as when a clash at the trunk was settled, reads the whole change again.
+  A review whose answer could not be used is asked again, and that reviewer is told why it was refused.
+  After the rounds of the policy the work goes once to the strongest model, and then the stream is parked.
+
+- What enters the trunk by itself is said before the work, never during it: a request may name the tier with `autonomy`, lower or higher than the policy, and `risk.autonomy` of the policy says it for a request that names none.
+  A change above that is done, read by the reviewer when its tier asks for one, and kept on its branch, and its stream ends parked.
+  Nobody is asked and nothing waits for it: it holds no place, boros never takes it up, what boros measures leaves it out, and a summary tells it for the days it ended in, with the command that lets it in.
+  The owner may let that commit in afterwards, or ask again with a request that names the tier.
+
+- A change that touches what judges it is at least of the tier that is reviewed: one that changes what decides the checks or the guide for agents, or that takes lines away from a test.
+  The reviewer is told which files those are, and takes no guide from the change it reads.
+
+`docs/adr/0014-a-change-is-held-to-its-tier.md`, `docs/adr/0017-a-stream-can-be-stopped-taken-up-again-and-let-in.md` and `docs/adr/0018-a-change-is-not-judged-by-what-it-rewrote.md` have the reasons.
 
 ## What a round of gates judges
 
-A round of gates judges one candidate. Before anything of the round runs, boros takes what the
-workspace of the stream holds, with what is new and without what is gone or ignored, as a commit on top
-of the last commit of the stream. That commit is part of no branch: the repository keeps it under a
-name of boros's own, one for each stream, and a new one takes the place of the one before.
+A round of gates judges one candidate.
+Before anything of the round runs, boros takes what the workspace of the stream holds, with what is new and without what is gone or ignored, as a commit on top of the last commit of the stream.
+That commit is part of no branch: the repository keeps it under a name of boros's own, one for each stream, and a new one takes the place of the one before.
 
-Everything that the round reads comes from that commit: the patch that the gates are told of, the copy
-of the files for a container, and the commit that goes to the checks at the remote. Sealing the step
-commits that same candidate, and the branch goes to the new commit in one move. So what a gate or a
-setup command writes in the workspace while the round runs is in no commit behind the back of the
-gates. It is no part of the work, and sealing throws it away: after a seal the workspace holds the
-sealed commit and nothing else, besides what the project ignores, such as the packages that were
-installed there. A stream that is put on top of the trunk is cleared the same way first, so the round
-that follows judges the commit that then enters the trunk, and nothing a gate left behind.
+Everything that the round reads comes from that commit: the patch that the gates are told of, the copy of the files for a container, and the commit that goes to the checks at the remote.
+Sealing the step commits that same candidate, and the branch goes to the new commit in one move.
+So what a gate or a setup command writes in the workspace while the round runs is in no commit behind the back of the gates.
+It is no part of the work, and sealing throws it away: after a seal the workspace holds the sealed commit and nothing else, besides what the project ignores, such as the packages that were installed there.
+A stream that is put on top of the trunk is cleared the same way first, so the round that follows judges the commit that then enters the trunk, and nothing a gate left behind.
 
-A round that is asked again after a crash gets the candidate it took before, whatever was written in
-the workspace since: the candidate names its round. A new round takes a new one. The candidate is
-forgotten once its step is sealed, and a stream that reaches the trunk leaves none behind.
+A round that is asked again after a crash gets the candidate it took before, whatever was written in the workspace since: the candidate names its round.
+A new round takes a new one.
+The candidate is forgotten once its step is sealed, and a stream that reaches the trunk leaves none behind.
 
 ## A gate that judges the change
 
-Every gate of a stream is told what the stream changes. The variable `BOROS_PATCH` names a file that
-holds what the candidate of the round changes against where the stream left the trunk: a patch, as
-`git diff` prints one. It is written again for each round of gates. A gate reads it and cannot write
-it, and in a container it is the one thing of the machine that a gate gets besides the files. So a gate
-may judge the lines that changed, and leave the rest of the project alone.
+Every gate of a stream is told what the stream changes.
+The variable `BOROS_PATCH` names a file that holds what the candidate of the round changes against where the stream left the trunk: a patch, as `git diff` prints one.
+It is written again for each round of gates.
+A gate reads it and cannot write it, and in a container it is the one thing of the machine that a gate gets besides the files.
+So a gate may judge the lines that changed, and leave the rest of the project alone.
 
-This repository has such a gate, `pnpm mutation`. The gates before it show that the tests pass. This
-one shows that they would fail if the code were wrong. It makes a wrong change to each line that the
-stream changed, one at a time, in a copy: a condition taken as true or as false, a limit moved by one,
-a statement, an argument, a field or an entry left out, a text cut in half. Each wrong change meets the
-tests of its own package that run its function, and has to make one of them fail.
+This repository has such a gate, `pnpm mutation`.
+The gates before it show that the tests pass.
+This one shows that they would fail if the code were wrong.
+It makes a wrong change to each line that the stream changed, one at a time, in a copy:
 
-The work is refused while one wrong change goes unnoticed, and the refusal names the lines and what
-was done to them. A line that no test can see go wrong says so in a comment right above it,
-`// unobservable:` and the reason. Such a line is not tried and is named in the result. A change may
-excuse one line in ten that way, and whoever reviews it checks the reasons.
+- a condition taken as true or as false
 
-Gates that refuse are asked again before the refusal counts, since a test may fail now and then. A
-project may say that a gate is certain: it answers the same whenever it is asked about the same work.
-The refusal of such a gate counts at once. This one is certain, and takes minutes.
+- a limit moved by one
+
+- a statement, an argument, a field or an entry left out
+
+- a text cut in half
+
+Each wrong change meets the tests of its own package that run its function, and has to make one of them fail.
+
+The work is refused while one wrong change goes unnoticed, and the refusal names the lines and what was done to them.
+A line that no test can see go wrong says so in a comment right above it, `// unobservable:` and the reason.
+Such a line is not tried and is named in the result.
+A change may excuse one line in ten that way, and whoever reviews it checks the reasons.
+
+Gates that refuse are asked again before the refusal counts, since a test may fail now and then.
+A project may say that a gate is certain: it answers the same whenever it is asked about the same work.
+The refusal of such a gate counts at once.
+This one is certain, and takes minutes.
 
 `docs/adr/0020-a-gate-is-told-what-the-stream-changes.md` has the reasons, and what is not built.
 
-The tool is not tied to this repository. It finds where the code and the tests of a project are, or is
-told in a `mutation.json` there, and runs on any project in TypeScript whose tests vitest runs:
-`tools/mutation/README.md` says what a project needs and how to run it there.
+The tool is not tied to this repository.
+It finds where the code and the tests of a project are, or is told in a `mutation.json` there, and runs on any project in TypeScript whose tests vitest runs: `tools/mutation/README.md` says what a project needs and how to run it there.
 
 ## Checks that run where the remote is
 
 A project may name checks at its remote: the workflows that its forge runs on every commit it is sent.
-When the gates of this machine passed, which are the cheap ones, boros takes the candidate of the
-round to a branch of its own at the remote, `boros/checks/` and the name of the stream. Then it waits for the checks of that commit and takes them
-for gates: a check that refuses the work is reported by its name, with where to see it and the end of
-what it printed, and the agent answers it like any gate. A project says which of them are certain.
-The machine that boros runs on is free meanwhile, so streams that work at once do not wait for each
-other's checks.
+When the gates of this machine passed, which are the cheap ones, boros takes the candidate of the round to a branch of its own at the remote, `boros/checks/` and the name of the stream.
+Then it waits for the checks of that commit and takes them for gates: a check that refuses the work is reported by its name, with where to see it and the end of what it printed, and the agent answers it like any gate.
+A project says which of them are certain.
+The machine that boros runs on is free meanwhile, so streams that work at once do not wait for each other's checks.
 
-What goes to the remote is the candidate as it would be in the trunk: put on top of the trunk as the
-remote holds it at that moment, as one commit that is part of no branch here, and that is the same
-commit when it is asked again. So a check that the trunk cured while the stream was at work, or was
-parked, does not refuse the stream for it. When the two changed the same lines the candidate goes as
-it is, and the way into the trunk finds the clash and tells it. The workspace, its branch and the
-candidate that sealing commits are left as they are.
+What goes to the remote is the candidate as it would be in the trunk: put on top of the trunk as the remote holds it at that moment, as one commit that is part of no branch here, and that is the same commit when it is asked again.
+So a check that the trunk cured while the stream was at work, or was parked, does not refuse the stream for it.
+When the two changed the same lines the candidate goes as it is, and the way into the trunk finds the clash and tells it.
+The workspace, its branch and the candidate that sealing commits are left as they are.
 
-A check that did not judge the work is no refusal of the work. The forge ended it, or never ran it: a
-run that was cancelled, one that could not start, an outage of its machines. A stream that was charged
-for it would spend its attempts and its ladder on code that is fine. So when every check has ended,
-boros asks the forge to run such a job again, one at a time, as many times as `reruns` of the project
-says: 2 when left out, 0 to never ask. How many times a check was run is counted from the runs that
-the forge lists, so a boros that died counts the same when it asks again. With no run left, with a
-forge that will not run the job again, or with no check started at all, the judgement fails instead of
-answering: the stream stops with `effect_failed`, which says what happened and which boros takes up
-again by itself, with a new candidate that the forge judges afresh. No attempt of the step is spent.
-The same holds for a check that ran and said it could tell nothing: the mutation job of the workflow
-prints `The mutation gate could tell nothing about this change.` on a line of its own when its tool
-reaches no verdict, and a failed check whose log holds that line refuses nothing and is not run again.
-Three things stay a refusal: a check that failed for any other reason, a job that the forge cancelled
-at its own time limit, which its log says, and checks that did not end in the time of the project.
-When several checks did not pass, one that refused the work is named before one that the forge ended
-or that could tell nothing. A detail that is cut keeps its first line, which names the check and where
-to see it, and its end.
+A check that did not judge the work is no refusal of the work.
+The forge ended it, or never ran it: a run that was cancelled, one that could not start, an outage of its machines.
+A stream that was charged for it would spend its attempts and its ladder on code that is fine.
+So when every check has ended, boros asks the forge to run such a job again, one at a time, as many times as `reruns` of the project says: 2 when left out, 0 to never ask.
+How many times a check was run is counted from the runs that the forge lists, so a boros that died counts the same when it asks again.
+With no run left, with a forge that will not run the job again, or with no check started at all, the judgement fails instead of answering: the stream stops with `effect_failed`, which says what happened and which boros takes up again by itself, with a new candidate that the forge judges afresh.
+No attempt of the step is spent.
+The same holds for a check that ran and said it could tell nothing: the mutation job of the workflow prints `The mutation gate could tell nothing about this change.` on a line of its own when its tool reaches no verdict, and a failed check whose log holds that line refuses nothing and is not run again.
+Three things stay a refusal: a check that failed for any other reason, a job that the forge cancelled at its own time limit, which its log says, and checks that did not end in the time of the project.
+When several checks did not pass, one that refused the work is named before one that the forge ended or that could tell nothing.
+A detail that is cut keeps its first line, which names the check and where to see it, and its end.
 
 ## A pull request as the record of a change
 
-A project may ask for a pull request for each stream, with `pullRequests` in its file and the
-repository of GitHub that holds them. It is a record, where the project is read, of what entered the
-trunk and why. It is no gate: nobody approves it, since boros has one owner and its own review, and no
-stream waits for it. The trunk still moves by the push of boros, as it does without one.
+A project may ask for a pull request for each stream, with `pullRequests` in its file and the repository of GitHub that holds them.
+It is a record, where the project is read, of what entered the trunk and why.
+It is no gate: nobody approves it, since boros has one owner and its own review, and no stream waits for it.
+The trunk still moves by the push of boros, as it does without one.
 
-- Right before boros asks the trunk to take a verified commit, it takes that commit to the branch of
-  the stream at the remote, `boros/checks/` and the name of the stream, and opens the pull request
-  from there onto the trunk of the remote. The workflows that run on that branch run once more, on
-  the commit that enters, and nobody waits for them.
-- When the trunk of the remote takes the commit, GitHub sees by itself that the pull request is in,
-  and shows it as merged. The branch is taken away from the remote after that, as it is without a
-  pull request. GitHub is sent the two one after the other: should it notice the second first, it
-  shows the pull request as closed, and the change is in the trunk all the same.
-- One stream has one pull request. When the trunk left the stream behind, its commit changes, and the
-  pull request is found and brought up to date the next time round. Asked again after a crash, for a
-  change that is already in, it is left as it is.
-- The title is the first line of what was asked. The text is made by code from the log of the stream,
-  and the same log gives the same text: what was asked, the steps, what the gates, the checks and the
-  review said, the tier, and the sessions and tokens that the work consumed. It is read by whoever
-  reads the repository. It never holds what a gate printed, what a reviewer wrote, who asked or a
-  folder of the machine, and every word that boros did not choose is shown letter by letter.
-- For a stream that an issue opened, the text ends with a line that closes that issue, so GitHub
-  shows the one in the other. boros still says in the issue how the stream ended and closes it:
-  closing an issue that GitHub closed first changes nothing.
-- A forge that refuses the pull request, or is away, stops nothing. It is told as a trouble, and the
-  stream enters the trunk without it.
-- A stream that is parked after its pull request was opened, for any reason and cancelled too, has
-  it closed, with a sentence after its text that says in plain words why the change will not enter.
-  The sentence is made by code from the reason, and never holds the detail of the stream. A forge
-  that refuses the closing, or is away, stops nothing either: it is told as a trouble, the stream
-  stays parked and its notice goes out.
-- A stream that is taken up again and enters the trunk has that pull request opened again. When
-  GitHub refuses, because the branch of the stream was written again when the work was put on top
-  of the trunk, the stream gets a new pull request, and the first one stays closed as it was.
-- Where the pull request is seen is kept in the log. When the forge answers that it opened one, or
-  found it, or opened it again, the stream is told the address of its page and its number, as the
-  forge gave them, and an event records them: `boros history` says it in one line, and the card of
-  the stream links it. It is recorded once for an address. Told again of the same one, as when the
-  trunk left the stream behind or after a crash, the stream adds nothing, and a new pull request
-  beside a closed one is one more event, of which the last holds. The stream waits for none of this
-  and nothing of its work changes by it. A pull request that could not be opened is a trouble told
-  and no event, and so is an answer of the forge that names no address of the web.
+- Right before boros asks the trunk to take a verified commit, it takes that commit to the branch of the stream at the remote, `boros/checks/` and the name of the stream, and opens the pull request from there onto the trunk of the remote.
+  The workflows that run on that branch run once more, on the commit that enters, and nobody waits for them.
+
+- When the trunk of the remote takes the commit, GitHub sees by itself that the pull request is in, and shows it as merged.
+  The branch is taken away from the remote after that, as it is without a pull request.
+  GitHub is sent the two one after the other: should it notice the second first, it shows the pull request as closed, and the change is in the trunk all the same.
+
+- One stream has one pull request.
+  When the trunk left the stream behind, its commit changes, and the pull request is found and brought up to date the next time round.
+  Asked again after a crash, for a change that is already in, it is left as it is.
+
+- The title is the first line of what was asked.
+  The text is made by code from the log of the stream, and the same log gives the same text: what was asked, the steps, what the gates, the checks and the review said, the tier, and the sessions and tokens that the work consumed.
+  It is read by whoever reads the repository.
+  It never holds what a gate printed, what a reviewer wrote, who asked or a folder of the machine, and every word that boros did not choose is shown letter by letter.
+
+- For a stream that an issue opened, the text ends with a line that closes that issue, so GitHub shows the one in the other.
+  boros still says in the issue how the stream ended and closes it: closing an issue that GitHub closed first changes nothing.
+
+- A forge that refuses the pull request, or is away, stops nothing.
+  It is told as a trouble, and the stream enters the trunk without it.
+
+- A stream that is parked after its pull request was opened, for any reason and cancelled too, has it closed, with a sentence after its text that says in plain words why the change will not enter.
+  The sentence is made by code from the reason, and never holds the detail of the stream.
+  A forge that refuses the closing, or is away, stops nothing either: it is told as a trouble, the stream stays parked and its notice goes out.
+
+- A stream that is taken up again and enters the trunk has that pull request opened again.
+  When GitHub refuses, because the branch of the stream was written again when the work was put on top of the trunk, the stream gets a new pull request, and the first one stays closed as it was.
+
+- Where the pull request is seen is kept in the log.
+  When the forge answers that it opened one, or found it, or opened it again, the stream is told the address of its page and its number, as the forge gave them, and an event records them: `boros history` says it in one line, and the card of the stream links it.
+  It is recorded once for an address.
+  Told again of the same one, as when the trunk left the stream behind or after a crash, the stream adds nothing, and a new pull request beside a closed one is one more event, of which the last holds.
+  The stream waits for none of this and nothing of its work changes by it.
+  A pull request that could not be opened is a trouble told and no event, and so is an answer of the forge that names no address of the web.
 
 ## A project that is kept somewhere else
 
-A project may name a remote: an address and a branch. Then the branch there is the trunk, and the trunk
-in the repository of boros is its copy. boros reads the remote before a stream starts and before one
-enters. A stream enters by a push that the remote takes only when the commit grew from what is there,
-and the copy moves after that. When someone else got there first, the stream goes on top of their work
-and back to the gates, as it does when the trunk moves here. The secret of the remote is handed to git
-by a program that the project names, and is written nowhere. Record 0021 says why.
+A project may name a remote: an address and a branch.
+Then the branch there is the trunk, and the trunk in the repository of boros is its copy.
+boros reads the remote before a stream starts and before one enters.
+A stream enters by a push that the remote takes only when the commit grew from what is there, and the copy moves after that.
+When someone else got there first, the stream goes on top of their work and back to the gates, as it does when the trunk moves here.
+The secret of the remote is handed to git by a program that the project names, and is written nowhere.
+Record 0021 says why.
 
 ## Work that is asked in an issue
 
-A project may name the issues of a repository of GitHub as the place where its work is asked: the
-repository, a label, and the people who may ask. An issue that carries the label and was opened by one
-of them is a request. boros takes it as the stream `issue-<number>`, with its title and its text as
-the intent, and says so in the issue. Any other issue is ignored, and nothing is written in it. One
-that would be a request but has an empty title is ignored too, and said once on the error output.
+A project may name the issues of a repository of GitHub as the place where its work is asked: the repository, a label, and the people who may ask.
+An issue that carries the label and was opened by one of them is a request.
+boros takes it as the stream `issue-<number>`, with its title and its text as the intent, and says so in the issue.
+Any other issue is ignored, and nothing is written in it.
+One that would be a request but has an empty title is ignored too, and said once on the error output.
 
-- The issue is a way to ask and to follow, and holds no state. Whether an issue was taken is read
-  from the log of boros, by the command that opened the stream, and nothing that is written in the
-  issue after it was taken is read.
-- The first event of the stream says where the issue is: the address of its page as GitHub gave it
-  when the issue was read, and its number. The card of the stream links it. It is read from that
-  event and never from the name of the stream: a stream that is only named like an issue was asked
-  nowhere.
-- A second label on the issue, from `autonomy:T0` to `autonomy:T3`, says up to which tier its change
-  enters the trunk by itself, as `autonomy` does in a request. It is read with the issue, once, and
-  the comment that says the issue was taken repeats what was understood. Without it the policy says.
-  When several labels name a tier the lowest holds. A label that starts with `autonomy:` and names no
-  tier, such as `autonomy:TI`, holds the change at T0, and is said once on the error output.
-- When the stream reaches the trunk, the issue gets a comment with the commit and is closed. When the
-  stream is parked, the issue gets a comment with the reason and stays open. A comment carries a mark
-  and is written once, and a stream that is taken up again says each of its ends.
-- The issues are read when `boros run` starts, and every minute while boros serves. A reading that
-  fails stops nothing and parks nothing: it is said once on the error output, and tried again.
-- The secret is asked of the program that the project names for its remote, each time, and is
-  written nowhere. It goes to GitHub, and to no address that an answer of GitHub names.
+- The issue is a way to ask and to follow, and holds no state.
+  Whether an issue was taken is read from the log of boros, by the command that opened the stream, and nothing that is written in the issue after it was taken is read.
 
-`docs/adr/0023-an-issue-is-a-way-to-ask-and-the-log-stays-the-truth.md` has the reasons, and what is
-not built.
+- The first event of the stream says where the issue is: the address of its page as GitHub gave it when the issue was read, and its number.
+  The card of the stream links it.
+  It is read from that event and never from the name of the stream: a stream that is only named like an issue was asked nowhere.
+
+- A second label on the issue, from `autonomy:T0` to `autonomy:T3`, says up to which tier its change enters the trunk by itself, as `autonomy` does in a request.
+  It is read with the issue, once, and the comment that says the issue was taken repeats what was understood.
+  Without it the policy says.
+  When several labels name a tier the lowest holds.
+  A label that starts with `autonomy:` and names no tier, such as `autonomy:TI`, holds the change at T0, and is said once on the error output.
+
+- When the stream reaches the trunk, the issue gets a comment with the commit and is closed.
+  When the stream is parked, the issue gets a comment with the reason and stays open.
+  A comment carries a mark and is written once, and a stream that is taken up again says each of its ends.
+
+- The issues are read when `boros run` starts, and every minute while boros serves.
+  A reading that fails stops nothing and parks nothing: it is said once on the error output, and tried again.
+
+- The secret is asked of the program that the project names for its remote, each time, and is written nowhere.
+  It goes to GitHub, and to no address that an answer of GitHub names.
+
+`docs/adr/0023-an-issue-is-a-way-to-ask-and-the-log-stays-the-truth.md` has the reasons, and what is not built.
 
 ## Work that boros asks of itself
 
-A project may let boros ask work of it by itself, with `improve` in its file. boros then looks at
-the work of the project when `boros run` starts and every hour while it serves, and asks for small
-changes that it carries out like any other request. A project that does not say so is never asked
-anything.
+A project may let boros ask work of it by itself, with `improve` in its file.
+boros then looks at the work of the project when `boros run` starts and every hour while it serves, and asks for small changes that it carries out like any other request.
+A project that does not say so is never asked anything.
 
-- **What it looks at.** A program reads the log of the project over the last seven days and writes
-  what it finds as facts, one a line, kind by kind, what tells the most first: the streams that were
-  parked, why, and how often; the gates that refused work, by name, in how many streams, and the
-  first words of what each said the last time, with the ones that passed when asked again; what
-  reviews found, by file; the streams handed to the rescue; the streams that took more sessions
-  than their steps ask for, with the minutes of their sessions and gates, and their wait in the
-  queue apart when it was most of their time and a minute or more; the runs that ended without their
-  work, by what they said, but for those of a stream that was parked after them with their words,
-  which its park tells; what boros asked for itself before; the numbers of the report; and last, a
-  few lines of what planners took
-  for granted, only in streams that were then parked, sent back by a review or rescued. A run that
-  was repeated is no fact by itself: it is told with the gate or the file that caused it. Each kind
-  has its share of the text, so the kind with the most facts does not crowd out the others, and a
-  kind that does not use its share leaves it to the next. Within a kind the most frequent or the
-  most recent comes first. No model writes any of it. The same log gives the same text all through
-  a day, and the text never passes its size. Troubles are not among the facts: nothing keeps them.
-- **Who proposes.** One run, by the route `propose` of the policy, or whoever plans when none is
-  named. It reads the repository of the project itself, where no file is checked out, and may
-  write nowhere. It answers with requests, or with none: a name, an intent in the words a request
-  is written in, and the facts it rests on. When nothing went wrong in the window, no run is made.
-- **What code does with the answer.** A proposal that quotes none of the facts is dropped, and so
-  is one whose facts all found a stream of boros's own before. The others become streams named
-  `improve-` and the name, opened together or not at all, by the system, each saying the facts it
-  rests on. A name that a stream already has is not opened again. What was dropped is told as a
-  trouble.
-- **The bounds are counts.** `perDay` is the most streams that boros opens for itself in any 24
-  hours, and `open` is how many of them may have work ahead at once: neither in the trunk nor
-  parked. A parked one holds no place, whatever it was parked for: a parked stream is over, and
-  boros waits for nobody. A look is named after its day and the number of streams boros opened
-  so far, and its run is found again by that name: one that opened nothing is not taken again that
-  day. A run that ended without an answer is followed by one more, and never by a third. Each run
-  is recorded with what it consumed, whatever it came to, and an answer that was read once opens
-  nothing when it is found again.
-- **The fences.** A stream that boros opened for itself is read by the reviewer before the trunk,
-  whatever its tier. A change of it that touches what decides how a change is checked, or what
-  tells an agent how to work, is of the highest tier, and its stream ends parked: only the owner
-  lets it in. Both hold whatever the policy says of other work, and a request of boros's own never
-  names an `autonomy`: a proposal that tries has none.
+- **What it looks at.**
+  A program reads the log of the project over the last seven days and writes what it finds as facts, one a line, kind by kind, what tells the most first:
+  - the streams that were parked, why, and how often
 
-`boros summary` lists what boros asked for itself, with the facts each request rests on and what
-became of it, and `boros history` says who asked for a stream and who stopped it, took it up again
-or let it in: the owner, or boros when it took a parked stream up again by itself. The report and
-the summary count the looks of their days on a line of their own, with how many asked for work and
-what they consumed, and what they consumed is in the total of the period. In a project that asks
-for pull requests, the record of such a stream says that boros asked for it by itself and from how
-many facts. The facts stay in the log: they may quote a reviewer or name a folder of the machine.
+  - the gates that refused work, by name, in how many streams, and the first words of what each said the last time, with the ones that passed when asked again
 
-`docs/adr/0025-what-boros-asks-of-itself-is-told-apart-and-held-tighter.md` has the reasons, and
-what is not built.
+  - what reviews found, by file
+
+  - the streams handed to the rescue
+
+  - the streams that took more sessions than their steps ask for, with the minutes of their sessions and gates, and their wait in the queue apart when it was most of their time and a minute or more
+
+  - the runs that ended without their work, by what they said, but for those of a stream that was parked after them with their words, which its park tells
+
+  - what boros asked for itself before
+
+  - the numbers of the report
+
+  - last, a few lines of what planners took for granted, only in streams that were then parked, sent back by a review or rescued
+
+  A run that was repeated is no fact by itself: it is told with the gate or the file that caused it.
+  Each kind has its share of the text, so the kind with the most facts does not crowd out the others, and a kind that does not use its share leaves it to the next.
+  Within a kind the most frequent or the most recent comes first.
+  No model writes any of it.
+  The same log gives the same text all through a day, and the text never passes its size.
+  Troubles are not among the facts: nothing keeps them.
+
+- **Who proposes.**
+  One run, by the route `propose` of the policy, or whoever plans when none is named.
+  It reads the repository of the project itself, where no file is checked out, and may write nowhere.
+  It answers with requests, or with none: a name, an intent in the words a request is written in, and the facts it rests on.
+  When nothing went wrong in the window, no run is made.
+
+- **What code does with the answer.**
+  A proposal that quotes none of the facts is dropped, and so is one whose facts all found a stream of boros's own before.
+  The others become streams named `improve-` and the name, opened together or not at all, by the system, each saying the facts it rests on.
+  A name that a stream already has is not opened again.
+  What was dropped is told as a trouble.
+
+- **The bounds are counts.**
+  `perDay` is the most streams that boros opens for itself in any 24 hours, and `open` is how many of them may have work ahead at once: neither in the trunk nor parked.
+  A parked one holds no place, whatever it was parked for: a parked stream is over, and boros waits for nobody.
+  A look is named after its day and the number of streams boros opened so far, and its run is found again by that name: one that opened nothing is not taken again that day.
+  A run that ended without an answer is followed by one more, and never by a third.
+  Each run is recorded with what it consumed, whatever it came to, and an answer that was read once opens nothing when it is found again.
+
+- **The fences.**
+  A stream that boros opened for itself is read by the reviewer before the trunk, whatever its tier.
+  A change of it that touches what decides how a change is checked, or what tells an agent how to work, is of the highest tier, and its stream ends parked: only the owner lets it in.
+  Both hold whatever the policy says of other work, and a request of boros's own never names an `autonomy`: a proposal that tries has none.
+
+`boros summary` lists what boros asked for itself, with the facts each request rests on and what became of it, and `boros history` says who asked for a stream and who stopped it, took it up again or let it in: the owner, or boros when it took a parked stream up again by itself.
+The report and the summary count the looks of their days on a line of their own, with how many asked for work and what they consumed, and what they consumed is in the total of the period.
+In a project that asks for pull requests, the record of such a stream says that boros asked for it by itself and from how many facts.
+The facts stay in the log: they may quote a reviewer or name a folder of the machine.
+
+`docs/adr/0025-what-boros-asks-of-itself-is-told-apart-and-held-tighter.md` has the reasons, and what is not built.
 
 ## Stopping a stream, and taking it up again
 
-boros waits for nobody, and whoever answers for the work may still speak at any moment. There are three
-orders, on the command line and in the API.
+boros waits for nobody, and whoever answers for the work may still speak at any moment.
+There are three orders, on the command line and in the API.
 
-- **Cancel** parks a stream where it is. What it was waiting for is given up in the same transaction,
-  and the gates under way are ended. A stream that an agent works for is told to stop first: the run
-  says what it consumed and ends, and that last word is what parks the stream. A run that ends with
-  no word, or that waited for its next try after a failed one, is not tried after a pause: its
-  failure is that last word at once. A stream that is entering the trunk is not cancelled. A parked
-  stream may be cancelled: it stays where it is, is never taken up again by boros, and a cancelled
-  one that needed authorization still needs it. The cancel gave that change up, so authorize refuses
-  it too, and only a new request brings it again. While the stream stops, and while it stays parked
-  for the cancel, its card says who cancelled it, in `cancelledBy`.
-- **Resume** takes a parked stream up again. It keeps where it stopped: work that was refused is done
-  again with what was found, a run that was stopped midway goes on from its work, and anything else is
-  asked for again as it was. A stream that broke on top of the trunk is work that was refused: it is
-  repaired with what its gates said, and not sent to the same gates with the same commit. The event
-  that takes it up says so, because a log written before sent such a stream back to its gates, and is
-  still read that way. A stream that was cancelled once it was parked goes on as it would have
-  without the cancel. It spends nothing while the budget of the stream is spent.
-- **Authorize** lets into the trunk, afterwards, the commit of a stream that ended above what its
-  request lets in. It may name that commit, by its id or by a beginning of it of at least seven
-  characters, which is compared with that commit only. boros never waits for it. The event also says
-  the tier of that commit and which of its judges it touched, and the stream keeps them while the
-  only thing that happens to it is its repair for a trunk that took other work first. A review that
-  finds problems, or any park, drops them. Such a repair is a new commit, read again whatever its
-  tier. When a review passes it, it is not above the tier that was let in, and it touches no file of
-  its judges that the commit let in did not, the word holds for it: it goes on to the trunk without
-  asking the owner again, and boros writes `AuthorizationHeld`, which names both commits. A list of
-  judges that is full may leave names out, and so counts as touching something new. `boros history`
-  and the record of the change say under which commit it was let in, and the report does not count it
-  as a step of the owner. Otherwise the repair parks again, and its words say what is new since the
-  word of the owner: a higher tier, a file of its judges that the commit let in did not touch, or
-  that it touches more of them than can be named. A log written before says neither, and its stream
-  keeps nothing: its word holds for that commit alone.
+- **Cancel** parks a stream where it is.
+  What it was waiting for is given up in the same transaction, and the gates under way are ended.
+  A stream that an agent works for is told to stop first: the run says what it consumed and ends, and that last word is what parks the stream.
+  A run that ends with no word, or that waited for its next try after a failed one, is not tried after a pause: its failure is that last word at once.
+  A stream that is entering the trunk is not cancelled.
+  A parked stream may be cancelled: it stays where it is, is never taken up again by boros, and a cancelled one that needed authorization still needs it.
+  The cancel gave that change up, so authorize refuses it too, and only a new request brings it again.
+  While the stream stops, and while it stays parked for the cancel, its card says who cancelled it, in `cancelledBy`.
 
-A job that is stopped gets a mark in its folder that is never taken away, so it does not run later
-either. A boros that starts ends whatever no pending effect waits for.
+- **Resume** takes a parked stream up again.
+  It keeps where it stopped: work that was refused is done again with what was found, a run that was stopped midway goes on from its work, and anything else is asked for again as it was.
+  A stream that broke on top of the trunk is work that was refused: it is repaired with what its gates said, and not sent to the same gates with the same commit.
+  The event that takes it up says so, because a log written before sent such a stream back to its gates, and is still read that way.
+  A stream that was cancelled once it was parked goes on as it would have without the cancel.
+  It spends nothing while the budget of the stream is spent.
+
+- **Authorize** lets into the trunk, afterwards, the commit of a stream that ended above what its request lets in.
+  It may name that commit, by its id or by a beginning of it of at least seven characters, which is compared with that commit only.
+  boros never waits for it.
+  The event also says the tier of that commit and which of its judges it touched, and the stream keeps them while the only thing that happens to it is its repair for a trunk that took other work first.
+  A review that finds problems, or any park, drops them.
+  Such a repair is a new commit, read again whatever its tier.
+  When a review passes it, it is not above the tier that was let in, and it touches no file of its judges that the commit let in did not, the word holds for it: it goes on to the trunk without asking the owner again, and boros writes `AuthorizationHeld`, which names both commits.
+  A list of judges that is full may leave names out, and so counts as touching something new.
+  `boros history` and the record of the change say under which commit it was let in, and the report does not count it as a step of the owner.
+  Otherwise the repair parks again, and its words say what is new since the word of the owner: a higher tier, a file of its judges that the commit let in did not touch, or that it touches more of them than can be named.
+  A log written before says neither, and its stream keeps nothing: its word holds for that commit alone.
+
+A job that is stopped gets a mark in its folder that is never taken away, so it does not run later either.
+A boros that starts ends whatever no pending effect waits for.
 
 `docs/adr/0017-a-stream-can-be-stopped-taken-up-again-and-let-in.md` has the reasons.
 
-A stream that stopped for a reason that is not in its work is taken up again by boros itself: an effect
-that failed, a planning or a review that gave no answer. Something outside failed, and it is usually
-back. boros waits as long as the policy says, ten minutes unless told otherwise, and does this twice
-before it leaves the stream to its owner. The two are counted since the stream last made progress: a
-new plan, a step sealed, or its owner taking it up starts the count over, so an outage today does not
-use up what answers an outage next week. What a revisit repeats without moving the work, such as the
-gates or a rebase on the way into the trunk, does not, or a forge that stays away would have the stream
-taken up for ever. A stream that stopped for what its work was judged to be, or
-by a word of its owner, is never taken up that way: waiting changes neither.
+A stream that stopped for a reason that is not in its work is taken up again by boros itself: an effect that failed, a planning or a review that gave no answer.
+Something outside failed, and it is usually back.
+boros waits as long as the policy says, ten minutes unless told otherwise, and does this twice before it leaves the stream to its owner.
+The two are counted since the stream last made progress: a new plan, a step sealed, or its owner taking it up starts the count over, so an outage today does not use up what answers an outage next week.
+What a revisit repeats without moving the work, such as the gates or a rebase on the way into the trunk, does not, or a forge that stays away would have the stream taken up for ever.
+A stream that stopped for what its work was judged to be, or by a word of its owner, is never taken up that way: waiting changes neither.
 
 A stream that the trunk refuses because other work changed the same lines first is not stopped either.
-Its work is put on top of the trunk as it is now, as changes that no commit holds, and where both
-changed the same lines the file is left with both versions, marked. An agent settles them in the next
-attempt of the last step, told what happened. A file that a program makes and that the setup of the
-project makes again, such as a lock file, is not one for an agent to settle line by line: the project
-names those in `generated`, by their paths from the root of the repository, and when one of them
-clashes it takes the version of the trunk, or is removed when the trunk removed it. It is not left
-marked: the agent is told which were taken and the commands of the setup that make them, and makes
-it again if its work changed what the file is made from. A generated file
-that did not clash keeps what git made of the two. Then the stream goes its whole way again: its gates, its
-commit, which is now one commit for the whole stream, a reading with all its rounds, and the trunk. It
-stops only when that step has no attempt left.
+Its work is put on top of the trunk as it is now, as changes that no commit holds, and where both changed the same lines the file is left with both versions, marked.
+An agent settles them in the next attempt of the last step, told what happened.
+A file that a program makes and that the setup of the project makes again, such as a lock file, is not one for an agent to settle line by line: the project names those in `generated`, by their paths from the root of the repository, and when one of them clashes it takes the version of the trunk, or is removed when the trunk removed it.
+It is not left marked: the agent is told which were taken and the commands of the setup that make them, and makes it again if its work changed what the file is made from.
+A generated file that did not clash keeps what git made of the two.
+Then the stream goes its whole way again: its gates, its commit, which is now one commit for the whole stream, a reading with all its rounds, and the trunk.
+It stops only when that step has no attempt left.
 
-A stream that is put on top of the trunk with no clash of lines, and that its gates refuse there once
-they were asked again, is not stopped either. Its branch is already at the work on top of the trunk,
-so the next attempt goes on from it, told which gate refused it, what the gate printed, and that the
-trunk moved under the work. Then it goes the same whole way again.
+A stream that is put on top of the trunk with no clash of lines, and that its gates refuse there once they were asked again, is not stopped either.
+Its branch is already at the work on top of the trunk, so the next attempt goes on from it, told which gate refused it, what the gate printed, and that the trunk moved under the work.
+Then it goes the same whole way again.
 
 ## A run
 
-A run is asked for with everything it needs: the goal of the stream, the step, the checks that will
-judge it, the route, its limits and what it may touch. The application writes the brief. An adapter only
-delivers it.
+A run is asked for with everything it needs: the goal of the stream, the step, the checks that will judge it, the route, its limits and what it may touch.
+The application writes the brief.
+An adapter only delivers it.
 
-- The run happens in a process of its own, which goes on if boros dies. Its folder keeps what was
-  asked, what it printed and its report.
-- The first run of a step starts from a clean workspace. A run that follows a refused or interrupted
-  one keeps the work that is there, and picks up the session of the agent when the runtime has one.
-- The report says how the run ended and what it consumed. A runtime that cannot take work says so, and
-  the stream waits for it without spending an attempt.
-- A report that is there and cannot be read, such as one that another version of boros wrote, fails
-  the effect that asked for the run, and the failure names the folder of the run. The run is not
-  started again: it was carried out and paid. Only a run whose process is gone without a report is
-  started again, and that is told as a trouble.
+- The run happens in a process of its own, which goes on if boros dies.
+  Its folder keeps what was asked, what it printed and its report.
 
-A run goes through two seams, and each has its contract suite. The application asks for it at the
-first, `AgentRuntime`: what starts a run, or finds one that already started. One adapter stands behind
-it, and makes each run a job. Inside the process of that job the run is carried out at the second,
-`VendorRuntime`: by Claude, or by the runtime that follows a script. It can be told to stop there, and
-it remembers nothing. The name that a route gives a runtime becomes an adapter in one file,
-`packages/cli/src/runtimes.ts`.
+- The first run of a step starts from a clean workspace.
+  A run that follows a refused or interrupted one keeps the work that is there, and picks up the session of the agent when the runtime has one.
 
-Reading how much of a plan is used is behind no port. Only Claude has such a reading, and `boros quota`
-takes it from the adapter of Claude, through that same file.
+- The report says how the run ended and what it consumed.
+  A runtime that cannot take work says so, and the stream waits for it without spending an attempt.
 
-`docs/adr/0011-a-run-is-a-job.md` and `docs/adr/0012-what-a-run-cost-and-why-it-stopped-are-events.md`
-have the reasons.
+- A report that is there and cannot be read, such as one that another version of boros wrote, fails the effect that asked for the run, and the failure names the folder of the run.
+  The run is not started again: it was carried out and paid.
+  Only a run whose process is gone without a report is started again, and that is told as a trouble.
+
+A run goes through two seams, and each has its contract suite.
+The application asks for it at the first, `AgentRuntime`: what starts a run, or finds one that already started.
+One adapter stands behind it, and makes each run a job.
+Inside the process of that job the run is carried out at the second, `VendorRuntime`: by Claude, or by the runtime that follows a script.
+It can be told to stop there, and it remembers nothing.
+The name that a route gives a runtime becomes an adapter in one file, `packages/cli/src/runtimes.ts`.
+
+Reading how much of a plan is used is behind no port.
+Only Claude has such a reading, and `boros quota` takes it from the adapter of Claude, through that same file.
+
+`docs/adr/0011-a-run-is-a-job.md` and `docs/adr/0012-what-a-run-cost-and-why-it-stopped-are-events.md` have the reasons.
 
 ## What a run may touch
 
-An agent writes only in its workspace and in the folders the policy adds. Outside the workspace its
-commands read the system, those folders, the installation of the Node that runs boros and what the
-policy opens with `isolation.readablePaths`: the rest of the home of the user is closed to them. It
-never reads the keys and tokens of the machine, private folders or the database of boros, whatever is
-opened. It reaches only the hosts the policy allows, and it uses no port of the machine unless the
-policy opens them. That description is the
-isolation. Each runtime turns it into its own sandbox, and the
-commands of the gates, which run what the agent wrote, are held in a sandbox built from the same
-description.
+An agent writes only in its workspace and in the folders the policy adds.
+Outside the workspace its commands read the system, those folders, the installation of the Node that runs boros and what the policy opens with `isolation.readablePaths`: the rest of the home of the user is closed to them.
+It never reads the keys and tokens of the machine, private folders or the database of boros, whatever is opened.
+It reaches only the hosts the policy allows, and it uses no port of the machine unless the policy opens them.
+That description is the isolation.
+Each runtime turns it into its own sandbox, and the commands of the gates, which run what the agent wrote, are held in a sandbox built from the same description.
 
-A project may name a container, and then its gates run there and not in the workspace. Each gate gets
-a container of its own, with a copy of the files of the candidate of the round, no network and nothing
-else of the machine. What it writes is gone with the container, and the container ends with the job that
-started it. boros pulls no image: the one that the project names has to be on the machine. The setup of
-the project still makes the workspace ready for the agent, and the container makes its own copy ready.
+A project may name a container, and then its gates run there and not in the workspace.
+Each gate gets a container of its own, with a copy of the files of the candidate of the round, no network and nothing else of the machine.
+What it writes is gone with the container, and the container ends with the job that started it.
+boros pulls no image: the one that the project names has to be on the machine.
+The setup of the project still makes the workspace ready for the agent, and the container makes its own copy ready.
 
-Nothing found in a workspace may choose a program that boros runs. No settings or hooks are loaded from
-it, and git is told where the data of a workspace is instead of believing the `.git` file of the
-folder, and runs no hook and no watcher. A repository that a run makes inside a workspace has a
-configuration of its own, so boros commits none and starts no git in one: the step is refused, in words
-for the run, until the repository is gone. Git itself is found once, by its whole path, in the folders
-of the `PATH` that are named from the root, which a folder of a workspace is not. What boros itself reads
-in a workspace, to make the map of a project, it reads only where the path says it is: a path that goes
-through a link is not read.
+Nothing found in a workspace may choose a program that boros runs.
+No settings or hooks are loaded from it, and git is told where the data of a workspace is instead of believing the `.git` file of the folder, and runs no hook and no watcher.
+A repository that a run makes inside a workspace has a configuration of its own, so boros commits none and starts no git in one: the step is refused, in words for the run, until the repository is gone.
+Git itself is found once, by its whole path, in the folders of the `PATH` that are named from the root, which a folder of a workspace is not.
+What boros itself reads in a workspace, to make the map of a project, it reads only where the path says it is: a path that goes through a link is not read.
 
-The patch that the gates are told of compares every file line by line, so no file of the workspace can
-say that one of them is no text and keep its lines from a gate.
+The patch that the gates are told of compares every file line by line, so no file of the workspace can say that one of them is no text and keep its lines from a gate.
 
-`docs/adr/0013-fences-around-the-work-of-an-agent.md` has the reasons, and says what these fences are
-not. `docs/adr/0019-the-gates-of-a-project-may-run-in-a-container.md` has the ones of the container.
+`docs/adr/0013-fences-around-the-work-of-an-agent.md` has the reasons, and says what these fences are not.
+`docs/adr/0019-the-gates-of-a-project-may-run-in-a-container.md` has the ones of the container.
 
 ## Keeping the work
 
-The store is one port, and one adapter keeps the work in a file. The port waits for its answers, so a
-store on another machine can stand behind it. Its tables have versions, and a file that holds work is
-copied before its tables change.
+The store is one port, and one adapter keeps the work in a file.
+The port waits for its answers, so a store on another machine can stand behind it.
+Its tables have versions, and a file that holds work is copied before its tables change.
 
-Beside the log the store keeps one thing that the log already says: for each stream, whether it is
-open, which is whether boros may still do something for it with no word from outside. The work
-starts what is ready, releases what is stranded and takes up again what stopped, again and again, in
-the process that also answers the API. Reading every stream for that cost more with each one that
-ended, until nothing else got an answer. So the application says whether a stream is open in the
-transaction that appends its events, by a rule of the kernel, `isOpen`, and the work reads the open
-streams only. The store reads no event to tell. It is a projection: nothing is in it that the log
-does not say, and a stream that it wrongly takes for open is read once more and changes nothing.
+Beside the log the store keeps one thing that the log already says: for each stream, whether it is open, which is whether boros may still do something for it with no word from outside.
+The work starts what is ready, releases what is stranded and takes up again what stopped, again and again, in the process that also answers the API.
+Reading every stream for that cost more with each one that ended, until nothing else got an answer.
+So the application says whether a stream is open in the transaction that appends its events, by a rule of the kernel, `isOpen`, and the work reads the open streams only.
+The store reads no event to tell.
+It is a projection: nothing is in it that the log does not say, and a stream that it wrongly takes for open is read once more and changes nothing.
 
-It keeps one more thing beside the log, which the log does not say: each run of a look at a project,
-with what it consumed, how it ended and the streams it opened. A look is no stream, so its runs are
-no events of one. A run is recorded once, under its name, and a look that opened streams is recorded
-in the transaction that opens them.
+It keeps one more thing beside the log, which the log does not say: each run of a look at a project, with what it consumed, how it ended and the streams it opened.
+A look is no stream, so its runs are no events of one.
+A run is recorded once, under its name, and a look that opened streams is recorded in the transaction that opens them.
 
-The store writes an event as it is given and parses it each time it reads it, so nothing may be
-written that could not be read again. The rules of the kernel fit every text in the field of its
-event, and a property test holds them to it with commands as long as their fields allow. Under that,
-the application parses each event and each effect of a command before the first write of the
-command: one that its schema refuses fails the command, and nothing of it is recorded. When the
-command is the report of an effect, the effect has failed, and after three failures the stream is
-parked and says what the log could not hold.
+The store writes an event as it is given and parses it each time it reads it, so nothing may be written that could not be read again.
+The rules of the kernel fit every text in the field of its event, and a property test holds them to it with commands as long as their fields allow.
+Under that, the application parses each event and each effect of a command before the first write of the command: one that its schema refuses fails the command, and nothing of it is recorded.
+When the command is the report of an effect, the effect has failed, and after three failures the stream is parked and says what the log could not hold.
 
-A log may still hold a row that this program cannot read, as one that an earlier program wrote. Such
-a row stops its stream and no other. The store answers the reading of that stream with which event it
-is and why, and the application reads the stream as inconsistent, the state of a log that makes no
-sense: it takes no command and waits for nothing. The work, the listings and a backup go on with every
-other stream, the feed leaves that event out, and the stream is told as a trouble. Nothing in the log
-is changed: the row is there for a person to look at.
+A log may still hold a row that this program cannot read, as one that an earlier program wrote.
+Such a row stops its stream and no other.
+The store answers the reading of that stream with which event it is and why, and the application reads the stream as inconsistent, the state of a log that makes no sense: it takes no command and waits for nothing.
+The work, the listings and a backup go on with every other stream, the feed leaves that event out, and the stream is told as a trouble.
+Nothing in the log is changed: the row is there for a person to look at.
 
-`boros backup` copies the database and the repositories while boros works. `boros rehearse` restores
-that copy aside and checks it as a whole, down to every merged stream being in the restored trunk, and
-`boros restore` puts it in place where nothing is yet.
+`boros backup` copies the database and the repositories while boros works.
+`boros rehearse` restores that copy aside and checks it as a whole, down to every merged stream being in the restored trunk, and `boros restore` puts it in place where nothing is yet.
 
-A stream keeps its workspace and its branch while it has work ahead of it, and while it is parked,
-since it may be taken up again. Once it is in the trunk it gives both back, with the copy that its
-gates read: what is left of it is its events, the evidence of its gates and the reports of its runs.
+A stream keeps its workspace and its branch while it has work ahead of it, and while it is parked, since it may be taken up again.
+Once it is in the trunk it gives both back, with the copy that its gates read: what is left of it is its events, the evidence of its gates and the reports of its runs.
 
-A stream that has been parked for more than `workspaces.shelveAfterDays` of the policy, three unless
-told otherwise and never when it says zero, has its workspace shelved by a boros that serves, while
-no effect is carried out: what its folder holds that a seal would commit is kept as a commit beside
-its branch and the folder is removed, without what the project ignores, which its setup makes again,
-and whatever needs the folder next brings it back as it was, with what no commit holds still loose.
+A stream that has been parked for more than `workspaces.shelveAfterDays` of the policy, three unless told otherwise and never when it says zero, has its workspace shelved by a boros that serves, while no effect is carried out: what its folder holds that a seal would commit is kept as a commit beside its branch and the folder is removed, without what the project ignores, which its setup makes again, and whatever needs the folder next brings it back as it was, with what no commit holds still loose.
 A workspace where something is at work or half done is not shelved, and boros says why as a trouble.
 
 `docs/adr/0016-the-store-may-be-on-another-machine.md` has the reasons, and what is not built.
 
 ## Looking at an installation
 
-`boros doctor` and `GET /v1/checkup` say whether this machine and this installation have what boros
-needs, and what to do about each thing that is wrong. Both call one use case,
-`packages/application/src/checkup.ts`. It asks each part of the installation to look at itself, at the
-same time, and gathers what they found in the order of the parts. A part stands behind a port of one
-method, `Examinable`, which each adapter implements for what it knows of its own technology. The
-command line implements it for what only it knows, and wires the parts in
-`packages/cli/src/doctor-parts.ts`. A part that fails is itself a finding, and keeps no other from
-looking.
+`boros doctor` and `GET /v1/checkup` say whether this machine and this installation have what boros needs, and what to do about each thing that is wrong.
+Both call one use case, `packages/application/src/checkup.ts`.
+It asks each part of the installation to look at itself, at the same time, and gathers what they found in the order of the parts.
+A part stands behind a port of one method, `Examinable`, which each adapter implements for what it knows of its own technology.
+The command line implements it for what only it knows, and wires the parts in `packages/cli/src/doctor-parts.ts`.
+A part that fails is itself a finding, and keeps no other from looking.
 
-A look changes nothing, spends nothing and asks nobody. It makes no data folder, opens no database
-the way the store does, fetches nothing into a repository, and writes nothing at a remote or at
-GitHub. What cannot be known without writing or spending is said as not known.
+A look changes nothing, spends nothing and asks nobody.
+It makes no data folder, opens no database the way the store does, fetches nothing into a repository, and writes nothing at a remote or at GitHub.
+What cannot be known without writing or spending is said as not known.
 
 | What is looked at             | By                                 | How                                                           |
 | ----------------------------- | ---------------------------------- | ------------------------------------------------------------- |
@@ -827,81 +834,95 @@ GitHub. What cannot be known without writing or spending is said as not known.
 | The notices                   | `notices-webhook`                  | The variable that signs them is set                           |
 | The service of the system     | The command line                   | Its file, and what launchd says of it                         |
 
-The command line also reads the project files and the policy file that it is given, and a file that
-is missing or wrong is the first finding. It then looks at everything that does not need that file.
+The command line also reads the project files and the policy file that it is given, and a file that is missing or wrong is the first finding.
+It then looks at everything that does not need that file.
 The API has no such finding: a boros that serves read its files when it started.
 
-A finding is data: a name that is the same every time, the project it is of when it is of one, how
-the thing is, one sentence that boros wrote, and the advice when it is wrong. `ok` is as boros needs
-it. `wrong` is what keeps boros from working or will fail a stream, and makes `boros doctor` end
-with 1. `absent` is a part that the installation does not ask for, or a data folder or a database that
-is not there yet. A finding may also hold a path of the machine and what a program or a file said, as
-it said it. Those two stay on the machine: the command line shows them under a finding that is wrong,
-`--json` gives them, and the API never sends them.
+A finding is data: a name that is the same every time, the project it is of when it is of one, how the thing is, one sentence that boros wrote, and the advice when it is wrong.
+`ok` is as boros needs it.
+`wrong` is what keeps boros from working or will fail a stream, and makes `boros doctor` end with 1.
+`absent` is a part that the installation does not ask for, or a data folder or a database that is not there yet.
+A finding may also hold a path of the machine and what a program or a file said, as it said it.
+Those two stay on the machine: the command line shows them under a finding that is wrong, `--json` gives them, and the API never sends them.
 
-For whoever builds a front: `GET /v1/checkup` is the set-up screen. It is one call for the whole
-installation, since most of what is looked at is of no project: group the findings by `project`, and
-show those without one as the machine. Show `seen` as it is, and `advice` under what is `wrong`:
-both are whole sentences. `canWork` is false while anything is wrong. The call may take a few
-seconds, since a remote and GitHub are read, and it may be made again whenever the screen is opened.
+For whoever builds a front: `GET /v1/checkup` is the set-up screen.
+It is one call for the whole installation, since most of what is looked at is of no project: group the findings by `project`, and show those without one as the machine.
+Show `seen` as it is, and `advice` under what is `wrong`: both are whole sentences.
+`canWork` is false while anything is wrong.
+The call may take a few seconds, since a remote and GitHub are read, and it may be made again whenever the screen is opened.
 
 ## Dying at any moment
 
 Everything boros knows is in the store, so the process may be killed and started again at any point.
 
-- Between steps 1 and 3 an effect may be asked for twice. Every operation of an adapter gives the same
-  result when repeated, and a run or a gate that already ran is found again instead of repeated.
-- A stream numbers what it asks, and takes a report only for the ask it waits on. A report that
-  arrives twice, or after the stream moved on, is refused by the rules of the stream.
-- Only the commit that passed the gates may enter the trunk. If the branch moved after it was verified,
-  the gates run again.
-- A git that boros started may still be at work a moment after boros died, beside the boros that took
-  its place. So boros gives git no work that goes on for long with a state of its own. A stream that
-  the trunk left behind is put on top of it without `git rebase`: its commits are made again beside
-  its branch, each as the change it was, and the branch goes to them in one move, which git refuses
-  when the branch is not where it was read. Nothing a git that was left behind does can then put the
-  branch where no boros meant it to be, and there is nothing half done to give up.
-- What a stream holds is read from its branch, never from where its folder is. The folder is made to
-  follow the branch, and a stream goes back to the gates only when its folder holds the commit of its
-  branch and nothing else, since the gates read the folder and the trunk takes the commit.
-- Only commits that clash with the trunk are a conflict, and a conflict changes nothing. A move that
-  goes on being refused, or a folder that cannot follow, fails the order, and says what git said.
-- Every git that boros starts leaves a file for as long as it runs, in the data of the workspace or
-  of the repository it works in, named by its process and by the boros that started it. The first
-  time a boros works in a repository, and in each workspace, it reads those files. A git whose boros
-  is gone is ended and waited for, until the system no longer knows it, and only then are the locks
-  removed that such a git may have left. One that will not end fails the order, which names the place
-  and the process: boros does not work beside it. A git whose boros is still there is left alone, as
-  the one of a backup that runs meanwhile.
-- That is done once for each place. A lock that is found later is held by a git of this boros, as
-  when two streams work at once, and is never removed: the order that meets it fails or tries again,
-  as git says.
-- A git that is ended midway may leave a folder half written. Every order that writes a folder is
-  asked again after a death and starts by putting the folder right, and the ones that only read it
-  come after one that did.
-- Putting the work of a stream on top of the trunk again may also stop midway for good, as when git
-  cannot carry it out. The folder then holds the trunk with none of that work, or part of it. A run
-  that goes on from the last one keeps what it finds in the folder, so such a replanting is done
-  again first: it is told by the commits it kept aside, a branch still at them or already in the
-  trunk, and nothing written down of what it left marked, which is written last.
-- A stream that was put on top of the trunk again holds its work in its folder until it is sealed. If
-  it then seals nothing, none of that work is in a commit of its branch, and the order to enter the
-  trunk fails instead of answering that it entered: the commits it had are still kept aside.
+- Between steps 1 and 3 an effect may be asked for twice.
+  Every operation of an adapter gives the same result when repeated, and a run or a gate that already ran is found again instead of repeated.
 
-The tests hold boros to this, with nothing kept in step by hand. `mortal`, in the testing support of
-the application, lets the process die before and after every call of every port, and a new process go
-on over the same store and the same world, once what the dead one had asked for has ended. No call is
-named there: a method that a port gets is died at from then on, and the only calls that are listed
-are the ones that read, as the exception, each with its reason. A test that dies at every call says
-how many calls its work makes, so that a call that is added is not left out.
+- A stream numbers what it asks, and takes a report only for the ask it waits on.
+  A report that arrives twice, or after the stream moved on, is refused by the rules of the stream.
 
-The store, the workspaces, what starts a run, what carries one out, the inbox, what is under way, the
-checks at the remote, the gates, the notifier, the records of a forge and the map of a project each
-have one contract suite, which the adapter and the fake of the tests both pass: `describeWorkStore`,
-`describeWorkspaces`, `describeAgentRuntime`, `describeVendorRuntime`, `describeInbox`,
-`describeUnderWay`, `describeRemoteChecks`, `describeGateRunner`, `describeNotifier`,
-`describeChangeRecords` and `describeCodeMap`. So a use case that works against the world in memory is
-not contradicted by git, by GitHub, by the database, by the processes of the machine or by the commands
-of a project.
+- Only the commit that passed the gates may enter the trunk.
+  If the branch moved after it was verified, the gates run again.
+
+- A git that boros started may still be at work a moment after boros died, beside the boros that took its place.
+  So boros gives git no work that goes on for long with a state of its own.
+  A stream that the trunk left behind is put on top of it without `git rebase`: its commits are made again beside its branch, each as the change it was, and the branch goes to them in one move, which git refuses when the branch is not where it was read.
+  Nothing a git that was left behind does can then put the branch where no boros meant it to be, and there is nothing half done to give up.
+
+- What a stream holds is read from its branch, never from where its folder is.
+  The folder is made to follow the branch, and a stream goes back to the gates only when its folder holds the commit of its branch and nothing else, since the gates read the folder and the trunk takes the commit.
+
+- Only commits that clash with the trunk are a conflict, and a conflict changes nothing.
+  A move that goes on being refused, or a folder that cannot follow, fails the order, and says what git said.
+
+- Every git that boros starts leaves a file for as long as it runs, in the data of the workspace or of the repository it works in, named by its process and by the boros that started it.
+  The first time a boros works in a repository, and in each workspace, it reads those files.
+  A git whose boros is gone is ended and waited for, until the system no longer knows it, and only then are the locks removed that such a git may have left.
+  One that will not end fails the order, which names the place and the process: boros does not work beside it.
+  A git whose boros is still there is left alone, as the one of a backup that runs meanwhile.
+
+- That is done once for each place.
+  A lock that is found later is held by a git of this boros, as when two streams work at once, and is never removed: the order that meets it fails or tries again, as git says.
+
+- A git that is ended midway may leave a folder half written.
+  Every order that writes a folder is asked again after a death and starts by putting the folder right, and the ones that only read it come after one that did.
+
+- Putting the work of a stream on top of the trunk again may also stop midway for good, as when git cannot carry it out.
+  The folder then holds the trunk with none of that work, or part of it.
+  A run that goes on from the last one keeps what it finds in the folder, so such a replanting is done again first: it is told by the commits it kept aside, a branch still at them or already in the trunk, and nothing written down of what it left marked, which is written last.
+
+- A stream that was put on top of the trunk again holds its work in its folder until it is sealed.
+  If it then seals nothing, none of that work is in a commit of its branch, and the order to enter the trunk fails instead of answering that it entered: the commits it had are still kept aside.
+
+The tests hold boros to this, with nothing kept in step by hand.
+`mortal`, in the testing support of the application, lets the process die before and after every call of every port, and a new process go on over the same store and the same world, once what the dead one had asked for has ended.
+No call is named there: a method that a port gets is died at from then on, and the only calls that are listed are the ones that read, as the exception, each with its reason.
+A test that dies at every call says how many calls its work makes, so that a call that is added is not left out.
+
+These ports each have one contract suite, which the adapter and the fake of the tests both pass, in the order of the names of the suites:
+
+- what starts a run: `describeAgentRuntime`
+
+- the records of a forge: `describeChangeRecords`
+
+- the map of a project: `describeCodeMap`
+
+- the gates: `describeGateRunner`
+
+- the inbox: `describeInbox`
+
+- the notifier: `describeNotifier`
+
+- the checks at the remote: `describeRemoteChecks`
+
+- what is under way: `describeUnderWay`
+
+- what carries a run out: `describeVendorRuntime`
+
+- the store: `describeWorkStore`
+
+- the workspaces: `describeWorkspaces`
+
+So a use case that works against the world in memory is not contradicted by git, by GitHub, by the database, by the processes of the machine or by the commands of a project.
 
 `docs/adr/0009-effects-run-at-least-once.md` has the reasons and the case that led to the last rule.
