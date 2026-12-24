@@ -24,7 +24,14 @@ export const COULD_NOT_TELL_LINE = "The mutation gate could tell nothing about t
 export const IMAGE_NOT_PULLED_LINE =
   "The image of the tests could not be pulled, so this check could tell nothing about this change.";
 
-export const LINES_THAT_TELL_NOTHING = [COULD_NOT_TELL_LINE, IMAGE_NOT_PULLED_LINE];
+export const SCANNER_IMAGE_NOT_PULLED_LINE =
+  "The image of the pattern scanner could not be pulled, so this check could tell nothing about this change.";
+
+export const LINES_THAT_TELL_NOTHING = [
+  COULD_NOT_TELL_LINE,
+  IMAGE_NOT_PULLED_LINE,
+  SCANNER_IMAGE_NOT_PULLED_LINE,
+];
 
 /** How many entries of a list GitHub is asked for at a time: the most it gives. */
 export const PAGE_SIZE = 100;

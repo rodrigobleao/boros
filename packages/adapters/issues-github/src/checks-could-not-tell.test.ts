@@ -150,3 +150,23 @@ describe("a check whose image the registry would not give", () => {
     expect(await checks.judge(project, COMMIT)).toMatchObject({ kind: "failed", gate: "verify" });
   });
 });
+
+describe("a pattern scan whose image the registry would not give", () => {
+  it("did not judge the change: the question fails, names the check, and nothing is run again", async () => {
+    const opened = await stage.open();
+    const log = [
+      "2026-12-24T09:44:00.0000000Z Error response from daemon: toomanyrequests: You have reached your pull rate limit.",
+      "2026-12-24T09:44:01.0000000Z The image of the pattern scanner could not be pulled, so this check could tell nothing about this change.",
+      "2026-12-24T09:44:02.0000000Z ##[error]Process completed with exit code 1.",
+      "",
+    ].join("\n");
+    const { checks, project, changed } = checksOf(opened, [[failed("pattern-scan", 8)]], logAt(8, log));
+
+    await expect(checks.judge(project, COMMIT)).rejects.toThrow(
+      new Error(
+        `${NOT_JUDGED} the check pattern-scan ran and could tell nothing about the change. ${SEEN(8)}`,
+      ),
+    );
+    expect(changed()).toEqual([]);
+  });
+});
