@@ -59,13 +59,18 @@ function askedBy(project: ProjectConfig): Asked[] {
 
 type Answer = { readonly status: number; readonly scopes: string | null; readonly body: unknown };
 
-/** One reading of GitHub: its status, the scopes it says, and what it sent. It goes where it was sent and nowhere else. */
-async function read(reach: Reach, path: string): Promise<Answer> {
+/**
+ * One reading of GitHub: its status, the scopes it says, and what it sent, or nothing when GitHub
+ * gave no answer. It goes where it was sent and nowhere else. Only the call that GitHub did not
+ * answer is said as no answer: anything else that fails here is a failure of the look.
+ */
+async function read(reach: Reach, path: string): Promise<Answer | undefined> {
   const response = await fetch(`${reach.api}${path}`, {
     headers: headersOf(reach),
     redirect: "error",
     signal: AbortSignal.timeout(reach.timeoutMs),
-  });
+  }).catch(() => undefined);
+  if (response === undefined) return undefined;
   const body: unknown = await response.json().catch(() => undefined);
   return { status: response.status, scopes: response.headers.get(SCOPES_HEADER), body };
 }
@@ -75,6 +80,12 @@ type Judged =
   | { readonly wrong: string; readonly advice: string }
   | { readonly wrong?: undefined; readonly told: boolean };
 
+/** What is said when a reading got no answer at all. Why is not repeated: only that, and what to check. */
+const UNANSWERED: Judged = {
+  wrong: "GitHub gave no answer when it was read with the secret of the project.",
+  advice: "Check that this machine reaches GitHub, and run the check again.",
+};
+
 /**
  * Looks at one thing that a project asks of GitHub, by reading only: the repository answers with
  * the secret, the thing can be read, and what GitHub tells of the rights of the secret allows
@@ -83,6 +94,7 @@ type Judged =
 async function judge(reach: Reach, asked: Asked): Promise<Judged> {
   const { word, repository } = asked;
   const there = await read(reach, `/repos/${repository}`);
+  if (there === undefined) return UNANSWERED;
   if (there.status !== ANSWERED) {
     return {
       wrong: `GitHub answered ${there.status} when asked for the repository ${repository} with the secret of the project.`,
@@ -91,6 +103,7 @@ async function judge(reach: Reach, asked: Asked): Promise<Judged> {
     };
   }
   const readable = await read(reach, asked.reading);
+  if (readable === undefined) return UNANSWERED;
   if (readable.status !== ANSWERED) {
     return {
       wrong: `GitHub answered ${readable.status} when asked to read the ${word} of ${repository}.`,
@@ -115,12 +128,6 @@ async function judge(reach: Reach, asked: Asked): Promise<Judged> {
   }
   return { told: scopes !== undefined && role !== undefined };
 }
-
-/** What is said when a reading got no answer at all. Why is not repeated: only that, and what to check. */
-const UNANSWERED: Judged = {
-  wrong: "GitHub gave no answer when it was read with the secret of the project.",
-  advice: "Check that this machine reaches GitHub, and run the check again.",
-};
 
 /** What is said last of a secret that reads everything: whether GitHub told that it may write, too. */
 const MAY_WRITE =
@@ -187,7 +194,7 @@ export class GitHubCheckup implements Examinable {
     }
     let told = true;
     for (const each of asked) {
-      const judged = await judge({ api, token, timeoutMs }, each).catch(() => UNANSWERED);
+      const judged = await judge({ api, token, timeoutMs }, each);
       if (judged.wrong !== undefined)
         return { ...about, status: "wrong", seen: judged.wrong, advice: judged.advice };
       // What boros only reads has nothing to be told of.

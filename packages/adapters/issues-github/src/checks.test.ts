@@ -1,6 +1,6 @@
 import { MS_PER_MINUTE } from "@boros/kernel";
 import { afterEach, describe, expect, it } from "vitest";
-import { COMMIT, checksOf, RUNS, run } from "./testing/judging.ts";
+import { COMMIT, checksOf, logAt, RUNS, run } from "./testing/judging.ts";
 import { REPOSITORY, shopWith, stages } from "./testing/shop.ts";
 
 const stage = stages();
@@ -70,6 +70,23 @@ describe("the checks that GitHub runs on a commit", () => {
 
     expect(await checks.judge(project, COMMIT)).toMatchObject({
       detail: `The check verify at the remote ended as failure. https://github.com/${REPOSITORY}/runs/7\nThe end of what it printed:\n##[error]a first error\nNot noticed: a line\n ##[error] is no mark in the middle of a line\n##[error]Process completed with exit code 1.\n`,
+    });
+  });
+
+  it("keep the end of a long log up to its last error, far from its end, as they come", async () => {
+    const opened = await stage.open();
+    const steps = Array.from({ length: 3_000 }, (_, line) => `2026-12-22T10:00:00.0000000Z step ${line}`);
+    const tidy = Array.from({ length: 20_000 }, (_, line) => `2026-12-22T10:01:00.0000000Z tidy ${line}`);
+    const failed = "2026-12-22T10:00:59.0000000Z ##[error]Process completed with exit code 1.";
+    const log = [...steps, failed, ...tidy, ""].join("\n");
+    const { checks, project } = checksOf(opened, [[run("verify", "completed", "failure", 7)]], logAt(7, log));
+
+    const unstamped = [...steps, failed].map((line) => line.replace(/^\S+ /, ""));
+    const printed = `${unstamped.join("\n")}\n`.slice(-6_000);
+    expect(await checks.judge(project, COMMIT)).toEqual({
+      kind: "failed",
+      gate: "verify",
+      detail: `The check verify at the remote ended as failure. https://github.com/${REPOSITORY}/runs/7\nThe end of what it printed:\n${printed}`,
     });
   });
 

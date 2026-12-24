@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Finding, ProjectConfig } from "@boros/application";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GitHubCheckup } from "./checkup.ts";
@@ -149,5 +152,53 @@ describe("a look at GitHub, as it is wired", () => {
         timed: true,
       },
     ]);
+  });
+});
+
+describe("a look at GitHub that fails for another reason than an answer that never came", () => {
+  const folders: string[] = [];
+  afterEach(() => {
+    for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
+  });
+
+  /** A project whose credential program hands over a secret, with no server to play GitHub. */
+  function projectAlone(): ProjectConfig {
+    const folder = mkdtempSync(join(tmpdir(), "boros-checkup-"));
+    folders.push(folder);
+    return shopWith(credentialProgram(folder, "a-secret").program);
+  }
+
+  it("fails with what failed, and says nowhere that GitHub gave no answer", async () => {
+    const project = projectAlone();
+    // An answer that a reading cannot use: it has no headers.
+    vi.stubGlobal("fetch", async () => ({ status: 200, json: async () => ({}) }));
+
+    const failure: unknown = await new GitHubCheckup({ timeoutMs: 300 })
+      .examine({ projects: [project] })
+      .then(
+        (found) => found,
+        (thrown: unknown) => thrown,
+      );
+
+    expect(failure).toBeInstanceOf(TypeError);
+    expect(String(failure)).not.toContain("gave no answer");
+  });
+
+  it("is wrong when GitHub answers for the repository and then gives no answer, and says only that", async () => {
+    const project = projectAlone();
+    let calls = 0;
+    vi.stubGlobal("fetch", async () => {
+      calls += 1;
+      if (calls > 1) throw new TypeError("fetch failed");
+      return new Response("{}", { status: 200 });
+    });
+
+    expect(await new GitHubCheckup({ timeoutMs: 300 }).examine({ projects: [project] })).toEqual([
+      wrong(
+        "GitHub gave no answer when it was read with the secret of the project.",
+        "Check that this machine reaches GitHub, and run the check again.",
+      ),
+    ]);
+    expect(calls).toBe(2);
   });
 });

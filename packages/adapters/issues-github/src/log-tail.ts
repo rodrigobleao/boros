@@ -1,0 +1,208 @@
+import { COULD_NOT_TELL_LINE } from "./constants.ts";
+
+/** How much of the end of a log is brought back. What a report keeps of it is decided elsewhere. */
+export const LOG_TAIL_CHARS = 6_000;
+
+/**
+ * What GitHub writes, in a line that says an error, in the log of a job that it ended for running
+ * past its own time limit. It lists such a job as cancelled, and the job did judge the work: the
+ * work hangs, or is too slow.
+ */
+const TIME_LIMIT_WORDS = "exceeded the maximum execution time";
+
+/**
+ * The shape of the instant that starts each line of a log of GitHub, which says nothing to whoever
+ * reads why it failed: a `d` stands for any digit. After it come digits, colons and dots, then `Z`
+ * and a space. One is taken away where a line starts, and after a carriage return or another mark
+ * that ends a line of text inside a line of the log.
+ */
+const STAMP_START = "dddd-dd-ddT";
+const STAMP_DIGIT = "d";
+const STAMP_RUN = /[\d:.]/;
+const STAMP_END = "Z";
+const STAMP_LAST = " ";
+
+/** What starts the colours and styles that programs write for a terminal, and what ends one. A reader of a log needs none. */
+const ESCAPE = String.fromCharCode(27);
+const STYLE_OPEN = "[";
+const STYLE_RUN = /[\d;]/;
+const STYLE_END = "m";
+
+/** Where a line ends, and what is looked for in what is read: a style, or a mark after which an instant may start. */
+const NEWLINE = "\n";
+const RETURN = "\r";
+const NEXT_PIECE = new RegExp(`[${ESCAPE}\\n\\r\\u2028\\u2029]`, "g");
+
+/** The line that tells nothing, with the carriage return before the newline that may end it. */
+const TOLD_LINE = `${COULD_NOT_TELL_LINE}${RETURN}`;
+
+/** What is counted of a line once it is not that line: past its end, where nothing more matches it. */
+const NOT_TOLD = TOLD_LINE.length + 1;
+
+/** How GitHub starts a line that says an error. The last one of a log ends the step that failed. */
+const ERROR_MARK = "##[error]";
+
+/** What is read of the log of a check. Nothing is read of a log that cannot be had. */
+export type LogReading = {
+  /**
+   * What the check printed up to the error that ended it, or all of it when no line says an error,
+   * without instants and colours: its last `LOG_TAIL_CHARS` characters. After that line GitHub
+   * prints what it tidies up, which is long and says nothing of why the check failed: left in, it
+   * would be the end of the log, and the end is what is kept.
+   */
+  readonly tail: string;
+  /** Whether a line that says an error says that the forge ended the job for running past its time limit. */
+  readonly ranOutOfTime: boolean;
+  /** Whether a line of its own says that the gate it ran could tell nothing. */
+  readonly couldTellNothing: boolean;
+};
+
+export const NO_LOG: LogReading = { tail: "", ranOutOfTime: false, couldTellNothing: false };
+
+/** A text that is still being read, cut to its end once it is twice as long as what is kept of it. */
+function bounded(text: string): string {
+  return text.length > 2 * LOG_TAIL_CHARS ? text.slice(-LOG_TAIL_CHARS) : text;
+}
+
+/** Whether a text that an instant may start with is still on the way to one with one more character. */
+function stampGoesOn(held: string, next: string): boolean {
+  const shape = STAMP_START[held.length];
+  if (shape !== undefined) return shape === STAMP_DIGIT ? /\d/.test(next) : next === shape;
+  if (held.endsWith(STAMP_END)) return false;
+  return STAMP_RUN.test(next) || (next === STAMP_END && held.length > STAMP_START.length);
+}
+
+/**
+ * Reads a log as it comes, a piece at a time, and keeps only what is needed of it: the end of what
+ * was printed, and what each line says while the line is read. However long the log, or one of its
+ * lines, what it holds stays a small multiple of `LOG_TAIL_CHARS`.
+ */
+export class LogCutter {
+  /** The end of what was printed so far, and that end as it was after the last line that says an error. */
+  private kept = "";
+  private atError: string | undefined;
+  private outOfTime = false;
+  private blind = false;
+  /**
+   * Of the line being read: how it starts, how much of it is the start of the line that tells
+   * nothing while all of it is, its end that the words of the time limit may be split across, and
+   * whether it holds them.
+   */
+  private start = "";
+  private told = 0;
+  private window = "";
+  private timed = false;
+  /** What was read that may start an instant or a style, and is said or dropped once that is known. */
+  private stamp: string | undefined = "";
+  private style: string | undefined;
+
+  /** How many characters it holds. */
+  get held(): number {
+    const pending = (this.stamp?.length ?? 0) + (this.style?.length ?? 0);
+    return this.kept.length + this.start.length + this.window.length + pending;
+  }
+
+  push(text: string): void {
+    let at = 0;
+    while (at < text.length) {
+      if (this.stamp !== undefined) at = this.stampFrom(text, at);
+      else if (this.style !== undefined) at = this.styleFrom(text, at);
+      else at = this.plainFrom(text, at);
+    }
+  }
+
+  end(): LogReading {
+    // An instant or a style that did not end when the log did is said as it was.
+    this.said(this.stamp ?? this.style ?? "");
+    this.lineEnd(false);
+    const tail = this.atError ?? this.kept.slice(-LOG_TAIL_CHARS);
+    return { tail, ranOutOfTime: this.outOfTime, couldTellNothing: this.blind };
+  }
+
+  private stampFrom(text: string, at: number): number {
+    const held = this.stamp ?? "";
+    const next = text.charAt(at);
+    if (held.endsWith(STAMP_END) && next === STAMP_LAST) {
+      this.stamp = undefined;
+      return at + 1;
+    }
+    if (stampGoesOn(held, next)) {
+      this.stamp = bounded(held + next);
+      return at + 1;
+    }
+    this.stamp = undefined;
+    this.said(held);
+    return at;
+  }
+
+  private styleFrom(text: string, at: number): number {
+    const held = this.style ?? "";
+    const next = text.charAt(at);
+    const going = held === ESCAPE ? next === STYLE_OPEN : STYLE_RUN.test(next);
+    if (going) this.style = bounded(held + next);
+    else if (held !== ESCAPE && next === STYLE_END) this.style = undefined;
+    else {
+      this.style = undefined;
+      this.said(held);
+      return at;
+    }
+    return at + 1;
+  }
+
+  private plainFrom(text: string, at: number): number {
+    NEXT_PIECE.lastIndex = at;
+    const found = NEXT_PIECE.exec(text);
+    if (found === null) {
+      this.said(text.slice(at));
+      return text.length;
+    }
+    this.said(text.slice(at, found.index));
+    if (found[0] === ESCAPE) this.style = ESCAPE;
+    else {
+      if (found[0] === NEWLINE) this.lineEnd(true);
+      else this.said(found[0]);
+      this.stamp = "";
+    }
+    return found.index + 1;
+  }
+
+  /** A piece of a line, without instants and styles, that ends no line. */
+  private said(piece: string): void {
+    this.start = (this.start + piece).slice(0, ERROR_MARK.length);
+    this.told = TOLD_LINE.startsWith(piece, this.told) ? this.told + piece.length : NOT_TOLD;
+    const seen = this.window + piece;
+    this.timed = this.timed || seen.includes(TIME_LIMIT_WORDS);
+    this.window = seen.slice(-(TIME_LIMIT_WORDS.length - 1));
+    this.kept = bounded(this.kept + piece);
+  }
+
+  /** The end of a line: what it said is kept, and the next one starts. The last line of a log ends with no newline. */
+  private lineEnd(newline: boolean): void {
+    if (this.start === ERROR_MARK) {
+      this.outOfTime = this.outOfTime || this.timed;
+      this.atError = `${this.kept}${NEWLINE}`.slice(-LOG_TAIL_CHARS);
+    }
+    // A carriage return ends a line only together with the newline after it.
+    const told = this.told === COULD_NOT_TELL_LINE.length || (newline && this.told === TOLD_LINE.length);
+    this.blind = this.blind || told;
+    if (newline) this.kept = bounded(`${this.kept}${NEWLINE}`);
+    this.start = "";
+    this.told = 0;
+    this.window = "";
+    this.timed = false;
+  }
+}
+
+/** Reads a log as it comes, as text of UTF-8 that a character may be split across two pieces of. */
+export async function readLog(body: ReadableStream<Uint8Array> | null): Promise<LogReading> {
+  const cutter = new LogCutter();
+  const decoder = new TextDecoder();
+  const reader = body?.getReader();
+  for (;;) {
+    const read = await reader?.read();
+    if (read === undefined || read.done) break;
+    cutter.push(decoder.decode(read.value, { stream: true }));
+  }
+  cutter.push(decoder.decode());
+  return cutter.end();
+}

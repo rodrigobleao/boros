@@ -9,7 +9,8 @@ import {
 } from "@boros/kernel";
 import { z } from "zod";
 import { CALL_TIMEOUT_MS, CREDENTIAL_TIMEOUT_MS, GITHUB_API } from "./constants.ts";
-import { couldTellNothing, logOf, ranOutOfTime, upToFailure } from "./logs.ts";
+import type { LogReading } from "./log-tail.ts";
+import { logOf } from "./logs.ts";
 import { attempt, call, type Reach } from "./rest.ts";
 import { tokenFrom } from "./token.ts";
 
@@ -21,9 +22,6 @@ const START_GRACE_MS = 3 * MS_PER_MINUTE;
 
 /** The most checks of one commit that are read: the most GitHub gives at a time. */
 const MAX_CHECKS = 100;
-
-/** How much of the end of a log is brought back. What a report keeps of it is decided elsewhere. */
-const LOG_TAIL_CHARS = 6_000;
 
 /** The ways a check ends that do not refuse the work. */
 const PASSING: ReadonlySet<string> = new Set(["success", "neutral", "skipped"]);
@@ -84,8 +82,8 @@ function gateOf(run: Run): string {
  * the next round: the ones that refused it too, then the ones that the forge ended, of which
  * nobody asked whether they judged it.
  */
-function refusalOf(run: Run, log: string, others: readonly Run[], dropped: readonly Run[]): GateOutcome {
-  const tail = upToFailure(log).slice(-LOG_TAIL_CHARS);
+function refusalOf(run: Run, log: LogReading, others: readonly Run[], dropped: readonly Run[]): GateOutcome {
+  const { tail } = log;
   const said = tail === "" ? "" : `\nThe end of what it printed:\n${tail}`;
   const too = others.map((other) => other.name).join(", ");
   const also = too === "" ? "" : `\nThese checks refused the work too: ${too}.`;
@@ -176,7 +174,7 @@ export class GitHubChecks implements RemoteChecks {
     for (const run of dropped) {
       const log = await logOf(reach, asked.repository, run.id);
       const beside = dropped.filter((each) => each !== run);
-      if (ranOutOfTime(log)) return refusalOf(run, log, [], beside);
+      if (log.ranOutOfTime) return refusalOf(run, log, [], beside);
     }
     const [unsure] = blind;
     if (unsure) {
@@ -216,7 +214,7 @@ export class GitHubChecks implements RemoteChecks {
     const blind: Run[] = [];
     for (const [index, refused] of failed.entries()) {
       const log = await logOf(reach, repository, refused.id);
-      if (!couldTellNothing(log))
+      if (!log.couldTellNothing)
         return refusalOf(refused, log, failed.slice(index + 1), [...blind, ...dropped]);
       blind.push(refused);
     }

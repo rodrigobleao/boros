@@ -60,10 +60,18 @@ async function saidBy(response: Response): Promise<string> {
   return `: ${said.replaceAll(/\s+/g, " ").trim().slice(0, MAX_SAID_CHARS)}`;
 }
 
-/** Why a call got no answer, in the words of what failed underneath when it left any. */
+/** What is said of why a call got no answer when nothing that failed said why. */
+const NO_REASON = "what failed did not say why.";
+
+/** What a value that was thrown says, when it is an error that says something. */
+function messageOf(thrown: unknown): string | undefined {
+  const message: unknown = Reflect.get(Object(thrown), "message");
+  return typeof message === "string" && message !== "" ? message : undefined;
+}
+
+/** Why a call got no answer, in the words of what failed underneath when it left any, or else of what was thrown. */
 function reasonOf(thrown: unknown): string {
-  const deeper: unknown = Reflect.get(Object(thrown), "cause");
-  return String(Reflect.get(Object(deeper ?? thrown), "message"));
+  return messageOf(Reflect.get(Object(thrown), "cause")) ?? messageOf(thrown) ?? NO_REASON;
 }
 
 /** What every call says of itself: who asks, with which secret, and in which form it wants the answer. */
