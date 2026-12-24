@@ -1,0 +1,10 @@
+{
+  "prefixes": ["vitest.config.ts"],
+  "rows": [
+    {
+      "file": "vitest.config.ts",
+      "name": "TEST_TIMEOUT_MS",
+      "to": "TIME_LIMIT_ENDING_ONLY_HUNG_TESTS_MS"
+    }
+  ]
+}

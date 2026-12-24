@@ -19,7 +19,7 @@ export const SWEEP_OF_EACH_PLANNED_PREFIX: readonly SweepOfPrefix[] = [
   },
   {
     prefix: "vitest.config.ts",
-    swept: false,
+    swept: true,
   },
   {
     prefix: "packages/adapters/runtime-process/",
