@@ -51,7 +51,9 @@ Reading the trunk (`#2000`).
 - A commit is unread, and neither green nor red, when its checks have not ended, when a run was cancelled, or when the forge could not be asked.
 - When the forge lists no check for any commit that was read, the checks of the project do not run on its trunk: that is said once, and nothing more is asked.
 - A red reading is told through `Troubles`, about the trunk of the project, for as long as the newest commit that was read is red; it names the commit, the stream that put it there and the check.
-- No event records a reading.
+- The stream `trunk-read` was let in by the owner on 2026-12-24 before this note was followed: it records a reading as four events of the merged stream (`TrunkPassed`, `TrunkFailed`, `TrunkAskedAgain`, `TrunkUnread`) and a command `ReportTrunk`.
+- Those shapes are kept for ever, as every shape of the log is; this note follows them, and no second way of keeping a reading is built.
+- What is left of this part is `standing` and the trouble while the trunk is red, in a unit after `trunk-read`.
 
 The fact of a change that was undone (`#2001`).
 
@@ -60,22 +62,22 @@ The fact of a change that was undone (`#2001`).
 
 ## Decided
 
-| The point                          | What is taken                                                                                                 | Why                                                                                                                                      | What it rests on                | What it costs to change later                                                                                                  |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| How a reading of the trunk is kept | It is not: it is a trouble while it lasts, and no event                                                       | The events of a stream end when it enters; a kept reading would be a shape that stays for ever, for something nobody has yet seen go red | `summary.ts:118`; `troubles.ts` | cheap now; one-way the day it is kept, as an event or as a row of what belongs to no stream (`docs/design/log-and-formats.md`) |
-| What "red twice" is                | Two refusing runs of one check on one commit, counted at the forge                                            | It keeps nothing between looks; of 16 refusals that were asked again, 5 passed the second time, all of them of the whole verification    | `checks.ts:188`, `:207`         | cheap                                                                                                                          |
-| How the reading asks the forge     | The new answer `standing` of the port, and a way to ask for one more run; `judge` is not used, since it waits | A look that waits would hold the hour it runs in                                                                                         | `remote-checks.ts:21`           | costly: a port, its suite, the fake and the adapter                                                                            |
-| One reading a pass                 | One list, one transaction, the rules first, the starts last, and one more pass after a rule acted             | Three readings of every open stream a pass is three times the cost of what a pass does most                                              | `run.ts:60`, `:80`, `:113`      | cheap                                                                                                                          |
-| Who holds what is under way        | The caller that outlives a pass                                                                               | A pass that failed leaves its effects going, and the next call starts with nothing                                                       | `run.ts:143`; `front.ts:317`    | cheap                                                                                                                          |
-| How a test stops work              | One hold of the fake world                                                                                    | A test that dispatches by hand does not go through the loop, which is where a mistake would be                                           | `testing/world.ts:232`          | cheap                                                                                                                          |
-| The later work on the trunk        | A note of its own when it is taken up, not this one                                                           | Undoing and holding rest on how often the trunk reads red, which nobody has measured, and two of those units change the kernel           | judgment                        | cheap                                                                                                                          |
+| The point                          | What is taken                                                                                                               | Why                                                                                                                                   | What it rests on             | What it costs to change later                       |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | --------------------------------------------------- |
+| How a reading of the trunk is kept | As the four events and the command that `trunk-read` brought, on the merged stream; and as a trouble while the trunk is red | The owner let `trunk-read` in; its shapes are in the log for ever                                                                     | `trunk.ts`; `events.ts`      | one-way: done                                       |
+| What "red twice" is                | Two refusing runs of one check on one commit, counted at the forge                                                          | It keeps nothing between looks; of 16 refusals that were asked again, 5 passed the second time, all of them of the whole verification | `checks.ts:188`, `:207`      | cheap                                               |
+| How the reading asks the forge     | The new answer `standing` of the port, and a way to ask for one more run; `judge` is not used, since it waits               | A look that waits would hold the hour it runs in                                                                                      | `remote-checks.ts:21`        | costly: a port, its suite, the fake and the adapter |
+| One reading a pass                 | One list, one transaction, the rules first, the starts last, and one more pass after a rule acted                           | Three readings of every open stream a pass is three times the cost of what a pass does most                                           | `run.ts:60`, `:80`, `:113`   | cheap                                               |
+| Who holds what is under way        | The caller that outlives a pass                                                                                             | A pass that failed leaves its effects going, and the next call starts with nothing                                                    | `run.ts:143`; `front.ts:317` | cheap                                               |
+| How a test stops work              | One hold of the fake world                                                                                                  | A test that dispatches by hand does not go through the loop, which is where a mistake would be                                        | `testing/world.ts:232`       | cheap                                               |
+| The later work on the trunk        | A note of its own when it is taken up, not this one                                                                         | Undoing and holding rest on how often the trunk reads red, which nobody has measured, and two of those units change the kernel        | judgment                     | cheap                                               |
 
 ## What each unit leaves alone
 
 - `#1997` changes when the two rules run, not the rules; it leaves `nextWake` and the pauses between the tries of an effect (`dispatch.ts:213`).
 - `#1998` changes no behavior, and leaves the use cases that `#1979` folds.
 - `#1999` changes tests and three `export` words; the two assertions of the properties of the ladder that pass for a wrong program are tightened here and nowhere else.
-- `#2000` opens no stream and holds none, and adds no key to the project file and no event.
+- `#2000` is done as the stream `trunk-read`; what it left out (`standing`, the trouble while red) is a unit after it, which adds no event.
 - `#2001` adds a fact and two numbers, after the numbers of the note `operation` in `evidence.ts` and `report.ts`.
 - `#2005`, later: the frame of its brief is one more value of `reading` (`docs/design/agent-texts.md`), and the commit that was approved is in the log, as the `head` of the `ChangeAssessed` before the `ReviewPassed`.
 - The check that an export is used by code is `#2082`; a check that did not judge is `docs/design/forge.md`.
@@ -84,12 +86,11 @@ The fact of a change that was undone (`#2001`).
 
 - Undoing a change, holding the trunk, and asking the trunk before a stream is blamed: later, in a note of their own.
 - A batch of streams that enters together: `docs/design/forge.md` says why not now.
-- A new event or a new command for anything in this group.
+- A new event or a new command for anything in this group beyond what `trunk-read` brought.
 - One way to wait in place of the holds, the pauses and the revisits: `#1963`, in `docs/design/stream-state.md`.
 
 ## Not settled
 
 - Where the owner sees a red trunk besides the error output: `#2000` says "in the summary", and the summary is read from events and nothing else (`summary.ts:26`); meanwhile it is a trouble, kept and shown with the open troubles once the stream of `#1851` is in, which it is not as this note is written.
-- Whether `#2000` follows this note at all: it is under way as the stream `trunk-read`, asked from its issue before this note, which shows a red trunk in the summary and does not know `standing`; whether it goes on as asked, and this note follows the trunk, or is asked again from this note is the owner's.
 - How many commits a look should read, since nobody counted how many enter in a day with every place taken; meanwhile the unit names the number as a constant, with its reason.
 - Whether `#2005` needs the kernel at all, since the rounds a change gets after a clash are the kernel's (`ON_A_MOVED_TRUNK` in `evolve.ts`) and the frame is the application's; either way it is expected at T2, since the line of 2026-12-24 leaves `evolve.ts` to boros, and the unit finds out first.
