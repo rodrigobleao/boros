@@ -25,7 +25,8 @@ Only a line that a program reads:
 - The first line of a script that names its interpreter.
 - `// why: <one sentence>; held by "<the name of a test>"` right above code that is not written the
   simpler way for a reason the code cannot show. The check looks for a test with exactly that name
-  and refuses the line when there is none, and a reviewer reads every one. See "Removing a
+  and refuses the line when there is none, and a reviewer reads every one. Right above a named
+  constant it may end `; measured in docs/measurements.md#<anchor>` instead. See "Removing a
   comment", kind 4.
 
 Anything else is refused. Do not hide a comment in a string, in a name or in a test title to get
@@ -98,6 +99,17 @@ process in the middle and shows the branch where it was meant to be, so the long
 
 Had the test not existed, the comment could not have been shortened, and deleting it would have
 left the next reader free to "simplify" the code back into the defect.
+
+The reason for the value of a named constant is sometimes a measurement, which no test can hold.
+Right above that constant, and nowhere else, the line points instead at the heading of
+`docs/measurements.md` where the number is written, by the anchor GitHub makes from the heading:
+
+```ts
+// why: a cap of eight took 3.8 more rounds on average; measured in docs/measurements.md#the-cap-of-rounds
+const MAX_ROUNDS_OF_REVIEW = 12;
+```
+
+A reason that a test can hold still names the test, and a guess gets no reason line: delete it.
 
 A `// why:` line is one line. It is not a place for what the code does, for history, or for a
 reason that a name could carry. If you find yourself wanting many of them in one file, the design

@@ -36,6 +36,17 @@ const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
     "export const fourth = 4;",
     "",
   ].join("\n"),
+  "tools/verify/src/rounds.ts": [
+    "// why: a cap of eight took 3.8 more rounds on average; measured in docs/measurements.md#the-cap-of-rounds",
+    "export const MAX_ROUNDS = 12;",
+    "// why: three tries were enough in every run; measured in docs/measurements.md#a-heading-nobody-wrote",
+    "export const MAX_TRIES = 3;",
+    "// why: four steps were the most any run took; measured in docs/measurements.md#the-cap-of-rounds",
+    "export const mostSteps = 4;",
+    "",
+  ].join("\n"),
+  "docs/measurements.md":
+    "# Measurements\n\n## The cap of rounds\n\nA cap of eight took 3.8 more rounds on average.\n",
   "packages/kernel/src/replant.test.ts": 'it("keeps the branch when the process dies", () => {});\n',
   "packages/application/src/testing/store-contract.ts":
     'export function describeStore() {\n  it("gives the same answer when asked again", () => {});\n}\n',
@@ -68,7 +79,7 @@ function listFilesUnderFolder(folder: string): string[] {
 }
 
 describe("the rule of names and no comments, over a repository", () => {
-  it("holds for the files of code under an enrolled prefix, and reads the tests of the whole repository", () => {
+  it("holds for the files of code under an enrolled prefix, and reads the tests and the measurements of the repository", () => {
     expect(rulesRefusedInFixture(Object.keys(TEXT_OF_EACH_FIXTURE_PATH), ["tools/verify/"])).toEqual([
       "boros/no-comment at tools/verify/src/commented.ts:1",
       "boros/no-comment at tools/verify/src/commented.mts:1",
@@ -76,6 +87,8 @@ describe("the rule of names and no comments, over a repository", () => {
       "boros/no-comment at tools/verify/src/commented.js:1",
       "boros/why-line-test at tools/verify/src/reasons.ts:5",
       "boros/why-line-test at tools/verify/src/reasons.ts:7",
+      "boros/why-line-measurement at tools/verify/src/rounds.ts:3",
+      "boros/why-line-constant at tools/verify/src/rounds.ts:5",
       "boros/function-name-says-nothing at tools/verify/src/named.ts:1",
       "boros/parameter-name at tools/verify/src/named.ts:1",
       "boros/function-name-taken at tools/verify/src/gate.ts:1",
@@ -104,6 +117,22 @@ describe("the rule of names and no comments, over a repository", () => {
 
     expect(rulesRefusedInFixture(paths, ["tools/verify/"])).toEqual([
       "boros/no-comment at tools/verify/src/commented.ts:1",
+    ]);
+  });
+});
+
+describe("a reason that was measured, in a repository", () => {
+  it("is refused when the repository holds no measurements, whatever heading it points at", () => {
+    const paths = ["biome.json", "tools/verify/src/rounds.ts"];
+
+    expect(
+      namesNotCommentsFindings({ root: fixtureRoot, paths }, ["tools/verify/"]).map(
+        (finding) => `${finding.where}: ${finding.problem}`,
+      ),
+    ).toEqual([
+      "tools/verify/src/rounds.ts:1: docs/measurements.md was not found, so no measurement can hold this reason.",
+      "tools/verify/src/rounds.ts:3: docs/measurements.md was not found, so no measurement can hold this reason.",
+      "tools/verify/src/rounds.ts:5: A reason that is measured in docs/measurements.md is accepted only on the line right above the declaration of a named constant, an UPPER_SNAKE_CASE const.",
     ]);
   });
 });

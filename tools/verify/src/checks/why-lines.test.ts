@@ -16,13 +16,19 @@ function failBecauseTestsWereRead(): never {
   throw new Error("the tests were read for a line that is refused before any test is looked for");
 }
 
+function failBecauseMeasurementsWereRead(): never {
+  throw new Error("the measurements were read for a line that points at none");
+}
+
 function whyLineRulesRefusedIn(
   text: string,
   readTitles: () => ReadonlySet<string> = readTitlesOfFixtureTests,
 ): string[] {
-  return whyLineFindings(parser.parseSourceFile("fixture/replant.ts", text), readTitles).map(
-    (finding) => `${finding.rule} at ${finding.where}`,
-  );
+  return whyLineFindings(
+    parser.parseSourceFile("fixture/replant.ts", text),
+    readTitles,
+    failBecauseMeasurementsWereRead,
+  ).map((finding) => `${finding.rule} at ${finding.where}`);
 }
 
 describe("a line that gives a reason held by a test", () => {
@@ -46,18 +52,22 @@ describe("a line that gives a reason held by a test", () => {
 });
 
 describe("the form of such a line", () => {
-  it("is refused when it is not the whole form, and the refusal writes the form out", () => {
+  it("is refused when it is not the whole form, and the refusal writes both forms out", () => {
     const text = "// why: a rebase outlives the process that started it\nconst two = 2;\n";
 
     expect(
-      whyLineFindings(parser.parseSourceFile("fixture/replant.ts", text), failBecauseTestsWereRead),
+      whyLineFindings(
+        parser.parseSourceFile("fixture/replant.ts", text),
+        failBecauseTestsWereRead,
+        failBecauseMeasurementsWereRead,
+      ),
     ).toEqual([
       {
         rule: "boros/why-line-form",
         where: "fixture/replant.ts:1",
         problem:
-          'A line that starts "// why:" reads exactly: // why: <one sentence of at most 200 characters>; held by "<the name of a test>".',
-        fix: "Write the reason and the name of the test in exactly that form, on one line.",
+          'A line that starts "// why:" reads exactly: // why: <one sentence of at most 200 characters>; held by "<the name of a test>". Right above a named constant it may end instead: ; measured in docs/measurements.md#<the anchor of a heading>.',
+        fix: "Write the reason, and the name of the test or the anchor of the measurement, in exactly that form, on one line.",
       },
     ]);
   });
@@ -102,7 +112,11 @@ describe("the place of such a line", () => {
     const text = `const one = 1; ${HELD}\nconst two = 2;\n`;
 
     expect(
-      whyLineFindings(parser.parseSourceFile("fixture/replant.ts", text), failBecauseTestsWereRead),
+      whyLineFindings(
+        parser.parseSourceFile("fixture/replant.ts", text),
+        failBecauseTestsWereRead,
+        failBecauseMeasurementsWereRead,
+      ),
     ).toEqual([
       {
         rule: "boros/why-line-place",
@@ -143,7 +157,11 @@ describe("the test that such a line names", () => {
     const text = '// why: a rebase outlives its process; held by "a test nobody wrote"\nconst two = 2;\n';
 
     expect(
-      whyLineFindings(parser.parseSourceFile("fixture/replant.ts", text), readTitlesOfFixtureTests),
+      whyLineFindings(
+        parser.parseSourceFile("fixture/replant.ts", text),
+        readTitlesOfFixtureTests,
+        failBecauseMeasurementsWereRead,
+      ),
     ).toEqual([
       {
         rule: "boros/why-line-test",
