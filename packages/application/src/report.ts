@@ -8,7 +8,14 @@ import {
   totalTokens,
 } from "@boros/kernel";
 import { z } from "zod";
-import { changedNothing, refusalsNotRepeated, sessionsInPlace, stateOf, usageOf } from "./history.ts";
+import {
+  changedNothing,
+  refusalsNotRepeated,
+  sessionsInPlace,
+  stateOf,
+  upToTheEntry,
+  usageOf,
+} from "./history.ts";
 import { type Look, LooksCountSchema, looksCounted } from "./look.ts";
 import type { StoredEvent } from "./ports.ts";
 import { climbsOf, LadderReportSchema, ladderOf } from "./report-ladder.ts";
@@ -202,7 +209,10 @@ export function reportOf(
     tokensPerMerged: median(merged.map((history) => totalTokens(usageOf(history)))),
     costMicroUsdPerMerged: median(merged.map((history) => usageOf(history).costMicroUsd)),
     msToMerge: median(
-      merged.map((history) => (history.at(-1)?.meta.occurredAt ?? 0) - (history[0]?.meta.occurredAt ?? 0)),
+      merged.map(
+        (history) =>
+          (upToTheEntry(history).at(-1)?.meta.occurredAt ?? 0) - (history[0]?.meta.occurredAt ?? 0),
+      ),
     ),
     usage: addUsage(streamsUsage, looks.usage),
     looks,

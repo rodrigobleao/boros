@@ -11,7 +11,7 @@ import {
   StreamIdSchema,
 } from "@boros/kernel";
 import { z } from "zod";
-import { changedNothing, openingOf, sessionsOf, stateOf, usageOf } from "./history.ts";
+import { changedNothing, openingOf, sessionsOf, stateOf, upToTheEntry, usageOf } from "./history.ts";
 import type { PendingEffect, StoredEvent } from "./ports.ts";
 
 /**
@@ -50,7 +50,8 @@ export type Notice = z.infer<typeof NoticeSchema>;
 /** The notice of the end of a stream, from its events. Nothing when the stream is not over. */
 export function noticeOf(pending: PendingEffect, history: readonly StoredEvent[]): Notice | undefined {
   const state = stateOf(history);
-  const last = history.at(-1);
+  // A notice told again after the trunk was read tells the end of the stream, not the reading.
+  const last = upToTheEntry(history).at(-1);
   if (!last || (state.status !== "merged" && state.status !== "parked")) return undefined;
   const first = history[0]?.body;
   const intent = first?.type === "StreamOpened" || first?.type === "StreamPlanned" ? first.intent : undefined;

@@ -215,7 +215,11 @@ describe("the process dying at any call, with a stream that boros plans", () => 
       const survivor = testApplication({ store, world, ids: sequentialIds("second") });
       await runUntilIdle(survivor);
 
-      expect(await statusOf(survivor, stream)).toEqual({ status: "merged", commit: world.trunk });
+      expect(await statusOf(survivor, stream)).toEqual({
+        status: "merged",
+        commit: world.trunk,
+        trunk: { kind: "asked", reading: 1 },
+      });
       expect(world.log.filter((line) => line.startsWith("plan"))).toHaveLength(1);
       expect(world.log.filter((line) => line.startsWith("merge"))).toHaveLength(1);
     },
