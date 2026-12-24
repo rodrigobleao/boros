@@ -17,7 +17,7 @@ describe("a comment in swept code", () => {
       {
         rule: "boros/no-comment",
         where: "fixture/numbers.ts:2",
-        problem: "This is a comment, and code that was swept carries none.",
+        problem: "This is a comment, and the code of boros carries none but the kinds a program reads.",
         fix: 'Say it in a name, in a test, in the contract suite of a port or in docs/architecture.md, as .claude/skills/names-not-comments/SKILL.md tells under "Removing a comment".',
       },
     ]);
@@ -132,5 +132,26 @@ describe("a line that gives the reason held by a test", () => {
     const text = '/* why: a reason; held by "a test" */\nconst one = 1;\n';
 
     expect(linesOfRefusedComments("fixture/reasons.ts", text)).toEqual(["fixture/reasons.ts:1"]);
+  });
+});
+
+describe("a comment held only on the lines that a change touches", () => {
+  const text = "const one = 1;\n/*\n * a block of three lines\n */\nconst two = 2; // at the end\n";
+
+  function linesOfCommentsRefusedOnLines(linesHeld: readonly number[]): string[] {
+    return commentFindings(parser.parseSourceFile("fixture/held.ts", text), new Set(linesHeld)).map(
+      (finding) => finding.where,
+    );
+  }
+
+  it.each([
+    [[2], ["fixture/held.ts:2"]],
+    [[3], ["fixture/held.ts:2"]],
+    [[4], ["fixture/held.ts:2"]],
+    [[5], ["fixture/held.ts:5"]],
+    [[1], []],
+    [[], []],
+  ])("on the lines %j is refused at %j", (linesHeld, refusedPlaces) => {
+    expect(linesOfCommentsRefusedOnLines(linesHeld)).toEqual(refusedPlaces);
   });
 });

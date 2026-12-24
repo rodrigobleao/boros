@@ -455,6 +455,9 @@ importers:
       '@boros/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@boros/mutation':
+        specifier: workspace:*
+        version: link:../mutation
       typescript:
         specifier: 7.1.2
         version: 7.1.2

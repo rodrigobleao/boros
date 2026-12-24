@@ -4,6 +4,9 @@
   "private": true,
   "description": "Makes wrong changes to the lines that a change touches, and counts the ones that no test notices.",
   "type": "module",
+  "exports": {
+    "./*": "./src/*"
+  },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
   },

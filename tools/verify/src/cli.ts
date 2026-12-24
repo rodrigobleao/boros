@@ -1,9 +1,13 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { patchOfChangeUnderReview } from "./change-under-review.ts";
+import {
+  PATCH_VARIABLE,
+  patchOfChangeUnderReview,
+  TRUNK_AS_THE_FORGE_GAVE_IT,
+} from "./change-under-review.ts";
 import { capabilityFindings } from "./checks/capabilities.ts";
 import { agentGuideFindings, decisionRecordFindings, glossaryFindings } from "./checks/docs-limits.ts";
 import { keptLogFindings, kindsOfTheLog } from "./checks/kept-log.ts";
-import { SWEPT_PATH_PREFIXES } from "./checks/swept.ts";
+import { SWEPT_LIST_PATH, SWEPT_PATH_PREFIXES } from "./checks/swept.ts";
 import {
   AGENT_GUIDE_PATH,
   CAPABILITIES_PATH,
@@ -29,20 +33,24 @@ import { namesNotCommentsFindings } from "./names-not-comments.ts";
 
 const FLAG_OF_PREFIXES_READ_AS_IF_SWEPT = "--as-if-swept";
 
+const FOLDER_OF_THE_WHOLE_REPOSITORY = ".";
+
+const NOTICE_OF_NO_CHANGE_UNDER_REVIEW = `No change under review: ${PATCH_VARIABLE} names no patch and git finds no ${TRUNK_AS_THE_FORGE_GAVE_IT} to compare with. The rule of names and no comments holds only for the prefixes swept in ${SWEPT_LIST_PATH}, not for the lines a change adds elsewhere.\n\n`;
+
 const USAGE = `Usage: pnpm rules [${FLAG_OF_PREFIXES_READ_AS_IF_SWEPT} <prefix or file>...]
 
 Checks the rules of the repository. With ${FLAG_OF_PREFIXES_READ_AS_IF_SWEPT}, the files under each prefix are also
 held to the rule of names and no comments, as if they were enrolled in the sweep.
 `;
 
-function prefixesReadAsIfSweptOfArguments(commandArguments: readonly string[]): string[] | undefined {
+function prefixesAskedAsIfSwept(commandArguments: readonly string[]): string[] | undefined {
   const [flag, ...prefixes] = commandArguments;
   if (flag === undefined) return [];
   return flag === FLAG_OF_PREFIXES_READ_AS_IF_SWEPT && prefixes.length > 0 ? prefixes : undefined;
 }
 
 /** Reads the repository from the working directory and runs every check. The checks themselves are pure. */
-function collectFindings(prefixesReadAsIfSwept: readonly string[]): Finding[] {
+function collectFindings(prefixesReadAsIfSwept: readonly string[], patchOfChange?: string): Finding[] {
   const read = (path: string) => readFileSync(path, "utf8");
   const repository = { root: ".", paths: listPathsGitDoesNotIgnore(".") };
   return [
@@ -50,7 +58,7 @@ function collectFindings(prefixesReadAsIfSwept: readonly string[]): Finding[] {
     ...decisionRecordFindings(readdirSync(DECISION_RECORDS_DIR)),
     ...agentGuideFindings(read(AGENT_GUIDE_PATH)),
     ...capabilityFindings(read(CAPABILITIES_PATH)),
-    ...namesNotCommentsFindings(repository, SWEPT_PATH_PREFIXES, prefixesReadAsIfSwept),
+    ...namesNotCommentsFindings(repository, SWEPT_PATH_PREFIXES, prefixesReadAsIfSwept, patchOfChange),
     ...everyFileFindings(repository),
     ...keptLogFindings(
       kindsOfTheLog(),
@@ -65,12 +73,14 @@ function collectFindings(prefixesReadAsIfSwept: readonly string[]): Finding[] {
   ];
 }
 
-const prefixesReadAsIfSwept = prefixesReadAsIfSweptOfArguments(process.argv.slice(2));
+const prefixesReadAsIfSwept = prefixesAskedAsIfSwept(process.argv.slice(2));
 if (prefixesReadAsIfSwept === undefined) {
   process.stderr.write(USAGE);
   process.exitCode = EXIT_USAGE;
 } else {
-  const findings = collectFindings(prefixesReadAsIfSwept);
+  const patchOfChange = patchOfChangeUnderReview(".", process.env, FOLDER_OF_THE_WHOLE_REPOSITORY);
+  if (patchOfChange === undefined) process.stderr.write(NOTICE_OF_NO_CHANGE_UNDER_REVIEW);
+  const findings = collectFindings(prefixesReadAsIfSwept, patchOfChange);
   for (const finding of findings) process.stderr.write(`${describeFinding(finding)}\n\n`);
   process.stdout.write(
     findings.length === 0
