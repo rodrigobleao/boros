@@ -1,4 +1,4 @@
-import { type EventOf, inconsistent, isIn } from "./evolution.ts";
+import { afterPutOff, type EventOf, inconsistent, isIn } from "./evolution.ts";
 import { FIRST_ATTEMPT, MAX_ASSUMPTIONS } from "./plan.ts";
 import { type Diagnosed, progressOf } from "./progress.ts";
 import type { StreamState } from "./state.ts";
@@ -22,6 +22,7 @@ function afterDiagnosisStarted(state: StreamState, event: EventOf<"DiagnosisStar
     ...progressOf(state),
     status: "diagnosing",
     route: event.route,
+    standsInFor: undefined,
     failure: event.feedback,
     diagnosis: { kind: "missing" },
     hold: undefined,
@@ -42,11 +43,10 @@ function diagnosedBy(event: DiagnosisEnded, before: Diagnosed | undefined): Diag
 function afterDiagnosis(state: StreamState, event: DiagnosisEnded): StreamState {
   if (!isIn(state, "diagnosing")) return inconsistent(state, event);
   const spentMicroUsd = state.spentMicroUsd + event.usage.costMicroUsd;
-  const hold =
-    event.type === "DiagnosisPostponed"
-      ? { runtime: event.runtime, until: event.until, why: event.why }
-      : undefined;
-  return { ...state, spentMicroUsd, diagnosis: diagnosedBy(event, state.diagnosis), hold };
+  const diagnosis = diagnosedBy(event, state.diagnosis);
+  if (event.type !== "DiagnosisPostponed") return { ...state, spentMicroUsd, diagnosis, hold: undefined };
+  const { asked = state.route, ...after } = afterPutOff(state.otherHolds, event);
+  return { ...state, spentMicroUsd, route: asked, ...after };
 }
 
 /** The stream waits for a new plan of what is left, with the failure that nothing got past. */
@@ -57,6 +57,7 @@ function afterReplanningStarted(state: StreamState, event: EventOf<"ReplanningSt
     ...progressOf(state),
     status: "replanning",
     route: event.route,
+    standsInFor: undefined,
     failure: event.feedback,
     hold: undefined,
   };
@@ -74,8 +75,8 @@ function afterReplanning(state: StreamState, event: ReplanningEnded): StreamStat
   const spentMicroUsd = state.spentMicroUsd + event.usage.costMicroUsd;
   if (event.type === "ReplanningFailed") return { ...state, spentMicroUsd, hold: undefined };
   if (event.type === "ReplanningPostponed") {
-    const hold = { runtime: event.runtime, until: event.until, why: event.why };
-    return { ...state, spentMicroUsd, hold };
+    const { asked = state.route, ...after } = afterPutOff(state.otherHolds, event);
+    return { ...state, spentMicroUsd, route: asked, ...after };
   }
   return {
     ...progressOf(state),

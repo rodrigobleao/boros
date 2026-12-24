@@ -1,5 +1,7 @@
 import type { StreamEvent } from "./events.ts";
-import { progressOf } from "./progress.ts";
+import { holdOn, remembered } from "./held.ts";
+import { type Hold, progressOf } from "./progress.ts";
+import type { Route } from "./run.ts";
 import type { StreamState, StreamStatus } from "./state.ts";
 
 /** What the rules that apply an event to a stream share. */
@@ -43,4 +45,53 @@ export function from<Status extends StreamStatus>(
  */
 export function towardsTheTrunk(state: StateIn<"assessing" | "reviewing" | "reverifying">): StreamState {
   return { ...progressOf(state), status: "integrating", head: state.head };
+}
+
+type PostponedEvent = EventOf<
+  "PlanningPostponed" | "RunPostponed" | "DiagnosisPostponed" | "ReplanningPostponed" | "ReviewPostponed"
+>;
+
+/** The hold that work put off leaves: of the model that the event names, or of the whole runtime. */
+export function holdOf(event: PostponedEvent): Hold {
+  const { runtime, model, until, why } = event;
+  return { runtime, ...(model === undefined ? {} : { model }), until, why };
+}
+
+/**
+ * The holds that a stream keeps aside once its work started. A stream that starts on the route that
+ * stands in for its own, or that stood in before, keeps the hold it waited for: the scheduler is
+ * still told of it. Any other starts on a route that took work, and keeps nothing more than it had.
+ */
+export function keptAtStart(
+  waiting: { readonly hold: Hold | undefined; readonly otherHolds: readonly Hold[] },
+  standsInFor: Route | undefined,
+): readonly Hold[] {
+  const { hold, otherHolds } = waiting;
+  return standsInFor === undefined && otherHolds.length === 0 ? otherHolds : remembered(otherHolds, hold);
+}
+
+/** Who a rung or a review asks after an ask was put off, the route that one stands in for, and the holds it knows. */
+type Asking = {
+  readonly asked?: Route;
+  readonly standsInFor?: Route | undefined;
+  readonly hold: Hold | undefined;
+  readonly otherHolds?: readonly Hold[];
+};
+
+/**
+ * What changes once an ask was put off. Most often only the hold: the same route is asked, once
+ * the instant it gave has passed. An event that moves the ask sends it to the route it names, and
+ * the hold of the route left goes aside: the next ask waits for the hold known of the route it
+ * goes to, when there is one.
+ */
+export function afterPutOff(
+  aside: readonly Hold[],
+  event: EventOf<"DiagnosisPostponed" | "ReplanningPostponed" | "ReviewPostponed">,
+): Asking {
+  const refused = holdOf(event);
+  const moved = event.movesTo;
+  if (moved === undefined) return { hold: refused };
+  const otherHolds = remembered(aside, refused);
+  const hold = holdOn(otherHolds, moved.route);
+  return { asked: moved.route, standsInFor: moved.standsInFor, hold, otherHolds };
 }

@@ -32,13 +32,16 @@ export class SandboxCheckup implements Examinable {
 
   /**
    * Whether anything of this installation is held in the sandbox: a route that names a runtime it
-   * fences, or the gates of a project that names no container, unless the policy runs them open.
+   * fences, by itself or for while it is held, or the gates of a project that names no container,
+   * unless the policy runs them open.
    * A policy that could not be read is taken for one that asks for the sandbox, as the defaults do.
    */
   private asked({ projects, policy, isolation }: Installed): boolean {
     if (policy === undefined || isolation === undefined) return true;
-    // Every route, also each of those that a list of the policy holds.
-    const routes = Object.values(policy.routes).flat();
+    // Every route, also each of those that a list of the policy holds, and with each the route that
+    // it names to use while it is held: work goes there too.
+    const named = Object.values(policy.routes).flat();
+    const routes = named.flatMap((route) => [route, route?.whileHeld]);
     const routed = routes.some((route) => route !== undefined && this.fenced.includes(route.runtime));
     const gatesHeld = isolation.gates === "sandboxed" && !projects.every((project) => project.container);
     return routed || gatesHeld;

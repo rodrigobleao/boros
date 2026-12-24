@@ -140,6 +140,35 @@ describe("a look at the runtimes of the routes", () => {
       },
     ]);
   });
+
+  it("looks at a runtime that a route names only to use while it is held, and says where that is written", async () => {
+    const { runtimes, part } = runtimesOfATest();
+    const policy = policyWith({
+      review: { runtime: "plain", whileHeld: { runtime: "vendor" } },
+      compete: [{ runtime: "plain" }, { runtime: "plain", whileHeld: { runtime: "nobody" } }],
+    });
+    const installed: Installed = { projects: [], policy };
+    expect(await new RuntimesCheckup(runtimes).examine(installed)).toEqual([
+      PLAIN,
+      SIGNED_IN,
+      {
+        name: "runtime nobody",
+        status: "wrong",
+        seen: "The policy names the runtime nobody for compete 2 while it is held, and there is none by that name. The ones that exist are: vendor, plain.",
+        advice:
+          "Name one that exists in `whileHeld.runtime` under entry 2 of `routes.compete` of the policy file.",
+      },
+    ]);
+    expect(part.asked).toEqual([installed]);
+    const named = policyWith({ implement: { runtime: "plain", whileHeld: { runtime: "nobody" } } });
+    expect(await new RuntimesCheckup(runtimes).examine({ projects: [], policy: named })).toMatchObject([
+      PLAIN,
+      {
+        seen: expect.stringContaining("for implement while it is held,"),
+        advice: "Name one that exists in `whileHeld.runtime` under `routes.implement` of the policy file.",
+      },
+    ]);
+  });
 });
 
 describe("the runtimes of boros, as a look knows them", () => {

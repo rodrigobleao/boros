@@ -1,5 +1,5 @@
 import type { Answer, Continuation, Effect, GateFailure, RunOutcome, StreamId } from "@boros/kernel";
-import { clip, isolationFor, limitsOf, refusalOf, reportOf, waitUntil } from "./ask-runtime.ts";
+import { clip, isolationFor, limitsOf, postponedBy, refusalOf, reportOf } from "./ask-runtime.ts";
 import { briefOf } from "./brief.ts";
 import { failedAttempts, refusalsOf } from "./history.ts";
 import type { Application, PendingEffect, WorkspaceRef } from "./ports.ts";
@@ -30,7 +30,7 @@ function outcomeOf(app: Pick<Application, "clock" | "policy">, ending: RunEnding
     case "failed":
       return { kind: "failed", why: clip(ending.why) };
     case "postponed":
-      return { kind: "postponed", why: clip(ending.why), until: waitUntil(app, ending.until) };
+      return postponedBy(app, ending);
   }
 }
 

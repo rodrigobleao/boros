@@ -4,6 +4,7 @@ import { NO_REPLAN_POLICY, TEST_POLICY } from "../testing/arbitraries.ts";
 import { apply, askOf, CHANGES, commitNumber, FINDING, instantAt, usageAt } from "../testing/walk.ts";
 import type { ReviewOutcome } from "./commands.ts";
 import { effectsOf } from "./effects.ts";
+import { StreamEventSchema } from "./events.ts";
 import { PlanSchema } from "./plan.ts";
 import { NO_USAGE } from "./run.ts";
 import { ABSENT, type StreamState } from "./state.ts";
@@ -160,7 +161,8 @@ describe("a change, step by step", () => {
     const reviewing = changed(sealedUnder(), manifest).after;
     const refusal = { kind: "postponed", until: instantAt(60), why: "out of quota" } as const;
     const postponed = reviewed(reviewing, refusal);
-    expect(postponed.events.map((event) => event.type)).toEqual(["ReviewPostponed"]);
+    expect(postponed.events).toMatchObject([{ type: "ReviewPostponed", round: 1, runtime: "scripted" }]);
+    expect(postponed.events.map((event) => StreamEventSchema.parse(event))).toStrictEqual(postponed.events);
     expect(postponed.after).toMatchObject({
       status: "reviewing",
       reviewRound: 1,

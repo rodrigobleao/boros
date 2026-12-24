@@ -215,6 +215,7 @@ export function reportLines(found: WorkReport): string[] {
     ...ladderLines(found.ladder),
     `plans     ${counted(found.planned, "stream")} planned by boros, ${counted(found.planningsFailed, "planning")} that gave no plan`,
     `gates     ${counted(found.gatesAskedAgain, "refusal")} asked again, ${found.gateRefusalsNotRepeated} of them did not repeat`,
+    `routes    ${counted(found.sessionsOnOtherRoute, "session")} on another route while their own was held`,
     `owner     stepped in ${stepsIn}: ${which}; ${without}`,
     `looks     ${looksShown(found.looks)}`,
     `spent     ${tokensShown(totalTokens(found.usage))} tokens, ${costShown(found.usage.costMicroUsd)}`,

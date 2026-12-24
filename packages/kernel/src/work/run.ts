@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { InstantSchema } from "../shared/instant.ts";
 import { GateNameSchema, SummarySchema } from "./plan.ts";
 
 /** Names travel in files and logs, so they stay short. */
@@ -17,19 +18,33 @@ export const RuntimeNameSchema = z
   .max(MAX_NAME_CHARS);
 export type RuntimeName = z.infer<typeof RuntimeNameSchema>;
 
+/** The name of a model, spelled as the policy spells it in a route. Only the runtime knows the names. */
+export const ModelNameSchema = z.string().min(1).max(MAX_NAME_CHARS);
+
 export const EffortSchema = z.enum(["low", "medium", "high", "xhigh", "max"]);
 
 /** Who carries out a run: a runtime, with the model and the effort when the runtime has them. */
 export const RouteSchema = z
   .strictObject({
     runtime: RuntimeNameSchema,
-    model: z.string().min(1).max(MAX_NAME_CHARS).optional(),
+    model: ModelNameSchema.optional(),
     effort: EffortSchema.optional(),
     /** A named way of running the runtime, when it has more than one. Only the runtime knows the names. */
     variant: RuntimeNameSchema.optional(),
   })
   .readonly();
 export type Route = z.infer<typeof RouteSchema>;
+
+/**
+ * A runtime that could not take work before an instant: which runtime, until when and what it said.
+ * With `model`, only that model of the runtime is held. Without it, the whole runtime is.
+ */
+export const HoldSchema = z.object({
+  runtime: RuntimeNameSchema,
+  model: ModelNameSchema.optional(),
+  until: InstantSchema,
+  why: SummarySchema,
+});
 
 export const SessionRefSchema = z.string().min(1).max(MAX_SESSION_CHARS);
 

@@ -1,10 +1,9 @@
-import type { Instant } from "../shared/instant.ts";
 import type { StreamEvent } from "./events.ts";
 import type { Place } from "./place.ts";
 import type { CommitId, ParkReason } from "./plan.ts";
-import type { Asked, Progress } from "./progress.ts";
+import type { Aside, Asked, Hold, Progress } from "./progress.ts";
 import type { Judges, Tier } from "./risk.ts";
-import type { Feedback, GateFailure, Route, RuntimeName } from "./run.ts";
+import type { Feedback, GateFailure, Route } from "./run.ts";
 
 /**
  * The refusals of the gates that do not count yet against the work as it is: after each of them the
@@ -12,13 +11,7 @@ import type { Feedback, GateFailure, Route, RuntimeName } from "./run.ts";
  */
 type Doubted = { readonly doubts: readonly GateFailure[] };
 
-/** A runtime that cannot take work before an instant, as told by the run it refused. */
-export type Hold = {
-  readonly runtime: RuntimeName;
-  readonly until: Instant;
-  /** What the runtime said when it refused. */
-  readonly why: string;
-};
+export type { Hold } from "./progress.ts";
 
 /** What a stream with an intent and no plan yet keeps. */
 export type Unplanned = {
@@ -27,7 +20,8 @@ export type Unplanned = {
   readonly spentMicroUsd: number;
   /** How many times its planning ended without a plan. */
   readonly failures: number;
-} & Asked;
+} & Asked &
+  Aside;
 
 /**
  * What a stream keeps while the strongest rungs of the ladder are asked for: who was asked, the
@@ -35,6 +29,8 @@ export type Unplanned = {
  */
 type Climbing = {
   readonly route: Route;
+  /** The route of the rung that `route` stands in for while it is held. Nothing when `route` is its own. */
+  readonly standsInFor: Route | undefined;
   readonly failure: Feedback;
   readonly hold: Hold | undefined;
 } & Progress;
@@ -54,6 +50,9 @@ type Climbing = {
  * - `reviewing`: another model, to read the change. With a `hold`, not before its runtime takes work again.
  * - `integrating`: the trunk, to take the stream
  * - `reverifying`: the gates again, because the stream was rebased
+ *
+ * A stream with a `hold` whose role names a route to use while its own is held does not wait: its
+ * work goes to that route, unless that one is held too.
  */
 export type Steady =
   | ({ readonly status: "queued"; readonly hold: Hold | undefined } & Unplanned)
@@ -74,6 +73,8 @@ export type Steady =
       /** What of its own judges the change touches, for the reviewer to look at first. */
       readonly judges: Judges | undefined;
       readonly reviewer: Route;
+      /** The route of the reviewer that `reviewer` stands in for while it is held. Nothing when `reviewer` is its own. */
+      readonly standsInFor: Route | undefined;
       /** How many times this review was asked and ended without a verdict. */
       readonly failures: number;
       /** Set when the reviewer could not take the work: the review is asked again after it. */

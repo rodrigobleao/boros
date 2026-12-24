@@ -7,6 +7,7 @@ import { plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
 import { apply, askOf, instantAt, usageAt, walk } from "../testing/walk.ts";
 import type { PlanningOutcome } from "./commands.ts";
 import { effectsOf } from "./effects.ts";
+import { evolve } from "./evolve.ts";
 import { PlanSchema } from "./plan.ts";
 import { NO_USAGE } from "./run.ts";
 import { ABSENT, type StreamState } from "./state.ts";
@@ -104,7 +105,7 @@ describe("a stream that is opened with an intent alone", () => {
     });
 
     const snapshots = [{ id: StreamIdSchema.parse("books"), state: postponed.after }];
-    expect(holdsOf(snapshots).get("scripted")).toBe(instantAt(60));
+    expect(holdsOf(snapshots).get("scripted")?.get(undefined)).toBe(instantAt(60));
     expect(selectStartable(snapshots, TEST_POLICY, instantAt(59))).toEqual([]);
     expect(selectStartable(snapshots, TEST_POLICY, instantAt(60))).toEqual([StreamIdSchema.parse("books")]);
   });
@@ -144,6 +145,31 @@ describe("a stream that is opened with an intent alone", () => {
     const once = apply(planning, report, TEST_POLICY);
     expect(apply(once.after, report, TEST_POLICY).events).toEqual([]);
     expect(apply(started(once.after).after, report, TEST_POLICY).events).toEqual([]);
+  });
+});
+
+describe("the steps of a stream, as its log brings them", () => {
+  const brought = { type: "StreamPlanned", intent: "Sell books.", plan: twoSteps } as const;
+
+  it("start a stream that did not exist, or one whose planning was under way", () => {
+    expect(evolve(ABSENT, brought)).toMatchObject({ status: "ready", plan: twoSteps, spentMicroUsd: 0 });
+    const planning = started(opened()).after;
+    expect(evolve(planning, brought)).toMatchObject({ status: "ready", plan: twoSteps });
+  });
+
+  it("cannot follow a stream that waits to be planned or that has its steps already, and the log says which event", () => {
+    const queued = opened();
+    expect(evolve(queued, brought)).toEqual({
+      status: "inconsistent",
+      event: "StreamPlanned",
+      previous: "queued",
+    });
+    const ready = evolve(ABSENT, brought);
+    expect(evolve(ready, brought)).toEqual({
+      status: "inconsistent",
+      event: "StreamPlanned",
+      previous: "ready",
+    });
   });
 });
 

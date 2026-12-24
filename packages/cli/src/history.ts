@@ -1,15 +1,8 @@
 import type { StoredEvent } from "@boros/application";
-import {
-  type Actor,
-  type Finding,
-  type Judges,
-  type Route,
-  type RunUsage,
-  type Tier,
-  totalTokens,
-} from "@boros/kernel";
+import { type Actor, type Finding, type Judges, type RunUsage, type Tier, totalTokens } from "@boros/kernel";
 import { costShown, counted, durationShown, tokensShown } from "./format.ts";
 import { saidOfOrder } from "./history-orders.ts";
+import { byShown, heldShown, nextShown, routeShown } from "./history-routes.ts";
 import { oneLine, short, whoOf } from "./history-words.ts";
 
 /** What sets the output of a gate under the line of its event. */
@@ -95,10 +88,6 @@ function stepShown(step: number, attempt: number): string {
   return `step ${step + FIRST_STEP_NUMBER_OFFSET}, attempt ${attempt}`;
 }
 
-function routeShown(route: Route): string {
-  return [route.runtime, route.model, route.effort, route.variant].filter(Boolean).join(" ");
-}
-
 function judgesShown(judges: Judges): string {
   const parts = [];
   if (judges.checks.length > 0) parts.push(`checks ${judges.checks.join(", ")}`);
@@ -156,7 +145,7 @@ function saidOfRung(event: RungEvent): string {
     case "DiagnosisFailed":
       return `diagnosis failed, ${stepNamed(event.step)}: ${oneLine(event.why)}`;
     case "DiagnosisPostponed":
-      return `diagnosis postponed, ${stepNamed(event.step)}, ${event.runtime} until ${until(event.until)}: ${oneLine(event.why)}`;
+      return `diagnosis postponed, ${stepNamed(event.step)}, ${heldShown(event)} until ${until(event.until)}${nextShown(event.movesTo)}: ${oneLine(event.why)}`;
     case "ReplanningStarted":
       return `planning again from ${stepNamed(event.step)}, after ${AFTER[event.feedback.kind]}, by ${routeShown(event.route)}`;
     case "StreamReplanned":
@@ -164,7 +153,7 @@ function saidOfRung(event: RungEvent): string {
     case "ReplanningFailed":
       return `planning again failed: ${oneLine(event.why)}`;
     case "ReplanningPostponed":
-      return `planning again postponed, ${event.runtime} until ${until(event.until)}: ${oneLine(event.why)}`;
+      return `planning again postponed, ${heldShown(event)} until ${until(event.until)}${nextShown(event.movesTo)}: ${oneLine(event.why)}`;
   }
 }
 
@@ -177,22 +166,22 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
     case "StreamOpened":
       return `stream opened by ${whoOf(actor)}${autonomyShown(event.autonomy)}: ${oneLine(event.intent)}`;
     case "PlanningStarted":
-      return `planning started by ${routeShown(event.route)}`;
+      return `planning started ${byShown(event)}`;
     case "PlanningFailed":
       return `planning failed: ${oneLine(event.why)}`;
     case "PlanningPostponed":
-      return `planning postponed, ${event.runtime} until ${until(event.until)}: ${oneLine(event.why)}`;
+      return `planning postponed, ${heldShown(event)} until ${until(event.until)}: ${oneLine(event.why)}`;
     case "StreamPlanned":
       // A stream that brought its steps is opened by this event, and one that boros planned was opened before it.
       return `stream planned in ${counted(event.plan.length, "step")}${event.usage ? "" : ` by ${whoOf(actor)}`}${autonomyShown(event.autonomy)}: ${oneLine(event.intent)}`;
     case "RunStarted":
-      return `run started, ${stepShown(event.step, event.attempt)}, by ${routeShown(event.route)}`;
+      return `run started, ${stepShown(event.step, event.attempt)}, ${byShown(event)}`;
     case "RunSucceeded":
       return `run succeeded, ${stepShown(event.step, event.attempt)}: ${oneLine(event.summary)}`;
     case "RunFailed":
       return `run failed, ${stepShown(event.step, event.attempt)}: ${oneLine(event.why)}`;
     case "RunPostponed":
-      return `run postponed, ${stepShown(event.step, event.attempt)}, ${event.runtime} until ${until(event.until)}: ${oneLine(event.why)}`;
+      return `run postponed, ${stepShown(event.step, event.attempt)}, ${heldShown(event)} until ${until(event.until)}: ${oneLine(event.why)}`;
     case "GatesPassed":
       return `gates passed (${event.purpose})`;
     case "GatesFailed":
@@ -225,7 +214,7 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
     case "ReviewFailed":
       return `review failed, round ${event.round}: ${oneLine(event.why)}`;
     case "ReviewPostponed":
-      return `review postponed, round ${event.round}, ${event.runtime} until ${until(event.until)}: ${oneLine(event.why)}`;
+      return `review postponed, round ${event.round}, ${heldShown(event)} until ${until(event.until)}${nextShown(event.movesTo)}: ${oneLine(event.why)}`;
     case "StreamRebased":
       return `stream rebased to ${short(event.head)}`;
     case "StreamMerged":

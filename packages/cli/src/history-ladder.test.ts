@@ -22,6 +22,10 @@ const DIAGNOSIS = {
   advice: `Keep ${ESCAPE}[31mcents${ESCAPE}[39m from the first line.`,
 };
 
+const held = { runtime: "claude", until: UNTIL_MS, why: "no\nquota", usage: USAGE };
+const diagnosisPostponed = { type: "DiagnosisPostponed", step: 2, ...held };
+const replanningPostponed = { type: "ReplanningPostponed", ...held };
+
 describe("what each event of the ladder says in the history of a stream", () => {
   it.each([
     [
@@ -65,15 +69,18 @@ describe("what each event of the ladder says in the history of a stream", () => 
     ],
     [
       "a diagnosis that was put off, and until when",
-      {
-        type: "DiagnosisPostponed",
-        step: 2,
-        runtime: "claude",
-        until: UNTIL_MS,
-        why: "no\nquota",
-        usage: USAGE,
-      },
+      diagnosisPostponed,
       `diagnosis postponed, step 3, claude until ${UNTIL}: no quota${CONSUMED}`,
+    ],
+    [
+      "a diagnosis that goes to the route used while its own is held, and which model is held",
+      { ...diagnosisPostponed, model: "opus", movesTo: { route: SONNET, standsInFor: OPUS } },
+      `diagnosis postponed, step 3, claude opus until ${UNTIL}, next by claude sonnet medium fast, in place of claude opus high, which was held: no quota${CONSUMED}`,
+    ],
+    [
+      "a diagnosis that comes back to its own route, which is asked next",
+      { ...diagnosisPostponed, model: "sonnet", movesTo: { route: OPUS } },
+      `diagnosis postponed, step 3, claude sonnet until ${UNTIL}, next by claude opus high: no quota${CONSUMED}`,
     ],
     [
       "a new plan of what is left that is asked for, from which step and by whom",
@@ -117,8 +124,18 @@ describe("what each event of the ladder says in the history of a stream", () => 
     ],
     [
       "a new plan that was put off, and until when",
-      { type: "ReplanningPostponed", runtime: "claude", until: UNTIL_MS, why: "no\nquota", usage: USAGE },
+      replanningPostponed,
       `planning again postponed, claude until ${UNTIL}: no quota${CONSUMED}`,
+    ],
+    [
+      "a new plan that goes to the route used while its own is held, and which model is held",
+      { ...replanningPostponed, model: "opus", movesTo: { route: SONNET, standsInFor: OPUS } },
+      `planning again postponed, claude opus until ${UNTIL}, next by claude sonnet medium fast, in place of claude opus high, which was held: no quota${CONSUMED}`,
+    ],
+    [
+      "a new plan that comes back to its own route, which is asked next",
+      { ...replanningPostponed, model: "sonnet", movesTo: { route: OPUS } },
+      `planning again postponed, claude sonnet until ${UNTIL}, next by claude opus high: no quota${CONSUMED}`,
     ],
   ])("%s", (_what, body, line) => {
     expect(saidBy(body)).toBe(line);

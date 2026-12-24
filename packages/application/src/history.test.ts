@@ -1,7 +1,7 @@
 import { NO_USAGE } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { lastFindings, lastReviewRefusal } from "./history.ts";
-import { historyOfBodies, opened, passed, planned, rejected } from "./testing/stored.ts";
+import { failedAttempts, lastFindings, lastReviewRefusal, madeBy, sessionsInPlace } from "./history.ts";
+import { failed, historyOfBodies, opened, passed, planned, rejected, steps } from "./testing/stored.ts";
 
 const reviewFailed = {
   type: "ReviewFailed",
@@ -102,5 +102,107 @@ describe("the reason that the next review of a change is told its earlier answer
 
   it("is none when a new change came to be reviewed after it", () => {
     expect(told(reviewFailed, assessed)).toBeUndefined();
+  });
+});
+
+const own = { runtime: "fake", model: "the-own" };
+const other = { runtime: "fake", model: "the-other" };
+/** What an event says of where the next ask goes: to the other route of its role, or back to its own. */
+const toOther = { movesTo: { route: other, standsInFor: own } };
+const back = { movesTo: { route: own } };
+
+const started = { type: "RunStarted", step: 0, attempt: 1, route: own };
+const startedInPlace = { ...started, route: other, standsInFor: own };
+const succeeded = { type: "RunSucceeded", step: 0, attempt: 1, usage: NO_USAGE, summary: "Done." };
+const gatesPassed = { type: "GatesPassed", purpose: "step" };
+const feedback = { kind: "run_failed", why: "It gave up." };
+const held = { runtime: "fake", model: "the-own", until: 50, why: "The quota is spent.", usage: NO_USAGE };
+const diagnosisStarted = { type: "DiagnosisStarted", step: 0, feedback, route: own };
+const diagnosisPostponed = { type: "DiagnosisPostponed", step: 0, ...held };
+const diagnosed = { type: "StepDiagnosed", step: 0, cause: "c", evidence: "e", advice: "a", usage: NO_USAGE };
+const replanningStarted = { type: "ReplanningStarted", step: 0, feedback, route: own };
+const replanningPostponed = { type: "ReplanningPostponed", ...held };
+const replanned = { type: "StreamReplanned", step: 0, steps, assumptions: [], usage: NO_USAGE };
+
+const eventsOf = (bodies: readonly unknown[]) =>
+  historyOfBodies(
+    "stream-1",
+    bodies.map((body, index): [number, unknown] => [index + 1, body]),
+  );
+
+describe("who a run of a step is said to be by, in its commit and to whoever diagnoses the step", () => {
+  it("is its runtime and its model alone, for a run on the route of its role", () => {
+    const history = eventsOf([started, failed]);
+    expect(madeBy(history, 0)).toBe("fake/the-own");
+    expect(failedAttempts(history, 0)).toEqual([
+      { attempt: 1, by: "fake/the-own", stopped: { kind: "run_failed", why: "It gave up." } },
+    ]);
+  });
+
+  it("names the held route it stood in for, for a run on the route used while its own was held", () => {
+    const history = eventsOf([startedInPlace, failed]);
+    const by = "fake/the-other, in place of fake/the-own, which was held";
+    expect(madeBy(history, 0)).toBe(by);
+    expect(failedAttempts(history, 0)).toEqual([
+      { attempt: 1, by, stopped: { kind: "run_failed", why: "It gave up." } },
+    ]);
+  });
+
+  it("is of the last run of the step: a run on its own route after one that stood in names no other", () => {
+    expect(madeBy(eventsOf([startedInPlace, failed, started]), 0)).toBe("fake/the-own");
+  });
+});
+
+describe("the sessions of a stream that ran on the route used while their own was held", () => {
+  it.each([
+    ["are none when every session ran on its own route", [started, succeeded, gatesPassed], 0],
+    ["are none of the sessions that no event before them says where they started", [succeeded, passed], 0],
+    ["are none when an ask was put off and waited for its own route", [assessed, reviewPostponed, passed], 0],
+    [
+      "count a run that started there, and nothing that is no session",
+      [startedInPlace, succeeded, gatesPassed],
+      1,
+    ],
+    ["count a run that started there and gave up", [startedInPlace, failed], 1],
+    [
+      "count a planning that started there, and not the run on its own route after it",
+      [
+        { type: "PlanningStarted", route: other, standsInFor: own },
+        { ...planned(), usage: NO_USAGE },
+        started,
+        succeeded,
+      ],
+      1,
+    ],
+    ["do not count the diagnosis after such a run", [startedInPlace, failed, diagnosisStarted, diagnosed], 1],
+    ["do not count the new plan after such a run", [startedInPlace, failed, replanningStarted, replanned], 1],
+    ["do not count the review after such a run", [startedInPlace, succeeded, assessed, passed], 1],
+    [
+      "count a diagnosis that went there, and not the ask that its own route refused",
+      [diagnosisStarted, { ...diagnosisPostponed, ...toOther }, diagnosed],
+      1,
+    ],
+    [
+      "count a new plan that went there",
+      [replanningStarted, { ...replanningPostponed, ...toOther }, replanned],
+      1,
+    ],
+    [
+      "count every review asked there until a verdict",
+      [assessed, { ...reviewPostponed, ...toOther }, reviewFailed, passed],
+      2,
+    ],
+    [
+      "count a review that the other route put off too, and the one asked of it again",
+      [assessed, { ...reviewPostponed, ...toOther }, reviewPostponed, passed],
+      2,
+    ],
+    [
+      "do not count a review that came back to its own route",
+      [assessed, { ...reviewPostponed, ...toOther }, { ...reviewPostponed, ...back }, passed],
+      1,
+    ],
+  ])("%s", (_what, bodies, sessions) => {
+    expect(sessionsInPlace(eventsOf(bodies))).toBe(sessions);
   });
 });

@@ -8,7 +8,7 @@ import { NO_USAGE } from "@boros/kernel";
 import { afterAll, describe, expect, it } from "vitest";
 import { ClaudeRuntime, type StartSession } from "./claude-runtime.ts";
 import { readSessionRef, writeSessionRef } from "./session-ref.ts";
-import { init, result, SESSION, totals } from "./testing/messages.ts";
+import { assistant, init, MODEL_REFUSAL, result, SESSION, totals } from "./testing/messages.ts";
 
 const workspace = mkdtempSync(join(tmpdir(), "boros-claude-"));
 afterAll(() => rmSync(workspace, { recursive: true, force: true }));
@@ -120,6 +120,19 @@ describe("a run with Claude Code", () => {
     expect(started[0]).toMatchObject({ told: "Only the news." });
     expect(started[0]?.options.resume).toBe(SESSION);
     expect(report.usage).toMatchObject({ inputTokens: 300, outputTokens: 400 });
+  });
+
+  it("puts off for its model alone a run that Claude refused for the limit of that model", async () => {
+    const refused = [init, assistant(MODEL_REFUSAL, undefined, "<synthetic>"), result({ is_error: true })];
+    const opus = { ...request, route: { runtime: "claude", model: "claude-opus-5-6" } };
+    const report = await new ClaudeRuntime({ startSession: sessionsThatSay(refused).startSession }).start(
+      opus,
+    );
+    expect(report.ending).toEqual({
+      kind: "postponed",
+      why: "Claude is out of quota.",
+      model: "claude-opus-5-6",
+    });
   });
 
   it("starts over in a new session, told everything, when the session could not be picked up", async () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { PolicySchema, proposerOf, reviewerOf, routeOf, streamBudgetMicroUsd } from "./policy.ts";
+import { PolicySchema, streamBudgetMicroUsd } from "./policy.ts";
+import { proposerOf, reviewerOf, routeOf } from "./routing.ts";
 
 const routes = { implement: { runtime: "scripted" } };
 

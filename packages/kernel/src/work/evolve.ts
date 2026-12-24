@@ -1,7 +1,17 @@
 import type { StreamEvent } from "./events.ts";
-import { type EventOf, from, inconsistent, isIn, towardsTheTrunk } from "./evolution.ts";
+import {
+  afterPutOff,
+  type EventOf,
+  from,
+  holdOf,
+  inconsistent,
+  isIn,
+  keptAtStart,
+  towardsTheTrunk,
+} from "./evolution.ts";
 import { afterGatesAskedAgain, afterGatesFailed, afterGatesPassed } from "./evolve-gates.ts";
 import { afterRung } from "./evolve-ladder.ts";
+import { afterNoPlan, afterPlanned, afterPlanningStarted } from "./evolve-planning.ts";
 import {
   afterAuthorizationHeld,
   afterAuthorized,
@@ -10,7 +20,7 @@ import {
   afterStopping,
   afterWorkStopped,
 } from "./evolve-steering.ts";
-import { FIRST_ATTEMPT, FIRST_STEP, NOTHING_ASKED } from "./plan.ts";
+import { FIRST_ATTEMPT, NOTHING_ASKED } from "./plan.ts";
 import { type Progress, progressOf } from "./progress.ts";
 import type { Feedback } from "./run.ts";
 import { isInFlight, type StreamState } from "./state.ts";
@@ -68,6 +78,7 @@ function afterChangeAssessed(state: StreamState, event: EventOf<"ChangeAssessed"
       because: event.because,
       judges: event.judges,
       reviewer: event.reviewer,
+      standsInFor: undefined,
       reviewRound: assessing.reviewRound + 1,
       failures: 0,
       hold: undefined,
@@ -93,8 +104,8 @@ function afterReview(state: StreamState, event: ReviewEnded): StreamState {
     if (event.type === "ReviewFailed") {
       return { ...reviewing, spentMicroUsd, failures: reviewing.failures + 1, hold: undefined };
     }
-    const hold = { runtime: event.runtime, until: event.until, why: event.why };
-    return { ...reviewing, spentMicroUsd, hold };
+    const { asked = reviewing.reviewer, ...after } = afterPutOff(reviewing.otherHolds, event);
+    return { ...reviewing, spentMicroUsd, reviewer: asked, ...after };
   });
 }
 
@@ -129,54 +140,6 @@ function afterRetryGranted(state: StreamState, event: EventOf<"StepRetryGranted"
   };
 }
 
-/** The stream has its steps: the ones its author wrote, or the ones that boros planned from the intent. */
-function afterPlanned(state: StreamState, event: EventOf<"StreamPlanned">): StreamState {
-  if (!isIn(state, "absent") && !isIn(state, "planning")) return inconsistent(state, event);
-  const planned = isIn(state, "planning") ? state : { spentMicroUsd: 0, ask: NOTHING_ASKED };
-  return {
-    status: "ready",
-    intent: event.intent,
-    plan: event.plan,
-    assumptions: event.assumptions ?? [],
-    step: FIRST_STEP,
-    attempt: FIRST_ATTEMPT,
-    spentMicroUsd: planned.spentMicroUsd + (event.usage?.costMicroUsd ?? 0),
-    session: undefined,
-    feedback: undefined,
-    interrupted: false,
-    rescued: false,
-    reviewRound: 0,
-    flaked: undefined,
-    diagnosis: undefined,
-    contender: undefined,
-    startsClean: false,
-    replans: 0,
-    allSealed: false,
-    assessed: undefined,
-    letIn: undefined,
-    ask: planned.ask,
-    hold: undefined,
-  };
-}
-
-/** A planning that gave no plan, or that its runtime could not take, puts the stream back in the queue. */
-function afterNoPlan(
-  state: StreamState,
-  event: EventOf<"PlanningFailed" | "PlanningPostponed">,
-): StreamState {
-  return from(state, "planning", event, ({ intent, spentMicroUsd, failures, ask }) => ({
-    status: "queued",
-    intent,
-    spentMicroUsd: spentMicroUsd + event.usage.costMicroUsd,
-    failures: event.type === "PlanningFailed" ? failures + 1 : failures,
-    ask,
-    hold:
-      event.type === "PlanningPostponed"
-        ? { runtime: event.runtime, until: event.until, why: event.why }
-        : undefined,
-  }));
-}
-
 /** What an event makes of the state, before the ask is numbered. */
 function applied(state: StreamState, event: StreamEvent): StreamState {
   switch (event.type) {
@@ -187,17 +150,11 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
         spentMicroUsd: 0,
         failures: 0,
         ask: NOTHING_ASKED,
+        otherHolds: [],
         hold: undefined,
       }));
     case "PlanningStarted":
-      return from(state, "queued", event, ({ intent, spentMicroUsd, failures, ask }) => ({
-        status: "planning",
-        intent,
-        spentMicroUsd,
-        failures,
-        ask,
-        route: event.route,
-      }));
+      return afterPlanningStarted(state, event);
     case "PlanningFailed":
     case "PlanningPostponed":
       return afterNoPlan(state, event);
@@ -208,6 +165,7 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
         ...progressOf(ready),
         status: "running",
         route: event.route,
+        otherHolds: keptAtStart(ready, event.standsInFor),
       }));
     case "RunSucceeded":
       return from(state, "running", event, (running) => ({
@@ -226,7 +184,7 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
         ...afterRun(running, event),
         status: "ready",
         interrupted: true,
-        hold: { runtime: event.runtime, until: event.until, why: event.why },
+        hold: holdOf(event),
       }));
     case "GatesPassed":
       return afterGatesPassed(state, event);
