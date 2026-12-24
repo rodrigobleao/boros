@@ -6,8 +6,12 @@ import { z } from "zod";
 import { overview, submit, work } from "./commands.ts";
 import { compose } from "./compose.ts";
 import { RUNS_FOLDER } from "./constants.ts";
-import { settingsFrom } from "./settings.ts";
-import { installTestProject, requestOf, type TestInstallation } from "./testing/installation.ts";
+import {
+  installTestProject,
+  requestOf,
+  scenarioSettings,
+  type TestInstallation,
+} from "./testing/installation.ts";
 
 let installed: TestInstallation;
 beforeEach(async () => {
@@ -15,7 +19,7 @@ beforeEach(async () => {
 });
 afterEach(() => installed.remove());
 
-const settings = settingsFrom({
+const settings = scenarioSettings({
   routes: { implement: { runtime: "scripted" }, review: { runtime: "scripted" } },
   isolation: { gates: "open" },
 });
