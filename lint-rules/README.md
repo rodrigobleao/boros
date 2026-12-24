@@ -63,12 +63,20 @@ return attempt * 250; // expect: boros/no-loose-number
 
 `tools/verify/src/lint-rules.test.ts` runs Biome over the fixtures with the real configuration and checks
 that it reports exactly the marked lines. `fixtures/kernel` is linted as if it were kernel code.
+Every rule that `biome.json` names at `error`, and every plugin it runs, must have a marked line, so an
+upgrade of Biome that changes what a rule refuses is seen. `noFloatingPromises` is the one exception,
+with its own case.
+
+`tools/verify/src/lint-messages.test.ts` reads the message of every plugin and every message written in
+`biome.json`. Each starts with the name of its rule, says what is wrong, and then names one way out that
+mends the code. None may advise a comment, a suppression or a cast, which hide what the rule saw.
 
 The fixtures are excluded from the normal lint run. `fixture-config/biome.json` extends the main
 configuration only to include them again.
 
 ## Adding a rule
 
-1. Write the rule, with a message that starts with its name and says the fix.
-2. Add a fixture with at least one marked line, and a good example next to it.
+1. Write the rule, with a message that starts with its name, says what is wrong and names one way out.
+2. Add a fixture with at least one marked line, and a good example next to it. This holds for a rule of
+   Biome named at `error` too.
 3. Add the rule name to the list in `lint-rules.test.ts`.

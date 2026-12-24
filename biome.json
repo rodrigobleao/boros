@@ -101,7 +101,7 @@
                   "setTimeout": "boros/kernel-purity: the kernel does not schedule. Emit an effect with a due time.",
                   "setInterval": "boros/kernel-purity: the kernel does not schedule. Emit an effect with a due time.",
                   "setImmediate": "boros/kernel-purity: the kernel does not schedule. Emit an effect with a due time.",
-                  "globalThis": "boros/kernel-purity: the kernel reaches nothing through globalThis."
+                  "globalThis": "boros/kernel-purity: the kernel reaches nothing through globalThis. Take the value as a parameter."
                 }
               }
             },
@@ -147,7 +147,7 @@
                   "setTimeout": "boros/application-purity: the application does not schedule. Leave timing to the entry point.",
                   "setInterval": "boros/application-purity: the application does not schedule. Leave timing to the entry point.",
                   "setImmediate": "boros/application-purity: the application does not schedule. Leave timing to the entry point.",
-                  "globalThis": "boros/application-purity: the application reaches nothing through globalThis."
+                  "globalThis": "boros/application-purity: the application reaches nothing through globalThis. Ask a port for it."
                 }
               }
             },

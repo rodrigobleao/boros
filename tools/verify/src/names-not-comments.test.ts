@@ -35,6 +35,8 @@ const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
     "export const third = 3;",
     '// why: a title is no test; held by "is only a text in a source file"',
     "export const fourth = 4;",
+    '// why: a container outlives its run; held by "starts a container where docker is there"',
+    "export const fifth = 5;",
     "",
   ].join("\n"),
   "tools/verify/src/rounds.ts": [
@@ -52,6 +54,8 @@ const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
   "packages/application/src/testing/store-contract.ts":
     'export function describeStore() {\n  it("gives the same answer when asked again", () => {});\n}\n',
   "packages/kernel/src/notices.test.ts": 'it.skip("tells a repeat from a first message", () => {});\n',
+  "packages/adapters/container-docker/src/docker.test.ts":
+    'describe.runIf(false)("a docker", () => {\n  it("starts a container where docker is there", () => {});\n});\n',
   "packages/kernel/src/titles.ts": 'it("is only a text in a source file", () => {});\n',
   "packages/kernel/src/unswept.ts": "// a comment in code that was not swept\nexport const unswept = 1;\n",
 };
@@ -88,6 +92,7 @@ describe("the rule of names and no comments, over a repository", () => {
       "boros/no-comment at tools/verify/src/commented.js:1",
       "boros/why-line-test at tools/verify/src/reasons.ts:5",
       "boros/why-line-test at tools/verify/src/reasons.ts:7",
+      "boros/why-line-test at tools/verify/src/reasons.ts:9",
       "boros/why-line-measurement at tools/verify/src/rounds.ts:3",
       "boros/why-line-constant at tools/verify/src/rounds.ts:5",
       "boros/function-name-says-nothing at tools/verify/src/named.ts:1",

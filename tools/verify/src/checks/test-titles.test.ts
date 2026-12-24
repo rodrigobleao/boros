@@ -1,12 +1,22 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { startTypeScriptParser } from "../typescript-parser.ts";
-import { titlesOfTestsThatRun } from "./test-titles.ts";
+import { collectTitlesOfTests, type TitlesOfTests } from "./test-titles.ts";
 
 const parser = startTypeScriptParser();
 afterAll(() => parser.stopCompiler());
 
+function titlesOfTestsIn(text: string): TitlesOfTests {
+  const titles: TitlesOfTests = { alwaysRun: new Set(), runOnACondition: new Set() };
+  collectTitlesOfTests(parser.parseSourceFile("fixture/held.test.ts", text).syntaxTree, titles);
+  return titles;
+}
+
 function titlesFoundIn(text: string): string[] {
-  return titlesOfTestsThatRun(parser.parseSourceFile("fixture/held.test.ts", text).syntaxTree);
+  return [...titlesOfTestsIn(text).alwaysRun];
+}
+
+function titlesOnAConditionFoundIn(text: string): string[] {
+  return [...titlesOfTestsIn(text).runOnACondition];
 }
 
 describe("the titles of the tests that run", () => {
@@ -47,6 +57,21 @@ describe("what is no title of a test that runs", () => {
     expect(titlesFoundIn(text)).toEqual([]);
   });
 
+  it("is the title of a test inside a group that is skipped, while the test after the group is read", () => {
+    const text = [
+      'describe.skip("a skipped group", () => {',
+      '  describe("a group inside it", () => {',
+      '    it("never runs", () => {});',
+      "  });",
+      "});",
+      'it("runs", () => {});',
+      "",
+    ].join("\n");
+
+    expect(titlesFoundIn(text)).toEqual(["runs"]);
+    expect(titlesOnAConditionFoundIn(text)).toEqual([]);
+  });
+
   it("is the title of a test in a group that is skipped, while the group after it is read", () => {
     const text = [
       'describe.skip("a skipped group", () => {',
@@ -82,5 +107,65 @@ describe("what is no title of a test that runs", () => {
     ].join("\n");
 
     expect(titlesFoundIn(text)).toEqual(["the title"]);
+  });
+});
+
+describe("the titles of the tests that run only on a condition", () => {
+  it("are the ones of a test that is skipped or run on a condition, of it and of test", () => {
+    const text = [
+      'it.skipIf(true)("skips where docker is missing", () => {});',
+      'it.runIf(true)("runs where docker is there", () => {});',
+      'test.skipIf(true)("skips on windows", () => {});',
+      'test.runIf(true)("runs on linux", () => {});',
+      'it.only("is no test on a condition", () => {});',
+      "",
+    ].join("\n");
+
+    expect(titlesOnAConditionFoundIn(text)).toEqual([
+      "skips where docker is missing",
+      "runs where docker is there",
+      "skips on windows",
+      "runs on linux",
+    ]);
+    expect(titlesFoundIn(text)).toEqual([]);
+  });
+
+  it("are the ones of every test inside a group that is skipped or run on a condition, at any depth", () => {
+    const text = [
+      'describe.skipIf(true)("a group that needs docker", () => {',
+      '  it("starts a container", () => {});',
+      '  describe("a group inside it", () => {',
+      '    test.each([1, 2])("stops container %s", () => {});',
+      "  });",
+      "});",
+      'describe.runIf(true)("a group that needs linux", () => {',
+      '  it("reads the cgroup", () => {});',
+      "});",
+      'it("runs on every machine", () => {});',
+      "",
+    ].join("\n");
+
+    expect(titlesOnAConditionFoundIn(text)).toEqual([
+      "starts a container",
+      "stops container %s",
+      "reads the cgroup",
+    ]);
+    expect(titlesFoundIn(text)).toEqual(["runs on every machine"]);
+  });
+
+  it("leave out the name of a group on a condition, and a group made by another call", () => {
+    const text = [
+      'describe.skipIf(true)("a group that needs docker", () => {});',
+      'describe.each([1, 2])("a group per case", () => {',
+      '  it("runs for each case", () => {});',
+      "});",
+      'makeSuite(true)("a made suite", () => {',
+      '  it("runs in the made suite", () => {});',
+      "});",
+      "",
+    ].join("\n");
+
+    expect(titlesOnAConditionFoundIn(text)).toEqual([]);
+    expect(titlesFoundIn(text)).toEqual(["runs for each case", "runs in the made suite"]);
   });
 });

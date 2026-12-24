@@ -9,6 +9,7 @@ import {
   type SourceToken,
   scanTokensKeepingComments,
 } from "./source-tokens.ts";
+import type { TitlesOfTests } from "./test-titles.ts";
 
 export const MAX_WHY_REASON_CHARS = 200;
 
@@ -76,6 +77,15 @@ function refuseWhyLineWithoutTest(where: string, testName: string): Finding {
   };
 }
 
+function refuseWhyLineWithTestOnACondition(where: string, testName: string): Finding {
+  return {
+    rule: "boros/why-line-test",
+    where,
+    problem: `The test named "${testName}" runs only on some machines: it stands under skipIf or runIf.`,
+    fix: "Name a test that runs on every machine, or move the test that holds the reason out of its conditional group.",
+  };
+}
+
 function refuseMeasuredReasonAwayFromConstant(where: string): Finding {
   return {
     rule: "boros/why-line-constant",
@@ -113,9 +123,15 @@ function measurementAnchorFindings(
   return [refuseMeasuredReasonWithoutHeading(where, anchor)];
 }
 
+function heldByTestFindings(where: string, testName: string, titles: TitlesOfTests): Finding[] {
+  if (titles.alwaysRun.has(testName)) return [];
+  if (titles.runOnACondition.has(testName)) return [refuseWhyLineWithTestOnACondition(where, testName)];
+  return [refuseWhyLineWithoutTest(where, testName)];
+}
+
 export function whyLineFindings(
   file: ParsedSourceFile,
-  readTitlesOfTestsThatRun: () => ReadonlySet<string>,
+  readTitlesOfTests: () => TitlesOfTests,
   readAnchorsOfMeasurements: () => ReadonlySet<string> | undefined,
 ): Finding[] {
   const tokens = scanTokensKeepingComments(file);
@@ -132,7 +148,6 @@ export function whyLineFindings(
       }
       return measurementAnchorFindings(where, anchor, readAnchorsOfMeasurements());
     }
-    if (readTitlesOfTestsThatRun().has(testName)) return [];
-    return [refuseWhyLineWithoutTest(where, testName)];
+    return heldByTestFindings(where, testName, readTitlesOfTests());
   });
 }
