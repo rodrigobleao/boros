@@ -112,6 +112,6 @@ export async function carryOutReview(
   effect: ReviewEffect,
 ): Promise<Answer> {
   const report = await reportOf(app, pending, () => requestOf(app, project, pending, effect));
-  await app.workspaces.prepare(project, pending.stream);
+  await app.workspaces.clearAndKeepReviewed(project, pending.stream, effect.head);
   return { type: "ReportReview", outcome: outcomeOf(app, report.ending), usage: report.usage };
 }

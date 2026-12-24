@@ -24,6 +24,7 @@ import { REBASE_RETRIES, type Retries } from "./rebase.ts";
 import { followRemote, REMOTE_RETRIES, remoteOf } from "./remote.ts";
 import { removeFolder } from "./remove.ts";
 import { replantedWhole, replantOn } from "./replant.ts";
+import { keepReviewedCommit } from "./reviewed.ts";
 import { isSealed, sealOn, settled } from "./seal.ts";
 import { messageOf, ownMark, trailerOf } from "./seal-message.ts";
 import { bringBack, isShelved, shelve } from "./shelf.ts";
@@ -186,6 +187,11 @@ export class GitWorkspaces implements Workspaces {
     return { stream, path: checkout.workTree };
   }
 
+  async clearAndKeepReviewed(project: ProjectConfig, stream: StreamId, reviewed: CommitId): Promise<void> {
+    await this.prepare(project, stream);
+    await keepReviewedCommit(project.repository, reviewed);
+  }
+
   async reopen(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef> {
     const checkout = await this.opened(project, stream);
     // Nothing is discarded, but a replanting that did not end is no work of a run: it is done again.
@@ -205,8 +211,7 @@ export class GitWorkspaces implements Workspaces {
   }
 
   async locate(project: ProjectConfig, stream: StreamId): Promise<WorkspaceRef> {
-    const checkout = await this.existing(project, stream);
-    return { stream, path: checkout.workTree };
+    return { stream, path: (await this.existing(project, stream)).workTree };
   }
 
   /**
@@ -258,9 +263,8 @@ export class GitWorkspaces implements Workspaces {
   }
 
   async export(project: ProjectConfig, stream: StreamId, candidate: CommitId): Promise<string> {
-    const checkout = await this.existing(project, stream);
     const into = join(this.workspacesDir, EXPORTS_FOLDER, stream);
-    await exportTree(checkout, candidate, into);
+    await exportTree(await this.existing(project, stream), candidate, into);
     return into;
   }
 
@@ -310,11 +314,7 @@ export class GitWorkspaces implements Workspaces {
     await this.inTurn(project.repository, () => shelve(shelf, checkout));
   }
 
-  private async integrateInTurn(
-    project: ProjectConfig,
-    stream: StreamId,
-    verified: CommitId,
-  ): Promise<IntegrationOutcome> {
+  private async integrateInTurn(project: ProjectConfig, stream: StreamId, verified: CommitId) {
     const checkout = await checkoutAt(project.repository, this.pathOf(stream));
     if (checkout) await this.workspaceReady(project, stream, checkout);
     const leftovers = {

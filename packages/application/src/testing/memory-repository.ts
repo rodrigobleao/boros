@@ -52,6 +52,10 @@ export class MemoryRepository {
     return found;
   }
 
+  refuseUnknown(commit: CommitId): void {
+    this.known(commit);
+  }
+
   /** Makes a commit that holds the given files, on top of another, or of nothing. */
   commit(files: Files, parent?: CommitId): CommitId {
     const id = MemoryRepository.idOf(this.commits.size);

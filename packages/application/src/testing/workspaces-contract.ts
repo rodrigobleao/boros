@@ -1,6 +1,7 @@
 import { CommitIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { describeOnTrunk } from "./on-trunk-contract.ts";
+import { describeKeepingReviewed } from "./reviewed-contract.ts";
 import { describeShelving } from "./shelving-contract.ts";
 import { describeTheWayIntoTheTrunk } from "./trunk-contract.ts";
 import {
@@ -268,6 +269,7 @@ export function describeWorkspaces(name: string, make: MakeWorkspaces): void {
   });
 
   describeOnTrunk(name, make);
+  describeKeepingReviewed(name, make);
   describeShelving(name, make);
   describeTheWayIntoTheTrunk(name, make);
 }

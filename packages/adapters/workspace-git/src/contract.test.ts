@@ -49,5 +49,9 @@ describeWorkspaces("git worktrees of a project that is kept at a remote", async 
       ]);
       return held.ok ? held.output : undefined;
     },
+    isReviewedKept: async (commit) => {
+      const name = `refs/boros/reviewed/${commit}`;
+      return (await git(repository, ["rev-parse", "--verify", "--quiet", name])).output === commit;
+    },
   };
 });

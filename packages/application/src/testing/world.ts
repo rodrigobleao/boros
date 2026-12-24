@@ -139,18 +139,16 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
     return this.memory.repository.trunk;
   }
 
-  prepare = async (_project: ProjectConfig, stream: StreamId) => {
-    this.opened.push(`prepare ${stream}`);
-    return this.memory.prepare(stream);
-  };
-  reopen = async (_project: ProjectConfig, stream: StreamId) => {
-    this.opened.push(`reopen ${stream}`);
-    return this.memory.reopen(stream);
-  };
-  replant = async (_project: ProjectConfig, stream: StreamId) => {
-    this.opened.push(`replant ${stream}`);
-    return this.memory.replant(stream);
-  };
+  private openWorkspaceBy(order: "prepare" | "reopen" | "replant", stream: StreamId) {
+    this.opened.push(`${order} ${stream}`);
+    return this.memory[order](stream);
+  }
+
+  prepare = async (_project: ProjectConfig, stream: StreamId) => this.openWorkspaceBy("prepare", stream);
+  reopen = async (_project: ProjectConfig, stream: StreamId) => this.openWorkspaceBy("reopen", stream);
+  replant = async (_project: ProjectConfig, stream: StreamId) => this.openWorkspaceBy("replant", stream);
+  clearAndKeepReviewed = (project: ProjectConfig, stream: StreamId, reviewed: CommitId) =>
+    this.prepare(project, stream).then(() => this.memory.keepReviewed(reviewed));
 
   locate = async (_project: ProjectConfig, stream: StreamId) => this.memory.locate(stream);
   marksLeft = async (_project: ProjectConfig, stream: StreamId) =>

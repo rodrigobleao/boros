@@ -110,6 +110,8 @@ describe("a change that the policy wants reviewed, with real git and a real data
     expect(new Set(sealed).size).toBe(2);
     expect(await fileAt(repository, "main", "runs.txt")).toBe("a run\na run");
     expect(await commitAt(repository, "main")).toBe(sealed.at(-1));
+    const kept = sealed.map((commit) => commitAt(repository, `refs/boros/reviewed/${commit}`));
+    expect(await Promise.all(kept)).toEqual(sealed);
   });
 
   it("is parked, with the trunk untouched and its work on its branch, when the reviews keep finding problems", async () => {

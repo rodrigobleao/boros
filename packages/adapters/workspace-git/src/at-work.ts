@@ -6,6 +6,7 @@ import { CANDIDATE_INDEX_LOCK, candidateRef } from "./candidate.ts";
 import { AT_WORK, branchRef, STARTED_BY } from "./git.ts";
 import type { Retries } from "./rebase.ts";
 import { keptOf } from "./replant.ts";
+import { REVIEWED_PREFIX } from "./reviewed.ts";
 import { sealedRef } from "./seal.ts";
 import { shelfRef } from "./shelf.ts";
 
@@ -104,6 +105,12 @@ export function workspaceLocks(repository: string, gitDir: string, branch: strin
   ];
 }
 
+async function locksOnReviewedNames(place: string): Promise<string[]> {
+  const folder = join(place, REVIEWED_PREFIX);
+  const files = await readdir(folder).catch(() => []);
+  return files.filter((file) => file.endsWith(LOCK_SUFFIX)).map((lock) => join(folder, lock));
+}
+
 /**
  * Makes a place ready for a boros that works there for the first time: what an earlier boros left
  * at work is ended, and then the locks are removed. Only then does a lock that is found belong to
@@ -111,7 +118,8 @@ export function workspaceLocks(repository: string, gitDir: string, branch: strin
  */
 export async function madeReady(place: string, locks: readonly string[], waits: Retries): Promise<void> {
   await endLeftAtWork(place, waits);
-  await Promise.all(locks.map((lock) => rm(lock, { force: true })));
+  const left = [...locks, ...(await locksOnReviewedNames(place))];
+  await Promise.all(left.map((lock) => rm(lock, { force: true })));
 }
 
 /** The places that one boros made ready, each once. */

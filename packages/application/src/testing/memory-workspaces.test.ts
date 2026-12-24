@@ -22,6 +22,7 @@ describeWorkspaces("the world in memory", (files) => {
     moveTrunk: (path, content) => world.memory.repository.land(path, content),
     trunk: () => world.trunk,
     offered: (stream) => world.memory.offered(stream),
+    isReviewedKept: (commit) => world.memory.isReviewedKept(commit),
   };
 });
 

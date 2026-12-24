@@ -38,6 +38,7 @@ export class MemoryWorkspaces {
   private readonly streams = new Map<StreamId, Workspace>();
   private readonly folders = new Map<string, Files>();
   private readonly offers = new Map<StreamId, CommitId>();
+  private readonly reviewed = new Set<CommitId>();
 
   private static refOf(stream: StreamId): WorkspaceRef {
     return { stream, path: `memory://${stream}` };
@@ -130,6 +131,15 @@ export class MemoryWorkspaces {
     this.hold(stream, this.repository.filesOf(workspace.head));
     workspace.marked = [];
     return MemoryWorkspaces.refOf(stream);
+  }
+
+  keepReviewed(commit: CommitId): void {
+    this.repository.refuseUnknown(commit);
+    this.reviewed.add(commit);
+  }
+
+  isReviewedKept(commit: CommitId): boolean {
+    return this.reviewed.has(commit);
   }
 
   reopen(stream: StreamId): WorkspaceRef {

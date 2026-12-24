@@ -855,6 +855,10 @@ One that says it was taken later than now, as when the clock of the machine was 
 
 A stream keeps its workspace and its branch while it has work ahead of it, and while it is parked, since it may be taken up again.
 Once it is in the trunk it gives both back, with the copy that its gates read: what is left of it is its events, the evidence of its gates and the reports of its runs.
+The commits that its reviews read are left too, each under a name of its own, `refs/boros/reviewed/<commit id>`, in the repository that boros owns for the project.
+The name is made once the reviewer has ended, and before the stream is told what the review concluded.
+Nothing takes that name away, also when a review rejected the commit and a fix took its place, so that the trunk never holds it.
+Whoever measures how often an approval is wrong needs those commits, and git deletes in time a commit that no name holds.
 
 A stream that has been parked for more than `workspaces.shelveAfterDays` of the policy, three unless told otherwise and never when it says zero, has its workspace shelved by a boros that serves, while no effect is carried out: what its folder holds that a seal would commit is kept as a commit beside its branch and the folder is removed, without what the project ignores, which its setup makes again, and whatever needs the folder next brings it back as it was, with what no commit holds still loose.
 A workspace where something is at work or half done is not shelved, and boros says why as a trouble.

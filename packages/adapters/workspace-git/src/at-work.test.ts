@@ -129,6 +129,7 @@ function watchingBeside(record: string): string {
 
 const inAWorkspace = {
   prepare: (boros: GitWorkspaces) => boros.prepare(project, second),
+  "clear after a review": (boros: GitWorkspaces) => boros.clearAndKeepReviewed(project, second, sealed),
   reopen: (boros: GitWorkspaces) => boros.reopen(project, second),
   replant: (boros: GitWorkspaces) => boros.replant(project, second),
   "marks left": (boros: GitWorkspaces) => boros.marksLeft(project, second),
@@ -237,6 +238,7 @@ describe("a git that a dead boros left at work in a repository", () => {
       const locks = locked([
         join(repository, "packed-refs.lock"),
         join(repository, "refs", "heads", "main.lock"),
+        join(repository, "refs", "boros", "reviewed", `${sealed}.lock`),
       ]);
       const beside = watchingBeside(record);
       const ended = once(orphan, "exit");
