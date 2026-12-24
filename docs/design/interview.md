@@ -32,7 +32,7 @@ What changed from the accepted draft, which listed fourteen units:
 A source file named here without its folder is in `packages/application/src/`, but for `main.ts`, the entry file of the command line.
 
 **The answer.**
-`packages/application/src/interview-answer.ts` holds `InterviewAnswerSchema`, read leniently, and `INTERVIEW_JSON_SCHEMA`, with the size of each field said in its description, as `diagnosis-answer.ts` does.
+`packages/application/src/interview-answer.ts` (planned) holds `InterviewAnswerSchema`, read leniently, and `INTERVIEW_JSON_SCHEMA`, with the size of each field said in its description, as `diagnosis-answer.ts` does.
 In documents it is "the answer of an interview", and never a proposal: that word is for what boros asks of itself.
 
 | Field         | What it holds                                                                                                                                   | Limit                               |
@@ -74,7 +74,7 @@ Checks 1 to 3 refuse; checks 4 and 5 mark.
 - It stands where a look stands: in the repository of the project, with no file checked out (`propose.ts:251`), and reads the trunk through git at the commit its brief names; it gets no workspace and no branch.
 - It is named `interview-<id>-<attempt>` under the id of the project, as a look is named (`propose.ts:87`), and a boros that starts does not end it as a stray (`work.ts:10`, `:69`).
 - Its route is `routes.interview` of the policy, or whoever plans when none is named: `interviewerOf` beside `proposerOf` (`packages/kernel/src/policy/policy.ts:324`).
-- The text is `packages/cli/skills/interview.md`, the field is `Skills.interview` (`ports.ts:292`), and `boros doctor` names the file in `OWN_FILES` (`packages/cli/src/doctor-machine.ts:69`); `doctor-runtimes.ts:13`, beside it, already walks every route the policy gains.
+- The text is `packages/cli/skills/interview.md` (planned), the field is `Skills.interview` (`ports.ts:292`), and `boros doctor` names the file in `OWN_FILES` (`packages/cli/src/doctor-machine.ts:69`); `doctor-runtimes.ts:13`, beside it, already walks every route the policy gains.
 - Its brief holds, in this order: the frame, which says to answer in English and to ask nothing; how to read the trunk at the commit; the guide as the trunk has it; the streams that are open and what entered lately, by title and state; the command, as data; the earlier answer, as data, when the command corrects one; the text; what to answer.
 - The command and an earlier answer are handed over each under a line that says it is data, in the form of `printedBy` of `#2104` (`docs/design/agent-texts.md`), with what a person cannot see taken out by `harmless` (`docs/design/exits.md`), when those are in the trunk; `#1918` waits for neither.
 - The brief never passes 40,000 characters (`run-contract.ts:23`): the command, the text and an earlier answer go whole, and the guide is cut to the room left, with a sentence on how to read the rest.
@@ -107,7 +107,7 @@ Checks 1 to 3 refuse; checks 4 and 5 mark.
 - `#2108` appends its change of the tables as `docs/design/store.md` says, and gives it no number ahead.
 - Command line: `boros interview <file> [--json]` (`#1918`), where the file is the command as text; then `--corrects <id>` on it, `boros answer <id> [--json]` and `boros accept <id> [<file>]`, where the file is what was changed, as JSON (`#1819`).
 - The use case of `#1918` already takes the id of an earlier answer; only its flag waits for `#1819`, so that `#1918` adds no option to `main.ts`.
-- What these commands do lives in `packages/cli/src/interview.ts`; `main.ts` gains its import and one line of the table for each (`packages/cli/src/main.ts:170`).
+- What these commands do lives in `packages/cli/src/interview.ts` (planned); `main.ts` gains its import and one line of the table for each (`packages/cli/src/main.ts:170`).
 - `interview`, `answer` and `accept` refuse a data folder that holds no installation, as the commands that read do (`packages/cli/src/installed.ts:9`).
 - API (`#1819`): `POST /v1/projects/{project}/interviews` answers the id at once; `GET /v1/projects/{project}/interviews/{interview}` reads the answer; `POST /v1/projects/{project}/interviews/{interview}/accept` accepts it.
 

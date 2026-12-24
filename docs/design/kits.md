@@ -36,7 +36,7 @@ No run is given a text until all three are in: `#2105` chooses and joins, `#2106
 - It goes in `ranFields` (`packages/kernel/src/work/events.ts:29-34`), and `ReportRun` carries it there (`commands.ts:135-141`, beside it).
 - `RunStarted` does not say it: the kernel starts a run before the application knows what the stream changed.
 - An event with no `texts` is a run that was given none, and every event already written reads so.
-- The report gains one group of numbers, `texts`, in `packages/application/src/report-texts.ts`, a file beside `report-ladder.ts` as `docs/design/operation.md` lays the report out: for each name, with it and without it, the steps sealed and how many at the first run, and the streams reviewed and how many approved at the first reading.
+- The report gains one group of numbers, `texts`, in `packages/application/src/report-texts.ts` (planned), a file beside `report-ladder.ts` as `docs/design/operation.md` lays the report out: for each name, with it and without it, the steps sealed and how many at the first run, and the streams reviewed and how many approved at the first reading.
 - Those are the two numbers the report already has for all the work, `stepsAtFirstRun` and `approvedAtFirstReading` (`report.ts:65`, `:60`).
 
 **The words** (`#2107`).
@@ -50,7 +50,7 @@ No run is given a text until all three are in: `#2105` chooses and joins, `#2106
 
 **A kit.**
 
-- A kit is a folder, `packages/cli/kits/<kit>/`, of templates; boros runs nothing that is in it.
+- A kit is a folder, `packages/cli/kits/<kit>/` (planned), of templates; boros runs nothing that is in it.
 - A template has the name that its file has in the project.
 - So a template of a guide, or of the settings of a checker, is a judge in the repository of boros too, in whatever folder (`packages/kernel/src/shared/glob.ts:4`, `packages/kernel/src/work/risk.ts:107-151`), and a unit that adds or changes one is at least of the tier the policy sets for judges.
 - The folder is kept out of the linter of boros by one line of `biome.json`, as `lint-rules/fixtures` is (`biome.json:9`); the test runner, the type checker and the workspace of packages read nothing there (`vitest.config.ts:12`, `packages/cli/tsconfig.json:6`, `pnpm-workspace.yaml:2`).
@@ -95,6 +95,6 @@ No run is given a text until all three are in: `#2105` chooses and joins, `#2106
 
 - **The cut of `#2117` into units**: it waits for the gates of the screen (`#2116`) and for the choice of the second repository; meanwhile it stays one issue, nothing of it starts, and when it is cut the templates of one kit that are judges go in one unit.
 - **What "without" means for a text that is always on**: only the time before it was turned on; the report gives both numbers and draws no conclusion, and boros never holds a text back from a run in order to compare.
-- **Whether the whole folder of the kits waits for the owner**: only the templates named like a judge are held by the kernel's own list; holding `packages/cli/kits/**` as the step texts are held is a line of the policy of an installation, which is the owner's.
+- **Whether the whole folder of the kits waits for the owner**: only the templates named like a judge are held by the kernel's own list; holding `packages/cli/kits/**` (planned) as the step texts are held is a line of the policy of an installation, which is the owner's.
 - **Whether a path named in `texts` is a judge of its project**: it tells an agent how to work, the default list does not name it, and the kernel reads the policy, not the project file; meanwhile the owner names the folder of a project's texts in `risk.judges.paths`.
 - **The limits**: two, 1,500 and eight are first values, and the report of `#2106` is what will move them.
