@@ -6,7 +6,8 @@ import {
   MIN_UNOBSERVABLE_LINES,
   PERCENT,
 } from "./constants.ts";
-import type { Failing, Outcome } from "./round.ts";
+import type { Touched } from "./offer.ts";
+import type { Failing, Outcome } from "./outcome.ts";
 
 /** A line of the change that says no test can see it go wrong, and so was not tried. */
 export type Excused = { readonly file: string; readonly line: number; readonly reason: string };
@@ -21,6 +22,8 @@ export type Found = {
   readonly lines: number;
   /** How many wrong changes the change offered beyond the ones that were tried. */
   readonly notTried: number;
+  /** The files that tests load and that no test fails for when they are broken at their top. */
+  readonly unheld: readonly string[];
 };
 
 export type Verdict = Found & {
@@ -36,15 +39,19 @@ export function excusable(lines: number): number {
   return Math.max(MIN_UNOBSERVABLE_LINES, Math.floor((lines * MAX_UNOBSERVABLE_PERCENT) / PERCENT));
 }
 
+/** What a run that a test failed for or that had to be ended says: the wrong change was noticed. */
+const NOTICED = new Set(["noticed", "timed out"]);
+
 /**
- * The work passes when a test noticed every wrong change that was tried, and the change does not
- * excuse more of its own lines than it may. There is no share that may go unnoticed: one line that
- * wires a part into the program, wrong and unnoticed, is a defect however many others are held.
+ * The work passes when a test noticed every wrong change that the change offers, and the change
+ * does not excuse more of its own lines than it may. There is no share that may go unnoticed: one
+ * line that wires a part into the program, wrong and unnoticed, is a defect however many others are
+ * held. And a wrong change that was not tried is not one that was noticed.
  */
 export function verdictOf(found: Found): Verdict {
-  const unnoticed = found.outcomes.filter((outcome) => outcome.result !== "noticed");
+  const unnoticed = found.outcomes.filter((outcome) => !NOTICED.has(outcome.result));
   const mayBeExcused = excusable(found.lines);
-  const passes = unnoticed.length === 0 && found.excused.length <= mayBeExcused;
+  const passes = unnoticed.length === 0 && found.excused.length <= mayBeExcused && found.notTried === 0;
   return { ...found, unnoticed, mayBeExcused, passes };
 }
 
@@ -52,11 +59,15 @@ function counted(count: number, one: string, many: string): string {
   return count === 1 ? `1 ${one}` : `${count} ${many}`;
 }
 
+/** What is said after an unnoticed change for why no test could notice it, when one is known. */
+const WHY_NONE_COULD = new Map([
+  ["unreached", ", in code that no test of its package runs"],
+  ["unheld", ", in a file whose tests pass even when it is broken at its top"],
+]);
+
 /** One unnoticed change on a line of its own: where it is, and what was done there. */
 function shownOf({ mutant, result }: Outcome): string {
-  const what =
-    result === "unreached" ? `${mutant.shown}, in code that no test of its package runs` : mutant.shown;
-  return `${mutant.file}:${mutant.line} ${what}`;
+  return `${mutant.file}:${mutant.line} ${mutant.shown}${WHY_NONE_COULD.get(result) ?? ""}`;
 }
 
 /** What stands between the entries of a list. */
@@ -126,6 +137,32 @@ function headline(verdict: Verdict): string {
   return `Mutation: ${tried} made to the lines of this change, one at a time, and ${noticed}.${told}${left}`;
 }
 
+/** Why the work is refused for what it did not try, when it left some wrong changes untried. */
+function leftUntried({ notTried }: Verdict): string[] {
+  if (notTried === 0) return [];
+  return [
+    `The work is refused: ${counted(notTried, "wrong change", "wrong changes")} that the change offers ${notTried === 1 ? "was" : "were"} not tried, and none may be. Split the change into smaller ones, or try it with a larger --most.`,
+  ];
+}
+
+/** How many of the wrong changes were noticed only by running out of time, when some were. */
+function outOfTime({ outcomes }: Verdict): string[] {
+  const count = outcomes.filter(({ result }) => result === "timed out").length;
+  if (count === 0) return [];
+  const which = count === 1 ? "1 of them was" : `${count} of them were`;
+  return [
+    `${which} noticed only because the tests had to be ended for taking too long: a loop that never ends does that, and so does a machine under load.`,
+  ];
+}
+
+/** The files that no test fails for when they are broken at their top, named in one line. */
+function unheldFiles({ unheld }: Verdict): string[] {
+  if (unheld.length === 0) return [];
+  return [
+    `No test of its package fails when this is broken at its top, so none of its wrong changes was tried: ${shortened(unheld.join(BETWEEN))}. First write a test that loads it and fails when it breaks.`,
+  ];
+}
+
 /** Why the work is refused for what it excuses, when it excuses more than it may. */
 function tooManyExcused(verdict: Verdict): string[] {
   const { excused, mayBeExcused } = verdict;
@@ -150,8 +187,8 @@ function leftOut({ failing }: Verdict): string[] {
  */
 function closingOf(verdict: Verdict): string {
   const { unnoticed } = verdict;
-  const refused = tooManyExcused(verdict);
-  const first = [headline(verdict), ...leftOut(verdict)];
+  const refused = [...leftUntried(verdict), ...tooManyExcused(verdict)];
+  const first = [headline(verdict), ...outOfTime(verdict), ...leftOut(verdict), ...unheldFiles(verdict)];
   if (unnoticed.length === 0) return [...first, ...refused].join("\n");
   const fixed = [
     ...first,
@@ -175,6 +212,18 @@ function section(title: string, lines: readonly string[]): string[] {
  * What the round found, for whoever has to act on it: first everything in full, and then the
  * closing lines, which say it again in short.
  */
+/** What is said of a change that offers nothing to try: what it does instead, when that is worth a reviewer's eye. */
+export function nothingTriedOf({ codeAdded, codeRemoved, testFiles }: Touched): string {
+  if (codeAdded > 0) return NOTHING_TO_TRY;
+  if (codeRemoved > 0) {
+    return `Mutation: this change removes ${counted(codeRemoved, "line", "lines")} of code and adds none: nothing was tried. What was taken away is for whoever reviews it.`;
+  }
+  if (testFiles > 0) {
+    return `Mutation: this change touches ${counted(testFiles, "test file", "test files")} and no code: nothing was tried. Whether a test was weakened is for whoever reviews it.`;
+  }
+  return NOTHING_TO_TRY;
+}
+
 export function reportOf(verdict: Verdict): string {
   if (verdict.outcomes.length === 0 && verdict.excused.length === 0) return NOTHING_TO_TRY;
   const full = [

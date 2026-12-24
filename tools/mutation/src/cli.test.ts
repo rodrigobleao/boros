@@ -221,7 +221,7 @@ it("takes a minute", async () => { await new Promise((done) => setTimeout(done, 
     expect(ended.status).toBe(0);
   });
 
-  it("tries only as many as it is told, spread over the change, and says how many it left out", () => {
+  it("tries only as many as it is told, spread over the change, and refuses the work for those it left out", () => {
     const root = names(5);
     const asked = ["--root", root, "--patch", patchFor(root), "--most", "3", "--copies", "1"];
     const { status, printed } = mutation(asked);
@@ -230,10 +230,11 @@ it("takes a minute", async () => { await new Promise((done) => setTimeout(done, 
       "Mutation: 3 wrong changes to try, in 1 files.",
       "Running the tests of the packages on the code as it is, in 1 copy, to see which code each one runs.",
     ]);
-    expect(printed.trimEnd().split("\n").at(-1)).toBe(
+    expect(printed.trimEnd().split("\n").slice(-2)).toEqual([
       "Mutation: 3 wrong changes were made to the lines of this change, one at a time, and a test noticed every one. 2 more were not tried.",
-    );
-    expect(status).toBe(0);
+      "The work is refused: 2 wrong changes that the change offers were not tried, and none may be. Split the change into smaller ones, or try it with a larger --most.",
+    ]);
+    expect(status).toBe(1);
   });
 
   it("tells nothing, and says why, when it is given a count that is none, or a file that is not there", () => {
@@ -258,10 +259,7 @@ it("takes a minute", async () => { await new Promise((done) => setTimeout(done, 
   it("passes a change that has no line of code to try, without running anything", () => {
     const root = shop();
     const patch = join(folder, "docs.patch");
-    writeFileSync(
-      patch,
-      addingAll("README.md", "A shop.\n") + addingAll("packages/shop/src/price.test.ts", "x\n"),
-    );
+    writeFileSync(patch, addingAll("README.md", "A shop.\n"));
     expect(mutation(["--root", root, "--patch", patch])).toEqual({
       status: 0,
       printed: "Mutation: the change has no line of code to make a wrong change to.\n",
@@ -278,6 +276,9 @@ it("takes a minute", async () => { await new Promise((done) => setTimeout(done, 
     );
     expect(complained).toContain(
       "the file that the variable\nBOROS_PATCH names, which boros sets for the gates of a stream",
+    );
+    expect(complained).toContain(
+      "--most tries at most that many wrong changes, spread evenly over the change, and refuses the work\nwhen it left some out.",
     );
     expect(complained).toContain(
       "The wrong changes are: a condition taken as true and as false; a limit moved by one; one sign for\nanother, between two values or before one; a `!`, a statement, an argument, a field, an entry or a\n`case` left out; the stand-in after `??` left out, and `?.` made plain; `filter` left out, `some`\nfor `every` and `min` for `max`; a constraint of a schema left out, and a strict object made loose;\nan anchor of a pattern left out, and a class of it turned around; a text cut in half or emptied.\n",

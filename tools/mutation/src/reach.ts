@@ -47,10 +47,23 @@ export function marked(text: string, scopes: readonly number[], file: number, ma
     (soFar, scope) => `${soFar.slice(0, scope)} ${MARK}(${scope});${soFar.slice(scope)}`,
     text,
   );
-  const top = opening(file, marks);
-  if (!withMarks.startsWith(PROGRAM_LINE)) return `${top} ${withMarks}`;
-  const firstLineEnds = withMarks.indexOf("\n") + 1;
-  return `${withMarks.slice(0, firstLineEnds)}${top} ${withMarks.slice(firstLineEnds)}`;
+  return withTop(withMarks, opening(file, marks));
+}
+
+/** A text with code put in front of its first line, or of its second when the first names the program that runs it. */
+function withTop(text: string, top: string): string {
+  if (!text.startsWith(PROGRAM_LINE)) return `${top} ${text}`;
+  const firstLineEnds = text.indexOf("\n") + 1;
+  return `${text.slice(0, firstLineEnds)}${top} ${text.slice(firstLineEnds)}`;
+}
+
+/** What a file is made to do first in the control of its tests: fail, whoever loads it. */
+const BREAKS =
+  'throw new Error("boros-mutation: this file is broken at its top, and a test that loads it has to fail");';
+
+/** The text of a file that fails as soon as it is loaded, on no line of its own: what its tests have to notice first. */
+export function brokenAtTop(text: string): string {
+  return withTop(text, BREAKS);
 }
 
 /** The scopes that ran since the marks were last forgotten: none when no mark was written. */

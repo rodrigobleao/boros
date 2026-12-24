@@ -3,12 +3,13 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { EXIT_COULD_NOT_TELL, EXIT_OK, EXIT_REFUSED, MAX_MUTANTS, PATCH_VARIABLE } from "./constants.ts";
 import { refuseUnfit } from "./fit.ts";
-import { countIn, limited, offeredIn } from "./offer.ts";
-import { changedLines } from "./patch.ts";
-import { type Round, tryAll } from "./round.ts";
+import { countIn, limited, offeredIn, touchedBy } from "./offer.ts";
+import type { Round } from "./outcome.ts";
+import { readPatch } from "./patch.ts";
+import { tryAll } from "./round.ts";
 import { SETTINGS_FILE, settingsOf } from "./settings.ts";
 import { patchSince } from "./since.ts";
-import { type Found, reportOf, verdictOf } from "./verdict.ts";
+import { type Found, nothingTriedOf, reportOf, verdictOf } from "./verdict.ts";
 
 const USAGE = `Usage: pnpm mutation [--since <commit>] [--patch <file>] [--root <folder>] [--most <n>] [--copies <n>]
 
@@ -25,15 +26,15 @@ The change is read from the file that --patch names, or from the file that the v
 ${PATCH_VARIABLE} names, which boros sets for the gates of a stream. With --since, the change is
 what the files of the folder hold now compared with where they left that commit.
 
---most tries at most that many wrong changes, spread evenly over the change, and says how many it
-left out. --copies is how many are tried at the same time, each in a copy of the files.
+--most tries at most that many wrong changes, spread evenly over the change, and refuses the work
+when it left some out. --copies is how many are tried at the same time, each in a copy of the files.
 
 It works on the project in the folder it is started in, or in the one that --root names: a package
 or a workspace of packages, in TypeScript, with tests that vitest runs. In a project other than the
 one this tool is kept in, it is started as node <where the tool is kept>/src/cli.ts. What it does
 not find by itself, the project tells in ${SETTINGS_FILE}: the README beside the tool says how.`;
 
-const NOTHING_TRIED: Round = { outcomes: [], failing: [] };
+const NOTHING_TRIED: Round = { outcomes: [], failing: [], unheld: [] };
 
 const MS_PER_SECOND = 1_000;
 
@@ -83,11 +84,15 @@ async function main(): Promise<number> {
     return EXIT_COULD_NOT_TELL;
   }
   const settings = settingsOf(root);
-  const changed = changedLines(patch);
-  refuseUnfit(root, settings, [...changed.keys()]);
-  const { targets: offered, excused, lines } = offeredIn(root, changed, settings);
+  const read = readPatch(patch);
+  refuseUnfit(root, settings, [...read.added.keys()]);
+  const { targets: offered, excused, lines } = offeredIn(root, read.added, settings);
   const targets = limited(offered, most);
   const notTried = countIn(offered) - countIn(targets);
+  if (targets.length === 0 && excused.length === 0) {
+    say(nothingTriedOf(touchedBy(read, settings)));
+    return EXIT_OK;
+  }
   if (targets.length === 0) return closed({ ...NOTHING_TRIED, excused, lines, notTried });
   say(`Mutation: ${countIn(targets)} wrong changes to try, in ${targets.length} files.`);
   const started = performance.now();

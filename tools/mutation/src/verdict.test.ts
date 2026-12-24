@@ -1,32 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { MODULE, type Mutant } from "./mutant.ts";
-import type { Outcome, Result } from "./round.ts";
-import { excusable, type Found, ranges, reportOf, verdictOf } from "./verdict.ts";
-
-function outcome(file: string, line: number, shown: string, result: Result = "unnoticed"): Outcome {
-  const mutant: Mutant = {
-    file,
-    line,
-    shown,
-    kind: "statement",
-    start: 0,
-    end: 0,
-    replacement: "",
-    at: 0,
-    scope: MODULE,
-  };
-  return { mutant, result };
-}
-
-const noticed = (count: number): Outcome[] =>
-  Array.from({ length: count }, (_, index) =>
-    outcome("src/held.ts", index + 1, "`held();` left out", "noticed"),
-  );
-
-/** What a round found, with nothing in it but what the test says. */
-function found(parts: Partial<Found>): Found {
-  return { outcomes: [], failing: [], excused: [], lines: 0, notTried: 0, ...parts };
-}
+import { found, noticed, outcome } from "./testing/found.ts";
+import { excusable, ranges, reportOf, verdictOf } from "./verdict.ts";
 
 const WHAT_TO_DO =
   "For each one, make that change by hand, see the tests of its package still pass, and write the test that fails with it. Code that nothing needs is better removed. Only a line that no test can see go wrong may say so, in a comment of its own right above it: `// unobservable: ` and the reason, which a reviewer reads.";
@@ -75,12 +49,6 @@ describe("the verdict on a change", () => {
     expect(verdict.passes).toBe(false);
     expect(reportOf(verdict)).toContain(
       "1. packages/cli/src/main.ts:210 `say(line);` left out, in code that no test of its package runs\n",
-    );
-  });
-
-  it("says how many more wrong changes the change offered than were tried", () => {
-    expect(reportOf(verdictOf(found({ outcomes: noticed(2), lines: 2, notTried: 40 })))).toBe(
-      "Mutation: 2 wrong changes were made to the lines of this change, one at a time, and a test noticed every one. 40 more were not tried.",
     );
   });
 });
