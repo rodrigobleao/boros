@@ -46,6 +46,12 @@ export const StreamViewSchema = z.object({
   /** Why the stream stopped without reaching the trunk, when it did. */
   reason: ParkReasonSchema.optional(),
   detail: z.string().optional(),
+  /**
+   * Who gave the latest order to stop the stream, while it stops and once it is parked for it: a
+   * person, by the name of their token or of the place where they asked, a service, or the system,
+   * which is boros itself.
+   */
+  cancelledBy: ActorSchema.optional(),
   /** Where a parked stream was when it stopped, which is where it goes on from if it is taken up again. */
   stoppedAt: z.string().optional(),
   /** The commit of the stream that its change is judged by: the one under review, or the one that a parked stream keeps. */
@@ -96,6 +102,32 @@ function endOf(state: StreamState): Part {
   return state.status === "reviewing" ? { tier: state.tier } : {};
 }
 
+/**
+ * What comes right before the parking that ends work a cancel stopped. That parking follows the last
+ * word of the work, not an order, and boros records it as its own: the order is the stop before it.
+ */
+const END_OF_STOPPED_WORK: ReadonlySet<string | undefined> = new Set(["StreamStopping", "WorkStopped"]);
+
+/**
+ * Whether the event at this place in the log is one that an order to stop the stream left. Its reason
+ * is not asked: a stream parked for a cancel was parked last by it, and an order to stop came after
+ * every parking before it.
+ */
+function cancelledAt(history: readonly StoredEvent[], index: number): boolean {
+  const type = history[index]?.body.type;
+  if (type === "StreamStopping") return true;
+  return type === "StreamParked" && !END_OF_STOPPED_WORK.has(history[index - 1]?.body.type);
+}
+
+/** Who stopped the stream, while it is stopping or parked because it was cancelled. */
+function cancelOf(state: StreamState, history: readonly StoredEvent[]): Part {
+  const cancelled =
+    state.status === "stopping" || (state.status === "parked" && state.reason === "cancelled");
+  if (!cancelled) return {};
+  const order = history.findLast((_, index) => cancelledAt(history, index));
+  return order === undefined ? {} : { cancelledBy: order.meta.actor };
+}
+
 /** What the request said, and what boros took for granted when it planned it. */
 function askedOf(history: readonly StoredEvent[]): Part {
   const first = history[0]?.body;
@@ -122,6 +154,7 @@ export function viewOf(reading: StreamReading): StreamView {
     ...progressOf(state),
     ...waitOf(state),
     ...endOf(state),
+    ...cancelOf(state, history),
     ...headOf(state),
     ...placesOf(reading),
     sessions,

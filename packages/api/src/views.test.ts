@@ -1,4 +1,4 @@
-import { runUntilIdle, streamOf } from "@boros/application";
+import { runUntilIdle, streamOf, tellStream } from "@boros/application";
 import {
   handClock,
   oneStep,
@@ -7,9 +7,12 @@ import {
   stream,
   TEST_POLICY,
   TEST_PROJECT,
+  type TestApplication,
+  tell,
   testApplication,
+  until,
 } from "@boros/application/testing";
-import { InstantSchema, PolicySchema, StreamIdSchema } from "@boros/kernel";
+import { ActorIdSchema, InstantSchema, PolicySchema, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { openApiOf } from "./openapi.ts";
 import { ROUTES } from "./routes.ts";
@@ -105,6 +108,115 @@ describe("the view of a stream whose request named no tier to let its change int
   });
 });
 
+const cancel = { type: "CancelStream", why: "The feature was dropped." } as const;
+const ana = { kind: "person", id: "ana" };
+
+async function cardOf(app: TestApplication) {
+  const reading = await streamOf(app, TEST_PROJECT, stream);
+  if (!reading) throw new Error("The stream was not found.");
+  return viewOf(reading);
+}
+
+/** A stream whose run works until it is stopped, cancelled while it works, and what the card says while it stops. */
+async function cancelledAtWork() {
+  const app = testApplication({});
+  app.world.onRun = () => new Promise(() => {});
+  await plan(app, stream, oneStep);
+  const working = runUntilIdle(app);
+  await until(() => app.world.requests.length === 1);
+  await tell(app, stream, cancel);
+  const stopping = await cardOf(app);
+  await working;
+  return { app, stopping };
+}
+
+describe("the card of a cancelled stream", () => {
+  it("says who cancelled a stream that was not at work", async () => {
+    const app = testApplication({});
+    await plan(app, stream, oneStep);
+    await tell(app, stream, cancel);
+    const card = await cardOf(app);
+    expect(StreamViewSchema.parse(card)).toEqual(card);
+    expect(card).toMatchObject({ status: "parked", reason: "cancelled", cancelledBy: ana });
+  });
+
+  it("says who cancelled a stream at work, while it stops and once it is parked, and not boros, which parked it", async () => {
+    const { app, stopping } = await cancelledAtWork();
+    expect(stopping).toMatchObject({ status: "stopping", cancelledBy: ana });
+    const parked = await cardOf(app);
+    expect(parked).toMatchObject({ status: "parked", reason: "cancelled", cancelledBy: ana });
+  });
+
+  it("names the stop, not boros, when the parking comes right after it", async () => {
+    const { app } = await cancelledAtWork();
+    const reading = await streamOf(app, TEST_PROJECT, stream);
+    if (!reading) throw new Error("The stream was not found.");
+    const history = reading.history.filter((event) => event.body.type !== "WorkStopped");
+    expect(history.at(-2)?.body.type).toBe("StreamStopping");
+    expect(viewOf({ ...reading, history })).toMatchObject({ status: "parked", cancelledBy: ana });
+  });
+
+  it("names whoever gave the order, not boros, when boros recorded something else after it", async () => {
+    const app = testApplication({});
+    await plan(app, stream, oneStep);
+    await tell(app, stream, cancel);
+    const reading = await streamOf(app, TEST_PROJECT, stream);
+    const last = reading?.history.at(-1);
+    if (!reading || !last) throw new Error("The stream was not found.");
+    const record = { address: "https://forge.test/records/stream-1" };
+    const recorded = {
+      ...last,
+      meta: { ...last.meta, actor: { kind: "system" } as const },
+      body: { type: "ChangeRecorded", record } as const,
+    };
+    const history = [...reading.history, recorded];
+    expect(viewOf({ ...reading, history })).toMatchObject({ status: "parked", cancelledBy: ana });
+  });
+
+  it("names nobody, and has no key for it, when the log it is read from holds no order to stop", async () => {
+    const app = testApplication({});
+    await plan(app, stream, oneStep);
+    await tell(app, stream, cancel);
+    const reading = await streamOf(app, TEST_PROJECT, stream);
+    if (!reading) throw new Error("The stream was not found.");
+    const card = viewOf({ ...reading, history: reading.history.slice(0, 1) });
+    expect(card).toMatchObject({ status: "parked", reason: "cancelled" });
+    expect(Object.keys(card)).not.toContain("cancelledBy");
+  });
+
+  it("names the service whose token cancelled it", async () => {
+    const app = testApplication({});
+    const ci = { kind: "service", id: ActorIdSchema.parse("ci") } as const;
+    await plan(app, stream, oneStep);
+    await tellStream(app, { project: TEST_PROJECT, actor: ci }, stream, cancel);
+    expect(await cardOf(app)).toMatchObject({ status: "parked", reason: "cancelled", cancelledBy: ci });
+  });
+
+  it("names nobody once the stream was taken up again, whether it then reached the trunk or parked for another reason", async () => {
+    const app = testApplication({});
+    await plan(app, stream, oneStep);
+    await tell(app, stream, cancel);
+    await tell(app, stream, { type: "ResumeStream" });
+    const resumed = await cardOf(app);
+    expect(resumed.status).toBe("ready");
+    expect(Object.keys(resumed)).not.toContain("cancelledBy");
+    await runUntilIdle(app);
+    const merged = await cardOf(app);
+    expect(merged.status).toBe("merged");
+    expect(Object.keys(merged)).not.toContain("cancelledBy");
+
+    const held = testApplication({});
+    held.world.onChange = () => ({ paths: [".env.production"], lines: 1 });
+    await plan(held, stream, oneStep);
+    await tell(held, stream, cancel);
+    await tell(held, stream, { type: "ResumeStream" });
+    await runUntilIdle(held);
+    const parked = await cardOf(held);
+    expect(parked).toMatchObject({ status: "parked", reason: "needs_authorization" });
+    expect(Object.keys(parked)).not.toContain("cancelledBy");
+  });
+});
+
 describe("the document of the API", () => {
   it("describes the report with the ladder that a failing step climbs, rung by rung", () => {
     const document = JSON.stringify(openApiOf(ROUTES, "0.5.0-test"));
@@ -112,5 +224,6 @@ describe("the document of the API", () => {
       expect(document).toContain(`"${name}"`);
     }
     expect(document).not.toContain('"rescuedAndMerged"');
+    expect(document).toContain('"cancelledBy"');
   });
 });

@@ -50,6 +50,7 @@ describe("stopping a stream through the API", () => {
       reason: "cancelled",
       detail: "The feature was dropped.",
       stoppedAt: "queued",
+      cancelledBy: { kind: "person", id: "ana" },
     });
     expect(served.woken()).toBe(woken + 1);
     await served.work();
@@ -110,12 +111,15 @@ describe("stopping a stream through the API", () => {
 describe("taking a stream up again through the API", () => {
   it("puts it back where it stopped, and the work goes on to the trunk", async () => {
     await served.call("ana", "POST", `${shop}/requests`, request);
-    await served.call("ana", "POST", `${search}/cancel`, {});
+    const cancelled = await served.call("aldo", "POST", `${search}/cancel`, {});
+    expect((await viewIn(cancelled)).cancelledBy).toEqual({ kind: "person", id: "aldo" });
     const woken = served.woken();
 
     const resumed = await served.call("ana", "POST", `${search}/resume`);
     expect(resumed.status).toBe(200);
-    expect((await viewIn(resumed)).status).toBe("queued");
+    const card = await viewIn(resumed);
+    expect(card.status).toBe("queued");
+    expect(card).not.toHaveProperty("cancelledBy");
     expect(served.woken()).toBe(woken + 1);
     await served.work();
     expect((await viewIn(served.call("ana", "GET", search))).status).toBe("merged");

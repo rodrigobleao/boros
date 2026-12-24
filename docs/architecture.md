@@ -603,7 +603,8 @@ orders, on the command line and in the API.
   failure is that last word at once. A stream that is entering the trunk is not cancelled. A parked
   stream may be cancelled: it stays where it is, is never taken up again by boros, and a cancelled
   one that needed authorization still needs it. The cancel gave that change up, so authorize refuses
-  it too, and only a new request brings it again.
+  it too, and only a new request brings it again. While the stream stops, and while it stays parked
+  for the cancel, its card says who cancelled it, in `cancelledBy`.
 - **Resume** takes a parked stream up again. It keeps where it stopped: work that was refused is done
   again with what was found, a run that was stopped midway goes on from its work, and anything else is
   asked for again as it was. A stream that broke on top of the trunk is work that was refused: it is
