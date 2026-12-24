@@ -111,7 +111,15 @@ export const RunLimitsSchema = z
 export type RunLimits = z.infer<typeof RunLimitsSchema>;
 
 /** What a run is for. A runtime with a model needs only the brief; logs and stand-ins read this. */
-export const RunPurposeSchema = z.enum(["plan", "implement", "review", "propose", "diagnose", "replan"]);
+export const RunPurposeSchema = z.enum([
+  "plan",
+  "implement",
+  "review",
+  "propose",
+  "diagnose",
+  "replan",
+  "interview",
+]);
 
 export const RunRequestSchema = z
   .object({
@@ -137,6 +145,10 @@ export const RunRequestSchema = z
     access: z.enum(["write", "read"]),
     /** The JSON Schema that the answer of the agent is held to. */
     answer: z.record(z.string(), z.unknown()),
+  })
+  .refine(({ purpose, access }) => purpose !== "interview" || access === "read", {
+    path: ["access"],
+    message: "An interview may not write: ask for it with the access `read`.",
   })
   .readonly();
 export type RunRequest = z.infer<typeof RunRequestSchema>;

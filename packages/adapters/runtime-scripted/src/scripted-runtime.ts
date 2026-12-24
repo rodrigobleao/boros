@@ -96,20 +96,17 @@ function review(request: RunRequest): RunEnding {
   return { kind: "answered", answer: reviewer(request.attempt) };
 }
 
-/**
- * A planning has no script either. This runtime plans only an intent that is already a plan,
- * written in JSON, and answers it as it is.
- */
-function planning(request: RunRequest): RunEnding {
+function answerInstructionsWrittenInJson(request: RunRequest, whyNotJson: string): RunEnding {
   try {
     return { kind: "answered", answer: JSON.parse(request.instructions) };
   } catch {
-    return {
-      kind: "failed",
-      why: "The scripted runtime plans only an intent that is a plan written in JSON.",
-    };
+    return { kind: "failed", why: whyNotJson };
   }
 }
+
+const NO_PLAN = "The scripted runtime plans only an intent that is a plan written in JSON.";
+
+const NO_INTERVIEW_ANSWER = "The scripted runtime interviews only with an answer written in JSON.";
 
 /**
  * The variable of a project that holds what this runtime proposes for it: the answer of a proposer,
@@ -183,7 +180,9 @@ function replanning(request: RunRequest): RunEnding {
 function endingOf(request: RunRequest, stop: AbortSignal | undefined): RunEnding | Promise<RunEnding> {
   switch (request.purpose) {
     case "plan":
-      return planning(request);
+      return answerInstructionsWrittenInJson(request, NO_PLAN);
+    case "interview":
+      return answerInstructionsWrittenInJson(request, NO_INTERVIEW_ANSWER);
     case "replan":
       return replanning(request);
     case "propose":
@@ -200,9 +199,11 @@ function endingOf(request: RunRequest, stop: AbortSignal | undefined): RunEnding
 /**
  * A runtime with no model behind it: the instructions of the step are a script, and it follows the
  * script. A review is answered by a reviewer that always says the same, a diagnosis by a diagnoser
- * that does, a planning by the plan that the intent already is, and a proposal by what the project
- * wrote for it. It makes the whole path from an intent to the trunk testable, repeatable and free.
- * It remembers nothing: a run that is asked for again is followed again, which costs nothing.
+ * that does, a planning by the plan that the intent already is, a new plan of what is left by the
+ * one that the intent holds for that, an interview by the answer that the instructions already are,
+ * and a proposal by what the project wrote for it. It makes the whole path from an intent to the
+ * trunk testable, repeatable and free. It remembers nothing: a run that is asked for again is
+ * followed again, which costs nothing.
  */
 export class ScriptedRuntime implements VendorRuntime {
   async start(request: RunRequest, stop?: AbortSignal): Promise<RunReport> {

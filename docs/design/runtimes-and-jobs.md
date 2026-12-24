@@ -43,13 +43,13 @@ Why a run failed:
 
 - `RunFailed` (`packages/kernel/src/work/events.ts:78`) gains an optional `cause`; an event without one reads as today, and `why` stays the sentence for people.
 - The closed set is declared in the kernel's `run.ts`: `blocked`, `wrong_form`, `no_answer`, `cost_limit`, `time_limit`, `stopped`, `runtime_failed`.
-- The ending `failed` of a runtime (`packages/application/src/run-contract.ts:154`) and the outcome `failed` of the kernel (`packages/kernel/src/work/commands.ts:29`) carry the same optional `cause`.
+- The ending `failed` of a runtime (`packages/application/src/run-contract.ts:168`) and the outcome `failed` of the kernel (`packages/kernel/src/work/commands.ts:29`) carry the same optional `cause`.
 - The application sets `blocked` and `wrong_form` (`carry-out-run.ts:24-28`); the Claude adapter sets `wrong_form`, `no_answer`, `cost_limit` and `runtime_failed` (`observer.ts:61-72`, `:164`, `:171`); the process runtime sets `time_limit`, `stopped` and `runtime_failed` (`run-as-job.ts:9-28`).
 - What the vendor says of why a turn ended is read into `why`, and into a cause only through a table of the adapter: no word of a vendor leaves it.
 
 A refusal by the model:
 
-- It is a fourth ending of a runtime, `refused` (`run-contract.ts:152`), a fourth outcome of a run in the kernel (`commands.ts:27` of the same folder), and one new event, `RunRefused`, with the fields of a run that ended and `why`.
+- It is a fourth ending of a runtime, `refused` (`run-contract.ts:166`), a fourth outcome of a run in the kernel (`commands.ts:27` of the same folder), and one new event, `RunRefused`, with the fields of a run that ended and `why`.
 - No attempt is spent: the next try bears the number of the one that was refused.
 - The next try starts clean, with no session, on the first rung that changes hands: the rescue, then each contender (`ladder.ts:76-89`); the same hands, the diagnosis and the new plan are not taken for a refusal.
 - With no such rung left the stream is parked with a reason of its own, `model_refused`, and boros does not take it up by itself.

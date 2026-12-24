@@ -91,6 +91,7 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   onPlan: (request: RunRequest) => unknown | Exclude<RunEnding, { kind: "answered" }> = () => ONE_STEP;
   /** What a proposer answers, or how its run ends when it does not answer: no proposal, unless a test says otherwise. */
   onPropose: (request: RunRequest) => unknown = () => ({ proposals: [] });
+  onInterview: (request: RunRequest) => unknown = () => ({});
   /** What whoever diagnoses a step answers, or how its run ends when it does not answer. */
   onDiagnose: (request: RunRequest) => unknown | Exclude<RunEnding, { kind: "answered" }> = () => DIAGNOSED;
   /** What a planner answers when it plans again what is left of a stream: one step, unless a test says otherwise. */
@@ -223,6 +224,7 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   private endingOf(request: RunRequest): RunEnding | Promise<RunEnding> {
     if (request.purpose === "plan") return this.planning(request);
     if (request.purpose === "propose") return this.proposing(request);
+    if (request.purpose === "interview") return this.answerInterview(request);
     if (request.purpose === "diagnose" || request.purpose === "replan") return this.answering(request);
     return request.purpose === "review" ? this.review(request) : this.work(request);
   }
@@ -234,6 +236,10 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
   /** A proposer may take its time, as an agent does: a test then holds its answer back, and gives it later. */
   private async proposing(request: RunRequest): Promise<RunEnding> {
     return this.asked(`propose ${request.run.id}`, await this.onPropose(request));
+  }
+
+  private async answerInterview(request: RunRequest): Promise<RunEnding> {
+    return this.asked(`interview ${request.run.id}`, await this.onInterview(request));
   }
 
   /** Whoever diagnoses a step, or plans again what is left, may take its time too. */

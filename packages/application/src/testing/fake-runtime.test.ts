@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import { FakeWorld } from "./fakes.ts";
 import { describeAgentRuntime, runRequest } from "./runtime-contract.ts";
 
@@ -18,3 +19,41 @@ describeAgentRuntime("the world in memory", () => ({
   request: (id) => runRequest({ path: "memory://stream-1", id }),
   unopened: (id) => runRequest({ path: "memory://stream-1", id, instructions: UNOPENED }),
 }));
+
+describe("an interview in the world in memory", () => {
+  const path = "memory://shop";
+  const interview = runRequest({ path, id: "interview-1-1", purpose: "interview", access: "read" });
+
+  it("answers an empty object when no test says otherwise, names its run in the log and writes no file", async () => {
+    const fake = new FakeWorld();
+    expect((await fake.start(interview)).ending).toEqual({ kind: "answered", answer: {} });
+    expect(fake.log).toEqual(["interview interview-1-1"]);
+    expect(fake.memory.filesIn(path)).toBeUndefined();
+  });
+
+  it("answers what the test says of the request", async () => {
+    const fake = new FakeWorld();
+    fake.onInterview = ({ instructions }) => ({ heard: instructions });
+    const { ending } = await fake.start({ ...interview, instructions: "Sell books." });
+    expect(ending).toEqual({ kind: "answered", answer: { heard: "Sell books." } });
+  });
+
+  it("ends without an answer when the test says how", async () => {
+    const fake = new FakeWorld();
+    fake.onInterview = () => ({ kind: "failed", why: "the model crashed" });
+    expect((await fake.start(interview)).ending).toEqual({ kind: "failed", why: "the model crashed" });
+    expect(fake.log).toEqual(["interview interview-1-1"]);
+  });
+
+  it("is under way while its answer is held back, and ends with it when it is given", async () => {
+    const fake = new FakeWorld();
+    const answer = Promise.withResolvers<unknown>();
+    fake.onInterview = () => answer.promise;
+    const running = fake.start(interview);
+    expect(await fake.list()).toEqual([{ kind: "run", ref: interview.run }]);
+
+    answer.resolve({ heard: "later" });
+    expect((await running).ending).toEqual({ kind: "answered", answer: { heard: "later" } });
+    expect(await fake.list()).toEqual([]);
+  });
+});

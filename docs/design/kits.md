@@ -42,7 +42,7 @@ No run is given a text until all three are in: `#2105` chooses and joins, `#2106
 **The words** (`#2107`).
 
 - The application reads the guide and the words of each chosen text with `trunkFile` of the port of the workspaces (`docs/design/interview.md`), at the commit the copy of the trunk holds when the run is asked for; it reads no remote for this.
-- The run request (`packages/application/src/run-contract.ts:116`) gains an optional `guide`, and the Claude adapter hands that text over and no longer reads a guide from the folder of the run (`packages/adapters/runtime-claude/src/claude-runtime.ts:110`, `guide.ts:35` beside it).
+- The run request (`packages/application/src/run-contract.ts:124`) gains an optional `guide`, and the Claude adapter hands that text over and no longer reads a guide from the folder of the run (`packages/adapters/runtime-claude/src/claude-runtime.ts:110`, `guide.ts:35` beside it).
 - So a stream that rewrites the guide or a text is told the version of the trunk until its own change has entered.
 - A reviewer still gets no guide, and neither does a run of an interview, whose brief already holds the guide of the commit it reads.
 - A text that the trunk does not hold is not given, and its name is not recorded.

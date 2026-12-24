@@ -32,11 +32,11 @@ A source file named here without its folder is in `packages/adapters/runtime-cla
 
 **The contract** (part 1).
 
-- `access` of a run request gains a third value, `web`, beside `write` and `read` (`packages/application/src/run-contract.ts:137`), and `research` joins the purposes (`:114`).
+- `access` of a run request gains a third value, `web`, beside `write` and `read` (`packages/application/src/run-contract.ts:145`), and `research` joins the purposes (`:114`).
 - The contract refuses `research` without `web`, and `web` without `research`.
 - Each place that reads `access` answers for every value in a `switch` with no default, so that a new value does not compile until each place decides (`options.ts:53-73`, `approver.ts:68-80`).
 - The report of a research run says what the run fetched, as the runtime saw it: each address, whether it answered, and the text the fetch gave the run, cut to a size.
-- No report says that today (`run-contract.ts:164-166`), and the adapter reads no call of a tool today (`observer.ts:98-119`).
+- No report says that today (`run-contract.ts:179-181`), and the adapter reads no call of a tool today (`observer.ts:98-119`).
 
 **How an interview uses it** (parts 2 and 3).
 
@@ -45,7 +45,7 @@ A source file named here without its folder is in `packages/adapters/runtime-cla
 - The policy gains `research`: for `standard` and for `deep`, the most questions, searches, fetches, findings and minutes, each with a declared range.
 - The first values are 3 searches, 6 fetches and 5 minutes for `standard`, and 5, 12 and 10 for `deep`; the questions and the findings start at the number of fetches.
 - One research run is made for an interview, by `routes.research` or else by whoever answers the interview, with the text `packages/cli/skills/research.md`.
-- Then the session of the run that reads the code is picked up with a follow-up (`run-contract.ts:99-106`, `:127-128`), is handed the findings, and answers the whole answer again.
+- Then the session of the run that reads the code is picked up with a follow-up (`run-contract.ts:99-106`, `:135-136`), is handed the findings, and answers the whole answer again.
 - A source may then be of kind `page`: an address and a quote.
 - It is kept only when the report says that address was fetched and answered, and the quote, of 12 characters or more, is in the text that the fetch gave; otherwise the point becomes `judgment`, and the answer says so.
 - An interview that asks for no research is what it was: one run, and no second session.
@@ -66,7 +66,7 @@ A source file named here without its folder is in `packages/adapters/runtime-cla
 | --------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------- |
 | What leaves the machine                 | The questions, written by the run that read the code                                               | The research run must be told what to look for, and that run alone knows                                                                                                        | Judgment                                                                 | One-way for what was sent |
 | What gives a run the web                | The web tools of the vendor, in a run that has nothing else                                        | One isolation serves every run and every gate, so a host opened for research is opened for the code an agent wrote; a fetch program of boros needs a port, an adapter and a key | `packages/cli/src/compose.ts:68-77`; judgment                            | Costly                    |
-| Where the fence is written              | In the run contract, as a value of `access`                                                        | What a run may reach is read by every runtime, and a run that both writes and reaches the web cannot be written                                                                 | `run-contract.ts:113`, `:137`; `AGENTS.md:67`                            | Costly                    |
+| Where the fence is written              | In the run contract, as a value of `access`                                                        | What a run may reach is read by every runtime, and a run that both writes and reaches the web cannot be written                                                                 | `run-contract.ts:113`, `:145`; `AGENTS.md:67`                            | Costly                    |
 | What a `page` source is checked against | The text that the fetch gave the run                                                               | The fetch tool of the pinned SDK answers a text made from the page, not the page, and boros holds nothing else                                                                  | The types of the pinned SDK; judgment                                    | Costly                    |
 | A list of hosts for a research run      | None                                                                                               | A search under a list finds nothing, and the strict list of the pinned SDK (0.3.354) holds shell commands only; the run is kept safe by what it does not hold                   | `packages/adapters/runtime-claude/package.json:14`; `options.ts:128-132` | Cheap to add              |
 | Who decides the depth                   | Code, from `change` of the points                                                                  | No model is trusted to say how much it may spend; a small change that can be undone gets none                                                                                   | Judgment                                                                 | Cheap                     |

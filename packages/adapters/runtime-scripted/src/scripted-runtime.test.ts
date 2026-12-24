@@ -148,6 +148,23 @@ describe("the scripted runtime", () => {
     });
   });
 
+  it("answers an interview with the JSON of its instructions, never followed as a script, and with nothing else", async () => {
+    const asked = async (instructions: string) => {
+      const request = runRequest({ path: workspace, purpose: "interview", access: "read", instructions });
+      return (await runtime.start(request)).ending;
+    };
+    const written = { understood: "Sell books.", any: ["shape", 1, null] };
+    const script = { actions: [{ kind: "write", path: "interviewed.txt", content: "x" }] };
+
+    expect(await asked(JSON.stringify(written))).toEqual({ kind: "answered", answer: written });
+    expect(await asked(JSON.stringify(script))).toEqual({ kind: "answered", answer: script });
+    expect(existsSync(join(workspace, "interviewed.txt"))).toBe(false);
+    expect(await asked("Sell books in the shop.")).toEqual({
+      kind: "failed",
+      why: "The scripted runtime interviews only with an answer written in JSON.",
+    });
+  });
+
   it("proposes what the project wrote in its variable, nothing without it, and fails on what is no JSON", async () => {
     const asked = (environment: Record<string, string>) =>
       runtime.start(

@@ -29,9 +29,9 @@ A pass of the loop (`#1997`).
 
 The tests of the loop (`#1998`).
 
-- `FakeWorld` gains one hold, in a file of its own under `testing/`, since `world.ts` holds 313 lines.
+- `FakeWorld` gains one hold, in a file of its own under `testing/`, since `world.ts` holds 319 lines.
 - A test names a piece of work (a run, a review or a round of gates of a stream) and gets back two things: a promise that settles when that work has started, and a way to let it end.
-- `onRun`, `onPropose`, `onDiagnose` and `onReplan` may already take their time (`testing/world.ts:232`); `onReview` and `onGates` answer at once (`:88`, `:111`), and the hold is for them.
+- `onRun`, `onPropose`, `onInterview`, `onDiagnose` and `onReplan` may already take their time (`testing/world.ts:234`); `onReview` and `onGates` answer at once (`:88`, `:112`), and the hold is for them.
 - No test calls `dispatch`, `releaseStranded`, `revisitStopped` or `startReadyStreams`: a test moves the clock, lets go of a hold, and reads the log.
 - Eight names lose `export`: `startReadyStreams`, `releaseStranded`, `revisitStopped` (`run.ts`), `outlineOf` (`outline.ts`, and its line in `index.ts`), `closingOf`, `offeredBranchOf` (`change-record.ts`), `planOf` (`carry-out-planning.ts`), `isProposing` (`work.ts`).
 
@@ -69,7 +69,7 @@ The fact of a change that was undone (`#2001`).
 | How the reading asks the forge     | The new answer `standing` of the port, and a way to ask for one more run; `judge` is not used, since it waits               | A look that waits would hold the hour it runs in                                                                                      | `remote-checks.ts:21`        | costly: a port, its suite, the fake and the adapter |
 | One reading a pass                 | One list, one transaction, the rules first, the starts last, and one more pass after a rule acted                           | Three readings of every open stream a pass is three times the cost of what a pass does most                                           | `run.ts:60`, `:80`, `:113`   | cheap                                               |
 | Who holds what is under way        | The caller that outlives a pass                                                                                             | A pass that failed leaves its effects going, and the next call starts with nothing                                                    | `run.ts:143`; `front.ts:317` | cheap                                               |
-| How a test stops work              | One hold of the fake world                                                                                                  | A test that dispatches by hand does not go through the loop, which is where a mistake would be                                        | `testing/world.ts:232`       | cheap                                               |
+| How a test stops work              | One hold of the fake world                                                                                                  | A test that dispatches by hand does not go through the loop, which is where a mistake would be                                        | `testing/world.ts:234`       | cheap                                               |
 | The later work on the trunk        | A note of its own when it is taken up, not this one                                                                         | Undoing and holding rest on how often the trunk reads red, which nobody has measured, and two of those units change the kernel        | judgment                     | cheap                                               |
 
 ## What each unit leaves alone
