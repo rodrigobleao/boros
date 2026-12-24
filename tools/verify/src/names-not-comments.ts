@@ -55,6 +55,7 @@ function findingsOfSweptCode(repository: RepositoryFiles, sweptPathPrefixes: rea
 export function namesNotCommentsFindings(
   repository: RepositoryFiles,
   sweptPathPrefixes: readonly string[],
+  prefixesReadAsIfSwept: readonly string[] = [],
 ): Finding[] {
   return [
     ...sweptListFindings(sweptPathPrefixes, PLANNED_SWEEP_ORDER),
@@ -63,6 +64,6 @@ export function namesNotCommentsFindings(
       sweptPathPrefixes,
       PLANNED_SWEEP_ORDER,
     ),
-    ...findingsOfSweptCode(repository, sweptPathPrefixes),
+    ...findingsOfSweptCode(repository, [...sweptPathPrefixes, ...prefixesReadAsIfSwept]),
   ];
 }

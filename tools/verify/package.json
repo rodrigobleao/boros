@@ -4,6 +4,9 @@
   "private": true,
   "description": "Repository rules that a linter cannot express, checked by program.",
   "type": "module",
+  "exports": {
+    "./*": "./src/*"
+  },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
   },

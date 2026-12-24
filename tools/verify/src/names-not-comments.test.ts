@@ -115,6 +115,18 @@ describe("the rule of names and no comments, over a repository", () => {
     );
   });
 
+  it("reads the code under a prefix asked as if it were swept, and holds no list to that prefix", () => {
+    const findings = namesNotCommentsFindings(
+      { root: fixtureRoot, paths: Object.keys(TEXT_OF_EACH_FIXTURE_PATH) },
+      ["tools/verify/"],
+      ["packages/kernel/src/un"],
+    ).filter((finding) => !finding.where.startsWith("tools/verify/"));
+
+    expect(findings.map((finding) => `${finding.rule} at ${finding.where}`)).toEqual([
+      "boros/no-comment at packages/kernel/src/unswept.ts:1",
+    ]);
+  });
+
   it("does not read the tests when no line of the swept code names one", () => {
     const paths = ["biome.json", "tools/verify/src/commented.ts", "packages/kernel/src/missing.test.ts"];
 
