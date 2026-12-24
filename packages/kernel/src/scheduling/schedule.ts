@@ -1,8 +1,11 @@
-import { type Policy, plannerOf, routeOf } from "../policy/policy.ts";
+import type { Policy } from "../policy/policy.ts";
+import { planRoutingOf, type Routing, runRoutingOf } from "../policy/routing.ts";
 import type { StreamId } from "../shared/ids.ts";
 import type { Instant } from "../shared/instant.ts";
-import type { RuntimeName } from "../work/run.ts";
+import { type Holds, holdsFrom, startOn } from "../work/held.ts";
 import { type Hold, isInFlight, type StreamState } from "../work/state.ts";
+
+export { type Holds, heldUntil, type RuntimeHolds } from "../work/held.ts";
 
 export type StreamSnapshot = {
   readonly id: StreamId;
@@ -10,38 +13,46 @@ export type StreamSnapshot = {
 };
 
 /**
- * The runtime a stream waits for: the one that refused its planning, its run, its diagnosis, its new
- * plan or its review.
+ * Every hold a stream knows: the one of the runtime it waits for, which refused its planning, its
+ * run, its diagnosis, its new plan or its review, and those of the routes that it went on without,
+ * on the route that its role names to use while they are held.
  */
-function holdOf(state: StreamState): Hold | undefined {
-  // unobservable: only the types need the question, since a state that waits for no runtime has no hold to read.
-  return "hold" in state ? state.hold : undefined;
+function holdsKnownBy(state: StreamState): Hold[] {
+  const waited = "hold" in state && state.hold !== undefined ? [state.hold] : [];
+  return "otherHolds" in state ? [...waited, ...state.otherHolds] : waited;
 }
 
-/** The runtime that the next work of a stream goes to. Nothing when the stream waits for no start. */
-function nextRuntimeOf(state: StreamState, policy: Policy): RuntimeName | undefined {
-  if (state.status === "queued") return plannerOf(policy).runtime;
-  return state.status === "ready" ? routeOf(policy, state).runtime : undefined;
+/** The routes that the next work of a stream goes to. Nothing when the stream waits for no start. */
+function nextRoutingOf(state: StreamState, policy: Policy): Routing | undefined {
+  if (state.status === "queued") return planRoutingOf(policy);
+  return state.status === "ready" ? runRoutingOf(policy, state) : undefined;
 }
 
 /**
- * Until when each runtime takes no work. A runtime that refused one stream is not asked again by
- * the others before the instant it gave.
+ * Until when each runtime, and each model of a runtime, takes no work. A runtime that refused one
+ * stream is not asked again by the others before the instant it gave, and neither is a model that
+ * refused alone. A refusal of the whole runtime stays apart from those of its models.
  */
-export function holdsOf(streams: readonly StreamSnapshot[]): Map<RuntimeName, Instant> {
-  const holds = new Map<RuntimeName, Instant>();
-  for (const { state } of streams) {
-    const hold = holdOf(state);
-    if (!hold) continue;
-    const known = holds.get(hold.runtime);
-    if (known === undefined || hold.until > known) holds.set(hold.runtime, hold.until);
-  }
-  return holds;
+export function holdsOf(streams: readonly StreamSnapshot[]): Holds {
+  return holdsFrom(streams.flatMap(({ state }) => holdsKnownBy(state)));
 }
 
-/** The next instant at which a runtime on hold takes work again. Nothing when none is on hold. */
+/**
+ * Every hold that the streams know and that is in force at `now`, for whoever starts a stream to
+ * tell it, so that it starts on the route that the scheduler found free.
+ */
+export function holdsInForce(streams: readonly StreamSnapshot[], now: Instant): Hold[] {
+  return streams.flatMap(({ state }) => holdsKnownBy(state)).filter(({ until }) => until > now);
+}
+
+/** Every instant at which a hold ends, of a whole runtime or of one of its models. */
+function releases(holds: Holds): Instant[] {
+  return [...holds.values()].flatMap((ofRuntime) => [...ofRuntime.values()]);
+}
+
+/** The next instant at which a runtime or a model on hold takes work again. Nothing when none is on hold. */
 export function nextRelease(streams: readonly StreamSnapshot[], now: Instant): Instant | undefined {
-  const waiting = [...holdsOf(streams).values()].filter((until) => until > now);
+  const waiting = releases(holdsOf(streams)).filter((until) => until > now);
   return waiting.reduce<Instant | undefined>(
     (soonest, until) => (soonest === undefined || until < soonest ? until : soonest),
     undefined,
@@ -51,8 +62,10 @@ export function nextRelease(streams: readonly StreamSnapshot[], now: Instant): I
 /**
  * Which streams start now: the planning of one that has no plan, or the next step of one that has.
  * Streams come in the order they were created, and the oldest that wait for a start take the places
- * that the streams in flight leave free. A stream whose runtime is on hold keeps its turn and
- * waits, and does not keep a stream on another runtime from starting.
+ * that the streams in flight leave free. A stream starts when its next route takes work, or when
+ * the route that the policy names to use while that one is held does. One whose routes are both on
+ * hold keeps its turn and waits, and does not keep a stream on another runtime, or on another model
+ * of the same runtime, from starting.
  */
 export function selectStartable(
   streams: readonly StreamSnapshot[],
@@ -63,10 +76,8 @@ export function selectStartable(
   const free = Math.max(0, policy.maxConcurrentStreams - inFlight);
   const holds = holdsOf(streams);
   const takesWork = (state: StreamState) => {
-    const runtime = nextRuntimeOf(state, policy);
-    if (runtime === undefined) return false;
-    const releasedAt = holds.get(runtime);
-    return releasedAt === undefined || releasedAt <= now;
+    const routing = nextRoutingOf(state, policy);
+    return routing !== undefined && startOn(routing, holds, now) !== undefined;
   };
   return streams
     .filter((stream) => takesWork(stream.state))

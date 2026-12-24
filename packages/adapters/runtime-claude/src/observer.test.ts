@@ -3,16 +3,8 @@ import { NO_USAGE } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { RunObserver } from "./observer.ts";
 import { readSessionRef, writeSessionRef } from "./session-ref.ts";
-import { assistant, init, QUOTA_REFUSAL, rateLimit, result, SESSION, totals } from "./testing/messages.ts";
-
-const limits = { costUsd: 2, timeoutMs: 60_000 };
-
-/** The report of a run that saw these messages, started at second 10 and ended at second 14. */
-function reportOf(messages: unknown[], before?: Parameters<typeof writeSessionRef>[0]) {
-  const observer = new RunObserver(before, 10_000, limits);
-  for (const message of messages) observer.see(message);
-  return observer.report(14_200);
-}
+import { assistant, init, result, SESSION, totals } from "./testing/messages.ts";
+import { LIMITS, reportOf } from "./testing/observe.ts";
 
 describe("the report of a run of Claude Code", () => {
   it("says what the agent reported, what the run consumed and the session it left", () => {
@@ -53,7 +45,7 @@ describe("the report of a run of Claude Code", () => {
   });
 
   it("tells every message that is the end of a turn, and only those", () => {
-    const observer = new RunObserver(undefined, 0, limits);
+    const observer = new RunObserver(undefined, 0, LIMITS);
     expect(observer.see(init)).toBe("going");
     expect(observer.see(assistant("Working."))).toBe("going");
     expect(observer.see({ type: "something_new", payload: 1 })).toBe("going");
@@ -85,7 +77,7 @@ describe("the report of a run of Claude Code", () => {
   });
 
   it("fails the run, with nothing consumed, when Claude Code ended without a result", () => {
-    const observer = new RunObserver(undefined, 10_000, limits);
+    const observer = new RunObserver(undefined, 10_000, LIMITS);
     observer.see(init);
     observer.broke(new Error("the process exited with code 1"));
     const report = observer.report(11_000);
@@ -101,7 +93,7 @@ describe("the report of a run of Claude Code", () => {
 
 describe("a session of Claude Code that never said anything", () => {
   it("puts the run off as one whose program did not open, with the words of the system", () => {
-    const observer = new RunObserver(undefined, 10_000, limits);
+    const observer = new RunObserver(undefined, 10_000, LIMITS);
     observer.broke(new Error("spawn /nowhere/claude ENOENT"));
     const report = observer.report(11_000);
 
@@ -115,7 +107,7 @@ describe("a session of Claude Code that never said anything", () => {
   });
 
   it("says so too when it ended without a word and without an error", () => {
-    expect(new RunObserver(undefined, 0, limits).report(1).ending).toEqual({
+    expect(new RunObserver(undefined, 0, LIMITS).report(1).ending).toEqual({
       kind: "postponed",
       why: "Claude Code could not be started: it ended before it said anything.",
       unopened: true,
@@ -123,7 +115,7 @@ describe("a session of Claude Code that never said anything", () => {
   });
 
   it("cuts what the system said to what an ending carries", () => {
-    const observer = new RunObserver(undefined, 0, limits);
+    const observer = new RunObserver(undefined, 0, LIMITS);
     observer.broke("x".repeat(MAX_ENDING_CHARS));
     const { ending } = observer.report(1);
     expect(ending.kind === "postponed" ? ending.why : "").toHaveLength(MAX_ENDING_CHARS);
@@ -132,7 +124,7 @@ describe("a session of Claude Code that never said anything", () => {
 
   it("is a failure of the run once the session said a message of any kind", () => {
     for (const first of [init, { type: "something_new" }]) {
-      const observer = new RunObserver(undefined, 0, limits);
+      const observer = new RunObserver(undefined, 0, LIMITS);
       observer.see(first);
       observer.broke(new Error("the process exited with code 1"));
       expect(observer.report(1).ending.kind).toBe("failed");
@@ -140,7 +132,7 @@ describe("a session of Claude Code that never said anything", () => {
   });
 
   it("is a failure of the run when the run was told to stop before the session spoke", () => {
-    const observer = new RunObserver(undefined, 0, limits);
+    const observer = new RunObserver(undefined, 0, LIMITS);
     observer.stop();
     observer.broke(new Error("The operation was aborted"));
     expect(observer.report(1).ending).toEqual({
@@ -194,72 +186,9 @@ describe("a run that picks up a session", () => {
   });
 
   it("keeps the name of the session, with what it had consumed, when the run left no result", () => {
-    const observer = new RunObserver(before, 0, limits);
+    const observer = new RunObserver(before, 0, LIMITS);
     observer.broke(new Error("gone"));
     expect(readSessionRef(observer.report(1).session ?? "")).toEqual(before);
-  });
-});
-
-describe("a run that Claude could not take", () => {
-  const refusedResult = result({
-    subtype: "error_during_execution",
-    is_error: true,
-    result: "",
-    structured_output: undefined,
-  });
-
-  it("is put off until the instant the limit resets, when Claude Code gave one", () => {
-    const { ending } = reportOf([init, rateLimit("rejected", 1_800_000_000), refusedResult]);
-    expect(ending).toEqual({ kind: "postponed", why: "Claude is out of quota.", until: 1_800_000_000_000 });
-  });
-
-  it("is put off without an instant when Claude Code gave none", () => {
-    const { ending } = reportOf([init, rateLimit("rejected"), refusedResult]);
-    expect(ending).toEqual({ kind: "postponed", why: "Claude is out of quota." });
-  });
-
-  it("is put off when the refusal comes only as the words of Claude Code in place of the agent", () => {
-    const spoken = assistant(QUOTA_REFUSAL, undefined, "<synthetic>");
-    expect(reportOf([init, spoken, refusedResult]).ending.kind).toBe("postponed");
-  });
-
-  it("is put off when the refusal comes only as the text of a turn that ended in error", () => {
-    const text = result({ is_error: true, result: QUOTA_REFUSAL, structured_output: undefined });
-    expect(reportOf([init, text]).ending).toEqual({ kind: "postponed", why: "Claude is out of quota." });
-  });
-
-  it("is put off when a compaction failed because of the quota", () => {
-    const wrapped = `Prompt is too long · automatic compaction failed: ${QUOTA_REFUSAL}`;
-    const text = result({ is_error: true, result: wrapped, structured_output: undefined });
-    expect(reportOf([init, text]).ending.kind).toBe("postponed");
-  });
-
-  it.each([
-    ["authentication_failed", "Claude Code is not signed in."],
-    ["overloaded", "The service of Claude is overloaded."],
-    ["billing_error", "The account of Claude has a billing problem."],
-  ])("is put off, and says why, when the request failed with %s", (error, why) => {
-    const { ending } = reportOf([init, assistant("API error", error), refusedResult]);
-    expect(ending).toEqual({ kind: "postponed", why });
-  });
-
-  it("keeps the instant of an earlier notice when a later message says why", () => {
-    const messages = [
-      rateLimit("rejected", 1_800_000_000),
-      assistant("API error", "rate_limit"),
-      refusedResult,
-    ];
-    expect(reportOf(messages).ending).toMatchObject({ kind: "postponed", until: 1_800_000_000_000 });
-  });
-
-  it("is not put off by a notice that only warns, nor when the turn ended well after a rejection", () => {
-    expect(reportOf([rateLimit("allowed_warning", 1_800_000_000), refusedResult]).ending.kind).toBe("failed");
-    expect(reportOf([rateLimit("rejected", 1_800_000_000), result()]).ending.kind).toBe("answered");
-  });
-
-  it("is not put off when the agent itself quotes the refusal in an answer that ended well", () => {
-    const quoting = result({ result: QUOTA_REFUSAL });
-    expect(reportOf([init, assistant(QUOTA_REFUSAL), quoting]).ending.kind).toBe("answered");
   });
 });
 

@@ -1,6 +1,7 @@
+import type { Instant } from "../shared/instant.ts";
 import type { Assumptions, CommitId, Plan } from "./plan.ts";
 import type { Judges, Tier } from "./risk.ts";
-import type { Diagnosis, Feedback, GateFailure } from "./run.ts";
+import type { Diagnosis, Feedback, GateFailure, RuntimeName } from "./run.ts";
 
 /**
  * What came of asking why a step keeps failing: the diagnosis, or none, while whoever was asked has
@@ -20,6 +21,27 @@ export type LetIn = { readonly head: CommitId } & Assessed;
 
 /** The number of the last thing the stream asked of the outside world. A report must name it to count. */
 export type Asked = { readonly ask: number };
+
+/**
+ * A runtime that cannot take work before an instant, as told by the run it refused. With a model,
+ * only the routes to that model of the runtime wait. Without one, every route of the runtime does.
+ * A stream that waits for a route of a role that names another to use while it is held goes there.
+ */
+export type Hold = {
+  readonly runtime: RuntimeName;
+  readonly model?: string;
+  readonly until: Instant;
+  /** What the runtime said when it refused. */
+  readonly why: string;
+};
+
+/**
+ * The holds of runtimes that the stream learnt of and does not wait for now: of the route of a role
+ * that it went on without, on the route that the role names to use while it is held, and of a route
+ * it came back from. The scheduler is told of each until its instant passes, so that no work of
+ * the stream asks a held route first. A stream that never went on without its route keeps none.
+ */
+export type Aside = { readonly otherHolds: readonly Hold[] };
 
 /** Where a stream is in its plan, and what its runs left behind so far. */
 export type Progress = {
@@ -68,13 +90,14 @@ export type Progress = {
    * let in by a log that did not say what it let in.
    */
   readonly letIn: LetIn | undefined;
-} & Asked;
+} & Asked &
+  Aside;
 
 /** The progress of a stream, without what belongs to one status only. */
 export function progressOf(state: Progress): Progress {
   const { intent, plan, assumptions, step, attempt, spentMicroUsd, session, feedback, interrupted } = state;
   const { rescued, reviewRound, flaked, diagnosis, contender, startsClean, replans, allSealed } = state;
-  const { assessed, letIn, ask } = state;
+  const { assessed, letIn, ask, otherHolds } = state;
   return {
     intent,
     plan,
@@ -96,5 +119,6 @@ export function progressOf(state: Progress): Progress {
     assessed,
     letIn,
     ask,
+    otherHolds,
   };
 }

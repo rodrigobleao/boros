@@ -73,13 +73,14 @@ function anew(progress: Progress, interrupted: boolean): Steady {
 /** A stream with no plan waits to be planned, with the tries it had left or with all of them. */
 function toBePlanned(at: Extract<Steady, { status: "queued" | "planning" }>, afresh: boolean): Steady {
   if (at.status === "queued" && !afresh) return at;
-  const { intent, spentMicroUsd, ask } = at;
+  const { intent, spentMicroUsd, ask, otherHolds } = at;
   return {
     status: "queued",
     intent,
     spentMicroUsd,
     failures: afresh ? 0 : at.failures,
     ask,
+    otherHolds,
     hold: undefined,
   };
 }

@@ -5,21 +5,43 @@ import { RUNTIMES, type Runtimes } from "./runtimes.ts";
 /** One route of a policy: what it is called in a sentence, where it is written in the policy file, and its runtime. */
 type Routed = { readonly called: string; readonly written: string; readonly runtime: string };
 
+/** A route of the policy as it is written: its runtime, and the route it names to use while it is held. */
+type Written = { readonly runtime: string; readonly whileHeld?: { readonly runtime: string } | undefined };
+
+/**
+ * A route, and after it the route that it names to use while it is held, when it names one: that
+ * one is called after the route it stands in for, and is written under it in the policy file.
+ */
+function withOther(
+  called: string,
+  written: string,
+  under: string,
+  { runtime, whileHeld }: Written,
+): Routed[] {
+  const route = { called, written, runtime };
+  if (whileHeld === undefined) return [route];
+  const other = {
+    called: `${called} while it is held`,
+    written: `\`whileHeld.runtime\` under ${under}`,
+    runtime: whileHeld.runtime,
+  };
+  return [route, other];
+}
+
 /**
  * Every route of a policy, in the order the policy holds them, which starts with who implements:
  * each route that is named by itself, and each of the routes that a list holds, counted from one
- * as a person counts them. Nothing here names a route, so one that the policy gains is walked too.
+ * as a person counts them, each followed by the route it names to use while it is held. Nothing
+ * here names a route, so one that the policy gains is walked too.
  */
 function routesOf(policy: Policy): Routed[] {
   return Object.entries(policy.routes).flatMap(([name, held]): Routed[] => {
     if (held === undefined) return [];
-    if ("runtime" in held)
-      return [{ called: name, written: `\`routes.${name}.runtime\``, runtime: held.runtime }];
-    return held.map(({ runtime }, index) => ({
-      called: `${name} ${index + 1}`,
-      written: `the runtime of entry ${index + 1} of \`routes.${name}\``,
-      runtime,
-    }));
+    if ("runtime" in held) return withOther(name, `\`routes.${name}.runtime\``, `\`routes.${name}\``, held);
+    return held.flatMap((each, index) => {
+      const entry = `entry ${index + 1} of \`routes.${name}\``;
+      return withOther(`${name} ${index + 1}`, `the runtime of ${entry}`, entry, each);
+    });
   });
 }
 

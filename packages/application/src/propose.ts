@@ -7,7 +7,8 @@ import {
   isOver,
   MAX_EVIDENCE_LINES,
   MS_PER_DAY,
-  proposerOf,
+  proposeRoutingOf,
+  type Route,
   type StreamId,
   StreamIdSchema,
 } from "@boros/kernel";
@@ -27,6 +28,7 @@ import {
   ProposalsAnswerSchema,
   proposeBriefOf,
 } from "./proposal.ts";
+import { type Asking, following } from "./propose-route.ts";
 import type { EffectRef, RunReport, RunRequest } from "./run-contract.ts";
 import { PROPOSING } from "./work.ts";
 
@@ -60,6 +62,10 @@ const MIN_QUOTE_CHARS = 12;
  * its runtime could not take the work, and never a third.
  */
 const MAX_ROUND_RUNS = 2;
+
+/** How many runs more a round may take once it goes to the route that the proposer names to use while its own is held. */
+// why: that run says whether the other route is held too, and takes the place of none; held by "takes one run more than a proposer of one route, and never another"
+const RUNS_ON_OTHER_ROUTE = 1;
 
 const NO_ANSWER = "The proposer ended without the proposals that were asked.";
 
@@ -124,28 +130,35 @@ function lookedAt(app: Proposer, project: ProjectConfig, ran: Ran): Promise<void
 
 /**
  * The report of the run of a round: the one that already happened, found again, or a new one. A
- * run that ended without an answer is followed by one more, and not before the instant that its
- * runtime gave when it could not take the work. The one that is passed over is recorded then: it
- * consumed what it consumed, and nothing records it later.
+ * run that ended without an answer is followed by one more, and not before the route it is asked
+ * of takes work again. A run that finds its route held is followed at once by one on the route that
+ * the proposer names to use meanwhile, when it names one, and the round may then take one run more:
+ * it has as many left as without it. When both are held, the round waits for the first of the two. The
+ * run that is passed over is recorded then: it consumed what it consumed, and nothing records it later.
  */
 async function reportOf(
   app: Proposer,
   project: ProjectConfig,
   round: string,
-  request: (run: EffectRef, attempt: number) => RunRequest,
+  request: (run: EffectRef, attempt: number, route: Route) => RunRequest,
 ): Promise<Ran> {
-  let attempt = FIRST_ATTEMPT;
-  for (;;) {
+  const { own, whileHeld } = proposeRoutingOf(app.policy);
+  let asking: Asking = { route: own, holds: [] };
+  let most = MAX_ROUND_RUNS;
+  for (let attempt = FIRST_ATTEMPT; ; attempt += 1) {
     const run = runOf(project, round, attempt);
     const earlier = await app.runtime.resume(run);
-    if (earlier === undefined) return { run, report: await app.runtime.start(request(run, attempt)) };
-    const { ending } = earlier;
-    if (ending.kind === "answered" || attempt === MAX_ROUND_RUNS) return { run, report: earlier };
-    if (ending.kind === "postponed" && ending.until !== undefined && ending.until > app.clock.now()) {
-      return { run, report: earlier };
-    }
-    await lookedAt(app, project, { run, report: earlier });
-    attempt += 1;
+    const report = earlier ?? (await app.runtime.start(request(run, attempt, asking.route)));
+    const ran = { run, report };
+    if (report.ending.kind === "answered") return ran;
+    const next = following(asking, report.ending, whileHeld);
+    const toOther = next.moved?.standsInFor !== undefined;
+    if (toOther) most = MAX_ROUND_RUNS + RUNS_ON_OTHER_ROUTE;
+    const isHeld = next.until !== undefined && next.until > app.clock.now();
+    const later = isHeld || (earlier === undefined && !toOther);
+    if (attempt === most || later) return ran;
+    await lookedAt(app, project, ran);
+    asking = next.asking;
   }
 }
 
@@ -242,6 +255,7 @@ function requestOf(
   told: { readonly evidence: string; readonly most: number },
   run: EffectRef,
   attempt: number,
+  route: Route,
 ): RunRequest {
   const { evidence, most } = told;
   const opening = proposeBriefOf({ evidence, trunk: project.trunk, most, guidance: app.skills.propose });
@@ -251,7 +265,7 @@ function requestOf(
     workspace: { stream: run.stream, path: project.repository },
     step: FIRST_STEP,
     attempt,
-    route: proposerOf(app.policy),
+    route,
     instructions: evidence,
     brief: { opening },
     limits: limitsOf(app),
@@ -283,8 +297,8 @@ export async function propose(app: Proposer, project: ProjectConfig): Promise<Pr
   if (evidence.signals === 0) return NOTHING;
   const round = `${Math.floor(now / MS_PER_DAY)}-${own.length}`;
   const told = { evidence: evidence.text, most: room };
-  const ran = await reportOf(app, project, round, (run, attempt) =>
-    requestOf(app, project, told, run, attempt),
+  const ran = await reportOf(app, project, round, (run, attempt, route) =>
+    requestOf(app, project, told, run, attempt, route),
   );
   const { ending } = ran.report;
   if (ending.kind !== "answered") {

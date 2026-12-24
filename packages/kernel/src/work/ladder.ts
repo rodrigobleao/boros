@@ -1,4 +1,5 @@
-import { type Policy, plannerOf } from "../policy/policy.ts";
+import type { Policy } from "../policy/policy.ts";
+import { diagnoseRoutingOf, plannerOf } from "../policy/routing.ts";
 import { parkedForBudget } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
 import { FIRST_ATTEMPT, MAX_SUMMARY_CHARS, type ParkReason } from "./plan.ts";
@@ -92,9 +93,10 @@ function triesLeft(progress: Progress, policy: Policy, feedback: Feedback): bool
 export function nextRung(progress: Progress, policy: Policy, feedback: Feedback): Rung {
   if (triesLeft(progress, policy, feedback)) return { kind: "retry" };
   const startsAgain = !progress.allSealed;
-  const { diagnose, rescue, compete } = policy.routes;
+  const { rescue, compete } = policy.routes;
+  const diagnose = diagnoseRoutingOf(policy);
   if (startsAgain && diagnose !== undefined && progress.diagnosis === undefined) {
-    return { kind: "diagnose", route: diagnose };
+    return { kind: "diagnose", route: diagnose.own };
   }
   const pastTheRescue = progress.rescued || progress.contender !== undefined;
   if (rescue !== undefined && !pastTheRescue) return { kind: "rescue", clean: startsAgain };
