@@ -8,11 +8,12 @@ import type { Round } from "./outcome.ts";
 import { readPatch } from "./patch.ts";
 import { tryAll } from "./round.ts";
 import { SETTINGS_FILE, settingsOf } from "./settings.ts";
+import { shardFromOption, targetsAskedOfShard } from "./shard.ts";
 import { patchSince } from "./since.ts";
 import { leftToTry } from "./swept.ts";
 import { type Found, nothingTriedOf, reportOf, verdictOf } from "./verdict.ts";
 
-const USAGE = `Usage: pnpm mutation [--since <commit>] [--patch <file>] [--root <folder>] [--most <n>] [--copies <n>]
+const USAGE = `Usage: pnpm mutation [--since <commit>] [--patch <file>] [--root <folder>] [--most <n>] [--copies <n>] [--shard <i>/<n>]
 
 Makes wrong changes to the lines that a change adds or rewrites, one at a time, and runs the tests of
 the package each one is in. It fails when a test does not notice one of them.
@@ -30,6 +31,10 @@ what the files of the folder hold now compared with where they left that commit.
 --most tries at most that many wrong changes, spread evenly over the change, and refuses the work
 when it left some out. --copies is how many are tried at the same time, each in a copy of the files.
 
+--shard i/n splits the wrong changes into n parts, the same way on every machine, and tries only
+part i: the change passes when every part passes. --most counts over the whole change, so a change
+too large for it is refused in every part.
+
 It works on the project in the folder it is started in, or in the one that --root names: a package
 or a workspace of packages, in TypeScript, with tests that vitest runs. In a project other than the
 one this tool is kept in, it is started as node <where the tool is kept>/src/cli.ts. What it does
@@ -45,6 +50,7 @@ const OPTIONS = {
   root: { type: "string" },
   most: { type: "string" },
   copies: { type: "string" },
+  shard: { type: "string" },
 } as const;
 
 function say(line: string): void {
@@ -79,6 +85,7 @@ async function main(): Promise<number> {
   const root = resolve(values.root ?? ".");
   const most = countFrom(values.most) ?? MAX_MUTANTS;
   const mostCopies = countFrom(values.copies);
+  const shard = shardFromOption(values.shard);
   const patch = patchFrom(root, values);
   if (patch === undefined) {
     process.stderr.write(`${USAGE}\n`);
@@ -97,10 +104,14 @@ async function main(): Promise<number> {
     say(nothingTriedOf(touchedBy(read, settings)));
     return EXIT_OK;
   }
-  if (targets.length === 0) return closed({ ...NOTHING_TRIED, excused, unkinded, lines, notTried });
-  say(`Mutation: ${countIn(targets)} wrong changes to try, in ${targets.length} files.`);
+  const untried = { ...NOTHING_TRIED, excused, unkinded, lines, notTried };
+  if (targets.length === 0) return closed(untried);
+  const passesAsWhole = verdictOf(untried).passes;
+  const asked = targetsAskedOfShard(targets, shard, !passesAsWhole);
+  say(asked.startLine);
+  if (asked.targets.length === 0) return passesAsWhole ? EXIT_OK : EXIT_REFUSED;
   const started = performance.now();
-  const round = await tryAll(root, targets, { say, mostCopies, settings });
+  const round = await tryAll(root, asked.targets, { say, mostCopies, settings });
   say(`The round took ${Math.round((performance.now() - started) / MS_PER_SECOND)} s.\n`);
   return closed({ ...round, excused, unkinded, lines, notTried });
 }

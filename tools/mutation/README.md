@@ -60,11 +60,18 @@ A project may keep that line as a script of its `package.json`:
 | `--root <folder>`  | The folder of the project, when the tool is started somewhere else.                                        |
 | `--most <n>`       | Tries at most that many wrong changes, spread evenly: leaving some out refuses the work. 600 if not said.  |
 | `--copies <n>`     | How many wrong changes are tried at the same time, each in a copy of the project. Four, when not said.     |
+| `--shard <i>/<n>`  | Splits the wrong changes into n parts, the same way on every machine, and tries only part i. See below.    |
 
 The change is the one of `--patch`, or else the one in the file that the variable `BOROS_PATCH` names,
 or else the one that `--since` works out. The tool ends with 0 when every wrong change was noticed, with 1 when the change is refused, and
 with 2 when it could tell nothing, with the reason in its last line: a runner that cannot run, a
 project that it cannot judge, settings that it cannot read.
+
+A large change may be split across machines with `--shard`. Each wrong change goes to one part by a
+hash of its file, its place and its kind, so every machine splits it the same way, every wrong change
+is tried in exactly one part, and the change passes only when every part passes. `--most` counts over
+the whole change, before it is split: a change too large for it is refused in every part that tries
+something, and so is a part that holds none of them.
 
 ## Run it in a pipeline
 
