@@ -11,9 +11,12 @@ function costShown(microUsd: number): string {
   return `$${(microUsd / MICRO_USD_PER_USD).toFixed(COST_DIGITS)}`;
 }
 
-/** First line only: a detail may run over many, and the message is at most two lines. */
-function firstLine(text: string): string {
-  return text.split("\n", 1)[0]?.trim() ?? "";
+/**
+ * The whole text on one line: a detail may run over many, and the message is at most two lines. Its
+ * first line alone may say nothing, as when what a gate printed starts with an empty one.
+ */
+function oneLine(text: string): string {
+  return text.replaceAll(/\s+/g, " ").trim();
 }
 
 /**
@@ -45,10 +48,8 @@ export function chatMessageOf(notice: Notice): string {
     const held = notice.changedNothing ? ": the request already held, nothing was changed" : "";
     return `Stream ${stream} is in the trunk${commit}${held}. Cost: ${cost}.${reference}`;
   }
-  const detail =
-    notice.detail === undefined || firstLine(notice.detail) === ""
-      ? ""
-      : `: ${escaped(firstLine(notice.detail))}`;
-  const why = sentence(`Reason: ${notice.reason ?? "unknown"}${detail}`);
+  const detail = oneLine(notice.detail ?? "");
+  const said = detail === "" ? "" : `: ${escaped(detail)}`;
+  const why = sentence(`Reason: ${notice.reason ?? "unknown"}${said}`);
   return `Stream ${stream} is parked. Cost: ${cost}.\n${why}${reference}`;
 }

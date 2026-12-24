@@ -78,7 +78,7 @@ describe("a planned stream", () => {
     expect(await statusOf(app, stream)).toMatchObject({
       status: "parked",
       reason: "attempts_exhausted",
-      detail: "The gate tests failed.",
+      detail: "The gate tests failed. It reported: 1 test failed",
       at: { status: "verifying", step: 0 },
     });
     expect(app.world.trunk).toBe(trunkBefore);

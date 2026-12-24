@@ -34,7 +34,7 @@ const UNSEEN = /[\p{Cc}\p{Cf}]/gu;
 const FIRST_STEP_NUMBER_OFFSET = 1;
 
 /** Text that only shows: without the sequences that command a terminal, and without what is left of them. */
-function harmless(text: string): string {
+export function harmless(text: string): string {
   return text.replace(TERMINAL_SEQUENCES, "").replace(UNSEEN, "");
 }
 

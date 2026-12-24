@@ -71,6 +71,31 @@ describe("a summary, as a person reads it", () => {
     ]);
   });
 
+  it("says on one line why a stream stopped, when what its gate printed spans several", () => {
+    const found = WorkSummarySchema.parse({
+      window,
+      merged: [],
+      stopped: [
+        {
+          stream: "broken",
+          intent: "Break the shop",
+          reason: "attempts_exhausted",
+          detail:
+            "The gate tests failed. It reported: \n\u001b[31mFAIL\u001b[39m a.test.ts\n  expected 2\nexit code 1",
+          at: window.since + 2,
+        },
+      ],
+      aboveAutonomy: [],
+      assumptions: [],
+      proposed: [],
+      checksThatChangedTheirMind: [],
+      consumed: { usage, sessions: 1 },
+    });
+    expect(summaryLines(found)).toContain(
+      "  broken (Break the shop)  attempts_exhausted: The gate tests failed. It reported: FAIL a.test.ts expected 2 exit code 1",
+    );
+  });
+
   it("says of a stream that reached the trunk and changed nothing that the request already held", () => {
     const found = WorkSummarySchema.parse({
       window,

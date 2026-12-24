@@ -161,7 +161,7 @@ git --git-dir shop.git log --oneline main
 books  accepted
 broken  accepted
 books  merged at 7b4cb69f9e  (2 sessions, 0 tokens, $0.00, 0s)
-broken  parked: attempts_exhausted. The gate check failed.  (2 sessions, 0 tokens, $0.00, 0s)
+broken  parked: attempts_exhausted. The gate check failed. It reported: exit code 1  (2 sessions, 0 tokens, $0.00, 0s)
 7b4cb69 Add the page of books
 8149dfa Add the book model
 bdb9417 Start the shop

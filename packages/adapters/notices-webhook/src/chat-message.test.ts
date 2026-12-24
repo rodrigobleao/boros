@@ -52,22 +52,32 @@ describe("the chat message of a notice, word for word", () => {
     expect(chatMessageOf(merged)).not.toContain("already held");
   });
 
-  it("is two lines for parked work: the stream and the cost, then the reason and the first line of the detail", () => {
+  it("is two lines for parked work: the stream and the cost, then the reason and the detail on one line", () => {
     expect(chatMessageOf(parked)).toBe(
-      "Stream shop/books is parked. Cost: $1.23.\nReason: needs_authorization: The plan touches billing. Notice effect-1.",
+      "Stream shop/books is parked. Cost: $1.23.\nReason: needs_authorization: The plan touches billing. Second line. Notice effect-1.",
     );
   });
 
-  it("gives the reason alone when the detail has nothing on its first line, and cuts the space around that line", () => {
+  it("says what a gate printed after the words that lead to it, when that starts with an empty line", () => {
+    const detail =
+      "The gate tests failed. It reported: \n RUN  /shop\n\n FAIL  src/price.test.ts\r\nexpected 12 to be 13\nexit code 1";
+    expect(
+      chatMessageOf(NoticeSchema.parse({ ...base, ending: "parked", reason: "attempts_exhausted", detail })),
+    ).toBe(
+      "Stream shop/books is parked. Cost: $1.23.\nReason: attempts_exhausted: The gate tests failed. It reported: RUN /shop FAIL src/price.test.ts expected 12 to be 13 exit code 1. Notice effect-1.",
+    );
+  });
+
+  it("gives the reason alone when the detail says nothing, and cuts the space around what it says", () => {
     const withDetail = (detail: string) =>
       chatMessageOf(NoticeSchema.parse({ ...base, ending: "parked", reason: "conflict", detail }));
-    expect(withDetail("  \nSecond line.")).toBe(
+    expect(withDetail("  \n ")).toBe(
       "Stream shop/books is parked. Cost: $1.23.\nReason: conflict. Notice effect-1.",
     );
-    expect(withDetail("  Two streams, one line.  \nSecond line.")).toBe(
+    expect(withDetail("  Two streams, one line.  \n")).toBe(
       "Stream shop/books is parked. Cost: $1.23.\nReason: conflict: Two streams, one line. Notice effect-1.",
     );
-    expect(withDetail("No period at its end\nSecond line.")).toBe(
+    expect(withDetail("No period at its end\n")).toBe(
       "Stream shop/books is parked. Cost: $1.23.\nReason: conflict: No period at its end. Notice effect-1.",
     );
   });
@@ -93,8 +103,7 @@ describe("the chat message of a notice", () => {
     const text = chatMessageOf(parked);
     expect(text).toContain("parked");
     expect(text).toContain("needs_authorization");
-    expect(text).toContain("The plan touches billing.");
-    expect(text).not.toContain("Second line.");
+    expect(text).toContain("The plan touches billing. Second line.");
     expect(text).not.toContain(" as ");
   });
 

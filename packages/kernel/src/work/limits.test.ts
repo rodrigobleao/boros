@@ -9,7 +9,7 @@ import { EffectSchema, effectsAfter } from "./effects.ts";
 import { StreamEventSchema } from "./events.ts";
 import { failureOf } from "./ladder.ts";
 import { MAX_GATE_NAME_CHARS, MAX_STEPS, MAX_SUMMARY_CHARS, PlanSchema } from "./plan.ts";
-import { type Feedback, MAX_FINDING_CHARS, MAX_FINDINGS, NO_USAGE } from "./run.ts";
+import { type Feedback, MAX_FINDING_CHARS, MAX_FINDINGS, MAX_GATE_DETAIL_CHARS, NO_USAGE } from "./run.ts";
 import { ABSENT, type StreamState } from "./state.ts";
 
 /** Every event of a turn is read again as it was written, and so is every effect that the turn asks for. */
@@ -158,5 +158,38 @@ describe("a stream whose reviews do not converge, when the first problem is as l
     const short: Feedback = { kind: "review_rejected", findings: [FINDING] };
     expect(failureOf(short)).toBe(`The review still finds problems. The first one: ${FINDING.problem}`);
     expect(failureOf({ kind: "review_rejected", findings })).toHaveLength(MAX_SUMMARY_CHARS);
+  });
+});
+
+describe.each([
+  { kind: "gate_failed", sentence: "The gate mutation failed." },
+  {
+    kind: "broken_after_rebase",
+    sentence: "The gate mutation refused the stream once it was put on top of the trunk.",
+  },
+] as const)("a stream parked by $kind", ({ kind, sentence }) => {
+  const short = "2 mutants survived in src/price.ts.";
+  const long = filled("Survived: src/price.ts:12 condition turned around.", MAX_GATE_DETAIL_CHARS);
+
+  it("says a short report of the gate whole, after the sentence that names the gate", () => {
+    expect(failureOf({ kind, gate: "mutation", detail: short })).toBe(`${sentence} It reported: ${short}`);
+  });
+
+  it("says the start of a report as long as a gate may print, and no more than an event holds", () => {
+    const said = failureOf({ kind, gate: "mutation", detail: long });
+    expect(said).toHaveLength(MAX_SUMMARY_CHARS);
+    expect(said.startsWith(`${sentence} It reported: Survived: src/price.ts:12`)).toBe(true);
+    expect(`${sentence} It reported: ${long}`.startsWith(said)).toBe(true);
+  });
+
+  it("keeps what the gate printed on several lines as it printed it", () => {
+    const printed = "\nFAIL src/price.test.ts\n  expected 12\nexit code 1\n";
+    expect(failureOf({ kind, gate: "mutation", detail: printed })).toBe(
+      `${sentence} It reported: ${printed}`,
+    );
+  });
+
+  it("says only the sentence that names the gate when the gate reported nothing", () => {
+    expect(failureOf({ kind, gate: "mutation", detail: "" })).toBe(sentence);
   });
 });

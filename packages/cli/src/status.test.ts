@@ -4,11 +4,12 @@ import {
   handClock,
   oneStep,
   plan,
+  TEST_POLICY,
   TEST_PROJECT,
   tell,
   testApplication,
 } from "@boros/application/testing";
-import { StreamIdSchema } from "@boros/kernel";
+import { PolicySchema, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { overview, RequestSchema, status, submit } from "./commands.ts";
 import { DEFAULT_SUMMARY_DAYS } from "./constants.ts";
@@ -82,5 +83,22 @@ describe("boros status", () => {
     expect((await summaryOver(app, BLOG, DEFAULT_SUMMARY_DAYS)).merged).toHaveLength(1);
     expect(ofShop.slice(1)).toEqual(await overview(app));
     expect(ofBlog.slice(1)).toHaveLength(3);
+  });
+
+  it("says on one line why a stream was parked by its gate, when what the gate printed spans several", async () => {
+    const policy = PolicySchema.parse({ ...TEST_POLICY, maxAttemptsPerStep: 1, replan: { times: 0 } });
+    const app = testApplication({ policy, clock: handClock(START_MS) });
+    app.world.onGates = () => ({
+      kind: "failed",
+      gate: "tests",
+      detail: "\n\u001b[31mFAIL\u001b[39m a.test.ts\n  expected 2",
+    });
+    await plan(app, id("books"), oneStep);
+    await runUntilIdle(app);
+    expect(await overview(app)).toEqual([
+      expect.stringContaining(
+        "books  parked: attempts_exhausted. The gate tests failed. It reported: FAIL a.test.ts expected 2  (",
+      ),
+    ]);
   });
 });

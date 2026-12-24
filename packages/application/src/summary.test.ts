@@ -99,7 +99,7 @@ describe("the summary of what boros did over a window", () => {
       { stream: id("broken"), intent: "Sell books", reason: "attempts_exhausted", at: at(5_000) },
     ]);
     // The sentence that the stream was parked with, passed on as boros wrote it.
-    expect(summary.stopped[0]?.detail).toBe("The gate tests failed.");
+    expect(summary.stopped[0]?.detail).toBe("The gate tests failed. It reported: no");
     expect(summary.aboveAutonomy).toEqual([]);
     expect(summaryOf(await historiesOf(app, "broken"), at(5_001), FAR_AWAY).stopped).toEqual([]);
   });
