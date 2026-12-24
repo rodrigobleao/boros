@@ -17,27 +17,27 @@ describe.skipIf(!available)("the container of a gate", () => {
   it("is ended at the time limit of the gate, and nothing of it is left", async () => {
     const { result, dir } = await inContainer("sleep 300", { timeoutMs: 1_500 });
     expect(result).toEqual({ exitCode: null, timedOut: true });
-    expect(await until(() => !isThere(dir))).toBe(true);
+    await until(() => !isThere(dir));
   });
 
   it("ends when its job is told to stop, and does not start again", async () => {
     const { dir, ended } = started("sleep 300");
-    expect(await until(() => isThere(dir))).toBe(true);
+    await until(() => isThere(dir));
 
     await stopJob(dir);
 
     expect(await ended).toBeUndefined();
-    expect(await until(() => !isThere(dir))).toBe(true);
+    await until(() => !isThere(dir));
   });
 
   it("ends when everything of its job is killed at once, with nobody left to end it", async () => {
     const { dir, ended } = started("sleep 300");
-    expect(await until(() => isThere(dir))).toBe(true);
+    await until(() => isThere(dir));
 
     await reapJob(dir);
 
     expect(await ended).toBeUndefined();
-    expect(await until(() => !isThere(dir))).toBe(true);
+    await until(() => !isThere(dir));
   });
 
   it("leaves in the folder of its job what was run, as evidence", async () => {

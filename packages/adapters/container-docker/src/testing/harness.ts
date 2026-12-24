@@ -14,8 +14,11 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { type Container, ContainerSchema, type GateRequest } from "@boros/application";
 import { type ExecResult, OUTPUT_FILE, runCommand } from "@boros/jobs";
 import { EffectIdSchema, StreamIdSchema } from "@boros/kernel";
+import { onTestFailed, onTestFinished } from "vitest";
 import { containerFor, containerNameOf } from "../container.ts";
 import { TEST_IMAGE } from "./image.ts";
+
+const ASK_DOCKER_AGAIN_MS = 50;
 
 /** What a test asks of a container: parts of the container of a project, a time limit, variables, the change of a stream. */
 export type Asked = Partial<Container> & {
@@ -102,7 +105,17 @@ export function isThere(dir: string): boolean {
   return execFileSync("docker", args, { encoding: "utf8" }).trim() !== "";
 }
 
-export async function until(holds: () => boolean): Promise<boolean> {
-  for (let tries = 0; tries < 200 && !holds(); tries++) await sleep(50);
-  return holds();
+export async function until(holds: () => boolean): Promise<void> {
+  const waitedFor = `The test was still waiting for this to hold: ${holds.toString()}`;
+  let held = false;
+  let ended = false;
+  onTestFinished(() => {
+    ended = true;
+  });
+  onTestFailed(() => {
+    if (!held) throw new Error(waitedFor);
+  });
+  while (!ended && !holds()) await sleep(ASK_DOCKER_AGAIN_MS);
+  if (ended) throw new Error(waitedFor);
+  held = true;
 }

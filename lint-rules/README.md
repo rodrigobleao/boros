@@ -8,7 +8,7 @@ how to fix the problem.
 | `boros/no-loose-number`       | Everywhere, except tests and `testing/` | A number in the logic that is not `0`, `1` or `2` and has no name |
 | `boros/no-type-assertion`     | Everywhere                              | `value as Type` and `<Type>value`. `as const` is allowed          |
 | `boros/no-ambient-randomness` | Everywhere                              | `Math.random()`                                                   |
-| `boros/no-clock-bound`        | Everywhere                              | An `expect` that work took less than some time of the real clock  |
+| `boros/no-clock-bound`        | Everywhere; its waits in `testing/`     | An `expect` that work took less than some time of the real clock  |
 | `boros/no-fixed-wait`         | Test files, not yet turned on           | A wait of an amount of time outside a loop that asks              |
 | `boros/no-swallowed-failure`  | Everywhere                              | A `catch` whose block is empty                                    |
 | `boros/kernel-purity`         | `packages/kernel`                       | The clock, the environment, timers, logging, I/O                  |
@@ -36,6 +36,14 @@ focused test wherever it runs, and not only where `CI` is set.
 `boros/no-clock-bound` reads `Date.now()` and `performance.now()` inside the `expect`, or in a `const` of
 the same function that holds their difference. A reading of the clock that reaches the `expect` any other
 way is not seen: there the rule of `AGENTS.md` stands alone.
+
+In a file of a `testing/` folder, where the waits that tests share are written, it also refuses a wait
+that gives up: a loop whose condition reads `Date.now()` or `performance.now()`, and a `for` loop that
+counts against a limit and pauses with `sleep`, `setTimeout` or `delay`. A count of pauses is a time of
+the clock too. A wait asks until its condition holds, with no bound of its own, and the time limit of
+the test ends one that never gets there. A count of turns of the event loop, which pauses on no clock,
+is let through. The waits written inside test files are not refused yet: they are moved to a wait with
+no bound first, and the rule is then turned on for `.test.ts` files.
 
 `boros/no-type-assertion` matches both spellings of a cast, which are two nodes for Biome. `<const>value`
 is let through as `value as const` is.

@@ -22,7 +22,41 @@ or {
       `Date.now()`,
       `performance.now()`
     }
+  },
+  or {
+    JsForStatement(test=$asks),
+    JsWhileStatement(test=$asks),
+    JsDoWhileStatement(test=$asks)
+  } as $claim where {
+    $filename <: r".*/testing/[^/]+\.ts$",
+    or {
+      $asks <: contains or {
+        `Date.now()`,
+        `performance.now()`
+      },
+      $claim <: JsForStatement() where {
+        $asks <: contains or {
+          `$counted < $limit`,
+          `$counted <= $limit`,
+          `$limit > $counted`,
+          `$limit >= $counted`
+        },
+        $claim <: contains or {
+          or {
+            `await $pause($duration)`,
+            `await $pause($duration, $value)`
+          } where {
+            $pause <: or {
+              `sleep`,
+              `setTimeout`,
+              `delay`
+            }
+          },
+          `await new Promise($executor)` where { $executor <: contains `setTimeout($done, $duration)` }
+        }
+      }
+    }
   }
 } as $claim where {
-  register_diagnostic(span=$claim, message="boros/no-clock-bound: a test that says how long work may take on the clock of the machine fails when the machine is loaded. Show what happened instead: the order of events, a count of calls, or a clock or a pause that the test controls. Where only a hang would show the fault, leave it to the time limit of the test.", severity="error")
+  register_diagnostic(span=$claim, message="boros/no-clock-bound: a test that says how long work may take on the clock of the machine, in an expect or in a wait that gives up after a time or a count of pauses, fails when the machine is loaded. Show what happened instead: the order of events, a count of calls, or a clock or a pause that the test controls, and wait with no bound of its own. Where only a hang would show the fault, leave it to the time limit of the test.", severity="error")
 }
