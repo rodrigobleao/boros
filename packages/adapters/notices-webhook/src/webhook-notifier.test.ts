@@ -1,11 +1,13 @@
+import { createHmac } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { type Notice, NoticeSchema, ProjectConfigSchema } from "@boros/application";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { chatMessageOf } from "./chat-message.ts";
-import { SIGNATURE_HEADER, signatureOf, WebhookNotifier } from "./webhook-notifier.ts";
+import { DATE_HEADER, SIGNATURE_HEADER, signatureOf, WebhookNotifier } from "./webhook-notifier.ts";
 
 type Received = {
   readonly body: string;
+  readonly date: string | undefined;
   readonly signature: string | undefined;
   readonly type: string | undefined;
 };
@@ -23,8 +25,10 @@ beforeEach(async () => {
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
     request.on("end", () => {
       const signature = request.headers[SIGNATURE_HEADER];
+      const date = request.headers[DATE_HEADER];
       received.push({
         body: Buffer.concat(chunks).toString("utf8"),
+        date: typeof date === "string" ? date : undefined,
         signature: typeof signature === "string" ? signature : undefined,
         type: request.headers["content-type"],
       });
@@ -63,6 +67,10 @@ const notice: Notice = NoticeSchema.parse({
   at: 1_766_000_000_000,
 });
 
+/** What a receiver computes by hand, without boros: the HMAC of `<date>.<body>`. */
+const hmacOf = (text: string, secret: string) =>
+  `sha256=${createHmac("sha256", secret).update(text).digest("hex")}`;
+
 const shop = (notices?: object) =>
   ProjectConfigSchema.parse({
     id: "shop",
@@ -78,15 +86,28 @@ describe("a notice sent to the address of a project", () => {
     expect(received[0]?.type).toBe("application/json");
     expect(JSON.parse(received[0]?.body ?? "")).toEqual(notice);
     expect(received[0]?.signature).toBeUndefined();
+    expect(received[0]?.date).toBe(String(notice.at));
   });
 
   it("is signed with the secret of the variable that the project names, so the receiver can check it", async () => {
     const notifier = new WebhookNotifier({ SHOP_NOTICES_SECRET: "a secret" });
     await notifier.announce(shop({ url, secretVariable: "SHOP_NOTICES_SECRET" }), notice);
     const [got] = received;
-    expect(got?.signature).toBe(signatureOf(got?.body ?? "", "a secret"));
+    expect(got?.signature).toBe(signatureOf(got?.date ?? "", got?.body ?? "", "a secret"));
     expect(got?.signature).toMatch(/^sha256=[0-9a-f]{64}$/);
-    expect(got?.signature).not.toBe(signatureOf(got?.body ?? "", "another secret"));
+    expect(got?.signature).not.toBe(signatureOf(got?.date ?? "", got?.body ?? "", "another secret"));
+  });
+
+  it("carries its date in a header, and is signed over that date and the body together", async () => {
+    const notifier = new WebhookNotifier({ SHOP_NOTICES_SECRET: "a secret" });
+    await notifier.announce(shop({ url, secretVariable: "SHOP_NOTICES_SECRET" }), notice);
+    const [got] = received;
+    const body = got?.body ?? "";
+    expect(DATE_HEADER).toBe("x-boros-timestamp");
+    expect(got?.date).toBe(String(notice.at));
+    expect(got?.signature).toBe(hmacOf(`${notice.at}.${body}`, "a secret"));
+    expect(got?.signature).not.toBe(signatureOf(String(notice.at + 1), body, "a secret"));
+    expect(got?.signature).not.toBe(hmacOf(body, "a secret"));
   });
 
   it("is not sent unsigned when the secret it should be signed with is missing", async () => {
@@ -125,8 +146,19 @@ describe("a notice that the project takes as a chat message", () => {
     const notifier = new WebhookNotifier({ SHOP_NOTICES_SECRET: "a secret" });
     await notifier.announce(shop({ url, format: "chat", secretVariable: "SHOP_NOTICES_SECRET" }), notice);
     const [got] = received;
-    expect(got?.signature).toBe(signatureOf(got?.body ?? "", "a secret"));
-    expect(got?.signature).not.toBe(signatureOf(JSON.stringify(notice), "a secret"));
+    expect(got?.signature).toBe(signatureOf(got?.date ?? "", got?.body ?? "", "a secret"));
+    expect(got?.signature).not.toBe(signatureOf(got?.date ?? "", JSON.stringify(notice), "a secret"));
+  });
+
+  it("carries its date in a header, and is signed over that date and the message together", async () => {
+    const notifier = new WebhookNotifier({ SHOP_NOTICES_SECRET: "a secret" });
+    await notifier.announce(shop({ url, format: "chat", secretVariable: "SHOP_NOTICES_SECRET" }), notice);
+    const [got] = received;
+    const body = got?.body ?? "";
+    expect(got?.date).toBe(String(notice.at));
+    expect(got?.signature).toBe(hmacOf(`${notice.at}.${body}`, "a secret"));
+    expect(got?.signature).not.toBe(signatureOf(String(notice.at + 1), body, "a secret"));
+    expect(got?.signature).not.toBe(hmacOf(body, "a secret"));
   });
 
   it("does not follow the receiver to another address", async () => {

@@ -101,9 +101,9 @@ Someone who already has the user account that boros runs under is not kept out b
 
 ### What leaves the machine
 
-| #   | Threat                                                                | Control                                                                                                                                          | Proof                      |
-| --- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------- |
-| 16  | Someone forges a notice of boros, or boros is made to call an address | A notice, in either form, is signed with a secret that the receiver knows; it goes to the address of the project file and follows no redirection | `webhook-notifier.test.ts` |
+| #   | Threat                                                                | Control                                                                                                                                                                                                                                                | Proof                      |
+| --- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------- |
+| 16  | Someone forges a notice of boros, or boros is made to call an address | A notice, in either form, is signed with a secret that the receiver knows, over its date and its body, so a receiver can refuse a notice whose date differs from the signed one; it goes to the address of the project file and follows no redirection | `webhook-notifier.test.ts` |
 
 ### The git adapter and the remote
 

@@ -1,6 +1,6 @@
 import { createServer, type Server } from "node:http";
 import { NoticeSchema, ProjectConfigSchema } from "@boros/application";
-import { SIGNATURE_HEADER, signatureOf } from "@boros/notices-webhook";
+import { DATE_HEADER, SIGNATURE_HEADER, signatureOf } from "@boros/notices-webhook";
 import { commitAt } from "@boros/workspace-git/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { submit, work } from "./commands.ts";
@@ -14,7 +14,11 @@ import {
 
 const SECRET_VARIABLE = "BOROS_TEST_NOTICES_SECRET";
 
-type Received = { readonly body: string; readonly signature: string | undefined };
+type Received = {
+  readonly body: string;
+  readonly date: string | undefined;
+  readonly signature: string | undefined;
+};
 
 let installed: TestInstallation;
 let receiver: Server;
@@ -29,8 +33,10 @@ beforeEach(async () => {
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
     request.on("end", () => {
       const signature = request.headers[SIGNATURE_HEADER];
+      const date = request.headers[DATE_HEADER];
       received.push({
         body: Buffer.concat(chunks).toString("utf8"),
+        date: typeof date === "string" ? date : undefined,
         signature: typeof signature === "string" ? signature : undefined,
       });
       response.writeHead(204).end();
@@ -72,9 +78,10 @@ describe("a project that names where to be told", () => {
     }
 
     expect(received).toHaveLength(2);
-    for (const { body, signature } of received)
-      expect(signature).toBe(signatureOf(body, "a secret of the test"));
+    for (const { body, date, signature } of received)
+      expect(signature).toBe(signatureOf(date ?? "", body, "a secret of the test"));
     const notices = received.map(({ body }) => NoticeSchema.parse(JSON.parse(body)));
+    for (const [index, notice] of notices.entries()) expect(received[index]?.date).toBe(String(notice.at));
     const merged = notices.find((notice) => notice.stream === "books");
     expect(merged).toMatchObject({ ending: "merged", project: "shop", intent: "Sell books in the shop." });
     expect(merged?.commit).toBe(await commitAt(project.repository, "main"));

@@ -9,16 +9,23 @@ const TIMEOUT_MS = 10 * MS_PER_SECOND;
 /** The header that carries the signature of a notice, in the form that forges use for theirs. */
 export const SIGNATURE_HEADER = "x-boros-signature";
 
-/** The signature of a body under a secret: the receiver computes it too, and compares. */
-export function signatureOf(body: string, secret: string): string {
-  return `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
+/** The header that carries the date of a notice, in milliseconds, as the signature covers it. */
+export const DATE_HEADER = "x-boros-timestamp";
+
+/**
+ * The signature of a notice under a secret, over its date and its body together: the receiver
+ * computes it too from the date header and the body, and compares, so a notice presented with
+ * another date does not verify.
+ */
+export function signatureOf(date: string, body: string, secret: string): string {
+  return `sha256=${createHmac("sha256", secret).update(`${date}.${body}`).digest("hex")}`;
 }
 
 /**
  * Sends each notice to the address that the project names, as JSON, or as a chat message when the
  * project asks. When the project names a variable that holds a secret, the notice is signed with
- * it, so that the receiver can tell that boros sent it. A project that names no address gets no
- * notice.
+ * it, over its date and its body, so that the receiver can tell that boros sent it, and when. A
+ * project that names no address gets no notice.
  */
 export class WebhookNotifier implements Notifier {
   private readonly environment: Readonly<Record<string, string | undefined>>;
@@ -35,11 +42,13 @@ export class WebhookNotifier implements Notifier {
     if (target.secretVariable !== undefined && !secret) {
       throw new Error(`The variable ${target.secretVariable}, which signs the notices, is not set.`);
     }
+    const date = String(notice.at);
     const response = await fetch(target.url, {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        ...(secret ? { [SIGNATURE_HEADER]: signatureOf(body, secret) } : {}),
+        [DATE_HEADER]: date,
+        ...(secret ? { [SIGNATURE_HEADER]: signatureOf(date, body, secret) } : {}),
       },
       body,
       // A notice goes where the project says, and nowhere a receiver would rather send it.
