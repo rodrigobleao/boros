@@ -1,0 +1,106 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { COMMIT, checksOf, logAt, run } from "./testing/judging.ts";
+import { REPOSITORY, stages } from "./testing/shop.ts";
+
+const stage = stages();
+afterEach(() => stage.close());
+
+const SEEN = (id: number) => `https://github.com/${REPOSITORY}/runs/${id}`;
+const NOT_JUDGED = `The checks at the remote did not judge the commit ${COMMIT}:`;
+const COULD_NOT_TELL = `${NOT_JUDGED} the check mutation ran and could tell nothing about the change.`;
+
+const failed = (name: string, id: number) => run(name, "completed", "failure", id);
+const passed = (name: string, id: number) => run(name, "completed", "success", id);
+
+/** What the mutation job of the workflow prints when the tool reaches no verdict, and what GitHub prints after it. */
+const BLIND = [
+  "2026-12-22T10:00:00.0000000Z Mutation: nothing can be told. The trunk could not be read.",
+  "2026-12-22T10:00:01.0000000Z The mutation gate could tell nothing about this change.",
+  "2026-12-22T10:00:02.0000000Z ##[error]Process completed with exit code 2.",
+  "2026-12-22T10:00:03.0000000Z Cleaning up orphan processes",
+  "",
+].join("\n");
+
+describe("a check that ran and said it could tell nothing about the change", () => {
+  it("refuses nothing: the question fails, names the check, and nothing is run again", async () => {
+    const opened = await stage.open();
+    const { checks, project, changed } = checksOf(
+      opened,
+      [[passed("verify", 7), failed("mutation", 5)]],
+      logAt(5, BLIND),
+    );
+
+    await expect(checks.judge(project, COMMIT)).rejects.toThrow(new Error(`${COULD_NOT_TELL} ${SEEN(5)}`));
+    expect(changed()).toEqual([]);
+  });
+
+  it("is told so whichever way the lines of its log end", async () => {
+    const opened = await stage.open();
+    const { checks, project } = checksOf(
+      opened,
+      [[failed("mutation", 5)]],
+      logAt(5, BLIND.replaceAll("\n", "\r\n")),
+    );
+    await expect(checks.judge(project, COMMIT)).rejects.toThrow(new Error(`${COULD_NOT_TELL} ${SEEN(5)}`));
+  });
+
+  it("says so without an address when GitHub gave none", async () => {
+    const bare = { id: 5, name: "mutation", status: "completed", conclusion: "failure" };
+    const { checks, project } = checksOf(await stage.open(), [[bare]], logAt(5, BLIND));
+    await expect(checks.judge(project, COMMIT)).rejects.toThrow(new Error(COULD_NOT_TELL));
+  });
+
+  it("is not the one named beside a check that refused the work for real", async () => {
+    const opened = await stage.open();
+    const { checks, project, changed } = checksOf(opened, [[failed("mutation", 5), failed("verify", 7)]], {
+      ...logAt(5, BLIND),
+      ...logAt(7, "3 tests failed\n"),
+    });
+
+    expect(await checks.judge(project, COMMIT)).toEqual({
+      kind: "failed",
+      gate: "verify",
+      detail: `The check verify at the remote ended as failure. ${SEEN(7)}\nThe end of what it printed:\n3 tests failed\n\nThese checks did not end well either: mutation (failure).`,
+    });
+    expect(changed()).toEqual([]);
+  });
+
+  it("does not end the wait while another check runs, which may still refuse the work", async () => {
+    const opened = await stage.open();
+    const blind = failed("mutation", 5);
+    const { checks, project, waits } = checksOf(
+      opened,
+      [
+        [blind, run("lint", "in_progress", null, 2)],
+        [blind, failed("lint", 2)],
+      ],
+      { ...logAt(5, BLIND), ...logAt(2, "a line too long\n") },
+    );
+
+    expect(await checks.judge(project, COMMIT)).toMatchObject({ kind: "failed", gate: "lint" });
+    expect(waits).toEqual([15_000]);
+  });
+
+  it("is not run again, nor is a check beside it that GitHub ended", async () => {
+    const opened = await stage.open();
+    const runs = [failed("mutation", 5), run("verify", "completed", "cancelled", 7)];
+    const { checks, project, changed } = checksOf(opened, [runs], logAt(5, BLIND));
+
+    await expect(checks.judge(project, COMMIT)).rejects.toThrow(new Error(`${COULD_NOT_TELL} ${SEEN(5)}`));
+    expect(changed()).toEqual([]);
+  });
+
+  it("is a refusal when the words only sit inside a longer line", async () => {
+    const opened = await stage.open();
+    const log =
+      "Mutation: The mutation gate could tell nothing about this change. 3 lines were left untried.\n";
+    const { checks, project, changed } = checksOf(opened, [[failed("mutation", 5)]], logAt(5, log));
+
+    expect(await checks.judge(project, COMMIT)).toEqual({
+      kind: "failed",
+      gate: "mutation",
+      detail: `The check mutation at the remote ended as failure. ${SEEN(5)}\nThe end of what it printed:\n${log}`,
+    });
+    expect(changed()).toEqual([]);
+  });
+});

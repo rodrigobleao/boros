@@ -18,6 +18,9 @@ export const CALL_TIMEOUT_MS = 10 * MS_PER_SECOND;
 /** A credential program that says nothing in this long is waiting for a person, and nobody is there. */
 export const CREDENTIAL_TIMEOUT_MS = 10 * MS_PER_SECOND;
 
+/** The line that the mutation job of the workflow prints when the tool reaches no verdict on the change. */
+export const COULD_NOT_TELL_LINE = "The mutation gate could tell nothing about this change.";
+
 /** How many entries of a list GitHub is asked for at a time: the most it gives. */
 export const PAGE_SIZE = 100;
 

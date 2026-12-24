@@ -9,7 +9,8 @@ import {
 } from "@boros/kernel";
 import { z } from "zod";
 import { CALL_TIMEOUT_MS, CREDENTIAL_TIMEOUT_MS, GITHUB_API } from "./constants.ts";
-import { attempt, call, headersOf, type Reach } from "./rest.ts";
+import { couldTellNothing, logOf, ranOutOfTime, upToFailure } from "./logs.ts";
+import { attempt, call, type Reach } from "./rest.ts";
 import { tokenFrom } from "./token.ts";
 
 /** How often GitHub is asked whether the checks of a commit have ended. */
@@ -32,39 +33,6 @@ const PASSING: ReadonlySet<string> = new Set(["success", "neutral", "skipped"]);
  * work is not refused for them: the forge is asked to run the check again.
  */
 const NOT_JUDGED: ReadonlySet<string> = new Set(["cancelled", "startup_failure", "stale"]);
-
-/**
- * What GitHub writes, in a line that says an error, in the log of a job that it ended for running
- * past its own time limit. It lists such a job as cancelled, and the job did judge the work: the
- * work hangs, or is too slow.
- */
-const TIME_LIMIT_WORDS = "exceeded the maximum execution time";
-
-/** The instant that starts each line of a log of GitHub, which says nothing to whoever reads why it failed. */
-const STAMP = /^\d{4}-\d\d-\d\dT[\d:.]+Z /gm;
-
-/** What starts the colours and styles that programs write for a terminal. A reader of a log needs none. */
-const ESCAPE = String.fromCharCode(27);
-const STYLE = new RegExp(`${ESCAPE}\\[[\\d;]*m`, "g");
-
-/** How GitHub starts a line that says an error. The last one of a log ends the step that failed. */
-const ERROR_MARK = "##[error]";
-
-/**
- * What a check printed up to the error that ended it. After that line GitHub prints what it tidies
- * up, which is long and says nothing of why the check failed: left in, it would be the end of the
- * log, and the end is what is kept. A log that marks no error is kept whole.
- */
-function upToFailure(log: string): string {
-  const lines = log.split("\n");
-  const last = lines.findLastIndex((line) => line.startsWith(ERROR_MARK));
-  return last < 0 ? log : `${lines.slice(0, last + 1).join("\n")}\n`;
-}
-
-/** Whether the log of a job says that the forge ended it for running past its time limit. */
-function ranOutOfTime(log: string): boolean {
-  return log.split("\n").some((line) => line.startsWith(ERROR_MARK) && line.includes(TIME_LIMIT_WORDS));
-}
 
 const RunSchema = z.object({
   id: z.number().int(),
@@ -94,28 +62,6 @@ function latest(runs: readonly Run[]): Run[] {
   // GitHub numbers the runs as it makes them, so the one that comes last by number is the newest.
   for (const run of [...runs].sort((one, other) => one.id - other.id)) byName.set(run.name, run);
   return [...byName.values()].sort((one, other) => one.name.localeCompare(other.name));
-}
-
-/**
- * What a check printed, without the instants that start its lines and without colours. GitHub
- * answers with the address of the log and not with the log: that address is read without the
- * secret, and only when it is reached the way the API is. Nothing when the log cannot be had: what
- * is said of the check stands without it.
- */
-async function logOf(reach: Reach, repository: string, id: number): Promise<string> {
-  const signal = AbortSignal.timeout(reach.timeoutMs);
-  const asked = `${reach.api}/repos/${repository}/actions/jobs/${id}/logs`;
-  const pointed = await fetch(asked, { headers: headersOf(reach), redirect: "manual", signal }).catch(
-    () => undefined,
-  );
-  const location = pointed?.headers.get("location");
-  if (!location) return "";
-  const address = new URL(location, reach.api);
-  // unobservable: a test has no address of the other kind that would answer
-  if (address.protocol !== new URL(reach.api).protocol) return "";
-  const log = await fetch(address, { redirect: "error", signal }).catch(() => undefined);
-  if (!log?.ok) return "";
-  return (await log.text()).replaceAll(STAMP, "").replaceAll(STYLE, "");
 }
 
 /** Where a check is seen, after a space, when GitHub says where. */
@@ -178,7 +124,8 @@ type Look = {
  * repository judge the work, on the machines of GitHub. boros waits, asks now and then, and reports
  * the first check that refused the work with the end of what it printed. A check that GitHub ended
  * without judging the work refuses nothing: GitHub is asked to run it again, and when it will not,
- * the judgement fails and blames nobody.
+ * the judgement fails and blames nobody. Neither does a check that ran and said, in a line of its
+ * log, that it could tell nothing about the change: the judgement fails, and nothing is run again.
  */
 export class GitHubChecks implements RemoteChecks {
   private readonly api: string;
@@ -216,21 +163,30 @@ export class GitHubChecks implements RemoteChecks {
    * at a time, since GitHub runs no job again while it runs another of the same workflow again.
    * How many times a check was run is counted at GitHub and kept nowhere, so a boros that died and
    * asks again counts the same. With no run left, or a GitHub that will not run it, nothing judged
-   * the commit.
+   * the commit. Nor did it when a check ran and said it could tell nothing: running it again would
+   * tell nothing more, so nothing is run again.
    */
   private async settle(
     look: Look,
     every: readonly Run[],
     dropped: readonly Run[],
+    blind: readonly Run[],
   ): Promise<GateOutcome | undefined> {
     const { reach, asked, commit } = look;
-    const [first] = dropped;
-    if (!first) return { kind: "passed" };
     for (const run of dropped) {
       const log = await logOf(reach, asked.repository, run.id);
       const beside = dropped.filter((each) => each !== run);
       if (ranOutOfTime(log)) return refusalOf(run, log, [], beside);
     }
+    const [unsure] = blind;
+    if (unsure) {
+      throw notJudged(
+        commit,
+        `the check ${unsure.name} ran and could tell nothing about the change.${whereOf(unsure)}`,
+      );
+    }
+    const [first] = dropped;
+    if (!first) return { kind: "passed" };
     const ran = every.filter((run) => run.name === first.name).length;
     const told = `the check ${first.name} ended as ${first.conclusion}. Times it was run: ${ran}.${whereOf(first)}`;
     if (ran > asked.reruns) throw notJudged(commit, told);
@@ -255,8 +211,15 @@ export class GitHubChecks implements RemoteChecks {
     const runs = latest(every);
     const unpassed = runs.filter((run) => run.status === "completed" && !PASSING.has(run.conclusion ?? ""));
     const dropped = unpassed.filter((run) => NOT_JUDGED.has(run.conclusion ?? ""));
-    const [refused, ...others] = unpassed.filter((run) => !dropped.includes(run));
-    if (refused) return refusalOf(refused, await logOf(reach, repository, refused.id), others, dropped);
+    const failed = unpassed.filter((run) => !dropped.includes(run));
+    // A check that failed and said it could tell nothing refuses nothing: the next one may.
+    const blind: Run[] = [];
+    for (const [index, refused] of failed.entries()) {
+      const log = await logOf(reach, repository, refused.id);
+      if (!couldTellNothing(log))
+        return refusalOf(refused, log, failed.slice(index + 1), [...blind, ...dropped]);
+      blind.push(refused);
+    }
     const patienceMs = timeoutMinutes * MS_PER_MINUTE;
     // Nothing judged a commit that no check was started for, however little time the project gives.
     if (runs.length === 0 && waitedMs >= Math.min(START_GRACE_MS, patienceMs)) {
@@ -268,7 +231,7 @@ export class GitHubChecks implements RemoteChecks {
       return { kind: "failed", gate: gateOf(slow), detail };
     }
     if (slow || runs.length === 0) return undefined;
-    return this.settle(look, every, dropped);
+    return this.settle(look, every, dropped, blind);
   }
 
   async judge(project: ProjectConfig, commit: CommitId): Promise<GateOutcome> {

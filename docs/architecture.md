@@ -456,10 +456,14 @@ the forge lists, so a boros that died counts the same when it asks again. With n
 forge that will not run the job again, or with no check started at all, the judgement fails instead of
 answering: the stream stops with `effect_failed`, which says what happened and which boros takes up
 again by itself, with a new candidate that the forge judges afresh. No attempt of the step is spent.
-Three things stay a refusal: a check that failed, a job that the forge cancelled at its own time
-limit, which its log says, and checks that did not end in the time of the project. When several checks
-did not pass, one that refused the work is named before one that the forge ended. A detail that is
-cut keeps its first line, which names the check and where to see it, and its end.
+The same holds for a check that ran and said it could tell nothing: the mutation job of the workflow
+prints `The mutation gate could tell nothing about this change.` on a line of its own when its tool
+reaches no verdict, and a failed check whose log holds that line refuses nothing and is not run again.
+Three things stay a refusal: a check that failed for any other reason, a job that the forge cancelled
+at its own time limit, which its log says, and checks that did not end in the time of the project.
+When several checks did not pass, one that refused the work is named before one that the forge ended
+or that could tell nothing. A detail that is cut keeps its first line, which names the check and where
+to see it, and its end.
 
 ## A pull request as the record of a change
 

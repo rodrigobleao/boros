@@ -13,9 +13,10 @@ export interface RemoteChecks {
    * way a gate does: passed, or the name of a check that refused the work and what is known of
    * why. A check whose name is longer than a gate name holds is named by its start, with the mark
    * of a cut, and the detail says its name whole. A commit that nothing judged is not refused:
-   * when no check was started for it, or the forge ended one before it judged the work and runs
-   * it no more, the question fails. Asked again about the same commit, as after a crash, it
-   * starts nothing over and answers the same.
+   * when no check was started for it, the forge ended one before it judged the work and runs it
+   * no more, or one ran and said that it could tell nothing about the change, the question fails.
+   * Asked again about the same commit, as after a crash, it starts nothing over and answers the
+   * same.
    */
   judge(project: ProjectConfig, commit: CommitId): Promise<GateOutcome>;
 }
