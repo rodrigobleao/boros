@@ -102,7 +102,8 @@ const DEFAULT_RULES: z.infer<typeof RuleSchema>[] = [
 /**
  * What decides how a change is checked, or tells an agent how to work, in any repository whatever
  * its language: the pipelines and the hooks, the files that hold the commands of a project, the
- * configuration of the tools that check, and the guides for agents.
+ * configuration of the tools that check, the settings of the gates, what tells git which files are
+ * text, and the guides and texts for agents.
  */
 const DEFAULT_JUDGE_PATHS = [
   ".github/**",
@@ -141,6 +142,8 @@ const DEFAULT_JUDGE_PATHS = [
   "codecov.y*ml",
   ".coveragerc",
   "sonar-project.properties",
+  "mutation.json",
+  ".gitattributes",
   "AGENTS.md",
   "CLAUDE.md",
   "GEMINI.md",
@@ -148,6 +151,7 @@ const DEFAULT_JUDGE_PATHS = [
   ".codex/**",
   ".cursor/**",
   ".cursorrules",
+  "packages/cli/skills/**",
 ];
 
 /** Where tests live, by the names that the usual tools look for. */

@@ -107,6 +107,17 @@ describe("a change that touches what judges it", () => {
     expect(assess({ paths: [path], lines: 1 }, risk).judges).toEqual({ checks: [path], tests: [] });
   });
 
+  it.each(["mutation.json", "packages/cli/skills/review.md", ".gitattributes"])(
+    "takes %s, which sets what the gates and the agents read, for a judge of the change",
+    (path) => {
+      expect(assess({ paths: [path], lines: 1 }, risk)).toEqual({
+        tier: "T2",
+        because: `${path} decides how a change is judged.`,
+        judges: { checks: [path], tests: [] },
+      });
+    },
+  );
+
   it("does not take the guide for agents for text that nobody runs", () => {
     expect(assess({ paths: ["docs/guide.md"], lines: 5 }, risk)).toEqual({
       tier: "T0",
