@@ -15,7 +15,7 @@ description: How to write a test here that the mutation gate accepts and that fa
   so a wrong helper passes on both sides.
 - Test where the code is called: `decide`, `runUntilIdle`, the suite of a port. `revisitStopped` was right
   alone, and its caller ran it only when nothing was under way.
-- Assert the words boros writes, never those of zod, Node or SQLite.
+- Assert whole the sentences boros writes, never those of zod, Node or SQLite.
 - Wait for a condition with `until`, never for an amount of time.
 - When a gate refuses, read what it printed (the brief holds its end), then run alone the part of it that
   runs here (`AGENTS.md`, In a sandbox) before you change code.
@@ -60,8 +60,10 @@ test can call it.
 A table of literal rows, as in `packages/kernel/src/shared/glob.test.ts`, is the preferred shape. An oracle
 shares no code with what it checks. A fixture is made by the schema of the thing, and a case the schema
 refuses is not reached by spreading past the schema: if the code has a branch for it, the type is too loose.
-To assert a message of a dependency, assert the start that boros wrote and let the rest be any text. Do not
-assert the sentences of a text file the program only loads: assert that it loads the right file.
+To assert a message that holds words of a dependency, assert whole each sentence that boros wrote in it,
+and let only the words of the dependency be any text: a text cut short is a wrong change the gate tries,
+and a test of its start lets it through. Do not assert the sentences of a text file the program only
+loads: assert that it loads the right file.
 
 ### State a property, and see the walk reach it
 
