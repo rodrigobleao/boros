@@ -47,7 +47,7 @@ Entering the trunk (`#1842`).
 
 The reach to the forge (`#2032`).
 
-- The parsed project is one of two shapes: a project that names none of `issues`, `checks` and `pullRequests`, or one whose `remote.credentials` is there; the three refinements (`project.ts:281`) become that type.
+- The parsed project is one of two shapes: a project that names none of `issues`, `checks` and `pullRequests`, or one whose `remote.credentials` is there; the three refinements (`project.ts:268`) become that type.
 - No key of the project file moves or changes its name, and no key moves inside the parsed project.
 - `reachOf` in `token.ts`, beside `tokenFrom`, is the one function that makes a `Reach`, and it takes a project of the second shape.
 - The four places that ask again use it: `github-issues.ts:149`, `pull-requests.ts:123`, `checks.ts:150`, and `of` in `checkup.ts`.
@@ -78,7 +78,7 @@ The scanner (`#2113`).
 | A batch that enters together, with bisection           | Not taken now                                                                      | Entering is about a ninth of the time of a stream (11.9%), the rounds of different streams run side by side, and none of 18 rounds after a move of the trunk refused the work                                                                      | measurement of the log                                            | cheap to add, costly to build               |
 | One word that lets a group of parked changes in        | Not in `#1842`                                                                     | It changes how much the owner types, not how often he is needed; it is a command of the kernel, and a unit of its own                                                                                                                              | judgment                                                          | cheap                                       |
 | Where the scanner runs                                 | Everywhere `verify` runs                                                           | A push straight to the trunk is the one push that a habit cannot stop, and a job with no condition has none to get wrong                                                                                                                           | `verify.yml:9`                                                    | cheap                                       |
-| The parsed project                                     | A union of two shapes; the keys stay                                               | The reference file of `#1937` holds the keys of the file, and whoever reads `project.checks` today reads it tomorrow                                                                                                                               | `project.ts:281-295`                                              | cheap                                       |
+| The parsed project                                     | A union of two shapes; the keys stay                                               | The reference file of `#1937` holds the keys of the file, and whoever reads `project.checks` today reads it tomorrow                                                                                                                               | `project.ts:268-282`                                              | cheap                                       |
 
 ## What each unit leaves alone
 

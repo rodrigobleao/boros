@@ -100,7 +100,7 @@ The sentences, word for word.
 - `#1966` changes no description and no value: what is asked and what parses stay the same.
 - `#2112` removes one default; every use case and every smoke file already says `access`, and what is left is in tests.
 - `#1968` changes what a reviewer is shown, not what a planner may write (`MAX_INSTRUCTIONS_CHARS` stays), and keeps the second sentence of `READERS` (`plan-brief.ts:25`) true in the same change.
-- `#1969` adds one key, to a `project.ts` that holds 297 lines.
+- `#1969` adds one key, to a `project.ts` that holds 284 lines.
 - A key in what a gate printed is `docs/design/exits.md`; what a run goes on from (`continues`, then `earlier`) is `docs/design/stream-state.md`; a text loaded by a gate name or a key of the project file is `#2105`; a sixth step text is `#1916`.
 
 ## Out

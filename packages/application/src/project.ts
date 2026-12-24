@@ -8,6 +8,7 @@ import {
 import { z } from "zod";
 import { GeneratedSchema } from "./generated.ts";
 import { ImproveSchema } from "./improve.ts";
+import { NoticesSchema, VARIABLE_NAME } from "./project-notices.ts";
 
 /** A gate is a command and its arguments. It is run as given, never through a shell. */
 const MAX_COMMAND_PARTS = 32;
@@ -49,8 +50,7 @@ const REMOTE_ADDRESS =
   /^(?:https:\/\/[^@\s/]+\/[^\s]+|ssh:\/\/[^\s]+|[A-Za-z0-9_][A-Za-z0-9_.-]*@[A-Za-z0-9.-]+:[^\s]+|file:\/\/\/[^\s]+|\/[^\s]+)$/;
 const MAX_ADDRESS_CHARS = 1_000;
 
-/** A variable is a name as a shell accepts it, and a value short enough to be a path or a flag. */
-const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** The value of a variable is short enough to be a path or a flag. */
 const MAX_VARIABLE_CHARS = 2_000;
 const MAX_VARIABLES = 50;
 
@@ -160,7 +160,7 @@ export const ProjectConfigSchema = z
     id: ProjectIdSchema,
     organization: OrganizationIdSchema,
     repository: z.string().min(1),
-    trunk: z.string().min(1).default(DEFAULT_TRUNK),
+    trunk: z.string().regex(BRANCH_NAME).max(MAX_BRANCH_CHARS).default(DEFAULT_TRUNK),
     /**
      * Where the project is kept besides the repository that boros owns, when it is: the address as
      * git takes it, and the branch that is the trunk there, which has the name of the trunk when
@@ -203,20 +203,7 @@ export const ProjectConfigSchema = z
       .record(z.string().regex(VARIABLE_NAME), z.string().max(MAX_VARIABLE_CHARS))
       .refine((variables) => Object.keys(variables).length <= MAX_VARIABLES)
       .default({}),
-    /**
-     * Where to tell that a stream of the project is over. `format` says what the address takes:
-     * `boros`, the default, is the notice as a JSON document; `chat` is a message of one field of
-     * text, as the incoming webhooks of chat tools take, that ends with the id of the notice.
-     * `secretVariable` names a variable of the environment of boros whose value signs each notice,
-     * whatever its form. The secret itself is never written here.
-     */
-    notices: z
-      .strictObject({
-        url: z.url(),
-        secretVariable: z.string().regex(VARIABLE_NAME).optional(),
-        format: z.enum(["boros", "chat"]).default("boros"),
-      })
-      .optional(),
+    notices: NoticesSchema.optional(),
     /**
      * Asks for a map of the project to be given to whoever plans a request of it: what the project
      * holds and where, made by a program at the moment of planning, so that the planner reads less
