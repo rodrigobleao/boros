@@ -142,6 +142,7 @@ describe("the document of the API", () => {
         "merged",
         "mergedOverHours",
         "policy",
+        "troubles",
       ]),
     );
   });

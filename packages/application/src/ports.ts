@@ -9,6 +9,7 @@ import type {
   GateOutcome,
   Instant,
   IntegrationOutcome,
+  KeptTrouble,
   OrganizationId,
   Policy,
   ProjectId,
@@ -135,10 +136,26 @@ export interface WorkTransaction {
   eventsAfter(origin: Origin, after: Cursor, limit: number): Awaitable<PlacedEvent[]>;
   /** The cursor of the last event that was recorded, of any project. The start of the log when there is none. */
   lastCursor(): Awaitable<Cursor>;
+  /**
+   * The troubles that are kept, the one told first first, and of those told first at the same
+   * instant, by what they are about and then by their words. They are no part of the log: what
+   * goes wrong and stops no work is told by no event, and they are kept so that a boros that starts
+   * again still shows them.
+   */
+  troubles(): Awaitable<KeptTrouble[]>;
+  /**
+   * Keeps these troubles, all of them about `about`, in place of those that were kept about it:
+   * none leaves nothing of it. Troubles of anything else stay as they were. Refuses a trouble about
+   * anything else. Repeated, it leaves the same troubles.
+   */
+  keepTroubles(about: string, troubles: readonly KeptTrouble[]): Awaitable<void>;
+  /** Forgets the troubles last told before `before`, of whatever they are about. Repeated, it forgets nothing more. */
+  forgetTroubles(before: Instant): Awaitable<void>;
 }
 
 /**
- * The store of the work: commands received, the log of events and the effects to carry out.
+ * The store of the work: commands received, the log of events, the effects to carry out and the
+ * troubles that are open.
  * Everything the application writes in one transaction is recorded together or not at all, and one
  * transaction never sees another half done: each one waits for the one before.
  */

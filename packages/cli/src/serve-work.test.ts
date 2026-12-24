@@ -20,7 +20,7 @@ import {
 } from "@boros/application/testing";
 import { InstantSchema, StreamIdSchema } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CLOCK } from "./compose.ts";
+import { CLOCK } from "./clock.ts";
 import { LOCK_FILE } from "./constants.ts";
 import { type Serving, serve } from "./serve.ts";
 import { TroublesSaidOnce } from "./troubles.ts";

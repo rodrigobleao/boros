@@ -44,7 +44,8 @@ const NOT_COUNTED: ReadonlySet<string> = new Set<Call>([
   "underWay.list",
   // Lists what is asked. Saying there that a request was taken is another call, and is counted.
   "inbox.waiting",
-  // Says a line on the error output of the process, at once. A later process finds nothing changed by it.
+  // Says a line on the error output, and keeps what is wrong in one transaction of its own, which
+  // holds all of it or nothing. The next pass tells the same thing again, and it is kept then.
   "troubles.tell",
 ]);
 

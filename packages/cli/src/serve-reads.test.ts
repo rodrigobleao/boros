@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { mintToken } from "@boros/api";
-import { ServiceSchema } from "@boros/application";
+import { recordTelling, ServiceSchema } from "@boros/application";
 import { handClock, TEST_PROJECT, testApplication } from "@boros/application/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RequestSchema, submit } from "./commands.ts";
@@ -42,7 +42,26 @@ describe("a boros that serves", () => {
       commit: COMMIT,
       servingSince: START_MS,
       at: START_MS + 500,
+      troubles: [],
     });
+  });
+
+  it("says the troubles that are open where it works, as they were told", async () => {
+    const clock = handClock(START_MS);
+    const app = testApplication({ clock });
+    serving = await serve(app, dataDir, access, "127.0.0.1:0");
+    await recordTelling(app, "the quota of claude", ["Claude Code is not signed in."]);
+    clock.advance(500);
+
+    const answered = await fetch(`${serving.url}/v1/service`, { headers: authorized });
+    expect(ServiceSchema.parse(await answered.json()).troubles).toEqual([
+      {
+        about: "the quota of claude",
+        words: "Claude Code is not signed in.",
+        firstTold: START_MS,
+        lastTold: START_MS,
+      },
+    ]);
   });
 
   it("carries on its feed what a command of a terminal recorded, and ends at once with a feed open", async () => {

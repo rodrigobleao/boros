@@ -3,17 +3,17 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Application, Clock, ProjectConfig, UnderWay, Work } from "@boros/application";
+import type { Application, ProjectConfig, UnderWay, Work } from "@boros/application";
 import { BuiltinCodeMap } from "@boros/code-map-builtin";
 import { checkContainer, containerFor } from "@boros/container-docker";
 import { CommandGates } from "@boros/gates-command";
 import { nodeJob } from "@boros/jobs";
-import { InstantSchema } from "@boros/kernel";
 import { WebhookNotifier } from "@boros/notices-webhook";
 import { ProcessRuntime } from "@boros/runtime-process";
 import { sandboxFor } from "@boros/sandbox-srt";
 import { SqliteStore } from "@boros/store-sqlite";
 import { GitWorkspaces } from "@boros/workspace-git";
+import { CLOCK } from "./clock.ts";
 import { DATABASE_FILE, EVIDENCE_FOLDER, RUNS_FOLDER, WORKSPACES_FOLDER } from "./constants.ts";
 import { partsOf } from "./doctor-parts.ts";
 import { withGitHub } from "./issues.ts";
@@ -25,7 +25,7 @@ import {
   readableOnThisMachine,
   type Settings,
 } from "./settings.ts";
-import { TroublesSaidOnce } from "./troubles.ts";
+import { closedAfterTroubles, TroublesSaidOnce } from "./troubles.ts";
 
 /** The entry point of the process that carries out one run. */
 const RUNNER_MAIN = fileURLToPath(new URL("./runner-main.ts", import.meta.url));
@@ -55,9 +55,6 @@ export type Installation = {
   readonly settings?: Settings;
 };
 
-/** The clock of the machine: the one place of boros that reads the time. */
-export const CLOCK: Clock = { now: () => InstantSchema.parse(Date.now()) };
-
 /**
  * Builds the application with real adapters. This is the only place that knows which adapter
  * stands behind each port.
@@ -82,10 +79,12 @@ export function compose({ dataDir, project, others, settings }: Installation): A
   // A project that names a container has its gates run in it, whatever holds the gates of the others.
   const inContainer = { check: checkContainer, wrap: containerFor };
   const gates = new CommandGates(join(dataDir, EVIDENCE_FOLDER), { ...held, inContainer });
-  // One for all: the troubles of the issues are said on the error output with the others, each once.
-  const troubles = new TroublesSaidOnce();
+  const store = new SqliteStore(join(dataDir, DATABASE_FILE));
+  // One for all: the troubles of the issues are said on the error output with the others, each once,
+  // and kept in the store with them until they are over.
+  const troubles = new TroublesSaidOnce(undefined, { store, clock: CLOCK, policy });
   return {
-    store: new SqliteStore(join(dataDir, DATABASE_FILE)),
+    store: closedAfterTroubles(store, troubles),
     clock: CLOCK,
     ids: { next: () => randomUUID() },
     policy,
