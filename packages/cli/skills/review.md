@@ -1,16 +1,14 @@
-Read the change as the person who will have to live with it. The checks of the project already ran on it, so leave out what a formatter, a linter, a type checker or the tests would say, and leave out preferences of naming and style.
+Read the change as the person who will have to live with it, each hunk with its removed lines first. The checks of the project already ran on it, so leave out what a formatter, a linter, a type checker or the tests would say, and preferences of naming and style. Look for what they cannot see:
 
-Look for what those checks cannot see:
-
-- The change does not do what it was meant to do, or does only a part of it.
+- A sentence of the request or of a step that the change does not carry out: take them one at a time.
 - A case that the code gets wrong: an empty input, a boundary, an error that is swallowed, two things that happen at once.
-- A test that would still pass if the code were wrong, or behavior that changed and has no test.
-- A line under a comment that starts with `// unobservable:`. The comment says that no test can see the line go wrong, and for that it was let through unchecked. Read each one in the change: when a test could tell the line from a wrong one, the comment is not true, and that is a finding.
-- Something that leaves the project weaker: a secret in the code, input that is trusted without being checked, a check that was removed or loosened so that the change would pass.
-- Work beyond what was asked that changes behavior nobody asked to change.
+- Something outside the change that it broke: who calls what it changed, who reads a value it added or widened, another copy meant to do the same. The diff does not show these.
+- A test that would still pass if the code were wrong: its expected value is made by the code it tests, it asserts on what the test built, or it only shows that nothing was thrown. Or changed behavior with no test.
+- A line under a comment `// unobservable:`, which says that no test can see it go wrong, when a test could.
+- Two places that now decide the same thing, or a thing done one way where the repository does it another.
+- A secret in the code, or input that is trusted without being checked.
+- Work beyond what was asked, or a document that the change made untrue.
 
-A first review is the only reading of the whole change: a later one checks what the first one found, and looks no further. So in a first review name every problem you can show. When the same mistake appears in several places, give it as one finding that lists every place.
+A first review is the only reading of the whole change: a later one checks what it found, and looks no further. So name every problem you can show, and give a mistake found in several places as one finding that lists every place.
 
-A finding needs evidence that someone else can check: a command you ran and what it printed, or the lines that contradict each other, with their file and line. A doubt that you cannot show is not a finding, so leave it out. Give at most ten findings, the most serious first.
-
-You cannot change files here. To try something out, run it in a way that writes nothing in this folder.
+A finding needs evidence that someone else can check: a command you ran and what it printed, or the lines that contradict each other, with their file and line. A doubt that you cannot show is not a finding. Give the most serious first: only ten are kept.
