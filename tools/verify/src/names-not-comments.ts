@@ -59,6 +59,7 @@ export function namesNotCommentsFindings(
     ...functionSizeListFindings(
       readTextOfRepositoryFile(repository, BIOME_CONFIGURATION_PATH),
       sweptPathPrefixes,
+      PLANNED_SWEEP_ORDER,
     ),
     ...findingsOfSweptCode(repository, sweptPathPrefixes),
   ];

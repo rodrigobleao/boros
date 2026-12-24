@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -16,14 +16,7 @@ const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
   "docs/adr/0001-a-decision.md": "# 0001. A decision\n",
   "docs/parity/capabilities.yaml":
     "capabilities:\n  - id: one\n    capability: one thing\n    status: kept\n",
-  "biome.json": JSON.stringify({
-    overrides: [
-      {
-        includes: ["!**/*.test.ts", "!**/testing/**"],
-        linter: { rules: { complexity: { noExcessiveLinesPerFunction: "error" } } },
-      },
-    ],
-  }),
+  "biome.json": readFileSync(join(ROOT_OF_THIS_REPOSITORY, "biome.json"), "utf8"),
   "packages/kernel/src/ids.test.ts":
     "export const one = 1;\n// @ts-expect-error\nexport const two: number = 'two';\n",
 };

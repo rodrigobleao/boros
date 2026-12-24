@@ -81,7 +81,7 @@ describe("the list of what was swept", () => {
         where: "tools/verify/src/checks/swept.ts",
         problem:
           "The enrolled prefix tools/verify is not in the planned order of the sweep, so it may hold no file.",
-        fix: "Enrol a prefix exactly as PLANNED_SWEEP_ORDER writes it, and add a new package to that order first.",
+        fix: "Enrol a prefix by marking its block of SWEEP_OF_EACH_PLANNED_PREFIX swept: true, and give a new package a block of its own first.",
       },
     ]);
   });
