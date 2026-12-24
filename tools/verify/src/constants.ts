@@ -20,6 +20,7 @@ export const DECISION_RECORD_NAME = /^\d{4}-[a-z0-9]+(?:-[a-z0-9]+)*\.md$/;
 
 export const EXIT_OK = 0;
 export const EXIT_FINDINGS = 1;
+export const EXIT_USAGE = 2;
 
 /** Any exit but zero stops the commands chained after the guard of a run. */
 export const EXIT_INSIDE_A_RUN = 1;

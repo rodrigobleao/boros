@@ -9,6 +9,7 @@ import { KEPT_LOG_DIR } from "./constants.ts";
 const COMMAND_OF_THE_RULES = join(import.meta.dirname, "cli.ts");
 const ROOT_OF_THIS_REPOSITORY = join(import.meta.dirname, "..", "..", "..");
 const EXIT_OF_BROKEN_RULES = 1;
+const EXIT_OF_WRONG_USE = 2;
 
 const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
   "AGENTS.md": "# Working in this repository\n",
@@ -17,6 +18,7 @@ const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
   "docs/parity/capabilities.yaml":
     "capabilities:\n  - id: one\n    capability: one thing\n    status: kept\n",
   "biome.json": readFileSync(join(ROOT_OF_THIS_REPOSITORY, "biome.json"), "utf8"),
+  "packages/kernel/src/commented.ts": "// a comment in code that was not swept\nexport const three = 3;\n",
   "packages/kernel/src/ids.test.ts":
     "export const one = 1;\n// @ts-expect-error\nexport const two: number = 'two';\n",
 };
@@ -130,4 +132,30 @@ describe("the command of the repository rules", () => {
       `${RECORDED_LINE}  boros/kept-log\n  The change edits a recorded line of the kept log.`,
     );
   });
+
+  it("holds a file to the rule of names and no comments as if it were enrolled, when asked", () => {
+    const rules = spawnSync(
+      process.execPath,
+      [COMMAND_OF_THE_RULES, "--as-if-swept", "packages/kernel/src/commented.ts"],
+      { cwd: fixture, encoding: "utf8" },
+    );
+
+    expect(rules.stdout).toBe("Repository rules: 2 broken.\n");
+    expect(rules.stderr).toContain("packages/kernel/src/commented.ts:1  boros/no-comment\n");
+    expect(rules.status).toBe(EXIT_OF_BROKEN_RULES);
+  });
+
+  it.each([[["--as-if-swept"]], [["--swept", "packages/kernel/src/commented.ts"]]])(
+    "is refused with its usage when its arguments are %j",
+    (commandArguments) => {
+      const rules = spawnSync(process.execPath, [COMMAND_OF_THE_RULES, ...commandArguments], {
+        cwd: fixture,
+        encoding: "utf8",
+      });
+
+      expect(rules.stdout).toBe("");
+      expect(rules.stderr).toMatch(/^Usage: pnpm rules \[--as-if-swept <prefix or file>\.\.\.\]\n/);
+      expect(rules.status).toBe(EXIT_OF_WRONG_USE);
+    },
+  );
 });

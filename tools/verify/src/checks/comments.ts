@@ -21,6 +21,10 @@ function isCommentReadByProgram(commentText: string, path: string): boolean {
   );
 }
 
+export function isCommentKeptInSweptCode(commentText: string, path: string): boolean {
+  return commentText.startsWith(WHY_LINE_OPENING) || isCommentReadByProgram(commentText, path);
+}
+
 export function commentFindings(file: ParsedSourceFile): Finding[] {
   return scanTokensKeepingComments(file)
     .filter(isCommentToken)
@@ -28,8 +32,7 @@ export function commentFindings(file: ParsedSourceFile): Finding[] {
       text: file.text.slice(token.start, token.end),
       line: lineOfPosition(file.text, token.start),
     }))
-    .filter((comment) => !comment.text.startsWith(WHY_LINE_OPENING))
-    .filter((comment) => !isCommentReadByProgram(comment.text, file.path))
+    .filter((comment) => !isCommentKeptInSweptCode(comment.text, file.path))
     .map((comment) => ({
       rule: "boros/no-comment",
       where: `${file.path}:${comment.line}`,
