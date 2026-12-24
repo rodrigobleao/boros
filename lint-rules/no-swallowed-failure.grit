@@ -1,0 +1,4 @@
+JsCatchClause() as $clause where {
+  $clause <: r"(?s)^catch\s*(?:\([^)]*\))?\s*\{\s*\}$",
+  register_diagnostic(span=$clause, message="boros/no-swallowed-failure: this catch throws the failure away, and nothing can tell that it happened. Return a value that names what happened, so that the caller and a test can see it, or let the failure go up.", severity="error")
+}

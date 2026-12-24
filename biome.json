@@ -12,7 +12,8 @@
     "./lint-rules/no-loose-number.grit",
     "./lint-rules/no-type-assertion.grit",
     "./lint-rules/no-ambient-randomness.grit",
-    "./lint-rules/no-clock-bound.grit"
+    "./lint-rules/no-clock-bound.grit",
+    "./lint-rules/no-swallowed-failure.grit"
   ],
   "formatter": {
     "enabled": true,
