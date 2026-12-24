@@ -4,12 +4,16 @@ import { progressOf, type StreamState } from "./state.ts";
 /** What becomes of a stream when its gates answer: they pass, they refuse, or they are asked again. */
 
 /**
- * The gates of a step that fail say what the next run has to answer. The gates of a stream that was
- * rebased say nothing to a run: that stream is not repaired here.
+ * The gates that fail say what the next run has to answer. Those of a stream that was rebased say
+ * that the trunk moved under the work, so that a stream parked from there keeps what was wrong.
  */
 export function afterGatesFailed(state: StreamState, event: EventOf<"GatesFailed">): StreamState {
-  if (event.purpose === "integration") return from(state, "reverifying", event, (reverifying) => reverifying);
-  const feedback = { kind: "gate_failed", gate: event.gate, detail: event.detail } as const;
+  const { gate, detail } = event;
+  if (event.purpose === "integration") {
+    const feedback = { kind: "broken_after_rebase", gate, detail } as const;
+    return from(state, "reverifying", event, (reverifying) => ({ ...reverifying, feedback }));
+  }
+  const feedback = { kind: "gate_failed", gate, detail } as const;
   return from(state, "verifying", event, (verifying) => ({ ...verifying, feedback }));
 }
 

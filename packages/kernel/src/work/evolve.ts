@@ -10,6 +10,7 @@ import {
   afterWorkStopped,
 } from "./evolve-steering.ts";
 import { FIRST_ATTEMPT, FIRST_STEP, NOTHING_ASKED } from "./plan.ts";
+import type { Feedback } from "./run.ts";
 import { isInFlight, type Progress, progressOf, type StreamState } from "./state.ts";
 
 type RunEnded = EventOf<"RunSucceeded" | "RunFailed" | "RunPostponed">;
@@ -90,16 +91,21 @@ function afterReview(state: StreamState, event: ReviewEnded): StreamState {
   });
 }
 
+/** The failures that put a committed change on top of a trunk that moved: what comes of them, nobody read yet. */
+const ON_A_MOVED_TRUNK: ReadonlySet<Feedback["kind"]> = new Set(["conflict", "broken_after_rebase"]);
+
 /**
  * Another run of the step is granted: after a failed run, a failed gate, a review that found
- * problems, or a trunk that took the same lines first. What comes of that last one is a change that
- * nobody read yet, so it is read with all the rounds of the policy. A run that starts clean picks up
- * no session, and a contender is not even told what was wrong: its attempt is its own.
+ * problems, a trunk that took the same lines first, or a trunk that moved under the work and whose
+ * gates refused it there. What comes of those last two is a change that nobody read yet, so it is
+ * read with all the rounds of the policy. A run that starts clean picks up no session, and a
+ * contender is not even told what was wrong: its attempt is its own.
  */
 function afterRetryGranted(state: StreamState, event: EventOf<"StepRetryGranted">): StreamState {
   const worked = isIn(state, "running") || isIn(state, "verifying") || isIn(state, "reviewing");
   const judged = worked || isIn(state, "diagnosing");
-  if (!judged && !isIn(state, "integrating")) return inconsistent(state, event);
+  const offered = isIn(state, "integrating") || isIn(state, "reverifying");
+  if (!judged && !offered) return inconsistent(state, event);
   return {
     ...progressOf(state),
     status: "ready",
@@ -111,7 +117,7 @@ function afterRetryGranted(state: StreamState, event: EventOf<"StepRetryGranted"
     rescued: state.rescued || event.rescue,
     contender: event.contender ?? state.contender,
     startsClean: event.clean,
-    reviewRound: event.feedback.kind === "conflict" ? 0 : state.reviewRound,
+    reviewRound: ON_A_MOVED_TRUNK.has(event.feedback.kind) ? 0 : state.reviewRound,
     hold: undefined,
   };
 }

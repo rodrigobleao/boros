@@ -198,8 +198,12 @@ export const StreamEventSchema = z.discriminatedUnion("type", [
     session: SessionRefSchema.optional(),
   }),
   z.object({ type: z.literal("StreamParked"), reason: ParkReasonSchema, detail: SummarySchema }),
-  /** A parked stream was taken up again, from where it stopped. */
-  z.object({ type: z.literal("StreamResumed") }),
+  /**
+   * A parked stream was taken up again, from where it stopped. `repair` says that its work, which its
+   * gates refused once it was put on top of the trunk, goes to a run. A log written before boros
+   * repaired such work does not say it, and that stream went back to its gates with the same commit.
+   */
+  z.object({ type: z.literal("StreamResumed"), repair: z.literal(true).optional() }),
   /** Whoever answers for the work let this commit into the trunk afterwards: its tier is above what its request lets in. */
   z.object({ type: z.literal("StreamAuthorized"), head: CommitIdSchema }),
   /**

@@ -14,10 +14,11 @@ for a change that a review sent back.
 
 - **One function of the kernel says what comes next after a failure**, and every failure goes through
   it: a run that gave up, a gate that refused, a review that sent the change back, a trunk that took
-  the same lines first. The order is fixed and no model chooses it: the same hands again, a diagnosis,
-  the rescue, each contender, a new plan of what is left, the park. A rung that the policy does not
-  name is skipped. Each rung leaves a mark in the state of the stream, so none is taken twice for a
-  step until the stream is planned again or taken up again.
+  the same lines first, a trunk that moved under the work and broke it. The order is fixed and no
+  model chooses it: the same hands again, a diagnosis, the rescue, each contender, a new plan of what
+  is left, the park. A rung that the policy does not name is skipped. Each rung leaves a mark in the
+  state of the stream, so none is taken twice for a step until the stream is planned again or taken
+  up again.
 - **A diagnosis reads and writes nothing.** The route named for it reads the workspace as the last
   attempt left it, with no tool that writes. It is told the step, how each attempt ended and the last
   failure, and answers with a cause, what shows it and an advice, each held to a size. It is an event
@@ -39,7 +40,8 @@ for a change that a review sent back.
 - **A change that is committed is repaired where it is.** Once every step of a stream was sealed, a
   failure leaves a commit to repair, and starting its step again would throw away work that passed.
   Such a stream has its tries and the rescue, which goes on from the commit with what the reviews
-  found. The bound of record 0014 on a change that a reviewer keeps refusing does not change.
+  found, or with what the gates said once the work was put on top of a trunk that moved under it.
+  The bound of record 0014 on a change that a reviewer keeps refusing does not change.
 - **Each rung is counted.** The report says how many steps reached each rung and how many it finished.
 
 ## Consequences

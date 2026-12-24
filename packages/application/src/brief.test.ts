@@ -78,6 +78,28 @@ describe("the brief of a run", () => {
     expect(followUp).toContain("End with your report");
   });
 
+  it("tells an agent, word for word, that the trunk moved under the work and which check refused it on top", async () => {
+    const feedback = {
+      kind: "broken_after_rebase",
+      gate: "tests",
+      detail: "search.test.ts: 1 failed",
+    } as const;
+    const moved = (whose: string) =>
+      `${whose} of this request was done, checked and read. Then the trunk took other work and moved under it, and ${whose.toLowerCase()} was put on top of the trunk as it is now, with no clash of lines. There the check tests refused it. The end of what the check printed:\nsearch.test.ts: 1 failed\nIt is in this folder, on top of the trunk. Make the work pass the checks on top of the trunk as it is now, and keep what the trunk did.`;
+    const { opening, followUp } = briefOf({
+      ...step,
+      continues: { interrupted: false, feedback, session: "s-1" },
+    });
+
+    // An agent that does not pick the session up reads it in the opening, after how to work.
+    expect(opening).toContain(
+      `Leave your changes uncommitted.\n\n${moved("The work")}\n\nEnd with your report`,
+    );
+    // The same hands, in their session, are told it as their own work.
+    expect(followUp?.startsWith(`${moved("Your work")}\n\nEnd with your report`)).toBe(true);
+    expect(followUp).not.toContain("The goal of the whole work");
+  });
+
   it("passes on what a run that gave up said", async () => {
     const feedback = { kind: "run_failed", why: "The schema file is missing." } as const;
     const { opening, followUp } = briefOf({ ...step, continues: { interrupted: false, feedback } });

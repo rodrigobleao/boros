@@ -134,11 +134,13 @@ describe("a check that the project says is certain of its answer", () => {
     expect(runs).toHaveLength(1);
   });
 
-  it("is believed at once on a stream that was rebased too, and the stream waits", async () => {
-    const { app, kinds } = await delivered([2], allRead, true, withACertainCheck(REFUSAL.gate));
+  it("is believed at once on a stream that was rebased too, and the stream goes back to the agent", async () => {
+    const { app, kinds, runs } = await delivered([2], allRead, true, withACertainCheck(REFUSAL.gate));
 
-    expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "broken_after_rebase" });
+    expect((await statusOf(app, stream)).status).toBe("merged");
     expect(kinds).not.toContain("GatesAskedAgain");
+    expect(kinds.filter((kind) => kind === "GatesFailed")).toHaveLength(1);
+    expect(runs).toHaveLength(2);
   });
 });
 
@@ -164,10 +166,40 @@ describe("a stream that was rebased, and that a check refuses once on its new ba
     expect(kinds).not.toContain("StreamParked");
   });
 
-  it("is parked when the check refuses it again", async () => {
-    const { app, kinds } = await delivered([2, 3], allRead, true);
+  it("is repaired where it is when the check refuses it again, by the same hands told that the trunk moved", async () => {
+    const { app, events, kinds, runs } = await delivered([2, 3], allRead, true);
 
-    expect(await statusOf(app, stream)).toMatchObject({ status: "parked", reason: "broken_after_rebase" });
+    expect((await statusOf(app, stream)).status).toBe("merged");
     expect(kinds.filter((kind) => kind === "GatesFailed")).toHaveLength(1);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "StepRetryGranted",
+        attempt: 2,
+        feedback: { kind: "broken_after_rebase", gate: REFUSAL.gate, detail: REFUSAL.detail },
+        rescue: false,
+        clean: false,
+      }),
+    );
+    // The branch is at the rebased commit already: the run goes on from it, and nothing is put on top again.
+    expect(app.world.opened).toContain(`reopen ${stream}`);
+    expect(app.world.opened).not.toContain(`replant ${stream}`);
+    expect(runs).toHaveLength(2);
+    const again = runs[1]?.brief;
+    expect(again?.opening).toContain("Then the trunk took other work and moved under it");
+    expect(again?.opening).toContain(
+      `There the check tests refused it. The end of what the check printed:\n${REFUSAL.detail}`,
+    );
+  });
+
+  it("is parked as broken after a rebase when it has no try left, and never enters the trunk", async () => {
+    const once = PolicySchema.parse({ ...allRead, maxAttemptsPerStep: 1 });
+    const { app, runs } = await delivered([2, 3], once, true);
+
+    expect(await statusOf(app, stream)).toMatchObject({
+      status: "parked",
+      reason: "broken_after_rebase",
+      detail: "The gate tests refused the stream once it was put on top of the trunk.",
+    });
+    expect(runs).toHaveLength(1);
   });
 });

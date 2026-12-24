@@ -37,8 +37,9 @@ const REFUSAL = { kind: "failed", gate: "tests", detail: "1 failed", certain: tr
 
 /**
  * What a stream is told when nothing ever works: its runs give up or their work is refused, its
- * reviews find problems and the trunk took the same lines first. `luck` chooses among the ways to
- * fail, and whether a diagnosis and a new plan come at all. Nothing when the stream waits for nothing.
+ * reviews find problems, the trunk took the same lines first and its gates refuse it on top of the
+ * trunk. `luck` chooses among the ways to fail, and whether a diagnosis and a new plan come at all.
+ * Nothing when the stream waits for nothing.
  */
 function failing(state: StreamState, steps: Plan, luck: number): StreamCommand | undefined {
   const ask = askOf(state);
@@ -83,7 +84,12 @@ function untilOver(from: StreamState, steps: Plan, limits: Policy, lucks: readon
  * owner in the middle of a run, it goes on with what it had left: the rungs it took stay taken, and
  * the next one is the one after them.
  */
-const USED_UP: readonly ParkReason[] = ["attempts_exhausted", "budget_exhausted", "review_not_converging"];
+const USED_UP: readonly ParkReason[] = [
+  "attempts_exhausted",
+  "budget_exhausted",
+  "review_not_converging",
+  "broken_after_rebase",
+];
 
 /**
  * Whether an event of a turn gives the stream every rung anew: a new plan, or being taken up after
@@ -192,7 +198,7 @@ function before(
   tries: {
     readonly left: boolean;
     readonly attempt: number;
-    readonly reason: "attempts_exhausted" | "review_not_converging";
+    readonly reason: "attempts_exhausted" | "review_not_converging" | "broken_after_rebase";
   },
 ): StreamEvent[] {
   const canBeRescued = limits.routes.rescue !== undefined && !progress.rescued;
@@ -207,8 +213,29 @@ function before(
   ];
 }
 
+type Attempts = Parameters<typeof before>[4];
+
+/**
+ * What the rule of before would have decided after gates that refused for good: those of a step, or
+ * those of a stream put on top of a trunk that moved, which follow the same rule with a reason of
+ * their own. Nothing when the gates were asked again, or did not refuse.
+ */
+function gatesDecidedBefore(turn: Turn, limits: Policy, attempts: Attempts): StreamEvent[] | undefined {
+  const { before: state, command, events } = turn;
+  if (command.type !== "ReportGates" || command.outcome.kind !== "failed") return undefined;
+  if (events[0]?.type !== "GatesFailed") return undefined;
+  const { gate, detail } = command.outcome;
+  if (state.status === "verifying") {
+    return before(state, state.spentMicroUsd, limits, { kind: "gate_failed", gate, detail }, attempts);
+  }
+  if (state.status !== "reverifying") return undefined;
+  const broken = { kind: "broken_after_rebase", gate, detail } as const;
+  return before(state, state.spentMicroUsd, limits, broken, { ...attempts, reason: "broken_after_rebase" });
+}
+
 /** What the rule of before would have decided after the failure that a turn reports. Nothing when the turn reports none. */
-function decidedBefore({ before: state, command, events }: Turn, limits: Policy): StreamEvent[] | undefined {
+function decidedBefore(turn: Turn, limits: Policy): StreamEvent[] | undefined {
+  const { before: state, command, events } = turn;
   if (!("attempt" in state) || events.length === 0) return undefined;
   const attempts = {
     left: state.attempt < limits.maxAttemptsPerStep,
@@ -219,11 +246,7 @@ function decidedBefore({ before: state, command, events }: Turn, limits: Policy)
     const spent = state.spentMicroUsd + command.usage.costMicroUsd;
     return before(state, spent, limits, { kind: "run_failed", why: command.outcome.why }, attempts);
   }
-  if (command.type === "ReportGates" && command.outcome.kind === "failed" && state.status === "verifying") {
-    const { gate, detail } = command.outcome;
-    if (events[0]?.type !== "GatesFailed") return undefined;
-    return before(state, state.spentMicroUsd, limits, { kind: "gate_failed", gate, detail }, attempts);
-  }
+  if (command.type === "ReportGates") return gatesDecidedBefore(turn, limits, attempts);
   if (command.type === "ReportIntegration" && command.outcome.kind === "conflict") {
     return before(state, state.spentMicroUsd, limits, { kind: "conflict" }, attempts);
   }

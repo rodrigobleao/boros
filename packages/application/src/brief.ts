@@ -87,6 +87,21 @@ const SETTLE_EACH = [
   "Make each of those files right: keep what the trunk did and what this request asks for, and leave none of those lines behind. Then make the checks pass.",
 ].join("\n");
 
+/**
+ * What happened to work that was put on top of a trunk that moved under it, with no clash of lines,
+ * and that a check refused there, in the words of whose work it is: `the work` or `your work`.
+ */
+function brokenOnTop(feedback: Extract<Feedback, { kind: "broken_after_rebase" }>, whose: string): string {
+  return [
+    `${whose} of this request was done, checked and read. Then the trunk took other work and moved under it, and ${whose.toLowerCase()} was put on top of the trunk as it is now, with no clash of lines. There the check ${feedback.gate} refused it. The end of what the check printed:`,
+    feedback.detail,
+  ].join("\n");
+}
+
+/** What an agent does with work that the trunk moved under, once it is on top of it. */
+const PASS_ON_TOP =
+  "It is in this folder, on top of the trunk. Make the work pass the checks on top of the trunk as it is now, and keep what the trunk did.";
+
 /** What stopped the last attempt at a step, told to someone who does not go on from its work. */
 export function failureTold(feedback: Feedback): string {
   switch (feedback.kind) {
@@ -103,6 +118,8 @@ export function failureTold(feedback: Feedback): string {
       );
     case "conflict":
       return "The work of this step was done, and then the trunk took other work that changed the same lines.";
+    case "broken_after_rebase":
+      return brokenOnTop(feedback, "The work");
   }
 }
 
@@ -170,6 +187,8 @@ function refusedHere(feedback: Feedback): string {
       ].join("\n");
     case "conflict":
       return `The work of this request was done, checked and read, and then the trunk took other work that changed the same lines.\n${SETTLE_EACH}`;
+    case "broken_after_rebase":
+      return `${brokenOnTop(feedback, "The work")}\n${PASS_ON_TOP}`;
   }
 }
 
@@ -188,6 +207,8 @@ function refused(feedback: Feedback): string {
       return ["A review of your work found these problems:", listed(feedback.findings), FIX_EACH].join("\n");
     case "conflict":
       return `The trunk took other work that changed the same lines as yours.\n${SETTLE_EACH}`;
+    case "broken_after_rebase":
+      return `${brokenOnTop(feedback, "Your work")}\n${PASS_ON_TOP}`;
   }
 }
 

@@ -3,7 +3,7 @@ import { accept } from "../shared/result.ts";
 import type { Report } from "./commands.ts";
 import { type CommandOf, type Decision, reject, type StateIn } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
-import { resumed, spentBy, startsASession } from "./resume.ts";
+import { repairedOnTop, resumed, spentBy, startsASession } from "./resume.ts";
 import { isAtWork, isUnfinished, needsAuthorization, type StreamState } from "./state.ts";
 
 /**
@@ -69,11 +69,12 @@ export function onLastWord(state: StateIn<"stopping">, command: Report): Decisio
 export function onResume(state: StreamState, policy: Policy): Decision {
   if (state.status !== "parked") return reject(state, "unexpected_command");
   if (needsAuthorization(state)) return reject(state, "needs_authorization");
-  const next = resumed(state);
+  const repair = repairedOnTop(state);
+  const next = resumed(state, repair);
   if (startsASession(next) && spentBy(next) >= streamBudgetMicroUsd(policy)) {
     return reject(state, "budget_exhausted");
   }
-  return accept([{ type: "StreamResumed" }]);
+  return accept([{ type: "StreamResumed", ...(repair ? { repair } : {}) }]);
 }
 
 /**

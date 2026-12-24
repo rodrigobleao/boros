@@ -47,8 +47,8 @@ export type Progress = {
   readonly replans: number;
   /**
    * Whether every step was sealed once. From then on a run repairs a change that is committed, for
-   * a review that found problems or a trunk that took the same lines first, and its step is not
-   * started again.
+   * a review that found problems, a trunk that took the same lines first or a trunk that moved under
+   * it and broke it, and its step is not started again.
    */
   readonly allSealed: boolean;
 } & Asked;
