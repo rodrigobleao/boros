@@ -6,7 +6,7 @@ import {
   MAX_DIAGNOSIS_CAUSE_CHARS,
   MAX_DIAGNOSIS_EVIDENCE_CHARS,
 } from "@boros/kernel";
-import { clip, clipTo, isolationFor, limitsOf, refusalOf, reportOf, waitUntil } from "./ask-runtime.ts";
+import { clip, clipTo, isolationFor, limitsOf, postponedBy, refusalOf, reportOf } from "./ask-runtime.ts";
 import { diagnoseBriefOf } from "./diagnose-brief.ts";
 import { DIAGNOSIS_JSON_SCHEMA, DiagnosisAnswerSchema } from "./diagnosis-answer.ts";
 import { failedAttempts } from "./history.ts";
@@ -37,7 +37,7 @@ function outcomeOf(app: Pick<Application, "clock" | "policy">, ending: RunEnding
     case "failed":
       return { kind: "failed", why: clip(ending.why) };
     case "postponed":
-      return { kind: "postponed", why: clip(ending.why), until: waitUntil(app, ending.until) };
+      return postponedBy(app, ending);
   }
 }
 

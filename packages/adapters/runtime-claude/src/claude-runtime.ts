@@ -101,7 +101,7 @@ export class ClaudeRuntime implements VendorRuntime {
     const abort = new AbortController();
     const told = before ? (request.brief.followUp ?? request.brief.opening) : request.brief.opening;
     const input = new OneMessage(told);
-    const observer = new RunObserver(before, this.now(), request.limits);
+    const observer = new RunObserver(before, this.now(), request.limits, request.route.model);
     const options = optionsFor(request, {
       abort,
       environment: this.environment,

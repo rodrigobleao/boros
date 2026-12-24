@@ -1,0 +1,79 @@
+import type { Route } from "../work/run.ts";
+import type { Policy, PolicyRoute } from "./policy.ts";
+
+/** Who does each kind of work under a policy, and who does it while that route is held. */
+
+/** Whose hands a stream is in: the ones it was handed to when its usual route could not finish a step. */
+export type Hands = { readonly rescued: boolean; readonly contender: number | undefined };
+
+/**
+ * Who does one kind of work: its own route, and the route to use while that one is held, when the
+ * policy names one. Both are plain routes, as events and effects keep them.
+ */
+export type Routing = { readonly own: Route; readonly whileHeld: Route | undefined };
+
+/** A route of the policy taken apart: the route itself, and the one that it names to use while it is held. */
+export function routingOf(route: PolicyRoute): Routing {
+  const { whileHeld, ...own } = route;
+  return { own, whileHeld };
+}
+
+function implementing(policy: Policy, hands: Hands): PolicyRoute {
+  const { implement, rescue, compete } = policy.routes;
+  // No place is the place of a stream that no contender holds, or of one whose contender the policy no longer names.
+  const contender = compete.find((_, place) => place === hands.contender);
+  return contender ?? (hands.rescued ? (rescue ?? implement) : implement);
+}
+
+const planning = (policy: Policy): PolicyRoute => policy.routes.plan ?? policy.routes.implement;
+
+const reviewing = (policy: Policy): PolicyRoute => policy.routes.review ?? policy.routes.implement;
+
+/** Who carries out a run of a step, and who does it while that route is held. See `routeOf`. */
+export function runRoutingOf(policy: Policy, hands: Hands): Routing {
+  return routingOf(implementing(policy, hands));
+}
+
+/** Who plans a stream, and who does it while that route is held. See `plannerOf`. */
+export function planRoutingOf(policy: Policy): Routing {
+  return routingOf(planning(policy));
+}
+
+/** Who reviews a change, and who does it while that route is held. See `reviewerOf`. */
+export function reviewRoutingOf(policy: Policy): Routing {
+  return routingOf(reviewing(policy));
+}
+
+/** Who says why a step keeps failing, and who does it while that route is held. Nothing when that rung is not named. */
+export function diagnoseRoutingOf(policy: Policy): Routing | undefined {
+  const { diagnose } = policy.routes;
+  return diagnose === undefined ? undefined : routingOf(diagnose);
+}
+
+/** Who proposes what boros improves by itself, and who does it while that route is held. See `proposerOf`. */
+export function proposeRoutingOf(policy: Policy): Routing {
+  return routingOf(policy.routes.propose ?? planning(policy));
+}
+
+/**
+ * Who carries out a run of a step: the usual route, the rescue once the stream was handed to it, or
+ * the contender that took it after the rescue.
+ */
+export function routeOf(policy: Policy, hands: Hands): Route {
+  return runRoutingOf(policy, hands).own;
+}
+
+/** Who plans a stream: the route named for it, or the one that implements when there is no other. */
+export function plannerOf(policy: Policy): Route {
+  return planRoutingOf(policy).own;
+}
+
+/** Who proposes what boros improves by itself: the route named for it, or whoever plans when there is no other. */
+export function proposerOf(policy: Policy): Route {
+  return proposeRoutingOf(policy).own;
+}
+
+/** Who reviews a change: the route named for it, or the one that implements when there is no other. */
+export function reviewerOf(policy: Policy): Route {
+  return reviewRoutingOf(policy).own;
+}

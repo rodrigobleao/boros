@@ -2,7 +2,7 @@ import { MAX_ENDING_CHARS, type RunEnding, type RunLimits, type RunReport } from
 import { type Instant, InstantSchema, MICRO_USD_PER_USD, NO_USAGE, type RunUsage } from "@boros/kernel";
 import { MS_PER_RESET_UNIT } from "./constants.ts";
 import { AssistantSchema, InitSchema, RateLimitSchema, type Result, ResultSchema } from "./messages.ts";
-import { cannotTakeWork, isQuotaRefusal } from "./refusal.ts";
+import { cannotTakeWork, isQuotaRefusal, modelRefused } from "./refusal.ts";
 import { type SessionRef, writeSessionRef } from "./session-ref.ts";
 
 /** Money is shown in dollars and cents. */
@@ -14,7 +14,11 @@ const REJECTED = "rejected";
 /** The model that Claude Code names when it speaks in place of the agent. */
 const NOT_A_MODEL = "<synthetic>";
 
-type Refusal = { readonly why: string; readonly until?: Instant };
+/** Why a refusal is for quota. */
+const OUT_OF_QUOTA = "Claude is out of quota.";
+
+/** `model` is the one model that is held, when the refusal named the model of the run. */
+type Refusal = { readonly why: string; readonly until?: Instant; readonly model?: string };
 
 /** What a session consumed so far, as its last result says, in the units of boros. */
 function totalsOf(result: Result): RunUsage {
@@ -79,6 +83,7 @@ export class RunObserver {
   private readonly before: SessionRef | undefined;
   private readonly startedAtMs: number;
   private readonly limits: RunLimits;
+  private readonly model: string | undefined;
   private session: string | undefined;
   private refusal: Refusal | undefined;
   private result: Result | undefined;
@@ -86,11 +91,15 @@ export class RunObserver {
   private spoke = false;
   private stopped = false;
 
-  /** `before` is the session that this run picks up, with what it had consumed, when there is one. */
-  constructor(before: SessionRef | undefined, startedAtMs: number, limits: RunLimits) {
+  /**
+   * `before` is the session that this run picks up, with what it had consumed, when there is one.
+   * `model` is the model of the route of the run, which a refusal may say is the one held.
+   */
+  constructor(before: SessionRef | undefined, startedAtMs: number, limits: RunLimits, model?: string) {
     this.before = before;
     this.startedAtMs = startedAtMs;
     this.limits = limits;
+    this.model = model;
     this.session = before?.id;
   }
 
@@ -105,7 +114,7 @@ export class RunObserver {
       const { resetsAt } = limit.data.rate_limit_info;
       const until =
         resetsAt === undefined ? {} : { until: InstantSchema.parse(resetsAt * MS_PER_RESET_UNIT) };
-      this.refusal = { why: "Claude is out of quota.", ...until };
+      this.refusal = { why: OUT_OF_QUOTA, ...until };
     }
 
     const said = AssistantSchema.safeParse(message);
@@ -134,12 +143,19 @@ export class RunObserver {
     if (why !== undefined) this.refuse(why);
     const inPlaceOfTheAgent = said.error !== undefined || said.message.model === NOT_A_MODEL;
     const texts = said.message.content.map((block) => block.text ?? "");
-    if (inPlaceOfTheAgent && texts.some(isQuotaRefusal)) this.refuse("Claude is out of quota.");
+    const refused = texts.find(isQuotaRefusal);
+    if (inPlaceOfTheAgent && refused !== undefined) this.refuse(OUT_OF_QUOTA, this.heldBy(refused));
+  }
+
+  /** The model that a refusal in these words holds, when they name the model of the run. */
+  private heldBy(text: string): { readonly model?: string } {
+    const model = modelRefused(text, this.model);
+    return model === undefined ? {} : { model };
   }
 
   /** Keeps the instant that an earlier notice gave, which a later message without one would lose. */
-  private refuse(why: string): void {
-    this.refusal = { ...this.refusal, why };
+  private refuse(why: string, held: { readonly model?: string } = {}): void {
+    this.refusal = { ...this.refusal, why, ...held };
   }
 
   private postponed(refusal: Refusal): RunEnding {
@@ -171,8 +187,10 @@ export class RunObserver {
       return { kind: "failed", why: `The agent ended without the answer that was asked. ${textOf(result)}` };
     }
     // A turn that did not end well after a refusal, or with the words of one, was refused.
-    if (this.refusal) return this.postponed(this.refusal);
-    if (isQuotaRefusal(textOf(result))) return this.postponed({ why: "Claude is out of quota." });
+    const text = textOf(result);
+    const spoken = isQuotaRefusal(text) ? { why: OUT_OF_QUOTA, ...this.heldBy(text) } : undefined;
+    const refusal = this.refusal ?? spoken;
+    if (refusal) return this.postponed({ ...spoken, ...refusal });
     return { kind: "failed", why: failureOf(result, this.limits) };
   }
 

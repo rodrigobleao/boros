@@ -133,6 +133,7 @@ describe("a run that the runtime could not take", () => {
           expect(turn.after.interrupted).toBe(true);
           expect(turn.after.hold).toEqual({
             runtime: turn.before.route.runtime,
+            ...(postponed.model === undefined ? {} : { model: postponed.model }),
             until: postponed.until,
             why: postponed.why,
           });

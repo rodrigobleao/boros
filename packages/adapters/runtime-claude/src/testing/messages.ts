@@ -77,3 +77,6 @@ export function assistant(text: string, error?: string, model = "claude-sonnet-5
 }
 
 export const QUOTA_REFUSAL = "You've hit your 5-hour limit · resets 4:50pm (America/Fortaleza)";
+
+/** The refusal of a plan that holds one model while its other models still take work. */
+export const MODEL_REFUSAL = "You've hit your Opus limit · resets 4:50pm (America/Fortaleza)";

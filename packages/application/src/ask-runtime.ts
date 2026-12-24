@@ -1,4 +1,4 @@
-import { type Instant, InstantSchema, MAX_SUMMARY_CHARS, MS_PER_MINUTE } from "@boros/kernel";
+import { type Instant, InstantSchema, MAX_SUMMARY_CHARS, MS_PER_MINUTE, type Postponed } from "@boros/kernel";
 import type { z } from "zod";
 import type { Application, PendingEffect } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
@@ -66,6 +66,18 @@ export function waitUntil(app: Pick<Application, "clock" | "policy">, told: Inst
   if (told === undefined) return InstantSchema.parse(now + app.policy.quota.retryMinutes * MS_PER_MINUTE);
   const longest = now + app.policy.quota.longestHoldMinutes * MS_PER_MINUTE;
   return InstantSchema.parse(told > now ? Math.min(told, longest) : now + SHORTEST_POSTPONEMENT_MS);
+}
+
+/**
+ * What the stream is told of work that its runtime put off: until when, why, and the model when the
+ * runtime refused for that model alone.
+ */
+export function postponedBy(
+  app: Pick<Application, "clock" | "policy">,
+  ending: Extract<RunEnding, { readonly kind: "postponed" }>,
+): Postponed {
+  const { why, until, model } = ending;
+  return { kind: "postponed", why: clip(why), until: waitUntil(app, until), model };
 }
 
 /**

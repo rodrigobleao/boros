@@ -38,10 +38,14 @@ export const RuntimeQuotaSchema = z.discriminatedUnion("kind", [
 ]);
 export type RuntimeQuota = z.infer<typeof RuntimeQuotaSchema>;
 
-/** The runtimes that the policy gives work to, each named once: whoever implements first. */
+/**
+ * The runtimes that the policy gives work to, each named once: whoever implements first, and after
+ * each route the one that it names to use while it is held.
+ */
 function runtimesOf({ routes }: Policy): RuntimeName[] {
   const named = [routes.implement, routes.plan, routes.review, routes.rescue, routes.propose];
-  return [...new Set(named.flatMap((route) => (route ? [route.runtime] : [])))];
+  const taking = named.flatMap((route) => [route, route?.whileHeld]);
+  return [...new Set(taking.flatMap((route) => (route ? [route.runtime] : [])))];
 }
 
 /** What the trouble of a quota that could not be read is about. */

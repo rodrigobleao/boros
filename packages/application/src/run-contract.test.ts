@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { REVIEW_VERDICT_JSON_SCHEMA, ReviewVerdictSchema, RUN_VERDICT_JSON_SCHEMA } from "./run-contract.ts";
+import {
+  REVIEW_VERDICT_JSON_SCHEMA,
+  ReviewVerdictSchema,
+  RUN_VERDICT_JSON_SCHEMA,
+  RunEndingSchema,
+} from "./run-contract.ts";
 
 const finding = {
   path: "src/model.ts",
@@ -52,5 +57,17 @@ describe("the answer of a run of a step", () => {
       "A check you cannot run here is run for you elsewhere: it does not make you blocked, and you name it in your summary.",
     );
     expect(description).toContain("blocked only when the work itself cannot be done");
+  });
+});
+
+describe("a run that its runtime put off", () => {
+  it("keeps the model that is held, spelled as a route spells it", () => {
+    const held = { kind: "postponed", why: "Out of quota.", model: "claude-opus-5-6" };
+    expect(RunEndingSchema.parse(held)).toEqual(held);
+    expect(RunEndingSchema.safeParse({ ...held, model: "" }).success).toBe(false);
+  });
+
+  it("holds the whole runtime when it names no model", () => {
+    expect(RunEndingSchema.parse({ kind: "postponed", why: "Out of quota." })).not.toHaveProperty("model");
   });
 });

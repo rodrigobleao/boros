@@ -1,6 +1,6 @@
 import type { Policy } from "../policy/policy.ts";
 import type { Held } from "../policy/request.ts";
-import { plannerOf, routeOf } from "../policy/routes.ts";
+import { planRoutingOf, type Routing, runRoutingOf } from "../policy/routing.ts";
 import { accept } from "../shared/result.ts";
 import type { StreamCommand } from "./commands.ts";
 import {
@@ -15,6 +15,7 @@ import { onPlanReport } from "./decide-planning.ts";
 import { onAuthorize, onCancel, onLastWord, onResume } from "./decide-steering.ts";
 import { onRunReport, onSealReport, onStepGates } from "./decide-step.ts";
 import { type CommandOf, type Decision, reject } from "./decision.ts";
+import { type Start, startAmong } from "./held.ts";
 import type { Place } from "./place.ts";
 import type { Tier } from "./risk.ts";
 import { isInFlight, type StreamState } from "./state.ts";
@@ -44,12 +45,25 @@ function askedInOf({ askedIn }: CommandOf<"OpenStream">): { askedIn?: Place } {
   return askedIn === undefined ? {} : { askedIn };
 }
 
+/**
+ * The route that the scheduler's go starts work on, chosen as the scheduler chose it from the holds
+ * it saw: the own route of the role when it takes work, or else the route that the role names to
+ * use while that one is held. A go that says nothing of holds, or that came while both were held,
+ * starts on the own route, as one always did.
+ */
+function startedOn(routing: Routing, { held }: CommandOf<"StartWork">): Start {
+  const start = held && startAmong(routing, held);
+  return start ?? { route: routing.own };
+}
+
 /** The scheduler says go: a stream with no plan starts its planning, and one with a plan its next step. */
-function onStart(state: StreamState, policy: Policy): Decision {
-  if (state.status === "queued") return accept([{ type: "PlanningStarted", route: plannerOf(policy) }]);
+function onStart(state: StreamState, command: CommandOf<"StartWork">, policy: Policy): Decision {
+  if (state.status === "queued") {
+    return accept([{ type: "PlanningStarted", ...startedOn(planRoutingOf(policy), command) }]);
+  }
   if (state.status !== "ready") return reject(state, "unexpected_command");
   const { step, attempt } = state;
-  return accept([{ type: "RunStarted", step, attempt, route: routeOf(policy, state) }]);
+  return accept([{ type: "RunStarted", step, attempt, ...startedOn(runRoutingOf(policy, state), command) }]);
 }
 
 /**
@@ -77,7 +91,7 @@ export function decide(state: StreamState, command: StreamCommand, policy: Held)
         { type: "StreamPlanned", intent: command.intent, plan: command.plan, ...autonomyOf(command) },
       ]);
     case "StartWork":
-      return onStart(state, policy);
+      return onStart(state, command, policy);
     case "ReportPlan":
       return state.status === "replanning"
         ? onReplanReport(state, command, policy)

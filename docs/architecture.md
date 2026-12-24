@@ -327,7 +327,11 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
 3. The answer comes back as a report, which is a command like any other.
    It names the ask it answers, and the report and the completion of the effect are recorded together.
 
-4. The scheduler starts the oldest streams that wait for a start, within what the policy allows and on a runtime that takes work: the planning of a stream that has no plan, or the next step of one that has.
+4. The scheduler starts the oldest streams that wait for a start, within what the policy allows and on a route that takes work: the planning of a stream that has no plan, or the next step of one that has.
+   A runtime that refused for the limit of one model holds the routes to that model alone, and its other models still take work.
+   A route of the policy may name in `whileHeld` the route to use while it is held: the work goes there, says which route it stands in for, and comes back once the hold ends.
+   A role that names none waits, and one whose two routes are held waits for the first.
+   `boros history` and the commit of a step name both routes of work done so, the one that did it and the held one it stood in for, and `boros report` counts the sessions of streams that ran so.
 
 5. When a stream is over, in the trunk or parked, that is announced: a notice goes to the address that the project names, as JSON or as a chat message, signed, with what was asked, how it ended and what it consumed.
    It is the one effect that nothing answers.
@@ -371,7 +375,8 @@ A gate that it cannot execute in its sandbox does not block it: it finishes the 
 6. The stream is parked for its attempts.
    Its sealed steps stay on its branch, and nothing of it enters the trunk.
 
-A diagnosis and a planning of what is left are sessions like a run: they hold one of the places of the policy, count against the budget of the stream, are stopped when the stream is cancelled, and wait for their runtime when it is out of quota or could not be opened.
+A diagnosis and a planning of what is left are sessions like a run: they hold one of the places of the policy, count against the budget of the stream, are stopped when the stream is cancelled, and wait for their runtime when it is out of quota or could not be opened, or go at once to the route that their role names to use while its own is held.
+A review does the same.
 The budget is checked before every rung.
 Taking a parked stream up again gives it every rung anew.
 
@@ -662,6 +667,7 @@ A project that does not say so is never asked anything.
   A parked one holds no place, whatever it was parked for: a parked stream is over, and boros waits for nobody.
   A look is named after its day and the number of streams boros opened so far, and its run is found again by that name: one that opened nothing is not taken again that day.
   A run that ended without an answer is followed by one more, and never by a third.
+  When the proposer names a route to use while its own is held, a look that goes there may take one run more, and one whose two routes are held waits for the first of them, as any other work does.
   Each run is recorded with what it consumed, whatever it came to, and an answer that was read once opens nothing when it is found again.
 
 - **The fences.**
