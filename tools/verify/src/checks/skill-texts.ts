@@ -70,7 +70,7 @@ export function isSourceOfACheck(path: string): boolean {
 export function ruleIdsReportedByChecks(sourcesOfChecks: readonly TextOfFile[]): Set<string> {
   return new Set(
     sourcesOfChecks.flatMap((source) =>
-      [...source.text.matchAll(ID_OF_A_RULE_WRITTEN_IN_A_CHECK)].map((match) => match[1] ?? ""),
+      [...source.text.matchAll(ID_OF_A_RULE_WRITTEN_IN_A_CHECK)].map(([, id = ""]) => id),
     ),
   );
 }
@@ -102,7 +102,8 @@ function readFrontMatter(text: string): ReadingOfFrontMatter {
   if (yaml === undefined) return refusedFrontMatter("It does not start with a front matter.");
   const parsedYaml = parseYamlOfFrontMatter(yaml);
   if (parsedYaml instanceof Error) {
-    return refusedFrontMatter(`Its front matter is not YAML: ${parsedYaml.message.split("\n")[0] ?? ""}`);
+    const [firstLine = ""] = parsedYaml.message.split("\n");
+    return refusedFrontMatter(`Its front matter is not YAML: ${firstLine}`);
   }
   const keyOfTheProjectFile = keyOfTheProjectFileIn(parsedYaml);
   if (keyOfTheProjectFile !== undefined) {
@@ -114,7 +115,9 @@ function readFrontMatter(text: string): ReadingOfFrontMatter {
   }
   const reading = FrontMatterSchema.safeParse(parsedYaml);
   if (reading.success) return { kind: "read", frontMatter: reading.data };
-  const issues = reading.error.issues.map((issue) => `${issue.path.join(".")} ${issue.message}`.trim());
+  const issues = reading.error.issues.map(({ path: [key = ""], message }) =>
+    `${String(key)} ${message}`.trim(),
+  );
   return refusedFrontMatter(`Its front matter does not parse: ${issues.join("; ")}.`);
 }
 

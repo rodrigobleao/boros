@@ -83,6 +83,7 @@ describe("the documents of a repository", () => {
       "lint-rules/no-loose-number.grit": "`$number`\n",
       "lint-rules/README.md": "| `boros/no-loose-number` |\n| `boros/kernel-purity` |\n",
       "tools/verify/src/checks/a-check.ts": 'export const RULE = "boros/doc-test";\n',
+      "tools/verify/src/checks/a-check.test.ts": 'expect(rules).toContain("boros/gone");\n',
     };
     for (const [path, text] of Object.entries(textOfEachPath)) {
       mkdirSync(join(libraryRoot, path, ".."), { recursive: true });
@@ -92,12 +93,14 @@ describe("the documents of a repository", () => {
     const findings = documentFindings({ root: libraryRoot, paths: Object.keys(textOfEachPath) });
 
     expect(findings.filter((finding) => finding.rule.startsWith("boros/skill-"))).toEqual([
-      expect.objectContaining({ rule: "boros/skill-rule-id", where: ".claude/skills/tests/SKILL.md:8" }),
+      {
+        rule: "boros/skill-rule-id",
+        where: ".claude/skills/tests/SKILL.md:8",
+        problem: "It names boros/gone, which no check of tools/verify and no lint rule reports.",
+        fix: "Write the id as the check or the lint rule reports it, or take the sentence out.",
+      },
       expect.objectContaining({ rule: "boros/skill-file", where: ".claude/skills/run.sh" }),
     ]);
-    expect(findings.find((finding) => finding.rule === "boros/skill-rule-id")?.problem).toContain(
-      "boros/gone",
-    );
   });
 
   it("hold the step texts to their limit and their words", () => {

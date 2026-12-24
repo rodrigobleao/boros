@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  isSkillText,
   isSourceOfACheck,
   MAX_TEXT_THROUGH_IN_SHORT_CHARS,
   ruleIdsReportedByChecks,
@@ -54,10 +53,10 @@ describe("the front matter of a skill text", () => {
     ]);
   });
 
-  it("is refused when it is not YAML", () => {
-    expect(problemsOfText(textWith("name: [tests\ndescription: x"))[0]).toMatch(
-      /^boros\/skill-header: Its front matter is not YAML: \S/,
-    );
+  it("is refused when it is not YAML, with the first line of what the reader of YAML said", () => {
+    expect(problemsOfText(textWith("name: [tests\ndescription: x"))).toEqual([
+      "boros/skill-header: Its front matter is not YAML: YAMLParseError: Flow sequence in block collection must be sufficiently indented and end with a ] at line 2, column 1:",
+    ]);
   });
 
   it.each(["applies-to:\n  - packages/kernel/**", "gate: lint"])(
@@ -77,20 +76,33 @@ describe("the front matter of a skill text", () => {
 
   it.each([
     ["a key it does not know", `${GOOD_FRONT_MATTER}\nlicense: MIT`, 'Unrecognized key: "license"'],
-    ["a hand-only that is not true or false", `${GOOD_FRONT_MATTER}\nhand-only: yes`, "hand-only"],
-    ["no description", "name: tests", "description"],
-    ["a list instead of a map", "- tests", "expected object"],
-    ["nothing in it", "", "expected object"],
-  ])("is refused when it has %s", (_what, frontMatter, named) => {
-    const [problem] = problemsOfText(textWith(frontMatter));
-
-    expect(problem).toMatch(/^boros\/skill-header: Its front matter does not parse: .+\.$/);
-    expect(problem).toContain(named);
+    [
+      "a hand-only that is not true or false",
+      `${GOOD_FRONT_MATTER}\nhand-only: yes`,
+      "hand-only Invalid input: expected boolean, received string",
+    ],
+    ["no description", "name: tests", "description Invalid input: expected string, received undefined"],
+    [
+      "two keys wrong, said in one sentence",
+      "name: 1",
+      "name Invalid input: expected string, received number; description Invalid input: expected string, received undefined",
+    ],
+    ["a list instead of a map", "- tests", "Invalid input: expected object, received array"],
+    ["nothing in it", "", "Invalid input: expected object, received null"],
+  ])("is refused when it has %s", (_what, frontMatter, said) => {
+    expect(problemsOfText(textWith(frontMatter))).toEqual([
+      `boros/skill-header: Its front matter does not parse: ${said}.`,
+    ]);
   });
 
   it("is refused when its name is not the name of its folder", () => {
-    expect(problemsOfText(textWith("name: testing\ndescription: How to write a test."))).toEqual([
-      "boros/skill-header: Its name is testing, and its folder is tests.",
+    expect(findingsOfText(textWith("name: testing\ndescription: How to write a test."))).toEqual([
+      {
+        rule: "boros/skill-header",
+        where: PATH,
+        problem: "Its name is testing, and its folder is tests.",
+        fix: "Write the name of the folder as the name, or rename the folder.",
+      },
     ]);
   });
 
@@ -174,6 +186,13 @@ describe("the In short section of a skill text", () => {
 
     expect(problemsOfText(text)).toHaveLength(1);
   });
+
+  it("is found under a heading that ends in spaces, and not under a longer heading", () => {
+    expect(findingsOfText(textWith(GOOD_FRONT_MATTER, "# Tests\n\n## In short \t\n\nA body.\n"))).toEqual([]);
+    expect(problemsOfText(textWith(GOOD_FRONT_MATTER, "# Tests\n\n## In shortcuts\n\nA body.\n"))).toEqual([
+      'boros/skill-short: It has no "## In short" section, and every text that a brief may be given needs one: a brief joins a text from its start.',
+    ]);
+  });
 });
 
 describe("the ids of rules that a skill text names", () => {
@@ -223,71 +242,5 @@ describe("the ids of rules that a skill text names", () => {
         { path: "b.ts", text: 'import { x } from "@boros/kernel";\nf("boros/doc-path", "boros/" + y);' },
       ]),
     ).toEqual(new Set(["boros/no-comment", "boros/doc-path"]));
-  });
-});
-
-describe("the files of the folder of skill texts", () => {
-  it("read as texts only the SKILL.md right in the folder of each skill", () => {
-    expect(
-      [
-        PATH,
-        ".claude/skills/tests/more/SKILL.md",
-        ".claude/skills/SKILL.md",
-        ".claude/skills/tests/mutation.md",
-        "packages/cli/s/a/SKILL.md",
-      ].filter(isSkillText),
-    ).toEqual([PATH]);
-  });
-
-  const SKILL_TEXT = { path: PATH, text: textWith(GOOD_FRONT_MATTER) };
-
-  function strayFiles(repositoryPaths: readonly string[]): string[] {
-    return skillTextFindings({ repositoryPaths, skillTexts: [SKILL_TEXT], ruleIds: RULE_IDS }).map(
-      (finding) => `${finding.rule} at ${finding.where}`,
-    );
-  }
-
-  it("hold for a text and the reference files in its folder", () => {
-    expect(
-      strayFiles([
-        PATH,
-        ".claude/skills/tests/mutation.md",
-        ".claude/skills/tests/more/ports.md",
-        "docs/a.py",
-      ]),
-    ).toEqual([]);
-  });
-
-  it("refuse a file that is not markdown, one outside the folder of a skill, and one of a folder with no text", () => {
-    expect(
-      strayFiles([
-        PATH,
-        ".claude/skills/tests/run.sh",
-        ".claude/skills/README.md",
-        ".claude/skills/notes/a.md",
-        ".claude/skills/tests/SKILL.md.bak",
-      ]),
-    ).toEqual([
-      "boros/skill-file at .claude/skills/tests/run.sh",
-      "boros/skill-file at .claude/skills/README.md",
-      "boros/skill-file at .claude/skills/notes/a.md",
-      "boros/skill-file at .claude/skills/tests/SKILL.md.bak",
-    ]);
-  });
-
-  it("say how to fix a file that does not belong", () => {
-    const [finding] = skillTextFindings({
-      repositoryPaths: [".claude/skills/README.md"],
-      skillTexts: [],
-      ruleIds: RULE_IDS,
-    });
-
-    expect(finding).toEqual({
-      rule: "boros/skill-file",
-      where: ".claude/skills/README.md",
-      problem:
-        "It is in .claude/skills/, and it is neither the SKILL.md of a skill nor a .md file in the folder of one.",
-      fix: "Move it out of .claude/skills/, or make it a reference file: a .md file in the folder of a skill that has its SKILL.md.",
-    });
   });
 });

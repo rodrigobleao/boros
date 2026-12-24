@@ -97,8 +97,12 @@ export function functionSizeListFindings(
   const blocks = blocksBiomeHoldsFunctionSizeIn(biomeConfigurationJson);
   const blocksOutOfOrder = refuseBlocksOutOfPlannedOrder(blocks, plannedSweepOrder);
   if (blocksOutOfOrder.length > 0) return blocksOutOfOrder;
-  return plannedSweepOrder.flatMap((prefix, index) => {
+  const holdsSizeOfEachBlock = new Map<string, boolean>(
+    blocks.map(({ includes, holdsSize }) => [describeBlocks([includes]), holdsSize]),
+  );
+  return plannedSweepOrder.flatMap((prefix) => {
     const isSwept = sweptPathPrefixes.includes(prefix);
-    return blocks[index]?.holdsSize === isSwept ? [] : [refuseMarkInOneFileOnly(prefix, isSwept)];
+    const holdsSize = holdsSizeOfEachBlock.get(describeBlocks([patternsOfBlockForPrefix(prefix)]));
+    return holdsSize === isSwept ? [] : [refuseMarkInOneFileOnly(prefix, isSwept)];
   });
 }

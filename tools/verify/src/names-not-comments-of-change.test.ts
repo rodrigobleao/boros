@@ -256,6 +256,9 @@ describe("the size of a function that a change adds outside swept code", () => {
       }),
     ).toEqual([]);
     expect(placesRefusedInChange({ "packages/cli/src/long.test.ts": [1] })).toEqual([]);
+    expect(
+      placesRefusedInChange({ "packages/cli/src/long.ts": [1], "packages/cli/src/long.test.ts": [1] }),
+    ).toEqual(["boros/function-size at packages/cli/src/long.ts:1"]);
   });
 });
 
