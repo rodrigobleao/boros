@@ -59,6 +59,7 @@ export type Served = {
   ): Promise<Line>;
   /** The clock that the API reads to tell whether a token has expired. A test moves it by hand. */
   readonly clock: ReturnType<typeof handClock>;
+  whenNextResponseCloses(): Promise<void>;
   /** Makes one more token, that stops working at the instant given, and answers it. */
   mintExpiring(as: Person, expiresAt: Instant): string;
   /** Carries out the work that was asked, as the process of boros would. */
@@ -121,6 +122,10 @@ export async function serve({
     woken: () => woken,
     failures,
     clock,
+    whenNextResponseCloses: () =>
+      new Promise((resolve) => {
+        server.once("request", (_request, response) => response.once("close", () => resolve()));
+      }),
     mintExpiring: (as, expiresAt) => {
       const { token, entry } = mintToken(`${as}-expiring`, expiresAt);
       file.tokens.push(entry);

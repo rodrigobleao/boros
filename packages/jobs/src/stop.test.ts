@@ -85,16 +85,11 @@ describe("a job that is told to stop", () => {
     const started = startJob(dir, nodeJob(lateToName, [dir]));
     while ((await inspectJob(dir)).state !== "starting") await sleep(10);
 
-    let over = false;
-    const stopped = stopJob(dir).then(() => {
-      over = true;
-    });
-    // Whoever stops a job is not told that it is done while the job may still say who it is.
-    await sleep(300);
-    expect(over).toBe(false);
+    const stopped = stopJob(dir).then(() => ({ jobHadNamedItself: recordOf(dir) !== undefined }));
     writeFileSync(join(dir, "go"), "");
-    await Promise.all([started, stopped]);
+    const [whenStopAnswered] = await Promise.all([stopped, started]);
 
+    expect(whenStopAnswered).toEqual({ jobHadNamedItself: true });
     expect(existsSync(join(dir, "went-on"))).toBe(false);
     expect((await waitForJob(dir)).state).toBe("lost");
     expect(await gone(recordOf(dir)?.pid ?? 0)).toBe(true);

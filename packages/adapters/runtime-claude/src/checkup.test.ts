@@ -6,18 +6,20 @@ import type { StartSession } from "./claude-runtime.ts";
 function sessionThatSays(account: (() => unknown) | undefined) {
   const options: object = {};
   const seen = { sentAMessage: false, inputEnded: false, closed: false, aborted: false, options };
+  const inputAnswer = Promise.withResolvers<void>();
   const startSession: StartSession = ({ prompt, options: given }) => {
     const { abortController, ...rest } = given;
     seen.options = rest;
     abortController?.signal.addEventListener("abort", () => {
       seen.aborted = true;
     });
-    void prompt[Symbol.asyncIterator]()
+    prompt[Symbol.asyncIterator]()
       .next()
       .then((first) => {
         seen.sentAMessage = !first.done;
         seen.inputEnded = first.done === true;
-      });
+      })
+      .then(inputAnswer.resolve, inputAnswer.reject);
     async function* silent(): AsyncGenerator<unknown> {}
     const methods = {
       interrupt: async () => undefined,
@@ -28,14 +30,13 @@ function sessionThatSays(account: (() => unknown) | undefined) {
     const request = account === undefined ? {} : { accountInfo: async () => account() };
     return Object.assign(silent(), methods, request);
   };
-  return { startSession, seen };
+  return { startSession, seen, inputAnswered: inputAnswer.promise };
 }
 
 const look = async (account: (() => unknown) | undefined) => {
   const session = sessionThatSays(account);
   const found = await new ClaudeCheckup(session.startSession).examine();
-  // The input of the session is ended a moment after the look, by a promise of its own.
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await session.inputAnswered;
   return { found, seen: session.seen };
 };
 
@@ -148,7 +149,7 @@ describe("a look at Claude Code", () => {
   it("does not wait for ever for a Claude Code that says nothing, and ends the session", async () => {
     const session = sessionThatSays(() => new Promise(() => {}));
     const found = await new ClaudeCheckup(session.startSession, 30).examine();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await session.inputAnswered;
 
     expect(found).toEqual([
       {

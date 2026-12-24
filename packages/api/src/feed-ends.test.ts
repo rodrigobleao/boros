@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { InstantSchema } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { type HeldReading, holdNextReading } from "./testing/readings.ts";
 import {
   BLOG as blog,
   COMMENT,
@@ -123,28 +124,19 @@ describe("how many may follow", () => {
 
 describe("a client that goes away before its feed opens", () => {
   it("takes no place: as many as boros serves may still follow", async () => {
-    const { store } = served.app;
-    const whole = store.transaction.bind(store);
-    const reading = Promise.withResolvers<void>();
-    const started = Promise.withResolvers<void>();
-    store.transaction = async (work) => {
-      started.resolve();
-      await reading.promise;
-      return whole(work);
-    };
+    const reading = holdNextReading(served.app.store);
+    const serverSawClientGo = served.whenNextResponseCloses();
     // The feed is asked for from the end of the log, which is read first: the client leaves meanwhile.
     const leaving = new AbortController();
     const asked = fetch(`${served.url}${shop}/feed`, {
       headers: { authorization: `Bearer ${served.tokens.ana}` },
       signal: leaving.signal,
     }).catch(() => "left");
-    await started.promise;
+    await reading.asked;
     leaving.abort();
     expect(await asked).toBe("left");
-    await sleep(50);
-    store.transaction = whole;
-    reading.resolve();
-    await sleep(20);
+    await serverSawClientGo;
+    await reading.answerAndLetFeedReact();
 
     expect(held.asked).toEqual([]);
     for (let client = 1; client <= 16; client++) {
@@ -183,22 +175,14 @@ describe("a feed that ends", () => {
    * A line that the server ends while the store is being read for it: the reading has an event to
    * give, and is let go by whoever calls. Answers how to let it go, and how many waits were asked.
    */
-  async function endedWhileRead(): Promise<{ reading: PromiseWithResolvers<void>; waits: number }> {
+  async function endedWhileRead(): Promise<{ reading: HeldReading; waits: number }> {
     const line = await follow(`${shop}/feed`);
     expect(await line.next()).toEqual(COMMENT);
     await held.reached(1);
     await ask("first");
-    const { store } = served.app;
-    const whole = store.transaction.bind(store);
-    const reading = Promise.withResolvers<void>();
-    const started = Promise.withResolvers<void>();
-    store.transaction = async (work) => {
-      started.resolve();
-      await reading.promise;
-      return whole(work);
-    };
+    const reading = holdNextReading(served.app.store);
     held.release();
-    await started.promise;
+    await reading.asked;
     await served.close();
     expect(await line.next()).toBeUndefined();
     return { reading, waits: held.asked.length };
@@ -206,16 +190,14 @@ describe("a feed that ends", () => {
 
   it("writes nothing and waits for nothing more once it ended, whatever the store then answers", async () => {
     const { reading, waits } = await endedWhileRead();
-    reading.resolve();
-    await sleep(20);
+    await reading.answerAndLetFeedReact();
     expect(held.asked).toHaveLength(waits);
     expect(served.failures).toEqual([]);
   });
 
   it("says nothing of a reading that failed after it ended: nobody waited for it any more", async () => {
     const { reading, waits } = await endedWhileRead();
-    reading.reject(new Error("the store was closed"));
-    await sleep(20);
+    await reading.failAndLetFeedReact(new Error("the store was closed"));
     expect(held.asked).toHaveLength(waits);
     expect(served.failures).toEqual([]);
   });
