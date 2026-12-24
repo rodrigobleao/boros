@@ -1,5 +1,5 @@
 import type { Feedback } from "@boros/kernel";
-import { commandsOf, failureTold } from "./brief.ts";
+import { CHECK_NOT_GIVEN_WHAT_IT_NEEDS, commandsOf, failureTold } from "./brief.ts";
 import type { FailedAttempt } from "./history.ts";
 import type { GateSpec } from "./project.ts";
 
@@ -72,7 +72,8 @@ function lastFailure(feedback: Feedback, attempts: readonly FailedAttempt[]): st
  */
 export function diagnoseBriefOf(input: DiagnoseBriefInput): string {
   const { intent, step, steps, title, instructions, gates, guidance, feedback, attempts } = input;
-  const checks = gates.length === 0 ? NO_CHECKS : [CHECKS, ...commandsOf(gates)].join("\n");
+  const checks =
+    gates.length === 0 ? NO_CHECKS : [CHECKS, ...commandsOf(gates), CHECK_NOT_GIVEN_WHAT_IT_NEEDS].join("\n");
   return [
     FRAME,
     `The goal of the whole work:\n${intent}`,

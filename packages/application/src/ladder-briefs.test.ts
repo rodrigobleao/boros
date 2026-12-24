@@ -6,6 +6,9 @@ import type { FailedAttempt } from "./history.ts";
 import { GateSpecSchema } from "./project.ts";
 import { type ReplanBriefInput, replanBriefOf } from "./replan-brief.ts";
 
+const NOT_GIVEN =
+  "A check that needs what this run is not given, such as a port, the list of processes or a place to write, fails here for that reason and not for the step's.";
+
 const gates = [GateSpecSchema.parse({ name: "tests", command: ["pnpm", "test"] })];
 const step: BriefInput = {
   intent: "Let readers search the catalogue by author.",
@@ -133,7 +136,7 @@ describe("the brief of a diagnosis", () => {
     const told = diagnoseBriefOf(failing);
     expect(told).toContain("\n\nStep 2 of 3: Add the search endpoint\nExpose GET /books?author=");
     expect(told).toContain(
-      "these checks run on its work, and every one has to pass:\n- tests: `pnpm test`\n\n",
+      `these checks run on its work, and every one has to pass:\n- tests: \`pnpm test\`\n${NOT_GIVEN}\n\n`,
     );
     expect(told).toContain(
       `\n\nThe last attempt at this step stopped and said: The schema file is missing.\n${HERE}\n\n${RUNS}\n\nSay the cause, and show it.\n\nAnswer with the cause`,
@@ -155,7 +158,9 @@ describe("the brief of a diagnosis", () => {
 
   it("leaves no gap where it has nothing to say: with no attempt on record, the failure follows the checks", () => {
     const told = diagnoseBriefOf(failing);
-    expect(told).toContain("- tests: `pnpm test`\n\nThe last attempt at this step stopped and said:");
+    expect(told).toContain(
+      `- tests: \`pnpm test\`\n${NOT_GIVEN}\n\nThe last attempt at this step stopped and said:`,
+    );
     expect(told).not.toContain("\n\n\n");
   });
 

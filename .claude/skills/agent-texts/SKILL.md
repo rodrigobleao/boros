@@ -16,7 +16,8 @@ description: How to change what boros or this repository tells an agent - the st
 - A number in a sentence comes from the constant that holds it.
 - A proposal is dropped when every fact it quotes was used before (`propose.ts`). Reword a fact in
   `evidence.ts` and old work may be proposed again.
-- A text of `.claude/skills/` is cut at 1,500 characters from its first byte: what a run needs goes first.
+- Once `#2105` lands, a brief will join a text of `.claude/skills/` cut at 1,500 characters from its first
+  byte; until then a run reads it whole, when `AGENTS.md` sends it there. What a run needs goes first.
 
 ## How to think about it
 

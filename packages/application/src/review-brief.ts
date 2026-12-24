@@ -1,4 +1,4 @@
-import type { Finding, GateFailure, Judges, Tier } from "@boros/kernel";
+import { type Finding, type GateFailure, type Judges, MAX_FINDINGS, type Tier } from "@boros/kernel";
 import { listed } from "./brief.ts";
 import type { GateSpec } from "./project.ts";
 
@@ -36,8 +36,7 @@ export type ReviewBriefInput = {
 const FRAME =
   "You are reviewing a change before it enters the trunk of this repository. Someone else wrote it. You may read and run anything here, and change nothing.";
 
-const ANSWER =
-  "Answer approve when you found no problem that has evidence. Otherwise answer reject, with one finding for each problem.";
+const ANSWER = `Answer approve when you found no problem that has evidence. Otherwise answer reject, with one finding for each problem: only the first ${MAX_FINDINGS} are kept.`;
 
 const AGAIN_FRAME =
   "You are reviewing a change for another time before it enters the trunk of this repository. An earlier review found problems in it, and its author changed the work to answer them. You may read and run anything here, and change nothing.";

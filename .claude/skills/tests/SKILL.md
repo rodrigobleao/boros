@@ -17,7 +17,8 @@ description: How to write a test here that the mutation gate accepts and that fa
   alone, and its caller ran it only when nothing was under way.
 - Assert the words boros writes, never those of zod, Node or SQLite.
 - Wait for a condition with `until`, never for an amount of time.
-- When a gate refuses, run that check alone and read what it printed before you change code.
+- When a gate refuses, read what it printed (the brief holds its end), then run alone the part of it that
+  runs here (`AGENTS.md`, In a sandbox) before you change code.
 
 ## How to think about it
 

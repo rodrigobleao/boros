@@ -137,7 +137,7 @@ describe("the In short section of a skill text", () => {
         rule: "boros/skill-short",
         where: PATH,
         problem:
-          'From its first character to the end of its "## In short" section it has 1501 characters, and a brief joins a text from its start and cuts it at 1500.',
+          'From its first character to the end of its "## In short" section it has 1501 characters, and once #2105 lands a brief will join a text from its start and cut it at 1500.',
         fix: "Shorten the front matter, the title or the In short section, and move what does not fit to a later section.",
       },
     ]);
@@ -148,7 +148,7 @@ describe("the In short section of a skill text", () => {
     const text = `${start}${"a".repeat(MAX_TEXT_THROUGH_IN_SHORT_CHARS - start.length + 1)}`;
 
     expect(problemsOfText(text)).toEqual([
-      'boros/skill-short: From its first character to the end of its "## In short" section it has 1501 characters, and a brief joins a text from its start and cuts it at 1500.',
+      'boros/skill-short: From its first character to the end of its "## In short" section it has 1501 characters, and once #2105 lands a brief will join a text from its start and cut it at 1500.',
     ]);
   });
 
