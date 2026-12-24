@@ -3,7 +3,7 @@ import type { StoredEvent } from "../ports.ts";
 import { ProjectConfigSchema } from "../project.ts";
 import { runUntilIdle } from "../run.ts";
 import { TEST_POLICY, TEST_PROJECT, testApplication } from "./fakes.ts";
-import { historyOf, plan, stream, twoSteps } from "./requests.ts";
+import { historyOf, oneStep, plan, stream, tell, twoSteps } from "./requests.ts";
 
 /** What the tests of the record of a change share: projects that ask for one, and logs to make it from. */
 
@@ -67,4 +67,21 @@ export function followedBy(history: readonly StoredEvent[], ...bodies: StreamEve
   const [first] = history;
   if (!first) throw new Error("The log is empty.");
   return [...history, ...bodies.map((body) => ({ meta: first.meta, body }))];
+}
+
+/**
+ * The log of a stream whose change holds a secret, which its owner let in, and which the trunk then
+ * refused once because other work changed the same lines first: it was repaired, read again and
+ * taken in under the word of the owner, who was not asked again.
+ */
+export async function heldAfterAClash(): Promise<StoredEvent[]> {
+  const app = testApplication({ policy: REVIEWED_POLICY });
+  app.world.onChange = () => ({ paths: [".env.production"], lines: 1 });
+  await plan(app, stream, oneStep);
+  await runUntilIdle(app);
+  let offered = 0;
+  app.world.onIntegrate = () => (offered++ === 0 ? { kind: "conflict" } : undefined);
+  await tell(app, stream, { type: "AuthorizeStream" });
+  await runUntilIdle(app);
+  return historyOf(app, stream);
 }

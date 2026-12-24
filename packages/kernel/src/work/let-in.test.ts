@@ -9,12 +9,11 @@ import {
   changed,
   clashed,
   letIn,
+  movedUnder,
   NAMED_CHANGES,
   ONE_STEP,
   passed,
   ran,
-  rebasedAs,
-  refusedByGate,
   refusedForGood,
   rejected,
   resume,
@@ -39,12 +38,6 @@ const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 function heldBy(state: StreamState): LetIn | undefined {
   const at = state.status === "parked" || state.status === "stopping" ? state.at : state;
   return "letIn" in at ? at.letIn : undefined;
-}
-
-/** The trunk moved under the change: it took the same lines first, or its gates refuse the change on top of it. */
-function movedUnder(limits: Policy, clash: boolean): object[] {
-  if (clash) return [clashed];
-  return [rebasedAs(commitNumber(8)), ...Array(limits.gates.rerunsOnFailure + 1).fill(refusedByGate)];
 }
 
 /** The change that was let in, repaired for a trunk that moved, until it reports what it changed. */

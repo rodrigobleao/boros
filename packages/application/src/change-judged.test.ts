@@ -7,6 +7,7 @@ import { testApplication } from "./testing/fakes.ts";
 import {
   FINDING,
   followedBy,
+  heldAfterAClash,
   plainLog,
   RECORDED_PROJECT,
   REVIEWED_POLICY,
@@ -98,6 +99,23 @@ describe("what a record says of the tier of a change and of its review", () => {
     expect(body).toContain(
       "- Risk tier: T3. `.env.production is T3.`\n- Review by another model: approved at round 1.\n- Let into the trunk afterwards by whoever answers for the project: its tier is above what its request lets in by itself.\n\nWhat it cost:",
     );
+  });
+
+  it("says under which earlier commit the owner let it in, when it was only repaired for a trunk that took other work first", async () => {
+    const history = await heldAfterAClash();
+    const authorized = history.find(({ body }) => body.type === "StreamAuthorized")?.body;
+    const held = history.find(({ body }) => body.type === "AuthorizationHeld")?.body;
+    if (authorized?.type !== "StreamAuthorized" || held?.type !== "AuthorizationHeld") {
+      throw new Error("The authorization did not hold.");
+    }
+    expect(held.from).toBe(authorized.head);
+    expect(held.head).not.toBe(authorized.head);
+    const { body } = recordTextOf(RECORDED_PROJECT, stream, history);
+
+    expect(body).toContain(
+      `- Review by another model: approved at round 1.\n- Let into the trunk under the authorization that whoever answers for the project gave at the earlier commit ${authorized.head}: since then the change was only repaired for a trunk that took other work first, and is not above what was let in.\n\nWhat it cost:`,
+    );
+    expect(body).not.toContain("Let into the trunk afterwards");
   });
 
   it("says up to which tier the request lets its change in by itself, when the request named one", async () => {

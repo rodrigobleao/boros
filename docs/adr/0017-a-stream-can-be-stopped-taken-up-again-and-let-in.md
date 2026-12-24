@@ -1,7 +1,8 @@
 # 0017. A stream can be stopped, taken up again and let in
 
 Status: accepted, after the phases. It changes the last point of record 0014. Amended on 2026-12-23:
-a change above what its request lets in no longer waits. The last section says how.
+a change above what its request lets in no longer waits. Amended on 2026-12-24: an authorization
+holds for the commit that only settles a clash with the trunk. The last sections say how.
 
 ## Context
 
@@ -42,7 +43,8 @@ started a moment after. And whoever lets a risky change in has to know which com
   leaves behind when it dies between recording a cancel and ending the work.
 - **A change above the tier of autonomy is read first, and then waits.** Whoever lets it in is shown a
   change that a reviewer approved. The authorization may name the commit that was looked at, and then
-  counts only for that commit. Taking a stream up again is never an authorization.
+  counts only for that commit and for the repairs of it that the last section allows. Taking a stream
+  up again is never an authorization.
 
 ## Consequences
 
@@ -72,3 +74,15 @@ still read first, and then its stream ends: parked, with the work kept on its br
 for it, it holds no place, and it is told like any other stream that is over. `authorize` remains, as
 the control of the owner afterwards that record 0006 keeps, and boros never waits for it. The log
 still writes the reason as `needs_authorization`, so that the logs that exist read as before.
+
+## Amended on 2026-12-24
+
+An authorization was lost at every clash with the trunk: the repaired change is a new commit, so it
+parked again, and the owner had to say the same thing once more. Of the 14 authorizations in the log
+of the installation of boros itself, 4 were such repeats. The owner decided that the word holds for
+the commit that only settles a clash. The authorization keeps the tier of the commit and the files of
+its judges that it touched. A repair for a trunk that took other work first, by a clash of lines or by
+gates that refuse the change on top of it, is read again whatever its tier, and once a review passes
+it boros lets it in under that word, by itself, when it is not above that tier and touches no file of
+its judges that the commit let in did not. Anything else since the word, a review that finds problems
+or a park, ends it. A log written before kept neither, and its word holds for that commit alone.

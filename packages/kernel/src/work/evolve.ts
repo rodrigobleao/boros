@@ -3,6 +3,7 @@ import { type EventOf, from, inconsistent, isIn, towardsTheTrunk } from "./evolu
 import { afterGatesAskedAgain, afterGatesFailed, afterGatesPassed } from "./evolve-gates.ts";
 import { afterRung } from "./evolve-ladder.ts";
 import {
+  afterAuthorizationHeld,
   afterAuthorized,
   afterParked,
   afterResumed,
@@ -272,6 +273,8 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
       return afterResumed(state, event);
     case "StreamAuthorized":
       return afterAuthorized(state, event);
+    case "AuthorizationHeld":
+      return afterAuthorizationHeld(state, event);
     case "ChangeRecorded":
       return from(state, "integrating", event, (integrating) => ({ ...integrating, record: event.record }));
   }
@@ -299,6 +302,7 @@ const ASKS: ReadonlySet<StreamEvent["type"]> = new Set([
   "StreamRebased",
   "StreamResumed",
   "StreamAuthorized",
+  "AuthorizationHeld",
 ]);
 
 /**

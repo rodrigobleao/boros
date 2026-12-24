@@ -236,6 +236,9 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
     case "StreamResumed":
     case "StreamAuthorized":
       return saidOfOrder(event, actor, before);
+    // Nobody gave an order: boros found that the word of the owner holds for the repaired change.
+    case "AuthorizationHeld":
+      return `change at ${short(event.head)} let in under the authorization given at ${short(event.from)}`;
     case "ChangeRecorded":
       return `change recorded at ${event.record.address}`;
   }

@@ -68,7 +68,8 @@ function askedAgain(history: readonly StoredEvent[]): string[] {
  * assessed on: a stream that clashed with the trunk goes its whole way again, and what counts is
  * what was said of the change that enters. The findings of the rounds before are counted, never
  * repeated: an agent wrote them, and they may quote anything. How the tier came to enter is said
- * too: the request named up to which tier its change enters by itself, or someone let it in afterwards.
+ * too: the request named up to which tier its change enters by itself, or someone let it in afterwards,
+ * at this commit or at the one that its repair for a trunk that took other work first replaced.
  */
 function tierAndReview(history: readonly StoredEvent[]): string[] {
   const at = history.findLastIndex(({ body }) => body.type === "ChangeAssessed");
@@ -79,7 +80,6 @@ function tierAndReview(history: readonly StoredEvent[]): string[] {
   const round =
     approved?.type === "ReviewPassed" ? `approved at round ${approved.round}` : "none, at this tier";
   const findings = history.flatMap(({ body }) => (body.type === "ReviewRejected" ? body.findings : []));
-  const authorized = since.some((body) => body.type === "StreamAuthorized");
   const named = autonomyNamed(history);
   return [
     `- Risk tier: ${assessed.tier}. ${shown(assessed.because)}`,
@@ -90,11 +90,25 @@ function tierAndReview(history: readonly StoredEvent[]): string[] {
     ...(findings.length > 0
       ? [`- Findings of earlier rounds, answered before the approval: ${findings.length}.`]
       : []),
-    ...(authorized
-      ? [
-          "- Let into the trunk afterwards by whoever answers for the project: its tier is above what its request lets in by itself.",
-        ]
-      : []),
+    ...letInBy(since),
+  ];
+}
+
+/**
+ * Who let the change in, when its tier is above what its request lets in by itself: whoever answers
+ * for the project, at this commit, or at an earlier one when the change since was only repaired for
+ * a trunk that took other work first and that word holds for it.
+ */
+function letInBy(since: readonly StoredEvent["body"][]): string[] {
+  const held = since.findLast((body) => body.type === "AuthorizationHeld");
+  if (held?.type === "AuthorizationHeld") {
+    return [
+      `- Let into the trunk under the authorization that whoever answers for the project gave at the earlier commit ${held.from}: since then the change was only repaired for a trunk that took other work first, and is not above what was let in.`,
+    ];
+  }
+  if (!since.some((body) => body.type === "StreamAuthorized")) return [];
+  return [
+    "- Let into the trunk afterwards by whoever answers for the project: its tier is above what its request lets in by itself.",
   ];
 }
 

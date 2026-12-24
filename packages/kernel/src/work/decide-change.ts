@@ -7,7 +7,7 @@ import type { StreamEvent } from "./events.ts";
 import { climb } from "./ladder.ts";
 import { MAX_SUMMARY_CHARS } from "./plan.ts";
 import type { Assessed, LetIn } from "./progress.ts";
-import { assess, filesOf, isAtLeast, type Judges, type Tier } from "./risk.ts";
+import { assess, filesOf, isAtLeast, type Judges, MAX_NAMED_JUDGES, type Tier } from "./risk.ts";
 import type { StreamState } from "./state.ts";
 
 /** The rules of the change of a stream, from its last commit to the trunk. */
@@ -33,8 +33,17 @@ function newJudge(judges: Judges | undefined, letIn: LetIn): string | undefined 
 }
 
 /**
+ * Whether a list of judges is as long as a list may be: it may have left names out, so the change may
+ * touch a file of its judges that it does not name.
+ */
+function isFull(judges: Judges | undefined): boolean {
+  return (judges?.checks.length ?? 0) >= MAX_NAMED_JUDGES || (judges?.tests.length ?? 0) >= MAX_NAMED_JUDGES;
+}
+
+/**
  * What is new in a change since whoever answers for the work let it in, in words that begin with a
- * space: a higher tier, and a file of its judges that the change that was let in did not touch.
+ * space: a higher tier, and a file of its judges that the change that was let in did not touch, or,
+ * when every file it names was touched and it names as many as it may, that it may touch another.
  * Nothing when nothing was let in, or when nothing of that is new.
  */
 function newSince(letIn: LetIn | undefined, { tier, judges }: Assessed): string {
@@ -43,11 +52,37 @@ function newSince(letIn: LetIn | undefined, { tier, judges }: Assessed): string 
     ? ""
     : ` It is ${tier} now, and was ${letIn.tier} when it was let in.`;
   const judge = newJudge(judges, letIn);
-  const touches =
-    judge === undefined
-      ? ""
-      : ` It touches ${cut(judge, MAX_NAMED_PATH_CHARS)}, which judges it, and the change that was let in did not.`;
-  return `${higher}${touches}`;
+  if (judge !== undefined) {
+    return `${higher} It touches ${cut(judge, MAX_NAMED_PATH_CHARS)}, which judges it, and the change that was let in did not.`;
+  }
+  const unnamed = isFull(judges)
+    ? ` It touches more files of its judges than can be named, so it may touch one that the change that was let in did not.`
+    : "";
+  return `${higher}${unnamed}`;
+}
+
+/**
+ * Whether the word of whoever answers for the work still holds for a change: it is not above the
+ * tier that was let in, and every file of its judges was touched by the change that was let in. A
+ * list of judges that is full may have left names out, so it may touch something new.
+ */
+function stillHolds(letIn: LetIn, { tier, judges }: Assessed): boolean {
+  return isAtLeast(letIn.tier, tier) && !isFull(judges) && newJudge(judges, letIn) === undefined;
+}
+
+/**
+ * What follows the approval of a change. A change above what its request lets in parks, unless it
+ * is the repair of a change that was let in, for a trunk that took other work first, and the word
+ * of the owner still holds for it: it then goes on to the trunk as a change that was let in, and
+ * the log says under which word. Nobody is asked the same thing a second time.
+ */
+function afterApproval(state: StateIn<"reviewing">, policy: Held): StreamEvent[] {
+  const { letIn } = state;
+  const above = !isAtLeast(policy.risk.autonomy, state.tier);
+  if (above && letIn && stillHolds(letIn, state)) {
+    return [{ type: "AuthorizationHeld", head: state.head, from: letIn.head }];
+  }
+  return endedAbove(state.tier, state.because, newSince(letIn, state), policy);
 }
 
 /**
@@ -128,10 +163,7 @@ export function onReviewReport(
   const spent = state.spentMicroUsd + usage.costMicroUsd;
   switch (outcome.kind) {
     case "approved":
-      return accept([
-        { type: "ReviewPassed", round, usage },
-        ...endedAbove(state.tier, state.because, newSince(state.letIn, state), policy),
-      ]);
+      return accept([{ type: "ReviewPassed", round, usage }, ...afterApproval(state, policy)]);
     // A review that finds problems sends the work back with them, a limited number of times. After
     // that the ladder hands the stream once to the rescue, with everything the reviews found. If
     // that is not enough either, more of the same will not converge, and the stream is parked.

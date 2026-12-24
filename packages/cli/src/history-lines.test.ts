@@ -205,6 +205,11 @@ describe("what each kind of event says in the history of a stream", () => {
       "stream authorized by ana at 0123456789",
     ],
     [
+      "the repair of a change that entered under the authorization given at an earlier commit, and both commits",
+      { type: "AuthorizationHeld", head: "fedcba9876543210fedcba9876543210fedcba98", from: COMMIT },
+      "change at fedcba9876 let in under the authorization given at 0123456789",
+    ],
+    [
       "where the record of a change is seen, by its address alone",
       { type: "ChangeRecorded", record: { address: "https://github.com/acme/shop/pull/7", number: 7 } },
       "change recorded at https://github.com/acme/shop/pull/7",

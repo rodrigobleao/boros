@@ -126,8 +126,9 @@ type StepsIn = Omit<OwnerSteps, "streams">;
 /**
  * The times the owner stepped in on a stream, read from who gave the command behind each event. A
  * cancel is one event either way: the stream stops where it is, or the work an agent does for it is
- * stopped. What boros gave by itself is not the owner's, as a resume once a wait is over, or the park
- * that the last word of stopped work causes.
+ * stopped. What boros gave by itself is not the owner's, as a resume once a wait is over, the park
+ * that the last word of stopped work causes, or an authorization that held for the repair of a
+ * change that the owner let in: the owner said it once.
  */
 function ownerStepsOf(history: readonly StoredEvent[]): StepsIn {
   const theirs = history.filter(({ meta }) => meta.actor.kind !== "system").map(({ body }) => body);

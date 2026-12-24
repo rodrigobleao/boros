@@ -2,6 +2,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { Policy } from "../policy/policy.ts";
 import { plan, policy } from "../testing/arbitraries.ts";
+import { letsIn } from "../testing/telling.ts";
 import { type Turn, walk } from "../testing/walk.ts";
 import { isAtLeast } from "./risk.ts";
 import type { StreamState } from "./state.ts";
@@ -23,7 +24,7 @@ function stillWaits(waiting: boolean, events: Turn["events"]): boolean {
 function stillHeld(held: boolean, events: Turn["events"], limits: Policy): boolean {
   return events.reduce((holds, event) => {
     if (event.type === "ChangeAssessed") return !isAtLeast(limits.risk.autonomy, event.tier);
-    return event.type === "StreamAuthorized" ? false : holds;
+    return letsIn(event) ? false : holds;
   }, held);
 }
 

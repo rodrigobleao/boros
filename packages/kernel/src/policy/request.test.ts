@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
-import { approved, reviewing, told } from "../testing/telling.ts";
+import { approved, letsIn, reviewing, told } from "../testing/telling.ts";
 import { CHANGES, walk } from "../testing/walk.ts";
 import type { StreamEvent } from "../work/events.ts";
 import { assess, type Change, isAtLeast, type Tier, TierSchema } from "../work/risk.ts";
@@ -45,7 +45,7 @@ const TOWARDS_THE_TRUNK = ["integrating", "reverifying", "merged"];
 /** Whether the change is above the cap, and nobody let it in, after an event. */
 function aboveTheCap(held: boolean, event: StreamEvent): boolean {
   if (event.type === "ChangeAssessed") return !isAtLeast(CAP_OF_OWN_WORK, event.tier);
-  return event.type === "StreamAuthorized" ? false : held;
+  return letsIn(event) ? false : held;
 }
 
 describe("the policy that one stream is held to", () => {

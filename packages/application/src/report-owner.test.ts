@@ -5,6 +5,7 @@ import { runUntilIdle } from "./run.ts";
 import { handClock } from "./testing/clocks.ts";
 import { type FakeEnding, TEST_POLICY, testApplication } from "./testing/fakes.ts";
 import { runPastPauses } from "./testing/pauses.ts";
+import { heldAfterAClash } from "./testing/record-logs.ts";
 import { historyOf, oneStep, plan, tell, until } from "./testing/requests.ts";
 import { historyOfBodies, parked, planned } from "./testing/stored.ts";
 
@@ -122,6 +123,17 @@ describe("the report of how often the owner stepped in", () => {
     expect(history.filter(({ body }) => body.type === "StreamResumed")).toHaveLength(1);
 
     expect(reportOf([history])).toMatchObject({ merged: 1, owner: none, mergedWithoutOwner: 1 });
+  });
+
+  it("counts once an authorization that held for the repair of the change, which the owner did not give again", async () => {
+    const history = await heldAfterAClash();
+    expect(history.filter(({ body }) => body.type === "AuthorizationHeld")).toHaveLength(1);
+
+    expect(reportOf([history])).toMatchObject({
+      merged: 1,
+      owner: { ...none, authorized: 1, streams: 1 },
+      mergedWithoutOwner: 0,
+    });
   });
 
   it("counts as a cancel only a park for a cancel, whoever is behind the event", () => {

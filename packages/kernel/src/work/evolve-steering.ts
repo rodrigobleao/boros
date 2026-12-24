@@ -85,3 +85,15 @@ export function afterAuthorized(state: StreamState, event: EventOf<"StreamAuthor
     return { ...at, letIn: { head: event.head, tier: event.tier, judges: event.judges } };
   });
 }
+
+/**
+ * The repair of a change that was let in goes on to the trunk under that word. It keeps what was
+ * let in: should the trunk take other work first again, the next repair is compared with the change
+ * that the owner looked at, and not with this one.
+ */
+export function afterAuthorizationHeld(state: StreamState, event: EventOf<"AuthorizationHeld">): StreamState {
+  return from(state, "integrating", event, (integrating) => {
+    const held = integrating.head === event.head && integrating.letIn?.head === event.from;
+    return held ? integrating : inconsistent(integrating, event);
+  });
+}

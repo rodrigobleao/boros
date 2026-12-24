@@ -637,9 +637,16 @@ orders, on the command line and in the API.
   characters, which is compared with that commit only. boros never waits for it. The event also says
   the tier of that commit and which of its judges it touched, and the stream keeps them while the
   only thing that happens to it is its repair for a trunk that took other work first. A review that
-  finds problems, or any park, drops them. When such a repair ends above what its request lets in
-  again, its words say what is new since the word of the owner: a higher tier, or a file of its judges
-  that the commit let in did not touch. A log written before says neither, and its stream keeps nothing.
+  finds problems, or any park, drops them. Such a repair is a new commit, read again whatever its
+  tier. When a review passes it, it is not above the tier that was let in, and it touches no file of
+  its judges that the commit let in did not, the word holds for it: it goes on to the trunk without
+  asking the owner again, and boros writes `AuthorizationHeld`, which names both commits. A list of
+  judges that is full may leave names out, and so counts as touching something new. `boros history`
+  and the record of the change say under which commit it was let in, and the report does not count it
+  as a step of the owner. Otherwise the repair parks again, and its words say what is new since the
+  word of the owner: a higher tier, a file of its judges that the commit let in did not touch, or
+  that it touches more of them than can be named. A log written before says neither, and its stream
+  keeps nothing: its word holds for that commit alone.
 
 A job that is stopped gets a mark in its folder that is never taken away, so it does not run later
 either. A boros that starts ends whatever no pending effect waits for.

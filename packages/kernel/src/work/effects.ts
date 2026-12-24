@@ -222,6 +222,7 @@ function wantedAfter(after: StreamState, event: StreamEvent): Wanted[] {
     case "ReviewPostponed":
       return review(after);
     case "ReviewPassed":
+    case "AuthorizationHeld":
       return integrate(after);
     case "StreamRebased":
       return [{ kind: "RunGates", purpose: "integration" }];

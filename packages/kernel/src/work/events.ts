@@ -217,6 +217,13 @@ export const StreamEventSchema = z.discriminatedUnion("type", [
     judges: JudgesSchema.optional(),
   }),
   /**
+   * The commit `head` enters the trunk under the authorization that whoever answers for the work
+   * gave at the commit `from`: since that word the change was only repaired for a trunk that took
+   * other work first, a review passed it again, and it is not higher, nor does it touch a file of
+   * its judges that the commit let in did not. boros says it by itself: nobody stepped in.
+   */
+  z.object({ type: z.literal("AuthorizationHeld"), head: CommitIdSchema, from: CommitIdSchema }),
+  /**
    * The change of the stream has a record where its project is read, such as a pull request, and
    * this is where it is seen. It is said again only when the record is somewhere else.
    */

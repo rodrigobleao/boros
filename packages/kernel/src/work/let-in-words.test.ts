@@ -71,11 +71,12 @@ describe("a change that was let in, repaired and parked again", () => {
         const [before, after] = [assess(first, STRICT.risk).tier, assess(repair, STRICT.risk).tier];
         const touched = new Set(judgeFilesOf(first));
         const file = judgeFilesOf(repair).find((path) => !touched.has(path));
+        // A repair in which nothing is new goes on under the word of the owner: it does not park.
+        fc.pre(!isAtLeast(before, after) || file !== undefined);
         const words = repairedAs(first, repair);
         const higher = `It is ${after} now, and was ${before} when it was let in.`;
         expect(words.includes(higher)).toBe(!isAtLeast(before, after));
         expect(words.includes(`It touches ${file}, which judges it`)).toBe(file !== undefined);
-        if (isAtLeast(before, after) && file === undefined) expect(words).toBe(waitingFor(repair));
         expect(words.length).toBeLessThanOrEqual(MAX_SUMMARY_CHARS);
       }),
     );

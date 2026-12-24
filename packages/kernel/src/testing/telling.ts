@@ -168,7 +168,21 @@ export function letIn(limits: Policy, change: Change): StreamState {
   return apply(waiting, authorize, limits).after;
 }
 
+/** The trunk moved under the change: it took the same lines first, or its gates refuse the change on top of it. */
+export function movedUnder(limits: Policy, clash: boolean): object[] {
+  if (clash) return [clashed];
+  return [rebasedAs(commitNumber(8)), ...Array(limits.gates.rerunsOnFailure + 1).fill(refusedByGate)];
+}
+
 /** What the decision of a turn asks of the outside world. */
 export function effectsOfTurn(turn: Turn): Effect[] {
   return effectsAfter(turn.before, turn.events).effects;
+}
+
+/**
+ * Whether an event lets the change of a stream into the trunk above what its request lets in: the
+ * word of whoever answers for the work, or that word held for the repair of the change it let in.
+ */
+export function letsIn(event: { readonly type: string }): boolean {
+  return event.type === "StreamAuthorized" || event.type === "AuthorizationHeld";
 }

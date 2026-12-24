@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
-import { approved, reviewing, told } from "../testing/telling.ts";
+import { approved, letsIn, reviewing, told } from "../testing/telling.ts";
 import { CHANGES, walk } from "../testing/walk.ts";
 import type { StreamEvent } from "../work/events.ts";
 import { assess, isAtLeast } from "../work/risk.ts";
@@ -30,7 +30,7 @@ type Waits = { readonly unread: boolean; readonly held: boolean };
 function after(waits: Waits, event: StreamEvent): Waits {
   if (event.type === "ChangeAssessed") return { unread: true, held: (event.judges?.checks.length ?? 0) > 0 };
   if (event.type === "ReviewPassed") return { ...waits, unread: false };
-  return event.type === "StreamAuthorized" ? { ...waits, held: false } : waits;
+  return letsIn(event) ? { ...waits, held: false } : waits;
 }
 
 describe("the policy of work that boros asked of itself", () => {
