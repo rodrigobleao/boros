@@ -49,6 +49,22 @@ function makeFixtureRepository(): string {
   return repositoryRoot;
 }
 
+function commitAsTheTrunk(repositoryRoot: string): void {
+  const gitAsTester = [
+    "-c",
+    "user.name=tester",
+    "-c",
+    "user.email=tester@example.test",
+    "-c",
+    "commit.gpgsign=false",
+  ];
+  execFileSync("git", ["add", "--all"], { cwd: repositoryRoot });
+  execFileSync("git", [...gitAsTester, "commit", "--quiet", "--message", "the trunk"], {
+    cwd: repositoryRoot,
+  });
+  execFileSync("git", ["update-ref", "refs/remotes/origin/main", "HEAD"], { cwd: repositoryRoot });
+}
+
 function runRulesIn(repositoryRoot: string, patch?: string) {
   const { [PATCH_VARIABLE]: _patchOfTheRunner, ...environment } = process.env;
   const patchFile = join(repositoryRoot, "..", `${repositoryRoot.split("/").at(-1)}.patch`);
@@ -105,6 +121,20 @@ describe("the command of the repository rules", () => {
     expect(rules.stdout).toBe("Repository rules: 2 broken.\n");
     expect(rules.stderr).toContain(
       `${KEPT_LOG_DIR}/events  boros/kept-log\n  The event StreamMerged has no recorded line.`,
+    );
+  });
+
+  it("compares the kept log with where the change left the trunk, when boros hands over no patch", () => {
+    const repositoryRoot = makeFixtureRepository();
+    commitAsTheTrunk(repositoryRoot);
+    writeFileSync(join(repositoryRoot, RECORDED_LINE), "{}\n");
+    writeFileSync(join(repositoryRoot, "docs/glossary.md"), "# Glossary of the shop\n");
+
+    const rules = runRulesIn(repositoryRoot);
+
+    expect(rules.stdout).toBe("Repository rules: 2 broken.\n");
+    expect(rules.stderr).toContain(
+      `${RECORDED_LINE}  boros/kept-log\n  The change edits a recorded line of the kept log.`,
     );
   });
 });

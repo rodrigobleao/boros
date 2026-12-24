@@ -80,6 +80,15 @@ describe("the patch of the change under review", () => {
     expect(patch).not.toContain("src/c.ts");
   });
 
+  it("is the patch of a folder that the change took away whole", () => {
+    const repositoryRoot = repositoryWithTrunk({ "kept/a.json": "{}\n", "src/c.ts": "1\n" });
+    rmSync(join(repositoryRoot, KEPT), { recursive: true });
+
+    const patch = patchOfChangeUnderReview(repositoryRoot, NO_VARIABLE, KEPT) ?? "";
+
+    expect(patch).toContain("--- a/kept/a.json\n+++ /dev/null\n");
+  });
+
   it("is nothing when there is no trunk to compare with", () => {
     const repositoryRoot = repositoryWithTrunk({ "kept/a.json": "{}\n" });
     runGitIn(repositoryRoot, "update-ref", "-d", "refs/remotes/origin/main");

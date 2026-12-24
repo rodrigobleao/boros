@@ -14,7 +14,7 @@ const RULE = "boros/kept-log";
 const START_OF_A_FILE_IN_A_PATCH = "\ndiff --git ";
 const PATH_BEFORE_THE_CHANGE = "--- a/";
 const MOVED_FROM = "rename from ";
-const REMOVED_FILE = "deleted file mode";
+const AFTER_A_REMOVAL = "+++ /dev/null";
 const RECORDED_LINE_ENDING = ".json";
 
 const FIX_OF_A_TOUCHED_LINE = `Put the file back as it was. If the reader no longer takes it, mend the reader in ${READER_OF_STORED_ROWS_PATH}, never the line, and record a new shape in a new file beside it.`;
@@ -61,11 +61,14 @@ function recordedLineTouchedInPart(part: string): RecordedLineTouched | undefine
   const before = rows.find((row) => row.startsWith(PATH_BEFORE_THE_CHANGE));
   const path = moved ?? before?.slice(PATH_BEFORE_THE_CHANGE.length);
   if (path === undefined || !path.startsWith(`${KEPT_LOG_DIR}/`)) return undefined;
-  return { path, removed: moved !== undefined || rows.some((row) => row.startsWith(REMOVED_FILE)) };
+  return { path, removed: moved !== undefined || rows.some((row) => row === AFTER_A_REMOVAL) };
 }
 
 export function recordedLinesTouchedByPatch(patch: string): RecordedLineTouched[] {
-  return patch.split(START_OF_A_FILE_IN_A_PATCH).flatMap((part) => recordedLineTouchedInPart(part) ?? []);
+  return `\n${patch}`
+    .split(START_OF_A_FILE_IN_A_PATCH)
+    .slice(1)
+    .flatMap((part) => recordedLineTouchedInPart(part) ?? []);
 }
 
 function touchedRecordedLineFinding({ path, removed }: RecordedLineTouched): Finding {

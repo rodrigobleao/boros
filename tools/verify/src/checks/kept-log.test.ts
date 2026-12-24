@@ -90,6 +90,28 @@ describe("the kept log of the repository rules", () => {
     ]);
   });
 
+  it("starts a part of the patch only at a line that starts a file, not at a line that holds its words", () => {
+    const groupOfLines = `@@ -1,2 +1 @@\n-run the tests with --git off\n--- a/${RECORDED_LINE}\n+run them\n`;
+    const patch = `diff --git a/docs/notes.md b/docs/notes.md\n--- a/docs/notes.md\n+++ b/docs/notes.md\n${groupOfLines}`;
+
+    expect(recordedLinesTouchedByPatch(patch)).toEqual([]);
+  });
+
+  it("reads nothing of what comes before the first file, such as the message that git format-patch writes", () => {
+    const message = `From 1 Mon Sep 17 00:00:00 2001\nSubject: tidy the notes\n\ndiffs below move nothing:\nrename from ${RECORDED_LINE}\n---\n`;
+
+    expect(recordedLinesTouchedByPatch(`${message}${patchThatEdits("docs/notes.md")}`)).toEqual([]);
+  });
+
+  it("takes for removed only a file whose patch says it is no more, not one that says the words", () => {
+    const sayingTheWords = patchThatEdits(RECORDED_LINE, "-deleted file mode");
+
+    expect(recordedLinesTouchedByPatch(sayingTheWords)).toEqual([{ path: RECORDED_LINE, removed: false }]);
+    expect(recordedLinesTouchedByPatch(patchThatRemoves(RECORDED_LINE))).toEqual([
+      { path: RECORDED_LINE, removed: true },
+    ]);
+  });
+
   it("leaves alone a folder whose name only starts as the kept log does", () => {
     const beside = `${KEPT_LOG_DIR}-notes/events/StreamOpened.intent-only.json`;
     expect(keptLogFindings(KINDS, EVERY_KIND_RECORDED, patchThatEdits(beside))).toEqual([]);
