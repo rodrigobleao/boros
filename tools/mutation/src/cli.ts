@@ -15,6 +15,11 @@ const USAGE = `Usage: pnpm mutation [--since <commit>] [--patch <file>] [--root 
 Makes wrong changes to the lines that a change adds or rewrites, one at a time, and runs the tests of
 the package each one is in. It fails when a test does not notice one of them.
 
+The wrong changes are: a condition taken as true and as false; a limit moved by one; one sign for
+another; a \`!\`, a statement, an argument, a field, an entry or a \`case\` left out; the stand-in after
+\`??\` left out; a constraint of a schema left out, and a strict object made loose; an anchor of a
+pattern left out, and a class of it turned around; a text cut in half or emptied.
+
 The change is read from the file that --patch names, or from the file that the variable
 ${PATCH_VARIABLE} names, which boros sets for the gates of a stream. With --since, the change is
 what the files of the folder hold now compared with where they left that commit.

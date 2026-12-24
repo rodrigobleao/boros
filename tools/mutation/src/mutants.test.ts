@@ -48,6 +48,8 @@ describe("the kind of a wrong change", () => {
     expect(kindsOf("const x = { a };")).toEqual(["field"]);
     expect(kindsOf("const x = [a];")).toEqual(["element"]);
     expect(kindsOf("switch (a) {\n  case b:\n    return c;\n}")).toEqual(["case"]);
+    expect(kindsOf("const s = z.string().min(a);")).toEqual(["schema"]);
+    expect(kindsOf("const p = /^a/;")).toEqual(["pattern"]);
     expect(kindsOf('const x = "word";')).toEqual(["text"]);
   });
 });

@@ -483,9 +483,13 @@ It makes a wrong change to each line that the stream changed, one at a time, in 
 
 - a limit moved by one
 
-- a statement, an argument, a field or an entry left out
+- a statement, an argument, a field, an entry or a `case` left out
 
-- a text cut in half
+- the stand-in of a `??` left out
+
+- a constraint of a schema left out, and a pattern made loose
+
+- a text cut in half, or emptied
 
 Each wrong change meets the tests of its own package that run its function, and has to make one of them fail.
 

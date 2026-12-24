@@ -1,5 +1,6 @@
 import { isBlock, isFunctionLikeDeclaration, isTypeNode, type Node, SyntaxKind } from "typescript/ast";
 import { booleans, conditions, negations, signs } from "./decisions.ts";
+import { patterns, schemas } from "./loose.ts";
 import { MODULE, type Mutant, type Operator } from "./mutant.ts";
 import { cases, elements, fields, handedOver, statements } from "./parts.ts";
 import { lineOf, type Source, startOf } from "./source.ts";
@@ -12,11 +13,13 @@ const OPERATORS: readonly Operator[] = [
   fields,
   elements,
   cases,
+  schemas,
   conditions,
   signs,
   negations,
   booleans,
   texts,
+  patterns,
 ];
 
 /** Declarations that are gone when the program runs, and what a module takes from another or passes on. */

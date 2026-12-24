@@ -24,6 +24,9 @@ copy of the files and no history. And nothing made wrong changes on purpose.
 - **This repository has such a gate: `pnpm mutation`, in `tools/mutation`.** It makes the mistakes that
   were found by hand, one at a time, on the changed lines only: a condition taken as true or as false,
   a limit moved by one, a statement, an argument, a field or an entry left out, a text cut in half.
+  It has since learned the kinds that let a rule of a boundary through: a `case` left out, the
+  stand-in of any `??` left out, a constraint of a schema left out, a pattern made loose, a text of
+  marks emptied. Its README has the whole list.
 - **A wrong change is tried against the tests of its own package**, and only against the test files
   that run its function. Which ones do is found by running each test file once on marked code.
 - **Every wrong change has to be noticed.** There is no share that may escape: the line that escaped in
