@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { logOf, type ProjectConfig } from "@boros/application";
+import type { Instant } from "@boros/kernel";
 import { SqliteStore } from "@boros/store-sqlite";
 import { git, gitOutput } from "@boros/workspace-git";
 import { z } from "zod";
@@ -28,7 +29,7 @@ const BUNDLE_SUFFIX = ".bundle";
 
 const FileSchema = z.object({ file: z.string().min(1), sha256: z.string().regex(/^[0-9a-f]{64}$/) });
 
-const ManifestSchema = z.object({
+export const ManifestSchema = z.object({
   boros: z.string(),
   madeAt: z.string(),
   database: FileSchema,
@@ -66,11 +67,15 @@ async function contentsOf(
   }
 }
 
-/** Makes a backup of the work of a data folder and of the repositories of its projects, in a new folder. */
+/**
+ * Makes a backup of the work of a data folder and of the repositories of its projects, in a new
+ * folder. The list says it was made at `madeAt`, the time of the clock of the application.
+ */
 export async function backup(
   dataDir: string,
   projects: readonly ProjectConfig[],
   to: string,
+  madeAt: Instant,
 ): Promise<Manifest> {
   if (existsSync(to) && readdirSync(to).length > 0) throw new Error(`The folder ${to} is not empty.`);
   mkdirSync(to, { recursive: true });
@@ -91,7 +96,7 @@ export async function backup(
   const { streams, events } = await contentsOf(join(to, DATABASE_FILE));
   const manifest: Manifest = {
     boros: VERSION,
-    madeAt: new Date().toISOString(),
+    madeAt: new Date(madeAt).toISOString(),
     database: { file: DATABASE_FILE, sha256: digestOf(join(to, DATABASE_FILE)) },
     repositories,
     streams,
@@ -110,7 +115,7 @@ export type Rehearsal = {
   readonly problems: readonly string[];
 };
 
-function manifestIn(from: string): Manifest {
+export function manifestIn(from: string): Manifest {
   return ManifestSchema.parse(JSON.parse(readFileSync(join(from, MANIFEST_FILE), "utf8")));
 }
 
@@ -185,8 +190,10 @@ export async function rehearse(from: string, trunks: Readonly<Record<string, str
 }
 
 /**
- * Puts a backup in place: the database in the data folder and each repository where its project
- * says. Nothing is overwritten, and a backup that does not pass its rehearsal is not restored.
+ * Puts a backup in place: the database in the data folder and each repository that it holds where
+ * its project says. A project whose repository it does not hold, as in the backups that boros takes
+ * of its database alone, keeps the repository that is there. Nothing is overwritten, and a backup
+ * that does not pass its rehearsal is not restored.
  */
 export async function restore(
   from: string,
@@ -196,11 +203,17 @@ export async function restore(
   const manifest = manifestIn(from);
   const database = join(dataDir, DATABASE_FILE);
   if (existsSync(database)) throw new Error(`There is already a database in ${dataDir}.`);
+  const bundled = projects.filter((project) =>
+    manifest.repositories.some((each) => each.project === project.id),
+  );
   for (const project of projects) {
-    if (existsSync(project.repository))
+    const held = bundled.includes(project);
+    if (held && existsSync(project.repository))
       throw new Error(`There is already something at ${project.repository}.`);
-    if (!manifest.repositories.some((each) => each.project === project.id)) {
-      throw new Error(`The backup has no repository for the project ${project.id}.`);
+    if (!held && !existsSync(project.repository)) {
+      throw new Error(
+        `The backup holds no repository for the project ${project.id}, and there is none at ${project.repository}: put it back first, from the remote of the project.`,
+      );
     }
   }
   const trunks = Object.fromEntries(projects.map((project) => [project.id, project.trunk]));
@@ -208,7 +221,7 @@ export async function restore(
   if (rehearsal.problems.length > 0) return rehearsal;
   mkdirSync(dataDir, { recursive: true });
   copyFileSync(join(from, DATABASE_FILE), database);
-  for (const project of projects) {
+  for (const project of bundled) {
     const bundle = join(from, `${project.id}${BUNDLE_SUFFIX}`);
     await gitOutput(dataDir, ["clone", "--quiet", "--bare", bundle, project.repository]);
     // The bundle was where the repository came from, not a place it should ever fetch from again.

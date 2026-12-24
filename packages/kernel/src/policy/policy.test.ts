@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { PolicySchema, proposerOf, reviewerOf, routeOf, streamBudgetMicroUsd } from "./policy.ts";
+import { PolicySchema, streamBudgetMicroUsd } from "./policy.ts";
+import { proposerOf, reviewerOf, routeOf } from "./routes.ts";
 
 const routes = { implement: { runtime: "scripted" } };
 
@@ -22,6 +23,7 @@ describe("the policy", () => {
       review: { fromTier: "T2", maxRounds: 2 },
       replan: { times: 1 },
       workspaces: { shelveAfterDays: 3 },
+      backup: { keepCount: 7 },
     });
     expect(PolicySchema.safeParse({}).success).toBe(false);
   });
@@ -46,6 +48,10 @@ describe("the policy", () => {
     refuses({ replan: { times: -1 } });
     refuses({ replan: { times: 2 } });
     refuses({ replan: { times: 0.5 } });
+    refuses({ backup: { keepCount: -1 } });
+    refuses({ backup: { keepCount: 367 } });
+    refuses({ backup: { keepCount: 1.5 } });
+    refuses({ backup: { keepDays: 7 } });
     refuses({ effectTries: { firstPauseSeconds: -1 } });
     refuses({ effectTries: { firstPauseSeconds: 3_601, maxPauseSeconds: 3_600 } });
     refuses({ effectTries: { firstPauseSeconds: 0.5 } });
@@ -92,6 +98,8 @@ describe("the policy", () => {
     accepts({ gates: { rerunsOnFailure: 3 } });
     accepts({ replan: { times: 0 } });
     accepts({ replan: { times: 1 } });
+    accepts({ backup: { keepCount: 0 } });
+    accepts({ backup: { keepCount: 366 } });
     accepts({ effectTries: { firstPauseSeconds: 0, maxPauseSeconds: 1 } });
     accepts({ effectTries: { firstPauseSeconds: 3_600, maxPauseSeconds: 3_600 } });
     accepts({ effectTries: { firstPauseSeconds: 120, maxPauseSeconds: 120 } });

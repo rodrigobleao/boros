@@ -229,7 +229,7 @@ const COMMANDS: Readonly<Record<string, (asked: Asked) => Promise<number>>> = {
   async backup({ asked, project, opening }) {
     if (!asked.argument) return misused();
     opening.check();
-    const made = await backup(asked.dataDir, [project], resolve(asked.argument));
+    const made = await backup(asked.dataDir, [project], resolve(asked.argument), CLOCK.now());
     say(`backed up ${made.streams} streams and ${made.events} events to ${resolve(asked.argument)}`);
     return EXIT_OK;
   },
