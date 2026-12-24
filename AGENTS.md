@@ -39,7 +39,7 @@ CI also runs `pnpm run check:dependencies` and `pnpm run sbom`, in the workflow 
 | A state, a transition, an invariant          | The kernel, as a pure function with a property test                        |
 | Something a program can check                | A lint rule or a check in `tools/verify`, with a message that says the fix |
 | A value someone may tune without programming | Policy: `PolicySchema` in the kernel, read from a file by the entry point  |
-| How to plan, implement, review or diagnose   | A skill: a short text in `packages/cli/skills`, with a typed answer        |
+| What boros tells the agents it runs          | A skill: a short text in `packages/cli/skills`, with a typed answer        |
 | Why a hard-to-reverse choice was made        | A decision record in `docs/adr`                                            |
 
 If you are about to write the same instruction a second time, turn it into a check.
@@ -50,7 +50,8 @@ No number sits loose in the logic. A value goes in one of three places:
 
 1. Policy, when the owner may want to tune it.
 2. An `UPPER_SNAKE_CASE` constant at the top of the file, or in the module's `constants.ts`, with the unit
-   in the name (`_MS`, `_CHARS`, `_TOKENS`) and one line saying why this value.
+   in the name (`_MS`, `_CHARS`, `_TOKENS`). Its reason, when it has one, is the line right above it:
+   `// why: <one sentence>; held by "<test>"`, or `; measured in docs/measurements.md#<anchor>` if no test can.
 3. A shared constant, for units and names used by several modules.
 
 Test files and `testing/` folders may use plain example numbers.
@@ -99,9 +100,9 @@ verification runs after you, at the forge, which has what those tests need, and 
 
 ## Files
 
-- A source file has at most 300 lines. Split by responsibility, not by line count.
+- A source file has at most 300 lines (a comment of several lines is one). Split by responsibility, not count.
 - No default exports. One declaration per `const`.
-- Match the comment density and naming of the code around you. A comment says why, not what.
+- No comments but the kinds a program reads: `.claude/skills/names-not-comments/SKILL.md` says which.
 
 ## Git
 

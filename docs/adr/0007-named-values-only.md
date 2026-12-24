@@ -14,7 +14,8 @@ No number sits loose in the logic. Who changes a value decides where it lives:
 
 - **Policy** holds what the owner may tune without programming.
 - **Module constants** hold engineering decisions: an `UPPER_SNAKE_CASE` constant at the top of the file
-  or in the module's `constants.ts`, with the unit in the name and one line saying why this value.
+  or in the module's `constants.ts`, with the unit in the name. Its reason, when it has one, is a `// why:`
+  line right above it, held by a test or measured in `docs/measurements.md`.
 - **Shared constants** hold units and names used by several modules.
 
 The rule `boros/no-loose-number` enforces it. It accepts `0`, `1` and `2`, and any number inside the
@@ -29,7 +30,10 @@ Text with meaning, such as the name of an event or a state, is a type. A typing 
 ## Consequences
 
 - A reader finds every limit of a module at the top of the file.
-- A constant forces the writer to say the unit and the reason.
+- A constant forces the writer to say the unit, and its reason, when it has one, is held by a test or a
+  measurement.
 - Writing `timeoutMs = 5000` is refused. The fix takes one more line.
 - The rule matches on the shape of the code, not on meaning. A number that is trivial in context still
-  needs a name, or a suppression with a reason.
+  needs a name.
+
+Corrected on 2026-12-24: a constant no longer has a comment saying why this value, since code carries no comment but the kinds a program reads; its reason is a `// why:` line held by a test or by a measurement, and a trivial number gets a name, not a suppression.

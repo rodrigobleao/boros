@@ -24,5 +24,5 @@ or {
     }
   }
 } as $claim where {
-  register_diagnostic(span=$claim, message="boros/no-clock-bound: a test that says how long work may take on the clock of the machine fails when the machine is loaded. Show what happened instead: the order of events, a count of calls, or a clock or a pause that the test controls. Where only a hang would show the fault, leave it to the time limit of the test, and say so in a comment.", severity="error")
+  register_diagnostic(span=$claim, message="boros/no-clock-bound: a test that says how long work may take on the clock of the machine fails when the machine is loaded. Show what happened instead: the order of events, a count of calls, or a clock or a pause that the test controls. Where only a hang would show the fault, leave it to the time limit of the test.", severity="error")
 }
