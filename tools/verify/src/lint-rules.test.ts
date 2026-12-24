@@ -97,6 +97,7 @@ describe("the lint rules", () => {
     expect([...tested].sort()).toEqual([
       "boros/no-ambient-randomness",
       "boros/no-clock-bound",
+      "boros/no-fixed-wait",
       "boros/no-loose-number",
       "boros/no-type-assertion",
       "lint/style/noRestrictedGlobals",

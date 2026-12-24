@@ -1,0 +1,25 @@
+or {
+  `await $pause($duration)` where {
+    $pause <: or {
+      `sleep`,
+      `setTimeout`,
+      `delay`
+    }
+  },
+  `await $pause($duration, $value)` where {
+    $pause <: or {
+      `sleep`,
+      `setTimeout`,
+      `delay`
+    }
+  },
+  `await new Promise($executor)` where { $executor <: contains `setTimeout($done, $duration)` }
+} as $wait where {
+  $filename <: r".*\.test\.ts$",
+  not $wait <: within or {
+    JsForStatement(),
+    JsWhileStatement(),
+    JsDoWhileStatement()
+  },
+  register_diagnostic(span=$wait, message="boros/no-fixed-wait: a test that waits an amount of time passes on a fast machine and fails on a loaded one. Wait for what the test needs: ask for it in a loop that pauses between two questions, or wait on the event that would follow.", severity="error")
+}
