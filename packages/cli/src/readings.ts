@@ -18,8 +18,11 @@ export function inTheProject(project: { readonly id: string }, problem: string):
   return `In the project ${project.id}: ${problem}`;
 }
 
-/** How often a round comes, and who is told when one opened streams, so that the work on them starts. */
-export type Pace = { readonly everyMs: number; readonly onOpened: () => void };
+/**
+ * How often a round comes, and who is told when one opened streams, so that the work on them starts.
+ * Rounds that never open a stream tell no one.
+ */
+export type Pace = { readonly everyMs: number; readonly onOpened?: () => void };
 
 /**
  * Rounds that come at a pace. `stop` ends the pace at once, and answers a promise that settles once
@@ -53,7 +56,7 @@ export function atAPace(
     });
     if (stopped) return;
     troubles.tell(about, wrong);
-    if (opened > 0) onOpened();
+    if (opened > 0) onOpened?.();
     timer = setTimeout(start, timerDelayMs(everyMs));
   };
   start();

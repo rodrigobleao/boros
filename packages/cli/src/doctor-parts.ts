@@ -7,6 +7,7 @@ import { SandboxCheckup } from "@boros/sandbox-srt";
 import { DatabaseCheckup } from "@boros/store-sqlite";
 import { GitCheckup } from "@boros/workspace-git";
 import { DATABASE_FILE } from "./constants.ts";
+import { BackupsCheckup } from "./doctor-backups.ts";
 import { DiskCheckup } from "./doctor-disk.ts";
 import { DataFolderCheckup, LockCheckup, NodeCheckup, OwnFilesCheckup } from "./doctor-machine.ts";
 import { RuntimesCheckup, sandboxedAmong } from "./doctor-runtimes.ts";
@@ -32,6 +33,7 @@ export function partsOf(
     new DataFolderCheckup(dataDir),
     new DiskCheckup(dataDir),
     new DatabaseCheckup(join(dataDir, DATABASE_FILE)),
+    new BackupsCheckup(dataDir),
     new LockCheckup(dataDir),
     new RuntimesCheckup(),
     new SandboxCheckup(sandboxedAmong()),

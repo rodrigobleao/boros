@@ -47,6 +47,7 @@ describe("the parts of an installation", () => {
     "data folder",
     "disk",
     "database",
+    "backups",
     "lock",
     "runtime",
     "sandbox",

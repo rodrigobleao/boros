@@ -15,6 +15,9 @@ export const EVIDENCE_FOLDER = "evidence";
 export const RUNS_FOLDER = "runs";
 export const LOCK_FILE = "run.lock";
 
+/** Where `boros serve` keeps the backups of the database that it takes by itself, in the data folder. */
+export const BACKUPS_FOLDER = "backups";
+
 /** The policy file that is read from the data folder when none is named. */
 export const POLICY_FILE = "policy.yaml";
 
@@ -86,7 +89,8 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
                             --project may be given several times, once for each project
   backup <folder>         copy the database and the repositories to a new folder, while boros works
   rehearse <folder>       restore a backup aside and check it as a whole, changing nothing
-  restore <folder>        put a backup in place, where there is no database and no repository yet
+  restore <folder>        put a backup in place where there is no database yet, and each repository
+                            it holds where there is none; a repository it does not hold must be there
   init                    make the empty bare repository that --project names, on its trunk, for a project
                             that names a remote; a folder that is not empty is left as it is
   service install         on macOS, run serve by itself when you sign in, and again when it ends

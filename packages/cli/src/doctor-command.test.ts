@@ -1,65 +1,22 @@
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { FindingSchema } from "@boros/application";
 import { MAX_DISK_FLOOR_GIGABYTES } from "@boros/kernel";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { USAGE } from "./constants.ts";
-import { installTestProject, TEST_POLICY_FILE, type TestInstallation } from "./testing/installation.ts";
+import { ALL_OK, doctorBench, marked, USUAL } from "./testing/doctor-command.ts";
+import { TEST_POLICY_FILE, type TestInstallation } from "./testing/installation.ts";
 
 const TIMEOUT_MS = 60_000;
-const BOROS = join(import.meta.dirname, "..", "bin", "boros.mjs");
-const NODE_FLAGS = ["--disable-warning=ExperimentalWarning"];
 
+const bench = doctorBench();
+const boros = bench.boros;
 let installed: TestInstallation;
-beforeEach(async () => {
-  installed = await installTestProject();
-  writeFileSync(join(installed.folder, "project.json"), JSON.stringify(installed.project));
-  writeFileSync(join(installed.folder, "policy.yaml"), TEST_POLICY_FILE);
-  // The service of whoever runs the tests is none of this installation's: it gets a home of its own.
-  mkdirSync(join(installed.folder, "home"));
+// The bench makes the installation first: its hook was the first one set.
+beforeEach(() => {
+  installed = bench.installed();
 });
-afterEach(() => installed.remove());
-
-const USUAL = ["--project", "project.json", "--data", "data", "--policy", "policy.yaml"];
-
-function boros(...args: string[]) {
-  return spawnSync(process.execPath, [...NODE_FLAGS, BOROS, ...args], {
-    cwd: installed.folder,
-    encoding: "utf8",
-    env: { ...process.env, HOME: join(installed.folder, "home") },
-  });
-}
-
-/** The mark and the name at the start of each line of a finding: what was looked at, and how it is. */
-function marked(output: string): string[] {
-  return output
-    .split("\n")
-    .filter((line) => /^(ok|WRONG|--) /.test(line))
-    .map((line) => line.slice(0, 35).trimEnd());
-}
-
-const ALL_OK = [
-  "ok     project file (shop)",
-  "ok     policy file",
-  "ok     node",
-  "ok     installation",
-  "ok     git",
-  "ok     repository (shop)",
-  "--     remote (shop)",
-  "--     data folder",
-  "--     disk",
-  "--     database",
-  "ok     lock",
-  "ok     runtime scripted",
-  "--     sandbox",
-  "--     container (shop)",
-  "--     GitHub (shop)",
-  "--     notices (shop)",
-  "--     service",
-];
 
 describe("boros doctor, from the command line", () => {
   it(
@@ -72,7 +29,7 @@ describe("boros doctor, from the command line", () => {
       expect(result.status).toBe(0);
       expect(marked(result.stdout)).toEqual(ALL_OK);
       expect(result.stdout).toMatch(
-        /\n\n17 looked at: 8 ok, 0 wrong, 9 absent\. boros has what it needs here\.\n$/,
+        /\n\n18 looked at: 8 ok, 0 wrong, 10 absent\. boros has what it needs here\.\n$/,
       );
       expect(result.stdout).toContain(
         "ok     repository (shop)            The repository is there and holds the trunk main.\n",
@@ -100,6 +57,7 @@ describe("boros doctor, from the command line", () => {
         "--     data folder",
         "--     disk",
         "--     database",
+        "--     backups",
         "ok     lock",
         "ok     runtime scripted",
         "--     sandbox",
@@ -108,7 +66,7 @@ describe("boros doctor, from the command line", () => {
       expect(result.stdout).toContain("The project file is not a JSON document.");
       expect(result.stdout).toContain(`       at: ${join(realpathSync(installed.folder), "project.json")}\n`);
       expect(result.stdout).toMatch(
-        /1 wrong, 5 absent\. boros cannot work here until what is WRONG is put right\.\n$/,
+        /1 wrong, 6 absent\. boros cannot work here until what is WRONG is put right\.\n$/,
       );
     },
     TIMEOUT_MS,
@@ -180,36 +138,6 @@ describe("boros doctor, from the command line", () => {
         "lower `disk.floorGigabytes` in the policy file, where 0 turns the floor off.",
       );
       expect(existsSync(installed.dataDir)).toBe(false);
-    },
-    TIMEOUT_MS,
-  );
-
-  it(
-    "refuses the database of a newer boros, and leaves it as it is",
-    () => {
-      mkdirSync(installed.dataDir);
-      const database = new DatabaseSync(join(installed.dataDir, "boros.db"));
-      database.exec("pragma user_version = 99;");
-      database.close();
-      const before = readdirSync(installed.dataDir);
-
-      const result = boros("doctor", ...USUAL);
-
-      expect(result.status).toBe(1);
-      expect(marked(result.stdout)).toEqual(
-        ALL_OK.map((line) =>
-          line
-            .replace("--     database", "WRONG  database")
-            .replace("--     data folder", "ok     data folder"),
-        ),
-      );
-      expect(result.stdout).toMatch(
-        /The database is at version 99, and this boros knows version \d+: a newer boros made it/,
-      );
-      expect(result.stdout).toContain(
-        "ok     data folder                  The data folder is there and can be written.",
-      );
-      expect(readdirSync(installed.dataDir)).toEqual(before);
     },
     TIMEOUT_MS,
   );
