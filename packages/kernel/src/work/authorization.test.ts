@@ -34,7 +34,7 @@ describe("a change that ended above what its request lets into the trunk", () =>
   it("enters the trunk as the commit that the stream kept, once whoever answers for the work lets it in", () => {
     expect(waiting).toMatchObject({ status: "parked", reason: "needs_authorization" });
     const turn = apply(waiting, authorize, TEST_POLICY);
-    expect(turn.events).toEqual([{ type: "StreamAuthorized", head }]);
+    expect(turn.events).toStrictEqual([{ type: "StreamAuthorized", head, tier: "T3" }]);
     expect(turn.after).toMatchObject({ status: "integrating", head });
     expect(effectsOfTurn(turn)).toEqual([{ kind: "Integrate", head, ask: askOf(turn.after) }]);
   });
@@ -96,7 +96,7 @@ describe("an authorization that names its commit by a beginning of the id", () =
         for (let length = MIN_COMMIT_PREFIX_CHARS; length <= kept.length; length++) {
           const command = addressed(waiting, { type: "AuthorizeStream", head: kept.slice(0, length) });
           const turn = apply(waiting, command, TEST_POLICY);
-          expect(turn.events).toEqual([{ type: "StreamAuthorized", head: kept }]);
+          expect(turn.events).toStrictEqual([{ type: "StreamAuthorized", head: kept, tier: "T3" }]);
           expect(turn.after).toMatchObject({ status: "integrating", head: kept });
         }
       }),

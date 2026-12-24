@@ -24,6 +24,20 @@ export const SEALED = commitNumber(7);
 
 const [, , MANIFEST] = CHANGES;
 
+/** Changes of a test that names them: what a walk may also report, without the walk to pick them. */
+export const NAMED_CHANGES = {
+  /** Text that nobody runs: T0, and it touches none of its judges. */
+  text: { paths: ["README.md"], lines: 4 },
+  /** Code and the manifest of the project, which judges the change: T2. */
+  manifest: { paths: ["src/model.ts", "package.json"], lines: 12 },
+  /** A secret: T3, and it touches none of its judges. */
+  secret: { paths: [".env.production"], lines: 1 },
+  /** A test that loses lines, which judges the change: T2. */
+  fewerTests: { paths: ["src/model.test.ts"], lines: 14, tookFrom: ["src/model.test.ts"] },
+  /** The guide for agents, which judges the change: T2. */
+  guide: { paths: ["AGENTS.md"], lines: 3 },
+} satisfies Record<string, Change>;
+
 export const cancel: StreamCommand = { type: "CancelStream" };
 export const resume: StreamCommand = { type: "ResumeStream" };
 export const authorize: StreamCommand = { type: "AuthorizeStream" };
@@ -64,6 +78,14 @@ export const noVerdict = {
   usage: usageAt(1),
 };
 export const changed = (change: Change | undefined = MANIFEST) => ({ type: "ReportChange", ask: 0, change });
+/** The trunk took other work first, which changed the same lines. */
+export const clashed = { type: "ReportIntegration", ask: 0, outcome: { kind: "conflict" } };
+/** The trunk moved, and the stream was put on top of it as this commit. */
+export const rebasedAs = (head: string) => ({
+  type: "ReportIntegration",
+  ask: 0,
+  outcome: { kind: "rebased", head },
+});
 export const diagnosed = {
   type: "ReportDiagnosis",
   ask: 0,
@@ -134,6 +156,16 @@ export function planned(limits: Policy = TEST_POLICY, plan: Plan = TWO_STEPS): S
 /** A stream of one step whose change waits for its review. */
 export function reviewing(limits: Policy = TEST_POLICY, change: Change | undefined = MANIFEST): StreamState {
   return told(limits, planned(limits, ONE_STEP), start, ran, passed, sealed, changed(change)).after;
+}
+
+/**
+ * A stream of one step whose change ended above what its request lets in, read first when its tier
+ * asks for it, and that whoever answers for the work then let in.
+ */
+export function letIn(limits: Policy, change: Change): StreamState {
+  const ended = reviewing(limits, change);
+  const waiting = ended.status === "reviewing" ? told(limits, ended, approved).after : ended;
+  return apply(waiting, authorize, limits).after;
 }
 
 /** What the decision of a turn asks of the outside world. */

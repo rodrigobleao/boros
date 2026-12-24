@@ -6,7 +6,8 @@ import { type CommandOf, type Decision, reject, type StateIn } from "./decision.
 import type { StreamEvent } from "./events.ts";
 import { climb } from "./ladder.ts";
 import { MAX_SUMMARY_CHARS } from "./plan.ts";
-import { assess, filesOf, isAtLeast, type Tier } from "./risk.ts";
+import type { Assessed, LetIn } from "./progress.ts";
+import { assess, filesOf, isAtLeast, type Judges, type Tier } from "./risk.ts";
 import type { StreamState } from "./state.ts";
 
 /** The rules of the change of a stream, from its last commit to the trunk. */
@@ -15,23 +16,58 @@ import type { StreamState } from "./state.ts";
 const CUT_MARK = "...";
 
 /**
+ * A file named in the words of a stream that parks is cut to this, so that the words of what is new
+ * since an authorization leave room for what set the tier, within what an event holds.
+ */
+export const MAX_NAMED_PATH_CHARS = 120;
+
+/** The text, or as much of its beginning as fits in `chars` with the mark of the cut. */
+function cut(text: string, chars: number): string {
+  return text.length > chars ? `${text.slice(0, chars - CUT_MARK.length)}${CUT_MARK}` : text;
+}
+
+/** The first file of its judges that a change touches and that the change that was let in did not. */
+function newJudge(judges: Judges | undefined, letIn: LetIn): string | undefined {
+  const touched = new Set([...(letIn.judges?.checks ?? []), ...(letIn.judges?.tests ?? [])]);
+  return [...(judges?.checks ?? []), ...(judges?.tests ?? [])].find((path) => !touched.has(path));
+}
+
+/**
+ * What is new in a change since whoever answers for the work let it in, in words that begin with a
+ * space: a higher tier, and a file of its judges that the change that was let in did not touch.
+ * Nothing when nothing was let in, or when nothing of that is new.
+ */
+function newSince(letIn: LetIn | undefined, { tier, judges }: Assessed): string {
+  if (!letIn) return "";
+  const higher = isAtLeast(letIn.tier, tier)
+    ? ""
+    : ` It is ${tier} now, and was ${letIn.tier} when it was let in.`;
+  const judge = newJudge(judges, letIn);
+  const touches =
+    judge === undefined
+      ? ""
+      : ` It touches ${cut(judge, MAX_NAMED_PATH_CHARS)}, which judges it, and the change that was let in did not.`;
+  return `${higher}${touches}`;
+}
+
+/**
  * A change above what its request lets into the trunk by itself ends its stream: the stream is
  * parked, the work is kept on its branch, and nothing waits for it. What may enter was said when
  * the work was asked, by the request or else by the policy, so nobody is asked now. Whoever answers
  * for the work may still let that commit in afterwards. The reason keeps the name it has in the
  * logs that exist. What set the tier is cut when it would make the detail longer than an event holds.
  * Work that boros asked of itself has nobody to ask for it again, so it is told the one way in.
+ * `news` says what is new since an earlier word of the owner, when the change was let in before.
  */
-function endedAbove(tier: Tier, because: string, policy: Held): StreamEvent[] {
+function endedAbove(tier: Tier, because: string, news: string, policy: Held): StreamEvent[] {
   const { autonomy } = policy.risk;
   if (isAtLeast(autonomy, tier)) return [];
   const way = policy.own
     ? "Let this one in"
     : `Ask again with \`autonomy\` ${tier} to let it in, or let this one in`;
   const said = (why: string) =>
-    `The change is ${tier}, above the ${autonomy} that this request lets into the trunk by itself. ${why} ${way} with \`boros authorize\`.`;
-  const room = MAX_SUMMARY_CHARS - said("").length;
-  const why = because.length > room ? `${because.slice(0, room - CUT_MARK.length)}${CUT_MARK}` : because;
+    `The change is ${tier}, above the ${autonomy} that this request lets into the trunk by itself. ${why}${news} ${way} with \`boros authorize\`.`;
+  const why = cut(because, MAX_SUMMARY_CHARS - said("").length);
   return [{ type: "StreamParked", reason: "needs_authorization", detail: said(why) }];
 }
 
@@ -42,6 +78,9 @@ function endedAbove(tier: Tier, because: string, policy: Held): StreamEvent[] {
  * A change that changes no file is always reviewed, whatever its tier and whatever the policy says:
  * it claims that the trunk already does what was asked, and an agent that says so wrongly would
  * otherwise reach the trunk as done without anyone reading it.
+ * A change that was let in and then repaired for a trunk that took other work first is always
+ * reviewed too, whatever its tier and whatever the policy says: it is no longer the change that was
+ * let in, and nobody read it yet.
  */
 export function onChangeReport(
   state: StreamState,
@@ -51,7 +90,7 @@ export function onChangeReport(
   if (state.status !== "assessing") return reject(state, "stale_report");
   const { tier, because, judges } = assess(command.change, policy.risk);
   const files = filesOf(command.change);
-  const needsReview = files === 0 || isAtLeast(tier, policy.review.fromTier);
+  const needsReview = files === 0 || state.letIn !== undefined || isAtLeast(tier, policy.review.fromTier);
   const assessed: StreamEvent = {
     type: "ChangeAssessed",
     head: state.head,
@@ -62,7 +101,9 @@ export function onChangeReport(
     ...(needsReview ? { reviewer: reviewerOf(policy) } : {}),
     ...(judges ? { judges } : {}),
   };
-  return accept([assessed, ...(needsReview ? [] : endedAbove(tier, because, policy))]);
+  // A change that goes on unread holds nothing that was let in, which would have sent it to a
+  // review, so nothing is new since a word of the owner.
+  return accept([assessed, ...(needsReview ? [] : endedAbove(tier, because, "", policy))]);
 }
 
 /**
@@ -89,7 +130,7 @@ export function onReviewReport(
     case "approved":
       return accept([
         { type: "ReviewPassed", round, usage },
-        ...endedAbove(state.tier, state.because, policy),
+        ...endedAbove(state.tier, state.because, newSince(state.letIn, state), policy),
       ]);
     // A review that finds problems sends the work back with them, a limited number of times. After
     // that the ladder hands the stream once to the rescue, with everything the reviews found. If

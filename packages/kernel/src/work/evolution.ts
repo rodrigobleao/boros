@@ -1,5 +1,6 @@
 import type { StreamEvent } from "./events.ts";
-import { progressOf, type StreamState, type StreamStatus } from "./state.ts";
+import { progressOf } from "./progress.ts";
+import type { StreamState, StreamStatus } from "./state.ts";
 
 /** What the rules that apply an event to a stream share. */
 

@@ -204,8 +204,18 @@ export const StreamEventSchema = z.discriminatedUnion("type", [
    * repaired such work does not say it, and that stream went back to its gates with the same commit.
    */
   z.object({ type: z.literal("StreamResumed"), repair: z.literal(true).optional() }),
-  /** Whoever answers for the work let this commit into the trunk afterwards: its tier is above what its request lets in. */
-  z.object({ type: z.literal("StreamAuthorized"), head: CommitIdSchema }),
+  /**
+   * Whoever answers for the work let this commit into the trunk afterwards: its tier is above what
+   * its request lets in. `tier` and `judges` say what the commit was when it was let in, `judges`
+   * absent when it touched none of them. A log written before boros kept them says neither, and that
+   * word is for that commit alone.
+   */
+  z.object({
+    type: z.literal("StreamAuthorized"),
+    head: CommitIdSchema,
+    tier: TierSchema.optional(),
+    judges: JudgesSchema.optional(),
+  }),
   /**
    * The change of the stream has a record where its project is read, such as a pull request, and
    * this is where it is seen. It is said again only when the record is somewhere else.

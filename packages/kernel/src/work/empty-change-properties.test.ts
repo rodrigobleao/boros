@@ -101,15 +101,16 @@ describe("a change that changes no file", () => {
 });
 
 describe("a change of at least one file", () => {
-  it("goes to a reviewer exactly when its tier is one that the policy reviews", async () => {
+  it("goes to a reviewer exactly when its tier is one that the policy reviews, or it was let in and repaired since", async () => {
     await fc.assert(
       fc.property(plan, anyPolicy, choices, someFiles, (steps, limits, picks, change) => {
         const { tier } = assess(change, limits.risk);
         for (const state of assessing(steps, limits, picks)) {
           const [assessed] = changed(state, change, limits).events;
+          const letIn = "letIn" in state && state.letIn !== undefined;
           expect(assessed?.type).toBe("ChangeAssessed");
           expect(assessed !== undefined && "reviewer" in assessed).toBe(
-            isAtLeast(tier, limits.review.fromTier),
+            letIn || isAtLeast(tier, limits.review.fromTier),
           );
         }
       }),

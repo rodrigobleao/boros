@@ -81,13 +81,16 @@ export function onResume(state: StreamState, policy: Policy): Decision {
  * The commit of a stream that ended above what its request lets in may enter the trunk, once
  * whoever answers for the work says so. When the command names a commit, it has to be that one:
  * nobody lets in a change other than the one they looked at. A beginning of its id is enough: it is
- * compared with that one commit only, and the event names the whole id.
+ * compared with that one commit only, and the event names the whole id. The event also says what was
+ * let in, its tier and what of its judges it touches, so that a repair of it can be compared with it.
  */
 export function onAuthorize(state: StreamState, command: CommandOf<"AuthorizeStream">): Decision {
   if (state.status !== "parked" || state.reason !== "needs_authorization" || !("head" in state.at)) {
     return reject(state, "unexpected_command");
   }
-  const { head } = state.at;
+  const { head, assessed } = state.at;
   if (command.head !== undefined && !head.startsWith(command.head)) return reject(state, "another_commit");
-  return accept([{ type: "StreamAuthorized", head }]);
+  const judges = assessed?.judges;
+  const letIn = assessed ? { tier: assessed.tier, ...(judges ? { judges } : {}) } : {};
+  return accept([{ type: "StreamAuthorized", head, ...letIn }]);
 }

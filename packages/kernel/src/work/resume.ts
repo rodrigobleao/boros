@@ -1,5 +1,6 @@
 import { FIRST_ATTEMPT, type ParkReason } from "./plan.ts";
-import { type Progress, progressOf, type Steady, type StreamState, stoppedFor } from "./state.ts";
+import { type Progress, progressOf } from "./progress.ts";
+import { type Steady, type StreamState, stoppedFor } from "./state.ts";
 
 type Parked = Extract<StreamState, { status: "parked" }>;
 

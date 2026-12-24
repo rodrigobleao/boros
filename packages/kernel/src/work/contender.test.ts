@@ -174,6 +174,8 @@ describe("what the ladder writes down", () => {
       startsClean: false,
       replans: 0,
       allSealed: false,
+      assessed: undefined,
+      letIn: undefined,
       ask: 0,
       hold: undefined,
     });

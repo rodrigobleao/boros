@@ -2,8 +2,8 @@ import { type Policy, plannerOf } from "../policy/policy.ts";
 import { parkedForBudget } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
 import { FIRST_ATTEMPT, MAX_SUMMARY_CHARS, type ParkReason } from "./plan.ts";
+import type { Progress } from "./progress.ts";
 import type { Feedback, Route } from "./run.ts";
-import type { Progress } from "./state.ts";
 
 /**
  * The resolution ladder: what a step that failed gets next. This file is the one place that knows

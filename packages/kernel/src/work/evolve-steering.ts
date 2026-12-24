@@ -1,8 +1,23 @@
 import { type EventOf, from, inconsistent } from "./evolution.ts";
 import { resumed } from "./resume.ts";
-import { isAtWork, isUnfinished, needsAuthorization, type StreamState, stoppedFor } from "./state.ts";
+import {
+  isAtWork,
+  isUnfinished,
+  needsAuthorization,
+  type Steady,
+  type StreamState,
+  stoppedFor,
+} from "./state.ts";
 
 /** What becomes of a stream that stops, is told to stop, is taken up again or is let in. */
+
+/**
+ * What a stream keeps of where it stopped: all of it but what was let in. Whatever made it stop is
+ * new since that word, so a stream taken up again carries none forward.
+ */
+function keptAt(at: Steady): Steady {
+  return "letIn" in at ? { ...at, letIn: undefined } : at;
+}
 
 /**
  * A stream with work ahead of it may be parked at any moment: while work is under way, or when it
@@ -22,7 +37,7 @@ export function afterParked(state: StreamState, event: EventOf<"StreamParked">):
     };
   }
   if (!isUnfinished(state)) return inconsistent(state, event);
-  const at = state.status === "stopping" ? state.at : state;
+  const at = keptAt(state.status === "stopping" ? state.at : state);
   return { status: "parked", reason: event.reason, detail: event.detail, at };
 }
 
@@ -55,10 +70,18 @@ export function afterResumed(state: StreamState, event: EventOf<"StreamResumed">
   );
 }
 
-/** The commit that was let in goes on to where it was going: nothing else was missing. */
+/**
+ * The commit that was let in goes on to where it was going: nothing else was missing. The stream
+ * keeps what was let in, when the event says it: a log written before boros kept it does not, and
+ * that word holds for that commit alone.
+ */
 export function afterAuthorized(state: StreamState, event: EventOf<"StreamAuthorized">): StreamState {
   return from(state, "parked", event, (parked) => {
-    const kept = parked.reason === "needs_authorization" && "head" in parked.at;
-    return kept && parked.at.head === event.head ? parked.at : inconsistent(parked, event);
+    const { at } = parked;
+    if (parked.reason !== "needs_authorization" || !("head" in at) || at.head !== event.head) {
+      return inconsistent(parked, event);
+    }
+    if (event.tier === undefined) return at;
+    return { ...at, letIn: { head: event.head, tier: event.tier, judges: event.judges } };
   });
 }

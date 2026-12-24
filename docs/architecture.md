@@ -360,7 +360,9 @@ the change a risk tier, from the paths and the size, with the rules of the polic
   a rejection names, for each part that is not done, the place in the code where it is missing. When
   it comes back still empty, the whole request is asked about again, and not only what was found.
   When such a stream reaches the trunk, `boros status`, the notice, the summary and the report say
-  that the request already held and nothing was changed, and not only that it merged.
+  that the request already held and nothing was changed, and not only that it merged. A change that
+  its owner let in and that was then repaired for a trunk that took other work first is read too,
+  whatever its tier: it is no longer the change that was let in.
 - From that tier on, another model reads it first, against the request, the title and the instructions
   of each step, and what the planner took for granted. The reviewer may change nothing, and only a
   finding with evidence sends the work back. The fix is read again against those findings, and a
@@ -632,7 +634,12 @@ orders, on the command line and in the API.
   without the cancel. It spends nothing while the budget of the stream is spent.
 - **Authorize** lets into the trunk, afterwards, the commit of a stream that ended above what its
   request lets in. It may name that commit, by its id or by a beginning of it of at least seven
-  characters, which is compared with that commit only. boros never waits for it.
+  characters, which is compared with that commit only. boros never waits for it. The event also says
+  the tier of that commit and which of its judges it touched, and the stream keeps them while the
+  only thing that happens to it is its repair for a trunk that took other work first. A review that
+  finds problems, or any park, drops them. When such a repair ends above what its request lets in
+  again, its words say what is new since the word of the owner: a higher tier, or a file of its judges
+  that the commit let in did not touch. A log written before says neither, and its stream keeps nothing.
 
 A job that is stopped gets a mark in its folder that is never taken away, so it does not run later
 either. A boros that starts ends whatever no pending effect waits for.

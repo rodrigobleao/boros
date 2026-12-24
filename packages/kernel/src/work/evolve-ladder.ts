@@ -1,6 +1,7 @@
 import { type EventOf, inconsistent, isIn } from "./evolution.ts";
 import { FIRST_ATTEMPT, MAX_ASSUMPTIONS } from "./plan.ts";
-import { type Diagnosed, progressOf, type StreamState } from "./state.ts";
+import { type Diagnosed, progressOf } from "./progress.ts";
+import type { StreamState } from "./state.ts";
 
 /** What becomes of a stream on each rung of the ladder that its step climbs when it keeps failing. */
 

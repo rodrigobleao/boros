@@ -1,60 +1,10 @@
 import type { Instant } from "../shared/instant.ts";
 import type { StreamEvent } from "./events.ts";
 import type { Place } from "./place.ts";
-import type { Assumptions, CommitId, ParkReason, Plan } from "./plan.ts";
+import type { CommitId, ParkReason } from "./plan.ts";
+import type { Asked, Progress } from "./progress.ts";
 import type { Judges, Tier } from "./risk.ts";
-import type { Diagnosis, Feedback, GateFailure, Route, RuntimeName } from "./run.ts";
-
-/**
- * What came of asking why a step keeps failing: the diagnosis, or none, while whoever was asked has
- * not answered and when it failed or ended without one. Either way the step was asked about, and is
- * not asked about again.
- */
-export type Diagnosed = ({ readonly kind: "found" } & Diagnosis) | { readonly kind: "missing" };
-
-/** Where a stream is in its plan, and what its runs left behind so far. */
-export type Progress = {
-  readonly intent: string;
-  readonly plan: Plan;
-  /**
-   * What its planners took for granted where the intent did not say, the first plan's before those
-   * of each new plan. Empty when nobody recorded any: its author wrote the steps, or its log is older.
-   */
-  readonly assumptions: Assumptions;
-  readonly step: number;
-  readonly attempt: number;
-  /** What the runs of the stream cost so far, in millionths of a dollar. */
-  readonly spentMicroUsd: number;
-  /** The session that the last run of this step left, when the runtime keeps sessions. */
-  readonly session: string | undefined;
-  /** Why the last run of this step that finished was not enough. */
-  readonly feedback: Feedback | undefined;
-  /** Whether the last run of this step was cut short, so the next one goes on from its work. */
-  readonly interrupted: boolean;
-  /** Whether the stream was handed to the rescue route. It is handed once and stays there. */
-  readonly rescued: boolean;
-  /** How many reviews the change of the stream had so far. */
-  readonly reviewRound: number;
-  /** A refusal of the gates of this stream that did not repeat when they were asked again on the same work. */
-  readonly flaked: GateFailure | undefined;
-  /** What came of the diagnosis of this step. Nothing when none was asked since the step was planned. */
-  readonly diagnosis: Diagnosed | undefined;
-  /** The contender of the policy that the stream was handed to, counted from zero. Like the rescue, it keeps the stream. */
-  readonly contender: number | undefined;
-  /** Whether the work that `feedback` speaks of was put aside: the next run starts again from the last commit that passed. */
-  readonly startsClean: boolean;
-  /** How many times the stream got a new plan of what was left. */
-  readonly replans: number;
-  /**
-   * Whether every step was sealed once. From then on a run repairs a change that is committed, for
-   * a review that found problems, a trunk that took the same lines first or a trunk that moved under
-   * it and broke it, and its step is not started again.
-   */
-  readonly allSealed: boolean;
-} & Asked;
-
-/** The number of the last thing the stream asked of the outside world. A report must name it to count. */
-type Asked = { readonly ask: number };
+import type { Feedback, GateFailure, Route, RuntimeName } from "./run.ts";
 
 /**
  * The refusals of the gates that do not count yet against the work as it is: after each of them the
@@ -263,30 +213,4 @@ export function stoppedFor(state: Parked): ParkReason {
 /** Whether the change of a parked stream would enter the trunk without an authorization if it went on. */
 export function needsAuthorization(state: Parked): boolean {
   return stoppedFor(state) === "needs_authorization";
-}
-
-/** The progress of a stream, without what belongs to one status only. */
-export function progressOf(state: Progress): Progress {
-  const { intent, plan, assumptions, step, attempt, spentMicroUsd, session, feedback, interrupted } = state;
-  const { rescued, reviewRound, flaked, diagnosis, contender, startsClean, replans, allSealed, ask } = state;
-  return {
-    intent,
-    plan,
-    assumptions,
-    step,
-    attempt,
-    spentMicroUsd,
-    session,
-    feedback,
-    interrupted,
-    rescued,
-    reviewRound,
-    flaked,
-    diagnosis,
-    contender,
-    startsClean,
-    replans,
-    allSealed,
-    ask,
-  };
 }

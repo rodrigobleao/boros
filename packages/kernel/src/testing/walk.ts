@@ -270,7 +270,25 @@ function opening(plan: Plan, choices: readonly number[]): StreamCommand {
     : { type: "PlanStream", intent: "a request", plan };
 }
 
-/** Opens the stream, then lets each number choose the next command. `told` says each command as the stream gets it. */
+/** Lets each number choose the next command of a stream as it is. `told` says each command as the stream gets it. */
+export function walkFrom(
+  state: StreamState,
+  plan: Plan,
+  policy: Policy,
+  choices: readonly number[],
+  withNoise: boolean,
+  told: (command: StreamCommand) => StreamCommand = (command) => command,
+): Turn[] {
+  const turns: Turn[] = [];
+  choices.forEach((choice, turn) => {
+    const now = turns.at(-1)?.after ?? state;
+    const command = commandAt(now, plan, turn, choice, withNoise);
+    if (command) turns.push(apply(now, told(command), policy));
+  });
+  return turns;
+}
+
+/** Opens the stream, then lets each number choose the next command. */
 export function walk(
   plan: Plan,
   policy: Policy,
@@ -279,16 +297,7 @@ export function walk(
   told: (command: StreamCommand) => StreamCommand = (command) => command,
 ): Turn[] {
   const planned = apply(ABSENT, told(opening(plan, choices)), policy);
-  const turns = [planned];
-  let state = planned.after;
-  choices.forEach((choice, turn) => {
-    const command = commandAt(state, plan, turn, choice, withNoise);
-    if (!command) return;
-    const next = apply(state, told(command), policy);
-    turns.push(next);
-    state = next.after;
-  });
-  return turns;
+  return [planned, ...walkFrom(planned.after, plan, policy, choices, withNoise, told)];
 }
 
 export function lastState(turns: readonly Turn[]): StreamState {

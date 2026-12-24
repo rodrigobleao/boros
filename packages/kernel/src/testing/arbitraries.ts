@@ -140,3 +140,15 @@ export const policy = fc
     replan: fc.record({ times: fc.integer({ min: 0, max: 1 }) }),
   })
   .map((raw) => PolicySchema.parse(raw));
+
+/**
+ * Policies under which a change of T3 ends above what boros takes into the trunk by itself, and a
+ * step has a second attempt: a change that was let in can then be repaired for a trunk that moved.
+ */
+export const letInPolicy = fc.tuple(policy, fc.constantFrom("T0", "T1", "T2")).map(([limits, autonomy]) =>
+  PolicySchema.parse({
+    ...limits,
+    maxAttemptsPerStep: Math.max(2, limits.maxAttemptsPerStep),
+    risk: { ...limits.risk, autonomy },
+  }),
+);

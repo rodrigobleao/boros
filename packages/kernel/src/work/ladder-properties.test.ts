@@ -8,8 +8,9 @@ import { parkedForBudget } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
 import { failureOf } from "./ladder.ts";
 import { FIRST_ATTEMPT, type ParkReason, type Plan } from "./plan.ts";
+import type { Progress } from "./progress.ts";
 import type { Feedback } from "./run.ts";
-import { isOver, type Progress, type StreamState, stoppedFor } from "./state.ts";
+import { isOver, type StreamState, stoppedFor } from "./state.ts";
 
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 

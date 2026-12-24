@@ -4,8 +4,9 @@ import { TEST_POLICY } from "../testing/arbitraries.ts";
 import { planned, TWO_STEPS } from "../testing/telling.ts";
 import { DIAGNOSIS, FINDING } from "../testing/walk.ts";
 import { climb, nextRung } from "./ladder.ts";
+import type { Progress } from "./progress.ts";
 import type { Feedback } from "./run.ts";
-import type { Progress, StreamState } from "./state.ts";
+import type { StreamState } from "./state.ts";
 
 const strongest = { runtime: "claude", model: "the-strongest" };
 const another = { runtime: "claude", model: "another" };

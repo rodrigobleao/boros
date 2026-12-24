@@ -1,6 +1,7 @@
 import type { Wanted } from "./effects.ts";
+import type { Progress } from "./progress.ts";
 import type { Diagnosis } from "./run.ts";
-import type { Progress, StreamState } from "./state.ts";
+import type { StreamState } from "./state.ts";
 
 /** What the rungs of the ladder that only ask call for: a diagnosis of a step, and a new plan of what is left. */
 

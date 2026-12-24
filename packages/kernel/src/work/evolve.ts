@@ -10,8 +10,9 @@ import {
   afterWorkStopped,
 } from "./evolve-steering.ts";
 import { FIRST_ATTEMPT, FIRST_STEP, NOTHING_ASKED } from "./plan.ts";
+import { type Progress, progressOf } from "./progress.ts";
 import type { Feedback } from "./run.ts";
-import { isInFlight, type Progress, progressOf, type StreamState } from "./state.ts";
+import { isInFlight, type StreamState } from "./state.ts";
 
 type RunEnded = EventOf<"RunSucceeded" | "RunFailed" | "RunPostponed">;
 type ReviewEnded = EventOf<"ReviewPassed" | "ReviewRejected" | "ReviewFailed" | "ReviewPostponed">;
@@ -50,9 +51,13 @@ function afterStepSealed(state: StreamState, event: EventOf<"StepSealed">): Stre
   });
 }
 
-/** A change that needs a review goes to its reviewer. Any other goes to the trunk. */
+/**
+ * A change that needs a review goes to its reviewer. Any other goes to the trunk. Either way the
+ * stream keeps what the change was found to be, for whoever lets it in afterwards.
+ */
 function afterChangeAssessed(state: StreamState, event: EventOf<"ChangeAssessed">): StreamState {
-  return from(state, "assessing", event, (assessing) => {
+  return from(state, "assessing", event, (before) => {
+    const assessing = { ...before, assessed: { tier: event.tier, judges: event.judges } };
     if (!event.reviewer) return towardsTheTrunk(assessing);
     return {
       ...progressOf(assessing),
@@ -73,7 +78,8 @@ function afterChangeAssessed(state: StreamState, event: EventOf<"ChangeAssessed"
  * A review costs like a run does. An approval moves the stream on. A review that was put off is
  * asked again, not before the instant its runtime gave, and one that ended without a verdict is
  * asked again at once. One that found problems leaves them for the next run to answer, and the next
- * event says whether there is one.
+ * event says whether there is one: the change will then be changed for more than a trunk that moved,
+ * so what was let in no longer holds for it.
  */
 function afterReview(state: StreamState, event: ReviewEnded): StreamState {
   return from(state, "reviewing", event, (reviewing) => {
@@ -81,7 +87,7 @@ function afterReview(state: StreamState, event: ReviewEnded): StreamState {
     if (event.type === "ReviewPassed") return towardsTheTrunk({ ...reviewing, spentMicroUsd });
     if (event.type === "ReviewRejected") {
       const feedback = { kind: "review_rejected", findings: event.findings } as const;
-      return { ...reviewing, spentMicroUsd, feedback };
+      return { ...reviewing, spentMicroUsd, feedback, letIn: undefined };
     }
     if (event.type === "ReviewFailed") {
       return { ...reviewing, spentMicroUsd, failures: reviewing.failures + 1, hold: undefined };
@@ -145,6 +151,8 @@ function afterPlanned(state: StreamState, event: EventOf<"StreamPlanned">): Stre
     startsClean: false,
     replans: 0,
     allSealed: false,
+    assessed: undefined,
+    letIn: undefined,
     ask: planned.ask,
     hold: undefined,
   };
