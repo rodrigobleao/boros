@@ -10,6 +10,8 @@ import {
   LEADER_VARIABLE,
   ORPHAN_MARGIN_MS,
   OUTPUT_FILE,
+  OWNER_ONLY_FILE_MODE,
+  OWNER_ONLY_FOLDER_MODE,
   POLL_GROWTH,
   REAP_POLL_MS,
   REAP_TIMEOUT_MS,
@@ -165,11 +167,11 @@ export async function startJob(dir: string, command: JobCommand): Promise<void> 
     throw new Error(`The job in ${dir} was stopped and does not start.`);
   }
   await reapJob(dir);
-  mkdirSync(dir, { recursive: true });
+  mkdirSync(dir, { recursive: true, mode: OWNER_ONLY_FOLDER_MODE });
   for (const file of FILES_OF_A_RUN) rmSync(join(dir, file), { force: true });
   const spawned = randomUUID();
   writeWhole(join(dir, SPAWNED_FILE), spawned);
-  const output = openSync(join(dir, OUTPUT_FILE), "a");
+  const output = openSync(join(dir, OUTPUT_FILE), "a", OWNER_ONLY_FILE_MODE);
   try {
     const child = spawn(command.program, [...command.args], {
       ...(command.cwd === undefined ? {} : { cwd: command.cwd }),
@@ -207,8 +209,8 @@ export async function isUnderWay(dir: string): Promise<boolean> {
  */
 export function markStopped(dir: string): void {
   const mark = stopMarkOf(dir);
-  mkdirSync(dirname(mark), { recursive: true });
-  writeFileSync(mark, "");
+  mkdirSync(dirname(mark), { recursive: true, mode: OWNER_ONLY_FOLDER_MODE });
+  writeFileSync(mark, "", { mode: OWNER_ONLY_FILE_MODE });
 }
 
 /**

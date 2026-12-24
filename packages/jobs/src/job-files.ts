@@ -11,7 +11,14 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { ALIVE_FILE, JOB_FILE, RESULT_FILE, SPAWNED_FILE, STOP_FILE } from "./constants.ts";
+import {
+  ALIVE_FILE,
+  JOB_FILE,
+  OWNER_ONLY_FILE_MODE,
+  RESULT_FILE,
+  SPAWNED_FILE,
+  STOP_FILE,
+} from "./constants.ts";
 
 /** Who a job is: its process, and when that process started. Written by the job itself. */
 export const JobRecordSchema = z.object({
@@ -20,19 +27,26 @@ export const JobRecordSchema = z.object({
 });
 export type JobRecord = z.infer<typeof JobRecordSchema>;
 
-/** What a file holds, read as JSON. Nothing when the file is missing or was cut short. */
+const AbsenceSchema = z.object({ code: z.literal("ENOENT") });
+
+function isAbsence(error: unknown): boolean {
+  return AbsenceSchema.safeParse(error).success;
+}
+
+/** What a file holds, read as JSON. Nothing when the file is missing, and only then. */
 export function readJson(path: string): unknown {
   try {
     return JSON.parse(readFileSync(path, "utf8"));
-  } catch {
-    return undefined;
+  } catch (error) {
+    if (isAbsence(error)) return undefined;
+    throw error;
   }
 }
 
 /** Writes a file so that a reader sees either nothing or all of it, also if the machine stops halfway. */
 export function writeWhole(path: string, value: unknown): void {
   const draft = `${path}.${process.pid}.tmp`;
-  const file = openSync(draft, "w");
+  const file = openSync(draft, "w", OWNER_ONLY_FILE_MODE);
   try {
     writeSync(file, JSON.stringify(value));
     fsyncSync(file);
@@ -68,8 +82,9 @@ export function foldersIn(dir: string): string[] {
     return readdirSync(dir, { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name);
-  } catch {
-    return [];
+  } catch (error) {
+    if (isAbsence(error)) return [];
+    throw error;
   }
 }
 

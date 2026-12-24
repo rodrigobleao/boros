@@ -8,6 +8,9 @@ export const RESULT_FILE = "result.json";
 export const OUTPUT_FILE = "output.log";
 export const COMMAND_FILE = "command.json";
 
+export const OWNER_ONLY_FILE_MODE = 0o600;
+export const OWNER_ONLY_FOLDER_MODE = 0o700;
+
 /**
  * The mark that a job was told to stop for good. It is never taken away: the folder of a job is
  * named after the one thing that asked for it, and that thing is not asked for again.

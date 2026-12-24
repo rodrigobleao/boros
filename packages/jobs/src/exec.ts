@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { COMMAND_FILE } from "./constants.ts";
+import { COMMAND_FILE, OWNER_ONLY_FOLDER_MODE } from "./constants.ts";
 import { inspectJob, startJob, waitForJob } from "./control.ts";
 import { writeWhole } from "./job-files.ts";
 
@@ -54,7 +54,7 @@ export async function runCommand(
 ): Promise<ExecResult | undefined> {
   const before = await inspectJob(dir);
   if (before.state === "absent" || before.state === "lost") {
-    mkdirSync(dir, { recursive: true });
+    mkdirSync(dir, { recursive: true, mode: OWNER_ONLY_FOLDER_MODE });
     writeWhole(join(dir, COMMAND_FILE), spec);
     await startJob(dir, {
       ...nodeJob(EXEC_MAIN, [dir]),

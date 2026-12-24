@@ -1,4 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, describe, expect, it } from "vitest";
+import { nodeJob } from "./exec.ts";
 import { ownStart, startInStat, startOf } from "./process-table.ts";
 
 /** The line that Linux keeps for a process, with its start as the twenty-second field. */
@@ -35,5 +42,26 @@ describe("the start of a living process", () => {
   it("is nothing for a process that does not exist", async () => {
     // The largest id a process may have on the systems boros runs on is far below this.
     expect(await startOf(2_000_000_000)).toBeUndefined();
+  });
+});
+
+describe("a program named ps in the working folder", () => {
+  const folder = mkdtempSync(join(tmpdir(), "boros-planted-ps-"));
+  afterAll(() => rmSync(folder, { recursive: true, force: true }));
+
+  it("is not run when the processes are asked for, though the PATH finds it first", async () => {
+    const mark = join(folder, "ran");
+    writeFileSync(join(folder, "ps"), `#!/bin/sh\necho ran >> '${mark}'\n`, { mode: 0o755 });
+    const options = { cwd: folder, env: { ...process.env, PATH: `.${delimiter}${process.env["PATH"]}` } };
+    spawnSync("ps", [], options);
+    expect(existsSync(mark)).toBe(true);
+    rmSync(mark);
+
+    const asks = nodeJob(fileURLToPath(new URL("./testing/asks-for-processes.ts", import.meta.url)), []);
+    const asking = spawn(asks.program, asks.args, { ...options, detached: true, stdio: "ignore" });
+    const [exitCode] = await once(asking, "exit");
+
+    expect(existsSync(mark)).toBe(false);
+    expect(exitCode).toBe(0);
   });
 });

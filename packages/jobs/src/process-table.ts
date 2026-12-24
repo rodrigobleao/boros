@@ -2,6 +2,8 @@ import { execFile, execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { PROCESS_LIST_TIMEOUT_MS } from "./constants.ts";
 
+const PS = "/bin/ps";
+
 /** Start times are compared as the system prints them, so they must not depend on the language of the user. */
 const PLAIN_OUTPUT = { ...process.env, LC_ALL: "C" };
 
@@ -20,7 +22,7 @@ const ALL_ROW = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S.*?)\s*$/;
 function ps(args: readonly string[]): Promise<string> {
   const options = { env: PLAIN_OUTPUT, timeout: PROCESS_LIST_TIMEOUT_MS };
   return new Promise((resolve, reject) => {
-    execFile("ps", [...args], options, (error, stdout) => {
+    execFile(PS, [...args], options, (error, stdout) => {
       // It exits with an error when the process asked for does not exist, which is an answer too.
       // Not being able to ask at all is no answer: a process that could not be looked at is not gone.
       const answered = error === null || typeof error.code === "number";
@@ -83,9 +85,7 @@ export async function startOf(pid: number): Promise<string | undefined> {
 /** The same, for a process that asks about itself before it does anything else. */
 export function ownStart(): string {
   const options = { env: PLAIN_OUTPUT, timeout: PROCESS_LIST_TIMEOUT_MS, encoding: "utf8" } as const;
-  const started = HAS_PROC
-    ? startInProc(process.pid)
-    : startIn(execFileSync("ps", ONE(process.pid), options));
+  const started = HAS_PROC ? startInProc(process.pid) : startIn(execFileSync(PS, ONE(process.pid), options));
   if (started === undefined) throw new Error("The system does not say when this process started.");
   return started;
 }

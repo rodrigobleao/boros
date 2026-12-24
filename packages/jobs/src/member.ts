@@ -5,6 +5,7 @@ import {
   HEARTBEAT_MS,
   JOB_FILE,
   LEADER_VARIABLE,
+  OWNER_ONLY_FILE_MODE,
   RESULT_FILE,
   SHARED_STOP_VARIABLE,
   STOP_POLL_MS,
@@ -42,7 +43,7 @@ export function joinJob(dir: string): JobMembership {
   }, STOP_POLL_MS);
   watch.unref();
   const alive = join(dir, ALIVE_FILE);
-  writeFileSync(alive, "");
+  writeFileSync(alive, "", { mode: OWNER_ONLY_FILE_MODE });
   const heartbeat = setInterval(() => {
     const now = new Date();
     utimesSync(alive, now, now);
