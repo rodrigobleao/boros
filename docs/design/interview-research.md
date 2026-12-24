@@ -1,12 +1,16 @@
-# Research for an interview: a run that reaches the web and holds nothing else
+# Research on the web: a run that reaches the web and holds nothing else
 
-An interview rests each point on the code of the project, on a rule of the project or on judgment, and on nothing outside.
-This group lets a point rest on a page, through a run of its own that has the web tools and nothing else, while the run that reads the code still has no web tool and reaches no host but those the policy lists.
+A decision of boros rests on the code of the project, on a rule of the project or on judgment, and on nothing outside.
+This group lets a decision rest on a page, through a run of its own that has the web tools and nothing else, while the run that reads the code still has no web tool and reaches no host but those the policy lists.
 When it is in, no run holds both the code and a web tool, a page changes nothing but a finding, and the threat model has a row, with its proof, for each fence that moved.
 
 ## The work
 
-One issue, `#2111`, T3, built last: after `#1918`, after the measurement `#1919`, and after the second half of issue `#1834`, which takes the credential of the model out of what an agent's commands can read.
+One issue, `#2111`, T3, after the second half of issue `#1834`, which takes the credential of the model out of what an agent's commands can read.
+The owner decided on 2026-12-24 that research serves decisions of architecture too, not only the interview, and brought the fence and the findings forward: they no longer wait for the interview or its measurement.
+Code, never the model, decides when a decision is worth research, by its kind: a point of an interview whose change is costly or one-way, a proposal of a restructuring that boros makes of its own work, the writing of a design note (`#2152`).
+A step of a plan, a review and a diagnosis ask for no research.
+A question of research holds no name, path or text of the project, and code checks each one against the names of the repository before it leaves (`#2151`).
 This note cuts it in three parts, each a change that can enter the trunk alone, in this order.
 
 1. The fence: a run may be a research run. T3. The run contract, the Claude adapter, the scripted runtime, the paid probes, the rows of the threat model.
@@ -92,7 +96,7 @@ A source file named here without its folder is in `packages/adapters/runtime-cla
 
 ## Not settled
 
-- **Whether this note stands after the measurement**: the plan writes it after `#1919`, and it was written before; nothing of `#2111` starts until `#1919` is in, and the note is read again then.
+- **Whether the caps hold**: the first values of the caps are not measured; the first real uses, by the interview and by a design note, give their numbers.
 - **Whether a session with the web tools and no shell can read its own environment some other way**: no file read here says; the probe of part 1 finds out, and part 1 does not enter while the probe shows that it can.
 - **Whether the calls of a tool and what they returned reach the adapter**: part 1 finds out first; if they do not, each fetch is asked of boros through the approver, the report holds addresses only, a `page` source is checked by its address alone, and this note is corrected.
 - **Where a search of the vendor is carried out, and what a query carries with it**: not said in the files of the pinned SDK; meanwhile the questions are counted, cut and recorded, and the row of the threat model says it is open.
