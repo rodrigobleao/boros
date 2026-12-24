@@ -102,14 +102,12 @@ export function elements({ node, source }: Site): Change[] {
   return placed([...node.elements]).map((one) => without(source, one, "element", "the list"));
 }
 
-/** The `case` labels of a switch that share one body: the first of them, and the one that holds the body. */
 type SharedBody = {
   readonly labels: readonly CaseClause[];
   readonly first: CaseClause;
   readonly body: CaseClause;
 };
 
-/** The bodies of a switch, each with its labels. One that `default` takes too is left out: a label beside it changes nothing. */
 function labelsSharingEachBody(clauses: readonly CaseOrDefaultClause[]): SharedBody[] {
   const bodies: SharedBody[] = [];
   let waiting: CaseClause[] = [];
@@ -145,11 +143,7 @@ function bodyLeftOut(source: Source, { labels, first, body }: SharedBody): Chang
   return [whole, ...labels.map((label) => labelLeftOut(source, label))];
 }
 
-/**
- * A `case` of a switch left out, with its body, and each of several labels that share one body
- * left out alone. It asks for the test that drives that value through the switch.
- */
-export function cases({ node, source }: Site): Change[] {
+export function casesLeftOut({ node, source }: Site): Change[] {
   if (!isCaseBlock(node)) return [];
   return labelsSharingEachBody([...node.clauses]).flatMap((shared) => bodyLeftOut(source, shared));
 }

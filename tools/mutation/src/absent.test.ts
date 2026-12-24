@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { isNoSuchProcess, isNothingThere, isThere, unlessNothingThere } from "./absent.ts";
+import { isAnythingAtPath, isNoSuchProcess, isNothingThere, unlessNothingThere } from "./absent.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "boros-absent-"));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
@@ -67,15 +67,15 @@ describe("whether something is at a path", () => {
     writeFileSync(join(folder, "file"), "");
     mkdirSync(join(folder, "folder"));
 
-    expect(isThere(join(folder, "file"))).toBe(true);
-    expect(isThere(join(folder, "folder"))).toBe(true);
-    expect(isThere(join(folder, "nothing"))).toBe(false);
-    expect(isThere(join(folder, "file", "under-a-file"))).toBe(false);
+    expect(isAnythingAtPath(join(folder, "file"))).toBe(true);
+    expect(isAnythingAtPath(join(folder, "folder"))).toBe(true);
+    expect(isAnythingAtPath(join(folder, "nothing"))).toBe(false);
+    expect(isAnythingAtPath(join(folder, "file", "under-a-file"))).toBe(false);
   });
 
   it("fails for a path that cannot be looked at", () => {
     symlinkSync("loop", join(folder, "loop"));
 
-    expect(() => isThere(join(folder, "loop"))).toThrow("ELOOP");
+    expect(() => isAnythingAtPath(join(folder, "loop"))).toThrow("ELOOP");
   });
 });

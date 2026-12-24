@@ -170,7 +170,6 @@ function packageThatHoldsFile(path: string, packages: readonly PackageOfBoros[])
   return packages.find((candidate) => path.startsWith(`${candidate.folder}${SEPARATOR}`));
 }
 
-/** What each package depends on, against what its layer may, and what each file of a package imports. */
 export function packageEdgeFindings(
   manifests: readonly Manifest[],
   imports: readonly ImportOfFile[],

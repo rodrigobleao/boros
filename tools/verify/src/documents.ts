@@ -35,7 +35,6 @@ function guideAndThreatModelFindings(repository: RepositoryFiles): Finding[] {
   ];
 }
 
-/** What the documents of the repository name: paths, scripts, tests and lint rules, and the length of a record. */
 export function documentFindings(repository: RepositoryFiles): Finding[] {
   const documents = repository.paths
     .filter(isDocumentPath)

@@ -2,7 +2,6 @@ import { MODULE, type Mutant } from "../mutant.ts";
 import type { Outcome, Result } from "../outcome.ts";
 import type { Found } from "../verdict.ts";
 
-/** A wrong change that a round tried, at the place that is given, and what became of it. */
 export function outcome(file: string, line: number, shown: string, result: Result = "unnoticed"): Outcome {
   const mutant: Mutant = {
     file,
@@ -23,7 +22,6 @@ export const noticed = (count: number): Outcome[] =>
     outcome("src/held.ts", index + 1, "`held();` left out", "noticed"),
   );
 
-/** What a round found, with nothing in it but what the test says. */
 export function found(parts: Partial<Found>): Found {
   return {
     outcomes: [],

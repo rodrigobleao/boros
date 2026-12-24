@@ -1,9 +1,9 @@
 import { isBlock, isFunctionLikeDeclaration, isTypeNode, type Node, SyntaxKind } from "typescript/ast";
-import { chains, selections } from "./calls.ts";
+import { optionalChainsMadePlain, selectingCallsMadeWrong } from "./calls.ts";
 import { booleans, conditions, negations, signs, unarySigns } from "./decisions.ts";
-import { patterns, schemas } from "./loose.ts";
+import { patternsMadeLoose, schemasMadeLoose } from "./loose.ts";
 import { MODULE, type Mutant, type Operator } from "./mutant.ts";
-import { cases, elements, fields, handedOver, statements } from "./parts.ts";
+import { casesLeftOut, elements, fields, handedOver, statements } from "./parts.ts";
 import { lineOf, type Source, startOf } from "./source.ts";
 import { texts } from "./texts.ts";
 
@@ -13,17 +13,17 @@ const OPERATORS: readonly Operator[] = [
   handedOver,
   fields,
   elements,
-  cases,
-  schemas,
-  selections,
-  chains,
+  casesLeftOut,
+  schemasMadeLoose,
+  selectingCallsMadeWrong,
+  optionalChainsMadePlain,
   conditions,
   signs,
   unarySigns,
   negations,
   booleans,
   texts,
-  patterns,
+  patternsMadeLoose,
 ];
 
 /** Declarations that are gone when the program runs, and what a module takes from another or passes on. */

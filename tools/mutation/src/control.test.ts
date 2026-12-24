@@ -9,18 +9,15 @@ import { tryAll } from "./round.ts";
 import { settingsOf } from "./settings.ts";
 import { addingAll, makeBare, namesCode, namesTest, PRICE, PRICE_TEST } from "./testing/shop.ts";
 
-/** A round runs a real test runner a few dozen times. */
 vi.setConfig({ testTimeout: 120_000 });
 
 const folder = mkdtempSync(join(tmpdir(), "boros-control-"));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
-/** A second file of code beside the price file. */
 const OTHER = "packages/shop/src/other.ts";
 
 let projects = 0;
 
-/** Tries every line of the given files of a new repository of one package, in one copy unless told otherwise. */
 async function roundOf(files: Readonly<Record<string, string>>, tried: readonly string[], mostCopies = 1) {
   const root = join(folder, `bare-${++projects}`);
   makeBare(root, files);
@@ -44,7 +41,6 @@ function resultsOf(round: Round): Record<string, string> {
   );
 }
 
-/** A test that loads the price file and passes whatever the file does when it is loaded. */
 const LAZY = `import { expect, it } from "vitest";
 it("loads the names, whatever happens", async () => {
   const names = await import("./price.ts").catch(() => ({ NAME0: "name0" }));
@@ -87,8 +83,6 @@ describe("the control of a file before its wrong changes", () => {
   });
 
   it("puts a file back as it was after its control, so that the tests of the next file to try in that copy can load it", async () => {
-    // Two copies: the first checks the other file and the second the price file. Then the second
-    // tries the second wrong change of the other file, whose test loads the price file too.
     const otherTest = `import { expect, it } from "vitest";
 import { NAME0 } from "./other.ts";
 import { NAME0 as PRICED } from "./price.ts";

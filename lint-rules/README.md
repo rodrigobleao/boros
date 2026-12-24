@@ -42,8 +42,8 @@ is let through as `value as const` is.
 
 `boros/no-swallowed-failure` refuses `catch {}` and `catch (error) {}`, and not Biome's
 `noEmptyBlockStatements`, whose advice is to add a comment. A block that holds a comment and nothing
-else is not empty to the rule: in a package that the sweep has reached, the comment is refused, and the
-block left empty is refused then. Until then a comment does not mend the catch, only hides it.
+else is not empty to the rule, but `pnpm rules` refuses that comment on every line a change adds, and the
+block left empty is refused then. A comment does not mend the catch, only hides it.
 
 `boros/no-fixed-wait` refuses an `await` of `sleep`, `setTimeout` or `delay` called by that name, or of a
 `new Promise` that calls `setTimeout`, in a file that ends `.test.ts`, unless it stands inside a `for`, a

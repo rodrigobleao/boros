@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { z } from "zod";
-import { isNoSuchProcess, isThere } from "./absent.ts";
+import { isAnythingAtPath, isNoSuchProcess } from "./absent.ts";
 import { INSTALLED, OUTPUT_TAIL_CHARS, PACKAGE_FILE } from "./constants.ts";
 
 /**
@@ -137,16 +137,10 @@ export function endAll(): number {
   return underWay.size;
 }
 
-/** How the runner names, in what it counts, the test files that failed. A test that fails makes its file one of them. */
 const FAILED_FILES = "numFailedTestSuites";
 
-/**
- * How a run that ended badly ended: it failed when the runner counted a test file that failed. It
- * broke when the runner left no count, or one cut short. A count that is there and cannot be read
- * is a failure of its own, and is not taken for none.
- */
 function endingByCount(file: string): Ending {
-  if (!isThere(file)) return "broke";
+  if (!isAnythingAtPath(file)) return "broke";
   try {
     const counts: unknown = JSON.parse(readFileSync(file).toString());
     return Number(Reflect.get(Object(counts), FAILED_FILES)) > 0 ? "failed" : "broke";

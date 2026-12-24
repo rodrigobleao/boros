@@ -15,7 +15,7 @@ const NAMES_A_JOB = "job ";
 const NAMES_A_WORKFLOW = "workflow ";
 const WORKFLOW_OF_THE_JOB = /^ of the workflow `([^`]+)`/;
 
-function isPathThere(name: string, paths: readonly string[]): boolean {
+function isNameAmongPaths(name: string, paths: readonly string[]): boolean {
   return paths.some(
     (path) =>
       path === name || path.endsWith(`/${name}`) || path.startsWith(`${name}/`) || path.includes(`/${name}/`),
@@ -30,7 +30,7 @@ function isNamedThere(proof: string, match: RegExpExecArray, given: WhatProofsMa
     return (given.jobsOfEachWorkflow[workflow] ?? []).includes(name);
   }
   if (before.endsWith(NAMES_A_WORKFLOW)) return Object.hasOwn(given.jobsOfEachWorkflow, name);
-  return isPathThere(name, given.paths);
+  return isNameAmongPaths(name, given.paths);
 }
 
 function cellsOf(line: string): string[] {

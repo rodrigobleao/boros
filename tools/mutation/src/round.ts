@@ -161,12 +161,6 @@ export class RunnerBroke extends Error {
   }
 }
 
-/**
- * How test files end on what the copy holds: they pass, a test fails, or they had to be ended. A
- * runner that could not run says nothing of the change: it is started once more, and when it breaks
- * again the round is over. Taking that for a notice would let every wrong change through on a
- * machine where the runner is broken.
- */
 async function notice(
   copy: Copy,
   tests: readonly Passing[],
@@ -176,11 +170,11 @@ async function notice(
   const files = tests.map((test) => test.file);
   const first = await runTests(copy.dir, files, limits, runner);
   const run = first.ending === "broke" ? await runTests(copy.dir, files, limits, runner) : first;
+  // why: a broken runner taken for a notice lets every wrong change through; held by "starts the runner once more where the package says, and once only, before it takes its word"
   if (run.ending === "broke") throw new RunnerBroke(run.output);
   return run.ending;
 }
 
-/** What a run that did not pass says of a wrong change: a test noticed it, or only the time did. */
 function noticedBy(ending: "failed" | "timed out"): Result {
   return ending === "timed out" ? "timed out" : "noticed";
 }
@@ -225,10 +219,6 @@ function testsFor({ mutant, index, inPackage }: Wrong, passing: readonly Passing
     .sort((one, other) => near(other) - near(one) || one.ms - other.ms);
 }
 
-/**
- * The files that some test loads and that no such test fails for, even when the file is broken at
- * its top. No wrong change to such a file can be noticed, and trying them would only take time.
- */
 async function unheldOf(root: string, targets: readonly Target[], trial: Trial): Promise<Set<string>> {
   const { copies, passing, patience } = trial;
   const controls = targets.flatMap((target, index) => {

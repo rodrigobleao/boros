@@ -9,7 +9,6 @@ afterAll(() => {
   for (const copy of copies) rmSync(copy, { recursive: true, force: true });
 });
 
-/** A copy of its own for each run: the count that one run leaves is in the way of the next. */
 function makeCopyWithProgram(program: string, text: string): string {
   const copy = mkdtempSync(join(tmpdir(), "boros-counts-"));
   copies.push(copy);
@@ -24,7 +23,6 @@ const LIMITS = { timeoutMs: 50_000, workers: 1 };
 
 const RUNNER = { folder: "", program: "runner.mjs" };
 
-/** A copy whose runner leaves at the path it is told a count made by `leave`, and ends badly. */
 function copyWithRunnerThatLeaves(leave: string): string {
   return makeCopyWithProgram(
     RUNNER.program,

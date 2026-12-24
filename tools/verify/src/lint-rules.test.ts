@@ -21,10 +21,6 @@ const PLUGIN_CATEGORY = "plugin";
 /** A plugin finding starts with its rule name: "boros/no-loose-number: give this number a name." */
 const PLUGIN_RULE_NAME = /^(boros\/[a-z-]+):/;
 const FIRST_LINE = 1;
-/**
- * `pnpm lint` runs Biome with `--error-on-warnings`, so a warning refuses the work as an error does.
- * A finding at the level "information" never refuses, whatever the flag.
- */
 const REFUSING_SEVERITIES: readonly string[] = ["error", "warning"];
 const ERROR_ON_WARNINGS = "--error-on-warnings";
 
@@ -86,7 +82,6 @@ const BiomeSchema = z.object({
 });
 const GroupSchema = z.record(z.string(), z.union([z.string(), z.object({ level: z.string() })]));
 
-/** The rules of Biome that a block of `linter.rules` names at the level that refuses, as `lint/<group>/<rule>`. */
 function rulesNamedToRefuse(rules: Record<string, unknown>): string[] {
   return Object.entries(rules).flatMap(([group, named]) => {
     const parsed = GroupSchema.safeParse(named);
@@ -97,7 +92,6 @@ function rulesNamedToRefuse(rules: Record<string, unknown>): string[] {
   });
 }
 
-/** Every rule that the configuration makes refuse: the rules it names at `error` and the plugins it runs. */
 function rulesThatRefuse(): string[] {
   const biome = BiomeSchema.parse(JSON.parse(readFileSync(join(REPO_ROOT, BIOME_CONFIGURATION), "utf8")));
   const named = [

@@ -19,13 +19,11 @@ export type Found = {
   /** The test files that fail with the code as it is. */
   readonly failing: readonly Failing[];
   readonly excused: readonly Excused[];
-  /** The lines that say no test can see them go wrong and name no kind of line: they excuse nothing. */
   readonly unkinded: readonly Excused[];
   /** How many lines of the change offer a wrong change, the excused ones among them. */
   readonly lines: number;
   /** How many wrong changes the change offered beyond the ones that were tried. */
   readonly notTried: number;
-  /** The files that tests load and that no test fails for when they are broken at their top. */
   readonly unheld: readonly string[];
 };
 
@@ -42,18 +40,12 @@ export function excusable(lines: number): number {
   return Math.max(MIN_UNOBSERVABLE_LINES, Math.floor((lines * MAX_UNOBSERVABLE_PERCENT) / PERCENT));
 }
 
-/** What a run that a test failed for or that had to be ended says: the wrong change was noticed. */
 const NOTICED = new Set(["noticed", "timed out"]);
 
-/**
- * The work passes when a test noticed every wrong change that the change offers, and the change
- * does not excuse more of its own lines than it may. There is no share that may go unnoticed: one
- * line that wires a part into the program, wrong and unnoticed, is a defect however many others are
- * held. And a wrong change that was not tried is not one that was noticed.
- */
 export function verdictOf(found: Found): Verdict {
   const unnoticed = found.outcomes.filter((outcome) => !NOTICED.has(outcome.result));
   const mayBeExcused = excusable(found.lines);
+  // why: one line that wires a part in, wrong and unnoticed, is a defect however many others are held; held by "refuses a change with one wrong change unnoticed, however many others were noticed"
   const passes =
     unnoticed.length === 0 &&
     found.excused.length <= mayBeExcused &&
@@ -66,7 +58,6 @@ function counted(count: number, one: string, many: string): string {
   return count === 1 ? `1 ${one}` : `${count} ${many}`;
 }
 
-/** What is said after an unnoticed change for why no test could notice it, when one is known. */
 const WHY_NONE_COULD = new Map([
   ["unreached", ", in code that no test of its package runs"],
   ["unheld", ", in a file whose tests pass even when it is broken at its top"],
@@ -124,7 +115,6 @@ const FIRST_OF_THEM = "The first of them:";
 const WHAT_TO_DO =
   "For each one, make that change by hand, see the tests of its package still pass, and write the test that fails with it. Code that nothing needs is better removed. Only a line that no test can see go wrong may say so, in a comment of its own right above it: `// unobservable: `, the kind of line, and the reason, which a reviewer reads.";
 
-/** What the kinds of line are, and why the types have none, for a line that names no kind. */
 const KINDS_TO_NAME = `Say which kind of line each is, as \`// unobservable: <kind>: <reason>\`: ${KINDS.join(", ")}. A line that is there for the compiler is none of them: make the type say what is true and delete the line.`;
 
 /** That lines say of themselves that no test can see them go wrong, in the words for one line or for more. */
@@ -147,7 +137,6 @@ function headline(verdict: Verdict): string {
   return `Mutation: ${tried} made to the lines of this change, one at a time, and ${noticed}.${told}${left}`;
 }
 
-/** Why the work is refused for what it did not try, when it left some wrong changes untried. */
 function leftUntried({ notTried }: Verdict): string[] {
   if (notTried === 0) return [];
   return [
@@ -155,7 +144,6 @@ function leftUntried({ notTried }: Verdict): string[] {
   ];
 }
 
-/** How many of the wrong changes were noticed only by running out of time, when some were. */
 function outOfTime({ outcomes }: Verdict): string[] {
   const count = outcomes.filter(({ result }) => result === "timed out").length;
   if (count === 0) return [];
@@ -165,7 +153,6 @@ function outOfTime({ outcomes }: Verdict): string[] {
   ];
 }
 
-/** The files that no test fails for when they are broken at their top, named in one line. */
 function unheldFiles({ unheld }: Verdict): string[] {
   if (unheld.length === 0) return [];
   return [
@@ -173,7 +160,6 @@ function unheldFiles({ unheld }: Verdict): string[] {
   ];
 }
 
-/** Why the work is refused for the lines that name no kind, when there are some. */
 function withoutKind({ unkinded }: Verdict): string[] {
   if (unkinded.length === 0) return [];
   const lines = unkinded.length === 1 ? "1 line says" : `${unkinded.length} lines say`;
@@ -231,7 +217,6 @@ function section(title: string, lines: readonly string[]): string[] {
  * What the round found, for whoever has to act on it: first everything in full, and then the
  * closing lines, which say it again in short.
  */
-/** What is said of a change that offers nothing to try: what it does instead, when that is worth a reviewer's eye. */
 export function nothingTriedOf({ codeAdded, codeRemoved, testFiles }: Touched): string {
   if (codeAdded > 0) return NOTHING_TO_TRY;
   if (codeRemoved > 0) {

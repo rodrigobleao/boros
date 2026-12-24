@@ -16,7 +16,6 @@ const FILES_THAT_HOLD_WORDS_OF_ANOTHER_LANGUAGE_ON_PURPOSE = [
   ...FILES_WRITTEN_BY_PROGRAMS_FROM_OUTSIDE,
 ];
 
-/** Every file of the repository and every message of a commit is in English. */
 export function languageFindings(repository: RepositoryFiles, commits: readonly CommitMessage[]): Finding[] {
   const paths = repository.paths.filter(
     (path) => !FILES_THAT_HOLD_WORDS_OF_ANOTHER_LANGUAGE_ON_PURPOSE.includes(path),
