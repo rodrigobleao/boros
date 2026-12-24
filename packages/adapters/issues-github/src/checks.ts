@@ -10,7 +10,7 @@ import {
 import { z } from "zod";
 import { CALL_TIMEOUT_MS, CREDENTIAL_TIMEOUT_MS, GITHUB_API } from "./constants.ts";
 import type { LogReading } from "./log-tail.ts";
-import { logOf } from "./logs.ts";
+import { fetchLogOfActionsJob } from "./logs.ts";
 import { attempt, call, type Reach } from "./rest.ts";
 import { tokenFrom } from "./token.ts";
 
@@ -82,7 +82,12 @@ function gateOf(run: Run): string {
  * the next round: the ones that refused it too, then the ones that the forge ended, of which
  * nobody asked whether they judged it.
  */
-function refusalOf(run: Run, log: LogReading, others: readonly Run[], dropped: readonly Run[]): GateOutcome {
+function outcomeOfRefusedCheck(
+  run: Run,
+  log: LogReading,
+  others: readonly Run[],
+  dropped: readonly Run[],
+): GateOutcome {
   const { tail } = log;
   const said = tail === "" ? "" : `\nThe end of what it printed:\n${tail}`;
   const too = others.map((other) => other.name).join(", ");
@@ -172,9 +177,9 @@ export class GitHubChecks implements RemoteChecks {
   ): Promise<GateOutcome | undefined> {
     const { reach, asked, commit } = look;
     for (const run of dropped) {
-      const log = await logOf(reach, asked.repository, run.id);
+      const log = await fetchLogOfActionsJob(reach, asked.repository, run.id);
       const beside = dropped.filter((each) => each !== run);
-      if (log.ranOutOfTime) return refusalOf(run, log, [], beside);
+      if (log.ranOutOfTime) return outcomeOfRefusedCheck(run, log, [], beside);
     }
     const [unsure] = blind;
     if (unsure) {
@@ -213,9 +218,9 @@ export class GitHubChecks implements RemoteChecks {
     // A check that failed and said it could tell nothing refuses nothing: the next one may.
     const blind: Run[] = [];
     for (const [index, refused] of failed.entries()) {
-      const log = await logOf(reach, repository, refused.id);
+      const log = await fetchLogOfActionsJob(reach, repository, refused.id);
       if (!log.couldTellNothing)
-        return refusalOf(refused, log, failed.slice(index + 1), [...blind, ...dropped]);
+        return outcomeOfRefusedCheck(refused, log, failed.slice(index + 1), [...blind, ...dropped]);
       blind.push(refused);
     }
     const patienceMs = timeoutMinutes * MS_PER_MINUTE;

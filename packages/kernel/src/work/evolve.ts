@@ -11,7 +11,7 @@ import {
 } from "./evolution.ts";
 import { afterGatesAskedAgain, afterGatesFailed, afterGatesPassed } from "./evolve-gates.ts";
 import { afterRung } from "./evolve-ladder.ts";
-import { afterNoPlan, afterPlanned, afterPlanningStarted } from "./evolve-planning.ts";
+import { afterNoPlanBackInQueue, afterPlanned, afterPlanningStarted } from "./evolve-planning.ts";
 import {
   afterAuthorizationHeld,
   afterAuthorized,
@@ -21,7 +21,7 @@ import {
   afterWorkStopped,
 } from "./evolve-steering.ts";
 import { FIRST_ATTEMPT, NOTHING_ASKED } from "./plan.ts";
-import { type Progress, progressOf } from "./progress.ts";
+import { type Progress, progressWithoutStatusFields } from "./progress.ts";
 import type { Feedback } from "./run.ts";
 import { isInFlight, type StreamState } from "./state.ts";
 
@@ -31,7 +31,7 @@ type ReviewEnded = EventOf<"ReviewPassed" | "ReviewRejected" | "ReviewFailed" | 
 /** The progress after a run ended: what it cost is added, and its session replaces the one before. */
 function afterRun(progress: Progress, event: RunEnded): Progress {
   return {
-    ...progressOf(progress),
+    ...progressWithoutStatusFields(progress),
     spentMicroUsd: progress.spentMicroUsd + event.usage.costMicroUsd,
     session: event.session ?? progress.session,
   };
@@ -45,10 +45,15 @@ function afterStepSealed(state: StreamState, event: EventOf<"StepSealed">): Stre
   return from(state, "sealing", event, (sealing) => {
     const isLastStep = sealing.step === sealing.plan.length - 1;
     if (isLastStep) {
-      return { ...progressOf(sealing), status: "assessing", head: event.commit, allSealed: true };
+      return {
+        ...progressWithoutStatusFields(sealing),
+        status: "assessing",
+        head: event.commit,
+        allSealed: true,
+      };
     }
     return {
-      ...progressOf(sealing),
+      ...progressWithoutStatusFields(sealing),
       status: "ready",
       step: sealing.step + 1,
       attempt: FIRST_ATTEMPT,
@@ -71,7 +76,7 @@ function afterChangeAssessed(state: StreamState, event: EventOf<"ChangeAssessed"
     const assessing = { ...before, assessed: { tier: event.tier, judges: event.judges } };
     if (!event.reviewer) return towardsTheTrunk(assessing);
     return {
-      ...progressOf(assessing),
+      ...progressWithoutStatusFields(assessing),
       status: "reviewing",
       head: assessing.head,
       tier: event.tier,
@@ -125,7 +130,7 @@ function afterRetryGranted(state: StreamState, event: EventOf<"StepRetryGranted"
   const offered = isIn(state, "integrating") || isIn(state, "reverifying");
   if (!judged && !offered) return inconsistent(state, event);
   return {
-    ...progressOf(state),
+    ...progressWithoutStatusFields(state),
     status: "ready",
     step: event.step,
     attempt: event.attempt,
@@ -157,12 +162,12 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
       return afterPlanningStarted(state, event);
     case "PlanningFailed":
     case "PlanningPostponed":
-      return afterNoPlan(state, event);
+      return afterNoPlanBackInQueue(state, event);
     case "StreamPlanned":
       return afterPlanned(state, event);
     case "RunStarted":
       return from(state, "ready", event, (ready) => ({
-        ...progressOf(ready),
+        ...progressWithoutStatusFields(ready),
         status: "running",
         route: event.route,
         otherHolds: keptAtStart(ready, event.standsInFor),
@@ -214,7 +219,7 @@ function applied(state: StreamState, event: StreamEvent): StreamState {
       return afterReview(state, event);
     case "StreamRebased":
       return from(state, "integrating", event, (integrating) => ({
-        ...progressOf(integrating),
+        ...progressWithoutStatusFields(integrating),
         status: "reverifying",
         head: event.head,
         doubts: [],

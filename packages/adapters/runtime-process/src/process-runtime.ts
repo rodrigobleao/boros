@@ -27,7 +27,7 @@ function reportIn(result: unknown, dir: string): RunReport {
 }
 
 /** How one run is named among the troubles: the same way each time it is found, so it is said once. */
-function nameOf(run: EffectRef): string {
+function runNamedInTroubles(run: EffectRef): string {
   return `the run ${run.id} of the stream ${run.stream}`;
 }
 
@@ -70,7 +70,7 @@ export class ProcessRuntime implements AgentRuntime {
   async resume(run: EffectRef): Promise<RunReport | undefined> {
     const end = await waitForJob(this.folderOf(run), this.pollMs);
     if (end.state === "ended") return reportIn(end.result, this.folderOf(run));
-    if (end.state === "lost") this.troubles?.tell(nameOf(run), [lostIn(run, this.folderOf(run))]);
+    if (end.state === "lost") this.troubles?.tell(runNamedInTroubles(run), [lostIn(run, this.folderOf(run))]);
     return undefined;
   }
 

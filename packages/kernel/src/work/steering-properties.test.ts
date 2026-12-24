@@ -10,8 +10,8 @@ import { isAtWork, isUnfinished, needsAuthorization, type Steady } from "./state
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 
 /** Where a stream is parked: where it was, but for what was let in, since what parks it is new since that word. */
-function keptOf<At extends object>(at: At): At | (At & { letIn: undefined }) {
-  return "letIn" in at ? { ...at, letIn: undefined } : at;
+function keptOf<At extends object>(whereParked: At): At | (At & { letIn: undefined }) {
+  return "letIn" in whereParked ? { ...whereParked, letIn: undefined } : whereParked;
 }
 
 describe("a stream that is told to stop, whatever it is doing", () => {

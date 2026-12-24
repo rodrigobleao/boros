@@ -29,7 +29,7 @@ import {
   ProposalsAnswerSchema,
   proposeBriefOf,
 } from "./proposal.ts";
-import { type Asking, following } from "./propose-route.ts";
+import { type Asking, askingAfterUnansweredRun } from "./propose-route.ts";
 import type { EffectRef, RunReport, RunRequest } from "./run-contract.ts";
 import { PROPOSING } from "./work.ts";
 
@@ -155,7 +155,7 @@ async function reportOf(
     const report = earlier ?? (await app.runtime.start(request(run, attempt, asking.route)));
     const ran = { run, report };
     if (report.ending.kind === "answered") return ran;
-    const next = following(asking, report.ending, whileHeld);
+    const next = askingAfterUnansweredRun(asking, report.ending, whileHeld);
     const toOther = next.moved?.standsInFor !== undefined;
     if (toOther) most = MAX_ROUND_RUNS + RUNS_ON_OTHER_ROUTE;
     const isHeld = next.until !== undefined && next.until > app.clock.now();

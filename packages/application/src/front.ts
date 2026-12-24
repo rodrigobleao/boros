@@ -333,7 +333,7 @@ type Round = { readonly waitMs: number | undefined; readonly settled: boolean };
 /** One look at the work: it is carried out until nothing is left to do now. */
 async function lookOnce(app: Application, shift: Shift): Promise<Round> {
   const wrong: string[] = [];
-  const noted = (failure: unknown): undefined => {
+  const keepFailureOrRethrow = (failure: unknown): undefined => {
     if (shift.afterFailure !== "goesOn") throw failure;
     wrong.push(saidBy(failure));
   };
@@ -347,10 +347,10 @@ async function lookOnce(app: Application, shift: Shift): Promise<Round> {
     settled = true;
     return shift.whenIdle?.();
   });
-  const again = await idle.catch(noted);
+  const again = await idle.catch(keepFailureOrRethrow);
   // What the work last saw of the disk, which nothing in the store keeps. Work that failed told nothing, and the disk as it is now is all there is.
   const seen = await work.catch(() => readDisk(app));
-  const wake = earliest(await nextWake(app, since, seen).catch(noted), again);
+  const wake = earliest(await nextWake(app, since, seen).catch(keepFailureOrRethrow), again);
   // Told each time, also when nothing failed: that is how a trouble of the work is known to be over.
   app.troubles.tell(THE_WORK, wrong);
   return { waitMs: wake === undefined ? undefined : Math.max(0, wake - app.clock.now()), settled };

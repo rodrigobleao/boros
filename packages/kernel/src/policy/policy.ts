@@ -135,7 +135,7 @@ const DEFAULT_PASS_MINUTES = 60;
 const MAX_PASS_MINUTES = 1_440;
 
 /** A whole number of minutes inside its range, and the one it is when left out. */
-const minutes = (min: number, max: number, fallback: number) =>
+const wholeMinutesInRange = (min: number, max: number, fallback: number) =>
   z.number().int().min(min).max(max).default(fallback);
 
 const GatesSchema = z
@@ -215,7 +215,7 @@ const BudgetSchema = z
     /** What all the runs of a stream may cost. No run starts once this is spent. */
     streamUsd: usd(DEFAULT_STREAM_BUDGET_USD),
     /** How long one run may take before it is stopped. */
-    runMinutes: minutes(MIN_RUN_MINUTES, MAX_RUN_MINUTES, DEFAULT_RUN_MINUTES),
+    runMinutes: wholeMinutesInRange(MIN_RUN_MINUTES, MAX_RUN_MINUTES, DEFAULT_RUN_MINUTES),
   })
   .readonly();
 
@@ -229,7 +229,7 @@ const RevisitSchema = z
      */
     times: z.number().int().min(MIN_REVISITS).max(MAX_REVISITS).default(DEFAULT_REVISITS),
     /** How long boros waits after such a stream stopped before it takes it up again. */
-    afterMinutes: minutes(MIN_REVISIT_MINUTES, MAX_REVISIT_MINUTES, DEFAULT_REVISIT_MINUTES),
+    afterMinutes: wholeMinutesInRange(MIN_REVISIT_MINUTES, MAX_REVISIT_MINUTES, DEFAULT_REVISIT_MINUTES),
   })
   .readonly();
 
@@ -258,13 +258,17 @@ const EffectTriesSchema = z
 
 const QuotaSchema = z
   .strictObject({
-    retryMinutes: minutes(MIN_QUOTA_RETRY_MINUTES, MAX_QUOTA_RETRY_MINUTES, DEFAULT_QUOTA_RETRY_MINUTES),
+    retryMinutes: wholeMinutesInRange(
+      MIN_QUOTA_RETRY_MINUTES,
+      MAX_QUOTA_RETRY_MINUTES,
+      DEFAULT_QUOTA_RETRY_MINUTES,
+    ),
     /**
      * The longest that a runtime is held, counted from its refusal. A runtime that names a later
      * instant, as a weekly limit does, is asked again after this long, since its limit may be lifted
      * before that instant.
      */
-    longestHoldMinutes: minutes(
+    longestHoldMinutes: wholeMinutesInRange(
       MIN_LONGEST_HOLD_MINUTES,
       MAX_LONGEST_HOLD_MINUTES,
       DEFAULT_LONGEST_HOLD_MINUTES,
@@ -296,7 +300,7 @@ export const PolicySchema = z
      * How long a pass of the work of a boros that serves may be under way before the process ends
      * itself, so that the service starts it again. Zero never ends it.
      */
-    longestPassMinutes: minutes(MIN_PASS_MINUTES, MAX_PASS_MINUTES, DEFAULT_PASS_MINUTES),
+    longestPassMinutes: wholeMinutesInRange(MIN_PASS_MINUTES, MAX_PASS_MINUTES, DEFAULT_PASS_MINUTES),
     routes: RoutesSchema,
     budget: BudgetSchema.default(BudgetSchema.parse({})),
     quota: QuotaSchema.default(QuotaSchema.parse({})),

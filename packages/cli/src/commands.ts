@@ -37,7 +37,7 @@ import {
   tokensShown,
   usageShown,
 } from "./format.ts";
-import { harmless } from "./history.ts";
+import { withoutTerminalSequences } from "./history.ts";
 import { oneLine } from "./history-words.ts";
 import { acquireInstanceLock } from "./instance-lock.ts";
 import { Proposals } from "./proposals.ts";
@@ -123,7 +123,7 @@ function describeState(state: StreamState, nothingChanged: boolean): string {
     case "merged":
       return `merged at ${state.commit.slice(0, SHORT_COMMIT_CHARS)}${nothingChanged ? `: ${HELD_ALREADY}` : ""}`;
     case "parked":
-      return `parked: ${state.reason}. ${shortened(harmless(oneLine(state.detail)), MAX_STATUS_DETAIL_CHARS)}`;
+      return `parked: ${state.reason}. ${shortened(withoutTerminalSequences(oneLine(state.detail)), MAX_STATUS_DETAIL_CHARS)}`;
     case "ready":
       return `ready, step ${state.step + 1} of ${state.plan.length}, attempt ${state.attempt}${waiting(state.hold)}`;
     case "running":

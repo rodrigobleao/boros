@@ -64,7 +64,7 @@ type Answer = { readonly status: number; readonly scopes: string | null; readonl
  * gave no answer. It goes where it was sent and nowhere else. Only the call that GitHub did not
  * answer is said as no answer: anything else that fails here is a failure of the look.
  */
-async function read(reach: Reach, path: string): Promise<Answer | undefined> {
+async function fetchApiAnswerForCheckup(reach: Reach, path: string): Promise<Answer | undefined> {
   const response = await fetch(`${reach.api}${path}`, {
     headers: headersOf(reach),
     redirect: "error",
@@ -93,7 +93,7 @@ const UNANSWERED: Judged = {
  */
 async function judge(reach: Reach, asked: Asked): Promise<Judged> {
   const { word, repository } = asked;
-  const there = await read(reach, `/repos/${repository}`);
+  const there = await fetchApiAnswerForCheckup(reach, `/repos/${repository}`);
   if (there === undefined) return UNANSWERED;
   if (there.status !== ANSWERED) {
     return {
@@ -102,7 +102,7 @@ async function judge(reach: Reach, asked: Asked): Promise<Judged> {
         "Check the name of the repository in the project file, and that the token which the program of `remote.credentials` hands over still works and may read that repository.",
     };
   }
-  const readable = await read(reach, asked.reading);
+  const readable = await fetchApiAnswerForCheckup(reach, asked.reading);
   if (readable === undefined) return UNANSWERED;
   if (readable.status !== ANSWERED) {
     return {

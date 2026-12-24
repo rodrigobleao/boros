@@ -2,7 +2,7 @@ import type { WorkSummary } from "@boros/application";
 import { totalTokens } from "@boros/kernel";
 import { SHORT_COMMIT_CHARS } from "./constants.ts";
 import { costShown, looksShown, tokensShown } from "./format.ts";
-import { harmless } from "./history.ts";
+import { withoutTerminalSequences } from "./history.ts";
 import { oneLine } from "./history-words.ts";
 
 /** How much of what a stream was asked for a line shows: a request may be a paragraph, and a line is not. */
@@ -45,7 +45,8 @@ export function summaryLines(found: WorkSummary): string[] {
       `${named(each.stream, each.intent)}  commit ${short(each.commit)}${each.changedNothing ? ": the request already held, nothing was changed" : ""}`,
   );
   const stopped = found.stopped.map(
-    (each) => `${named(each.stream, each.intent)}  ${each.reason}: ${harmless(oneLine(each.detail))}`,
+    (each) =>
+      `${named(each.stream, each.intent)}  ${each.reason}: ${withoutTerminalSequences(oneLine(each.detail))}`,
   );
   const above = found.aboveAutonomy.flatMap((each) => [
     `${named(each.stream, each.intent)}  head ${short(each.head)}, tier ${each.tier ?? "none"}: ${each.detail}`,

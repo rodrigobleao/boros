@@ -55,8 +55,8 @@ export function backupsOf(dataDir: string): Taken[] {
 }
 
 /** The name of the folder of a backup taken at an instant. The names sort as the instants do. */
-function folderNameAt(at: Instant): string {
-  return new Date(at).toISOString().replaceAll(":", "");
+function folderNameAt(backupInstant: Instant): string {
+  return new Date(backupInstant).toISOString().replaceAll(":", "");
 }
 
 /**

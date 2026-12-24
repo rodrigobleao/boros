@@ -17,11 +17,11 @@ const blog = ProjectIdSchema.parse("blog");
 const origin: Origin = { organization: acme, project: shop };
 
 /** A look of the shop of acme, unless it says another origin, that consumed a cost of `cost`. */
-function look(run: string, cost: number, of: Partial<Origin> = {}): Look {
+function look(run: string, cost: number, originOverrides: Partial<Origin> = {}): Look {
   return {
     run: EffectIdSchema.parse(run),
     ...origin,
-    ...of,
+    ...originOverrides,
     recordedAt: InstantSchema.parse(cost),
     usage: { ...NO_USAGE, inputTokens: 1_000, costMicroUsd: cost, turns: 3 },
     ending: "answered",
@@ -33,7 +33,8 @@ const record = (store: WorkStore, ...looks: Look[]) =>
   store.transaction(async (tx) => {
     for (const each of looks) await tx.recordLook(each);
   });
-const looksIn = (store: WorkStore, of: Origin = origin) => store.transaction((tx) => tx.looksOf(of));
+const looksIn = (store: WorkStore, originOfLooks: Origin = origin) =>
+  store.transaction((tx) => tx.looksOf(originOfLooks));
 
 /**
  * What the application relies on to count what the looks at a project consumed. It is part of the

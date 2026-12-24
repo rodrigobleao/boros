@@ -1,6 +1,6 @@
 import type { StoredEvent } from "@boros/application";
 import type { Actor } from "@boros/kernel";
-import { oneLine, short, whoOf } from "./history-words.ts";
+import { oneLine, shortCommitShown, whoOf } from "./history-words.ts";
 
 type Body = StoredEvent["body"];
 
@@ -38,6 +38,6 @@ export function saidOfOrder(event: OrderEvent, actor: Actor, before?: Body): str
     case "StreamResumed":
       return `stream resumed by ${whoOf(actor)}`;
     case "StreamAuthorized":
-      return `stream authorized by ${whoOf(actor)} at ${short(event.head)}`;
+      return `stream authorized by ${whoOf(actor)} at ${shortCommitShown(event.head)}`;
   }
 }

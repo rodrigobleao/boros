@@ -167,13 +167,13 @@ function problemWith(file: string): string | undefined {
 }
 
 /** Says how boros is used: the action does not exist, or the project it needs was left out. */
-function misused(machine: Machine): number {
+function printServiceUsageAndRefuse(machine: Machine): number {
   machine.complain(USAGE.trimEnd());
   return EXIT_USAGE;
 }
 
 function install(machine: Machine, settings: ServiceSettings): number {
-  if (settings.projectFiles.length === 0) return misused(machine);
+  if (settings.projectFiles.length === 0) return printServiceUsageAndRefuse(machine);
   for (const projectFile of settings.projectFiles) {
     const problem = problemWith(resolve(projectFile));
     if (problem) {
@@ -265,7 +265,8 @@ function status(machine: Machine): number {
 
 /** `boros service <install|remove|status>`: the exit code of the command. */
 export function service(action: string | undefined, settings: ServiceSettings, machine: Machine): number {
-  if (action !== "install" && action !== "remove" && action !== "status") return misused(machine);
+  if (action !== "install" && action !== "remove" && action !== "status")
+    return printServiceUsageAndRefuse(machine);
   if (machine.platform !== SUPPORTED_PLATFORM) {
     machine.complain(`boros does not know how to run a service on ${machine.platform}`);
     return EXIT_FAILED;

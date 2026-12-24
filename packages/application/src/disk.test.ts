@@ -28,7 +28,7 @@ function onDisk(free: number, policy = TEST_POLICY) {
 /** The words told about the disk, each telling once in a row, as an adapter that says each once would say them. */
 function saidOnce(troubles: RecordedTroubles): string[][] {
   const said = troubles.ofDisk.map(({ wrong }) => [...wrong]);
-  return said.filter((wrong, at) => JSON.stringify(wrong) !== JSON.stringify(said[at - 1]));
+  return said.filter((wrong, index) => JSON.stringify(wrong) !== JSON.stringify(said[index - 1]));
 }
 
 describe("a disk under the floor of the policy", () => {

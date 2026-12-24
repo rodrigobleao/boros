@@ -1,0 +1,185 @@
+{
+  "prefixes": ["tools/sweep/names/"],
+  "rows": [
+    { "file": "packages/cli/src/given.ts", "name": "misused", "to": "printUsageAndRefuse" },
+    { "file": "packages/cli/src/given.ts", "name": "refused", "to": "refuseWithSentence" },
+    { "file": "packages/cli/src/given.ts", "name": "answered", "to": "answerUnreadableValue" },
+    { "file": "packages/cli/src/service.ts", "name": "misused", "to": "printServiceUsageAndRefuse" },
+    { "file": "packages/application/src/brief.ts", "name": "refused", "to": "feedbackToldToSameAgent" },
+    { "file": "packages/cli/src/history-words.ts", "name": "short", "to": "shortCommitShown" },
+    { "file": "packages/application/src/evidence-long.ts", "name": "workOf", "to": "timeSpentWorking" },
+    {
+      "file": "packages/adapters/runtime-claude/src/quota.ts",
+      "name": "settled",
+      "within": "read",
+      "to": "forgetReadingUnderWay"
+    },
+    { "file": "packages/cli/src/readings.ts", "name": "start", "within": "atAPace", "to": "startNextRound" },
+    { "file": "packages/kernel/src/work/decide-change.ts", "name": "cut", "to": "cutTextToCharsWithMark" },
+    {
+      "file": "packages/kernel/src/work/progress.ts",
+      "name": "progressOf",
+      "to": "progressWithoutStatusFields"
+    },
+    {
+      "file": "packages/adapters/runtime-process/src/process-runtime.ts",
+      "name": "nameOf",
+      "to": "runNamedInTroubles"
+    },
+    {
+      "file": "packages/cli/src/log-watch.ts",
+      "name": "once",
+      "within": "watchTheLog",
+      "to": "readWhetherLogMoved"
+    },
+    {
+      "file": "packages/adapters/issues-github/src/checkup.ts",
+      "name": "read",
+      "to": "fetchApiAnswerForCheckup"
+    },
+    {
+      "file": "packages/adapters/issues-github/src/log-tail.ts",
+      "name": "bounded",
+      "to": "keepEndOfGrowingText"
+    },
+    { "file": "packages/adapters/issues-github/src/logs.ts", "name": "logOf", "to": "fetchLogOfActionsJob" },
+    {
+      "file": "packages/adapters/issues-github/src/checks.ts",
+      "name": "refusalOf",
+      "to": "outcomeOfRefusedCheck"
+    },
+    { "file": "packages/adapters/issues-github/src/rest.ts", "name": "messageOf", "to": "messageOfThrown" },
+    { "file": "packages/kernel/src/work/ladder.ts", "name": "refusal", "to": "sentenceWithGateReport" },
+    {
+      "file": "packages/application/src/front.ts",
+      "name": "noted",
+      "within": "lookOnce",
+      "to": "keepFailureOrRethrow"
+    },
+    { "file": "packages/cli/src/watch.ts", "name": "iso", "to": "instantAsDateText" },
+    { "file": "packages/kernel/src/policy/policy.ts", "name": "minutes", "to": "wholeMinutesInRange" },
+
+    {
+      "file": "packages/adapters/issues-github/src/log-tail.ts",
+      "name": "at",
+      "within": "stampFrom",
+      "to": "position"
+    },
+    {
+      "file": "packages/adapters/issues-github/src/log-tail.ts",
+      "name": "at",
+      "within": "styleFrom",
+      "to": "position"
+    },
+    {
+      "file": "packages/adapters/issues-github/src/log-tail.ts",
+      "name": "at",
+      "within": "plainFrom",
+      "to": "position"
+    },
+    {
+      "file": "packages/kernel/src/work/evolve-steering.ts",
+      "name": "at",
+      "within": "keptAt",
+      "to": "whereStopped"
+    },
+    {
+      "file": "packages/application/src/testing/store-looks-contract.ts",
+      "name": "of",
+      "within": "look",
+      "to": "originOverrides"
+    },
+    {
+      "file": "packages/application/src/testing/store-looks-contract.ts",
+      "name": "of",
+      "within": "looksIn",
+      "to": "originOfLooks"
+    },
+    {
+      "file": "packages/adapters/issues-github/src/log-tail.test.ts",
+      "name": "at",
+      "within": "line",
+      "to": "index"
+    },
+    {
+      "file": "packages/adapters/issues-github/src/testing/log-reading.ts",
+      "name": "at",
+      "within": "cut",
+      "to": "cutPositions"
+    },
+    { "file": "packages/application/src/disk.test.ts", "name": "at", "within": "saidOnce", "to": "index" },
+    { "file": "packages/application/src/plan-brief.test.ts", "name": "at", "to": "position" },
+    {
+      "file": "packages/kernel/src/work/steering-properties.test.ts",
+      "name": "at",
+      "within": "keptOf",
+      "to": "whereParked"
+    },
+
+    { "file": "packages/cli/src/history.ts", "name": "harmless", "to": "withoutTerminalSequences" },
+
+    {
+      "file": "packages/cli/src/daily-backups.ts",
+      "name": "at",
+      "within": "folderNameAt",
+      "to": "backupInstant"
+    },
+    {
+      "file": "packages/application/src/propose-route.ts",
+      "name": "following",
+      "to": "askingAfterUnansweredRun"
+    },
+    { "file": "packages/kernel/src/policy/routing.ts", "name": "implementing", "to": "implementingRouteOf" },
+    { "file": "packages/kernel/src/policy/routing.ts", "name": "planning", "to": "planningRouteOf" },
+    { "file": "packages/kernel/src/policy/routing.ts", "name": "reviewing", "to": "reviewingRouteOf" },
+    {
+      "file": "packages/kernel/src/scheduling/schedule.ts",
+      "name": "releases",
+      "to": "instantsWhenHoldsEnd"
+    },
+    { "file": "packages/kernel/src/work/held.ts", "name": "later", "to": "laterOfTwoInstants" },
+    { "file": "packages/kernel/src/work/held.ts", "name": "holds", "to": "isHoldOfRoute" },
+    { "file": "packages/kernel/src/work/held.ts", "name": "remembered", "to": "rememberLatestHold" },
+    {
+      "file": "packages/kernel/src/work/held.ts",
+      "name": "same",
+      "within": "remembered",
+      "to": "isSameRuntimeAndModel"
+    },
+    {
+      "file": "packages/adapters/runtime-claude/src/refusal.ts",
+      "name": "partsOf",
+      "to": "partsOfModelName"
+    },
+    { "file": "packages/kernel/src/work/decision.ts", "name": "heldBy", "to": "holdOfPostponedRoute" },
+    {
+      "file": "packages/kernel/src/work/evolve-planning.ts",
+      "name": "afterNoPlan",
+      "to": "afterNoPlanBackInQueue"
+    },
+    {
+      "file": "packages/kernel/src/scheduling/schedule.test.ts",
+      "name": "at",
+      "within": "bothWait",
+      "to": "instant"
+    },
+    {
+      "file": "packages/kernel/src/scheduling/schedule.test.ts",
+      "name": "at",
+      "within": "keepsWaiting",
+      "to": "instant"
+    },
+    {
+      "file": "packages/kernel/src/scheduling/while-held.test.ts",
+      "name": "at",
+      "within": "startedBy",
+      "to": "instant"
+    },
+    {
+      "file": "packages/kernel/src/scheduling/while-held.test.ts",
+      "name": "at",
+      "within": "held",
+      "to": "secondsSinceStart"
+    }
+  ]
+}

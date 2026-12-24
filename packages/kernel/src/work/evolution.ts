@@ -1,6 +1,6 @@
 import type { StreamEvent } from "./events.ts";
-import { holdOn, remembered } from "./held.ts";
-import { type Hold, progressOf } from "./progress.ts";
+import { holdOn, rememberLatestHold } from "./held.ts";
+import { type Hold, progressWithoutStatusFields } from "./progress.ts";
 import type { Route } from "./run.ts";
 import type { StreamState, StreamStatus } from "./state.ts";
 
@@ -44,7 +44,7 @@ export function from<Status extends StreamStatus>(
  * changed the same lines first, the stream goes back to an agent with all of it.
  */
 export function towardsTheTrunk(state: StateIn<"assessing" | "reviewing" | "reverifying">): StreamState {
-  return { ...progressOf(state), status: "integrating", head: state.head };
+  return { ...progressWithoutStatusFields(state), status: "integrating", head: state.head };
 }
 
 type PostponedEvent = EventOf<
@@ -67,7 +67,9 @@ export function keptAtStart(
   standsInFor: Route | undefined,
 ): readonly Hold[] {
   const { hold, otherHolds } = waiting;
-  return standsInFor === undefined && otherHolds.length === 0 ? otherHolds : remembered(otherHolds, hold);
+  return standsInFor === undefined && otherHolds.length === 0
+    ? otherHolds
+    : rememberLatestHold(otherHolds, hold);
 }
 
 /** Who a rung or a review asks after an ask was put off, the route that one stands in for, and the holds it knows. */
@@ -91,7 +93,7 @@ export function afterPutOff(
   const refused = holdOf(event);
   const moved = event.movesTo;
   if (moved === undefined) return { hold: refused };
-  const otherHolds = remembered(aside, refused);
+  const otherHolds = rememberLatestHold(aside, refused);
   const hold = holdOn(otherHolds, moved.route);
   return { asked: moved.route, standsInFor: moved.standsInFor, hold, otherHolds };
 }

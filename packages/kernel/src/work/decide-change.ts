@@ -3,7 +3,14 @@ import type { Held } from "../policy/request.ts";
 import { reviewerOf, reviewRoutingOf } from "../policy/routing.ts";
 import { accept } from "../shared/result.ts";
 import { askedAgain } from "./decide-step.ts";
-import { type CommandOf, type Decision, heldBy, movedBy, reject, type StateIn } from "./decision.ts";
+import {
+  type CommandOf,
+  type Decision,
+  holdOfPostponedRoute,
+  movedBy,
+  reject,
+  type StateIn,
+} from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
 import { climb } from "./ladder.ts";
 import { MAX_SUMMARY_CHARS } from "./plan.ts";
@@ -23,7 +30,7 @@ const CUT_MARK = "...";
 export const MAX_NAMED_PATH_CHARS = 120;
 
 /** The text, or as much of its beginning as fits in `chars` with the mark of the cut. */
-function cut(text: string, chars: number): string {
+function cutTextToCharsWithMark(text: string, chars: number): string {
   return text.length > chars ? `${text.slice(0, chars - CUT_MARK.length)}${CUT_MARK}` : text;
 }
 
@@ -54,7 +61,7 @@ function newSince(letIn: LetIn | undefined, { tier, judges }: Assessed): string 
     : ` It is ${tier} now, and was ${letIn.tier} when it was let in.`;
   const judge = newJudge(judges, letIn);
   if (judge !== undefined) {
-    return `${higher} It touches ${cut(judge, MAX_NAMED_PATH_CHARS)}, which judges it, and the change that was let in did not.`;
+    return `${higher} It touches ${cutTextToCharsWithMark(judge, MAX_NAMED_PATH_CHARS)}, which judges it, and the change that was let in did not.`;
   }
   const unnamed = isFull(judges)
     ? ` It touches more files of its judges than can be named, so it may touch one that the change that was let in did not.`
@@ -103,7 +110,7 @@ function endedAbove(tier: Tier, because: string, news: string, policy: Held): St
     : `Ask again with \`autonomy\` ${tier} to let it in, or let this one in`;
   const said = (why: string) =>
     `The change is ${tier}, above the ${autonomy} that this request lets into the trunk by itself. ${why}${news} ${way} with \`boros authorize\`.`;
-  const why = cut(because, MAX_SUMMARY_CHARS - said("").length);
+  const why = cutTextToCharsWithMark(because, MAX_SUMMARY_CHARS - said("").length);
   return [{ type: "StreamParked", reason: "needs_authorization", detail: said(why) }];
 }
 
@@ -181,7 +188,7 @@ export function onReviewReport(
         ...afterNoVerdict(state, policy),
       ]);
     case "postponed": {
-      const held = heldBy(state.reviewer, outcome);
+      const held = holdOfPostponedRoute(state.reviewer, outcome);
       const moved = movedBy({ asked: state.reviewer, ...state }, reviewRoutingOf(policy).whileHeld, held);
       return accept([{ type: "ReviewPostponed", round, ...held, ...moved, usage }]);
     }

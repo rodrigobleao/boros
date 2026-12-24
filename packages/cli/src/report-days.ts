@@ -1,5 +1,5 @@
 import { REPORT_DAYS_RULE, ReportDaysSchema } from "@boros/application";
-import { refused } from "./given.ts";
+import { refuseWithSentence } from "./given.ts";
 
 /**
  * Carries out a report or a summary over the days that `--days` names, all of them when it names none,
@@ -12,5 +12,5 @@ export function overReportDays(
   if (written === undefined) return then(undefined);
   const parsed = ReportDaysSchema.safeParse(written);
   if (parsed.success) return then(parsed.data);
-  return Promise.resolve(refused(`days: ${REPORT_DAYS_RULE}`));
+  return Promise.resolve(refuseWithSentence(`days: ${REPORT_DAYS_RULE}`));
 }

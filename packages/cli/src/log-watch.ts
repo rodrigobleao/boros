@@ -24,11 +24,11 @@ export function watchTheLog(
   onMoved: () => void,
 ): Paced {
   let seen: Cursor | undefined;
-  const once = async (): Promise<number> => {
+  const readWhetherLogMoved = async (): Promise<number> => {
     const end = await endOfLog(app);
     const moved = seen !== undefined && end > seen;
     seen = end;
     return moved ? 1 : 0;
   };
-  return atAPace(app.troubles, THE_WATCH, once, { everyMs, onOpened: onMoved });
+  return atAPace(app.troubles, THE_WATCH, readWhetherLogMoved, { everyMs, onOpened: onMoved });
 }

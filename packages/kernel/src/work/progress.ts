@@ -94,7 +94,7 @@ export type Progress = {
   Aside;
 
 /** The progress of a stream, without what belongs to one status only. */
-export function progressOf(state: Progress): Progress {
+export function progressWithoutStatusFields(state: Progress): Progress {
   const { intent, plan, assumptions, step, attempt, spentMicroUsd, session, feedback, interrupted } = state;
   const { rescued, reviewRound, flaked, diagnosis, contender, startsClean, replans, allSealed } = state;
   const { assessed, letIn, ask, otherHolds } = state;

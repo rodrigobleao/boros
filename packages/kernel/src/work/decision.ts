@@ -3,7 +3,7 @@ import { type Result, refuse } from "../shared/result.ts";
 import { MICRO_USD_PER_USD } from "../shared/units.ts";
 import type { Postponed, StreamCommand } from "./commands.ts";
 import type { StreamEvent } from "./events.ts";
-import { movedAfter, remembered, type Start } from "./held.ts";
+import { movedAfter, rememberLatestHold, type Start } from "./held.ts";
 import type { Route } from "./run.ts";
 import type { Hold, StreamState, StreamStatus } from "./state.ts";
 
@@ -61,7 +61,7 @@ export function parkedForBudget(spentMicroUsd: number, policy: Policy): StreamEv
  * the model of the route that was asked. A refusal that names another one says nothing sure of the
  * route that was asked, so the whole runtime waits, as it does for a refusal that names none.
  */
-export function heldBy(route: Route, outcome: Postponed): Hold {
+export function holdOfPostponedRoute(route: Route, outcome: Postponed): Hold {
   const { until, why, model } = outcome;
   const ofTheRoute = model !== undefined && model === route.model;
   return { runtime: route.runtime, ...(ofTheRoute ? { model } : {}), until, why };
@@ -85,7 +85,7 @@ type Asked = {
  */
 export function movedBy(asking: Asked, whileHeld: Route | undefined, refused: Hold): { movesTo?: Start } {
   const { asked, standsInFor, otherHolds } = asking;
-  const known = remembered(otherHolds, refused);
+  const known = rememberLatestHold(otherHolds, refused);
   const movesTo = movedAfter(asked, standsInFor, whileHeld, known);
   return movesTo === undefined ? {} : { movesTo };
 }

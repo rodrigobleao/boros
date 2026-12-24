@@ -1,7 +1,7 @@
 import { vi } from "vitest";
 import { COULD_NOT_TELL_LINE } from "../constants.ts";
 import { LOG_TAIL_CHARS, type LogReading } from "../log-tail.ts";
-import { logOf } from "../logs.ts";
+import { fetchLogOfActionsJob } from "../logs.ts";
 
 /** Where GitHub is for the tests of a log, which stub what answers there, and what a call needs. */
 export const API = "https://api.example";
@@ -28,8 +28,10 @@ export function wholly(log: string): LogReading {
 }
 
 /** The bytes of a text cut at the given places, which may fall inside a character. */
-export function cut(bytes: Uint8Array, at: readonly number[]): Uint8Array[] {
-  const places = [...new Set(at.map((each) => each % (bytes.length + 1)))].sort((one, other) => one - other);
+export function cut(bytes: Uint8Array, cutPositions: readonly number[]): Uint8Array[] {
+  const places = [...new Set(cutPositions.map((each) => each % (bytes.length + 1)))].sort(
+    (one, other) => one - other,
+  );
   return [0, ...places].map((from, index) => bytes.slice(from, places[index] ?? bytes.length));
 }
 
@@ -50,7 +52,7 @@ export function served(pieces: readonly Uint8Array[], location = "/blob/7"): voi
 /** The log as boros reads it, served in the given pieces. */
 export async function streamed(pieces: readonly Uint8Array[]): Promise<LogReading> {
   served(pieces);
-  return logOf(REACH, "shop/books", 7);
+  return fetchLogOfActionsJob(REACH, "shop/books", 7);
 }
 
 export const encoded = (text: string) => new TextEncoder().encode(text);
