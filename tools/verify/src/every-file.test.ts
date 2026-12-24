@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { everyFileFindings } from "./every-file.ts";
+import { listPathsGitDoesNotIgnore } from "./git-paths.ts";
 
 const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
   "packages/kernel/src/ids.test.ts": "// @ts-expect-error\nexport const one: number = 'one';\n",
@@ -16,6 +17,8 @@ const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
   "docs/charter.md": "# Charter of boros 0.5\n\nVersion 1.0 is declared by the owner.\n",
   "tools/v1.0.ts": "export const one = 1;\n",
   "tools/plan.txt": "# The plan for 1.0\n",
+  "packages/kernel/package.json": JSON.stringify({ name: "@boros/kernel", dependencies: { zod: "4.6.7" } }),
+  "packages/kernel/src/parse.ts": 'import { z } from "zod";\nimport { parse } from "yaml";\n',
 };
 
 const fixtureRoot = mkdtempSync(join(tmpdir(), "boros-verify-every-file-"));
@@ -35,12 +38,13 @@ describe("the rules that hold for every file of a repository", () => {
       "boros/no-suppression at packages/cli/src/main.mts:2",
       "boros/no-suppression at tools/script.mjs:2",
       "boros/no-suppression at tools/old.js:1",
+      "boros/package-edge at packages/kernel/src/parse.ts:2",
       "boros/release-name at docs/release-1.0.md",
       "boros/release-name at docs/plan.md:1",
     ]);
   });
 
-  it("are refused when the repository has no file of code, since the check would have read nothing", () => {
+  it("are refused when the repository has no file of code and no package, since the checks would have read nothing", () => {
     expect(everyFileFindings({ root: fixtureRoot, paths: ["docs/notes.md"] })).toEqual([
       {
         rule: "boros/check-matched-nothing",
@@ -49,6 +53,19 @@ describe("the rules that hold for every file of a repository", () => {
           "The check boros/no-suppression found no file to read, so it would pass having read nothing.",
         fix: "Run the rules from the root of the repository, or correct which files the check reads in tools/verify.",
       },
+      {
+        rule: "boros/check-matched-nothing",
+        where: "packages/*/package.json",
+        problem: "The check boros/package-edge found no file to read, so it would pass having read nothing.",
+        fix: "Run the rules from the root of the repository, or correct which files the check reads in tools/verify.",
+      },
     ]);
+  });
+
+  it("hold for the packages of this repository and what their files import", () => {
+    const repositoryRoot = join(import.meta.dirname, "..", "..", "..");
+    const repository = { root: repositoryRoot, paths: listPathsGitDoesNotIgnore(repositoryRoot) };
+
+    expect(everyFileFindings(repository)).toEqual([]);
   });
 });

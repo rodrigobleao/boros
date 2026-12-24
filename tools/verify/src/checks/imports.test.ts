@@ -1,0 +1,50 @@
+import { describe, expect, it } from "vitest";
+import { withTypeScriptParser } from "../typescript-parser.ts";
+import { importsOfSourceFile } from "./imports.ts";
+
+const importsOfText = (text: string) =>
+  withTypeScriptParser((parseSourceFile) =>
+    importsOfSourceFile(parseSourceFile("packages/kernel/src/a.ts", text)),
+  );
+
+describe("the imports of a file of code", () => {
+  it("are read from each kind of import and export, with the line of the name of the module", () => {
+    const text = [
+      'import { z } from "zod";',
+      'import type { Finding } from "./finding.ts";',
+      'import "./side-effect.ts";',
+      'export { one } from "./one.ts";',
+      'export * from "./all.ts";',
+      "export async function later() {",
+      '  return await import("node:fs");',
+      "}",
+    ].join("\n");
+
+    expect(importsOfText(text)).toEqual([
+      { path: "packages/kernel/src/a.ts", line: 1, specifier: "zod" },
+      { path: "packages/kernel/src/a.ts", line: 2, specifier: "./finding.ts" },
+      { path: "packages/kernel/src/a.ts", line: 3, specifier: "./side-effect.ts" },
+      { path: "packages/kernel/src/a.ts", line: 4, specifier: "./one.ts" },
+      { path: "packages/kernel/src/a.ts", line: 5, specifier: "./all.ts" },
+      { path: "packages/kernel/src/a.ts", line: 7, specifier: "node:fs" },
+    ]);
+  });
+
+  it("are none for an export of local names, a call that is not import, or a name that is not written out", () => {
+    const text = [
+      "const one = 1;",
+      "export { one };",
+      'require("yaml");',
+      "const name = `zod`;",
+      "export const loaded = import(name);",
+    ].join("\n");
+
+    expect(importsOfText(text)).toEqual([]);
+  });
+
+  it("are read after the comments that come before them", () => {
+    expect(importsOfText('// a first line\n\n/* more */ import { z } from "zod";\n')).toEqual([
+      { path: "packages/kernel/src/a.ts", line: 3, specifier: "zod" },
+    ]);
+  });
+});
