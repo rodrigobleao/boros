@@ -43,6 +43,7 @@ describe("a summary, as a person reads it", () => {
         { stream: "improve-lint", evidence: [], status: "running", at: 6 },
       ],
       checksThatChangedTheirMind: [{ gate: "tests", times: 2, streams: ["books", "search"] }],
+      looks: { runs: 2, askedForWork: 1, usage: { ...usage, durationMs: 65_000 } },
       consumed: { usage, sessions: 3 },
     });
     expect(summaryLines(found)).toEqual([
@@ -65,6 +66,7 @@ describe("a summary, as a person reads it", () => {
       "  improve-lint  running",
       "checks that refused and then passed when asked again:",
       "  tests  2 times, in books, search",
+      "looks: 2 looks at the evidence, 1 of them asked for work: 3.0k tokens, $2.50, 1m 5s",
       "consumed: 3.0k tokens, $2.50, in 3 sessions",
     ]);
   });
@@ -150,6 +152,7 @@ describe("a summary, as a person reads it", () => {
       "taken for granted by the planners: nothing",
       "asked by boros itself, and what each request rests on: nothing",
       "checks that refused and then passed when asked again: none",
+      "looks: 0 looks at the evidence, 0 of them asked for work: 0 tokens, $0.00, 0s",
       "consumed: 0 tokens, $0.00, in 0 sessions",
     ]);
   });

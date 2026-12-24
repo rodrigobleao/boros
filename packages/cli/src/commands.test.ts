@@ -218,6 +218,7 @@ describe("the report as a person reads it", () => {
       "plans     1 stream planned by boros, 1 planning that gave no plan",
       "gates     1 refusal asked again, 0 of them did not repeat",
       "owner     stepped in 0 times in 0 streams: 0 resumed, 0 let in afterwards, 0 cancelled or stopped; 0 streams reached the trunk without it",
+      "looks     0 looks at the evidence, 0 of them asked for work: 0 tokens, $0.00, 0s",
       "spent     0 tokens, $0.00",
     ]);
     expect(reportLines(reportOf([], undefined, 2)).slice(7, 9)).toEqual([

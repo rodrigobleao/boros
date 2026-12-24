@@ -9,6 +9,7 @@ import {
 } from "@boros/kernel";
 import { z } from "zod";
 import { changedNothing, refusalsNotRepeated, stateOf, usageOf } from "./history.ts";
+import { type Look, LooksCountSchema, looksCounted } from "./look.ts";
 import type { StoredEvent } from "./ports.ts";
 import { climbsOf, LadderReportSchema, ladderOf } from "./report-ladder.ts";
 
@@ -47,8 +48,13 @@ export const WorkReportSchema = z.object({
   tokensPerMerged: middle,
   costMicroUsdPerMerged: middle,
   msToMerge: middle,
-  /** What all the streams consumed, together. */
+  /** What the period consumed: all the streams together, and the looks. */
   usage: RunUsageSchema,
+  /**
+   * The looks at the project that boros took by itself, how many asked for work and what they
+   * consumed. A look is no stream, so it is counted here and in `usage`, and in no median.
+   */
+  looks: LooksCountSchema,
   /** The changes that a reviewer read, and how many of them were approved at the first reading. */
   reviewed: count,
   approvedAtFirstReading: count,
@@ -146,15 +152,19 @@ function sessionsIn(history: readonly StoredEvent[]): number {
 /** How many contenders a report names when it is not told how many the policy names. */
 const NO_CONTENDER = 0;
 
+/** The looks of a report that is given none. */
+const NO_LOOK: readonly Look[] = [];
+
 /**
- * The report of the streams whose first event is at or after `since`. Each history is the events of
- * one stream, in order. `contenders` is how many contenders the policy names, so that one that no
- * step reached is counted too, at zero.
+ * The report of the streams whose first event is at or after `since`, and of the looks recorded at
+ * or after it. Each history is the events of one stream, in order. `contenders` is how many
+ * contenders the policy names, so that one that no step reached is counted too, at zero.
  */
 export function reportOf(
   histories: readonly (readonly StoredEvent[])[],
   since?: Instant,
   contenders = NO_CONTENDER,
+  recorded = NO_LOOK,
 ): WorkReport {
   const inTime = histories.filter((history) => {
     const first = history[0];
@@ -174,6 +184,8 @@ export function reportOf(
   const doubts = inTime.map(doubtsOf);
   const owner = inTime.map(ownerStepsOf);
   const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
+  const looks = looksCounted(recorded, ({ recordedAt }) => since === undefined || recordedAt >= since);
+  const streamsUsage = inTime.reduce((total, history) => addUsage(total, usageOf(history)), NO_USAGE);
   return {
     streams: inTime.length,
     merged: merged.length,
@@ -186,7 +198,8 @@ export function reportOf(
     msToMerge: median(
       merged.map((history) => (history.at(-1)?.meta.occurredAt ?? 0) - (history[0]?.meta.occurredAt ?? 0)),
     ),
-    usage: inTime.reduce((total, history) => addUsage(total, usageOf(history)), NO_USAGE),
+    usage: addUsage(streamsUsage, looks.usage),
+    looks,
     reviewed: verdicts.length,
     approvedAtFirstReading: verdicts.filter((verdict) => verdict === "approved").length,
     ladder: ladderOf(inTime, contenders),

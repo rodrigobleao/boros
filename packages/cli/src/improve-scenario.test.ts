@@ -111,6 +111,10 @@ describe("a project whose log holds a parked stream and a gate that refused", ()
         const at = summary.indexOf("asked by boros itself, and what each request rests on:");
         expect(summary[at + 1]).toMatch(/^ {2}improve-note-the-gate \(.*\) {2}merged$/);
         expect(summary[at + 2]).toBe(`    - ${FACT}`);
+        // The look that asked for the stream is counted too, with what it consumed.
+        expect(summary).toContainEqual(
+          expect.stringMatching(/^looks: 1 look at the evidence, 1 of them asked for work: /),
+        );
       } finally {
         await app.store.close();
       }

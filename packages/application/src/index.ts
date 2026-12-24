@@ -35,6 +35,7 @@ export { changedNothing, openedAs, stateOf } from "./history.ts";
 export { type Inbox, takeIn, type WaitingRequest } from "./inbox.ts";
 export { type Label, labelOf, type Places, placesOf } from "./label.ts";
 export { type Log, logOf, refusalOf, UnreadableLog, whyNoEvent } from "./log.ts";
+export { type Look, LookSchema } from "./look.ts";
 export { type Notice, NoticeSchema } from "./notice.ts";
 export { outlineOf, outlinesOf, type ProjectOutline, ProjectOutlineSchema } from "./outline.ts";
 export type {
@@ -110,7 +111,7 @@ export {
 } from "./service.ts";
 export { type Shelved, shelveParked } from "./shelve.ts";
 export type { Steering } from "./steer.ts";
-export { type WorkSummary, WorkSummarySchema } from "./summary.ts";
+export { summaryOf, type WorkSummary, WorkSummarySchema } from "./summary.ts";
 export { saidBy, type Troubles } from "./troubles.ts";
 export { Turns } from "./turns.ts";
 export type { VendorRuntime } from "./vendor-runtime.ts";

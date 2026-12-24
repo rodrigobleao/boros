@@ -1,8 +1,9 @@
-import type { StoredEvent } from "@boros/application";
+import type { Look, StoredEvent } from "@boros/application";
 import {
   ActorSchema,
   CommandIdSchema,
   CommitIdSchema,
+  EffectIdSchema,
   EventIdSchema,
   InstantSchema,
   OrganizationIdSchema,
@@ -55,6 +56,22 @@ export function stored(
       occurredAt: InstantSchema.parse(FIRST_MS + sequence * STEP_MS),
     },
     body: StreamEventSchema.parse(body),
+  };
+}
+
+/**
+ * A run of a look at the project of the events, as the store keeps it: it consumed `USAGE`, at the
+ * instant of the event of the same number, and opened the streams it names.
+ */
+export function looked(run: string, sequence: number, opened: readonly string[] = []): Look {
+  return {
+    run: EffectIdSchema.parse(run),
+    organization: OrganizationIdSchema.parse("acme"),
+    project: ProjectIdSchema.parse("shop"),
+    recordedAt: InstantSchema.parse(FIRST_MS + sequence * STEP_MS),
+    usage: USAGE,
+    ending: "answered",
+    opened: opened.map((stream) => StreamIdSchema.parse(stream)),
   };
 }
 

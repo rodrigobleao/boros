@@ -28,7 +28,15 @@ import {
 import { ScriptSchema } from "@boros/runtime-scripted";
 import { z } from "zod";
 import { DEFAULT_SUMMARY_DAYS, MAX_STATUS_DETAIL_CHARS, OWNER, SHORT_COMMIT_CHARS } from "./constants.ts";
-import { costShown, counted, durationShown, shortened, tokensShown, usageShown } from "./format.ts";
+import {
+  costShown,
+  counted,
+  durationShown,
+  looksShown,
+  shortened,
+  tokensShown,
+  usageShown,
+} from "./format.ts";
 import { acquireInstanceLock } from "./instance-lock.ts";
 import { Proposals } from "./proposals.ts";
 import { Readings } from "./readings.ts";
@@ -180,7 +188,7 @@ function ladderLines({ attempts, diagnosis, rescue, contenders, replan }: WorkRe
   ];
 }
 
-/** A report as a person reads it. */
+/** A report as a person reads it. What was spent is the total of the period, with the looks. */
 export function reportLines(found: WorkReport): string[] {
   const parked = Object.entries(found.parked).map(([reason, count]) => `${count} ${reason}`);
   const stopped = parked.length === 0 ? "0 parked" : `parked: ${parked.join(", ")}`;
@@ -208,6 +216,7 @@ export function reportLines(found: WorkReport): string[] {
     `plans     ${counted(found.planned, "stream")} planned by boros, ${counted(found.planningsFailed, "planning")} that gave no plan`,
     `gates     ${counted(found.gatesAskedAgain, "refusal")} asked again, ${found.gateRefusalsNotRepeated} of them did not repeat`,
     `owner     stepped in ${stepsIn}: ${which}; ${without}`,
+    `looks     ${looksShown(found.looks)}`,
     `spent     ${tokensShown(totalTokens(found.usage))} tokens, ${costShown(found.usage.costMicroUsd)}`,
   ];
 }

@@ -1,7 +1,7 @@
 import type { WorkSummary } from "@boros/application";
 import { totalTokens } from "@boros/kernel";
 import { SHORT_COMMIT_CHARS } from "./constants.ts";
-import { costShown, tokensShown } from "./format.ts";
+import { costShown, looksShown, tokensShown } from "./format.ts";
 
 /** How much of what a stream was asked for a line shows: a request may be a paragraph, and a line is not. */
 const INTENT_SHOWN_CHARS = 80;
@@ -35,7 +35,7 @@ const short = (commit: string | undefined) => commit?.slice(0, SHORT_COMMIT_CHAR
 const letIn = (stream: string, head: string | undefined) =>
   head === undefined ? `boros authorize ${stream}` : `boros authorize ${stream} --commit ${head}`;
 
-/** A summary as a person reads it, from top to bottom. */
+/** A summary as a person reads it, from top to bottom. What was consumed is the total of the window, with the looks. */
 export function summaryLines(found: WorkSummary): string[] {
   const { since, until } = found.window;
   const merged = found.merged.map(
@@ -69,6 +69,7 @@ export function summaryLines(found: WorkSummary): string[] {
     ...section("taken for granted by the planners", "nothing", assumed),
     ...section("asked by boros itself, and what each request rests on", "nothing", proposed),
     ...section("checks that refused and then passed when asked again", "none", changed),
+    `looks: ${looksShown(found.looks)}`,
     `consumed: ${tokensShown(totalTokens(usage))} tokens, ${costShown(usage.costMicroUsd)}, in ${sessions} sessions`,
   ];
 }

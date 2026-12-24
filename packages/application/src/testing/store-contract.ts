@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest";
 import { START_OF_LOG } from "../cursor.ts";
 import type { Awaitable, RecordedCommand, StoredEvent, WorkStore } from "../ports.ts";
 import { describeEffectsInStore, effect } from "./store-effects-contract.ts";
+import { describeLooks } from "./store-looks-contract.ts";
 import { describeOpenStreams } from "./store-open-contract.ts";
 import { describeUnreadable } from "./store-unreadable-contract.ts";
 
@@ -86,7 +87,7 @@ export function describeWorkStore(
   open: () => Awaitable<WorkStore>,
   again: (store: WorkStore) => Awaitable<WorkStore>,
 ): void {
-  for (const part of [describeOpenStreams, describeUnreadable]) part(name, open, again);
+  for (const part of [describeOpenStreams, describeUnreadable, describeLooks]) part(name, open, again);
 
   describe(`${name}, as a log that is followed`, () => {
     it("gives the events of a project after a cursor, in the order they were recorded across its streams", async () => {

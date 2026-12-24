@@ -583,7 +583,9 @@ anything.
   parked. A parked one holds no place, whatever it was parked for: a parked stream is over, and
   boros waits for nobody. A look is named after its day and the number of streams boros opened
   so far, and its run is found again by that name: one that opened nothing is not taken again that
-  day. A run that ended without an answer is followed by one more, and never by a third.
+  day. A run that ended without an answer is followed by one more, and never by a third. Each run
+  is recorded with what it consumed, whatever it came to, and an answer that was read once opens
+  nothing when it is found again.
 - **The fences.** A stream that boros opened for itself is read by the reviewer before the trunk,
   whatever its tier. A change of it that touches what decides how a change is checked, or what
   tells an agent how to work, is of the highest tier, and its stream ends parked: only the owner
@@ -592,9 +594,11 @@ anything.
 
 `boros summary` lists what boros asked for itself, with the facts each request rests on and what
 became of it, and `boros history` says who asked for a stream and who stopped it, took it up again
-or let it in: the owner, or boros when it took a parked stream up again by itself. In a project
-that asks for pull requests, the record of such a stream says that boros asked for it by itself and
-from how many facts. The facts stay in the log: they may quote a reviewer or name a folder of the machine.
+or let it in: the owner, or boros when it took a parked stream up again by itself. The report and
+the summary count the looks of their days on a line of their own, with how many asked for work and
+what they consumed, and what they consumed is in the total of the period. In a project that asks
+for pull requests, the record of such a stream says that boros asked for it by itself and from how
+many facts. The facts stay in the log: they may quote a reviewer or name a folder of the machine.
 
 `docs/adr/0025-what-boros-asks-of-itself-is-told-apart-and-held-tighter.md` has the reasons, and
 what is not built.
@@ -730,6 +734,11 @@ ended, until nothing else got an answer. So the application says whether a strea
 transaction that appends its events, by a rule of the kernel, `isOpen`, and the work reads the open
 streams only. The store reads no event to tell. It is a projection: nothing is in it that the log
 does not say, and a stream that it wrongly takes for open is read once more and changes nothing.
+
+It keeps one more thing beside the log, which the log does not say: each run of a look at a project,
+with what it consumed, how it ended and the streams it opened. A look is no stream, so its runs are
+no events of one. A run is recorded once, under its name, and a look that opened streams is recorded
+in the transaction that opens them.
 
 The store writes an event as it is given and parses it each time it reads it, so nothing may be
 written that could not be read again. The rules of the kernel fit every text in the field of its

@@ -1,13 +1,16 @@
 import {
   ActorSchema,
   CommandIdSchema,
+  EffectIdSchema,
   EventIdSchema,
   InstantSchema,
   NO_USAGE,
+  type RunUsage,
   SequenceSchema,
   StreamEventSchema,
   StreamIdSchema,
 } from "@boros/kernel";
+import type { Look } from "../look.ts";
 import type { StoredEvent } from "../ports.ts";
 import { TEST_PROJECT } from "./projects.ts";
 
@@ -43,6 +46,27 @@ export function historyOfBodies(
   bodies: readonly (readonly [number, unknown])[],
 ): StoredEvent[] {
   return bodies.map(([occurredAt, body], index) => stored(stream, index + 1, occurredAt, body));
+}
+
+/**
+ * A run of a look at the test project as the store keeps it, made by hand: recorded at an instant,
+ * with what it consumed and the streams it opened.
+ */
+export function lookAt(
+  run: string,
+  recordedAt: number,
+  usage: RunUsage,
+  opened: readonly string[] = [],
+): Look {
+  return {
+    run: EffectIdSchema.parse(run),
+    organization: TEST_PROJECT.organization,
+    project: TEST_PROJECT.id,
+    recordedAt: InstantSchema.parse(recordedAt),
+    usage,
+    ending: "answered",
+    opened: opened.map((stream) => StreamIdSchema.parse(stream)),
+  };
 }
 
 /** What events say, for a history made by hand: each one is the least that its kind of event holds. */

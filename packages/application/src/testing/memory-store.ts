@@ -1,6 +1,7 @@
 import { type CommandId, type EffectId, EffectSchema, type Instant, type StreamId } from "@boros/kernel";
 import { CursorSchema, type PlacedEvent } from "../cursor.ts";
 import { UnreadableLog, whyNoEvent } from "../log.ts";
+import { type Look, LookSchema } from "../look.ts";
 import type {
   Awaitable,
   Origin,
@@ -20,6 +21,8 @@ type Tables = {
   effects: EffectRow[];
   /** Whether each stream is open, in the order the streams were created. */
   open: Map<StreamId, boolean>;
+  /** The looks at the projects, in the order they were recorded. */
+  looks: Look[];
 };
 
 function copyOf(tables: Tables): Tables {
@@ -28,6 +31,7 @@ function copyOf(tables: Tables): Tables {
     events: [...tables.events],
     effects: tables.effects.map((row) => ({ ...row })),
     open: new Map(tables.open),
+    looks: [...tables.looks],
   };
 }
 
@@ -58,6 +62,20 @@ function isReadable(pending: PendingEffect): boolean {
   const known = readable.get(pending) ?? EffectSchema.safeParse(pending.effect).success;
   readable.set(pending, known);
   return known;
+}
+
+/**
+ * A look as the store on disk reads it again: what its schema parsed, which holds nothing that the
+ * schema does not name, or none when the schema refuses it.
+ */
+function readLook(look: Look): Look[] {
+  const parsed = LookSchema.safeParse(look);
+  return parsed.success ? [parsed.data] : [];
+}
+
+/** Whether a look is of one project. */
+function isOf(look: Look, { organization, project }: Origin): boolean {
+  return look.organization === organization && look.project === project;
 }
 
 /** The events of a stream, or the failure of a store that reads an event it cannot read, with the ones before it. */
@@ -127,6 +145,10 @@ function transactionOver(draft: Tables): WorkTransaction {
         .slice(0, limit)
         .filter(({ event }) => whyUnreadable(event) === undefined),
     lastCursor: () => CursorSchema.parse(draft.events.length),
+    recordLook: (look) => {
+      if (!draft.looks.some((known) => isOf(known, look) && known.run === look.run)) draft.looks.push(look);
+    },
+    looksOf: (origin) => draft.looks.filter((look) => isOf(look, origin)).flatMap(readLook),
   };
 }
 
@@ -135,7 +157,7 @@ function transactionOver(draft: Tables): WorkTransaction {
  * suite as the store on disk, which is what makes it a fair substitute.
  */
 export class MemoryStore implements WorkStore {
-  private tables: Tables = { commands: new Map(), events: [], effects: [], open: new Map() };
+  private tables: Tables = { commands: new Map(), events: [], effects: [], open: new Map(), looks: [] };
   private readonly turns = new Turns();
 
   transaction<Value>(work: (tx: WorkTransaction) => Awaitable<Value>): Promise<Value> {

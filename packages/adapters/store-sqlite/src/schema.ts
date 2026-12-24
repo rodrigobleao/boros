@@ -105,6 +105,23 @@ alter table effects add column retry_at integer;
 `;
 
 /**
+ * A look at a project is a run of an agent that is part of no stream: what it consumed has a
+ * place of its own, beside the log, where no reading of the streams finds it. A run is recorded
+ * once under its name, which is unique within its project and not across organizations, so the
+ * three together name it. A database of an earlier version has no look, and reads as having none.
+ */
+export const THE_LOOKS = `
+create table looks (
+  position integer primary key autoincrement,
+  organization text not null,
+  project text not null,
+  run text not null,
+  body text not null,
+  unique (organization, project, run)
+) strict;
+`;
+
+/**
  * Every change the tables went through, in order. A database is at the version that is the number
  * of changes applied to it, and opening it applies the ones it lacks, each in a transaction with
  * its new version. A change is never edited once it was released: a new one is added after it.
@@ -116,6 +133,7 @@ export const MIGRATIONS: readonly string[] = [
   A_PROJECT_IN_THE_ORDER_IT_WAS_RECORDED,
   THE_OPEN_STREAMS,
   A_FAILED_EFFECT_WAITS,
+  THE_LOOKS,
 ];
 
 /** The version of the tables this program reads and writes. A database written by a newer one is refused. */
