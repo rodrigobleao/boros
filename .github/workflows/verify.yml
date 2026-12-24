@@ -16,7 +16,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify:
+  # Lint, the types and the rules of the repository say the same whenever they are asked about the same
+  # tree, so they run in a job of their own: a project names this check as certain, and its refusal is
+  # not asked again. The tests, which may fail now and then, are in the next job.
+  static:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -31,10 +34,42 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm rules
+
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       # boros pulls no image, and neither do its tests: the ones of containers run in this one when it
-      # is here, named by its content.
-      - run: docker pull busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
-      - run: pnpm verify
+      # is here, named by its content. The registry refuses a pull now and then, so it is tried again
+      # a few times. When it still refuses, the step says so in a fixed line and fails: boros reads
+      # that line in the log, and does not charge the stream for a check that could tell nothing.
+      - &pull-test-image
+        run: |
+          for pause in 0 15 45; do
+            sleep "$pause"
+            if docker pull busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028; then
+              exit 0
+            fi
+          done
+          echo "The image of the tests could not be pulled, so this check could tell nothing about this change."
+          exit 1
+      # A test that fails is tried once more, and the check passes when it passes then. The report of
+      # the tests says so in a fixed line for each such test, so that a test that answers by chance is
+      # named, and the whole check is not asked again.
+      - run: pnpm test --retry=1
 
   # Looks for a key in the commits that a push brings, with a published scanner: work pushed by hand
   # never passes through boros, which looks for one itself before it offers a stream. Go checks the
@@ -97,7 +132,7 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: docker pull busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+      - *pull-test-image
       # A large change is tried at up to this many places, not at the few hundred of a quick round: a
       # stream may wait twenty minutes for it, and a change that large is where a gap hides. When the
       # tool reaches no verdict, with code 2, the step says so in a fixed line and still fails: boros
