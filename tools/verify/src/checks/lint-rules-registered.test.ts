@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lintRuleRegisteredFindings } from "./lint-rules-registered.ts";
+import { lintRuleIdsOfRepository, lintRuleRegisteredFindings } from "./lint-rules-registered.ts";
 
 const BIOME_CONFIGURATION_JSON = JSON.stringify({
   plugins: ["./lint-rules/no-loose-number.grit", "lint-rules/no-clock-bound.grit"],
@@ -23,6 +23,12 @@ const REPOSITORY_PATHS = [
 ];
 
 describe("the lint rules of the repository", () => {
+  it("are the rule files of lint-rules and the rules that the messages of Biome start with", () => {
+    expect(lintRuleIdsOfRepository(REPOSITORY_PATHS, BIOME_CONFIGURATION_JSON)).toEqual(
+      new Set(["boros/no-loose-number", "boros/no-clock-bound", "boros/kernel-purity"]),
+    );
+  });
+
   it("hold when each rule file is a plugin, and each rule and message of boros has a row", () => {
     expect(
       lintRuleRegisteredFindings({

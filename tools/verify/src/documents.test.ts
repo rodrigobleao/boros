@@ -21,7 +21,10 @@ const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
 };
 
 const fixtureRoot = mkdtempSync(join(tmpdir(), "boros-verify-documents-"));
-afterAll(() => rmSync(fixtureRoot, { recursive: true, force: true }));
+const roots = [fixtureRoot];
+afterAll(() => {
+  for (const root of roots) rmSync(root, { recursive: true, force: true });
+});
 
 for (const [path, text] of Object.entries(TEXT_OF_EACH_FIXTURE_PATH)) {
   mkdirSync(join(fixtureRoot, path, ".."), { recursive: true });
@@ -68,6 +71,34 @@ describe("the documents of a repository", () => {
       problem: "The check boros/doc-path found no file to read, so it would pass having read nothing.",
       fix: "Run the rules from the root of the repository, or correct which files the check reads in tools/verify.",
     });
+  });
+
+  it("hold the skill texts to their format, with the ids that the checks and the lint rules report", () => {
+    const libraryRoot = mkdtempSync(join(tmpdir(), "boros-verify-skills-"));
+    roots.push(libraryRoot);
+    const textOfEachPath: Record<string, string> = {
+      ".claude/skills/tests/SKILL.md":
+        "---\nname: tests\ndescription: Tests.\n---\n# Tests\n\n`boros/no-loose-number`, `boros/kernel-purity`, `boros/doc-test`, `boros/gone`\n",
+      ".claude/skills/run.sh": "echo\n",
+      "biome.json": JSON.stringify({ overrides: [{ message: "boros/kernel-purity: the clock." }] }),
+      "lint-rules/no-loose-number.grit": "`$number`\n",
+      "lint-rules/README.md": "| `boros/no-loose-number` |\n| `boros/kernel-purity` |\n",
+      "tools/verify/src/checks/a-check.ts": 'export const RULE = "boros/doc-test";\n',
+    };
+    for (const [path, text] of Object.entries(textOfEachPath)) {
+      mkdirSync(join(libraryRoot, path, ".."), { recursive: true });
+      writeFileSync(join(libraryRoot, path), text);
+    }
+
+    const findings = documentFindings({ root: libraryRoot, paths: Object.keys(textOfEachPath) });
+
+    expect(findings.filter((finding) => finding.rule.startsWith("boros/skill-"))).toEqual([
+      expect.objectContaining({ rule: "boros/skill-rule-id", where: ".claude/skills/tests/SKILL.md:7" }),
+      expect.objectContaining({ rule: "boros/skill-file", where: ".claude/skills/run.sh" }),
+    ]);
+    expect(findings.find((finding) => finding.rule === "boros/skill-rule-id")?.problem).toContain(
+      "boros/gone",
+    );
   });
 
   it("of this repository name only what is in it", () => {

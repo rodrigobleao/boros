@@ -42,7 +42,7 @@ const LockSchema = z.object({
 });
 
 function dependencyFinding(where: string, rule: string, problem: string, fix: string): Finding {
-  return { rule: `boros/dependencies-${rule}`, where, problem, fix };
+  return { rule, where, problem, fix };
 }
 
 function inexactVersionFindings(where: string, versions: Readonly<Record<string, unknown>>): Finding[] {
@@ -52,7 +52,7 @@ function inexactVersionFindings(where: string, versions: Readonly<Record<string,
     .map(([name, version]) =>
       dependencyFinding(
         where,
-        "exact",
+        "boros/dependencies-exact",
         `\`${name}\` is asked for as \`${String(version)}\`.`,
         `Write the exact version, as \`1.2.3\`, or \`${VERSION_OF_A_PACKAGE_OF_THIS_REPOSITORY}\` for a package of this repository: the lock then says the same as the manifest, and nothing newer comes in by itself.`,
       ),
@@ -62,7 +62,7 @@ function inexactVersionFindings(where: string, versions: Readonly<Record<string,
 function unreadableFinding(where: string, error: unknown): Finding {
   return dependencyFinding(
     where,
-    "unreadable",
+    "boros/dependencies-unreadable",
     `The check cannot read the file: ${String(error)}`,
     "Write it as the package manager documents it.",
   );
@@ -101,7 +101,7 @@ export function settingsFileFindings(paths: readonly string[]): Finding[] {
     .map((path) =>
       dependencyFinding(
         path,
-        "source",
+        "boros/dependencies-source",
         "This file changes where packages come from, or what runs when they are installed.",
         `Take it away: this repository takes every package from the registry, with the settings in ${WORKSPACE_PATH}, where a person reads them.`,
       ),
@@ -116,7 +116,7 @@ function sourceKeyFindings(workspace: Readonly<Record<string, unknown>>): Findin
     .map((key) =>
       dependencyFinding(
         WORKSPACE_PATH,
-        "source",
+        "boros/dependencies-source",
         `\`${key}\` changes where packages come from.`,
         "Take it away: this repository takes every package from the registry that the package manager knows.",
       ),
@@ -128,11 +128,11 @@ const RELEASE_AGE_FIX = `Write \`minimumReleaseAge: ${MINIMUM_RELEASE_AGE_MINUTE
 function releaseAgeFindings(minimumReleaseAge: number | undefined): Finding[] {
   if (minimumReleaseAge === undefined) {
     const problem = "The file does not say how old a release must be before it is installed.";
-    return [dependencyFinding(WORKSPACE_PATH, "release-age", problem, RELEASE_AGE_FIX)];
+    return [dependencyFinding(WORKSPACE_PATH, "boros/dependencies-release-age", problem, RELEASE_AGE_FIX)];
   }
   if (minimumReleaseAge >= MINIMUM_RELEASE_AGE_MINUTES) return [];
   const problem = `The file lets a release in at ${minimumReleaseAge} minutes old.`;
-  return [dependencyFinding(WORKSPACE_PATH, "release-age", problem, RELEASE_AGE_FIX)];
+  return [dependencyFinding(WORKSPACE_PATH, "boros/dependencies-release-age", problem, RELEASE_AGE_FIX)];
 }
 
 function buildFindings(workspace: z.infer<typeof WorkspaceSchema>): Finding[] {
@@ -141,7 +141,7 @@ function buildFindings(workspace: z.infer<typeof WorkspaceSchema>): Finding[] {
     findings.push(
       dependencyFinding(
         WORKSPACE_PATH,
-        "scripts",
+        "boros/dependencies-scripts",
         "The file does not list the packages that may run a script when they are installed.",
         "Write `allowBuilds:`, with `{}` when none may: what a later package manager does by default is not a decision of this repository.",
       ),
@@ -151,7 +151,7 @@ function buildFindings(workspace: z.infer<typeof WorkspaceSchema>): Finding[] {
     findings.push(
       dependencyFinding(
         WORKSPACE_PATH,
-        "scripts",
+        "boros/dependencies-scripts",
         "`dangerouslyAllowAllBuilds` lets every package run a script when it is installed.",
         "Take it away, and name under `allowBuilds` each package that may.",
       ),
@@ -165,7 +165,7 @@ export function workspaceFindings(text: string | undefined): Finding[] {
     return [
       dependencyFinding(
         WORKSPACE_PATH,
-        "settings",
+        "boros/dependencies-settings",
         "The repository has no settings of the package manager.",
         `Write ${WORKSPACE_PATH} with \`minimumReleaseAge\` and \`allowBuilds\`.`,
       ),
@@ -199,7 +199,7 @@ export function lockFindings(text: string | undefined): Finding[] {
       .map(([name]) =>
         dependencyFinding(
           LOCK_PATH,
-          "registry",
+          "boros/dependencies-registry",
           `\`${name}\` does not come from the registry.`,
           "Ask for it from the registry, by an exact version: a tarball, a folder or a repository of git is not held to the integrity that the registry publishes.",
         ),
