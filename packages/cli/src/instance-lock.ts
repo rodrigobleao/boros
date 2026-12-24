@@ -1,8 +1,8 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { failedWith, isAbsence, PRESENT_CODE } from "@boros/application";
 import { ownStart, startOf } from "@boros/jobs";
+import { failedWith, isAbsence, PRESENT_CODE } from "@boros/kernel";
 import { z } from "zod";
 import { LOCK_FILE } from "./constants.ts";
 

@@ -38,6 +38,7 @@ export {
   type StreamSnapshot,
   selectStartable,
 } from "./scheduling/schedule.ts";
+export { failedWith, isAbsence, PRESENT_CODE } from "./shared/failure-code.ts";
 export {
   type ActorId,
   ActorIdSchema,

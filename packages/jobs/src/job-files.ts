@@ -10,6 +10,7 @@ import {
   writeSync,
 } from "node:fs";
 import { join } from "node:path";
+import { isAbsence } from "@boros/kernel";
 import { z } from "zod";
 import {
   ALIVE_FILE,
@@ -26,12 +27,6 @@ export const JobRecordSchema = z.object({
   startedAt: z.string().min(1),
 });
 export type JobRecord = z.infer<typeof JobRecordSchema>;
-
-const AbsenceSchema = z.object({ code: z.literal("ENOENT") });
-
-function isAbsence(error: unknown): boolean {
-  return AbsenceSchema.safeParse(error).success;
-}
 
 /** What a file holds, read as JSON. Nothing when the file is missing, and only then. */
 export function readJson(path: string): unknown {

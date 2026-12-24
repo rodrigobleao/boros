@@ -1,5 +1,3 @@
-import { z } from "zod";
-
 /**
  * Where boros says that something went wrong and stopped no work: a notice that nobody received,
  * a map that could not be made, a place where work is asked that could not be read. The work went
@@ -22,19 +20,4 @@ export interface Troubles {
 /** What a failure said, whatever was thrown. */
 export function saidBy(failure: unknown): string {
   return failure instanceof Error ? failure.message : String(failure);
-}
-
-const ABSENT_CODE = "ENOENT";
-
-export const PRESENT_CODE = "EEXIST";
-
-const CodedSchema = z.object({ code: z.string() });
-
-export function failedWith(error: unknown, code: string): boolean {
-  const coded = CodedSchema.safeParse(error);
-  return coded.success && coded.data.code === code;
-}
-
-export function isAbsence(error: unknown): boolean {
-  return failedWith(error, ABSENT_CODE);
 }

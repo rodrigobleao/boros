@@ -14,7 +14,6 @@ import {
   type GateRequest,
   type GateRunner,
   type GateSpec,
-  isAbsence,
   PATCH_VARIABLE,
 } from "@boros/application";
 import {
@@ -28,7 +27,13 @@ import {
   stopJob,
   stopMarkOf,
 } from "@boros/jobs";
-import { EffectIdSchema, type GateOutcome, MAX_GATE_DETAIL_CHARS, StreamIdSchema } from "@boros/kernel";
+import {
+  EffectIdSchema,
+  type GateOutcome,
+  isAbsence,
+  MAX_GATE_DETAIL_CHARS,
+  StreamIdSchema,
+} from "@boros/kernel";
 
 /** What a gate may see of the environment of boros. Nothing else is passed on, secrets least of all. */
 const PASSED_ON = ["PATH", "HOME", "TMPDIR", "LANG"];

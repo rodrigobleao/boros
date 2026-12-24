@@ -116,6 +116,6 @@ export { type Shelved, shelveParked } from "./shelve.ts";
 export type { Steering } from "./steer.ts";
 export { summaryOf, type WorkSummary, WorkSummarySchema } from "./summary.ts";
 export { countWithNoun, oneLine } from "./text.ts";
-export { failedWith, isAbsence, PRESENT_CODE, saidBy, type Troubles } from "./troubles.ts";
+export { saidBy, type Troubles } from "./troubles.ts";
 export { Turns } from "./turns.ts";
 export type { VendorRuntime } from "./vendor-runtime.ts";
