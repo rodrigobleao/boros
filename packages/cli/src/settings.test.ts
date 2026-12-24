@@ -79,7 +79,7 @@ describe("the settings", () => {
 describe("what a run may touch", () => {
   const denied = deniedOnThisMachine("/home/ana", "/data/boros");
 
-  it("never includes the keys of the person, their private folders or the database of boros", () => {
+  it("never includes the keys of the person, their private folders, the database of boros or its backups", () => {
     expect(denied).toEqual(
       expect.arrayContaining([
         "/home/ana/.ssh",
@@ -91,6 +91,7 @@ describe("what a run may touch", () => {
         "/home/ana/Documents",
         "/data/boros/boros.db",
         "/data/boros/boros.db-wal",
+        "/data/boros/backups",
       ]),
     );
   });
@@ -168,6 +169,7 @@ describe("what a run may touch", () => {
     expect(opening(["/home/ana"])).toThrow(refusal);
     expect(opening(["/home/ana/.ssh/known"])).toThrow(refusal);
     expect(opening(["/home/ana/.config"])).toThrow(refusal);
+    expect(opening(["/data/boros/backups/2026-12-23T000000.000Z"])).toThrow(refusal);
     expect(() =>
       settingsFrom({ isolation: { readablePaths: ["/srv"], deniedReadPaths: ["/srv/keys"] } }),
     ).toThrow(refusal);

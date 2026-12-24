@@ -6,6 +6,7 @@ import { InstantSchema, MS_PER_DAY } from "@boros/kernel";
 import { parse, stringify } from "yaml";
 import { commitOf } from "./commit.ts";
 import { VERSION } from "./constants.ts";
+import { BACKUP_LOOK_EVERY_MS, DailyBackups } from "./daily-backups.ts";
 import { acquireInstanceLock } from "./instance-lock.ts";
 import { PROPOSING_EVERY_MS, Proposals } from "./proposals.ts";
 import { READING_EVERY_MS, Readings } from "./readings.ts";
@@ -84,6 +85,8 @@ export function addressOf(listen: string): { readonly host: string; readonly por
  * the projects outside boros is read when it starts and then every `readingEveryMs`, and what
  * boros asks of them by itself is looked for when it starts and then every `proposingEveryMs`. The
  * streams that stopped for long give the folders of their workspaces back while nothing works.
+ * Its database, at `<dataDir>/boros.db`, is backed up once a day into the folder of backups of the
+ * data folder, unless the policy keeps no backup: whether one is due is looked at every `backupLookEveryMs`.
  */
 export async function serve(
   app: Application,
@@ -92,6 +95,7 @@ export async function serve(
   listen: string,
   readingEveryMs: number = READING_EVERY_MS,
   proposingEveryMs: number = PROPOSING_EVERY_MS,
+  backupLookEveryMs: number = BACKUP_LOOK_EVERY_MS,
 ): Promise<Serving> {
   const { host, port } = addressOf(listen);
   const lock = await acquireInstanceLock(dataDir);
@@ -120,11 +124,16 @@ export async function serve(
       const readings = new Readings(app).every(readingEveryMs, () => wakes.wake());
       // So is the work of the projects, in which boros finds what to ask of them by itself.
       const proposals = new Proposals(app).every(proposingEveryMs, () => wakes.wake());
+      // And the database is backed up when its daily backup is due.
+      const { keepCount } = app.policy.backup;
+      const backups =
+        keepCount > 0 ? new DailyBackups(app, dataDir, keepCount).every(backupLookEveryMs) : undefined;
       door.resolve({
         url,
         close: async () => {
           readings.stop();
           proposals.stop();
+          backups?.stop();
           wakes.close();
           server.closeAllConnections();
           await new Promise((resolve) => server.close(resolve));

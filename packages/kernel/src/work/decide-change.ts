@@ -1,5 +1,6 @@
-import { type Policy, reviewerOf } from "../policy/policy.ts";
+import type { Policy } from "../policy/policy.ts";
 import type { Held } from "../policy/request.ts";
+import { reviewerOf } from "../policy/routes.ts";
 import { accept } from "../shared/result.ts";
 import { askedAgain } from "./decide-step.ts";
 import { type CommandOf, type Decision, reject, type StateIn } from "./decision.ts";

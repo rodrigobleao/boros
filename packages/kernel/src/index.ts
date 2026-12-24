@@ -8,8 +8,9 @@ export {
   SequenceSchema,
 } from "./envelope/event.ts";
 export { policyOfOwnWork } from "./policy/own-work.ts";
-export { type Policy, PolicySchema, proposerOf } from "./policy/policy.ts";
+export { type Policy, PolicySchema } from "./policy/policy.ts";
 export { type Opening, policyOfStream } from "./policy/request.ts";
+export { proposerOf } from "./policy/routes.ts";
 export { nextEffectTryAt } from "./scheduling/effect-tries.ts";
 export { isOpen } from "./scheduling/open.ts";
 export { type Happened, revisitAt, revisitsSinceProgress, type Stopped } from "./scheduling/revisit.ts";

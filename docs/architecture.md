@@ -682,8 +682,8 @@ have the reasons.
 An agent writes only in its workspace and in the folders the policy adds. Outside the workspace its
 commands read the system, those folders, the installation of the Node that runs boros and what the
 policy opens with `isolation.readablePaths`: the rest of the home of the user is closed to them. It
-never reads the keys and tokens of the machine, private folders or the database of boros, whatever is
-opened. It reaches only the hosts the policy allows, and it uses no port of the machine unless the
+never reads the keys and tokens of the machine, private folders, or the database of boros and its
+backups, whatever is opened. It reaches only the hosts the policy allows, and it uses no port of the machine unless the
 policy opens them. That description is the
 isolation. Each runtime turns it into its own sandbox, and the
 commands of the gates, which run what the agent wrote, are held in a sandbox built from the same
@@ -742,7 +742,16 @@ is changed: the row is there for a person to look at.
 
 `boros backup` copies the database and the repositories while boros works. `boros rehearse` restores
 that copy aside and checks it as a whole, down to every merged stream being in the restored trunk, and
-`boros restore` puts it in place where nothing is yet.
+`boros restore` puts it in place where nothing is yet. While it serves, boros also backs up the database
+by itself once a day, into the folder `backups` of the data folder, and keeps the newest of those
+backups, as many as `backup.keepCount` of the policy says (seven, and none at zero). No run and no gate
+may read that folder, as they may not read the database. Those backups hold the database alone: the
+repositories stay with the remote of their project, or go in what `boros backup` copies, and `boros
+restore` puts one of them in place beside the repositories that are there. A backup that fails is told
+as a trouble and tried again the next day. One that says it was taken later than now, as when the clock
+of the machine was ahead, keeps no other from being taken and takes the place of none that is kept: it
+is left as it is, and counts once the clock reaches its time. `boros doctor` says when the newest of them was
+taken, and whether the database itself is whole.
 
 A stream keeps its workspace and its branch while it has work ahead of it, and while it is parked,
 since it may be taken up again. Once it is in the trunk it gives both back, with the copy that its
@@ -778,7 +787,8 @@ GitHub. What cannot be known without writing or spending is said as not known.
 | The files of boros itself     | The command line                   | The skills and the entry of a run can be read                 |
 | git, repositories and remotes | `workspace-git`                    | The version, the trunk of each project, a listing of remotes  |
 | The data folder and its lock  | The command line                   | Its rights, and the process that holds the lock               |
-| The database                  | `store-sqlite`                     | The version of its tables, read from a file left as it lies   |
+| The database                  | `store-sqlite`                     | Its version and `quick_check`, from a file left as it lies    |
+| The backups of the database   | The command line                   | When the newest was taken, as the list of each backup says    |
 | The runtime of each route     | The command line, `runtime-claude` | It exists by that name, and someone is signed in to it        |
 | The sandbox                   | `sandbox-srt`                      | The system has what it needs, when anything is held in it     |
 | The container of the gates    | `container-docker`                 | Docker answers and holds the image, when a project names one  |
@@ -793,8 +803,8 @@ The API has no such finding: a boros that serves read its files when it started.
 A finding is data: a name that is the same every time, the project it is of when it is of one, how
 the thing is, one sentence that boros wrote, and the advice when it is wrong. `ok` is as boros needs
 it. `wrong` is what keeps boros from working or will fail a stream, and makes `boros doctor` end
-with 1. `absent` is a part that the installation does not ask for, or a data folder or a database that
-is not there yet. A finding may also hold a path of the machine and what a program or a file said, as
+with 1. `absent` is a part that the installation does not ask for, or a data folder, a database or a backup
+that is not there yet. A finding may also hold a path of the machine and what a program or a file said, as
 it said it. Those two stay on the machine: the command line shows them under a finding that is wrong,
 `--json` gives them, and the API never sends them.
 

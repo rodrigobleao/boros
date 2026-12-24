@@ -1,4 +1,5 @@
-import { type Policy, plannerOf } from "../policy/policy.ts";
+import type { Policy } from "../policy/policy.ts";
+import { plannerOf } from "../policy/routes.ts";
 import { parkedForBudget } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
 import { FIRST_ATTEMPT, MAX_SUMMARY_CHARS, type ParkReason } from "./plan.ts";

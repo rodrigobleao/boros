@@ -3,14 +3,21 @@ import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { FindingSchema } from "@boros/application";
+import { InstantSchema } from "@boros/kernel";
+import { SqliteStore } from "@boros/store-sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { USAGE } from "./constants.ts";
+import { backup } from "./backup.ts";
+import { BACKUPS_FOLDER, DATABASE_FILE, USAGE } from "./constants.ts";
+import { damageDatabase } from "./testing/damaged-database.ts";
 import { installTestProject, TEST_POLICY_FILE, type TestInstallation } from "./testing/installation.ts";
 
 const TIMEOUT_MS = 60_000;
 const BOROS = join(import.meta.dirname, "..", "bin", "boros.mjs");
 const NODE_FLAGS = ["--disable-warning=ExperimentalWarning"];
+
+/** When the backup of a scenario says it was taken. */
+const TAKEN_AT = InstantSchema.parse(Date.UTC(2026, 0, 5, 9));
 
 let installed: TestInstallation;
 beforeEach(async () => {
@@ -50,6 +57,7 @@ const ALL_OK = [
   "--     remote (shop)",
   "--     data folder",
   "--     database",
+  "--     backups",
   "ok     lock",
   "ok     runtime scripted",
   "--     sandbox",
@@ -70,7 +78,7 @@ describe("boros doctor, from the command line", () => {
       expect(result.status).toBe(0);
       expect(marked(result.stdout)).toEqual(ALL_OK);
       expect(result.stdout).toMatch(
-        /\n\n16 looked at: 8 ok, 0 wrong, 8 absent\. boros has what it needs here\.\n$/,
+        /\n\n17 looked at: 8 ok, 0 wrong, 9 absent\. boros has what it needs here\.\n$/,
       );
       expect(result.stdout).toContain(
         "ok     repository (shop)            The repository is there and holds the trunk main.\n",
@@ -97,6 +105,7 @@ describe("boros doctor, from the command line", () => {
         "ok     git",
         "--     data folder",
         "--     database",
+        "--     backups",
         "ok     lock",
         "ok     runtime scripted",
         "--     sandbox",
@@ -105,7 +114,7 @@ describe("boros doctor, from the command line", () => {
       expect(result.stdout).toContain("The project file is not a JSON document.");
       expect(result.stdout).toContain(`       at: ${join(realpathSync(installed.folder), "project.json")}\n`);
       expect(result.stdout).toMatch(
-        /1 wrong, 4 absent\. boros cannot work here until what is WRONG is put right\.\n$/,
+        /1 wrong, 5 absent\. boros cannot work here until what is WRONG is put right\.\n$/,
       );
     },
     TIMEOUT_MS,
@@ -179,6 +188,61 @@ describe("boros doctor, from the command line", () => {
         "ok     data folder                  The data folder is there and can be written.",
       );
       expect(readdirSync(installed.dataDir)).toEqual(before);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "says when the newest backup in the data folder was taken",
+    async () => {
+      mkdirSync(installed.dataDir);
+      new SqliteStore(join(installed.dataDir, DATABASE_FILE)).close();
+      await backup(installed.dataDir, [], join(installed.dataDir, BACKUPS_FOLDER, "first"), TAKEN_AT);
+
+      const result = boros("doctor", ...USUAL);
+
+      expect(result.stderr).toBe("");
+      expect(result.status).toBe(0);
+      expect(marked(result.stdout)).toEqual(
+        ALL_OK.map((line) => line.replace(/^-- {5}(data folder|database|backups)$/, "ok     $1")),
+      );
+      expect(result.stdout).toContain(
+        "ok     backups                      The newest backup of the database was taken at 2026-01-05T09:00:00.000Z; the folder keeps 1 backup.\n",
+      );
+      expect(result.stdout).toContain(
+        "ok     database                     The database is whole and opens at version",
+      );
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "says that a damaged database is not whole, and fails",
+    () => {
+      mkdirSync(installed.dataDir);
+      const path = join(installed.dataDir, DATABASE_FILE);
+      new SqliteStore(path).close();
+      damageDatabase(path);
+
+      const result = boros("doctor", ...USUAL);
+
+      expect(result.status).toBe(1);
+      expect(marked(result.stdout)).toEqual(
+        ALL_OK.map((line) =>
+          line
+            .replace("--     database", "WRONG  database")
+            .replace("--     data folder", "ok     data folder"),
+        ),
+      );
+      expect(result.stdout).toContain(
+        "WRONG  database                     The database is not whole: SQLite's quick_check finds pages of it damaged.",
+      );
+      expect(result.stdout).toContain(
+        "       do: Move this file away, and put the newest backup in place with `boros restore`.",
+      );
+      expect(result.stdout).toMatch(
+        /1 wrong, .*boros cannot work here until what is WRONG is put right\.\n$/,
+      );
     },
     TIMEOUT_MS,
   );

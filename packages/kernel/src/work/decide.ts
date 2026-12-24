@@ -1,5 +1,6 @@
-import { type Policy, plannerOf, routeOf } from "../policy/policy.ts";
+import type { Policy } from "../policy/policy.ts";
 import type { Held } from "../policy/request.ts";
+import { plannerOf, routeOf } from "../policy/routes.ts";
 import { accept } from "../shared/result.ts";
 import type { StreamCommand } from "./commands.ts";
 import {
