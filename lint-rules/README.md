@@ -6,10 +6,11 @@ how to fix the problem.
 | Rule                          | Where it applies                        | What it refuses                                                   |
 | ----------------------------- | --------------------------------------- | ----------------------------------------------------------------- |
 | `boros/no-loose-number`       | Everywhere, except tests and `testing/` | A number in the logic that is not `0`, `1` or `2` and has no name |
-| `boros/no-type-assertion`     | Everywhere                              | `value as Type`. `as const` is allowed                            |
+| `boros/no-type-assertion`     | Everywhere                              | `value as Type` and `<Type>value`. `as const` is allowed          |
 | `boros/no-ambient-randomness` | Everywhere                              | `Math.random()`                                                   |
 | `boros/no-clock-bound`        | Everywhere                              | An `expect` that work took less than some time of the real clock  |
 | `boros/no-fixed-wait`         | Test files, not yet turned on           | A wait of an amount of time outside a loop that asks              |
+| `boros/no-swallowed-failure`  | Everywhere                              | A `catch` whose block is empty                                    |
 | `boros/kernel-purity`         | `packages/kernel`                       | The clock, the environment, timers, logging, I/O                  |
 | `boros/kernel-boundary`       | `packages/kernel`                       | Any import other than `zod` and the kernel's own files            |
 | `boros/application-purity`    | `packages/application`                  | The clock, the environment, timers, logging, I/O                  |
@@ -19,7 +20,7 @@ how to fix the problem.
 | `noFocusedTests`              | Everywhere                              | A test or a group that runs alone: `it.only`, `describe.only`     |
 | `noSkippedTests`              | Everywhere                              | A test or a group switched off: `it.skip`, `xit`                  |
 
-The first five are GritQL plugins in this folder. The others are Biome rules configured in
+The first six are GritQL plugins in this folder. The others are Biome rules configured in
 `biome.json`: `noRestrictedGlobals`, `noRestrictedImports`, `noFloatingPromises`, `noFocusedTests` and
 `noSkippedTests`. `noFloatingPromises` needs the types of the whole project, so it is tested by itself
 in `lint-rules.test.ts` and not by a fixture.
@@ -35,6 +36,14 @@ focused test wherever it runs, and not only where `CI` is set.
 `boros/no-clock-bound` reads `Date.now()` and `performance.now()` inside the `expect`, or in a `const` of
 the same function that holds their difference. A reading of the clock that reaches the `expect` any other
 way is not seen: there the rule of `AGENTS.md` stands alone.
+
+`boros/no-type-assertion` matches both spellings of a cast, which are two nodes for Biome. `<const>value`
+is let through as `value as const` is.
+
+`boros/no-swallowed-failure` refuses `catch {}` and `catch (error) {}`, and not Biome's
+`noEmptyBlockStatements`, whose advice is to add a comment. A block that holds a comment and nothing
+else is not empty to the rule: in a package that the sweep has reached, the comment is refused, and the
+block left empty is refused then. Until then a comment does not mend the catch, only hides it.
 
 `boros/no-fixed-wait` refuses an `await` of `sleep`, `setTimeout` or `delay` called by that name, or of a
 `new Promise` that calls `setTimeout`, in a file that ends `.test.ts`, unless it stands inside a `for`, a

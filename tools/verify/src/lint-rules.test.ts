@@ -122,6 +122,7 @@ describe("the lint rules", () => {
       "boros/no-clock-bound",
       "boros/no-fixed-wait",
       "boros/no-loose-number",
+      "boros/no-swallowed-failure",
       "boros/no-type-assertion",
       "lint/style/noRestrictedGlobals",
       "lint/style/noRestrictedImports",
