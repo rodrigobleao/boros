@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { MAX_STEP_TEXT_CHARS } from "./checks/step-texts.ts";
 import { MAX_DECISION_RECORD_LINES } from "./constants.ts";
 import { documentFindings } from "./documents.ts";
 
@@ -97,5 +98,25 @@ describe("the documents of a repository", () => {
     expect(findings.find((finding) => finding.rule === "boros/skill-rule-id")?.problem).toContain(
       "boros/gone",
     );
+  });
+
+  it("hold the step texts to their limit and their words", () => {
+    const stepsRoot = mkdtempSync(join(tmpdir(), "boros-verify-steps-"));
+    roots.push(stepsRoot);
+    const textOfEachPath: Record<string, string> = {
+      "packages/cli/skills/plan.md": "Plan it. You MUST name the tests.\n",
+      "packages/cli/skills/review.md": "a".repeat(MAX_STEP_TEXT_CHARS + 1),
+      "packages/cli/skills/old/review.md": "NEVER\n",
+    };
+    for (const [path, text] of Object.entries(textOfEachPath)) {
+      mkdirSync(join(stepsRoot, path, ".."), { recursive: true });
+      writeFileSync(join(stepsRoot, path), text);
+    }
+
+    const findings = documentFindings({ root: stepsRoot, paths: Object.keys(textOfEachPath) });
+
+    expect(
+      findings.filter((finding) => finding.rule === "boros/step-text").map((finding) => finding.where),
+    ).toEqual(["packages/cli/skills/plan.md:1", "packages/cli/skills/review.md"]);
   });
 });
