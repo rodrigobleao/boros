@@ -20,6 +20,9 @@ const WAYS_OUT_THAT_HIDE = [
 ];
 const END_OF_THE_CLOCK_BOUND = "leave it to the time limit of the test.";
 
+const END_OF_THE_LOOSE_NUMBER =
+  "A string or one character is no loose number: write it where it is used, or name the role it plays and not its value.";
+
 type Message = Readonly<{ where: string; text: string }>;
 
 function messagesOfPlugins(): Message[] {
@@ -74,6 +77,11 @@ describe("the messages of the rules of boros's own", () => {
   it("end the one on bounding work by the clock at the time limit of the test", () => {
     const clockBound = messagesOfPlugins().filter(({ where }) => where.endsWith("no-clock-bound.grit"));
     expect(clockBound.map(({ text }) => text.endsWith(END_OF_THE_CLOCK_BOUND))).toEqual([true]);
+  });
+
+  it("end the one on loose numbers by saying that a string is named for its role or not at all", () => {
+    const looseNumber = messagesOfPlugins().filter(({ where }) => where.endsWith("no-loose-number.grit"));
+    expect(looseNumber.map(({ text }) => text.endsWith(END_OF_THE_LOOSE_NUMBER))).toEqual([true]);
   });
 });
 

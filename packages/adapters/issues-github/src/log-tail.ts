@@ -17,20 +17,18 @@ const TIME_LIMIT_WORDS = "exceeded the maximum execution time";
  * that ends a line of text inside a line of the log.
  */
 const STAMP_START = "dddd-dd-ddT";
-const STAMP_DIGIT = "d";
+const DIGIT_IN_STAMP_SHAPE = "d";
 const STAMP_RUN = /[\d:.]/;
-const STAMP_END = "Z";
-const STAMP_LAST = " ";
+const ZONE_THAT_ENDS_STAMP = "Z";
+const GAP_BEFORE_LINE_TEXT = " ";
 
 /** What starts the colours and styles that programs write for a terminal, and what ends one. A reader of a log needs none. */
 const ESCAPE = String.fromCharCode(27);
-const STYLE_OPEN = "[";
+const STYLE_INTRODUCER_AFTER_ESCAPE = "[";
 const STYLE_RUN = /[\d;]/;
-const STYLE_END = "m";
+const FINAL_BYTE_OF_STYLE = "m";
 
 /** Where a line ends, and what is looked for in what is read: a style, or a mark after which an instant may start. */
-const NEWLINE = "\n";
-const RETURN = "\r";
 const NEXT_PIECE = new RegExp(`[${ESCAPE}\\n\\r\\u2028\\u2029]`, "g");
 
 /** What is counted of a line once it is not that line: past its end, where nothing more matches it. */
@@ -66,9 +64,9 @@ function keepEndOfGrowingText(text: string): string {
 /** Whether a text that an instant may start with is still on the way to one with one more character. */
 function stampGoesOn(held: string, next: string): boolean {
   const shape = STAMP_START[held.length];
-  if (shape !== undefined) return shape === STAMP_DIGIT ? /\d/.test(next) : next === shape;
-  if (held.endsWith(STAMP_END)) return false;
-  return STAMP_RUN.test(next) || (next === STAMP_END && held.length > STAMP_START.length);
+  if (shape !== undefined) return shape === DIGIT_IN_STAMP_SHAPE ? /\d/.test(next) : next === shape;
+  if (held.endsWith(ZONE_THAT_ENDS_STAMP)) return false;
+  return STAMP_RUN.test(next) || (next === ZONE_THAT_ENDS_STAMP && held.length > STAMP_START.length);
 }
 
 /**
@@ -89,7 +87,7 @@ export class LogCutter {
    */
   private start = "";
   private readonly told: LineBeingMatched[] = LINES_THAT_TELL_NOTHING.map((line) => ({
-    withReturn: `${line}${RETURN}`,
+    withReturn: `${line}\r`,
     matchedChars: 0,
   }));
   private window = "";
@@ -124,7 +122,7 @@ export class LogCutter {
   private stampFrom(text: string, position: number): number {
     const held = this.stamp ?? "";
     const next = text.charAt(position);
-    if (held.endsWith(STAMP_END) && next === STAMP_LAST) {
+    if (held.endsWith(ZONE_THAT_ENDS_STAMP) && next === GAP_BEFORE_LINE_TEXT) {
       this.stamp = undefined;
       return position + 1;
     }
@@ -140,9 +138,9 @@ export class LogCutter {
   private styleFrom(text: string, position: number): number {
     const held = this.style ?? "";
     const next = text.charAt(position);
-    const going = held === ESCAPE ? next === STYLE_OPEN : STYLE_RUN.test(next);
+    const going = held === ESCAPE ? next === STYLE_INTRODUCER_AFTER_ESCAPE : STYLE_RUN.test(next);
     if (going) this.style = keepEndOfGrowingText(held + next);
-    else if (held !== ESCAPE && next === STYLE_END) this.style = undefined;
+    else if (held !== ESCAPE && next === FINAL_BYTE_OF_STYLE) this.style = undefined;
     else {
       this.style = undefined;
       this.said(held);
@@ -161,7 +159,7 @@ export class LogCutter {
     this.said(text.slice(position, found.index));
     if (found[0] === ESCAPE) this.style = ESCAPE;
     else {
-      if (found[0] === NEWLINE) this.lineEnd(true);
+      if (found[0] === "\n") this.lineEnd(true);
       else this.said(found[0]);
       this.stamp = "";
     }
@@ -185,15 +183,15 @@ export class LogCutter {
   private lineEnd(newline: boolean): void {
     if (this.start === ERROR_MARK) {
       this.outOfTime = this.outOfTime || this.timed;
-      this.atError = `${this.kept}${NEWLINE}`.slice(-LOG_TAIL_CHARS);
+      this.atError = `${this.kept}\n`.slice(-LOG_TAIL_CHARS);
     }
     // A carriage return ends a line only together with the newline after it.
     const told = this.told.some(
       ({ withReturn, matchedChars }) =>
-        matchedChars === withReturn.length - RETURN.length || (newline && matchedChars === withReturn.length),
+        matchedChars === withReturn.length - "\r".length || (newline && matchedChars === withReturn.length),
     );
     this.blind = this.blind || told;
-    if (newline) this.kept = keepEndOfGrowingText(`${this.kept}${NEWLINE}`);
+    if (newline) this.kept = keepEndOfGrowingText(`${this.kept}\n`);
     this.start = "";
     for (const line of this.told) line.matchedChars = 0;
     this.window = "";

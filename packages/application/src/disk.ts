@@ -4,7 +4,7 @@ import { saidBy } from "./troubles.ts";
 import { workOf } from "./work.ts";
 
 /** What the troubles of the disk are about: the volume of the data folder, whatever the stream. */
-export const THE_DISK = "the disk";
+export const TROUBLE_SUBJECT_OF_THE_DISK = "the disk";
 
 /** A person frees the space, which takes minutes, and a look at the disk costs one call to the system. */
 export const DISK_LOOK_AGAIN_MS = MS_PER_MINUTE;
@@ -62,7 +62,7 @@ export async function lookAtDisk(
   app: Pick<Application, "disk" | "policy" | "troubles">,
 ): Promise<DiskReading> {
   const reading = await readDisk(app);
-  app.troubles.tell(THE_DISK, troublesOf(reading, app));
+  app.troubles.tell(TROUBLE_SUBJECT_OF_THE_DISK, troublesOf(reading, app));
   return reading;
 }
 

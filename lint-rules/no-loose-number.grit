@@ -4,5 +4,5 @@
   not $filename <: r".*(?:\.test\.ts|/testing/[^/]+\.ts)$",
   not $number <: within `const $name = $init` where { $name <: r"^[A-Z][A-Z0-9_]*$" },
   not $number <: within `const $name: $type = $init` where { $name <: r"^[A-Z][A-Z0-9_]*$" },
-  register_diagnostic(span=$number, message="boros/no-loose-number: give this number a name. Declare an UPPER_SNAKE_CASE constant at the top of the file or in constants.ts, with the unit in the name, and use the constant here.", severity="error")
+  register_diagnostic(span=$number, message="boros/no-loose-number: give this number a name. Declare an UPPER_SNAKE_CASE constant at the top of the file or in constants.ts, with the unit in the name, and use the constant here. A string or one character is no loose number: write it where it is used, or name the role it plays and not its value.", severity="error")
 }

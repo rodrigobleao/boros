@@ -9,7 +9,7 @@ import { atAPace, type Paced } from "./readings.ts";
 export const WATCHING_EVERY_MS = MS_PER_SECOND;
 
 /** What the trouble of a reading of the end of the log that failed is about. */
-const THE_WATCH = "the watch of the end of the log";
+const TROUBLE_SUBJECT_OF_LOG_WATCH = "the watch of the end of the log";
 
 /**
  * Reads where the log ends now, and again each time so long has passed, until it is stopped.
@@ -30,5 +30,8 @@ export function watchTheLog(
     seen = end;
     return moved ? 1 : 0;
   };
-  return atAPace(app.troubles, THE_WATCH, readWhetherLogMoved, { everyMs, onOpened: onMoved });
+  return atAPace(app.troubles, TROUBLE_SUBJECT_OF_LOG_WATCH, readWhetherLogMoved, {
+    everyMs,
+    onOpened: onMoved,
+  });
 }

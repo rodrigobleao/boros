@@ -17,7 +17,7 @@ const CONFLICT = "The stream changes the same lines as a commit that entered the
 const STILL_FINDS = "The review still finds problems. The first one: ";
 
 /** Said before what a gate reported, so that whoever reads the park sees what refused it without the history. */
-const IT_REPORTED = " It reported: ";
+const LABEL_BEFORE_GATE_OUTPUT = " It reported: ";
 
 /**
  * The sentence that names the gate, then the start of what it reported when it reported anything.
@@ -25,7 +25,7 @@ const IT_REPORTED = " It reported: ";
  */
 function sentenceWithGateReport(sentence: string, detail: string): string {
   if (detail === "") return sentence;
-  return `${sentence}${IT_REPORTED}${detail}`.slice(0, MAX_SUMMARY_CHARS);
+  return `${sentence}${LABEL_BEFORE_GATE_OUTPUT}${detail}`.slice(0, MAX_SUMMARY_CHARS);
 }
 
 /**

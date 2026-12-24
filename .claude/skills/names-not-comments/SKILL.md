@@ -61,7 +61,8 @@ From this code, before and after:
 | `anew(progress)` | `restartStepWithFullAllowance(progress)` | what starts again, and that its tries are given back |
 
 The same holds for constants, types and parameters. A parameter named `at`, `of`, `it` or `the` is a
-missing noun.
+missing noun. A constant names the role of its value, not the value: `TROUBLE_SUBJECT_OF_THE_DISK`, not
+`THE_DISK = "the disk"`. A string of syntax, such as `"\n"`, `"/"` or `".."`, is written where it is used.
 
 ### Removing a comment
 

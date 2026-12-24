@@ -1,4 +1,4 @@
-import { THE_DISK } from "../disk.ts";
+import { TROUBLE_SUBJECT_OF_THE_DISK } from "../disk.ts";
 import type { Troubles } from "../troubles.ts";
 
 /** How the troubles of a runtime are named, whichever runtime it is. */
@@ -20,7 +20,7 @@ export class RecordedTroubles implements Troubles {
   readonly ofDisk: Telling[] = [];
 
   tell(about: string, wrong: readonly string[]): void {
-    if (about === THE_DISK) this.ofDisk.push({ about, wrong });
+    if (about === TROUBLE_SUBJECT_OF_THE_DISK) this.ofDisk.push({ about, wrong });
     else (about.startsWith(RUNTIME_TROUBLES) ? this.ofRuntimes : this.told).push({ about, wrong });
   }
 }
