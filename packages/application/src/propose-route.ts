@@ -1,12 +1,12 @@
 import {
   type Hold,
-  heldBy,
+  holdOfPostponedRoute,
   holdOn,
   type Instant,
   InstantSchema,
   movedAfter,
   type Route,
-  remembered,
+  rememberLatestHold,
   type Start,
 } from "@boros/kernel";
 import type { RunEnding } from "./run-contract.ts";
@@ -38,10 +38,14 @@ export type Following = {
  * One that its runtime put off is followed by one on the route, of the two of the proposer, whose
  * hold ends first, and a proposer that names one route alone waits for that one.
  */
-export function following(asking: Asking, ending: RunEnding, whileHeld: Route | undefined): Following {
+export function askingAfterUnansweredRun(
+  asking: Asking,
+  ending: RunEnding,
+  whileHeld: Route | undefined,
+): Following {
   if (ending.kind !== "postponed") return { asking, moved: undefined, until: undefined };
-  const refused = heldBy(asking.route, { ...ending, until: ending.until ?? NOT_WAITED_FOR });
-  const holds = remembered(asking.holds, refused);
+  const refused = holdOfPostponedRoute(asking.route, { ...ending, until: ending.until ?? NOT_WAITED_FOR });
+  const holds = rememberLatestHold(asking.holds, refused);
   const moved = movedAfter(asking.route, asking.standsInFor, whileHeld, holds);
   const next = { ...(moved ?? asking), holds };
   return { asking: next, moved, until: holdOn(holds, next.route)?.until };

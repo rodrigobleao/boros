@@ -46,13 +46,13 @@ export function holdsInForce(streams: readonly StreamSnapshot[], now: Instant): 
 }
 
 /** Every instant at which a hold ends, of a whole runtime or of one of its models. */
-function releases(holds: Holds): Instant[] {
+function instantsWhenHoldsEnd(holds: Holds): Instant[] {
   return [...holds.values()].flatMap((ofRuntime) => [...ofRuntime.values()]);
 }
 
 /** The next instant at which a runtime or a model on hold takes work again. Nothing when none is on hold. */
 export function nextRelease(streams: readonly StreamSnapshot[], now: Instant): Instant | undefined {
-  const waiting = releases(holdsOf(streams)).filter((until) => until > now);
+  const waiting = instantsWhenHoldsEnd(holdsOf(streams)).filter((until) => until > now);
   return waiting.reduce<Instant | undefined>(
     (soonest, until) => (soonest === undefined || until < soonest ? until : soonest),
     undefined,

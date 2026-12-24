@@ -75,7 +75,7 @@ describe("the log of a check, read as it comes", () => {
   });
 
   it("keeps the end of a line far longer than what is kept", async () => {
-    const line = Array.from({ length: 30_000 }, (_, at) => `${at % 10}${ESC}[3${at % 7}m`).join("");
+    const line = Array.from({ length: 30_000 }, (_, index) => `${index % 10}${ESC}[3${index % 7}m`).join("");
     const log = `2026-12-22T10:00:00.0000000Z ##[error]${line}\n${COULD_NOT_TELL_LINE}\r\ncleanup`;
     const read = await streamed(everyBytes(log, 4_096));
 

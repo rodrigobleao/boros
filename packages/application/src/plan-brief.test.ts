@@ -22,7 +22,9 @@ describe("the brief of the first plan", () => {
     const carrier = told.indexOf(
       "Whoever carries out a step is shown the request, as the goal of the whole work, and that step: not the other steps of the plan.",
     );
-    expect([stream, reviewer, carrier].every((at) => at > told.indexOf("Plan in small steps."))).toBe(true);
+    expect(
+      [stream, reviewer, carrier].every((position) => position > told.indexOf("Plan in small steps.")),
+    ).toBe(true);
     expect(told.indexOf("Answer with the steps")).toBeGreaterThan(carrier);
   });
 

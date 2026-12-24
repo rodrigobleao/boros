@@ -62,7 +62,7 @@ export function modelNamedBy(text: string): string | undefined {
 const BETWEEN_PARTS = /[^\p{L}\p{N}]+/u;
 
 /** The parts of a name, in order and in small letters: `claude-opus-4-5` is claude, opus, 4 and 5. */
-function partsOf(name: string): string[] {
+function partsOfModelName(name: string): string[] {
   return name
     .toLowerCase()
     .split(BETWEEN_PARTS)
@@ -83,7 +83,7 @@ function standsIn(named: readonly string[], parts: readonly string[]): boolean {
 export function modelRefused(text: string, requested: string | undefined): string | undefined {
   const named = modelNamedBy(text);
   if (named === undefined || requested === undefined) return undefined;
-  return standsIn(partsOf(named), partsOf(requested)) ? requested : undefined;
+  return standsIn(partsOfModelName(named), partsOfModelName(requested)) ? requested : undefined;
 }
 
 /** Why a failed request means that Claude cannot take work now. Nothing when the failure is about the work. */

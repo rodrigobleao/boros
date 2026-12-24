@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { PolicySchema } from "../policy/policy.ts";
 import { InstantSchema } from "../shared/instant.ts";
 import { apply, askOf } from "../testing/walk.ts";
-import { holdOn, movedAfter, remembered } from "./held.ts";
+import { holdOn, movedAfter, rememberLatestHold } from "./held.ts";
 import { PlanSchema } from "./plan.ts";
 import { NO_USAGE } from "./run.ts";
 import { ABSENT, type Hold } from "./state.ts";
@@ -43,21 +43,21 @@ describe("the holds that a stream remembers", () => {
     const known = [held(opus, 20)];
     const ofCodex = held({ runtime: "codex", model: "opus" }, 5);
     const ofSonnet = held(sonnet, 5);
-    expect(remembered(known, ofCodex)).toStrictEqual([...known, ofCodex]);
-    expect(remembered(known, ofSonnet)).toStrictEqual([...known, ofSonnet]);
+    expect(rememberLatestHold(known, ofCodex)).toStrictEqual([...known, ofCodex]);
+    expect(rememberLatestHold(known, ofSonnet)).toStrictEqual([...known, ofSonnet]);
   });
 
   it("keep the later of two holds of the same runtime and model, and the one known first when they end together", () => {
     const known: Hold[] = [held(sonnet, 30), held(opus, 20, "said first")];
-    expect(remembered(known, held(opus, 10))).toBe(known);
-    expect(remembered(known, held(opus, 20, "said second"))).toBe(known);
+    expect(rememberLatestHold(known, held(opus, 10))).toBe(known);
+    expect(rememberLatestHold(known, held(opus, 20, "said second"))).toBe(known);
     const later = held(opus, 21);
-    expect(remembered(known, later)).toStrictEqual([held(sonnet, 30), later]);
+    expect(rememberLatestHold(known, later)).toStrictEqual([held(sonnet, 30), later]);
   });
 
   it("are the same when there is no hold to add", () => {
     const known = [held(opus, 20)];
-    expect(remembered(known, undefined)).toBe(known);
+    expect(rememberLatestHold(known, undefined)).toBe(known);
   });
 });
 

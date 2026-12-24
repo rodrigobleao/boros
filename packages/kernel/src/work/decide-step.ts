@@ -1,7 +1,14 @@
 import type { Policy } from "../policy/policy.ts";
 import { accept } from "../shared/result.ts";
 import type { GateRefusal } from "./commands.ts";
-import { type CommandOf, type Decision, heldBy, parkedForBudget, reject, type StateIn } from "./decision.ts";
+import {
+  type CommandOf,
+  type Decision,
+  holdOfPostponedRoute,
+  parkedForBudget,
+  reject,
+  type StateIn,
+} from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
 import { climb } from "./ladder.ts";
 import type { GatePurpose } from "./plan.ts";
@@ -33,7 +40,7 @@ export function onRunReport(state: StreamState, command: CommandOf<"ReportRun">,
       ]);
     case "postponed":
       return accept([
-        { type: "RunPostponed", ...ran, ...heldBy(state.route, outcome) },
+        { type: "RunPostponed", ...ran, ...holdOfPostponedRoute(state.route, outcome) },
         ...parkedForBudget(spent, policy),
       ]);
   }

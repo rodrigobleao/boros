@@ -13,6 +13,6 @@ export function whoOf(actor: Actor): string {
   return actor.kind === "system" ? "boros itself" : actor.id;
 }
 
-export function short(commit: string): string {
+export function shortCommitShown(commit: string): string {
   return commit.slice(0, SHORT_COMMIT_CHARS);
 }

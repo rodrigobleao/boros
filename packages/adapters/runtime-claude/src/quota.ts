@@ -108,10 +108,10 @@ export class ClaudeQuota {
     if (this.underWay) return this.underWay;
     const reading = this.readOnce();
     this.underWay = reading;
-    const settled = () => {
+    const forgetReadingUnderWay = () => {
       this.underWay = undefined;
     };
-    reading.then(settled, settled);
+    reading.then(forgetReadingUnderWay, forgetReadingUnderWay);
     return reading;
   }
 

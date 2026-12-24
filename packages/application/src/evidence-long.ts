@@ -34,7 +34,7 @@ const GATE_ENDINGS: ReadonlySet<string> = new Set([
  * How long a stream was at work: the time its sessions took, as their usage says, and the time its
  * gates took, which no event records, from the event before each round's ending to that ending.
  */
-function workOf(history: History, first: number): number {
+function timeSpentWorking(history: History, first: number): number {
   let work = usageOf(history).durationMs;
   let before = first;
   for (const { body, meta } of history) {
@@ -60,7 +60,7 @@ export function longIn(histories: readonly History[], since: Instant): Ranked {
       const first = Math.min(...instants);
       if (first < since || sessions <= steps + SESSIONS_BESIDE_THE_STEPS) return [];
       const span = Math.max(...instants) - first;
-      const work = workOf(history, first);
+      const work = timeSpentWorking(history, first);
       const wait = span - work;
       const waitMinutes = Math.round(wait / MS_PER_MINUTE);
       // A wait that rounds to no minute is no wait that a person would notice, whatever its share.

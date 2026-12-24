@@ -15,8 +15,8 @@ import {
  * What a stream keeps of where it stopped: all of it but what was let in. Whatever made it stop is
  * new since that word, so a stream taken up again carries none forward.
  */
-function keptAt(at: Steady): Steady {
-  return "letIn" in at ? { ...at, letIn: undefined } : at;
+function keptAt(whereStopped: Steady): Steady {
+  return "letIn" in whereStopped ? { ...whereStopped, letIn: undefined } : whereStopped;
 }
 
 /**

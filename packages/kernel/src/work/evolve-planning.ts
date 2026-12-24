@@ -52,7 +52,7 @@ export function afterPlanned(state: StreamState, event: EventOf<"StreamPlanned">
 }
 
 /** A planning that gave no plan, or that its runtime could not take, puts the stream back in the queue. */
-export function afterNoPlan(
+export function afterNoPlanBackInQueue(
   state: StreamState,
   event: EventOf<"PlanningFailed" | "PlanningPostponed">,
 ): StreamState {

@@ -1,5 +1,5 @@
 import { FIRST_ATTEMPT, type ParkReason } from "./plan.ts";
-import { type Progress, progressOf } from "./progress.ts";
+import { type Progress, progressWithoutStatusFields } from "./progress.ts";
 import { type Steady, type StreamState, stoppedFor } from "./state.ts";
 
 type Parked = Extract<StreamState, { status: "parked" }>;
@@ -56,7 +56,7 @@ const STARTS_A_SESSION: ReadonlySet<Steady["status"]> = new Set([
  */
 function anew(progress: Progress, interrupted: boolean): Steady {
   return {
-    ...progressOf(progress),
+    ...progressWithoutStatusFields(progress),
     status: "ready",
     attempt: FIRST_ATTEMPT,
     rescued: false,
@@ -108,7 +108,7 @@ export function resumed(parked: Parked, repair: boolean): Steady {
       // A run that reported was not cut short: it gave up, and said why. Any other was stopped midway.
       return refused
         ? anew(at, false)
-        : { ...progressOf(at), status: "ready", interrupted: true, hold: undefined };
+        : { ...progressWithoutStatusFields(at), status: "ready", interrupted: true, hold: undefined };
     case "verifying":
     case "reverifying":
     case "diagnosing":

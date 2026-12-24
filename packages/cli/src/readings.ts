@@ -45,7 +45,7 @@ export function atAPace(
   let stopped = false;
   // The last round that started: once it has ended, a stopped pace does nothing more.
   let last: Promise<void>;
-  const start = (): void => {
+  const startNextRound = (): void => {
     last = round();
   };
   const round = async (): Promise<void> => {
@@ -57,9 +57,9 @@ export function atAPace(
     if (stopped) return;
     troubles.tell(about, wrong);
     if (opened > 0) onOpened?.();
-    timer = setTimeout(start, timerDelayMs(everyMs));
+    timer = setTimeout(startNextRound, timerDelayMs(everyMs));
   };
-  start();
+  startNextRound();
   return {
     stop: () => {
       stopped = true;

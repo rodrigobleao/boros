@@ -4,7 +4,7 @@ import { accept } from "../shared/result.ts";
 import {
   type CommandOf,
   type Decision,
-  heldBy,
+  holdOfPostponedRoute,
   movedBy,
   parkedForBudget,
   reject,
@@ -53,7 +53,7 @@ export function onDiagnosisReport(
     case "failed":
       return accept([{ type: "DiagnosisFailed", step, why: outcome.why, usage }, ...onwards]);
     case "postponed": {
-      const held = heldBy(state.route, outcome);
+      const held = holdOfPostponedRoute(state.route, outcome);
       const moved = movedBy({ asked: state.route, ...state }, diagnoseRoutingOf(policy)?.whileHeld, held);
       return accept([{ type: "DiagnosisPostponed", step, ...held, ...moved, usage }]);
     }
@@ -102,7 +102,7 @@ export function onReplanReport(
     case "failed":
       return accept(withoutNewPlan(state, outcome.why, usage));
     case "postponed": {
-      const held = heldBy(state.route, outcome);
+      const held = holdOfPostponedRoute(state.route, outcome);
       const moved = movedBy({ asked: state.route, ...state }, planRoutingOf(policy).whileHeld, held);
       return accept([{ type: "ReplanningPostponed", ...held, ...moved, usage }]);
     }

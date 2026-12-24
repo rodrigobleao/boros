@@ -40,7 +40,7 @@ export type Watching = { readonly everyMs: number; readonly ending: Ending };
 /** The watch of a boros that serves for real: every few seconds, and the end of its own process. */
 export const SERVING_WATCH: Watching = { everyMs: WATCH_EVERY_MS, ending: PROCESS_ENDING };
 
-const iso = (instant: Instant) => new Date(instant).toISOString();
+const instantAsDateText = (instant: Instant) => new Date(instant).toISOString();
 
 /**
  * The watch of the work of a boros that serves, which ends the process when a pass of the work has
@@ -87,9 +87,10 @@ export class Watch {
     if (limit === 0 || underWay === undefined) return;
     const lasted = this.app.clock.now() - underWay.since;
     if (lasted <= limit * MS_PER_MINUTE) return;
-    const idle = lastIdleAt === undefined ? "never since boros started" : `at ${iso(lastIdleAt)}`;
+    const idle =
+      lastIdleAt === undefined ? "never since boros started" : `at ${instantAsDateText(lastIdleAt)}`;
     this.watching.ending.say(
-      `boros: pass ${underWay.pass} has been under way since ${iso(underWay.since)}, ` +
+      `boros: pass ${underWay.pass} has been under way since ${instantAsDateText(underWay.since)}, ` +
         `for ${Math.floor(lasted / MS_PER_MINUTE)} minutes, past longestPassMinutes of the policy (${limit}); ` +
         `the work last had nothing to do ${idle}; ending so that the service starts boros again`,
     );

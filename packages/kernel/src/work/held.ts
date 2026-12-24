@@ -20,7 +20,7 @@ export type Holds = ReadonlyMap<RuntimeName, RuntimeHolds>;
 type Held = { readonly runtime: RuntimeName; readonly model?: string | undefined; readonly until: Instant };
 
 /** The later of an instant and of one that may not be known yet. */
-function later(known: Instant | undefined, until: Instant): Instant {
+function laterOfTwoInstants(known: Instant | undefined, until: Instant): Instant {
   return InstantSchema.parse(Math.max(known ?? until, until));
 }
 
@@ -33,7 +33,7 @@ export function holdsFrom(held: Iterable<Held>): Holds {
   const holds = new Map<RuntimeName, Map<string | undefined, Instant>>();
   for (const { runtime, model, until } of held) {
     const ofRuntime = holds.get(runtime) ?? new Map<string | undefined, Instant>();
-    holds.set(runtime, ofRuntime.set(model, later(ofRuntime.get(model), until)));
+    holds.set(runtime, ofRuntime.set(model, laterOfTwoInstants(ofRuntime.get(model), until)));
   }
   return holds;
 }
@@ -47,7 +47,7 @@ export function holdsFrom(held: Iterable<Held>): Holds {
 export function heldUntil(holds: Holds, route: Route, now: Instant): Instant | undefined {
   const ofRuntime = holds.get(route.runtime);
   return [ofRuntime?.get(undefined), ofRuntime?.get(route.model)].reduce<Instant | undefined>(
-    (held, until) => (until === undefined || until <= now ? held : later(held, until)),
+    (held, until) => (until === undefined || until <= now ? held : laterOfTwoInstants(held, until)),
     undefined,
   );
 }
@@ -78,11 +78,11 @@ export function startOn(routing: Routing, holds: Holds, now: Instant): Start | u
  * choice is the one of `startOn`, made by the same rule.
  */
 export function startAmong(routing: Routing, inForce: readonly Held[]): Start | undefined {
-  return startWhere(routing, (route) => inForce.some((hold) => holds(hold, route)));
+  return startWhere(routing, (route) => inForce.some((hold) => isHoldOfRoute(hold, route)));
 }
 
 /** Whether a hold keeps a route waiting while it lasts: a hold of its whole runtime, or of its exact model. */
-function holds(hold: Held, route: Route): boolean {
+function isHoldOfRoute(hold: Held, route: Route): boolean {
   return hold.runtime === route.runtime && (hold.model === undefined || hold.model === route.model);
 }
 
@@ -92,7 +92,7 @@ function holds(hold: Held, route: Route): boolean {
  */
 export function holdOn(known: readonly Hold[], route: Route): Hold | undefined {
   return known
-    .filter((hold) => holds(hold, route))
+    .filter((hold) => isHoldOfRoute(hold, route))
     .reduce<Hold | undefined>(
       (held, hold) => (held === undefined || hold.until > held.until ? hold : held),
       undefined,
@@ -103,11 +103,11 @@ export function holdOn(known: readonly Hold[], route: Route): Hold | undefined {
  * The holds known, with one more: it takes the place of a hold of the same runtime and model that
  * ends earlier, and adds nothing when one ends as late or later. Each runtime and model is there once.
  */
-export function remembered(known: readonly Hold[], hold: Hold | undefined): readonly Hold[] {
+export function rememberLatestHold(known: readonly Hold[], hold: Hold | undefined): readonly Hold[] {
   if (hold === undefined) return known;
-  const same = (each: Hold) => each.runtime === hold.runtime && each.model === hold.model;
-  if (known.some((each) => same(each) && each.until >= hold.until)) return known;
-  return [...known.filter((each) => !same(each)), hold];
+  const isSameRuntimeAndModel = (each: Hold) => each.runtime === hold.runtime && each.model === hold.model;
+  if (known.some((each) => isSameRuntimeAndModel(each) && each.until >= hold.until)) return known;
+  return [...known.filter((each) => !isSameRuntimeAndModel(each)), hold];
 }
 
 /**

@@ -36,18 +36,18 @@ export function commitGiven(written: string): Given<string> {
 }
 
 /** Says how boros is used: the command does not exist, or something it needs was left out. */
-export function misused(): number {
+export function printUsageAndRefuse(): number {
   process.stderr.write(USAGE);
   return EXIT_USAGE;
 }
 
 /** Says in one sentence why a value was refused, and nothing else. */
-export function refused(why: string): number {
+export function refuseWithSentence(why: string): number {
   process.stderr.write(`boros: ${why}\n`);
   return EXIT_USAGE;
 }
 
 /** Answers a value that could not be read. */
-export function answered(wrong: Exclude<Given<unknown>, { kind: "read" }>): number {
-  return wrong.kind === "missing" ? misused() : refused(wrong.why);
+export function answerUnreadableValue(wrong: Exclude<Given<unknown>, { kind: "read" }>): number {
+  return wrong.kind === "missing" ? printUsageAndRefuse() : refuseWithSentence(wrong.why);
 }

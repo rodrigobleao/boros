@@ -3,7 +3,7 @@ import { type Actor, type Finding, type Judges, type RunUsage, type Tier, totalT
 import { costShown, counted, durationShown, tokensShown } from "./format.ts";
 import { saidOfOrder } from "./history-orders.ts";
 import { byShown, heldShown, nextShown, routeShown } from "./history-routes.ts";
-import { oneLine, short, whoOf } from "./history-words.ts";
+import { oneLine, shortCommitShown, whoOf } from "./history-words.ts";
 
 /** What sets the output of a gate under the line of its event. */
 const OUTPUT_INDENT = "  ";
@@ -27,7 +27,7 @@ const UNSEEN = /[\p{Cc}\p{Cf}]/gu;
 const FIRST_STEP_NUMBER_OFFSET = 1;
 
 /** Text that only shows: without the sequences that command a terminal, and without what is left of them. */
-export function harmless(text: string): string {
+export function withoutTerminalSequences(text: string): string {
   return text.replace(TERMINAL_SEQUENCES, "").replace(UNSEEN, "");
 }
 
@@ -54,7 +54,9 @@ function outputOf(event: StoredEvent["body"]): string[] {
     case "GatesAskedAgain":
       return gateOutput(event.detail);
     case "StreamOpened":
-      return (event.evidence ?? []).map((fact) => `${OUTPUT_INDENT}rests on: ${harmless(oneLine(fact))}`);
+      return (event.evidence ?? []).map(
+        (fact) => `${OUTPUT_INDENT}rests on: ${withoutTerminalSequences(oneLine(fact))}`,
+      );
     case "StepDiagnosed":
       // A diagnosis is told in lines, as it was written: what shows the cause may quote what a command printed.
       return [...gateOutput(`what shows it: ${event.evidence}`), ...gateOutput(`advice: ${event.advice}`)];
@@ -202,12 +204,12 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
     case "ReplanningPostponed":
       return saidOfRung(event);
     case "StepSealed":
-      return `step ${event.step + FIRST_STEP_NUMBER_OFFSET} sealed at ${short(event.commit)}`;
+      return `step ${event.step + FIRST_STEP_NUMBER_OFFSET} sealed at ${shortCommitShown(event.commit)}`;
     case "ChangeAssessed": {
       const size = `${counted(event.files, "file")}, ${counted(event.lines, "line")}`;
       const reviewer = event.reviewer ? `, reviewer ${routeShown(event.reviewer)}` : "";
       const judges = event.judges ? `, judges ${judgesShown(event.judges)}` : "";
-      return `change assessed at ${short(event.head)}, tier ${event.tier}, ${size}${reviewer}${judges}: ${oneLine(event.because)}`;
+      return `change assessed at ${shortCommitShown(event.head)}, tier ${event.tier}, ${size}${reviewer}${judges}: ${oneLine(event.because)}`;
     }
     case "ReviewPassed":
       return `review passed, round ${event.round}`;
@@ -218,9 +220,9 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
     case "ReviewPostponed":
       return `review postponed, round ${event.round}, ${heldShown(event)} until ${until(event.until)}${nextShown(event.movesTo)}: ${oneLine(event.why)}`;
     case "StreamRebased":
-      return `stream rebased to ${short(event.head)}`;
+      return `stream rebased to ${shortCommitShown(event.head)}`;
     case "StreamMerged":
-      return `stream merged at ${short(event.commit)}`;
+      return `stream merged at ${shortCommitShown(event.commit)}`;
     case "StreamStopping":
     case "WorkStopped":
     case "StreamParked":
@@ -229,7 +231,7 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
       return saidOfOrder(event, actor, before);
     // Nobody gave an order: boros found that the word of the owner holds for the repaired change.
     case "AuthorizationHeld":
-      return `change at ${short(event.head)} let in under the authorization given at ${short(event.from)}`;
+      return `change at ${shortCommitShown(event.head)} let in under the authorization given at ${shortCommitShown(event.from)}`;
     case "ChangeRecorded":
       return `change recorded at ${event.record.address}`;
   }
@@ -270,6 +272,6 @@ export function historyLines(history: readonly StoredEvent[]): string[] {
     const usage = usageOf(body);
     const tail = usage ? `  (${consumed(usage)})` : "";
     const line = said(body, meta.actor, history[index - 1]?.body);
-    return [`${until(meta.occurredAt)}  ${harmless(line)}${tail}`, ...outputOf(body)];
+    return [`${until(meta.occurredAt)}  ${withoutTerminalSequences(line)}${tail}`, ...outputOf(body)];
   });
 }

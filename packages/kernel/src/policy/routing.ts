@@ -18,30 +18,30 @@ export function routingOf(route: PolicyRoute): Routing {
   return { own, whileHeld };
 }
 
-function implementing(policy: Policy, hands: Hands): PolicyRoute {
+function implementingRouteOf(policy: Policy, hands: Hands): PolicyRoute {
   const { implement, rescue, compete } = policy.routes;
   // No place is the place of a stream that no contender holds, or of one whose contender the policy no longer names.
   const contender = compete.find((_, place) => place === hands.contender);
   return contender ?? (hands.rescued ? (rescue ?? implement) : implement);
 }
 
-const planning = (policy: Policy): PolicyRoute => policy.routes.plan ?? policy.routes.implement;
+const planningRouteOf = (policy: Policy): PolicyRoute => policy.routes.plan ?? policy.routes.implement;
 
-const reviewing = (policy: Policy): PolicyRoute => policy.routes.review ?? policy.routes.implement;
+const reviewingRouteOf = (policy: Policy): PolicyRoute => policy.routes.review ?? policy.routes.implement;
 
 /** Who carries out a run of a step, and who does it while that route is held. See `routeOf`. */
 export function runRoutingOf(policy: Policy, hands: Hands): Routing {
-  return routingOf(implementing(policy, hands));
+  return routingOf(implementingRouteOf(policy, hands));
 }
 
 /** Who plans a stream, and who does it while that route is held. See `plannerOf`. */
 export function planRoutingOf(policy: Policy): Routing {
-  return routingOf(planning(policy));
+  return routingOf(planningRouteOf(policy));
 }
 
 /** Who reviews a change, and who does it while that route is held. See `reviewerOf`. */
 export function reviewRoutingOf(policy: Policy): Routing {
-  return routingOf(reviewing(policy));
+  return routingOf(reviewingRouteOf(policy));
 }
 
 /** Who says why a step keeps failing, and who does it while that route is held. Nothing when that rung is not named. */
@@ -52,7 +52,7 @@ export function diagnoseRoutingOf(policy: Policy): Routing | undefined {
 
 /** Who proposes what boros improves by itself, and who does it while that route is held. See `proposerOf`. */
 export function proposeRoutingOf(policy: Policy): Routing {
-  return routingOf(policy.routes.propose ?? planning(policy));
+  return routingOf(policy.routes.propose ?? planningRouteOf(policy));
 }
 
 /**

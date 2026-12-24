@@ -64,14 +64,14 @@ async function saidBy(response: Response): Promise<string> {
 const NO_REASON = "what failed did not say why.";
 
 /** What a value that was thrown says, when it is an error that says something. */
-function messageOf(thrown: unknown): string | undefined {
+function messageOfThrown(thrown: unknown): string | undefined {
   const message: unknown = Reflect.get(Object(thrown), "message");
   return typeof message === "string" && message !== "" ? message : undefined;
 }
 
 /** Why a call got no answer, in the words of what failed underneath when it left any, or else of what was thrown. */
 function reasonOf(thrown: unknown): string {
-  return messageOf(Reflect.get(Object(thrown), "cause")) ?? messageOf(thrown) ?? NO_REASON;
+  return messageOfThrown(Reflect.get(Object(thrown), "cause")) ?? messageOfThrown(thrown) ?? NO_REASON;
 }
 
 /** What every call says of itself: who asks, with which secret, and in which form it wants the answer. */

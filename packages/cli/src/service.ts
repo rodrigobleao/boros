@@ -173,8 +173,7 @@ function problemWith(file: string): string | undefined {
     : `the repository of ${file} is a relative path, and the service does not start where you are: write it as an absolute path`;
 }
 
-/** Says how boros is used: the action does not exist, or the project it needs was left out. */
-function misused(machine: Machine): number {
+function printServiceUsageAndRefuse(machine: Machine): number {
   machine.complain(USAGE.trimEnd());
   return EXIT_USAGE;
 }
@@ -190,7 +189,7 @@ export function problemWithAddress(listen: string): string | undefined {
 }
 
 function install(machine: Machine, settings: ServiceSettings): number {
-  if (settings.projectFiles.length === 0) return misused(machine);
+  if (settings.projectFiles.length === 0) return printServiceUsageAndRefuse(machine);
   const addressProblem = problemWithAddress(settings.listen);
   if (addressProblem) {
     machine.complain(`boros: ${addressProblem}`);
@@ -296,7 +295,8 @@ function status(machine: Machine): number {
 
 /** `boros service <install|remove|status>`: the exit code of the command. */
 export function service(action: string | undefined, settings: ServiceSettings, machine: Machine): number {
-  if (action !== "install" && action !== "remove" && action !== "status") return misused(machine);
+  if (action !== "install" && action !== "remove" && action !== "status")
+    return printServiceUsageAndRefuse(machine);
   if (machine.platform !== SUPPORTED_PLATFORM) {
     machine.complain(`boros does not know how to run a service on ${machine.platform}`);
     return EXIT_FAILED;

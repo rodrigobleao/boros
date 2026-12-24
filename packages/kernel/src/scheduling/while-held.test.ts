@@ -62,8 +62,13 @@ const holdOfRoute = (held: Route, until: Instant): Hold => ({
 });
 
 /** The go of the scheduler, with what it saw at that instant, and the event that it started the work with. */
-function startedBy(state: StreamState, snapshots: readonly StreamSnapshot[], at: Instant, limits: Policy) {
-  const held = holdsInForce(snapshots, at);
+function startedBy(
+  state: StreamState,
+  snapshots: readonly StreamSnapshot[],
+  instant: Instant,
+  limits: Policy,
+) {
+  const held = holdsInForce(snapshots, instant);
   const turn = apply(state, { type: "StartWork", held }, limits);
   const [started] = turn.events;
   return { turn, started };
@@ -199,7 +204,8 @@ describe("a stream that stood in for its own route", () => {
     const limits = PolicySchema.parse({ routes: { implement: { ...own, whileHeld: other } } });
     const ownHeld = holdOfRoute(own, seconds(20));
     const ready = readyStream("first", limits, ownHeld).state;
-    const held = (at: number) => holdsInForce([{ id: FIRST, state: ready }], seconds(at));
+    const held = (secondsSinceStart: number) =>
+      holdsInForce([{ id: FIRST, state: ready }], seconds(secondsSinceStart));
     const standing = apply(ready, { type: "StartWork", held: held(5) }, limits).after;
     const refused = {
       kind: "postponed",

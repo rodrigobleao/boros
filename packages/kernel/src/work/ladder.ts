@@ -23,7 +23,7 @@ const IT_REPORTED = " It reported: ";
  * The sentence that names the gate, then the start of what it reported when it reported anything.
  * What it printed is kept as it printed it, lines and all: a reader that shows one line squeezes it.
  */
-function refusal(sentence: string, detail: string): string {
+function sentenceWithGateReport(sentence: string, detail: string): string {
   if (detail === "") return sentence;
   return `${sentence}${IT_REPORTED}${detail}`.slice(0, MAX_SUMMARY_CHARS);
 }
@@ -38,13 +38,13 @@ export function failureOf(feedback: Feedback): string {
     case "run_failed":
       return feedback.why;
     case "gate_failed":
-      return refusal(`The gate ${feedback.gate} failed.`, feedback.detail);
+      return sentenceWithGateReport(`The gate ${feedback.gate} failed.`, feedback.detail);
     case "review_rejected":
       return `${STILL_FINDS}${feedback.findings[0]?.problem ?? ""}`.slice(0, MAX_SUMMARY_CHARS);
     case "conflict":
       return CONFLICT;
     case "broken_after_rebase":
-      return refusal(
+      return sentenceWithGateReport(
         `The gate ${feedback.gate} refused the stream once it was put on top of the trunk.`,
         feedback.detail,
       );

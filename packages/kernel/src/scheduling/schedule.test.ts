@@ -43,9 +43,9 @@ const holdsIn = (snapshots: readonly StreamSnapshot[]): Hold[] =>
   ]);
 
 /** Whether work of a role waits at an instant: its own route is held, and so is the one to use while it is. */
-const bothWait = (holds: readonly Hold[], { own, whileHeld }: Routing, at: Instant) =>
+const bothWait = (holds: readonly Hold[], { own, whileHeld }: Routing, instant: Instant) =>
   [own, ...(whileHeld ? [whileHeld] : [])].every((route) =>
-    holds.some((held) => keepsWaiting(held, route, at)),
+    holds.some((held) => keepsWaiting(held, route, instant)),
   );
 
 /** The same policy, with a route that implements and names no other route to use while it is held. */
@@ -56,8 +56,8 @@ const ownOnly = (limits: Policy) =>
   });
 
 /** Whether a hold keeps a route waiting at an instant: one of its whole runtime, or of its exact model. */
-const keepsWaiting = (hold: Hold, route: Route, at: Instant) =>
-  hold.until > at &&
+const keepsWaiting = (hold: Hold, route: Route, instant: Instant) =>
+  hold.until > instant &&
   hold.runtime === route.runtime &&
   (hold.model === undefined || hold.model === route.model);
 

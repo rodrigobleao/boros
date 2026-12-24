@@ -1,6 +1,6 @@
 import { afterPutOff, type EventOf, inconsistent, isIn } from "./evolution.ts";
 import { FIRST_ATTEMPT, MAX_ASSUMPTIONS } from "./plan.ts";
-import { type Diagnosed, progressOf } from "./progress.ts";
+import { type Diagnosed, progressWithoutStatusFields } from "./progress.ts";
 import type { StreamState } from "./state.ts";
 
 /** What becomes of a stream on each rung of the ladder that its step climbs when it keeps failing. */
@@ -19,7 +19,7 @@ export type RungEvent = EventOf<"DiagnosisStarted" | "ReplanningStarted"> | Diag
 function afterDiagnosisStarted(state: StreamState, event: EventOf<"DiagnosisStarted">): StreamState {
   if (!isIn(state, "running") && !isIn(state, "verifying")) return inconsistent(state, event);
   return {
-    ...progressOf(state),
+    ...progressWithoutStatusFields(state),
     status: "diagnosing",
     route: event.route,
     standsInFor: undefined,
@@ -54,7 +54,7 @@ function afterReplanningStarted(state: StreamState, event: EventOf<"ReplanningSt
   const failed = isIn(state, "running") || isIn(state, "verifying") || isIn(state, "diagnosing");
   if (!failed) return inconsistent(state, event);
   return {
-    ...progressOf(state),
+    ...progressWithoutStatusFields(state),
     status: "replanning",
     route: event.route,
     standsInFor: undefined,
@@ -80,7 +80,7 @@ function afterReplanning(state: StreamState, event: ReplanningEnded): StreamStat
     return { ...state, spentMicroUsd, route: asked, ...after };
   }
   return {
-    ...progressOf(state),
+    ...progressWithoutStatusFields(state),
     status: "ready",
     plan: [...state.plan.slice(0, event.step), ...event.steps],
     assumptions: [...state.assumptions, ...event.assumptions].slice(0, MAX_ASSUMPTIONS),

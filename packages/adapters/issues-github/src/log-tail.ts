@@ -60,7 +60,7 @@ export type LogReading = {
 export const NO_LOG: LogReading = { tail: "", ranOutOfTime: false, couldTellNothing: false };
 
 /** A text that is still being read, cut to its end once it is twice as long as what is kept of it. */
-function bounded(text: string): string {
+function keepEndOfGrowingText(text: string): string {
   return text.length > 2 * LOG_TAIL_CHARS ? text.slice(-LOG_TAIL_CHARS) : text;
 }
 
@@ -119,44 +119,44 @@ export class LogCutter {
     return { tail, ranOutOfTime: this.outOfTime, couldTellNothing: this.blind };
   }
 
-  private stampFrom(text: string, at: number): number {
+  private stampFrom(text: string, position: number): number {
     const held = this.stamp ?? "";
-    const next = text.charAt(at);
+    const next = text.charAt(position);
     if (held.endsWith(STAMP_END) && next === STAMP_LAST) {
       this.stamp = undefined;
-      return at + 1;
+      return position + 1;
     }
     if (stampGoesOn(held, next)) {
-      this.stamp = bounded(held + next);
-      return at + 1;
+      this.stamp = keepEndOfGrowingText(held + next);
+      return position + 1;
     }
     this.stamp = undefined;
     this.said(held);
-    return at;
+    return position;
   }
 
-  private styleFrom(text: string, at: number): number {
+  private styleFrom(text: string, position: number): number {
     const held = this.style ?? "";
-    const next = text.charAt(at);
+    const next = text.charAt(position);
     const going = held === ESCAPE ? next === STYLE_OPEN : STYLE_RUN.test(next);
-    if (going) this.style = bounded(held + next);
+    if (going) this.style = keepEndOfGrowingText(held + next);
     else if (held !== ESCAPE && next === STYLE_END) this.style = undefined;
     else {
       this.style = undefined;
       this.said(held);
-      return at;
+      return position;
     }
-    return at + 1;
+    return position + 1;
   }
 
-  private plainFrom(text: string, at: number): number {
-    NEXT_PIECE.lastIndex = at;
+  private plainFrom(text: string, position: number): number {
+    NEXT_PIECE.lastIndex = position;
     const found = NEXT_PIECE.exec(text);
     if (found === null) {
-      this.said(text.slice(at));
+      this.said(text.slice(position));
       return text.length;
     }
-    this.said(text.slice(at, found.index));
+    this.said(text.slice(position, found.index));
     if (found[0] === ESCAPE) this.style = ESCAPE;
     else {
       if (found[0] === NEWLINE) this.lineEnd(true);
@@ -173,7 +173,7 @@ export class LogCutter {
     const seen = this.window + piece;
     this.timed = this.timed || seen.includes(TIME_LIMIT_WORDS);
     this.window = seen.slice(-(TIME_LIMIT_WORDS.length - 1));
-    this.kept = bounded(this.kept + piece);
+    this.kept = keepEndOfGrowingText(this.kept + piece);
   }
 
   /** The end of a line: what it said is kept, and the next one starts. The last line of a log ends with no newline. */
@@ -185,7 +185,7 @@ export class LogCutter {
     // A carriage return ends a line only together with the newline after it.
     const told = this.told === COULD_NOT_TELL_LINE.length || (newline && this.told === TOLD_LINE.length);
     this.blind = this.blind || told;
-    if (newline) this.kept = bounded(`${this.kept}${NEWLINE}`);
+    if (newline) this.kept = keepEndOfGrowingText(`${this.kept}${NEWLINE}`);
     this.start = "";
     this.told = 0;
     this.window = "";

@@ -219,7 +219,7 @@ function refusedHere(feedback: Feedback, settle: string): string {
 }
 
 /** The same, told to the agent that did the work and still has it in mind. */
-function refused(feedback: Feedback, settle: string): string {
+function feedbackToldToSameAgent(feedback: Feedback, settle: string): string {
   switch (feedback.kind) {
     case "run_failed":
       return `Your last run stopped and said: ${feedback.why}\nGo on with the step.`;
@@ -259,7 +259,9 @@ function earlierRun(continues: Continuation, settle: string): string {
 function followUpOf(continues: Continuation, settle: string): string | undefined {
   if (continues.interrupted) return `${CUT_SHORT}\n\n${REPORT}`;
   if (continues.clean) return undefined;
-  return continues.feedback ? `${refused(continues.feedback, settle)}\n\n${REPORT}` : undefined;
+  return continues.feedback
+    ? `${feedbackToldToSameAgent(continues.feedback, settle)}\n\n${REPORT}`
+    : undefined;
 }
 
 /**

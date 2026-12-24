@@ -7,7 +7,11 @@ import { headersOf, type Reach } from "./rest.ts";
  * reached the way the API is. Nothing when the log cannot be had: what is said of the check stands
  * without it.
  */
-export async function logOf(reach: Reach, repository: string, id: number): Promise<LogReading> {
+export async function fetchLogOfActionsJob(
+  reach: Reach,
+  repository: string,
+  id: number,
+): Promise<LogReading> {
   const signal = AbortSignal.timeout(reach.timeoutMs);
   const asked = `${reach.api}/repos/${repository}/actions/jobs/${id}/logs`;
   const pointed = await fetch(asked, { headers: headersOf(reach), redirect: "manual", signal }).catch(

@@ -24,7 +24,13 @@ import {
 } from "./constants.ts";
 import { doctor } from "./doctor.ts";
 import { makeDataFolder } from "./folders.ts";
-import { answered, commitGiven, misused, refused, streamGiven } from "./given.ts";
+import {
+  answerUnreadableValue,
+  commitGiven,
+  printUsageAndRefuse,
+  refuseWithSentence,
+  streamGiven,
+} from "./given.ts";
 import { historyLines } from "./history.ts";
 import { initiate } from "./init.ts";
 import { Opening } from "./installed.ts";
@@ -131,10 +137,10 @@ function told(rehearsal: Rehearsal): number {
 /** Makes a token. It needs no project: a token is a key to everything this boros serves. */
 function mint(asked: Invocation): number {
   const name = asked.tokenName;
-  if (!name) return misused();
+  if (!name) return printUsageAndRefuse();
   const days = asked.days === undefined ? undefined : Number(asked.days);
   const wrong = days !== undefined && (!Number.isInteger(days) || days <= 0 || days > MAX_TOKEN_DAYS);
-  if (wrong) return refused(`--days takes a whole number of days, from 1 to ${MAX_TOKEN_DAYS}`);
+  if (wrong) return refuseWithSentence(`--days takes a whole number of days, from 1 to ${MAX_TOKEN_DAYS}`);
   makeDataFolder(asked.dataDir);
   const token = addToken(asked.accessFile, { name, days }, CLOCK);
   say(token);
@@ -151,7 +157,7 @@ type Asked = {
 /** Takes an order of the command line to the stream it names. */
 async function order({ asked, project, opening }: Asked, command: Steering): Promise<number> {
   const stream = streamGiven(asked.argument);
-  if (stream.kind !== "read") return answered(stream);
+  if (stream.kind !== "read") return answerUnreadableValue(stream);
   const app = opening.open();
   const result = await tell(app, project, stream.value, command);
   const code = sayResult(say, stream.value, result);
@@ -170,7 +176,7 @@ async function sayOverview(app: Application): Promise<number> {
  */
 const COMMANDS: Readonly<Record<string, (asked: Asked) => Promise<number>>> = {
   async submit({ asked, project, opening }) {
-    if (!asked.argument) return misused();
+    if (!asked.argument) return printUsageAndRefuse();
     const request = RequestSchema.parse(readJson(asked.argument));
     const { stream, result } = await submit(opening.open(), project, request);
     return sayResult(say, stream, result);
@@ -182,7 +188,7 @@ const COMMANDS: Readonly<Record<string, (asked: Asked) => Promise<number>>> = {
     const { commit } = given.asked;
     if (commit === undefined) return order(given, { type: "AuthorizeStream" });
     const head = commitGiven(commit);
-    if (head.kind !== "read") return Promise.resolve(answered(head));
+    if (head.kind !== "read") return Promise.resolve(answerUnreadableValue(head));
     return order(given, { type: "AuthorizeStream", head: head.value });
   },
   async run({ asked, opening }) {
@@ -218,7 +224,7 @@ const COMMANDS: Readonly<Record<string, (asked: Asked) => Promise<number>>> = {
     }),
   async history({ asked, project, opening }) {
     const stream = streamGiven(asked.argument);
-    if (stream.kind !== "read") return answered(stream);
+    if (stream.kind !== "read") return answerUnreadableValue(stream);
     const found = await streamOf(opening.open(), project, stream.value);
     if (!found) {
       process.stderr.write(`boros: no stream ${stream.value} in project ${project.id}\n`);
@@ -228,21 +234,21 @@ const COMMANDS: Readonly<Record<string, (asked: Asked) => Promise<number>>> = {
     return EXIT_OK;
   },
   async backup({ asked, project, opening }) {
-    if (!asked.argument) return misused();
+    if (!asked.argument) return printUsageAndRefuse();
     opening.check();
     const made = await backup(asked.dataDir, [project], resolve(asked.argument), CLOCK.now());
     say(`backed up ${made.streams} streams and ${made.events} events to ${resolve(asked.argument)}`);
     return EXIT_OK;
   },
   async rehearse({ asked, project }) {
-    if (!asked.argument) return misused();
+    if (!asked.argument) return printUsageAndRefuse();
     return told(await rehearse(resolve(asked.argument), { [project.id]: project.trunk }));
   },
 };
 
 function carryOut(given: Asked): Promise<number> {
   const command = COMMANDS[given.asked.command ?? ""];
-  return command ? command(given) : Promise.resolve(misused());
+  return command ? command(given) : Promise.resolve(printUsageAndRefuse());
 }
 
 /** A project as its file says it. Git runs inside the repository, so its path must not depend on where boros was started. */
@@ -260,11 +266,12 @@ async function main(): Promise<number> {
   const [project, ...others] = asked.projectFiles.map(projectFrom);
   // A restore runs before there is a database to open.
   if (asked.command === "restore") {
-    if (!project || !asked.argument) return misused();
+    if (!project || !asked.argument) return printUsageAndRefuse();
     return told(await restore(resolve(asked.argument), asked.dataDir, [project, ...others]));
   }
   // Only the API speaks of more than one project: every other command is about the one it is given.
-  if (!asked.command || !project || (others.length > 0 && asked.command !== "serve")) return misused();
+  if (!asked.command || !project || (others.length > 0 && asked.command !== "serve"))
+    return printUsageAndRefuse();
   // Like a restore, init runs before there is a database to open.
   if (asked.command === "init") return initiate(project, say);
   const opening = new Opening(asked.command, asked.dataDir, () =>

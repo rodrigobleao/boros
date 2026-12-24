@@ -1,5 +1,5 @@
 import { type EventOf, from, towardsTheTrunk } from "./evolution.ts";
-import { progressOf } from "./progress.ts";
+import { progressWithoutStatusFields } from "./progress.ts";
 import type { StreamState } from "./state.ts";
 
 /**
@@ -57,7 +57,7 @@ function afterGatesAskedAgain(state: StreamState, event: EventOf<"GatesAskedAgai
 function afterGatesPassed(state: StreamState, event: EventOf<"GatesPassed">): StreamState {
   if (event.purpose === "step") {
     return from(state, "verifying", event, (verifying) => ({
-      ...progressOf(verifying),
+      ...progressWithoutStatusFields(verifying),
       status: "sealing",
       flaked: verifying.doubts.at(-1) ?? verifying.flaked,
     }));
