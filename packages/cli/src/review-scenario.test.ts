@@ -1,5 +1,5 @@
 import type { Application } from "@boros/application";
-import { InstantSchema, NO_USAGE } from "@boros/kernel";
+import { type Instant, InstantSchema, NO_USAGE } from "@boros/kernel";
 import { commitAt, fileAt, messageAt } from "@boros/workspace-git/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { overview, RequestSchema, submit, work } from "./commands.ts";
@@ -200,9 +200,11 @@ describe("a request that brings no steps", () => {
   });
 });
 
-/** The same application, with a reviewer that is out of quota until an instant far away. */
-function withoutReviewer(app: Application): Application {
-  const until = InstantSchema.parse(Date.UTC(2099, 0, 1));
+/**
+ * The same application, with a reviewer that is out of quota until half an hour from now: within the
+ * longest hold of the policy, so the stream is held until that very instant.
+ */
+function withoutReviewer(app: Application, until: Instant): Application {
   const refusal = { ending: { kind: "postponed", why: "out of quota", until }, usage: NO_USAGE } as const;
   return {
     ...app,
@@ -217,15 +219,19 @@ function withoutReviewer(app: Application): Application {
 describe("a change whose reviewer cannot take the work", () => {
   it("waits for the reviewer with its work done, and says so in the overview", async () => {
     const real = compose({ ...installed, settings: reviewedBy() });
-    const app = withoutReviewer(real);
+    const until = InstantSchema.parse(Date.now() + 30 * 60_000);
+    const app = withoutReviewer(real, until);
     try {
       const trunkBefore = await commitAt(installed.project.repository, "main");
       await submit(app, installed.project, dependencies);
       await work(app, installed.dataDir);
 
+      const at = new Date(until).toISOString().replaceAll(".", "\\.");
       expect(await overview(app)).toEqual([
         expect.stringMatching(
-          /^deps {2}reviewing, round 1, tier T2, waiting for scripted until 2099-01-01T00:00:00\.000Z: out of quota {2}\(2 sessions, /,
+          new RegExp(
+            `^deps {2}reviewing, round 1, tier T2, waiting for scripted until ${at}: out of quota {2}\\(2 sessions, `,
+          ),
         ),
       ]);
       expect(await commitAt(installed.project.repository, "main")).toBe(trunkBefore);

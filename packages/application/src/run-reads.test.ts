@@ -16,8 +16,11 @@ const held = named("held-by-its-runtime");
 const waiting = named("waiting-for-the-same-runtime");
 const OPEN = [stopped, held, waiting];
 
-/** When the runtime of these tests takes work again, and the stream that stopped is taken up: long after the tests. */
-const LATER = InstantSchema.parse(1_000_000_000);
+/**
+ * When the runtime of these tests takes work again: half an hour after the hand clock starts, within the
+ * longest hold of the policy and after the tests, whose clock does not move.
+ */
+const LATER = InstantSchema.parse(1_000 + 30 * 60_000);
 
 /**
  * A store that notes what is asked of it inside its transactions: each operation by its name, and

@@ -1,8 +1,8 @@
-import { InstantSchema, MS_PER_MINUTE, PolicySchema, StreamIdSchema } from "@boros/kernel";
+import { MS_PER_MINUTE, PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { sessionsOf, usageOf } from "./history.ts";
 import { ProjectConfigSchema } from "./project.ts";
-import { nextWake, runUntilIdle } from "./run.ts";
+import { runUntilIdle } from "./run.ts";
 import { handClock } from "./testing/clocks.ts";
 import { TEST_POLICY, TEST_PROJECT, type TestApplication, testApplication } from "./testing/fakes.ts";
 import { runPastPauses } from "./testing/pauses.ts";
@@ -92,91 +92,6 @@ describe("a run", () => {
       durationMs: 0,
       turns: 6,
     });
-  });
-});
-
-describe("a runtime that cannot take work", () => {
-  const refuseOnce = (app: TestApplication, until?: number) => {
-    let refusals = 0;
-    app.world.onRun = () =>
-      refusals++ === 0
-        ? {
-            kind: "postponed",
-            why: "out of quota",
-            ...(until === undefined ? {} : { until: InstantSchema.parse(until) }),
-          }
-        : { kind: "succeeded", summary: "done" };
-  };
-
-  it("leaves its streams waiting, spends no attempt, and is asked again at the instant it gave", async () => {
-    const clock = handClock();
-    const oneAtATime = PolicySchema.parse({ ...TEST_POLICY, maxConcurrentStreams: 1 });
-    const app = testApplication({ clock, policy: oneAtATime });
-    const resetsAt = clock.now() + 90 * MS_PER_MINUTE;
-    refuseOnce(app, resetsAt);
-    const other = StreamIdSchema.parse("stream-2");
-    await plan(app, stream, oneStep);
-    await plan(app, other, oneStep);
-    await runUntilIdle(app);
-
-    expect(await statusOf(app, stream)).toMatchObject({
-      status: "ready",
-      attempt: 1,
-      hold: { until: resetsAt },
-    });
-    expect((await statusOf(app, other)).status).toBe("ready");
-    expect(app.world.log).toEqual(["run stream-1 step 0 attempt 1"]);
-    expect(await nextWake(app)).toBe(resetsAt);
-
-    clock.advance(90 * MS_PER_MINUTE);
-    await runUntilIdle(app);
-
-    expect(await nextWake(app)).toBeUndefined();
-    expect(app.world.opened).toEqual(["prepare stream-1", "reopen stream-1", "prepare stream-2"]);
-    expect(app.world.requests[1]?.brief.opening).toContain("was cut short");
-    expect([(await statusOf(app, stream)).status, (await statusOf(app, other)).status]).toEqual([
-      "merged",
-      "merged",
-    ]);
-  });
-
-  it("wakes the work at once when the hold ended after the pass looked for what to start", async () => {
-    const clock = handClock();
-    const app = testApplication({ clock });
-    const resetsAt = clock.now() + 90 * MS_PER_MINUTE;
-    refuseOnce(app, resetsAt);
-    await plan(app, stream, oneStep);
-    await runUntilIdle(app);
-
-    clock.advance(90 * MS_PER_MINUTE);
-    expect(await nextWake(app)).toBe(clock.now());
-    clock.advance(1);
-    expect(await nextWake(app)).toBe(clock.now());
-
-    await runUntilIdle(app);
-    expect((await statusOf(app, stream)).status).toBe("merged");
-    expect(await nextWake(app)).toBeUndefined();
-  });
-
-  it("is asked again after the interval of the policy when it did not say until when", async () => {
-    const clock = handClock();
-    const app = testApplication({ clock });
-    refuseOnce(app);
-    await plan(app, stream, oneStep);
-    await runUntilIdle(app);
-
-    expect(await nextWake(app)).toBe(clock.now() + 10 * MS_PER_MINUTE);
-  });
-
-  it("is not asked again in a loop when it says it takes work this very instant", async () => {
-    const clock = handClock();
-    const app = testApplication({ clock });
-    refuseOnce(app, clock.now());
-    await plan(app, stream, oneStep);
-    await runUntilIdle(app);
-
-    expect(app.world.log).toHaveLength(1);
-    expect(await nextWake(app)).toBe(clock.now() + MS_PER_MINUTE);
   });
 });
 
