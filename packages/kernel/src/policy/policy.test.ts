@@ -23,6 +23,7 @@ describe("the policy", () => {
       review: { fromTier: "T2", maxRounds: 2 },
       replan: { times: 1 },
       workspaces: { shelveAfterDays: 3 },
+      troubles: { forgetAfterDays: 7 },
     });
     expect(PolicySchema.safeParse({}).success).toBe(false);
   });
@@ -62,6 +63,10 @@ describe("the policy", () => {
     refuses({ workspaces: { shelveAfterDays: 366 } });
     refuses({ workspaces: { shelveAfterDays: 1.5 } });
     refuses({ workspaces: { shelveAfterHours: 12 } });
+    refuses({ troubles: { forgetAfterDays: 0 } });
+    refuses({ troubles: { forgetAfterDays: 91 } });
+    refuses({ troubles: { forgetAfterDays: 1.5 } });
+    refuses({ troubles: { forgetAfter: 7 } });
     refuses({
       routes: {
         ...routes,
@@ -100,6 +105,8 @@ describe("the policy", () => {
     accepts({ replan: { times: 1 } });
     accepts({ effectTries: { firstPauseSeconds: 0, maxPauseSeconds: 1 } });
     accepts({ effectTries: { firstPauseSeconds: 3_600, maxPauseSeconds: 3_600 } });
+    accepts({ troubles: { forgetAfterDays: 1 } });
+    accepts({ troubles: { forgetAfterDays: 90 } });
     accepts({ effectTries: { firstPauseSeconds: 120, maxPauseSeconds: 120 } });
     accepts({ workspaces: { shelveAfterDays: 0 } });
     accepts({ workspaces: { shelveAfterDays: 365 } });

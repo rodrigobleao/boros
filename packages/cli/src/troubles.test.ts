@@ -1,9 +1,22 @@
-import { askForWork, ProjectConfigSchema, runUntilIdle, WorkRequestSchema } from "@boros/application";
-import { FakeInbox, TEST_PROJECT, testApplication } from "@boros/application/testing";
+import {
+  askForWork,
+  ProjectConfigSchema,
+  runUntilIdle,
+  WorkRequestSchema,
+  type WorkStore,
+} from "@boros/application";
+import {
+  FakeInbox,
+  handClock,
+  MemoryStore,
+  TEST_POLICY,
+  TEST_PROJECT,
+  testApplication,
+} from "@boros/application/testing";
 import { ActorIdSchema } from "@boros/kernel";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Readings } from "./readings.ts";
-import { TroublesSaidOnce } from "./troubles.ts";
+import { closedAfterTroubles, TroublesSaidOnce } from "./troubles.ts";
 
 const MAP_OF_SHOP = "the map of the project shop";
 const MAP_OF_BLOG = "the map of the project blog";
@@ -24,6 +37,30 @@ function errorOutput(): unknown[] {
     return true;
   });
   return written;
+}
+
+/** The troubles as they are said and kept in a store, whose next transaction waits while it is held. */
+function keeping(store: WorkStore = new MemoryStore()) {
+  const said: string[] = [];
+  let opened = () => {};
+  let shut = Promise.resolve();
+  const hold = () => {
+    shut = new Promise((resolve) => {
+      opened = resolve;
+    });
+  };
+  const gated: WorkStore = {
+    transaction: (work) => {
+      const waiting = shut;
+      shut = Promise.resolve();
+      return waiting.then(() => store.transaction(work));
+    },
+    close: () => store.close(),
+  };
+  const keeper = { store: gated, clock: handClock(), policy: TEST_POLICY };
+  const troubles = new TroublesSaidOnce((words) => said.push(words), keeper);
+  const kept = async () => (await store.transaction((tx) => tx.troubles())).map((t) => [t.about, t.words]);
+  return { said, troubles, store: gated, hold, open: () => opened(), kept };
 }
 
 afterEach(() => vi.restoreAllMocks());
@@ -96,6 +133,85 @@ describe("the troubles of boros, as they are said", () => {
       "boros: the map of the project shop could not be made, and its planner goes without one: no git\n",
       "boros: the map of the project shop could not be made, and its planner goes without one: no disk\n",
     ]);
+  });
+});
+
+describe("the troubles of boros, as they are kept", () => {
+  it("keep each telling in the words it was said in, until its thing is told with nothing wrong", async () => {
+    const { said, troubles, kept } = keeping();
+    troubles.tell(MAP_OF_SHOP, ["no  git\n", "y".repeat(1_001), "no git"]);
+    troubles.tell(MAP_OF_BLOG, [noDisk]);
+    await troubles.recorded();
+    const cut = `${"y".repeat(994)} [cut]`;
+    expect(said).toEqual(["no git", cut, noDisk]);
+    expect(await kept()).toEqual([
+      [MAP_OF_BLOG, noDisk],
+      [MAP_OF_SHOP, "no git"],
+      [MAP_OF_SHOP, cut],
+    ]);
+    troubles.tell(MAP_OF_SHOP, []);
+    await troubles.recorded();
+    expect(await kept()).toEqual([[MAP_OF_BLOG, noDisk]]);
+  });
+
+  it("keep the same when the same thing is told twice", async () => {
+    const { troubles, store } = keeping();
+    troubles.tell(MAP_OF_SHOP, [noGit, noDisk]);
+    await troubles.recorded();
+    const once = await store.transaction((tx) => tx.troubles());
+    troubles.tell(MAP_OF_SHOP, [noGit, noDisk]);
+    await troubles.recorded();
+    expect(await store.transaction((tx) => tx.troubles())).toEqual(once);
+  });
+
+  it("are recorded one after another, in the order they were told", async () => {
+    const { troubles, hold, open, kept } = keeping();
+    hold();
+    troubles.tell(MAP_OF_SHOP, [noGit]);
+    troubles.tell(MAP_OF_BLOG, [noDisk]);
+    troubles.tell(MAP_OF_SHOP, []);
+    open();
+    await troubles.recorded();
+    expect(await kept()).toEqual([[MAP_OF_BLOG, noDisk]]);
+  });
+
+  it("that could not be kept are said, once while that lasts and again when it comes back, and never thrown", async () => {
+    let broken = true;
+    const memory = new MemoryStore();
+    const failing: WorkStore = {
+      transaction: (work) =>
+        broken ? Promise.reject(new Error("the disk\nis full")) : memory.transaction(work),
+      close: () => memory.close(),
+    };
+    const { said, troubles } = keeping(failing);
+    const lost = "The troubles could not be kept, and are only said here: the disk is full";
+    expect(() => troubles.tell(MAP_OF_SHOP, [noGit])).not.toThrow();
+    troubles.tell(MAP_OF_SHOP, [noGit]);
+    await troubles.recorded();
+    expect(said).toEqual([noGit, lost]);
+    broken = false;
+    troubles.tell(MAP_OF_SHOP, [noGit]);
+    await troubles.recorded();
+    broken = true;
+    troubles.tell(MAP_OF_SHOP, [noGit]);
+    await troubles.recorded();
+    expect(said).toEqual([noGit, lost, lost]);
+  });
+
+  it("are all kept before the store closes", async () => {
+    const memory = new MemoryStore();
+    const closed: unknown[] = [];
+    const watched: WorkStore = {
+      transaction: (work) => memory.transaction(work),
+      close: async () => void closed.push(await memory.transaction((tx) => tx.troubles())),
+    };
+    const { troubles, store, hold, open } = keeping(watched);
+    hold();
+    troubles.tell(MAP_OF_SHOP, [noGit]);
+    const closing = closedAfterTroubles(store, troubles).close();
+    open();
+    await closing;
+    expect(closed).toEqual([[expect.objectContaining({ about: MAP_OF_SHOP, words: noGit })]]);
   });
 });
 

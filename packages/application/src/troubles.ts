@@ -4,6 +4,10 @@
  * on, so no stream waits for it and no event tells of it, and without this port it would be known
  * nowhere. It is read by whoever runs boros. It takes this one kind of message: what went well,
  * and what boros is doing, are not said here.
+ *
+ * Whoever stands behind the port also keeps the troubles that are open, with `recordTelling`, so
+ * that they outlive the process. A trouble is open from when it is told until its thing is told
+ * again with nothing wrong, or until the days of the policy pass with no new telling of it.
  */
 export interface Troubles {
   /**

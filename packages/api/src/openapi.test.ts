@@ -142,6 +142,7 @@ describe("the document of the API", () => {
         "merged",
         "mergedOverHours",
         "policy",
+        "troubles",
       ]),
     );
     // How long ago the last pass ended is left out until one has, so it is described but not required.

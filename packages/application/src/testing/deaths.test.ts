@@ -109,6 +109,24 @@ describe("a process that dies at a call to the outside world", () => {
     expect(after.app.world.requests).toHaveLength(1);
   });
 
+  it("dies after a call that failed, never hearing of the failure, and calls nothing more", async () => {
+    let reads = 0;
+    const app = testApplication({
+      quotas: {
+        read: async () => {
+          reads += 1;
+          throw new Error("The forge is away.");
+        },
+      },
+    });
+    const after = mortal(app, { atCall: 1, moment: "after" });
+    expect(await outcomeOf(after.app.quotas.read("fake"))).toBe("never returned");
+    expect(reads).toBe(1);
+    expect(await outcomeOf(after.died)).toBe("returned");
+    expect(await outcomeOf(after.app.quotas.read("fake"))).toBe("never returned");
+    expect(reads).toBe(1);
+  });
+
   it.each(counted)("may die at %s", async (_what, call) => {
     const dying = mortal(testApplication({}), AT_THE_FIRST_CALL);
     expect(await outcomeOf(call(dying.app))).toBe("never returned");

@@ -14,11 +14,19 @@ import {
   type WorkStore,
   type WorkTransaction,
 } from "@boros/application";
-import { type CommandId, type EffectId, type Instant, type StreamId, StreamIdSchema } from "@boros/kernel";
+import {
+  type CommandId,
+  type EffectId,
+  type Instant,
+  type KeptTrouble,
+  type StreamId,
+  StreamIdSchema,
+} from "@boros/kernel";
 import { z } from "zod";
 import { OPEN_STREAMS, PENDING_EFFECTS } from "./open-streams.ts";
 import { eventIn, lookIn, pendingIn, toCursor } from "./rows.ts";
 import { BUSY_TIMEOUT_MS, MIGRATIONS, SCHEMA_VERSION } from "./schema.ts";
+import { forgetTroubles, keepTroubles, keptTroubles } from "./troubles.ts";
 
 const StreamRowSchema = z.object({ stream: z.string() });
 const CountRowSchema = z.object({ failures: z.number() });
@@ -161,6 +169,18 @@ class SqliteTransaction implements WorkTransaction {
       .all(organization, project)
       .flatMap(lookIn);
   }
+
+  troubles(): KeptTrouble[] {
+    return keptTroubles(this.db);
+  }
+
+  keepTroubles(about: string, troubles: readonly KeptTrouble[]): void {
+    keepTroubles(this.db, about, troubles);
+  }
+
+  forgetTroubles(before: Instant): void {
+    forgetTroubles(this.db, before);
+  }
 }
 
 /**
@@ -207,12 +227,23 @@ export class SqliteStore implements WorkStore {
   }
 
   /**
-   * Writes a copy of the whole database to a new file, as it is at this instant, while boros goes
-   * on working. The copy is a database like any other, and a file must not be there already.
+   * Writes a copy of the work to a new file, as it is at this instant, while boros goes on working.
+   * The copy is a database like any other, and a file must not be there already. The troubles are
+   * left out of it: they say what was wrong on this machine at that instant, and a boros restored
+   * from the copy, later or elsewhere, tells again whatever is still wrong where it works.
    */
   backupTo(path: string): Promise<void> {
     return this.turns.take(() => {
       this.db.prepare("vacuum into ?").run(path);
+      this.db.prepare("attach database ? as copy").run(path);
+      try {
+        this.db.exec("delete from copy.troubles");
+        // A row that is deleted leaves its words on a free page of the file: the copy is written
+        // again, so that nothing of the troubles is left in it.
+        this.db.exec("vacuum copy");
+      } finally {
+        this.db.exec("detach database copy");
+      }
     });
   }
 

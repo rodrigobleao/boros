@@ -1,37 +1,16 @@
 import { existsSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
-import { pathToFileURL } from "node:url";
 import { type Examinable, type Finding, saidBy } from "@boros/application";
-import { z } from "zod";
+import { openedAsItLies, versionIn } from "./as-it-lies.ts";
 import { SCHEMA_VERSION } from "./schema.ts";
-
-const VersionRowSchema = z.object({ user_version: z.number() });
-
-/** Where SQLite keeps the last writes of a database while a connection is open, or after one died. */
-const LAST_WRITES_SUFFIX = "-wal";
-
-/**
- * How to open a database so that nothing at all is written beside it. SQLite then reads the file
- * alone, which is the whole database only while no last writes are kept beside it.
- */
-const AS_IT_LIES = "?immutable=1";
 
 const NO_DATABASE =
   "There is no database yet, so this data folder holds no installation: the first command that starts one makes it, and the others refuse the folder.";
 
-/**
- * The version of the tables of a database, read without changing anything. A file with no last
- * writes beside it is read as it lies, and nothing is created. One that has them is being written,
- * or was when a boros died: it is read through them, by a connection that may not write, since the
- * file alone would say the version it had before.
- */
+/** The version of the tables of a database, read without changing anything. */
 function versionAt(path: string): number {
-  const location = existsSync(`${path}${LAST_WRITES_SUFFIX}`)
-    ? path
-    : `${pathToFileURL(path).href}${AS_IT_LIES}`;
-  const database = new DatabaseSync(location, { readOnly: true });
+  const database = openedAsItLies(path);
   try {
-    return VersionRowSchema.parse(database.prepare("pragma user_version").get()).user_version;
+    return versionIn(database);
   } finally {
     database.close();
   }

@@ -42,6 +42,13 @@ export {
   SECONDS_PER_MINUTE,
 } from "./shared/units.ts";
 export {
+  isTroubleOpen,
+  type KeptTrouble,
+  KeptTroubleSchema,
+  mergeTelling,
+  troublesForgottenBefore,
+} from "./troubles/kept.ts";
+export {
   type Answer,
   type DiagnosisOutcome,
   type GateOutcome,

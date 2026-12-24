@@ -114,5 +114,6 @@ export { type Shelved, shelveParked } from "./shelve.ts";
 export type { Steering } from "./steer.ts";
 export { summaryOf, type WorkSummary, WorkSummarySchema } from "./summary.ts";
 export { saidBy, type Troubles } from "./troubles.ts";
+export { type Keeper, openAmong, openTroubles, recordTelling } from "./troubles-kept.ts";
 export { Turns } from "./turns.ts";
 export type { VendorRuntime } from "./vendor-runtime.ts";

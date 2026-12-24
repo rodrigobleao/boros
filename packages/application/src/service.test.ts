@@ -8,6 +8,7 @@ import { handClock } from "./testing/clocks.ts";
 import { TEST_POLICY, TEST_PROJECT, testApplication } from "./testing/fakes.ts";
 import { directoryOf } from "./testing/projects.ts";
 import { oneStep, tell } from "./testing/requests.ts";
+import { recordTelling } from "./troubles-kept.ts";
 
 const BLOG = ProjectConfigSchema.parse({ ...TEST_PROJECT, id: "blog" });
 
@@ -70,7 +71,39 @@ describe("what a boros that serves says of itself", () => {
       merged: 2,
       mergedOverHours: 24,
       policy: { maxConcurrentStreams: 2, autonomy: "T2" },
+      troubles: [],
     });
+  });
+
+  it("says the troubles that are open, the one told first first, and none once the days of the policy passed", async () => {
+    const { app, clock } = await worked();
+    await recordTelling(app, "the readings of what is asked", ["GitHub answered 401."]);
+    clock.advance(60_000);
+    await recordTelling(app, "the quota of claude", ["Claude Code is not signed in."]);
+    clock.advance(60_000);
+    await recordTelling(app, "the readings of what is asked", ["GitHub answered 401."]);
+
+    expect((await serviceOf(app, RUNNING, 1)).troubles).toEqual([
+      {
+        about: "the readings of what is asked",
+        words: "GitHub answered 401.",
+        firstTold: START_MS,
+        lastTold: START_MS + 120_000,
+      },
+      {
+        about: "the quota of claude",
+        words: "Claude Code is not signed in.",
+        firstTold: START_MS + 60_000,
+        lastTold: START_MS + 60_000,
+      },
+    ]);
+    // The second, told no more for the days of the policy, is over; the first was told since.
+    clock.advance(app.policy.troubles.forgetAfterDays * MS_PER_DAY - 60_000);
+    expect((await serviceOf(app, RUNNING, 1)).troubles.map(({ about }) => about)).toEqual([
+      "the readings of what is asked",
+    ]);
+    await recordTelling(app, "the readings of what is asked", []);
+    expect((await serviceOf(app, RUNNING, 1)).troubles).toEqual([]);
   });
 
   it("names no commit when it could not tell one, and looks as far back as it is told", async () => {
@@ -124,6 +157,7 @@ describe("what a boros that serves says of itself", () => {
       merged: 0,
       mergedOverHours: 24,
       policy: { maxConcurrentStreams: 2, autonomy: "T2" },
+      troubles: [{ about: "the quota of claude", words: "Not signed in.", firstTold: 1, lastTold: 2 }],
     };
     expect(ServiceSchema.parse(service)).toEqual(service);
     expect(ServiceSchema.safeParse({ ...service, commit: "not-a-commit" }).success).toBe(false);
@@ -136,5 +170,11 @@ describe("what a boros that serves says of itself", () => {
     expect(ServiceSchema.safeParse({ ...service, lastPassEndedMsAgo: -1 }).success).toBe(false);
     expect(ServiceSchema.safeParse({ ...service, lastPassEndedMsAgo: 1.5 }).success).toBe(false);
     expect(ServiceSchema.safeParse({ ...service, policy: { maxConcurrentStreams: 2 } }).success).toBe(false);
+    const told = { about: "the quota of claude", words: "Not signed in.", firstTold: 1 };
+    expect(ServiceSchema.safeParse({ ...service, troubles: [told] }).success).toBe(false);
+    expect(ServiceSchema.safeParse({ ...service, troubles: [{ ...told, lastTold: -1 }] }).success).toBe(
+      false,
+    );
+    expect(ServiceSchema.safeParse({ ...service, troubles: undefined }).success).toBe(false);
   });
 });
