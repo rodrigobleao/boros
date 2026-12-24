@@ -1,4 +1,4 @@
-import type { CommitId, EffectId, IntegrationOutcome, StreamId } from "@boros/kernel";
+import type { AddedLine, CommitId, EffectId, IntegrationOutcome, StreamId } from "@boros/kernel";
 import type { CodeMapRequest, MarkLeft, WorkspaceRef } from "../ports.ts";
 import { changeBetween, type Files, MemoryRepository, said } from "./memory-repository.ts";
 
@@ -173,6 +173,11 @@ export class MemoryWorkspaces {
       workspace.kept = { round, commit };
     }
     return workspace.kept.commit;
+  }
+
+  added(stream: StreamId, candidate: CommitId): AddedLine[] {
+    this.existing(stream);
+    return this.repository.addedSince(candidate);
   }
 
   export(stream: StreamId, candidate: CommitId): string {

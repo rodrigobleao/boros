@@ -7,6 +7,17 @@ export {
   FIRST_SEQUENCE,
   SequenceSchema,
 } from "./envelope/event.ts";
+export { type AddedLine, addedLinesOfPatch } from "./keys/added-lines.ts";
+export {
+  findKeysInAddedLines,
+  findKeysInPatch,
+  type KeyFinding,
+  type KeyFindingKind,
+  kindsOfKeysInText,
+  LINE_TOO_LONG_TO_CHECK,
+  MAX_CHECKED_LINE_CHARS,
+} from "./keys/find-keys.ts";
+export { BOROS_TOKEN_PREFIX, BOROS_TOKEN_RANDOM_CHARS, KEY_KINDS, type KeyKind } from "./keys/formats.ts";
 export { DiskSchema, isDiskShort, MAX_DISK_FLOOR_GIGABYTES } from "./policy/disk.ts";
 export { policyOfOwnWork } from "./policy/own-work.ts";
 export { type Policy, PolicySchema } from "./policy/policy.ts";

@@ -1,6 +1,7 @@
 import type { Answer, GateOutcome } from "@boros/kernel";
 import { GateNameSchema, MAX_GATE_DETAIL_CHARS } from "@boros/kernel";
 import { CandidateRefused } from "./candidate.ts";
+import { refusalByOwnChecks } from "./own-checks.ts";
 import type { Application, MarkLeft, PendingEffect } from "./ports.ts";
 import type { GateSpec, ProjectConfig } from "./project.ts";
 import { remotelyChecked } from "./remote-checks.ts";
@@ -84,7 +85,10 @@ function withCertainty(outcome: GateOutcome, gates: readonly GateSpec[]): GateOu
  *
  * Before all of that, the files that a replanting left marked are read: one that still holds a mark
  * refuses the step at once, and no gate runs. Nor does one run when the workspace refuses to give a
- * candidate, as when a run made a repository inside it: the step is refused in its words.
+ * candidate, as when a run made a repository inside it: the step is refused in its words. Once
+ * the candidate is taken, boros checks it by itself, for every project: one whose added lines hold
+ * a key, or a line too long to check for one, is refused, and nothing of the project runs on it,
+ * nothing is copied for a container and nothing of it reaches the remote.
  */
 export async function carryOutGates(
   app: Application,
@@ -100,6 +104,8 @@ export async function carryOutGates(
   const taken = await app.workspaces.candidate(project, stream, pending.id).catch(untaken);
   if ("kind" in taken) return { type: "ReportGates", outcome: withTail(taken) };
   const { commit, patch } = taken;
+  const refused = await refusalByOwnChecks(app, project, stream, commit);
+  if (refused) return { type: "ReportGates", outcome: withTail(refused) };
   // In a container the setup of the workspace is no part of what runs: the container readies its copy.
   const gates = container ? project.gates : [...project.setup, ...project.gates];
   const inContainer = container

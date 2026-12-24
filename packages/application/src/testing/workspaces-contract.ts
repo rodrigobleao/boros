@@ -1,3 +1,4 @@
+import { CommitIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { describeOnTrunk } from "./on-trunk-contract.ts";
 import { describeShelving } from "./shelving-contract.ts";
@@ -33,10 +34,14 @@ export function describeWorkspaces(name: string, make: MakeWorkspaces): void {
     });
 
     it("cannot be located before it was made ready", async () => {
-      const { workspaces, project } = await make(STARTING_FILES);
+      const under = await make(STARTING_FILES);
+      const { workspaces, project } = under;
       await expect(workspaces.locate(project, first)).rejects.toThrow(first);
       await workspaces.prepare(project, second);
       await expect(workspaces.locate(project, first)).rejects.toThrow(first);
+      await expect(
+        workspaces.added(project, first, CommitIdSchema.parse(await under.trunk())),
+      ).rejects.toThrow(first);
     });
 
     it("keeps what no commit holds when it is opened again, and loses it when it is made ready again", async () => {
@@ -166,6 +171,59 @@ export function describeWorkspaces(name: string, make: MakeWorkspaces): void {
       expect(await workspaces.candidate(project, first, roundOf(1))).toEqual(taken);
       expect(await under.read(path, "model.txt")).toBe("a book, changed since\n");
       expect((await workspaces.candidate(project, first, roundOf(2))).commit).not.toBe(taken.commit);
+    });
+
+    it("adds the lines that are new since the stream left the trunk, each with its file and number, the same when asked again", async () => {
+      const under = await make(STARTING_FILES);
+      const { workspaces, project } = under;
+      await sealed(under, first, { "model.txt": "a book\n" }, 1);
+      const { path } = await workspaces.reopen(project, first);
+      await under.write(path, "README.md", "A shop.\nWith maps.\n");
+      await under.write(path, "prices.txt", "12\n");
+      const taken = await workspaces.candidate(project, first, roundOf(2));
+      await under.write(path, "late.txt", "written after the candidate was taken\n");
+      await under.moveTrunk("trunk.txt", "other work\n");
+      const added = [
+        { path: "README.md", line: 2, text: "With maps." },
+        { path: "model.txt", line: 1, text: "a book" },
+        { path: "prices.txt", line: 1, text: "12" },
+      ];
+
+      expect(await workspaces.added(project, first, taken.commit)).toEqual(added);
+      expect(await workspaces.added(project, first, taken.commit)).toEqual(added);
+      expect(await workspaces.candidate(project, first, roundOf(2))).toEqual(taken);
+      expect(await under.read(path, "late.txt")).toBe("written after the candidate was taken\n");
+    });
+
+    it("adds a line that repeats one the file already held, and counts it among the lines it changes", async () => {
+      const under = await make(STARTING_FILES);
+      const { workspaces, project } = under;
+      const { path } = await workspaces.prepare(project, first);
+      await under.write(path, "prices.txt", "10\n20\n10\n");
+      const { commit } = await workspaces.candidate(project, first, roundOf(1));
+      const added = [
+        { path: "prices.txt", line: 2, text: "20" },
+        { path: "prices.txt", line: 3, text: "10" },
+      ];
+
+      expect(await workspaces.added(project, first, commit)).toEqual(added);
+      expect(await workspaces.added(project, first, commit)).toEqual(added);
+      expect(await workspaces.changes(project, first, commit)).toEqual({
+        paths: ["prices.txt"],
+        lines: 2,
+        tookFrom: [],
+      });
+    });
+
+    it("adds no line for a candidate that only takes lines away", async () => {
+      const under = await make(STARTING_FILES);
+      const { workspaces, project } = under;
+      const { path } = await workspaces.prepare(project, first);
+      await under.write(path, "README.md", "");
+      const { commit } = await workspaces.candidate(project, first, roundOf(1));
+
+      expect(await workspaces.added(project, first, commit)).toEqual([]);
+      expect(await workspaces.added(project, first, commit)).toEqual([]);
     });
 
     it("is what a copy is made of, in a folder of its own that is written again each time", async () => {

@@ -1,3 +1,5 @@
 export * from "./arbitraries.ts";
+export * from "./keys.ts";
 export * from "./limits.ts";
+export * from "./patches.ts";
 export * from "./walk.ts";

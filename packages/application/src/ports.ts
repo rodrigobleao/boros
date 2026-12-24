@@ -1,4 +1,5 @@
 import type {
+  AddedLine,
   Change,
   CommandId,
   CommandMeta,
@@ -243,6 +244,7 @@ export interface Workspaces {
    * it, gives none: it throws `CandidateRefused`, with words for whoever worked there.
    */
   candidate(project: ProjectConfig, stream: StreamId, round: EffectId): Promise<Candidate>;
+  added(project: ProjectConfig, stream: StreamId, candidate: CommitId): Promise<AddedLine[]>;
   /**
    * Writes the files of a candidate of the stream into a folder of its own, and answers that
    * folder. The workspace is not read for it. Asked again, the folder is written again.

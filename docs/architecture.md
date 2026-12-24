@@ -462,6 +462,11 @@ So what a gate or a setup command writes in the workspace while the round runs i
 It is no part of the work, and sealing throws it away: after a seal the workspace holds the sealed commit and nothing else, besides what the project ignores, such as the packages that were installed there.
 A stream that is put on top of the trunk is cleared the same way first, so the round that follows judges the commit that then enters the trunk, and nothing a gate left behind.
 
+Once the candidate is taken, and before the setup, any gate of the project, the copy for a container or the checks at the remote, boros checks the lines that it adds for a key, for every project and whatever the project configures.
+The workspace answers those lines from the commit, as the patch has them, and the kernel looks in them for the formats of a fixed table of keys.
+A line that holds one, or a line too long to check, refuses the candidate for certain under the gate `keys`, and nothing of it is copied or offered.
+The refusal names the file, the line and the kind of key, and never the key.
+
 A round that is asked again after a crash gets the candidate it took before, whatever was written in the workspace since: the candidate names its round.
 A new round takes a new one.
 The candidate is forgotten once its step is sealed, and a stream that reaches the trunk leaves none behind.

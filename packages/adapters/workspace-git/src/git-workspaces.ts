@@ -8,18 +8,18 @@ import type {
   WorkspaceRef,
   Workspaces,
 } from "@boros/application";
-import type { Change, CommitId, EffectId, IntegrationOutcome, StreamId } from "@boros/kernel";
+import type { AddedLine, Change, CommitId, EffectId, IntegrationOutcome, StreamId } from "@boros/kernel";
 import { ENDING_WAITS, madeReady, Readied, repositoryLocks, workspaceLocks } from "./at-work.ts";
 import { candidateOf } from "./candidate.ts";
 import { changeSince } from "./changes.ts";
 import { checkoutAt, restoreLink } from "./checkout.ts";
 import { exportTree } from "./export.ts";
-import { type Bound, branchRef, git, gitOutput, inside, outputInside } from "./git.ts";
+import { type Bound, branchRef, git, gitOutput, inside, outputInside, trunkOf } from "./git.ts";
 import { integrateStream } from "./integrate.ts";
 import { forgetMarked, marksLeftIn } from "./marks.ts";
 import { offerTo } from "./offer.ts";
 import { onTrunkOf } from "./on-trunk.ts";
-import { writePatch } from "./patch.ts";
+import { addedLinesOf, writePatch } from "./patch.ts";
 import { REBASE_RETRIES, type Retries } from "./rebase.ts";
 import { followRemote, REMOTE_RETRIES, remoteOf } from "./remote.ts";
 import { removeFolder } from "./remove.ts";
@@ -43,11 +43,6 @@ const EXPORTS_FOLDER = ".exports";
 
 /** How the file that holds the change of a stream is named, beside the copy of its files. */
 const PATCH_SUFFIX = ".patch";
-
-/** The trunk of a project by its whole name, so that no tag of the same name is taken for it. */
-function trunkOf(project: ProjectConfig): string {
-  return branchRef(project.trunk);
-}
 
 /**
  * Workspaces as git worktrees of the bare repository that boros owns for the project. The trunk is
@@ -256,6 +251,10 @@ export class GitWorkspaces implements Workspaces {
     const commit = await candidateOf(checkout, project.repository, `${BRANCH_PREFIX}${stream}`, round);
     await writePatch(checkout, commit, trunkOf(project), this.patchOf(stream));
     return { commit, patch: this.patchOf(stream) };
+  }
+
+  async added(project: ProjectConfig, stream: StreamId, candidate: CommitId): Promise<AddedLine[]> {
+    return addedLinesOf(await this.existing(project, stream), candidate, trunkOf(project));
   }
 
   async export(project: ProjectConfig, stream: StreamId, candidate: CommitId): Promise<string> {

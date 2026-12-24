@@ -1,5 +1,7 @@
-import { mkdir, rename, rm } from "node:fs/promises";
-import { dirname } from "node:path";
+import { mkdir, mkdtemp, readFile, rename, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { type AddedLine, addedLinesOfPatch } from "@boros/kernel";
 import { type Bound, outputInside } from "./git.ts";
 
 /**
@@ -48,5 +50,19 @@ export async function writePatch(
   } finally {
     // unobservable: a draft is left only by a git that failed halfway, and nothing here makes it fail there
     await rm(draft, { force: true });
+  }
+}
+
+const ADDED_FOLDER_PREFIX = "boros-added-";
+const ADDED_PATCH_FILE = "candidate.patch";
+
+export async function addedLinesOf(checkout: Bound, candidate: string, trunk: string): Promise<AddedLine[]> {
+  const folder = await mkdtemp(join(tmpdir(), ADDED_FOLDER_PREFIX));
+  try {
+    const into = join(folder, ADDED_PATCH_FILE);
+    await writePatch(checkout, candidate, trunk, into);
+    return addedLinesOfPatch(await readFile(into, "utf8"));
+  } finally {
+    await rm(folder, { recursive: true });
   }
 }

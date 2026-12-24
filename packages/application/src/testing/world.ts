@@ -157,6 +157,8 @@ export class FakeWorld implements AgentRuntime, Workspaces, GateRunner, Notifier
 
   candidate = async (_project: ProjectConfig, stream: StreamId, round: EffectId) =>
     this.candidates.taking(stream, round, this.memory.candidate(stream, round));
+  added = async (_project: ProjectConfig, stream: StreamId, candidate: CommitId) =>
+    this.memory.added(stream, candidate);
   export = async (_project: ProjectConfig, stream: StreamId, candidate: CommitId) => {
     this.candidates.copied(stream, candidate);
     return this.memory.export(stream, candidate);

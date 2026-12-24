@@ -66,6 +66,7 @@ const notCounted: [string, Call][] = [
   ["locating a workspace", (app) => app.workspaces.locate(TEST_PROJECT, stream)],
   ["reading the marks that are left", (app) => app.workspaces.marksLeft(TEST_PROJECT, stream)],
   ["reading what a commit changed", (app) => app.workspaces.changes(TEST_PROJECT, stream, app.world.trunk)],
+  ["reading what a candidate adds", (app) => app.workspaces.added(TEST_PROJECT, stream, app.world.trunk)],
   ["making a map", (app) => app.codeMap.describe(mapOf())],
   ["listing what is under way", (app) => app.underWay.list()],
   ["reading the inbox", (app) => app.inbox.waiting(TEST_PROJECT)],
