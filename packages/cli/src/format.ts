@@ -34,6 +34,11 @@ export function tokensShown(tokens: number): string {
   return String(tokens);
 }
 
+/** An instant as boros prints it everywhere: in UTC, to the millisecond, the same on every machine. */
+export function instantShown(at: number): string {
+  return new Date(at).toISOString();
+}
+
 export function durationShown(ms: number): string {
   const seconds = Math.round(ms / MS_PER_SECOND);
   const minutes = Math.floor(seconds / SECONDS_PER_MINUTE);

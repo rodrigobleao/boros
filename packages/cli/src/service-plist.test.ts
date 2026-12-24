@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { performance } from "node:perf_hooks";
 import { describe, expect, it, vi } from "vitest";
+import { CLOCK } from "./clock.ts";
 import { LAUNCHCTL, PS, SERVICE_LABEL, SERVICE_LOG_FILE, thisMachine } from "./service.ts";
 import { logFileOf, propertyList, variablesOf } from "./service-plist.ts";
 
@@ -94,6 +95,7 @@ describe("this machine", () => {
       ps: PS,
       execPath: process.execPath,
       path: process.env["PATH"],
+      clock: CLOCK,
     });
   });
 

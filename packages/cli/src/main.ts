@@ -12,8 +12,9 @@ import {
   summaryOver,
 } from "@boros/application";
 import { backup, type Rehearsal, rehearse, restore } from "./backup.ts";
+import { CLOCK } from "./clock.ts";
 import { overview, RequestSchema, reportLines, status, submit, tell, work } from "./commands.ts";
-import { CLOCK, compose } from "./compose.ts";
+import { compose } from "./compose.ts";
 import {
   ACCESS_FILE,
   DEFAULT_DATA_DIR,

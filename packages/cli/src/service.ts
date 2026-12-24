@@ -3,10 +3,13 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { Clock } from "@boros/application";
 import { z } from "zod";
+import { CLOCK } from "./clock.ts";
 import { EXIT_FAILED, EXIT_OK, EXIT_USAGE, USAGE } from "./constants.ts";
 import { makeDataFolder } from "./folders.ts";
 import { logFileOf, propertyList, variablesOf } from "./service-plist.ts";
+import { troublesShownIn } from "./service-troubles.ts";
 import { uptimeLine } from "./service-uptime.ts";
 
 /** The program that talks to launchd. It is named here and nowhere else, so that a test can put another in its place. */
@@ -62,6 +65,8 @@ export type Machine = {
   readonly complain: (line: string) => void;
   /** Blocks for that many milliseconds. The command stays synchronous, and a test does not sleep. */
   readonly pause: (ms: number) => void;
+  /** The time, at which the troubles of the installation are read. */
+  readonly clock: Clock;
 };
 
 /** What the owner gave on the command line. */
@@ -88,6 +93,7 @@ export function thisMachine(): Machine {
     pause: (ms) => {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)), 0, 0, ms);
     },
+    clock: CLOCK,
   };
 }
 
@@ -245,16 +251,17 @@ export function agentOf(machine: Machine): { readonly file: string; readonly var
   return { file, variables };
 }
 
-function status(machine: Machine): number {
+/** How launchd runs the service, as its file and launchd say it. */
+function sayState(machine: Machine): void {
   const file = agentFile(machine);
   const state = stateOf(machine);
   if (state.status === "absent") {
     machine.say("the service is not installed");
-    return EXIT_OK;
+    return;
   }
   if (state.status === "stopped") {
     machine.say("the service is installed and not running");
-    return EXIT_OK;
+    return;
   }
   machine.say("the service is installed and running");
   if (state.pid !== undefined) {
@@ -265,6 +272,17 @@ function status(machine: Machine): number {
   // unobservable: a Buffer is turned into the same text when the pattern reads it, so "utf8" changes nothing here.
   const log = logFileOf(readFileSync(file, "utf8"));
   if (log !== undefined) machine.say(`log: ${log}`);
+}
+
+/**
+ * How the service is, and then the troubles that are open in the installation of its data folder:
+ * they are kept whether or not the service runs, and are why work that does not move does not.
+ */
+function status(machine: Machine, settings: ServiceSettings): number {
+  sayState(machine);
+  const troubles = troublesShownIn(settings, machine.clock);
+  for (const line of troubles.lines) machine.say(line);
+  if (troubles.unread !== undefined) machine.complain(`boros: ${troubles.unread}`);
   return EXIT_OK;
 }
 
@@ -276,5 +294,5 @@ export function service(action: string | undefined, settings: ServiceSettings, m
     return EXIT_FAILED;
   }
   if (action === "install") return install(machine, settings);
-  return action === "remove" ? remove(machine) : status(machine);
+  return action === "remove" ? remove(machine) : status(machine, settings);
 }

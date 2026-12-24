@@ -1,8 +1,16 @@
-import { CommitIdSchema, HOURS_PER_DAY, type Instant, InstantSchema, TierSchema } from "@boros/kernel";
+import {
+  CommitIdSchema,
+  HOURS_PER_DAY,
+  type Instant,
+  InstantSchema,
+  KeptTroubleSchema,
+  TierSchema,
+} from "@boros/kernel";
 import { z } from "zod";
 import { streamsOf, summaryOver } from "./front.ts";
 import type { Application } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
+import { openTroubles } from "./troubles-kept.ts";
 
 const count = z.number().int().nonnegative();
 
@@ -28,6 +36,11 @@ export const ServiceSchema = z.object({
   mergedOverHours: z.number().positive(),
   /** The bounds of the policy that say how boros works: how many streams at once, and the tier up to which a change enters the trunk by itself. */
   policy: z.object({ maxConcurrentStreams: count, autonomy: TierSchema }),
+  /**
+   * What keeps going wrong and stops no work, the one told first first, in the words it was told
+   * in: each trouble that is open, with what it is about and when it was told first and last.
+   */
+  troubles: z.array(KeptTroubleSchema),
 });
 export type Service = z.infer<typeof ServiceSchema>;
 
@@ -63,7 +76,10 @@ export async function standingOf(
   return { underWay, merged: merged.length };
 }
 
-/** What this boros is and is doing, over all its projects, with the last days counted back from now. */
+/**
+ * What this boros is and is doing, over all its projects, with the last days counted back from now,
+ * and the troubles that are open.
+ */
 export async function serviceOf(
   app: Pick<Application, "store" | "clock" | "policy" | "projects">,
   running: Running,
@@ -91,5 +107,6 @@ export async function serviceOf(
     merged,
     mergedOverHours: days * HOURS_PER_DAY,
     policy: { maxConcurrentStreams: app.policy.maxConcurrentStreams, autonomy: app.policy.risk.autonomy },
+    troubles: await openTroubles(app),
   });
 }

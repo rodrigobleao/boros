@@ -12,8 +12,8 @@ import {
   testApplication,
 } from "@boros/application/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { CLOCK } from "./clock.ts";
 import { RequestSchema, submit } from "./commands.ts";
-import { CLOCK } from "./compose.ts";
 import { type Serving, serve } from "./serve.ts";
 import { afterAPaceOf } from "./testing/witness.ts";
 

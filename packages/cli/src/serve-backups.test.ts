@@ -6,7 +6,7 @@ import { handClock, TEST_POLICY, testApplication } from "@boros/application/test
 import { MS_PER_DAY, PolicySchema } from "@boros/kernel";
 import { SqliteStore } from "@boros/store-sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { CLOCK } from "./compose.ts";
+import { CLOCK } from "./clock.ts";
 import { BACKUPS_FOLDER, DATABASE_FILE } from "./constants.ts";
 import { backupsOf, DailyBackups } from "./daily-backups.ts";
 import { type Serving, serve } from "./serve.ts";
