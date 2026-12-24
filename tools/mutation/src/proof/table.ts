@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 
+export const FOLDER_OF_TABLES = "tools/sweep/names/";
+
 const NAME_IN_CODE = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
 const RowOfTableSchema = z

@@ -16,7 +16,10 @@ import { placeOfName } from "./places.ts";
 
 export type RenameAllowed = Readonly<{ name: string; to: string; kind: KindOfDeclaration }>;
 
-type Comparison = Readonly<{ renames: readonly RenameAllowed[]; describeNode: (node: Node) => string }>;
+export type Comparison = Readonly<{
+  renames: readonly RenameAllowed[];
+  describeNode: (before: Node, after: Node) => string;
+}>;
 
 function childrenOf(node: Node): Node[] {
   const children: Node[] = [];
@@ -32,7 +35,8 @@ function isRenameAllowed(comparison: Comparison, name: string, to: string, kind:
   );
 }
 
-function differencesOfNames(comparison: Comparison, before: Identifier, nameAfter: string): string[] {
+function differencesOfNames(comparison: Comparison, before: Identifier, after: Node): string[] {
+  const nameAfter = after.getText();
   if (before.text === nameAfter) return [];
   const place = placeOfName(before);
   const kind = place === "method" ? "method" : "binding";
@@ -44,7 +48,7 @@ function differencesOfNames(comparison: Comparison, before: Identifier, nameAfte
     return [];
   }
   return [
-    `${comparison.describeNode(before)}: the name ${before.text} became ${nameAfter}, which no row of the table allows there`,
+    `${comparison.describeNode(before, after)}: the name ${before.text} became ${nameAfter}, which no row of the table allows there`,
   ];
 }
 
@@ -65,7 +69,7 @@ function differencesOfBindingElements(comparison: Comparison, before: BindingEle
   if (initializerBefore === undefined || initializerAfter === undefined) {
     return initializerBefore === initializerAfter
       ? []
-      : [`${comparison.describeNode(before)}: a default value changed`];
+      : [`${comparison.describeNode(before, after)}: a default value changed`];
   }
   return differencesOfTrees(comparison, initializerBefore, initializerAfter);
 }
@@ -107,26 +111,26 @@ export function differencesOfTrees(comparison: Comparison, before: Node, after: 
   if (ofExpansions !== undefined) return ofExpansions;
   if (before.kind !== after.kind) {
     return [
-      `${comparison.describeNode(before)}: a ${SyntaxKind[before.kind]} became a ${SyntaxKind[after.kind]}`,
+      `${comparison.describeNode(before, after)}: a ${SyntaxKind[before.kind]} became a ${SyntaxKind[after.kind]}`,
     ];
   }
-  if (isIdentifier(before)) return differencesOfNames(comparison, before, after.getText());
+  if (isIdentifier(before)) return differencesOfNames(comparison, before, after);
   if (textOfValue(before) !== textOfValue(after))
-    return [`${comparison.describeNode(before)}: a value changed`];
+    return [`${comparison.describeNode(before, after)}: a value changed`];
   return differencesOfChildren(comparison, before, after);
 }
 
 function differencesOfChildren(comparison: Comparison, before: Node, after: Node): string[] {
   const childrenBefore = childrenOf(before);
   const childrenAfter = childrenOf(after);
-  const partGainedOrLost = [
-    `${comparison.describeNode(before)}: a ${SyntaxKind[before.kind]} gained or lost a part`,
+  const partGainedOrLost = () => [
+    `${comparison.describeNode(before, after)}: a ${SyntaxKind[before.kind]} gained or lost a part`,
   ];
-  if (childrenAfter.length > childrenBefore.length) return partGainedOrLost;
+  if (childrenAfter.length > childrenBefore.length) return partGainedOrLost();
   const differences: string[] = [];
   for (const [index, child] of childrenBefore.entries()) {
     const childAfter = childrenAfter[index];
-    if (childAfter === undefined) return partGainedOrLost;
+    if (childAfter === undefined) return partGainedOrLost();
     differences.push(...differencesOfTrees(comparison, child, childAfter));
   }
   return differences;

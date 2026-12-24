@@ -1,8 +1,8 @@
 import { resolve } from "node:path";
+import { readTableOfNames } from "@boros/mutation/proof/table.ts";
 import { sweepWithTableOfNames } from "./apply.ts";
 import { countForSweep, describeCountForSweep } from "./count.ts";
 import { differencesBeyondTable } from "./proof.ts";
-import { readTableOfNames } from "./table.ts";
 
 const EXIT_OK = 0;
 const EXIT_REFUSED = 1;

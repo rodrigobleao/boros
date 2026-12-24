@@ -1,8 +1,8 @@
+import { describeRow, type RowOfTable } from "@boros/mutation/proof/table.ts";
 import type { NodeHandle, Project, ReferencedSymbolEntry } from "typescript/sync";
 import { afterEach, describe, expect, it } from "vitest";
 import { type ProjectOfRepository, withProjectOfRepository } from "./project.ts";
 import { renameOfRow } from "./references.ts";
-import { describeRow, type RowOfTable } from "./table.ts";
 import { type FixtureRepository, writeFixtureRepository } from "./testing/fixture-repository.ts";
 
 const fixtures: FixtureRepository[] = [];

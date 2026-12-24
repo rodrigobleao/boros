@@ -1,14 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { declarationsOfCodeNamed } from "@boros/mutation/proof/declarations.ts";
+import { describeRow, FOLDER_OF_TABLES, type TableOfNames } from "@boros/mutation/proof/table.ts";
+import { differencesOfTrees, type RenameAllowed } from "@boros/mutation/proof/trees.ts";
 import { lineOfPosition } from "@boros/verify/checks/source-tokens.ts";
 import { isSourcePath } from "@boros/verify/repository-files.ts";
 import { type ParseSourceFile, withTypeScriptParser } from "@boros/verify/typescript-parser.ts";
-import { declarationsOfCodeNamed } from "./declarations.ts";
-import { describeRow, type TableOfNames } from "./table.ts";
-import { differencesOfTrees, type RenameAllowed } from "./trees.ts";
-
-export const FOLDER_OF_TABLES = "tools/sweep/names/";
 
 const END_OF_FIELD_IN_GIT_LIST = "\0";
 const STATUS_OF_FILE_CHANGED_IN_PLACE = "M";

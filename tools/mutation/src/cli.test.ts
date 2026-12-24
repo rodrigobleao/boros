@@ -149,9 +149,10 @@ describe("the mutation tool, run as a program on a small repository", () => {
       spawnSync("git", ["-c", "user.name=test", "-c", "user.email=test@localhost", ...args], { cwd: root });
     git("init", "--quiet");
     writeFileSync(join(root, ".gitignore"), "node_modules\n");
+    writeFileSync(join(root, PRICE), namesCode(2).replace('"name1";', '"name" + "1";'));
     git("add", "--all");
     git("commit", "--quiet", "--message", "start");
-    writeFileSync(join(root, PRICE), namesCode(2).replace('"name1";', '"name1"; // kept'));
+    writeFileSync(join(root, PRICE), namesCode(2));
 
     const { status, printed } = mutation(["--since", "HEAD"], { cwd: root });
     expect(printed.trimEnd().split("\n").at(-1)).toBe(

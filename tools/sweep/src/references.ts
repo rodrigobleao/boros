@@ -1,15 +1,15 @@
 import { join, relative } from "node:path";
-import { type Identifier, isIdentifier } from "typescript/ast";
-import type { NodeHandle, ReferencedSymbolEntry } from "typescript/sync";
 import {
   declarationsNamed,
   declarationsOfCodeNamed,
   type KindOfDeclaration,
   kindOfDeclarationOf,
-} from "./declarations.ts";
-import { type PlaceOfName, placeOfName } from "./places.ts";
+} from "@boros/mutation/proof/declarations.ts";
+import { type PlaceOfName, placeOfName } from "@boros/mutation/proof/places.ts";
+import { describeRow, holderAfterTable, type RowOfTable } from "@boros/mutation/proof/table.ts";
+import { type Identifier, isIdentifier } from "typescript/ast";
+import type { NodeHandle, ReferencedSymbolEntry } from "typescript/sync";
 import type { ProjectOfRepository } from "./project.ts";
-import { describeRow, holderAfterTable, type RowOfTable } from "./table.ts";
 
 export type EditOfName = Readonly<{
   path: string;

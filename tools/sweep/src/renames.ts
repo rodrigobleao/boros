@@ -1,9 +1,9 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { declarationsOfCodeNamed } from "./declarations.ts";
+import { declarationsOfCodeNamed } from "@boros/mutation/proof/declarations.ts";
+import { describeRow, holderAfterTable, type RowOfTable } from "@boros/mutation/proof/table.ts";
 import { withProjectOfRepository } from "./project.ts";
 import { type EditOfName, placesReferredBy, renameOfRow } from "./references.ts";
-import { describeRow, holderAfterTable, type RowOfTable } from "./table.ts";
 
 export type OutcomeOfRenames =
   | Readonly<{ kind: "renamed"; paths: readonly string[] }>

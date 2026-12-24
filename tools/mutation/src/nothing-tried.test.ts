@@ -4,7 +4,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { addingAll, makeBare, makeShop, namesCode, namesTest, PRICE, PRICE_TEST } from "./testing/shop.ts";
+import {
+  addingAll,
+  makeBare,
+  makeShop,
+  namesCode,
+  namesTest,
+  PRICE,
+  PRICE_CODE,
+  PRICE_TEST,
+} from "./testing/shop.ts";
 
 const CLI = fileURLToPath(new URL("./cli.ts", import.meta.url));
 
@@ -42,6 +51,27 @@ describe("a change that the tool tries nothing of", () => {
       status: 0,
       printed:
         "Mutation: this change removes 2 lines of code and adds none: nothing was tried. What was taken away is for whoever reviews it.\n",
+      complained: "",
+    });
+  });
+});
+
+describe("a change whose every line the proof of a sweep covers", () => {
+  it("tries nothing, and says how many changed lines it left out for that", () => {
+    const before = `// The price.\n${PRICE_CODE.replace("return false;", "return false; // or not")}`;
+    const removed = before.split("\n").slice(0, -1);
+    const added = PRICE_CODE.split("\n").slice(0, -1);
+    const patch = [
+      `--- a/${PRICE}`,
+      `+++ b/${PRICE}`,
+      `@@ -1,${removed.length} +1,${added.length} @@`,
+      ...removed.map((line) => `-${line}`),
+      ...added.map((line) => `+${line}`),
+      "",
+    ].join("\n");
+    expect(mutationOf(patch)).toEqual({
+      status: 0,
+      printed: `Mutation: changed lines left out, since the proof of the sweep covers them: ${added.length}.\nMutation: the change has no line of code to make a wrong change to.\n`,
       complained: "",
     });
   });

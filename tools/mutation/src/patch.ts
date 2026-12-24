@@ -30,14 +30,19 @@ function pathNamedByLine(line: string, prefix: string): string {
   return path.startsWith(prefix) ? path.slice(prefix.length) : path;
 }
 
+export type Group = { readonly start: number; readonly count: number; readonly rows: readonly string[] };
+
 export type ReadPatch = {
   readonly added: ChangedLines;
   readonly removed: ReadonlyMap<string, number>;
+  readonly groups: ReadonlyMap<string, readonly Group[]>;
 };
 
 export function readPatch(patch: string): ReadPatch {
   const added = new Map<string, Set<number>>();
   const removed = new Map<string, number>();
+  const groups = new Map<string, { start: number; count: number; rows: string[] }[]>();
+  let rows: string[] = [];
   let file: string | undefined;
   let was: string | undefined;
   /** The number of the next line of that file as it is after the change. */
@@ -47,6 +52,7 @@ export function readPatch(patch: string): ReadPatch {
 
   const takeFromGroup = (row: string): void => {
     if (row.startsWith("\\")) return;
+    rows.push(row);
     if (row.startsWith("-")) {
       if (was !== undefined) removed.set(was, (removed.get(was) ?? 0) + 1);
       leftBefore -= 1;
@@ -75,13 +81,16 @@ export function readPatch(patch: string): ReadPatch {
     // why: a line of code that looks like a line of the patch is code; held by "count a group as its first line says, so a line of code that looks like a line of the patch is code"
     left = Number(group["after"] ?? LEFT_OUT);
     leftBefore = Number(group["before"] ?? LEFT_OUT);
+    rows = [];
+    if (file !== undefined)
+      groups.set(file, [...(groups.get(file) ?? []), { start: line, count: left, rows }]);
   };
 
   for (const row of patch.split("\n")) {
     if (left > 0 || leftBefore > 0) takeFromGroup(row);
     else takeBetweenGroups(row);
   }
-  return { added, removed };
+  return { added, removed, groups };
 }
 
 export function changedLines(patch: string): ChangedLines {

@@ -9,6 +9,7 @@ import { readPatch } from "./patch.ts";
 import { tryAll } from "./round.ts";
 import { SETTINGS_FILE, settingsOf } from "./settings.ts";
 import { patchSince } from "./since.ts";
+import { leftToTry } from "./swept.ts";
 import { type Found, nothingTriedOf, reportOf, verdictOf } from "./verdict.ts";
 
 const USAGE = `Usage: pnpm mutation [--since <commit>] [--patch <file>] [--root <folder>] [--most <n>] [--copies <n>]
@@ -86,7 +87,10 @@ async function main(): Promise<number> {
   const settings = settingsOf(root);
   const read = readPatch(patch);
   refuseUnfit(root, settings, [...read.added.keys()]);
-  const { targets: offered, excused, unkinded, lines } = offeredIn(root, read.added, settings);
+  const { lines: left, proven } = leftToTry(root, read, settings);
+  if (proven > 0)
+    say(`Mutation: changed lines left out, since the proof of the sweep covers them: ${proven}.`);
+  const { targets: offered, excused, unkinded, lines } = offeredIn(root, left, settings);
   const targets = limited(offered, most);
   const notTried = countIn(offered) - countIn(targets);
   if (targets.length === 0 && excused.length === 0) {

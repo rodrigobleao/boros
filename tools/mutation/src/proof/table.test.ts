@@ -8,7 +8,7 @@ const ROW = { file: "packages/a/src/text.ts", name: "clip", to: "cutTextToWidth"
 
 describe("a table of names", () => {
   it("is read from a file of JSON with its prefixes and its rows", () => {
-    const folder = mkdtempSync(join(tmpdir(), "boros-sweep-table-"));
+    const folder = mkdtempSync(join(tmpdir(), "boros-mutation-table-"));
     try {
       writeFileSync(join(folder, "table.json"), JSON.stringify({ prefixes: ["packages/a/"], rows: [ROW] }));
       expect(readTableOfNames(join(folder, "table.json"))).toEqual({

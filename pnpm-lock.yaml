@@ -440,6 +440,9 @@ importers:
 
   tools/sweep:
     dependencies:
+      '@boros/mutation':
+        specifier: workspace:*
+        version: link:../mutation
       '@boros/verify':
         specifier: workspace:*
         version: link:../verify

@@ -235,3 +235,23 @@ diff --git a/logo.png b/logo.png
     expect(removedBy("")).toEqual({});
   });
 });
+
+describe("the groups of a patch", () => {
+  it("are kept for each file by its name after the change, with where each starts, its length and its rows", () => {
+    const patch =
+      "--- a/a.ts\n+++ b/b.ts\n@@ -1 +1 @@\n-old\n+new\n\\ No newline at end of file\n@@ -9,2 +9,0 @@\n-gone\n-too\n";
+    expect([...readPatch(patch).groups]).toEqual([
+      [
+        "b.ts",
+        [
+          { start: 1, count: 1, rows: ["-old", "+new"] },
+          { start: 9, count: 0, rows: ["-gone", "-too"] },
+        ],
+      ],
+    ]);
+  });
+
+  it("are none for a group that names no file after the change", () => {
+    expect([...readPatch("--- a/a.ts\n@@ -1 +1 @@\n-old\n+new\n").groups]).toEqual([]);
+  });
+});

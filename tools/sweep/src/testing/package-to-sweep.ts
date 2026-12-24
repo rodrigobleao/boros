@@ -1,4 +1,4 @@
-import type { TableOfNames } from "../table.ts";
+import type { TableOfNames } from "@boros/mutation/proof/table.ts";
 
 export const TEXT_BEFORE_SWEEP: Record<string, string> = {
   "packages/a/src/text.ts": [

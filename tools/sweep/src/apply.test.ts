@@ -1,6 +1,6 @@
+import type { RowOfTable } from "@boros/mutation/proof/table.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import { sweepWithTableOfNames } from "./apply.ts";
-import type { RowOfTable } from "./table.ts";
 import { type FixtureRepository, writeFixtureRepository } from "./testing/fixture-repository.ts";
 import { TABLE_OF_PACKAGE, TEXT_AFTER_SWEEP, TEXT_BEFORE_SWEEP } from "./testing/package-to-sweep.ts";
 

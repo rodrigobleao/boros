@@ -1,12 +1,18 @@
-import { startTypeScriptParser } from "@boros/verify/typescript-parser.ts";
 import type { Identifier, Node } from "typescript/ast";
 import { isIdentifier } from "typescript/ast";
+import { API } from "typescript/sync";
 import { afterAll, describe, expect, it } from "vitest";
 import { declarationsNamed, kindOfDeclarationNamed, nameOfHolder } from "./declarations.ts";
 import { placeOfName } from "./places.ts";
 
-const parser = startTypeScriptParser();
-afterAll(() => parser.stopCompiler());
+const compiler = new API();
+afterAll(() => compiler.close());
+
+const parser = {
+  parseSourceFile: (path: string, text: string) => ({
+    syntaxTree: compiler.createSourceFile(`/${path}`, text).sourceFile,
+  }),
+};
 
 function identifiersIn(node: Node): Identifier[] {
   const own = isIdentifier(node) ? [node] : [];

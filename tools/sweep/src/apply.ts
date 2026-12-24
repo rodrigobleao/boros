@@ -1,12 +1,12 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { TableOfNames } from "@boros/mutation/proof/table.ts";
 import { listPathsGitDoesNotIgnore } from "@boros/verify/git-paths.ts";
 import { isSourcePath } from "@boros/verify/repository-files.ts";
 import { withTypeScriptParser } from "@boros/verify/typescript-parser.ts";
 import { formatFilesWithBiome } from "./biome.ts";
 import { textWithoutComments } from "./comments.ts";
 import { renameNamesOfTable } from "./renames.ts";
-import type { TableOfNames } from "./table.ts";
 
 export type OutcomeOfSweep =
   | Readonly<{ kind: "swept"; paths: readonly string[] }>
