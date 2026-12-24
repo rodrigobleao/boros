@@ -108,7 +108,7 @@ describe("the lines that say no test can see them go wrong", () => {
     const total = Object.values(UNOBSERVABLE_LINES_ALLOWED)
       .flatMap((kinds) => Object.values(kinds))
       .reduce((sum, count) => sum + count, 0);
-    expect(total).toBe(65);
+    expect(total).toBe(64);
     expect(UNOBSERVABLE_LINES_ALLOWED["packages/kernel"]).toBeUndefined();
   });
 });
