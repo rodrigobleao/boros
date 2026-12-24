@@ -36,6 +36,50 @@ jobs:
       - run: docker pull busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
       - run: pnpm verify
 
+  # Looks for a key in the commits that a push brings, with a published scanner: work pushed by hand
+  # never passes through boros, which looks for one itself before it offers a stream. Go checks the
+  # scanner it builds against the public log of the checksums of modules, so that version is the same
+  # code on every run. Only `.github/gitleaks.toml` lets a finding through, by its value and its file:
+  # a comment in a file does not, and neither does a list of findings to ignore.
+  key-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - env:
+          GOPROXY: https://proxy.golang.org
+          GOSUMDB: sum.golang.org
+          GONOSUMDB: ""
+          GOPRIVATE: ""
+          GOINSECURE: ""
+        run: |
+          if ! command -v go >/dev/null; then
+            echo "This runner has no Go to build the key scanner with."
+            exit 1
+          fi
+          go install github.com/zricethezav/gitleaks/v8@v8.28.0
+      # A push that starts a branch, or that replaced the commit it was on, has no earlier commit
+      # here: the commits that the trunk does not hold are read then, and on the trunk all of them.
+      - env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ -e .gitleaksignore ]; then
+            echo "A .gitleaksignore hides what the scanner finds. A made-up value of a test is let through in .github/gitleaks.toml."
+            exit 1
+          fi
+          if git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            commits="${BEFORE}..${GITHUB_SHA}"
+          elif [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            commits="$GITHUB_SHA"
+          else
+            commits="origin/main..${GITHUB_SHA}"
+          fi
+          "$(go env GOPATH)/bin/gitleaks" git --config .github/gitleaks.toml --log-opts="$commits" \
+            --redact --no-banner --ignore-gitleaks-allow --exit-code 1 .
+
   # Makes a wrong change to every line that a stream changed, and wants a test to fail for each. Only
   # for what boros offers of a stream: the trunk holds what already passed it.
   mutation:

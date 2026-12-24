@@ -1,0 +1,31 @@
+# The rules that gitleaks publishes, every one of them, read by the job `key-scan` of the workflow
+# `verify`. A test that needs a value shaped like a key builds it from parts, so that no line of the
+# repository matches. Each entry below lets one made-up value of a test through, in its own file and
+# nowhere else: the value and the file must both match.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "the token that a program printed in the test of the checkup of the API"
+condition = "AND"
+paths = ['''^packages/api/src/checkup\.test\.ts$''']
+regexes = ['''^ghp_a-secret-that-a-program-printed$''']
+
+[[allowlists]]
+description = "the passwords that a credential program prints in the test of the token of the forge"
+condition = "AND"
+paths = ['''^packages/adapters/issues-github/src/token\.test\.ts$''']
+regexes = ['''^abc\.DEF_123$''', '''^printed-before-failing$''']
+
+[[allowlists]]
+description = "the token of the fake forge of the tests"
+condition = "AND"
+paths = ['''^packages/adapters/issues-github/src/testing/fake-github\.ts$''']
+regexes = ['''^the-secret-of-the-test$''']
+
+[[allowlists]]
+description = "the signing secret in the test of the checkup of notices"
+condition = "AND"
+paths = ['''^packages/adapters/notices-webhook/src/checkup\.test\.ts$''']
+regexes = ['''^hunter2-of-the-test$''']
