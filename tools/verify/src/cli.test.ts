@@ -180,4 +180,18 @@ describe("the command of the repository rules", () => {
       expect(rules.status).toBe(EXIT_OF_WRONG_USE);
     },
   );
+
+  it("refuses a workflow that names an action by a tag", () => {
+    const repositoryRoot = makeFixtureRepository();
+    mkdirSync(join(repositoryRoot, ".github/workflows"), { recursive: true });
+    writeFileSync(
+      join(repositoryRoot, ".github/workflows/one.yml"),
+      "on: push\npermissions: {}\njobs:\n  one:\n    steps:\n      - uses: actions/setup-node@v7\n",
+    );
+
+    const rules = runRulesIn(repositoryRoot);
+
+    expect(rules.stdout).toBe("Repository rules: 2 broken.\n");
+    expect(rules.stderr).toContain(".github/workflows/one.yml  boros/workflow-pin\n");
+  });
 });
