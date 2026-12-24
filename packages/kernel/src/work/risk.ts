@@ -168,6 +168,7 @@ const DEFAULT_TEST_PATHS = [
   "**/__tests__/**",
   "**/spec/**",
   "**/__snapshots__/**",
+  "**/kept-log/**",
 ];
 
 /**

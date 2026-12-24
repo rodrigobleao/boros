@@ -155,6 +155,7 @@ describe("a change that touches what judges it", () => {
     "app/__tests__/price.js",
     "spec/price_spec.rb",
     "src/__snapshots__/price.test.ts.snap",
+    "packages/kernel/src/testing/kept-log/events/StreamOpened.intent-only.json",
   ])("takes %s for a test", (path) => {
     expect(assess({ paths: [path], lines: 3, tookFrom: [path] }, risk).judges?.tests).toEqual([path]);
   });

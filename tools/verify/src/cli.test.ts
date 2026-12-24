@@ -1,10 +1,13 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { PATCH_VARIABLE } from "./change-under-review.ts";
+import { KEPT_LOG_DIR } from "./constants.ts";
 
 const COMMAND_OF_THE_RULES = join(import.meta.dirname, "cli.ts");
+const ROOT_OF_THIS_REPOSITORY = join(import.meta.dirname, "..", "..", "..");
 const EXIT_OF_BROKEN_RULES = 1;
 
 const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
@@ -25,26 +28,83 @@ const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
     "export const one = 1;\n// @ts-expect-error\nexport const two: number = 'two';\n",
 };
 
-const repositoryRoot = mkdtempSync(join(tmpdir(), "boros-verify-cli-"));
-afterAll(() => rmSync(repositoryRoot, { recursive: true, force: true }));
+const RECORDED_LINE = `${KEPT_LOG_DIR}/events/StreamMerged.into-the-trunk.json`;
 
-for (const [path, text] of Object.entries(TEXT_OF_EACH_FIXTURE_PATH)) {
-  mkdirSync(join(repositoryRoot, path, ".."), { recursive: true });
-  writeFileSync(join(repositoryRoot, path), text);
+const roots: string[] = [];
+afterAll(() => {
+  for (const root of roots) rmSync(root, { recursive: true, force: true });
+});
+
+function makeFixtureRepository(): string {
+  const repositoryRoot = mkdtempSync(join(tmpdir(), "boros-verify-cli-"));
+  roots.push(repositoryRoot);
+  for (const [path, text] of Object.entries(TEXT_OF_EACH_FIXTURE_PATH)) {
+    mkdirSync(join(repositoryRoot, path, ".."), { recursive: true });
+    writeFileSync(join(repositoryRoot, path), text);
+  }
+  cpSync(join(ROOT_OF_THIS_REPOSITORY, KEPT_LOG_DIR), join(repositoryRoot, KEPT_LOG_DIR), {
+    recursive: true,
+  });
+  execFileSync("git", ["init", "--quiet"], { cwd: repositoryRoot });
+  return repositoryRoot;
 }
-execFileSync("git", ["init", "--quiet"], { cwd: repositoryRoot });
+
+function runRulesIn(repositoryRoot: string, patch?: string) {
+  const { [PATCH_VARIABLE]: _patchOfTheRunner, ...environment } = process.env;
+  const patchFile = join(repositoryRoot, "..", `${repositoryRoot.split("/").at(-1)}.patch`);
+  roots.push(patchFile);
+  if (patch !== undefined) writeFileSync(patchFile, patch);
+  return spawnSync(process.execPath, [COMMAND_OF_THE_RULES], {
+    cwd: repositoryRoot,
+    encoding: "utf8",
+    env: patch === undefined ? environment : { ...environment, [PATCH_VARIABLE]: patchFile },
+  });
+}
+
+const fixture = makeFixtureRepository();
 
 describe("the command of the repository rules", () => {
   it("refuses a line that turns a check off in a file that was not swept, and says so on its error output", () => {
-    const rules = spawnSync(process.execPath, [COMMAND_OF_THE_RULES], {
-      cwd: repositoryRoot,
-      encoding: "utf8",
-    });
+    const rules = runRulesIn(fixture);
 
     expect(rules.stdout).toBe("Repository rules: 1 broken.\n");
     expect(rules.stderr).toContain(
       "packages/kernel/src/ids.test.ts:2  boros/no-suppression\n  This line turns a check off: @ts-expect-error.\n",
     );
     expect(rules.status).toBe(EXIT_OF_BROKEN_RULES);
+  });
+
+  it("takes a change that adds a recorded line to the kept log", () => {
+    const added = `${KEPT_LOG_DIR}/events/StreamMerged.after-a-rebase.json`;
+    const patch = `diff --git a/${added} b/${added}\nnew file mode 100644\n--- /dev/null\n+++ b/${added}\n@@ -0,0 +1 @@\n+{}\n`;
+
+    const rules = runRulesIn(fixture, patch);
+
+    expect(rules.stdout).toBe("Repository rules: 1 broken.\n");
+    expect(rules.stderr).not.toContain("boros/kept-log");
+  });
+
+  it("refuses a change that edits a recorded line of the kept log, which the patch of the change says", () => {
+    const patch = `diff --git a/${RECORDED_LINE} b/${RECORDED_LINE}\nindex 1..2 100644\n--- a/${RECORDED_LINE}\n+++ b/${RECORDED_LINE}\n@@ -1 +1 @@\n-{}\n+{ }\n`;
+
+    const rules = runRulesIn(fixture, patch);
+
+    expect(rules.stdout).toBe("Repository rules: 2 broken.\n");
+    expect(rules.stderr).toContain(
+      `${RECORDED_LINE}  boros/kept-log\n  The change edits a recorded line of the kept log.`,
+    );
+    expect(rules.status).toBe(EXIT_OF_BROKEN_RULES);
+  });
+
+  it("refuses a kind of event that has no recorded line in the repository", () => {
+    const repositoryRoot = makeFixtureRepository();
+    rmSync(join(repositoryRoot, RECORDED_LINE));
+
+    const rules = runRulesIn(repositoryRoot);
+
+    expect(rules.stdout).toBe("Repository rules: 2 broken.\n");
+    expect(rules.stderr).toContain(
+      `${KEPT_LOG_DIR}/events  boros/kept-log\n  The event StreamMerged has no recorded line.`,
+    );
   });
 });

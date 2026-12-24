@@ -68,6 +68,7 @@ See `packages/kernel/src/envelope`.
 The log of an installation is kept for ever, so every shape of event, command and effect that some boros wrote stays readable.
 The kept log in `packages/kernel/src/testing/kept-log` holds one file for each such shape and whole streams with the status each ended in, all of their values made up, and a test of the kernel replays them.
 A stored event or effect passes through `packages/kernel/src/work/stored.ts` before its schema: it is the one place where an older shape becomes today's, and a shape that stops reading is mended there, never in the kept log.
+`pnpm rules` refuses a change that edits, moves or removes a file of the kept log, compared with where the change left the trunk or with the patch that boros hands to the gates of a stream, and refuses a kind of event, command or effect that has no file there.
 
 ## Where each kind of rule lives
 
@@ -427,6 +428,7 @@ When the last step of a stream is committed, boros lists what the stream changed
 
 - A change that touches what judges it is at least of the tier that is reviewed: one that changes what decides the checks or the guide for agents, or that takes lines away from a test.
   The reviewer is told which files those are, and takes no guide from the change it reads.
+  A file under a folder named `kept-log` counts as a test: adding a recorded line is how the log grows, and taking one away is never honest work.
 
 `docs/adr/0014-a-change-is-held-to-its-tier.md`, `docs/adr/0017-a-stream-can-be-stopped-taken-up-again-and-let-in.md` and `docs/adr/0018-a-change-is-not-judged-by-what-it-rewrote.md` have the reasons.
 

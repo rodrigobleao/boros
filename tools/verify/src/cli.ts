@@ -1,6 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
+import { patchOfChangeUnderReview } from "./change-under-review.ts";
 import { capabilityFindings } from "./checks/capabilities.ts";
 import { agentGuideFindings, decisionRecordFindings, glossaryFindings } from "./checks/docs-limits.ts";
+import { keptLogFindings, kindsOfTheLog } from "./checks/kept-log.ts";
 import { SWEPT_PATH_PREFIXES } from "./checks/swept.ts";
 import {
   AGENT_GUIDE_PATH,
@@ -9,6 +11,7 @@ import {
   EXIT_FINDINGS,
   EXIT_OK,
   GLOSSARY_PATH,
+  KEPT_LOG_DIR,
 } from "./constants.ts";
 import { everyFileFindings } from "./every-file.ts";
 import { describeFinding, type Finding } from "./finding.ts";
@@ -27,6 +30,11 @@ function collectFindings(): Finding[] {
     // unobservable: no path is enrolled yet, so no test can see this command leave these checks out
     ...namesNotCommentsFindings(repository, SWEPT_PATH_PREFIXES),
     ...everyFileFindings(repository),
+    ...keptLogFindings(
+      kindsOfTheLog(),
+      repository.paths,
+      patchOfChangeUnderReview(".", process.env, KEPT_LOG_DIR),
+    ),
   ];
 }
 

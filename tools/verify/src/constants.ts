@@ -23,3 +23,6 @@ export const EXIT_FINDINGS = 1;
 
 /** Any exit but zero stops the commands chained after the guard of a run. */
 export const EXIT_INSIDE_A_RUN = 1;
+
+export const KEPT_LOG_DIR = "packages/kernel/src/testing/kept-log";
+export const READER_OF_STORED_ROWS_PATH = "packages/kernel/src/work/stored.ts";

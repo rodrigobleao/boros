@@ -41,15 +41,16 @@ export {
   MS_PER_SECOND,
   SECONDS_PER_MINUTE,
 } from "./shared/units.ts";
-export type {
-  Answer,
-  DiagnosisOutcome,
-  GateOutcome,
-  IntegrationOutcome,
-  PlanningOutcome,
-  ReviewOutcome,
-  RunOutcome,
-  StreamCommand,
+export {
+  type Answer,
+  type DiagnosisOutcome,
+  type GateOutcome,
+  type IntegrationOutcome,
+  type PlanningOutcome,
+  type ReviewOutcome,
+  type RunOutcome,
+  type StreamCommand,
+  StreamCommandSchema,
 } from "./work/commands.ts";
 export { decide, type Rejection } from "./work/decide.ts";
 export { saidWithoutNewPlan } from "./work/decide-ladder.ts";
