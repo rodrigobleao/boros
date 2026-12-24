@@ -53,15 +53,15 @@ const OWN_DATA = ".git";
  * must be there. Both settings are of git 2.37 at the latest, older than the oldest git that boros
  * works with.
  */
-// unobservable: no test can see what was forced to the disk, short of cutting the power of the machine
+// unobservable: fence: no test can see what was forced to the disk, short of cutting the power of the machine
 const DURABLE = ["-c", "core.fsync=all", "-c", "core.fsyncMethod=batch"];
 
 /** What git is asked, with those settings first. */
-// unobservable: without the settings git answers the same, and only a power loss tells the two apart
+// unobservable: fence: without the settings git answers the same, and only a power loss tells the two apart
 const durably = (args: readonly string[]) => [...DURABLE, ...args];
 
 /** What a workspace holds now, as `heldBy` says it, written so that it has reached the disk. */
-// unobservable: without `durably` the tree is the same one, and only a power loss tells the two apart
+// unobservable: fence: without `durably` the tree is the same one, and only a power loss tells the two apart
 const heldDurably = (checkout: Bound) => heldBy(checkout, durably);
 
 /** The stream that a shelf is of: the repository that keeps it, and the branch of the stream. */

@@ -62,7 +62,7 @@ function placeOfReference(
   name: string,
 ): PlaceOrStranger {
   const node = reference.resolve(project);
-  // unobservable: the language service shows every place it finds, in a program it built from the files on disk
+  // unobservable: types: the language service shows every place it finds, in a program it built from the files on disk
   if (node === undefined) return "a place the language service could not show";
   const path = relative(root, node.getSourceFile().fileName);
   if (!isIdentifier(node) || path.split("/").includes(FOLDER_OF_DEPENDENCIES)) {

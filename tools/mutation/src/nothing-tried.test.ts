@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { addingAll, makeShop, PRICE } from "./testing/shop.ts";
+import { addingAll, makeBare, makeShop, namesCode, namesTest, PRICE, PRICE_TEST } from "./testing/shop.ts";
 
 const CLI = fileURLToPath(new URL("./cli.ts", import.meta.url));
 
@@ -15,11 +15,11 @@ const root = join(folder, "shop");
 makeShop(root);
 
 /** Runs the tool as the program it is on a patch, and answers how it ended and what it printed. */
-function mutationOf(patchText: string) {
+function mutationOf(patchText: string, where = root) {
   const patch = join(folder, "change.patch");
   writeFileSync(patch, patchText);
   const { BOROS_PATCH: _, ...env } = process.env;
-  const ended = spawnSync(process.execPath, [CLI, "--root", root, "--patch", patch], {
+  const ended = spawnSync(process.execPath, [CLI, "--root", where, "--patch", patch, "--copies", "1"], {
     env,
     encoding: "utf8",
   });
@@ -45,5 +45,22 @@ describe("a change that the tool tries nothing of", () => {
         "Mutation: this change removes 2 lines of code and adds none: nothing was tried. What was taken away is for whoever reviews it.\n",
       complained: "",
     });
+  });
+});
+
+describe("a line that says no test can see it go wrong and names no kind", () => {
+  it("is tried like any other, and refuses the work, saying which kinds there are", () => {
+    const code = `// unobservable: only the types need it\n${namesCode(1)}`;
+    const named = join(folder, "named");
+    makeBare(named, { [PRICE]: code, [PRICE_TEST]: namesTest(1) });
+    const { status, printed } = mutationOf(addingAll(PRICE, code), named);
+    expect(printed.slice(printed.indexOf("Lines that say")).trimEnd().split("\n")).toEqual([
+      "Lines that say no test can see them go wrong and name no kind of line, and were tried:",
+      `${PRICE}:2 only the types need it`,
+      "",
+      "Mutation: 1 wrong change was made to the lines of this change, one at a time, and a test noticed every one.",
+      "The work is refused: 1 line says that no test can see the line below go wrong, and not which kind of line that is. Say which kind of line each is, as `// unobservable: <kind>: <reason>`: quiet, encoding, duration, order, fence. A line that is there for the compiler is none of them: make the type say what is true and delete the line.",
+    ]);
+    expect(status).toBe(1);
   });
 });

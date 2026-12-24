@@ -57,7 +57,7 @@ function parametersOf(route: Route): unknown[] {
 
 /** What a route answers when all goes well: one JSON value, or the messages of a feed. */
 function contentOf(route: Route): unknown {
-  // unobservable: what is answered is what zod describes unless it is told otherwise, and saying so is for whoever reads
+  // unobservable: encoding: what is answered is what zod describes unless it is told otherwise, and saying so is for whoever reads
   const answer = schemaOf(route.answers, "output");
   if (!route.feed) return { [JSON_TYPE]: { schema: answer } };
   const message = {

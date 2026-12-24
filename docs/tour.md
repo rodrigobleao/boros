@@ -61,8 +61,8 @@ Open [`tests.ts`](../tools/mutation/src/tests.ts) of the mutation gate, and the 
 
 - The gate makes a wrong change to each line that a stream changed and wants a test to fail for each.
   The tool is a package of this repository like any other, so a change to the tool is tried by the tool.
-- A line that no test can see go wrong has to say so right above it, with its reason, as the comments
-  that start with `// unobservable:` do in that file. A change may excuse one line in ten that way, and
+- A line that no test can see go wrong has to say so right above it, with its kind and its reason, as
+  the comments that start with `// unobservable:` do in that file. A change may excuse one line in ten that way, and
   whoever reviews it reads each reason. [Its README](../tools/mutation/README.md) says how to run it on
   another project.
 

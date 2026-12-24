@@ -66,7 +66,7 @@ function withTail(outcome: GateOutcome): GateOutcome {
 
 /** The refusal of a gate that the project says is certain is reported as one, so it is not asked again. */
 function withCertainty(outcome: GateOutcome, gates: readonly GateSpec[]): GateOutcome {
-  // unobservable: only the types need it, since a round that passed names no gate and finds none
+  // unobservable: types: only the types need it, since a round that passed names no gate and finds none
   if (outcome.kind === "passed") return outcome;
   const refusing = gates.find((gate) => gate.name === outcome.gate);
   return refusing?.certain ? { ...outcome, certain: true } : outcome;

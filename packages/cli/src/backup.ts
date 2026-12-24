@@ -139,7 +139,7 @@ export type Rehearsal = {
 /** The list of a backup, refused before any of its names is joined to a folder when it is not one that boros writes. */
 export function manifestIn(from: string): Manifest {
   const file = join(from, MANIFEST_FILE);
-  // unobservable: JSON.parse turns a Buffer into the same text, so "utf8" changes nothing here.
+  // unobservable: encoding: JSON.parse turns a Buffer into the same text, so "utf8" changes nothing here.
   const written = readFileSync(file, "utf8");
   const listed = ManifestSchema.safeParse(JSON.parse(written));
   if (listed.success) return listed.data;

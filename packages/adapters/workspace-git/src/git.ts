@@ -46,7 +46,7 @@ const NOT_INSIDE = {
   GIT_CONFIG_KEY_0: "diff.ignoreSubmodules",
   GIT_CONFIG_VALUE_0: "all",
   GIT_CONFIG_KEY_1: "submodule.recurse",
-  // unobservable: git takes a value that was cut to nothing for a no as well
+  // unobservable: encoding: git takes a value that was cut to nothing for a no as well
   GIT_CONFIG_VALUE_1: "false",
 };
 

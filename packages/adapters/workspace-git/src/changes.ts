@@ -26,7 +26,7 @@ const ADDED = "A";
 function thereBefore(nameStatus: string): Set<string> {
   const fields = nameStatus.split(ENTRY_END);
   const before = new Set<string>();
-  // unobservable: the list ends with an empty entry, so one turn more finds no path to add
+  // unobservable: fence: the list ends with an empty entry, so one turn more finds no path to add
   for (let index = 0; index + 1 < fields.length; index += 2) {
     const path = fields[index + 1];
     if (path !== undefined && fields[index] !== ADDED) before.add(path);
@@ -64,9 +64,9 @@ export async function changeSince(repository: string, trunk: string, head: Commi
   const plain = [
     "-z",
     "--no-renames",
-    // unobservable: git runs no outside program to count lines, and this keeps it so whatever it does later
+    // unobservable: fence: git runs no outside program to count lines, and this keeps it so whatever it does later
     "--no-ext-diff",
-    // unobservable: git counts the lines of a file as it is, and this keeps it so whatever it does later
+    // unobservable: fence: git counts the lines of a file as it is, and this keeps it so whatever it does later
     "--no-textconv",
     // Every git of boros leaves the links to other repositories out of what it compares. Not this one.
     "--ignore-submodules=none",

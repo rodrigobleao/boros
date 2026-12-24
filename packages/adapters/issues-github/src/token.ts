@@ -41,7 +41,7 @@ export function tokenFrom(program: readonly string[], { timeoutMs, machine }: As
       if (!USABLE.test(secret)) return reject(new Error(NO_SECRET));
       resolve(secret);
     });
-    // unobservable: a program that ends before it reads breaks the pipe at a moment that no test can choose
+    // unobservable: quiet: a program that ends before it reads breaks the pipe at a moment that no test can choose
     asked.stdin?.on("error", () => {});
     asked.stdin?.end(QUESTION);
   });

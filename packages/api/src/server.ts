@@ -118,7 +118,7 @@ function keyOf(request: IncomingMessage): string | undefined {
 /** The cursor that a client sends when it comes back to a feed, as browsers do: one text, or nothing. */
 function lastEventIdOf(request: IncomingMessage): string | undefined {
   const id = request.headers["last-event-id"];
-  // unobservable: only the types need it, since Node joins a header that was sent twice into one text
+  // unobservable: types: only the types need it, since Node joins a header that was sent twice into one text
   return typeof id === "string" ? id : undefined;
 }
 

@@ -31,7 +31,7 @@ export type Holder = z.infer<typeof HolderSchema>;
 function written(path: string): Holder | undefined {
   let text: string;
   try {
-    // unobservable: JSON.parse turns a Buffer into the same text, so "utf8" changes nothing here.
+    // unobservable: encoding: JSON.parse turns a Buffer into the same text, so "utf8" changes nothing here.
     text = readFileSync(path, "utf8");
   } catch (error) {
     if (isAbsence(error)) return undefined;

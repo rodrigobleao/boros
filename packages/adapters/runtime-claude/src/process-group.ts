@@ -17,7 +17,7 @@ export class ProcessGroups {
       detached: true,
       stdio: ["pipe", "pipe", "ignore"],
     });
-    // unobservable: a program that could not start has no id, and the kill of a group without one fails and is ignored as well.
+    // unobservable: types: a program that could not start has no id, and the kill of a group without one fails and is ignored as well.
     if (child.pid !== undefined) this.leaders.push(child.pid);
     // A program started after the end would be left behind: it is ended at once.
     if (this.ended) this.end();

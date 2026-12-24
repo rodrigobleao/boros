@@ -56,7 +56,7 @@ export async function writePatch(
     await outputInside(checkout, [...AS_THEY_ARE, "diff", ...between]);
     await rename(draft, into);
   } finally {
-    // unobservable: a draft is left only by a git that failed halfway, and nothing here makes it fail there
+    // unobservable: fence: a draft is left only by a git that failed halfway, and nothing here makes it fail there
     await rm(draft, { force: true });
   }
 }

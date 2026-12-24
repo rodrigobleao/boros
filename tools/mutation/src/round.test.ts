@@ -111,7 +111,7 @@ it("counts the legs of a cat", () => { expect(legs("cat")).toBe(4); });
       '5 `case "bird": return 2;` left out': "unnoticed",
       '5 the text "bird" emptied': "unnoticed",
     });
-    expect(verdictOf({ ...round, excused: [], lines: 2, notTried: 0 }).passes).toBe(false);
+    expect(verdictOf({ ...round, excused: [], unkinded: [], lines: 2, notTried: 0 }).passes).toBe(false);
   });
 
   it("waits for a run on a wrong change as many times as the tests took on the right code, when that is more", async () => {

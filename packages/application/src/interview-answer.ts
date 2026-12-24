@@ -27,7 +27,7 @@ export const MAX_UNSETTLED_WHAT_CHARS = 200;
 export const MAX_UNSETTLED_WHY_CHARS = 300;
 export const MAX_UNSETTLED_TAKEN_CHARS = 300;
 
-// unobservable: the kernel always says how long an intent may be, so no test finds this value missing
+// unobservable: types: the kernel always says how long an intent may be, so no test finds this value missing
 export const MAX_INTENT_CHARS = IntentSchema.maxLength ?? Number.POSITIVE_INFINITY;
 
 export const STATEMENT_ID_LETTER = "b";

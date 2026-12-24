@@ -86,7 +86,7 @@ export function keptLogFindings(
   paths: readonly string[],
   patch: string | undefined,
 ): Finding[] {
-  // unobservable: with no patch the reader of a patch finds no file either, so both ways answer the same
+  // unobservable: types: with no patch the reader of a patch finds no file either, so both ways answer the same
   const touched = patch === undefined ? [] : recordedLinesTouchedByPatch(patch);
   return [...touched.map(touchedRecordedLineFinding), ...kindsWithoutRecordedLineFindings(kinds, paths)];
 }

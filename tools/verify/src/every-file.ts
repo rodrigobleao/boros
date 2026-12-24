@@ -7,6 +7,11 @@ import {
   releaseNameInTitleFindings,
 } from "./checks/release-names.ts";
 import { suppressionFindings } from "./checks/suppressions.ts";
+import {
+  type FileOfCode,
+  UNOBSERVABLE_LINES_ALLOWED,
+  unobservableLineFindings,
+} from "./checks/unobservable-counts.ts";
 import type { Finding } from "./finding.ts";
 import { isSourcePath, type RepositoryFiles, readTextOfRepositoryFile } from "./repository-files.ts";
 import { withTypeScriptParser } from "./typescript-parser.ts";
@@ -35,10 +40,21 @@ function sourceFindingsOfRepository(repository: RepositoryFiles): Finding[] {
   ];
 }
 
+const CODE_THAT_THE_MUTATION_GATE_READS = ".ts";
+
+const TEST_FILE_ENDING = ".test.ts";
+
+function filesThatTheMutationGateReads(repository: RepositoryFiles): FileOfCode[] {
+  return repository.paths
+    .filter((path) => path.endsWith(CODE_THAT_THE_MUTATION_GATE_READS) && !path.endsWith(TEST_FILE_ENDING))
+    .map((path) => ({ path, text: readTextOfRepositoryFile(repository, path) }));
+}
+
 /** The rules that hold for every file of the repository, swept or not. */
 export function everyFileFindings(repository: RepositoryFiles): Finding[] {
   return [
     ...sourceFindingsOfRepository(repository),
+    ...unobservableLineFindings(filesThatTheMutationGateReads(repository), UNOBSERVABLE_LINES_ALLOWED),
     ...repository.paths.filter(isDocumentPath).flatMap(releaseNameInPathFindings),
     ...repository.paths
       .filter(isDocumentPath)

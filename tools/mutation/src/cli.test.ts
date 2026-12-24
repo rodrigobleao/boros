@@ -92,7 +92,7 @@ describe("the mutation tool, run as a program on a small repository", () => {
       '1. packages/shop/src/price.ts:11 the text "Welcome back," cut to "back,"',
       '2. packages/shop/src/price.ts:15 the text "never called" cut to "called", in code that no test of its package runs',
       '3. packages/shop/src/price.ts:15 the text "never called" cut to "never", in code that no test of its package runs',
-      "For each one, make that change by hand, see the tests of its package still pass, and write the test that fails with it. Code that nothing needs is better removed. Only a line that no test can see go wrong may say so, in a comment of its own right above it: `// unobservable: ` and the reason, which a reviewer reads.",
+      "For each one, make that change by hand, see the tests of its package still pass, and write the test that fails with it. Code that nothing needs is better removed. Only a line that no test can see go wrong may say so, in a comment of its own right above it: `// unobservable: `, the kind of line, and the reason, which a reviewer reads.",
     ]);
   });
 
@@ -107,13 +107,13 @@ describe("the mutation tool, run as a program on a small repository", () => {
   });
 
   it("does not try a line that says no test can see it go wrong, names it, and passes on the rest", () => {
-    const code = `${namesCode(1)}// unobservable: this one is shown to nobody\n${namesCode(2).split("\n")[1]}\n`;
+    const code = `${namesCode(1)}// unobservable: quiet: this one is shown to nobody\n${namesCode(2).split("\n")[1]}\n`;
     const root = names(1, { [PRICE]: code });
     const { status, printed } = mutation(["--root", root, "--patch", patchFor(root)]);
 
     expect(printed.slice(printed.indexOf("Lines that say")).trimEnd().split("\n")).toEqual([
       "Lines that say no test can see them go wrong, and were not tried:",
-      "packages/shop/src/price.ts:3 this one is shown to nobody",
+      "packages/shop/src/price.ts:3 quiet: this one is shown to nobody",
       "",
       "Mutation: 1 wrong change was made to the lines of this change, one at a time, and a test noticed every one. 1 line says that no test can see it go wrong.",
     ]);
@@ -121,13 +121,13 @@ describe("the mutation tool, run as a program on a small repository", () => {
   });
 
   it("says so when every line it could have tried says that no test can see it go wrong", () => {
-    const code = '// unobservable: this name is shown to nobody\nexport const NAME = "shop";\n';
+    const code = '// unobservable: quiet: this name is shown to nobody\nexport const NAME = "shop";\n';
     const root = shop({ [PRICE]: code });
     expect(mutation(["--root", root, "--patch", patchFor(root)])).toEqual({
       status: 0,
       printed: [
         "Lines that say no test can see them go wrong, and were not tried:",
-        "packages/shop/src/price.ts:2 this name is shown to nobody",
+        "packages/shop/src/price.ts:2 quiet: this name is shown to nobody",
         "",
         "Mutation: 0 wrong changes were made to the lines of this change, one at a time, and a test noticed every one. 1 line says that no test can see it go wrong.",
         "",

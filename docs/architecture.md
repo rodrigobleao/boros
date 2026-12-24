@@ -512,7 +512,8 @@ It makes a wrong change to each line that the stream changed, one at a time, in 
 Each wrong change meets the tests of its own package that run its function, and has to make one of them fail.
 
 The work is refused while one wrong change goes unnoticed, and the refusal names the lines and what was done to them.
-A line that no test can see go wrong says so in a comment right above it, `// unobservable:` and the reason.
+A line that no test can see go wrong says so in a comment right above it, `// unobservable:`, the kind of line and the reason.
+The kind is one of five, `quiet`, `encoding`, `duration`, `order` or `fence`, and there is none for a line that only the types need.
 Such a line is not tried and is named in the result.
 A change may excuse one line in ten that way, and whoever reviews it checks the reasons.
 

@@ -75,3 +75,27 @@ describe("a change that offers nothing to try", () => {
     expect(nothing({ codeAdded: 0, codeRemoved: 0, testFiles: 0 })).toBe(none);
   });
 });
+
+describe("lines that say no test can see them go wrong and name no kind", () => {
+  const unkinded = (line: number) => ({ file: "src/types.ts", line, reason: "only the types need it" });
+  const KINDS =
+    "Say which kind of line each is, as `// unobservable: <kind>: <reason>`: quiet, encoding, duration, order, fence. A line that is there for the compiler is none of them: make the type say what is true and delete the line.";
+
+  it("refuse the work, though every wrong change was noticed, and are named with what to do", () => {
+    const verdict = verdictOf(found({ outcomes: noticed(2), lines: 2, unkinded: [unkinded(4)] }));
+    expect(verdict.passes).toBe(false);
+    expect(reportOf(verdict).split("\n")).toEqual([
+      "Lines that say no test can see them go wrong and name no kind of line, and were tried:",
+      "src/types.ts:4 only the types need it",
+      "",
+      "Mutation: 2 wrong changes were made to the lines of this change, one at a time, and a test noticed every one.",
+      `The work is refused: 1 line says that no test can see the line below go wrong, and not which kind of line that is. ${KINDS}`,
+    ]);
+    const two = reportOf(
+      verdictOf(found({ outcomes: noticed(2), lines: 2, unkinded: [unkinded(4), unkinded(9)] })),
+    );
+    expect(two.split("\n").at(-1)).toBe(
+      `The work is refused: 2 lines say that no test can see the line below go wrong, and not which kind of line that is. ${KINDS}`,
+    );
+  });
+});

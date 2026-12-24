@@ -32,8 +32,8 @@ copy of the files and no history. And nothing made wrong changes on purpose.
   that run its function. Which ones do is found by running each test file once on marked code.
 - **Every wrong change has to be noticed.** There is no share that may escape: the line that escaped in
   the server was one of three in fifty-one, and a rule that asks for four in five lets it through. A
-  line that no test can see go wrong says so in a comment right above it, `// unobservable:` and the
-  reason. Such lines are named in the result, a reviewer is told to check them, and a change may
+  line that no test can see go wrong says so in a comment right above it, `// unobservable:`, its kind
+  and the reason. Such lines are named in the result, a reviewer is told to check them, and a change may
   excuse one line in ten.
 - **The tool is written here and not taken from a library.** The one that everybody uses has no way to
   leave out a statement, an argument or a field, which is what escaped, and takes no new kinds of

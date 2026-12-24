@@ -48,7 +48,7 @@ function environment(): Record<string, string> {
  * last, so that no variable of the project can point the command somewhere else.
  */
 function changeOf(request: GateRequest): Record<string, string> {
-  // unobservable: a variable that holds nothing is not handed to a program, so both ways are the same to it
+  // unobservable: types: a variable that holds nothing is not handed to a program, so both ways are the same to it
   return request.patch === undefined ? {} : { [PATCH_VARIABLE]: request.patch };
 }
 

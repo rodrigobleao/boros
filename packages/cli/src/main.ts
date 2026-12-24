@@ -279,7 +279,7 @@ async function main(): Promise<number> {
   try {
     return await carryOut({ asked, project, opening });
   } finally {
-    // unobservable: the process ends right after, and Node then closes the database itself; it is closed here so that a store that is not a file is left in order too.
+    // unobservable: fence: the process ends right after, and Node then closes the database itself; it is closed here so that a store that is not a file is left in order too.
     await opening.close();
   }
 }

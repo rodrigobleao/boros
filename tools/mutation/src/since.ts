@@ -6,7 +6,7 @@ import { join } from "node:path";
 /** The most that git may print: a change of this size is no change to try line by line. */
 const GIT_OUTPUT_BYTES = 100_000_000;
 
-// unobservable: the folder is gone before this answers, so its name is seen by nobody
+// unobservable: quiet: the folder is gone before this answers, so its name is seen by nobody
 const TEMP_PREFIX = "boros-mutation-index-";
 
 /**
@@ -40,7 +40,7 @@ export function patchSince(root: string, since: string): string {
     const fork = git(root, ["merge-base", "HEAD", since]).trim();
     git(root, ["read-tree", "HEAD"], env);
     git(root, ["add", "--all"], env);
-    // unobservable: the index of its own holds all that the folder holds, so the patch from the folder is the same one
+    // unobservable: fence: the index of its own holds all that the folder holds, so the patch from the folder is the same one
     return git(root, ["diff", "--cached", ...PLAIN, LINE_BY_LINE, fork], env);
   } finally {
     rmSync(home, { recursive: true, force: true });

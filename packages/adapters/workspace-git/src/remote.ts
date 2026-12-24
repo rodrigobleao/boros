@@ -26,7 +26,7 @@ const READ_PREFIX = "refs/boros/remote/";
  * A network that fails for a moment is back in seconds, and two more tries tell that from a remote
  * that will not answer.
  */
-// unobservable: a test would wait six seconds to see these waits, and every test brings its own
+// unobservable: duration: a test would wait six seconds to see these waits, and every test brings its own
 export const REMOTE_RETRIES: Retries = { pausesMs: [1_000, 5_000], pause: (ms) => sleep(ms) };
 
 /** The remote of a project, when it has one. Its branch has the name of the trunk unless the project says another. */
@@ -68,7 +68,7 @@ export function reachOf(machine: Readonly<Record<string, string | undefined>>): 
 /** Runs a git that works with the remote of a project. */
 function reaching(repository: string, remote: Remote, args: readonly string[]): Promise<GitResult> {
   const settings = credentialSettings(remote);
-  // unobservable: a test would wait ten minutes to see the longer time
+  // unobservable: duration: a test would wait ten minutes to see the longer time
   return git(repository, [...settings, ...args], undefined, reachOf(process.env), REMOTE_TIMEOUT_MS);
 }
 
@@ -101,7 +101,7 @@ export function publish(repository: string, commit: string, remote: Remote): Pro
   const where = `${commit}:${branchRef(remote.branch)}`;
   return reaching(repository, remote, [
     "push",
-    // unobservable: without it git still fails on such an address, since nothing is left to push to
+    // unobservable: fence: without it git still fails on such an address, since nothing is left to push to
     "--",
     remote.url,
     where,
@@ -116,7 +116,7 @@ export function replace(repository: string, commit: string, remote: Remote): Pro
   const where = `+${commit}:${branchRef(remote.branch)}`;
   return reaching(repository, remote, [
     "push",
-    // unobservable: without it git still fails on such an address, since nothing is left to push to
+    // unobservable: fence: without it git still fails on such an address, since nothing is left to push to
     "--",
     remote.url,
     where,
@@ -127,7 +127,7 @@ export function replace(repository: string, commit: string, remote: Remote): Pro
 export function withdraw(repository: string, remote: Remote): Promise<GitResult> {
   return reaching(repository, remote, [
     "push",
-    // unobservable: without it git still fails on such an address, since nothing is left to push to
+    // unobservable: fence: without it git still fails on such an address, since nothing is left to push to
     "--",
     remote.url,
     `:${branchRef(remote.branch)}`,

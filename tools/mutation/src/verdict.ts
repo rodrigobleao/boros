@@ -6,6 +6,7 @@ import {
   MIN_UNOBSERVABLE_LINES,
   PERCENT,
 } from "./constants.ts";
+import { KINDS } from "./marks.ts";
 import type { Touched } from "./offer.ts";
 import type { Failing, Outcome } from "./outcome.ts";
 
@@ -18,6 +19,8 @@ export type Found = {
   /** The test files that fail with the code as it is. */
   readonly failing: readonly Failing[];
   readonly excused: readonly Excused[];
+  /** The lines that say no test can see them go wrong and name no kind of line: they excuse nothing. */
+  readonly unkinded: readonly Excused[];
   /** How many lines of the change offer a wrong change, the excused ones among them. */
   readonly lines: number;
   /** How many wrong changes the change offered beyond the ones that were tried. */
@@ -51,7 +54,11 @@ const NOTICED = new Set(["noticed", "timed out"]);
 export function verdictOf(found: Found): Verdict {
   const unnoticed = found.outcomes.filter((outcome) => !NOTICED.has(outcome.result));
   const mayBeExcused = excusable(found.lines);
-  const passes = unnoticed.length === 0 && found.excused.length <= mayBeExcused && found.notTried === 0;
+  const passes =
+    unnoticed.length === 0 &&
+    found.excused.length <= mayBeExcused &&
+    found.notTried === 0 &&
+    found.unkinded.length === 0;
   return { ...found, unnoticed, mayBeExcused, passes };
 }
 
@@ -115,7 +122,10 @@ const NOTHING_TO_TRY = "Mutation: the change has no line of code to make a wrong
 const FIRST_OF_THEM = "The first of them:";
 
 const WHAT_TO_DO =
-  "For each one, make that change by hand, see the tests of its package still pass, and write the test that fails with it. Code that nothing needs is better removed. Only a line that no test can see go wrong may say so, in a comment of its own right above it: `// unobservable: ` and the reason, which a reviewer reads.";
+  "For each one, make that change by hand, see the tests of its package still pass, and write the test that fails with it. Code that nothing needs is better removed. Only a line that no test can see go wrong may say so, in a comment of its own right above it: `// unobservable: `, the kind of line, and the reason, which a reviewer reads.";
+
+/** What the kinds of line are, and why the types have none, for a line that names no kind. */
+const KINDS_TO_NAME = `Say which kind of line each is, as \`// unobservable: <kind>: <reason>\`: ${KINDS.join(", ")}. A line that is there for the compiler is none of them: make the type say what is true and delete the line.`;
 
 /** That lines say of themselves that no test can see them go wrong, in the words for one line or for more. */
 function saidOfThemselves(lines: number): string {
@@ -163,6 +173,15 @@ function unheldFiles({ unheld }: Verdict): string[] {
   ];
 }
 
+/** Why the work is refused for the lines that name no kind, when there are some. */
+function withoutKind({ unkinded }: Verdict): string[] {
+  if (unkinded.length === 0) return [];
+  const lines = unkinded.length === 1 ? "1 line says" : `${unkinded.length} lines say`;
+  return [
+    `The work is refused: ${lines} that no test can see the line below go wrong, and not which kind of line that is. ${KINDS_TO_NAME}`,
+  ];
+}
+
 /** Why the work is refused for what it excuses, when it excuses more than it may. */
 function tooManyExcused(verdict: Verdict): string[] {
   const { excused, mayBeExcused } = verdict;
@@ -187,7 +206,7 @@ function leftOut({ failing }: Verdict): string[] {
  */
 function closingOf(verdict: Verdict): string {
   const { unnoticed } = verdict;
-  const refused = [...leftUntried(verdict), ...tooManyExcused(verdict)];
+  const refused = [...leftUntried(verdict), ...tooManyExcused(verdict), ...withoutKind(verdict)];
   const first = [headline(verdict), ...outOfTime(verdict), ...leftOut(verdict), ...unheldFiles(verdict)];
   if (unnoticed.length === 0) return [...first, ...refused].join("\n");
   const fixed = [
@@ -234,6 +253,10 @@ export function reportOf(verdict: Verdict): string {
     ...section(
       "Lines that say no test can see them go wrong, and were not tried:",
       verdict.excused.map(({ file, line, reason }) => `${file}:${line} ${reason}`),
+    ),
+    ...section(
+      "Lines that say no test can see them go wrong and name no kind of line, and were tried:",
+      verdict.unkinded.map(({ file, line, reason }) => `${file}:${line} ${reason}`),
     ),
     ...section("Every wrong change that no test noticed:", verdict.unnoticed.map(shownOf)),
   ];

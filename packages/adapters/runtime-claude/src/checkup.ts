@@ -33,7 +33,7 @@ const NAME = "runtime claude";
  * Claude Code says who is signed in within a second or two. One that says nothing for this long is
  * taken for one that did not start: a look that waits for ever tells nobody anything.
  */
-// unobservable: a test would wait half a minute to see how long this is
+// unobservable: duration: a test would wait half a minute to see how long this is
 const ANSWER_TIMEOUT_MS = 30 * MS_PER_SECOND;
 
 const NO_ANSWER = "Claude Code said nothing for as long as a look waits for it.";

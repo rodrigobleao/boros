@@ -268,7 +268,7 @@ export function refusalsNotRepeated(history: readonly StoredEvent[]): readonly S
 export function stoppedOf(history: readonly StoredEvent[]): Stopped | undefined {
   const state = stateOf(history);
   const last = history.at(-1);
-  // unobservable: only the types need it, since a stream that is not stopped has no reason to judge
+  // unobservable: types: only the types need it, since a stream that is not stopped has no reason to judge
   if (state.status !== "parked" || !last) return undefined;
   return { reason: state.reason, at: last.meta.occurredAt, revisits: revisitsSinceProgress(history) };
 }

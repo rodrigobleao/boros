@@ -26,7 +26,7 @@ export type Integration = {
 async function inTheTrunk(at: Integration, commit: CommitId): Promise<IntegrationOutcome> {
   await release(at.repository, at.leftovers);
   // What the stream offered to the checks at the remote goes too. It may never have offered anything.
-  // unobservable: only the types need it, since nothing waits for the answer of a remote that is not there
+  // unobservable: types: only the types need it, since nothing waits for the answer of a remote that is not there
   if (at.remote) await withdraw(at.repository, { ...at.remote, branch: offeredBranch(at.stream) });
   return { kind: "merged", commit };
 }
@@ -45,7 +45,7 @@ async function advance(at: Integration, head: CommitId, trunk: string): Promise<
   const { repository, remote } = at;
   const trunkRef = branchRef(at.trunk);
   // Moves the trunk only if it is still where it was read. Otherwise someone else got in first.
-  // unobservable: only another process moves the trunk between the reading and this line
+  // unobservable: fence: only another process moves the trunk between the reading and this line
   if (!remote) return (await git(repository, ["update-ref", trunkRef, head, trunk])).ok;
   const sent = await publish(repository, head, remote);
   if (!sent.ok) {

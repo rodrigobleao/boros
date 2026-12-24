@@ -56,7 +56,7 @@ const EVERY_ONE =
   "Mutation: 2 wrong changes were made to the lines of this change, one at a time, and a test noticed every one.";
 
 const WHAT_TO_DO =
-  "For each one, make that change by hand, see the tests of its package still pass, and write the test that fails with it. Code that nothing needs is better removed. Only a line that no test can see go wrong may say so, in a comment of its own right above it: `// unobservable: ` and the reason, which a reviewer reads.";
+  "For each one, make that change by hand, see the tests of its package still pass, and write the test that fails with it. Code that nothing needs is better removed. Only a line that no test can see go wrong may say so, in a comment of its own right above it: `// unobservable: `, the kind of line, and the reason, which a reviewer reads.";
 
 /** How the tool closes when the second name of a file of two went unnoticed. */
 function refusedAt(file: string): string[] {

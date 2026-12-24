@@ -10,6 +10,7 @@ import {
 import { clipTo } from "./ask-runtime.ts";
 import { type Asker, recordRequest } from "./front.ts";
 import { autonomyNamed } from "./history.ts";
+import { MAX_INTENT_CHARS } from "./interview-answer.ts";
 import { logOf } from "./log.ts";
 import type { Application, WorkTransaction } from "./ports.ts";
 import type { ProjectConfig } from "./project.ts";
@@ -80,9 +81,6 @@ const AFTER_TITLE = "\n\n";
 
 /** How a line ends in what a page of the web sends: a return and a new line. An intent keeps the second. */
 const RETURN_AND_NEW_LINE = "\r\n";
-
-// unobservable: the kernel always says how long an intent may be, so no test finds this value missing
-const MAX_INTENT_CHARS = IntentSchema.maxLength ?? Number.POSITIVE_INFINITY;
 
 /**
  * The intent of a request: its title, a blank line and the rest, as far as an intent goes. What
