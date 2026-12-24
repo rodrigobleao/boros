@@ -17,7 +17,11 @@ import {
 import { documentFindings } from "./documents.ts";
 import { everyFileFindings } from "./every-file.ts";
 import { describeFinding, type Finding } from "./finding.ts";
-import { workflowFindingsOfRepository } from "./forge-guards.ts";
+import {
+  dependencyFindingsOfRepository,
+  threatModelProofFindingsOfRepository,
+  workflowFindingsOfRepository,
+} from "./forge-guards.ts";
 import { listMessagesOfCommitsOfHead } from "./git-commits.ts";
 import { listPathsGitDoesNotIgnore } from "./git-paths.ts";
 import { languageFindings } from "./language.ts";
@@ -56,6 +60,8 @@ function collectFindings(prefixesReadAsIfSwept: readonly string[]): Finding[] {
     ...documentFindings(repository),
     ...languageFindings(repository, listMessagesOfCommitsOfHead(repository.root)),
     ...workflowFindingsOfRepository(repository),
+    ...dependencyFindingsOfRepository(repository),
+    ...threatModelProofFindingsOfRepository(repository),
   ];
 }
 

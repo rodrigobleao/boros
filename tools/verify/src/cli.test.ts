@@ -47,6 +47,7 @@ const TEXT_OF_EACH_FIXTURE_PATH: Record<string, string> = {
   ...TEXT_OF_EACH_LINT_RULE_FILE,
   "packages/kernel/src/commented.ts": "// a comment in code that was not swept\nexport const three = 3;\n",
   "packages/kernel/package.json": JSON.stringify({ name: "@boros/kernel", dependencies: { zod: "4.6.7" } }),
+  "pnpm-workspace.yaml": "minimumReleaseAge: 1440\nallowBuilds: {}\n",
   "packages/kernel/src/ids.test.ts":
     "export const one = 1;\n// @ts-expect-error\nexport const two: number = 'two';\n",
 };
@@ -210,5 +211,21 @@ describe("the command of the repository rules", () => {
 
     expect(rules.stdout).toBe("Repository rules: 2 broken.\n");
     expect(rules.stderr).toContain(".github/workflows/one.yml  boros/workflow-pin\n");
+  });
+
+  it("refuses a dependency asked for by a range, and a proof of the threat model that is not there", () => {
+    const repositoryRoot = makeFixtureRepository();
+    writeFileSync(join(repositoryRoot, "package.json"), JSON.stringify({ dependencies: { zod: "^4.6.7" } }));
+    writeFileSync(
+      join(repositoryRoot, "docs/threat-model.md"),
+      "| #   | Proof          |\n| --- | -------------- |\n| 1   | `gone.test.ts` |\n",
+    );
+
+    const rules = runRulesIn(repositoryRoot);
+
+    expect(rules.stdout).toBe("Repository rules: 4 broken.\n");
+    expect(rules.stderr).toContain("package.json  boros/dependencies-exact\n");
+    expect(rules.stderr).toContain("docs/threat-model.md:3  boros/threat-model-proof\n");
+    expect(rules.stderr).toContain("docs/threat-model.md:3  boros/doc-test\n");
   });
 });
