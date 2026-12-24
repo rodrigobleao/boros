@@ -14,6 +14,11 @@ export const ServiceSchema = z.object({
   /** When this boros began to serve, and the instant of this answer, both by the clock of boros. */
   servingSince: InstantSchema,
   at: InstantSchema,
+  /**
+   * How many milliseconds before `at` the last pass of the work ended: a number that keeps growing
+   * says the work stopped making passes, even while the API answers. Left out until a pass has ended.
+   */
+  lastPassEndedMsAgo: count.optional(),
   /** How many projects it works on. */
   projects: count,
   /** How many of their streams are under way, neither in the trunk nor parked. */
@@ -28,12 +33,14 @@ export type Service = z.infer<typeof ServiceSchema>;
 
 /**
  * What only an entry point knows of the boros it is: the version of its code, the commit when it
- * could tell, and when it began to serve.
+ * could tell, when it began to serve, and when the last pass of its work ended, read anew for each answer.
  */
 export type Running = {
   readonly version: string;
   readonly commit?: string | undefined;
   readonly since: Instant;
+  /** When the last pass of the work ended. Nothing before the first one did, or when nobody watches the work. */
+  readonly lastPassEndedAt?: Instant | undefined;
 };
 
 /** How the work of a project stands: how many streams are under way, and how many reached the trunk lately. */
@@ -70,11 +77,15 @@ export async function serviceOf(
     underWay += standing.underWay;
     merged += standing.merged;
   }
+  const at = app.clock.now();
+  const ended = running.lastPassEndedAt;
   return ServiceSchema.parse({
     version: running.version,
     commit: running.commit,
     servingSince: running.since,
-    at: app.clock.now(),
+    at,
+    // Left out, not made up, until a pass has ended; and a clock set back does not make one end after the answer.
+    ...(ended === undefined ? {} : { lastPassEndedMsAgo: Math.max(0, at - ended) }),
     projects: projects.length,
     underWay,
     merged,

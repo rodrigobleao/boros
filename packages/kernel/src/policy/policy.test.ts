@@ -12,6 +12,7 @@ describe("the policy", () => {
     expect(PolicySchema.parse({ routes })).toEqual({
       maxAttemptsPerStep: 2,
       maxConcurrentStreams: 2,
+      longestPassMinutes: 60,
       routes: { ...routes, compete: [] },
       budget: { runUsd: 10, streamUsd: 50, runMinutes: 30 },
       quota: { retryMinutes: 10, longestHoldMinutes: 60 },
@@ -32,6 +33,9 @@ describe("the policy", () => {
     refuses({ maxAttemptsPerStep: 6 });
     refuses({ maxConcurrentStreams: 17 });
     refuses({ maxConcurrentStreams: 1.5 });
+    refuses({ longestPassMinutes: -1 });
+    refuses({ longestPassMinutes: 1_441 });
+    refuses({ longestPassMinutes: 1.5 });
     refuses({ budget: { runUsd: 0 } });
     refuses({ budget: { streamUsd: 1_001 } });
     refuses({ budget: { runMinutes: 0 } });
@@ -86,6 +90,8 @@ describe("the policy", () => {
     accepts({ maxAttemptsPerStep: 1, maxConcurrentStreams: 16 });
     accepts({ maxAttemptsPerStep: 5, maxConcurrentStreams: 1 });
     accepts({ budget: { runUsd: 0.05, streamUsd: 1_000, runMinutes: 240 } });
+    accepts({ longestPassMinutes: 0 });
+    accepts({ longestPassMinutes: 1_440 });
     accepts({ quota: { longestHoldMinutes: 1 } });
     accepts({ quota: { longestHoldMinutes: 1_440 } });
     accepts({ gates: { rerunsOnFailure: 0 } });
