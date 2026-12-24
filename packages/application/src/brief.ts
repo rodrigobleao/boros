@@ -12,6 +12,8 @@ export type BriefInput = {
   readonly gates: readonly GateSpec[];
   /** The commands that make the workspace ready, which run before the run and before the checks. */
   readonly setup?: readonly GateSpec[] | undefined;
+  /** The files that a program makes, which a clash with the trunk takes as the trunk has them. */
+  readonly generated?: readonly string[] | undefined;
   /** How to work on a step here: the text of the `implement` skill. */
   readonly guidance: string;
   readonly continues?: Continuation | undefined;
@@ -86,6 +88,27 @@ const SETTLE_EACH = [
   "The work is in this folder, put on top of the trunk as it is now. Where both changed the same lines, the file holds both versions, between lines that start with <<<<<<<, ======= and >>>>>>>.",
   "Make each of those files right: keep what the trunk did and what this request asks for, and leave none of those lines behind. Then make the checks pass.",
 ].join("\n");
+
+/**
+ * What an agent is told of the files that a program makes, when work clashed with the trunk: they
+ * hold no marks to settle, and the command that makes them is run again if the dependencies changed.
+ * Nothing when the project names none.
+ */
+function generatedTold(generated: readonly string[], setup: readonly GateSpec[]): string {
+  if (generated.length === 0) return "";
+  const files = generated.map((path) => `\`${path}\``).join(", ");
+  const taken = `These files are made by a program: ${files}. Where this work and the trunk both changed one of them, it was taken as the trunk has it, with no marks to settle.`;
+  const again =
+    setup.length === 0
+      ? ["It is made again by running the command that makes it."]
+      : ["It is made again by running the command that makes it, one of these:", ...commandsOf(setup)];
+  return [taken, ...again, "Run that command if your step changed the dependencies."].join("\n");
+}
+
+/** What an agent does with work that clashed with the trunk, with what the project's programs make. */
+function settleOf(generated: readonly string[], setup: readonly GateSpec[]): string {
+  return [SETTLE_EACH, generatedTold(generated, setup)].filter((part) => part.length > 0).join("\n");
+}
 
 /**
  * What happened to work that was put on top of a trunk that moved under it, with no clash of lines,
@@ -168,8 +191,11 @@ export function diagnosisTold(diagnosis: Diagnosis | undefined): string {
   ].join("\n");
 }
 
-/** What the last run got back, told to an agent that does not remember it. */
-function refusedHere(feedback: Feedback): string {
+/**
+ * What the last run got back, told to an agent that does not remember it. `settle` is what to do with
+ * work that clashed with the trunk.
+ */
+function refusedHere(feedback: Feedback, settle: string): string {
   switch (feedback.kind) {
     case "run_failed":
       return `An earlier run of this step stopped and said: ${feedback.why}\nIts work, if any, is in this folder.`;
@@ -186,14 +212,14 @@ function refusedHere(feedback: Feedback): string {
         FIX_EACH,
       ].join("\n");
     case "conflict":
-      return `The work of this request was done, checked and read, and then the trunk took other work that changed the same lines.\n${SETTLE_EACH}`;
+      return `The work of this request was done, checked and read, and then the trunk took other work that changed the same lines.\n${settle}`;
     case "broken_after_rebase":
       return `${brokenOnTop(feedback, "The work")}\n${PASS_ON_TOP}`;
   }
 }
 
 /** The same, told to the agent that did the work and still has it in mind. */
-function refused(feedback: Feedback): string {
+function refused(feedback: Feedback, settle: string): string {
   switch (feedback.kind) {
     case "run_failed":
       return `Your last run stopped and said: ${feedback.why}\nGo on with the step.`;
@@ -206,7 +232,7 @@ function refused(feedback: Feedback): string {
     case "review_rejected":
       return ["A review of your work found these problems:", listed(feedback.findings), FIX_EACH].join("\n");
     case "conflict":
-      return `The trunk took other work that changed the same lines as yours.\n${SETTLE_EACH}`;
+      return `The trunk took other work that changed the same lines as yours.\n${settle}`;
     case "broken_after_rebase":
       return `${brokenOnTop(feedback, "Your work")}\n${PASS_ON_TOP}`;
   }
@@ -216,13 +242,13 @@ function refused(feedback: Feedback): string {
  * What came of the runs before, in the words that fit where their work is: in this folder, or put
  * aside. A run that starts the step again is told that it does, also when it is told no failure.
  */
-function lastRun({ feedback, clean }: Continuation): string {
-  if (!clean) return feedback ? refusedHere(feedback) : "";
+function lastRun({ feedback, clean }: Continuation, settle: string): string {
+  if (!clean) return feedback ? refusedHere(feedback, settle) : "";
   return `${feedback ? failureTold(feedback) : TRIED}\n${PUT_ASIDE}`;
 }
 
-function earlierRun(continues: Continuation): string {
-  const parts = [lastRun(continues), continues.interrupted ? CUT_SHORT_HERE : ""];
+function earlierRun(continues: Continuation, settle: string): string {
+  const parts = [lastRun(continues, settle), continues.interrupted ? CUT_SHORT_HERE : ""];
   return parts.filter((part) => part.length > 0).join("\n\n");
 }
 
@@ -230,10 +256,10 @@ function earlierRun(continues: Continuation): string {
  * An agent that was cut short already heard the feedback, so it only needs to go on. One that
  * starts clean has no session to go on in: it did not do the work that the feedback speaks of.
  */
-function followUpOf(continues: Continuation): string | undefined {
+function followUpOf(continues: Continuation, settle: string): string | undefined {
   if (continues.interrupted) return `${CUT_SHORT}\n\n${REPORT}`;
   if (continues.clean) return undefined;
-  return continues.feedback ? `${refused(continues.feedback)}\n\n${REPORT}` : undefined;
+  return continues.feedback ? `${refused(continues.feedback, settle)}\n\n${REPORT}` : undefined;
 }
 
 /**
@@ -243,6 +269,7 @@ function followUpOf(continues: Continuation): string | undefined {
 export function briefOf(input: BriefInput): Brief {
   const { intent, step, steps, title, instructions, gates, setup, guidance, continues, diagnosis } = input;
   const refusals = refusalsTold(input.refusals ?? [], continues?.feedback);
+  const settle = settleOf(input.generated ?? [], setup ?? []);
   const opening = [
     FRAME,
     `The goal of the whole work:\n${intent}`,
@@ -250,13 +277,13 @@ export function briefOf(input: BriefInput): Brief {
     checksOf(gates),
     setupOf(setup ?? []),
     guidance.trim(),
-    ...(continues ? [earlierRun(continues)] : []),
+    ...(continues ? [earlierRun(continues, settle)] : []),
     refusals,
     diagnosisTold(diagnosis),
     REPORT,
   ]
     .filter((part) => part.length > 0)
     .join("\n\n");
-  const followUp = continues ? followUpOf(continues) : undefined;
+  const followUp = continues ? followUpOf(continues, settle) : undefined;
   return followUp === undefined ? { opening } : { opening, followUp };
 }

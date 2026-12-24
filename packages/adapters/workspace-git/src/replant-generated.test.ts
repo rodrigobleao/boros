@@ -117,6 +117,22 @@ describe("a file that a program makes, when the work of a stream is put on top o
     expect(await workspaces.marksLeft(project, second)).toEqual([]);
   });
 
+  it("is not in the folder, and stops nothing, when the stream and the trunk renamed it to different places", async () => {
+    await refused(
+      { [LOCK]: undefined, "trunk-lock.yaml": LOCKED },
+      { [LOCK]: undefined, "stream-lock.yaml": LOCKED },
+    );
+    const { path } = await workspaces.replant(project, second);
+
+    expect(existsSync(join(path, LOCK))).toBe(false);
+    expect(readFileSync(join(path, "trunk-lock.yaml"), "utf8")).toBe(LOCKED);
+    expect(await gitOutput(path, ["ls-files", "--unmerged"])).toBe("");
+    // A record was written, so the replanting ended and is not begun again.
+    const once = await stateOf(path);
+    await workspaces.reopen(project, second);
+    expect(await stateOf(path)).toEqual(once);
+  });
+
   it("keeps what git put together when it did not clash", async () => {
     await refused(
       { "prices.txt": "12\n", [LOCK]: "lock: 2\nleft: 1\nmiddle: 1\nright: 1\n" },

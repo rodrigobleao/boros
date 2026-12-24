@@ -1,10 +1,17 @@
 import { PolicySchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import type { MarkLeft } from "./ports.ts";
+import { ProjectConfigSchema } from "./project.ts";
 import { runUntilIdle } from "./run.ts";
 import { sequentialIds } from "./testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "./testing/deaths.ts";
-import { FakeWorld, TEST_POLICY, type TestApplication, testApplication } from "./testing/fakes.ts";
+import {
+  FakeWorld,
+  TEST_POLICY,
+  TEST_PROJECT,
+  type TestApplication,
+  testApplication,
+} from "./testing/fakes.ts";
 import { MemoryStore } from "./testing/memory-store.ts";
 import { historyOf, oneStep, plan, statusOf, stream } from "./testing/requests.ts";
 
@@ -43,6 +50,23 @@ describe("a stream that the trunk refused because other work changed the same li
     expect(told).toContain("between lines that start with <<<<<<<, ======= and >>>>>>>");
     expect(told).toContain("leave none of those lines behind");
     expect(again?.attempt).toBe(2);
+  });
+
+  it("tells the agent which files that a program makes were taken from the trunk, and the command that makes them", async () => {
+    const project = ProjectConfigSchema.parse({
+      ...TEST_PROJECT,
+      setup: [{ name: "install", command: ["pnpm", "install"] }],
+      generated: ["pnpm-lock.yaml"],
+    });
+    const app = testApplication({ project });
+    clashOnce(app.world);
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+    const [, again] = app.world.requests.filter((request) => request.purpose === "implement");
+    const told = `${again?.brief.opening ?? ""}\n${again?.brief.followUp ?? ""}`;
+
+    expect(told).toContain("These files are made by a program: `pnpm-lock.yaml`.");
+    expect(told).toContain("one of these:\n- install: `pnpm install`");
   });
 
   it("stops and says why when its step has no attempt left", async () => {

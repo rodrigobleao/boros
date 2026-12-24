@@ -36,8 +36,9 @@ async function trunkTaken(checkout: Bound, paths: readonly string[]): Promise<vo
       // Git takes the path as it is here, and not as a pattern: such a file may hold any character.
       await outputInside(checkout, ["checkout-index", "--force", `--stage=${TRUNK_STAGE}`, "--", path]);
     } else {
-      // Git leaves the version of the stream in the folder when the trunk has none: there is a file.
-      await rm(join(checkout.workTree, path));
+      // Git leaves the version of the stream in the folder when the trunk has none, or no file at all
+      // when both renamed it to different places, which leaves only the version they started from.
+      await rm(join(checkout.workTree, path), { force: true });
     }
   }
 }

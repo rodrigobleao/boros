@@ -1,3 +1,4 @@
+import type { Feedback } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { type BriefInput, briefOf } from "./brief.ts";
 import { GateSpecSchema } from "./project.ts";
@@ -70,12 +71,69 @@ describe("the brief of a run", () => {
     const { opening, followUp } = briefOf({ ...step, continues: { interrupted: false, feedback } });
 
     expect(opening).toContain(
-      `The work of this request was done, checked and read, and then the trunk took other work that changed the same lines.\n${settle}\n`,
+      `The work of this request was done, checked and read, and then the trunk took other work that changed the same lines.\n${settle}\n\nEnd with your report`,
     );
     expect(
       followUp?.startsWith(`The trunk took other work that changed the same lines as yours.\n${settle}\n\n`),
     ).toBe(true);
     expect(followUp).toContain("End with your report");
+    // A project that names no file that a program makes is told nothing of them.
+    expect(briefOf({ ...step, generated: [], continues: { interrupted: false, feedback } })).toEqual({
+      opening,
+      followUp,
+    });
+  });
+
+  it("tells an agent of a clash which files a program makes were taken from the trunk, and how to make them again", async () => {
+    const setup = [GateSpecSchema.parse({ name: "install", command: ["pnpm", "install", "--offline"] })];
+    const generated = ["pnpm-lock.yaml", "web/package-lock.json"];
+    const feedback = { kind: "conflict" } as const;
+    const { opening, followUp } = briefOf({
+      ...step,
+      setup,
+      generated,
+      continues: { interrupted: false, feedback },
+    });
+    const made = [
+      "These files are made by a program: `pnpm-lock.yaml`, `web/package-lock.json`. Where this work and the trunk both changed one of them, it was taken as the trunk has it, with no marks to settle.",
+      "It is made again by running the command that makes it, one of these:",
+      "- install: `pnpm install --offline`",
+      "Run that command if your step changed the dependencies.",
+    ].join("\n");
+
+    // After what to do with the marks, both for a fresh agent and for the one that goes on.
+    expect(opening).toContain(`Then make the checks pass.\n${made}\n\nEnd with your report`);
+    expect(followUp).toContain(`Then make the checks pass.\n${made}\n\nEnd with your report`);
+    expect(followUp?.startsWith("The trunk took other work that changed the same lines as yours.")).toBe(
+      true,
+    );
+  });
+
+  it("tells an agent of a clash to make the files again when the project has no setup to name", async () => {
+    const feedback = { kind: "conflict" } as const;
+    const { followUp } = briefOf({
+      ...step,
+      generated: ["pnpm-lock.yaml"],
+      continues: { interrupted: false, feedback },
+    });
+    expect(followUp).toContain(
+      "with no marks to settle.\nIt is made again by running the command that makes it.\nRun that command if your step changed the dependencies.\n\nEnd with your report",
+    );
+  });
+
+  it("tells nothing of the files a program makes when the feedback is not a clash", async () => {
+    const generated = ["pnpm-lock.yaml"];
+    const feedbacks = [
+      { kind: "run_failed", why: "The schema file is missing." },
+      { kind: "gate_failed", gate: "tests", detail: "expected 2, got 3" },
+      { kind: "review_rejected", findings: [] },
+      { kind: "broken_after_rebase", gate: "tests", detail: "search.test.ts: 1 failed" },
+    ] satisfies Feedback[];
+    for (const feedback of feedbacks) {
+      const continues = { interrupted: false, feedback };
+      expect(briefOf({ ...step, generated, continues })).toEqual(briefOf({ ...step, continues }));
+      expect(briefOf({ ...step, generated, continues }).opening).not.toContain("pnpm-lock.yaml");
+    }
   });
 
   it("tells an agent, word for word, that the trunk moved under the work and which check refused it on top", async () => {
@@ -113,6 +171,11 @@ describe("the brief of a run", () => {
       "Leave your changes uncommitted.\n\nAn earlier run of this step was cut short.",
     );
     expect(followUp).toMatch(/^You were cut short\. Go on with the step from where you stopped\./);
+  });
+
+  it("has nothing to tell the agent that goes on when its last run was neither refused nor cut short", async () => {
+    const brief = briefOf({ ...step, continues: { interrupted: false }, generated: ["pnpm-lock.yaml"] });
+    expect(brief).toEqual(briefOf(step));
   });
 
   it("gives a new agent both facts when a refused run was repeated and cut short", async () => {

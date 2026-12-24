@@ -101,6 +101,7 @@ async function requestOf(
     instructions,
     gates: project.gates,
     setup: project.setup,
+    generated: project.generated,
     guidance: app.skills.implement,
     continues,
     diagnosis,
