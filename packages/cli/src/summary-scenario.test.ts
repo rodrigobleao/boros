@@ -84,13 +84,13 @@ describe("the summary of a project, asked of the command line", () => {
   );
 
   it(
-    "answers how it is used when the number of days is none that makes sense",
+    "says in one sentence, and with no usage, that the number of days is none that makes sense",
     () => {
       for (const days of ["0", "-1", "soon", "0.5"]) {
         const asked = boros("summary", `--days=${days}`, ...withProject);
         expect(asked.status, days).toBe(EXIT_USAGE);
         expect(asked.stdout).toBe("");
-        expect(asked.stderr.split("\n")[0], days).toBe(`boros: days: ${REPORT_DAYS_RULE}`);
+        expect(asked.stderr, days).toBe(`boros: days: ${REPORT_DAYS_RULE}\n`);
       }
     },
     TIMEOUT_MS,

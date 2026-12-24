@@ -80,13 +80,14 @@ export function onResume(state: StreamState, policy: Policy): Decision {
 /**
  * The commit of a stream that ended above what its request lets in may enter the trunk, once
  * whoever answers for the work says so. When the command names a commit, it has to be that one:
- * nobody lets in a change other than the one they looked at.
+ * nobody lets in a change other than the one they looked at. A beginning of its id is enough: it is
+ * compared with that one commit only, and the event names the whole id.
  */
 export function onAuthorize(state: StreamState, command: CommandOf<"AuthorizeStream">): Decision {
   if (state.status !== "parked" || state.reason !== "needs_authorization" || !("head" in state.at)) {
     return reject(state, "unexpected_command");
   }
   const { head } = state.at;
-  if (command.head !== undefined && command.head !== head) return reject(state, "another_commit");
+  if (command.head !== undefined && !head.startsWith(command.head)) return reject(state, "another_commit");
   return accept([{ type: "StreamAuthorized", head }]);
 }

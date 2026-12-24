@@ -3,7 +3,6 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
   type Application,
-  type CommandResult,
   type ProjectConfig,
   ProjectConfigSchema,
   quotasOf,
@@ -12,7 +11,6 @@ import {
   streamOf,
   summaryOver,
 } from "@boros/application";
-import { CommitIdSchema, StreamIdSchema } from "@boros/kernel";
 import { backup, type Rehearsal, rehearse, restore } from "./backup.ts";
 import { overview, RequestSchema, reportLines, status, submit, tell, work } from "./commands.ts";
 import { CLOCK, compose } from "./compose.ts";
@@ -22,14 +20,14 @@ import {
   DEFAULT_SUMMARY_DAYS,
   EXIT_FAILED,
   EXIT_OK,
-  EXIT_USAGE,
   MAX_TOKEN_DAYS,
-  USAGE,
 } from "./constants.ts";
 import { doctor } from "./doctor.ts";
+import { answered, commitGiven, misused, refused, streamGiven } from "./given.ts";
 import { historyLines } from "./history.ts";
 import { initiate } from "./init.ts";
 import { Opening } from "./installed.ts";
+import { sayKeptCommit, sayResult } from "./orders.ts";
 import { quotaLines } from "./quota.ts";
 import { overReportDays } from "./report-days.ts";
 import { addressOf, addToken, DEFAULT_LISTEN, loadAccess, serve } from "./serve.ts";
@@ -107,12 +105,14 @@ async function serveUntilTold(asked: Invocation, opening: Opening<Application>):
   // What it is told is read before the installation is opened: an address or an access file that is wrong starts nothing.
   addressOf(asked.listen);
   const access = loadAccess(asked.accessFile);
-  const serving = await serve(opening.open(), asked.dataDir, access, asked.listen);
-  say(`listening on ${serving.url}`);
-  await new Promise<void>((resolve) => {
+  // The signal that ends it is listened for before it says that it listens: one sent at once is not missed.
+  const told = new Promise<void>((resolve) => {
     process.once("SIGTERM", resolve);
     process.once("SIGINT", resolve);
   });
+  const serving = await serve(opening.open(), asked.dataDir, access, asked.listen);
+  say(`listening on ${serving.url}`);
+  await told;
   await serving.close();
   return EXIT_OK;
 }
@@ -130,11 +130,10 @@ function told(rehearsal: Rehearsal): number {
 /** Makes a token. It needs no project: a token is a key to everything this boros serves. */
 function mint(asked: Invocation): number {
   const name = asked.tokenName;
-  if (!name) return EXIT_USAGE;
+  if (!name) return misused();
   const days = asked.days === undefined ? undefined : Number(asked.days);
-  if (days !== undefined && !Number.isInteger(days)) return EXIT_USAGE;
-  if (days !== undefined && days <= 0) return EXIT_USAGE;
-  if (days !== undefined && days > MAX_TOKEN_DAYS) return EXIT_USAGE;
+  const wrong = days !== undefined && (!Number.isInteger(days) || days <= 0 || days > MAX_TOKEN_DAYS);
+  if (wrong) return refused(`--days takes a whole number of days, from 1 to ${MAX_TOKEN_DAYS}`);
   mkdirSync(asked.dataDir, { recursive: true });
   const token = addToken(asked.accessFile, { name, days }, CLOCK);
   say(token);
@@ -148,21 +147,15 @@ type Asked = {
   readonly opening: Opening<Application>;
 };
 
-/** Says what came of an order to a stream, and why not when the rules of the stream refused it. */
-function sayResult(stream: string, result: CommandResult): number {
-  const why =
-    result.kind === "rejected"
-      ? `: ${result.rejection.reason}, the stream is ${result.rejection.status}`
-      : "";
-  say(`${stream}  ${result.kind}${why}`);
-  return result.kind === "accepted" || result.kind === "duplicate" ? EXIT_OK : EXIT_FAILED;
-}
-
 /** Takes an order of the command line to the stream it names. */
 async function order({ asked, project, opening }: Asked, command: Steering): Promise<number> {
-  const stream = StreamIdSchema.safeParse(asked.argument);
-  if (!stream.success) return EXIT_USAGE;
-  return sayResult(stream.data, await tell(opening.open(), project, stream.data, command));
+  const stream = streamGiven(asked.argument);
+  if (stream.kind !== "read") return answered(stream);
+  const app = opening.open();
+  const result = await tell(app, project, stream.value, command);
+  const code = sayResult(say, stream.value, result);
+  await sayKeptCommit(say, app, project, stream.value, result);
+  return code;
 }
 
 async function sayOverview(app: Application): Promise<number> {
@@ -176,10 +169,10 @@ async function sayOverview(app: Application): Promise<number> {
  */
 const COMMANDS: Readonly<Record<string, (asked: Asked) => Promise<number>>> = {
   async submit({ asked, project, opening }) {
-    if (!asked.argument) return EXIT_USAGE;
+    if (!asked.argument) return misused();
     const request = RequestSchema.parse(readJson(asked.argument));
     const { stream, result } = await submit(opening.open(), project, request);
-    return sayResult(stream, result);
+    return sayResult(say, stream, result);
   },
   cancel: (given) =>
     order(given, { type: "CancelStream", ...(given.asked.why ? { why: given.asked.why } : {}) }),
@@ -187,9 +180,9 @@ const COMMANDS: Readonly<Record<string, (asked: Asked) => Promise<number>>> = {
   authorize(given) {
     const { commit } = given.asked;
     if (commit === undefined) return order(given, { type: "AuthorizeStream" });
-    const head = CommitIdSchema.safeParse(commit);
-    if (!head.success) return Promise.resolve(EXIT_USAGE);
-    return order(given, { type: "AuthorizeStream", head: head.data });
+    const head = commitGiven(commit);
+    if (head.kind !== "read") return Promise.resolve(answered(head));
+    return order(given, { type: "AuthorizeStream", head: head.value });
   },
   async run({ asked, opening }) {
     await work(opening.open(), asked.dataDir, asked.wait);
@@ -223,32 +216,32 @@ const COMMANDS: Readonly<Record<string, (asked: Asked) => Promise<number>>> = {
       return EXIT_OK;
     }),
   async history({ asked, project, opening }) {
-    const stream = StreamIdSchema.safeParse(asked.argument);
-    if (!stream.success) return EXIT_USAGE;
-    const found = await streamOf(opening.open(), project, stream.data);
+    const stream = streamGiven(asked.argument);
+    if (stream.kind !== "read") return answered(stream);
+    const found = await streamOf(opening.open(), project, stream.value);
     if (!found) {
-      process.stderr.write(`boros: no stream ${stream.data} in project ${project.id}\n`);
+      process.stderr.write(`boros: no stream ${stream.value} in project ${project.id}\n`);
       return EXIT_FAILED;
     }
     for (const line of historyLines(found.history)) say(line);
     return EXIT_OK;
   },
   async backup({ asked, project, opening }) {
-    if (!asked.argument) return EXIT_USAGE;
+    if (!asked.argument) return misused();
     opening.check();
     const made = await backup(asked.dataDir, [project], resolve(asked.argument));
     say(`backed up ${made.streams} streams and ${made.events} events to ${resolve(asked.argument)}`);
     return EXIT_OK;
   },
   async rehearse({ asked, project }) {
-    if (!asked.argument) return EXIT_USAGE;
+    if (!asked.argument) return misused();
     return told(await rehearse(resolve(asked.argument), { [project.id]: project.trunk }));
   },
 };
 
 function carryOut(given: Asked): Promise<number> {
   const command = COMMANDS[given.asked.command ?? ""];
-  return command ? command(given) : Promise.resolve(EXIT_USAGE);
+  return command ? command(given) : Promise.resolve(misused());
 }
 
 /** A project as its file says it. Git runs inside the repository, so its path must not depend on where boros was started. */
@@ -266,11 +259,11 @@ async function main(): Promise<number> {
   const [project, ...others] = asked.projectFiles.map(projectFrom);
   // A restore runs before there is a database to open.
   if (asked.command === "restore") {
-    if (!project || !asked.argument) return EXIT_USAGE;
+    if (!project || !asked.argument) return misused();
     return told(await restore(resolve(asked.argument), asked.dataDir, [project, ...others]));
   }
   // Only the API speaks of more than one project: every other command is about the one it is given.
-  if (!asked.command || !project || (others.length > 0 && asked.command !== "serve")) return EXIT_USAGE;
+  if (!asked.command || !project || (others.length > 0 && asked.command !== "serve")) return misused();
   // Like a restore, init runs before there is a database to open.
   if (asked.command === "init") return initiate(project, say);
   const opening = new Opening(asked.command, asked.dataDir, () =>
@@ -290,9 +283,7 @@ async function main(): Promise<number> {
 }
 
 try {
-  const code = await main();
-  if (code === EXIT_USAGE) process.stderr.write(USAGE);
-  process.exitCode = code;
+  process.exitCode = await main();
 } catch (error) {
   process.stderr.write(`boros: ${error instanceof Error ? error.message : String(error)}\n`);
   process.exitCode = EXIT_FAILED;

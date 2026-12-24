@@ -608,7 +608,8 @@ orders, on the command line and in the API.
   still read that way. A stream that was cancelled once it was parked goes on as it would have
   without the cancel. It spends nothing while the budget of the stream is spent.
 - **Authorize** lets into the trunk, afterwards, the commit of a stream that ended above what its
-  request lets in. It may name that commit. boros never waits for it.
+  request lets in. It may name that commit, by its id or by a beginning of it of at least seven
+  characters, which is compared with that commit only. boros never waits for it.
 
 A job that is stopped gets a mark in its folder that is never taken away, so it does not run later
 either. A boros that starts ends whatever no pending effect waits for.

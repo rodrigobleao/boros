@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { EXIT_FAILED, EXIT_OK, EXIT_USAGE } from "./constants.ts";
+import { EXIT_FAILED, EXIT_OK, EXIT_USAGE, USAGE } from "./constants.ts";
 import { serviceBench } from "./testing/service-bench.ts";
 
 const BOROS = join(import.meta.dirname, "..", "bin", "boros.mjs");
@@ -23,6 +23,7 @@ describe("a system that is not macOS", () => {
   it("answers the usage error to an unknown action, on any system", () => {
     expect(bench.run("restart")).toBe(EXIT_USAGE);
     expect(bench.run(undefined, {}, {}, "linux")).toBe(EXIT_USAGE);
+    expect(bench.complained).toEqual([USAGE.trimEnd(), USAGE.trimEnd()]);
     expect(bench.calls()).toEqual([]);
   });
 });

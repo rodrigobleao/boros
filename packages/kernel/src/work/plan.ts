@@ -85,6 +85,22 @@ export const CommitIdSchema = z
   .brand("CommitId");
 export type CommitId = z.infer<typeof CommitIdSchema>;
 
+/** The shortest abbreviation of a commit that git itself prints. */
+export const MIN_COMMIT_PREFIX_CHARS = 7;
+
+/** The full name of a commit under SHA-256, the longer of the two. */
+export const MAX_COMMIT_ID_CHARS = 64;
+
+/**
+ * A beginning of the name of a commit, as boros and git print it, or the whole name. It is never
+ * looked up: it is compared with the one commit it has to be, so it cannot name another one.
+ */
+export const CommitPrefixSchema = z
+  .string()
+  .min(MIN_COMMIT_PREFIX_CHARS)
+  .max(MAX_COMMIT_ID_CHARS)
+  .regex(/^[0-9a-f]+$/);
+
 /** Gates run after each step, and again when a stream was rebased before it enters the trunk. */
 export const GatePurposeSchema = z.enum(["step", "integration"]);
 export type GatePurpose = z.infer<typeof GatePurposeSchema>;

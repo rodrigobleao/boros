@@ -5,6 +5,7 @@ import {
   AskSchema,
   AssumptionsSchema,
   CommitIdSchema,
+  CommitPrefixSchema,
   EvidenceSchema,
   IntentSchema,
   PlanSchema,
@@ -104,8 +105,8 @@ const answering = { ask: AskSchema };
  * The last three come from whoever answers for the work, at the moment they choose: boros never
  * waits for one of them. `CancelStream` stops a stream. `ResumeStream` takes a parked one up again.
  * `AuthorizeStream` lets into the trunk, afterwards, a change that ended above what its request
- * lets in. It may name the commit that was looked at, and then counts only if that is the commit
- * that the stream keeps.
+ * lets in. It may name the commit that was looked at, by its whole id or a beginning of it, and then
+ * counts only if that is the commit that the stream keeps.
  *
  * `RecordChange` comes from whoever opened the record of the change of a stream where its project
  * is read, and says where the record is seen. The stream never waits for it either.
@@ -157,7 +158,7 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ReportEffectFailure"), ...answering, why: SummarySchema }),
   z.object({ type: z.literal("CancelStream"), why: SummarySchema.min(1).optional() }),
   z.object({ type: z.literal("ResumeStream") }),
-  z.object({ type: z.literal("AuthorizeStream"), head: CommitIdSchema.optional() }),
+  z.object({ type: z.literal("AuthorizeStream"), head: CommitPrefixSchema.optional() }),
   z.object({ type: z.literal("RecordChange"), record: PlaceSchema }),
 ]);
 export type StreamCommand = z.infer<typeof StreamCommandSchema>;

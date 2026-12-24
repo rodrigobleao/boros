@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** Ids travel in file names, branch names and URLs, so they stay short. */
-const ID_MAX_CHARS = 64;
+export const ID_MAX_CHARS = 64;
 
 /** Letters, digits, dash and underscore. The first character is a letter or a digit. */
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;

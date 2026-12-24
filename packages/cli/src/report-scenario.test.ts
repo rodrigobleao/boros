@@ -113,7 +113,7 @@ describe("the report of a project, asked of the command line", () => {
     expect(boros().stdout.split("\n")[0]).toBe("streams   1: 0 merged, 1 under way, 0 parked");
   });
 
-  it("answers how it is used when the number of days is not whole, or not one at least", () => {
+  it("says in one sentence, and with no usage, that the number of days is not whole, or not one at least", () => {
     const { folder, project } = installed;
     writeFileSync(join(folder, "project.json"), JSON.stringify({ ...project, repository: "project.git" }));
     writeFileSync(join(folder, "policy.yaml"), TEST_POLICY_FILE);
@@ -121,7 +121,7 @@ describe("the report of a project, asked of the command line", () => {
       const wrong = boros(`--days=${days}`);
       expect(wrong.status, days).toBe(EXIT_USAGE);
       expect(wrong.stdout, days).toBe("");
-      expect(wrong.stderr.split("\n")[0], days).toBe(`boros: days: ${REPORT_DAYS_RULE}`);
+      expect(wrong.stderr, days).toBe(`boros: days: ${REPORT_DAYS_RULE}\n`);
     }
   });
 });

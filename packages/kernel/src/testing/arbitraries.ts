@@ -57,6 +57,11 @@ export const eventPlacement: fc.Arbitrary<EventPlacement> = fc.record({
 
 export const commitId = fc.stringMatching(/^[0-9a-f]{40}$/).map((raw) => CommitIdSchema.parse(raw));
 
+/** The id of a commit under either hash that git names commits with: SHA-1 or SHA-256. */
+export const anyCommitId = fc
+  .stringMatching(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)
+  .map((raw) => CommitIdSchema.parse(raw));
+
 /**
  * A place outside boros as a forge names one: the address of a page of the web, with a number or
  * without. An address that the schema would not take is not one that a stream is ever told.
