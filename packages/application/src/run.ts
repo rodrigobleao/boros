@@ -30,8 +30,8 @@ function isDue(pending: PendingEffect, now: Instant): boolean {
 }
 
 /** The instants still ahead at which an effect that failed is tried again. */
-async function retriesIn(tx: WorkTransaction, now: Instant): Promise<Instant[]> {
-  const retries = (await tx.pendingEffects()).map((pending) => pending.retryAt);
+function retriesIn(pending: readonly PendingEffect[], now: Instant): Instant[] {
+  const retries = pending.map((each) => each.retryAt);
   return retries.filter((at): at is Instant => at !== undefined && at > now);
 }
 
@@ -182,7 +182,9 @@ export async function runUntilIdle(
  *
  * `seen` is what the last pass of the work saw of the disk, as `runUntilIdle` answers it: room, when
  * nobody says. The disk is not read again here. Room that came back since that pass would otherwise
- * leave what the pass held back with no wake at all, since the store says nothing of it.
+ * leave what the pass held back with no wake at all, since the store says nothing of it. A short
+ * disk is a wake only while something waits for it: a stream that may start, or an effect that is
+ * due and starts work. With nothing to do, a full disk keeps nobody awake.
  */
 export function nextWake(
   app: Pick<Application, "store" | "clock" | "policy">,
@@ -191,21 +193,24 @@ export function nextWake(
 ): Promise<Instant | undefined> {
   const now = app.clock.now();
   const since = looked ?? now;
-  // Nothing started while the disk was short, so the next look at it is the wake: it is never now, or the work would spin.
   const short = seen.kind === "short";
-  const disk = short ? [InstantSchema.parse(now + DISK_LOOK_AGAIN_MS)] : [];
   return app.store.transaction(async (tx) => {
     const open = await openIn(tx);
+    const pending = await tx.pendingEffects();
     // A hold that ended after the last pass looked for what to start is a wake now: without it,
     // the work would end with that stream still waiting for a runtime that already takes work.
     const startable = new Set(selectStartable(open, app.policy, now));
     const held = open.some(({ id, state }) => startable.has(id) && "hold" in state && state.hold);
     if (held && !short) return now;
+    // What the short disk held back starts at the next look at it: never now, or the work would spin.
+    const heldBack =
+      startable.size > 0 || pending.some((each) => isDue(each, now) && waitsForDisk(seen, each));
+    const disk = short && heldBack ? [InstantSchema.parse(now + DISK_LOOK_AGAIN_MS)] : [];
     const released = nextRelease(open, since);
     const revisits = revisitsOf(app, open)
       .map(({ at }) => at)
       .filter((at) => at > since);
-    const retries = await retriesIn(tx, since);
+    const retries = retriesIn(pending, since);
     const instants = [...(released === undefined ? [] : [released]), ...retries, ...revisits, ...disk];
     return instants.length === 0 ? undefined : InstantSchema.parse(Math.min(...instants));
   });

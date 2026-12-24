@@ -67,10 +67,12 @@ describe("a disk under the floor of the policy", () => {
       return { kind: "succeeded", summary: "done" };
     };
     await plan(app, stream, oneStep);
-    await runUntilIdle(app);
+    const seen = await runUntilIdle(app);
 
     expect(app.world.log).toEqual(["run stream-1 step 0 attempt 1"]);
     expect((await statusOf(app, stream)).status).toBe("verifying");
+    // The gates are held back: the work looks at the disk again a minute later.
+    expect(await nextWake(app, undefined, seen)).toBe(app.clock.now() + DISK_LOOK_AGAIN_MS);
 
     disk.free = 6_000_000_000;
     await runUntilIdle(app);
@@ -171,6 +173,38 @@ describe("a disk under the floor of the policy", () => {
 
     expect(waits).toEqual([DISK_LOOK_AGAIN_MS, undefined]);
     expect((await statusOf(app, stream)).status).toBe("merged");
+  });
+
+  it("keeps nobody awake when nothing waits for it, so the work ends as it would with room", async () => {
+    const { app, clock } = onDisk(0);
+    const seen = await runUntilIdle(app);
+    expect(seen).toEqual({ kind: "short", freeBytes: 0 });
+    expect(await nextWake(app, undefined, seen)).toBeUndefined();
+
+    const waits: unknown[] = [];
+    await workUntilTold(app, {
+      before: () => {},
+      wait: (ms) => {
+        waits.push(ms);
+        if (ms !== undefined) clock.advance(ms);
+        return ms !== undefined;
+      },
+    });
+    expect(waits).toEqual([undefined]);
+  });
+
+  it("wakes an effect that is not due yet when it is due, and not a minute ahead", async () => {
+    const pause = { effectTries: { firstPauseSeconds: 600, maxPauseSeconds: 900 } };
+    const { app, disk, clock } = onDisk(6_000_000_000, PolicySchema.parse({ ...TEST_POLICY, ...pause }));
+    app.world.onGates = () => {
+      disk.free = SHORT_BYTES;
+      throw new Error("The runner of the gates went away.");
+    };
+    await plan(app, stream, oneStep);
+    const seen = await runUntilIdle(app);
+
+    expect(seen.kind).toBe("short");
+    expect(await nextWake(app, undefined, seen)).toBe(clock.now() + 600 * 1_000);
   });
 
   it("looks at the disk again a minute later after a pass that failed, which told nothing of it", async () => {

@@ -9,8 +9,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { overview, submit, work } from "./commands.ts";
 import { compose } from "./compose.ts";
 import { EVIDENCE_FOLDER } from "./constants.ts";
-import { type Settings, settingsFrom } from "./settings.ts";
-import { installTestProject, requestOf, type TestInstallation } from "./testing/installation.ts";
+import type { Settings } from "./settings.ts";
+import {
+  installTestProject,
+  requestOf,
+  scenarioSettings,
+  type TestInstallation,
+} from "./testing/installation.ts";
 
 /** These tests run real git, a real database and real commands. Each one may take a few seconds. */
 const TIMEOUT_MS = 60_000;
@@ -97,7 +102,7 @@ describe.skipIf(!canSandbox)("the gates of a stream, held in a sandbox", () => {
   it(
     "read what the stream changes, and cannot write it",
     async () => {
-      const sandboxed = settingsFrom({ routes: { implement: { runtime: "scripted" } } });
+      const sandboxed = scenarioSettings({ routes: { implement: { runtime: "scripted" } } });
       const lines = await deliver(withGate("reads", ["node", "-e", READ_NOT_WRITE]), sandboxed);
       expect(lines).toEqual([expect.stringMatching(/^books {2}merged at [0-9a-f]{10} /)]);
     },
