@@ -1,9 +1,9 @@
+import { MAX_INTENT_CHARS } from "@boros/kernel";
 import { clipTo, type ProblemOfAnswer, refusalOf } from "./ask-runtime.ts";
 import {
   COSTS_OF_CHANGE_AS_SHOWN,
   type InterviewAnswer,
   InterviewAnswerSchema,
-  MAX_INTENT_CHARS,
   MAX_OUT_SENTENCE_CHARS,
   MAX_OUT_SENTENCES,
   MAX_POINT_CHARS,
@@ -26,7 +26,7 @@ import {
   STATEMENT_ID_LETTER,
 } from "./interview-answer.ts";
 
-export type InterviewStatement = { readonly id: string; readonly statement: string };
+type InterviewStatement = { readonly id: string; readonly statement: string };
 
 export type InterviewPoint = Readonly<InterviewAnswer["decided"][number]> & { readonly id: string };
 
@@ -43,7 +43,7 @@ export type FittedInterviewAnswer = {
   readonly cutFields: readonly string[];
 };
 
-export type InterviewReading =
+type InterviewReading =
   | { readonly kind: "fitted"; readonly answer: FittedInterviewAnswer }
   | { readonly kind: "refused"; readonly why: string };
 
