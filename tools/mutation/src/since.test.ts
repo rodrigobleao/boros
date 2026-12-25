@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { changedLines } from "./patch.ts";
 import { patchSince } from "./since.ts";
 
@@ -67,6 +67,32 @@ describe("the change of a folder since it left a commit", () => {
     expect(git("status", "--porcelain")).toBe(status);
     expect(status).toContain("?? new.ts");
     expect(readdirSync(root).sort()).toEqual(files);
+  });
+
+  it("writes nothing to the repository, which a run of boros may only read", () => {
+    const unknown = join(root, "unknown.ts");
+    writeFileSync(unknown, "no object of git holds this yet\n");
+    const objectFiles = () => readdirSync(join(root, ".git", "objects"), { recursive: true }).sort();
+    const before = objectFiles();
+    try {
+      expect(read(patchSince(root, "HEAD"))).toMatchObject({ "unknown.ts": [1] });
+      expect(objectFiles()).toEqual(before);
+    } finally {
+      rmSync(unknown);
+    }
+  });
+
+  it("asks git with the settings that the environment gives it, as the sandbox of a run does", () => {
+    const ignored = join(outside, "ignored-by-the-environment");
+    writeFileSync(ignored, "new.ts\n");
+    vi.stubEnv("GIT_CONFIG_COUNT", "1");
+    vi.stubEnv("GIT_CONFIG_KEY_0", "core.excludesFile");
+    vi.stubEnv("GIT_CONFIG_VALUE_0", ignored);
+    try {
+      expect(read(patchSince(root, "HEAD"))).toEqual({ "kept.ts": [4] });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("is the same whatever the person who runs it has set git to do with a comparison", () => {

@@ -20,7 +20,8 @@ a pipeline, or by boros as a gate of a project it works on.
 - **One package, or a workspace of packages** of pnpm or of npm.
 - **Node 24 or later**, on macOS or Linux. The tool is TypeScript that Node runs as it is, and it starts
   the test runs with the same Node.
-- **git**, to work out a change with `--since`. A change that is handed over as a patch needs none. The
+- **git**, to work out a change with `--since`, which writes nothing to the repository: a run of boros may
+  only read it. A change that is handed over as a patch needs none. The
   project may be a folder inside a repository: `--since` then takes what changed under that folder.
 
 The tool is not copied into the project and is not installed there. It is run from a checkout of

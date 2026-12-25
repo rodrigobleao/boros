@@ -7,7 +7,7 @@ import { z } from "zod";
 
 const REPOSITORY_ROOT = join(import.meta.dirname, "..", "..", "..");
 const SENTENCE_INSIDE_A_RUN =
-  "pnpm verify and pnpm test cannot pass in the sandbox of a run: run pnpm lint, pnpm typecheck and the tests of your change one file at a time, as in pnpm exec vitest run packages/kernel/src/work/risk.test.ts, and the forge runs the whole verification after you.\n";
+  "pnpm verify and pnpm test cannot pass in the sandbox of a run: run pnpm lint, pnpm typecheck and the tests of your change one file at a time, as in pnpm exec vitest run packages/kernel/src/work/risk.test.ts; then run pnpm mutation --since main, which tells which wrong changes to the lines you changed no test notices, the way the mutation check at the forge would; the forge runs the whole verification after you.\n";
 
 const ScriptsSchema = z.object({ scripts: z.object({ verify: z.string(), test: z.string() }) });
 const scripts = ScriptsSchema.parse(

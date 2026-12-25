@@ -1,2 +1,2 @@
 export const WHAT_TO_RUN_INSIDE_A_RUN =
-  "pnpm verify and pnpm test cannot pass in the sandbox of a run: run pnpm lint, pnpm typecheck and the tests of your change one file at a time, as in pnpm exec vitest run packages/kernel/src/work/risk.test.ts, and the forge runs the whole verification after you.";
+  "pnpm verify and pnpm test cannot pass in the sandbox of a run: run pnpm lint, pnpm typecheck and the tests of your change one file at a time, as in pnpm exec vitest run packages/kernel/src/work/risk.test.ts; then run pnpm mutation --since main, which tells which wrong changes to the lines you changed no test notices, the way the mutation check at the forge would; the forge runs the whole verification after you.";

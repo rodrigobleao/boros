@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 /** The most that git may print: a change of this size is no change to try line by line. */
 const GIT_OUTPUT_BYTES = 100_000_000;
@@ -28,6 +28,12 @@ function git(root: string, args: readonly string[], env: NodeJS.ProcessEnv = pro
   return execFileSync("git", [...args], { cwd: root, env, encoding: "utf8", maxBuffer: GIT_OUTPUT_BYTES });
 }
 
+function letObjectFolderReadRepository(folder: string, root: string): void {
+  const ofRepository = resolve(root, git(root, ["rev-parse", "--git-path", "objects"]).trim());
+  mkdirSync(join(folder, "info"));
+  writeFileSync(join(folder, "info", "alternates"), ofRepository);
+}
+
 /**
  * The change of a folder since it left a commit, as a patch: everything it holds now that the
  * commit would not, new files included. It is worked out in an index of its own, so the index of
@@ -36,7 +42,9 @@ function git(root: string, args: readonly string[], env: NodeJS.ProcessEnv = pro
 export function patchSince(root: string, since: string): string {
   const home = mkdtempSync(join(tmpdir(), TEMP_PREFIX));
   try {
-    const env = { ...process.env, GIT_INDEX_FILE: join(home, "index") };
+    // why: a run of boros may not write to the repository; held by "writes nothing to the repository, which a run of boros may only read"
+    const env = { ...process.env, GIT_INDEX_FILE: join(home, "index"), GIT_OBJECT_DIRECTORY: home };
+    letObjectFolderReadRepository(home, root);
     const fork = git(root, ["merge-base", "HEAD", since]).trim();
     git(root, ["read-tree", "HEAD"], env);
     git(root, ["add", "--all"], env);
