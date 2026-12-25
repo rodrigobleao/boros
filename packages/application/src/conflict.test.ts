@@ -227,7 +227,11 @@ describe("the process dying between the replanting and the check of the marks", 
       const survivor = testApplication({ store, world, policy: THREE_TRIES, ids: sequentialIds("second") });
       await runUntilIdle(survivor);
 
-      expect(await statusOf(survivor, stream)).toEqual({ status: "merged", commit: world.trunk });
+      expect(await statusOf(survivor, stream)).toEqual({
+        status: "merged",
+        commit: world.trunk,
+        trunk: { kind: "asked", reading: 1 },
+      });
       expect(await refusalsOf(survivor)).toEqual(["conflict-marks"]);
       expect(world.log.filter((line) => line.startsWith("merge"))).toHaveLength(1);
     },

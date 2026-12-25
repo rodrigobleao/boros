@@ -100,7 +100,7 @@ describe("the walks that a property draws", () => {
 describe("a stream that waits for nothing", () => {
   const waitingForNothing: StreamState[] = [
     ABSENT,
-    { status: "merged", commit: commitNumber(1) },
+    { status: "merged", commit: commitNumber(1), trunk: { kind: "read", verdict: "green" } },
     cancelled(TEST_POLICY, planned()),
     unreadable(planned()),
   ];
@@ -108,5 +108,28 @@ describe("a stream that waits for nothing", () => {
   it.each(waitingForNothing)("gets no answer while it is $status", (state) => {
     expect(isUnfinished(state)).toBe(false);
     expect(answers(state, 0)).toEqual([]);
+  });
+});
+
+describe("a stream in the trunk whose trunk is not read yet", () => {
+  it("gets what the checks could say of the trunk, at the reading that it waits for", () => {
+    const commit = commitNumber(1);
+    const told = answers({ status: "merged", commit, trunk: { kind: "asked", reading: 2 } }, 7);
+    expect(
+      told.map((command) => (command.type === "ReportTrunk" ? command.outcome.kind : command.type)),
+    ).toEqual(["passed", "refused", "unread"]);
+    expect(told).toContainEqual({
+      type: "ReportTrunk",
+      commit,
+      reading: 2,
+      outcome: { kind: "refused", gate: "tests", detail: "1 test failed at turn 7" },
+    });
+    expect(told).toContainEqual({
+      type: "ReportTrunk",
+      commit,
+      reading: 2,
+      outcome: { kind: "unread", why: "no check was started for it" },
+    });
+    expect(told.every((command) => command.type === "ReportTrunk" && command.reading === 2)).toBe(true);
   });
 });

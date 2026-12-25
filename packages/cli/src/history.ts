@@ -54,6 +54,8 @@ function outputOf(event: StoredEvent["body"]): string[] {
   switch (event.type) {
     case "GatesFailed":
     case "GatesAskedAgain":
+    case "TrunkFailed":
+    case "TrunkAskedAgain":
       return gateOutput(event.detail);
     case "StreamOpened":
       return (event.evidence ?? []).map(
@@ -258,6 +260,14 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
       return `change at ${shortCommitShown(event.head)} let in under the authorization given at ${shortCommitShown(event.from)}`;
     case "ChangeRecorded":
       return `change recorded at ${event.record.address}`;
+    case "TrunkAskedAgain":
+      return `trunk refused after the merge, gate ${event.gate}, asked again`;
+    case "TrunkPassed":
+      return "trunk read green after the merge";
+    case "TrunkFailed":
+      return `trunk read red after the merge, gate ${event.gate}`;
+    case "TrunkUnread":
+      return `trunk not read after the merge: ${oneLine(event.why)}`;
   }
 }
 

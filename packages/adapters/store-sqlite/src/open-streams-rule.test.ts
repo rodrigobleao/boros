@@ -32,6 +32,8 @@ function couldBeThereBeforeTheChange(turns: readonly Turn[]): boolean {
   return state.status !== "parked" || state.reason !== "runs_without_turn";
 }
 
+const isEventFromBeforeTrunkReadings = (body: { type: string }) => !body.type.startsWith("Trunk");
+
 describe("the change of the tables that fills the open streams", () => {
   it("says of every stream what the rule of the kernel says of its events", async () => {
     let ended = 0;
@@ -52,6 +54,7 @@ describe("the change of the tables that fills the open streams", () => {
           const stream = `stream-${index}`;
           turns
             .flatMap((turn) => turn.events)
+            .filter(isEventFromBeforeTrunkReadings)
             .forEach((body, at) => {
               insert.run(stream, at + 1, "acme", "shop", "{}", JSON.stringify(body));
             });

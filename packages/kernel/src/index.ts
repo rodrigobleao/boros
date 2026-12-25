@@ -190,3 +190,4 @@ export {
   OutsideSchema,
 } from "./work/step-paths.ts";
 export { storedEffect, storedEvent } from "./work/stored.ts";
+export { isTrunkRead, type TrunkOutcome } from "./work/trunk.ts";

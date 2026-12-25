@@ -129,7 +129,12 @@ describe("the process dying at any call, with a run that says the trunk under it
       expect(await endsOfRuns(survivor)).toEqual([
         { type: "RunSucceeded", step: 0, attempt: 1, base: TRUNK_WHEN_THE_STREAM_STARTED },
       ]);
-      expect(await statusOf(survivor, stream)).toEqual({ status: "merged", commit: world.trunk });
+      const neverReadWithoutChecks = { kind: "asked", reading: 1 };
+      expect(await statusOf(survivor, stream)).toEqual({
+        status: "merged",
+        commit: world.trunk,
+        trunk: neverReadWithoutChecks,
+      });
       expect(world.requests).toHaveLength(1);
     },
   );

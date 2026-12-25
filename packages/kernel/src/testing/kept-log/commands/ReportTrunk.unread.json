@@ -1,0 +1,9 @@
+{
+  "type": "ReportTrunk",
+  "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "reading": 1,
+  "outcome": {
+    "kind": "unread",
+    "why": "no check was started for it"
+  }
+}

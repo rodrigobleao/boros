@@ -19,6 +19,7 @@ import type { Place } from "./place.ts";
 import type { After } from "./plan.ts";
 import type { Tier } from "./risk.ts";
 import { isInFlight, type StreamState } from "./state.ts";
+import { onTrunkReport } from "./trunk.ts";
 
 export type { Rejection } from "./decision.ts";
 
@@ -152,5 +153,7 @@ export function decide(state: StreamState, command: StreamCommand, policy: Held)
       return onAuthorize(state, command);
     case "RecordChange":
       return onRecord(state, command);
+    case "ReportTrunk":
+      return onTrunkReport(state, command);
   }
 }

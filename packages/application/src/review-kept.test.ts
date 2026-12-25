@@ -58,7 +58,12 @@ describe("the commits that reviews read", () => {
     await runUntilIdle(survivor);
     expect(reviewsIn(world)).toHaveLength(1);
     expect(world.memory.isReviewedKept(commit)).toBe(true);
-    expect(await statusOf(survivor, stream)).toEqual({ status: "merged", commit });
+    const neverReadWithoutChecks = { kind: "asked", reading: 1 };
+    expect(await statusOf(survivor, stream)).toEqual({
+      status: "merged",
+      commit,
+      trunk: neverReadWithoutChecks,
+    });
   });
 
   it("are kept before the stream is told what the review concluded", async () => {
