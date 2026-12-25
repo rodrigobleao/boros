@@ -90,7 +90,15 @@ describe.each(rounds)("a round of gates for the $purpose", ({ purpose, judged, s
     const feedback = { kind, ...REFUSAL };
     expect(again.events).toEqual([
       { type: "GatesFailed", purpose, ...REFUSAL },
-      { type: "StepRetryGranted", step: 0, attempt: 2, feedback, rescue: false, clean: false },
+      {
+        type: "StepRetryGranted",
+        step: 0,
+        attempt: 2,
+        feedback,
+        rescue: false,
+        clean: false,
+        newSession: false,
+      },
     ]);
     expect(again.after).toMatchObject({ status: "ready", attempt: 2, feedback });
     expect(again.after).not.toHaveProperty("awaits");

@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
 import { TEST_POLICY } from "../testing/arbitraries.ts";
 import {
+  approved,
   changed,
+  clashed,
   diagnosed,
   effectsOfTurn,
   gaveUp,
@@ -19,6 +21,8 @@ import {
   told,
 } from "../testing/telling.ts";
 import { DIAGNOSIS, FINDING } from "../testing/walk.ts";
+import { StreamEventSchema } from "./events.ts";
+import { evolve } from "./evolve.ts";
 import type { Feedback } from "./run.ts";
 
 const strongest = { runtime: "claude", model: "the-strongest" };
@@ -107,7 +111,15 @@ describe("a step that keeps failing, under a policy that names every rung", () =
     const handed = told(EVERY_RUNG, failing.after, diagnosed);
     expect(handed.events).toMatchObject([
       { type: "StepDiagnosed", step: 0, ...DIAGNOSIS },
-      { type: "StepRetryGranted", step: 0, attempt: 3, feedback: REFUSED, rescue: true, clean: true },
+      {
+        type: "StepRetryGranted",
+        step: 0,
+        attempt: 3,
+        feedback: REFUSED,
+        rescue: true,
+        clean: true,
+        newSession: true,
+      },
     ]);
     expect(handed.after).toMatchObject({
       status: "ready",
@@ -132,7 +144,15 @@ describe("a step that keeps failing, under a policy that names every rung", () =
     const handed = told(EVERY_RUNG, failing.after, diagnosed, start, gaveUp);
     expect(handed.events).toMatchObject([
       { type: "RunFailed", attempt: 3 },
-      { type: "StepRetryGranted", attempt: 4, feedback: GAVE_UP, rescue: false, contender: 0, clean: true },
+      {
+        type: "StepRetryGranted",
+        attempt: 4,
+        feedback: GAVE_UP,
+        rescue: false,
+        contender: 0,
+        clean: true,
+        newSession: true,
+      },
     ]);
     expect(handed.after).toMatchObject({
       status: "ready",
@@ -200,7 +220,14 @@ describe("a change that is committed and sent back", () => {
     );
     expect(handed.events).toMatchObject([
       { type: "ReviewRejected", round: 2 },
-      { type: "StepRetryGranted", attempt: 1, feedback: SENT_BACK, rescue: true, clean: false },
+      {
+        type: "StepRetryGranted",
+        attempt: 1,
+        feedback: SENT_BACK,
+        rescue: true,
+        clean: false,
+        newSession: true,
+      },
     ]);
     expect(handed.after).toMatchObject({
       status: "ready",
@@ -212,6 +239,31 @@ describe("a change that is committed and sent back", () => {
     expect(effectsOfTurn(rescue)[0]).toHaveProperty("continues", {
       interrupted: false,
       feedback: SENT_BACK,
+    });
+  });
+
+  it("goes on in the same session when the rescue is of the model that wrote the change", () => {
+    const sameModel = naming({ implement: strongest, rescue: strongest }, { maxAttemptsPerStep: 1 });
+    const worked = { ...ran, session: "worker" };
+    const begun = told(sameModel, planned(sameModel, ONE_STEP), start, worked, passed, sealed, changed());
+    const rescue = told(sameModel, begun.after, approved, clashed, start);
+    expect(rescue.after).toMatchObject({ status: "running", rescued: true });
+    expect(effectsOfTurn(rescue)[0]).toHaveProperty("continues", {
+      interrupted: false,
+      feedback: { kind: "conflict" },
+      session: "worker",
+    });
+  });
+
+  it("starts clean with no session, also when an older log says only that the workspace is put aside", () => {
+    const worked = { ...ran, session: "worker" };
+    const working = told(twoRounds, planned(twoRounds, ONE_STEP), start, worked).after;
+    const older = { type: "StepRetryGranted", step: 0, attempt: 2, feedback: REFUSED, clean: true };
+    expect(evolve(working, StreamEventSchema.parse(older))).toMatchObject({
+      status: "ready",
+      session: undefined,
+    });
+    expect(evolve(working, StreamEventSchema.parse({ ...older, clean: false }))).toMatchObject({
       session: "worker",
     });
   });
@@ -220,7 +272,7 @@ describe("a change that is committed and sent back", () => {
     const repairing = told(twoRounds, reviewing(twoRounds), rejected, start, gaveUp, start, gaveUp);
     expect(repairing.events).toMatchObject([
       { type: "RunFailed" },
-      { type: "StepRetryGranted", attempt: 3, rescue: true, clean: false },
+      { type: "StepRetryGranted", attempt: 3, rescue: true, clean: false, newSession: true },
     ]);
     const parked = told(twoRounds, repairing.after, start, gaveUp);
     expect(parked.events).toMatchObject([

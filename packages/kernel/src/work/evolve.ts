@@ -159,7 +159,7 @@ function afterRetryGranted(state: StreamState, event: EventOf<"StepRetryGranted"
     status: "ready",
     step: event.step,
     attempt: event.attempt,
-    session: event.clean ? undefined : state.session,
+    session: event.clean || event.newSession ? undefined : state.session,
     feedback: event.contender === undefined ? event.feedback : undefined,
     interrupted: false,
     rescued: state.rescued || event.rescue,

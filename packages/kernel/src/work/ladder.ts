@@ -1,6 +1,6 @@
 import type { Policy } from "../policy/policy.ts";
 import type { Held } from "../policy/request.ts";
-import { diagnoseRoutingOf, plannerOf } from "../policy/routing.ts";
+import { diagnoseRoutingOf, plannerOf, routeOf } from "../policy/routing.ts";
 import { parkedForBudget } from "./decision.ts";
 import type { StreamEvent } from "./events.ts";
 import { FIRST_ATTEMPT, MAX_SUMMARY_CHARS, type ParkReason } from "./plan.ts";
@@ -45,7 +45,7 @@ export function parkReasonOf(feedback: Feedback): ParkReason {
 export type Rung =
   | { readonly kind: "retry" }
   | { readonly kind: "diagnose"; readonly route: Route }
-  | { readonly kind: "rescue"; readonly clean: boolean }
+  | { readonly kind: "rescue"; readonly clean: boolean; readonly newSession: boolean }
   | { readonly kind: "compete"; readonly contender: number }
   | { readonly kind: "replan" }
   | { readonly kind: "park" };
@@ -57,6 +57,10 @@ export type Rung =
 function triesLeft(progress: Progress, policy: Policy, feedback: Feedback): boolean {
   if (feedback.kind === "review_rejected") return progress.reviewRound < policy.review.maxRounds;
   return progress.attempt < policy.maxAttemptsPerStep;
+}
+
+function isOfSameModel(route: Route, other: Route): boolean {
+  return route.runtime === other.runtime && route.model === other.model;
 }
 
 /**
@@ -80,7 +84,10 @@ export function nextRung(progress: Progress, policy: Policy, feedback: Feedback)
     return { kind: "diagnose", route: diagnose.own };
   }
   const pastTheRescue = progress.rescued || progress.contender !== undefined;
-  if (rescue !== undefined && !pastTheRescue) return { kind: "rescue", clean: startsAgain };
+  if (rescue !== undefined && !pastTheRescue) {
+    const newSession = startsAgain || !isOfSameModel(routeOf(policy, progress), rescue);
+    return { kind: "rescue", clean: startsAgain, newSession };
+  }
   const contender = progress.contender === undefined ? 0 : progress.contender + 1;
   if (startsAgain && contender < compete.length) return { kind: "compete", contender };
   if (startsAgain && progress.replans < policy.replan.times) return { kind: "replan" };
@@ -109,13 +116,13 @@ export function climb(
   const granted = { type: "StepRetryGranted", step, attempt, feedback } as const;
   switch (rung.kind) {
     case "retry":
-      return [{ ...granted, rescue: false, clean: false }];
+      return [{ ...granted, rescue: false, clean: false, newSession: false }];
     case "diagnose":
       return [{ type: "DiagnosisStarted", step, feedback, route: rung.route, ...policy.startConditions }];
     case "rescue":
-      return [{ ...granted, rescue: true, clean: rung.clean }];
+      return [{ ...granted, rescue: true, clean: rung.clean, newSession: rung.newSession }];
     case "compete":
-      return [{ ...granted, rescue: false, contender: rung.contender, clean: true }];
+      return [{ ...granted, rescue: false, contender: rung.contender, clean: true, newSession: true }];
     case "replan":
       return [{ type: "ReplanningStarted", step, feedback, route: plannerOf(policy) }];
   }

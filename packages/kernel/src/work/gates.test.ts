@@ -25,6 +25,7 @@ import { StreamEventSchema } from "./events.ts";
 import { MAX_GATE_DETAIL_CHARS } from "./run.ts";
 
 const REFUSAL = { gate: "tests", detail: "1 failed" };
+const BY_THE_SAME_HANDS = { step: 0, attempt: 2, rescue: false, clean: false, newSession: false };
 
 /** The refusal of a gate that answers the same whenever it is asked about the same work. */
 const refusedForCertain = { ...refusedByGate, outcome: { ...refusedByGate.outcome, certain: true } };
@@ -93,7 +94,7 @@ describe("gates that refuse the work of a step", () => {
     const feedback = { kind: "gate_failed", ...REFUSAL };
     expect(turn.events).toEqual([
       { type: "GatesFailed", purpose: "step", ...REFUSAL },
-      { type: "StepRetryGranted", step: 0, attempt: 2, feedback, rescue: false, clean: false },
+      { type: "StepRetryGranted", ...BY_THE_SAME_HANDS, feedback },
     ]);
     expect(turn.after).toMatchObject({ status: "ready", attempt: 2, feedback, flaked: undefined });
   });
@@ -108,7 +109,7 @@ describe("gates that refuse the work of a step", () => {
     const feedback = { kind: "gate_failed", ...REFUSAL };
     expect(turn.events).toEqual([
       { type: "GatesFailed", purpose: "step", ...REFUSAL },
-      { type: "StepRetryGranted", step: 0, attempt: 2, feedback, rescue: false, clean: false },
+      { type: "StepRetryGranted", ...BY_THE_SAME_HANDS, feedback },
     ]);
   });
 
@@ -246,7 +247,7 @@ describe("gates that refuse a stream that was rebased", () => {
     const feedback = { kind: "broken_after_rebase", ...REFUSAL };
     expect(turn.events).toEqual([
       { type: "GatesFailed", purpose: "integration", ...REFUSAL },
-      { type: "StepRetryGranted", step: 0, attempt: 2, feedback, rescue: false, clean: false },
+      { type: "StepRetryGranted", ...BY_THE_SAME_HANDS, feedback },
     ]);
     expect(turn.after).toMatchObject({ status: "ready", attempt: 2, feedback, reviewRound: 0 });
     expect(turn.after).not.toHaveProperty("doubts");

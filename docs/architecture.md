@@ -441,6 +441,7 @@ Such a stream is still unfinished for everything else: `boros status` counts it 
 A change that is committed is not started again.
 Once every step of a stream was sealed, a review that sends the change back, a trunk that took the same lines first, and a trunk that moved under the work and broke it, with no clash of lines, leave a commit to repair, in the folder that holds it: such a stream has its tries and the rescue, and then it is parked.
 The last one is told what the gates said on top of the trunk, and is parked as `broken_after_rebase` only when no rung is left.
+The rescue of such a stream goes on from the commit, and picks up the session of the hands before it only when its route names the same runtime and the same model: another model would pay its own price to read a conversation it did not write, so it starts a session of its own and is told what was refused.
 
 `boros report` says how many steps reached each rung and how many it finished, so that a rung that solves nothing can be seen and left out of the policy.
 A diagnosis finishes no step, so it has a count of its own: asked, answered, the steps that were finished after one, and those that went on to a new plan instead, which the diagnosis did not fail but sent elsewhere.
@@ -872,7 +873,7 @@ An adapter only delivers it.
   Its folder keeps what was asked, what it printed and its report.
 
 - The first run of a step starts from a clean workspace.
-  A run that follows a refused or interrupted one keeps the work that is there, and picks up the session of the agent when the runtime has one.
+  A run that follows a refused or interrupted one keeps the work that is there, and picks up the session of the agent when the runtime has one, but for a rescue of another model, which starts a session of its own.
 
 - The report says how the run ended and what it consumed.
   With what it consumed it names the model that answered, the last one that spoke as the agent, and names none when none did.

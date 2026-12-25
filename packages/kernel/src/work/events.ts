@@ -146,6 +146,7 @@ export const stepEventSchemas = [
     contender: z.number().int().nonnegative().optional(),
     /** Whether the next run starts again from the last commit that passed, in a clean workspace. */
     clean: z.boolean().default(false),
+    newSession: z.boolean().default(false),
   }),
   z.object({
     type: z.literal("StepSealed"),

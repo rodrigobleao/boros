@@ -82,7 +82,15 @@ describe("the diagnosis of a step", () => {
     const turn = told(THEN_RESCUE, before, diagnosed);
     expect(turn.events).toEqual([
       { type: "StepDiagnosed", step: 0, ...DIAGNOSIS, usage: usageAt(1) },
-      { type: "StepRetryGranted", step: 0, attempt: 2, feedback: GAVE_UP, rescue: true, clean: true },
+      {
+        type: "StepRetryGranted",
+        step: 0,
+        attempt: 2,
+        feedback: GAVE_UP,
+        rescue: true,
+        clean: true,
+        newSession: true,
+      },
     ]);
     expect(turn.after).toMatchObject({
       status: "ready",
@@ -97,7 +105,15 @@ describe("the diagnosis of a step", () => {
     const turn = told(THEN_RESCUE, diagnosing(THEN_RESCUE), noDiagnosis);
     expect(turn.events).toEqual([
       { type: "DiagnosisFailed", step: 0, why: "nothing", usage: usageAt(1) },
-      { type: "StepRetryGranted", step: 0, attempt: 2, feedback: GAVE_UP, rescue: true, clean: true },
+      {
+        type: "StepRetryGranted",
+        step: 0,
+        attempt: 2,
+        feedback: GAVE_UP,
+        rescue: true,
+        clean: true,
+        newSession: true,
+      },
     ]);
     expect(turn.after).toMatchObject({
       status: "ready",

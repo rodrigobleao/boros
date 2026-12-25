@@ -37,6 +37,7 @@ describe("a stream that changes the same lines as work that entered the trunk fi
         feedback: FEEDBACK,
         rescue: false,
         clean: false,
+        newSession: false,
       },
     ]);
     expect(turn.after).toMatchObject({
@@ -93,7 +94,7 @@ describe("a stream that changes the same lines as work that entered the trunk fi
 
   it("is an event that the log takes and gives back, with what the next run answers", () => {
     const granted = { type: "StepRetryGranted", step: 0, attempt: 2, feedback: FEEDBACK, rescue: false };
-    expect(StreamEventSchema.parse(granted)).toEqual({ ...granted, clean: false });
+    expect(StreamEventSchema.parse(granted)).toEqual({ ...granted, clean: false, newSession: false });
     expect(FeedbackSchema.safeParse({ kind: "clash" }).success).toBe(false);
   });
 
@@ -105,6 +106,7 @@ describe("a stream that changes the same lines as work that entered the trunk fi
       feedback: FEEDBACK,
       rescue: false,
       clean: false,
+      newSession: false,
     } as const;
     const sealing = told(TEST_POLICY, reviewing(), approved).before;
     expect(evolve(sealing, granted).status).toBe("ready");

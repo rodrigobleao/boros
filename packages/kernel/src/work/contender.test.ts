@@ -67,7 +67,7 @@ describe("a stream in the hands of a contender", () => {
     const again = told(EVERY_RUNG, held, start, gaveUp);
     expect(again.events).toMatchObject([
       { type: "RunFailed" },
-      { type: "StepRetryGranted", step: 1, attempt: 2, rescue: false, clean: false },
+      { type: "StepRetryGranted", step: 1, attempt: 2, rescue: false, clean: false, newSession: false },
     ]);
     expect(again.events[1]).not.toHaveProperty("contender");
     expect(again.after).toMatchObject({ contender: 0, feedback: GAVE_UP, startsClean: false });
@@ -102,7 +102,7 @@ describe("a stream in the hands of a contender", () => {
     const next = told(TWO_CONTENDERS, again.after, gaveUp);
     expect(next.events).toMatchObject([
       { type: "RunFailed", attempt: 3 },
-      { type: "StepRetryGranted", attempt: 4, contender: 1, clean: true },
+      { type: "StepRetryGranted", attempt: 4, contender: 1, clean: true, newSession: true },
     ]);
     const last = told(TWO_CONTENDERS, next.after, start, gaveUp);
     expect(last.events).toMatchObject([
@@ -187,7 +187,7 @@ describe("what the ladder writes down", () => {
   it("is taken and given back by the log, and by what carries the effects out", () => {
     const granted = { type: "StepRetryGranted", step: 0, attempt: 4, feedback: REFUSED, rescue: false };
     const handed = { ...granted, contender: 1, clean: true };
-    expect(StreamEventSchema.parse(handed)).toEqual(handed);
+    expect(StreamEventSchema.parse(handed)).toEqual({ ...handed, newSession: false });
     expect(StreamEventSchema.safeParse({ ...handed, contender: -1 }).success).toBe(false);
 
     const run = {

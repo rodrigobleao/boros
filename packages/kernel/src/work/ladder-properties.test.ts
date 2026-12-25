@@ -1,7 +1,8 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
-import { plan, policy } from "../testing/arbitraries.ts";
+import { plan, policy, route } from "../testing/arbitraries.ts";
+import { runsSeenIn, runtimeAndModelOf, turnsUntilAllSealed } from "../testing/runs-seen.ts";
 import { answers, apply, askOf, lastState, type Turn, walk } from "../testing/walk.ts";
 import type { StreamCommand } from "./commands.ts";
 import { parkedForBudget } from "./decision.ts";
@@ -19,6 +20,7 @@ const generous = (limits: Policy) => PolicySchema.parse({ ...limits, budget: { s
 
 /** How the rung of a contender is named below, before its place in the policy. */
 const CONTENDER = "contender";
+const GOES_ON = { clean: false, newSession: false } as const;
 
 /** The sessions that the ladder gives a step: its runs, its diagnosis and a new plan of what is left. */
 const SESSIONS: readonly StreamEvent["type"][] = ["RunStarted", "DiagnosisStarted", "ReplanningStarted"];
@@ -56,7 +58,7 @@ function failing(state: StreamState, steps: Plan, luck: number): StreamCommand |
     case "reviewing":
       return second;
     case "integrating":
-      return { type: "ReportIntegration", ask, outcome: { kind: "conflict" } };
+      return luck % 2 === 0 ? { type: "ReportIntegration", ask, outcome: { kind: "conflict" } } : second;
     default:
       return first;
   }
@@ -65,18 +67,23 @@ function failing(state: StreamState, steps: Plan, luck: number): StreamCommand |
 /** More turns than any stream of these walks needs to end. A ladder that goes in circles stops here, and fails. */
 const MOST_TURNS = 500;
 
-/** How many sessions a stream has from a state on, when nothing works, and where that leaves it. */
-function untilOver(from: StreamState, steps: Plan, limits: Policy, lucks: readonly number[]) {
+function failingTurns(from: StreamState, steps: Plan, limits: Policy, lucks: readonly number[]): Turn[] {
+  const turns: Turn[] = [];
   let state = from;
-  let sessions = 0;
-  for (let turn = 0; !isOver(state) && turn < MOST_TURNS; turn += 1) {
-    const command = failing(state, steps, lucks[turn] ?? 0);
+  while (!isOver(state) && turns.length < MOST_TURNS) {
+    const command = failing(state, steps, lucks[turns.length] ?? 0);
     if (!command) break;
     const next = apply(state, command, limits);
-    sessions += next.events.filter((event) => SESSIONS.includes(event.type)).length;
+    turns.push(next);
     state = next.after;
   }
-  return { sessions, state };
+  return turns;
+}
+
+function sessionsUntilOver(from: StreamState, steps: Plan, limits: Policy, lucks: readonly number[]) {
+  const turns = failingTurns(from, steps, limits, lucks);
+  const sessions = turns.flatMap(({ events }) => events).filter(({ type }) => SESSIONS.includes(type)).length;
+  return { sessions, state: turns.at(-1)?.after ?? from };
 }
 
 /**
@@ -134,7 +141,7 @@ describe("the ladder, whatever state a stream is in", () => {
       fc.property(plan, policy, choices, choices, (steps, limits, picks, lucks) => {
         const roomy = generous(limits);
         const reached = lastState(walk(steps, roomy, picks, true));
-        const { sessions, state } = untilOver(reached, steps, roomy, lucks);
+        const { sessions, state } = sessionsUntilOver(reached, steps, roomy, lucks);
         expect(isOver(state)).toBe(true);
         expect(sessions).toBeLessThanOrEqual(mostSessions(roomy));
       }),
@@ -161,6 +168,25 @@ describe("the ladder, whatever state a stream is in", () => {
         }
       }),
     );
+  });
+
+  it("carries no session of a committed change to a route of another model, and keeps it for a rescue of the same", async () => {
+    const kept = new Set<boolean>();
+    await fc.assert(
+      fc.property(plan, policy, route, route, choices, (steps, limits, implement, rescue, lucks) => {
+        const roomy = generous({ ...limits, routes: { ...limits.routes, implement, rescue } });
+        const toCommit = turnsUntilAllSealed(steps, roomy);
+        const runs = runsSeenIn([...toCommit, ...failingTurns(lastState(toCommit), steps, roomy, lucks)]);
+        for (const run of runs.filter(({ picksUpSession }) => picksUpSession)) {
+          expect(runtimeAndModelOf(run.route)).toBe(runtimeAndModelOf(run.sessionLeftBy));
+        }
+        const handed = runs.find(({ rescued }) => rescued);
+        if (!handed) return;
+        expect(handed.picksUpSession).toBe(runtimeAndModelOf(implement) === runtimeAndModelOf(rescue));
+        kept.add(handed.picksUpSession);
+      }),
+    );
+    expect(kept).toEqual(new Set([true, false]));
   });
 });
 
@@ -210,7 +236,7 @@ function before(
   if (broke.length > 0) return broke;
   const { step } = progress;
   return [
-    { type: "StepRetryGranted", step, attempt: tries.attempt, feedback, rescue: !tries.left, clean: false },
+    { type: "StepRetryGranted", step, attempt: tries.attempt, feedback, rescue: !tries.left, ...GOES_ON },
   ];
 }
 
@@ -278,9 +304,9 @@ describe("the ladder, under a policy that names nothing new and plans nothing ag
           const expected = decidedBefore(turn, old);
           if (expected === undefined) continue;
           const decided = turn.events.slice(-expected.length);
-          expect(decided.map((event) => ("clean" in event ? { ...event, clean: false } : event))).toEqual(
-            expected,
-          );
+          expect(
+            decided.map((event) => ("clean" in event && event.rescue ? { ...event, ...GOES_ON } : event)),
+          ).toEqual(expected);
           expect(turn.events.length - expected.length).toBeLessThanOrEqual(1);
         }
       }),

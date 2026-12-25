@@ -56,7 +56,11 @@ describe("the ladder, rung by rung", () => {
     const read = (reviewRound: number, attempt: number) =>
       progress({ reviewRound, attempt, allSealed: true });
     expect(nextRung(read(1, 2), EVERY_RUNG, SENT_BACK)).toEqual({ kind: "retry" });
-    expect(nextRung(read(2, 1), EVERY_RUNG, SENT_BACK)).toEqual({ kind: "rescue", clean: false });
+    expect(nextRung(read(2, 1), EVERY_RUNG, SENT_BACK)).toEqual({
+      kind: "rescue",
+      clean: false,
+      newSession: true,
+    });
   });
 
   it("asks for a diagnosis once the attempts are over, of the route that the policy names", () => {
@@ -65,7 +69,7 @@ describe("the ladder, rung by rung", () => {
 
   it("asks for no second diagnosis of a step, whether the first one found the cause or not", () => {
     const found = spent({ diagnosis: { kind: "found", ...DIAGNOSIS } });
-    expect(nextRung(found, EVERY_RUNG, REFUSED)).toEqual({ kind: "rescue", clean: true });
+    expect(nextRung(found, EVERY_RUNG, REFUSED)).toEqual({ kind: "rescue", clean: true, newSession: true });
     expect(nextRung(spent({ diagnosis: { kind: "missing" } }), EVERY_RUNG, REFUSED).kind).toBe("rescue");
   });
 
@@ -73,6 +77,7 @@ describe("the ladder, rung by rung", () => {
     expect(nextRung(spent(), naming({ rescue: strongest }), REFUSED)).toEqual({
       kind: "rescue",
       clean: true,
+      newSession: true,
     });
     expect(nextRung(spent(), naming({ compete: [another] }), REFUSED)).toEqual({
       kind: "compete",
@@ -108,10 +113,47 @@ describe("the ladder, rung by rung", () => {
 
   it("repairs a change that is committed where it is: its tries, the rescue from the commit, and no other rung", () => {
     const committed = spent({ allSealed: true });
-    expect(nextRung(committed, EVERY_RUNG, REFUSED)).toEqual({ kind: "rescue", clean: false });
+    expect(nextRung(committed, EVERY_RUNG, REFUSED)).toEqual({
+      kind: "rescue",
+      clean: false,
+      newSession: true,
+    });
     expect(nextRung({ ...committed, rescued: true }, EVERY_RUNG, REFUSED)).toEqual({ kind: "park" });
     expect(nextRung({ ...committed, rescued: true }, EVERY_RUNG, CLASHED)).toEqual({ kind: "park" });
     expect(nextRung({ ...committed, attempt: 1 }, EVERY_RUNG, CLASHED)).toEqual({ kind: "retry" });
+  });
+
+  it.each([
+    ["another model", another, strongest, true],
+    ["the same model of another runtime", { runtime: "scripted", model: "another" }, another, true],
+    ["a model, when the hands before named none", { runtime: "claude" }, strongest, true],
+    ["no model, when the hands before named one", strongest, { runtime: "claude" }, true],
+    ["the same model", strongest, strongest, false],
+    ["the same model at another effort", strongest, { ...strongest, effort: "high" }, false],
+    ["no model, like the hands before", { runtime: "claude" }, { runtime: "claude" }, false],
+  ])(
+    "hands a committed change to a rescue of %s, with a session of its own only when it is another",
+    (_, implement, rescue, newSession) => {
+      const limits = naming({ implement, rescue });
+      const committed = spent({ allSealed: true, session: "worker" });
+      expect(nextRung(committed, limits, REFUSED)).toEqual({ kind: "rescue", clean: false, newSession });
+      expect(climb(committed, 0, limits, REFUSED)).toEqual([
+        {
+          type: "StepRetryGranted",
+          step: 0,
+          attempt: 3,
+          feedback: REFUSED,
+          rescue: true,
+          clean: false,
+          newSession,
+        },
+      ]);
+    },
+  );
+
+  it("starts a step again in a session of its own, also when the rescue is of the same model", () => {
+    const limits = naming({ implement: strongest, rescue: strongest });
+    expect(nextRung(spent(), limits, REFUSED)).toEqual({ kind: "rescue", clean: true, newSession: true });
   });
 });
 
@@ -120,17 +162,18 @@ describe("the event that takes a rung", () => {
 
   it("grants the next attempt to the same hands, which go on from the work", () => {
     expect(climb(progress(), 0, EVERY_RUNG, REFUSED)).toEqual([
-      { ...granted, attempt: 2, rescue: false, clean: false },
+      { ...granted, attempt: 2, rescue: false, clean: false, newSession: false },
     ]);
   });
 
   it("starts the attempts over for a change that a review sent back, by the same hands and by the rescue", () => {
     const read = progress({ attempt: 2, reviewRound: 1, allSealed: true });
+    const sentBack = { type: "StepRetryGranted", step: 0, attempt: 1, feedback: SENT_BACK };
     expect(climb(read, 0, EVERY_RUNG, SENT_BACK)).toEqual([
-      { type: "StepRetryGranted", step: 0, attempt: 1, feedback: SENT_BACK, rescue: false, clean: false },
+      { ...sentBack, rescue: false, clean: false, newSession: false },
     ]);
     expect(climb({ ...read, reviewRound: 2 }, 0, EVERY_RUNG, SENT_BACK)).toEqual([
-      { type: "StepRetryGranted", step: 0, attempt: 1, feedback: SENT_BACK, rescue: true, clean: false },
+      { ...sentBack, rescue: true, clean: false, newSession: true },
     ]);
   });
 
@@ -141,10 +184,10 @@ describe("the event that takes a rung", () => {
     ]);
     const asked = { ...second, diagnosis: { kind: "missing" } as const };
     expect(climb(asked, 0, EVERY_RUNG, REFUSED)).toEqual([
-      { ...granted, step: 1, attempt: 3, rescue: true, clean: true },
+      { ...granted, step: 1, attempt: 3, rescue: true, clean: true, newSession: true },
     ]);
     expect(climb({ ...asked, attempt: 3, rescued: true }, 0, EVERY_RUNG, REFUSED)).toEqual([
-      { ...granted, step: 1, attempt: 4, rescue: false, contender: 0, clean: true },
+      { ...granted, step: 1, attempt: 4, rescue: false, contender: 0, clean: true, newSession: true },
     ]);
     expect(climb({ ...asked, attempt: 5, rescued: true, contender: 1 }, 0, EVERY_RUNG, REFUSED)).toEqual([
       { type: "ReplanningStarted", step: 1, feedback: REFUSED, route: planner },

@@ -41,6 +41,8 @@ for a change that a review sent back.
   failure leaves a commit to repair, and starting its step again would throw away work that passed.
   Such a stream has its tries and the rescue, which goes on from the commit with what the reviews
   found, or with what the gates said once the work was put on top of a trunk that moved under it.
+  A rescue of another model starts a session of its own there: to resume one, it would pay its own
+  price for a conversation that another model wrote.
   The bound of record 0014 on a change that a reviewer keeps refusing does not change.
 - **Each rung is counted.** The report says how many steps reached each rung and how many it finished.
 
