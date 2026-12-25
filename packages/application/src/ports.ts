@@ -52,7 +52,6 @@ export interface Disk {
 export type LoadAndFreeMemory = Readonly<{ oneMinuteLoadAverage: number; bytesFreeForNewWork: number }>;
 
 export interface MachineGauge {
-  // why: a reading only reads, may be asked again at any time, and fails when the system cannot answer; held by "changes nothing when it is read, and answers in the same way when it is read again"
   readLoadAndFreeMemory(): Promise<LoadAndFreeMemory>;
 }
 
