@@ -52,8 +52,9 @@ export function result(parts: ResultParts = {}) {
   };
 }
 
-/** A notice about a limit of the plan. A rejected one means the request was not served. */
-export function rateLimit(status: string, resetsAtSeconds?: number) {
+type ExtraUsageFields = { isUsingOverage?: unknown; overageStatus?: unknown };
+
+export function rateLimit(status: string, resetsAtSeconds?: number, extraUsage: ExtraUsageFields = {}) {
   return {
     type: "rate_limit_event",
     session_id: SESSION,
@@ -61,6 +62,7 @@ export function rateLimit(status: string, resetsAtSeconds?: number) {
       status,
       rateLimitType: "five_hour",
       ...(resetsAtSeconds === undefined ? {} : { resetsAt: resetsAtSeconds }),
+      ...extraUsage,
     },
   };
 }

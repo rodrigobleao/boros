@@ -29,6 +29,8 @@ export const RateLimitSchema = z.object({
     status: z.string(),
     resetsAt: z.number().positive().optional(),
     rateLimitType: z.string().optional(),
+    isUsingOverage: z.boolean().optional().catch(undefined),
+    overageStatus: z.string().optional().catch(undefined),
   }),
 });
 

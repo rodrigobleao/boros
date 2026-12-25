@@ -2,13 +2,12 @@ import { MAX_ENDING_CHARS, type RunEnding, type RunLimits, type RunReport } from
 import { type Instant, InstantSchema, MICRO_USD_PER_USD, NO_USAGE, type RunUsage } from "@boros/kernel";
 import { MS_PER_RESET_UNIT } from "./constants.ts";
 import { AssistantSchema, InitSchema, RateLimitSchema, type Result, ResultSchema } from "./messages.ts";
-import { cannotTakeWork, isQuotaRefusal, modelRefused } from "./refusal.ts";
+import { cannotTakeWork, isQuotaRefusal, isServedOnExtraUsage, modelRefused } from "./refusal.ts";
 import { type SessionRef, writeSessionRef } from "./session-ref.ts";
 
 /** Money is shown in dollars and cents. */
 const CENT_DIGITS = 2;
 
-/** The status of a notice about a limit that means the request was not served. */
 const REJECTED = "rejected";
 
 /** The model that Claude Code names when it speaks in place of the agent. */
@@ -110,10 +109,13 @@ export class RunObserver {
     if (init.success) this.session = init.data.session_id;
 
     const limit = RateLimitSchema.safeParse(message);
-    if (limit.success && limit.data.rate_limit_info.status === REJECTED) {
-      const { resetsAt } = limit.data.rate_limit_info;
+    const notice = limit.success ? limit.data.rate_limit_info : undefined;
+    if (notice?.status === REJECTED && !isServedOnExtraUsage(notice)) {
+      const { resetsAt } = notice;
       const until =
-        resetsAt === undefined ? {} : { until: InstantSchema.parse(resetsAt * MS_PER_RESET_UNIT) };
+        resetsAt === undefined
+          ? {}
+          : { until: InstantSchema.parse(Math.round(resetsAt * MS_PER_RESET_UNIT)) };
       this.refusal = { why: OUT_OF_QUOTA, ...until };
     }
 

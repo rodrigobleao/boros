@@ -22,6 +22,12 @@ describe("the words of a refusal", () => {
     expect(isQuotaRefusal(`The log says: ${MODEL_REFUSAL}`)).toBe(false);
   });
 
+  it("are not the sentences that say extra usage now serves the session", () => {
+    expect(isQuotaRefusal("You're now using extra usage")).toBe(false);
+    expect(isQuotaRefusal("Now using extra usage")).toBe(false);
+    expect(isQuotaRefusal("You're now using extra usage · Your limit resets 4:50pm")).toBe(false);
+  });
+
   it("name a model when the limit is of one model, and none when it is of a window of time", () => {
     expect(modelNamedBy(MODEL_REFUSAL)).toBe("Opus");
     expect(modelNamedBy(`Prompt is too long · automatic compaction failed: ${MODEL_REFUSAL}`)).toBe("Opus");

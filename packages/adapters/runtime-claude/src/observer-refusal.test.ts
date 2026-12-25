@@ -146,3 +146,107 @@ describe("a run refused for the limit of one model", () => {
     );
   });
 });
+
+describe("a rejected limit of the plan while extra usage serves the session", () => {
+  const failedResult = result({
+    subtype: "error_during_execution",
+    is_error: true,
+    result: "",
+    structured_output: undefined,
+  });
+  const servedOnExtraUsage = [
+    { isUsingOverage: true },
+    { overageStatus: "allowed" },
+    { overageStatus: "allowed_warning" },
+  ];
+
+  it("is no refusal, so a turn that then ended in error failed on its merit", () => {
+    const transition = assistant("You're now using extra usage", undefined, "<synthetic>");
+    for (const extraUsage of servedOnExtraUsage) {
+      const notice = rateLimit("rejected", 1_800_000_000, extraUsage);
+      for (const messages of [
+        [init, notice, failedResult],
+        [init, notice, transition, failedResult],
+      ]) {
+        expect(reportOf(messages).ending).toEqual({
+          kind: "failed",
+          why: "Claude Code stopped with an error: it gave no detail.",
+        });
+      }
+    }
+  });
+
+  it("is a refusal, with its instant, when extra usage is not serving or the notice does not say", () => {
+    const notServed = [
+      { isUsingOverage: false },
+      { isUsingOverage: false, overageStatus: "allowed" },
+      { overageStatus: "rejected" },
+      {},
+    ];
+    for (const extraUsage of notServed) {
+      const notice = rateLimit("rejected", 1_800_000_000, extraUsage);
+      expect(reportOf([init, notice, failedResult]).ending).toEqual({
+        kind: "postponed",
+        why: "Claude is out of quota.",
+        until: 1_800_000_000_000,
+      });
+    }
+  });
+
+  it("reads an extra-usage field of an unexpected type as not said, and the notice is still a refusal", () => {
+    for (const extraUsage of [{ isUsingOverage: "yes" }, { overageStatus: 1 }]) {
+      const notice = rateLimit("rejected", 1_800_000_000, extraUsage);
+      expect(reportOf([init, notice, failedResult]).ending).toEqual({
+        kind: "postponed",
+        why: "Claude is out of quota.",
+        until: 1_800_000_000_000,
+      });
+    }
+  });
+
+  it("takes away no refusal that another message made, before or after it", () => {
+    const refusalsAfter = [
+      assistant("API error", "rate_limit"),
+      assistant(QUOTA_REFUSAL, undefined, "<synthetic>"),
+    ];
+    const asText = result({ is_error: true, result: QUOTA_REFUSAL, structured_output: undefined });
+    for (const extraUsage of servedOnExtraUsage) {
+      const served = rateLimit("rejected", 1_800_000_000, extraUsage);
+      for (const refusal of refusalsAfter) {
+        expect(reportOf([init, served, refusal, failedResult]).ending).toEqual({
+          kind: "postponed",
+          why: "Claude is out of quota.",
+        });
+      }
+      expect(reportOf([init, served, asText]).ending).toEqual({
+        kind: "postponed",
+        why: "Claude is out of quota.",
+      });
+      const earlier = rateLimit("rejected", 1_700_000_000);
+      expect(reportOf([init, earlier, served, failedResult]).ending).toEqual({
+        kind: "postponed",
+        why: "Claude is out of quota.",
+        until: 1_700_000_000_000,
+      });
+    }
+  });
+});
+
+describe("a rejected limit whose reset time has a fraction of a millisecond", () => {
+  const failedResult = result({ is_error: true, result: "", structured_output: undefined });
+
+  it("is put off until the nearest whole millisecond", () => {
+    const below = rateLimit("rejected", 1_800_000_000.0004);
+    const above = rateLimit("rejected", 1_800_000_000.0006);
+    expect(reportOf([init, below, failedResult]).ending).toEqual({
+      kind: "postponed",
+      why: "Claude is out of quota.",
+      until: 1_800_000_000_000,
+    });
+    expect(reportOf([init, above, failedResult]).ending).toEqual({
+      kind: "postponed",
+      why: "Claude is out of quota.",
+      until: 1_800_000_000_001,
+    });
+  });
+});

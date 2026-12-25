@@ -38,6 +38,19 @@ const NOT_ABOUT_THE_WORK: Readonly<Record<string, string>> = {
   cloud_credential_error: "The cloud credentials that Claude Code uses are not valid.",
 };
 
+const EXTRA_USAGE_SERVING_STATUSES: readonly string[] = ["allowed", "allowed_warning"];
+
+type ExtraUsageOfNotice = {
+  readonly isUsingOverage?: boolean | undefined;
+  readonly overageStatus?: string | undefined;
+};
+
+export function isServedOnExtraUsage(notice: ExtraUsageOfNotice): boolean {
+  return (
+    notice.isUsingOverage ?? EXTRA_USAGE_SERVING_STATUSES.some((status) => status === notice.overageStatus)
+  );
+}
+
 /** The words that say which limit was hit, when the text is, as a whole, a refusal for quota. */
 function limitOf(text: string): string | undefined {
   const sentence = text.trim().replace(FAILED_COMPACTION, "");
