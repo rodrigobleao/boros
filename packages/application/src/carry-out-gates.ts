@@ -1,5 +1,5 @@
 import type { Answer, CommitId, GateOutcome } from "@boros/kernel";
-import { GateNameSchema, MAX_GATE_DETAIL_CHARS } from "@boros/kernel";
+import { GateNameSchema, MAX_GATE_DETAIL_CHARS, replaceKeysInTextWithKinds } from "@boros/kernel";
 import { CandidateRefused } from "./candidate.ts";
 import { isStreamJustResumed } from "./history.ts";
 import { refusalByOwnChecks } from "./own-checks.ts";
@@ -49,14 +49,10 @@ function untaken(thrown: unknown): GateOutcome {
   return { kind: "failed", gate: CANDIDATE_GATE, detail: thrown.message, certain: true };
 }
 
-/**
- * A failing check says what failed in its last lines, so the end of its output is what is kept. Its
- * first line is kept too when it is short: a check at a forge says there which check it is, how it
- * ended and where it is seen, and whoever mends the work needs that as much as the end.
- */
 export function withTail(outcome: GateOutcome): GateOutcome {
-  if (outcome.kind === "passed" || outcome.detail.length <= MAX_GATE_DETAIL_CHARS) return outcome;
-  const { detail } = outcome;
+  if (outcome.kind === "passed") return outcome;
+  const detail = replaceKeysInTextWithKinds(outcome.detail);
+  if (detail.length <= MAX_GATE_DETAIL_CHARS) return { ...outcome, detail };
   // Nothing, for output of one line: no line ends in it.
   const heading = detail.slice(0, detail.indexOf("\n") + 1);
   const isKept = heading.length > 0 && heading.length <= MAX_HEADING_CHARS;
@@ -85,28 +81,6 @@ function namingWhatPassed(
   return { kind: "passed", ...judged, gates: namesOfProjectGates(project) };
 }
 
-/**
- * Runs the gates of a project on the work of a stream, and reports how they ended. Those are the
- * gates of this machine. When they pass and the project has checks at its remote, the round is not
- * over: the report says that those checks are next, and `carryOutChecks` waits for them. They come
- * after the gates because the gates are the cheap ones.
- *
- * The round judges one candidate, taken before anything of it runs: the gates are told what it
- * changes, a container gets a copy of its files, and the checks at the remote are sent that commit.
- * Sealing commits the same candidate and throws away what a gate or a setup command wrote in the
- * workspace meanwhile, so nothing is committed behind the back of the gates.
- *
- * In the workspace, the setup comes first: what the run changed may need installing before it can
- * be checked. In a container the gates get the copy, and the container makes it ready by itself:
- * the setup of the workspace is for the agent, and is no part of it.
- *
- * Before all of that, the files that a replanting left marked are read: one that still holds a mark
- * refuses the step at once, and no gate runs. Nor does one run when the workspace refuses to give a
- * candidate, as when a run made a repository inside it: the step is refused in its words. Once
- * the candidate is taken, boros checks it by itself, for every project: one whose added lines hold
- * a key, or a line too long to check for one, is refused, and nothing of the project runs on it,
- * nothing is copied for a container and nothing of it reaches the remote.
- */
 export async function carryOutGates(
   app: Application,
   project: ProjectConfig,

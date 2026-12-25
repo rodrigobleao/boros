@@ -24,6 +24,7 @@ export {
   kindsOfKeysInText,
   LINE_TOO_LONG_TO_CHECK,
   MAX_CHECKED_LINE_CHARS,
+  replaceKeysInTextWithKinds,
 } from "./keys/find-keys.ts";
 export { BOROS_TOKEN_PREFIX, BOROS_TOKEN_RANDOM_CHARS, KEY_KINDS, type KeyKind } from "./keys/formats.ts";
 export { DiskSchema, isDiskShort, MAX_DISK_FLOOR_GIGABYTES } from "./policy/disk.ts";

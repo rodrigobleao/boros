@@ -10,15 +10,42 @@ export type KeyFindingKind = KeyKind | typeof LINE_TOO_LONG_TO_CHECK;
 
 export type KeyFinding = Readonly<{ file: FileOfAddedLine; line: number; kind: KeyFindingKind }>;
 
+type PlaceOfKey = Readonly<{ kind: KeyKind; start: number; end: number }>;
+
 export function isMadeUpValue(value: string): boolean {
   const lowered = value.toLowerCase();
   return MADE_UP_WORDS.some((word) => lowered.includes(word));
 }
 
+function findKeysOfKind(kind: KeyKind, text: string): PlaceOfKey[] {
+  return [...text.matchAll(PATTERN_OF_KEY_KIND[kind])]
+    .filter((match) => !isMadeUpValue(match[0]))
+    .map((match) => ({ kind, start: match.index, end: match.index + match[0].length }));
+}
+
 export function kindsOfKeysInText(text: string): KeyKind[] {
-  return KEY_KINDS.filter((kind) =>
-    [...text.matchAll(PATTERN_OF_KEY_KIND[kind])].some((match) => !isMadeUpValue(match[0])),
-  );
+  return KEY_KINDS.filter((kind) => findKeysOfKind(kind, text).length > 0);
+}
+
+function nameKeyByKind(kind: KeyFindingKind): string {
+  return `[a key: ${kind}]`;
+}
+
+function replaceKeysInLineWithKinds(line: string): string {
+  if (line.length > MAX_CHECKED_LINE_CHARS)
+    return `${nameKeyByKind(LINE_TOO_LONG_TO_CHECK)}${line.endsWith("\r") ? "\r" : ""}`;
+  const places = KEY_KINDS.flatMap((kind) => findKeysOfKind(kind, line));
+  let replaced = "";
+  let copiedUpTo = 0;
+  for (const { kind, start, end } of places.sort((one, other) => one.start - other.start)) {
+    replaced += `${line.slice(copiedUpTo, start)}${nameKeyByKind(kind)}`;
+    copiedUpTo = Math.max(copiedUpTo, end);
+  }
+  return `${replaced}${line.slice(copiedUpTo)}`;
+}
+
+export function replaceKeysInTextWithKinds(text: string): string {
+  return text.split("\n").map(replaceKeysInLineWithKinds).join("\n");
 }
 
 export function findKeysInAddedLines(addedLines: readonly AddedLine[]): KeyFinding[] {

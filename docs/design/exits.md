@@ -34,12 +34,13 @@ boros's own checks of a candidate.
 - Each refuses as `conflict-marks` and `candidate` do (`:21`, `:38`): a refusal that is certain, in words for whoever did the work.
 - `keys` runs for every project, also one that names no remote and no checks.
 - `checks-definition` reads the paths that the candidate changes from `Workspaces.changes` (`ports.ts:256`), which is there already.
-- One function says whether a refusal is certain, for a gate and for a check at the remote; it takes the place of `withCertainty` (`carry-out-gates.ts:66`) and of the lines `remote-checks.ts:40-42`.
+- One function says whether a refusal is certain, for a gate and for a check at the remote; it takes the place of `withCertainty` (`carry-out-gates.ts:64`) and of the lines `remote-checks.ts:40-42`.
 
 The key check.
 
 - `findKeysInPatch(patch)` is a pure function of the kernel, in `packages/kernel/src/keys`: it reads the lines that a patch adds, as `git diff` prints one, and for each key it answers the file, the line and the kind, and never the key; the file is named by its path, or is one whose name could not be read.
-- `findKeysInAddedLines` does the same for lines already read, and `kindsOfKeysInText` answers the kinds in one text, for what a gate printed.
+- `findKeysInAddedLines` does the same for lines already read, and `kindsOfKeysInText` answers the kinds in one text.
+- `replaceKeysInTextWithKinds` answers the same text with `[a key: <kind>]` in place of each key that the check finds, for what a gate printed; a line too long to check is replaced whole, by `[a key: line too long to check]`.
 - The table is fixed, one pattern for each kind, with the length and the alphabet of the provider: GitHub, classic and fine-grained, GitLab, Slack, AWS access key ids, Anthropic, OpenAI, Google API keys, Stripe live secret keys, npm, a private key block, and a token of boros.
 - More kinds of a published table (PyPI, Hugging Face, SendGrid, Shopify and others) can be added, each with its fixture.
 - The format of a token of boros is in the kernel, `BOROS_TOKEN_PREFIX` and `BOROS_TOKEN_RANDOM_CHARS`, and a test of the API holds `TOKEN_PREFIX` and the tokens it makes to them.
@@ -48,7 +49,9 @@ The key check.
 - The refusal of `keys` says the path, or "a file whose name git could not write", the line and the kind, and then: "Take each key out of the work: a key never goes into a repository. Read it from the environment when the program runs, and say in your report that a key was in your work, so that whoever owns it can replace it. A value that is made up and only looks like a key says so: it holds a word such as example, fake or placeholder."
 - For a line too long to check it says instead, or as well: "A line that long is not read for keys, so it is not let through: break it into shorter lines, or leave that file out of the work."
 - In what a gate printed, a key is replaced by `[a key: <kind>]`.
-- `withTail` (`carry-out-gates.ts:57`) does it before it cuts, so the event of a refusal never holds the key, nor does anything that is read from it.
+- `withTail` (`carry-out-gates.ts:52`) does it before it cuts, so the event of a refusal never holds the key, nor does anything that is read from it.
+- `attempt` (`dispatch.ts:196`) does it to the reason of an effect that failed, before the report cuts it, since a setup that fails before a run ends there with what it printed.
+- `judgeTrunkAtCommit` (`dispatch.ts:124`) does it to what is read of the trunk after an entry: through `withTail` to a refusal, and by itself to why nothing could be read.
 - A notice needs no masking for it: its `detail` is boros's own sentence, which `noticeOf` (`notice.ts:52`) makes from the reason, and the comment in the issue and the chat message say the same sentence.
 - The detail of a parked stream names the gate that refused it and holds nothing that the gate printed, which stays in the event of the refusal.
 - Every kind has a fixture line built from parts, and a test fails for a kind without one; the generators of keys and patches are in `packages/kernel/src/testing`.
@@ -94,7 +97,7 @@ The other shapes.
 
 - None of them changes the tier of a change or what a reviewer is shown.
 - `#1985` adds `added` and `keys`, and leaves the patch and `BOROS_PATCH` as they are.
-- `#1986` marks what a gate printed, in `withTail`, and leaves the notice and the words of a run alone.
+- `#1986` marks what a gate printed, in `withTail`, and why an effect failed or the trunk was not read, in `dispatch.ts`, and leaves the notice and the words of a run alone.
 - `#1987` changes when such a candidate is refused, not the tier that the policy gives it afterwards.
 - `#1988` adds no setting of git: the settings boros gives git are `docs/design/workspace-git.md`.
 - `#1991` changes `intentOf` and no file of the forge adapter.

@@ -56,13 +56,38 @@ describe("the end of a stream", () => {
 
     const history = await historyOf(app, stream);
     expect(history.map(({ body }) => body)).toContainEqual(
-      expect.objectContaining({ type: "GatesFailed", detail: printed.join("\n") }),
+      expect.objectContaining({
+        type: "GatesFailed",
+        detail: "/home/ana/shop/src/pay.test.ts:12\nUnauthorized: [a key: GitHub token]",
+      }),
     );
     expect(app.world.notices).toHaveLength(1);
     const sent = JSON.stringify(app.world.notices[0]);
     for (const part of [...printed, key, "ghp", "a1B2", "/home", "pay.test.ts", "Unauthorized"]) {
       expect(sent).not.toContain(part);
     }
+  });
+
+  const keyInLastWords = ["ghp", "Q7w".repeat(12)].join("_");
+  const lastWords = `The registry refused me with ${keyInLastWords}.`;
+
+  it.each([
+    { how: "failed", ending: { kind: "failed", why: lastWords } },
+    {
+      how: "said that it is blocked",
+      ending: { kind: "answered", answer: { status: "blocked", summary: lastWords } },
+    },
+  ] as const)("holds no key that was in the last words of a run that $how", async ({ ending }) => {
+    const app = testApplication({ policy: NO_REPLAN_POLICY });
+    app.world.onRun = () => ending;
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+
+    expect(JSON.stringify(await historyOf(app, stream))).toContain(keyInLastWords);
+    expect(app.world.notices).toMatchObject([
+      { ending: "parked", detail: "the work on one of its steps failed as many times as it may." },
+    ]);
+    expect(JSON.stringify(app.world.notices)).not.toContain(keyInLastWords);
   });
 
   it("says why by the reason alone, and not in the words of whoever stopped the stream", async () => {

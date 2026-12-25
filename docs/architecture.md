@@ -371,7 +371,7 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
 
 5. When a stream is over, in the trunk or parked, that is announced: a notice goes to the address that the project names, as JSON or as a chat message, signed, with what was asked, how it ended and what it consumed.
    What it says of why a stream is parked is boros's own sentence, made by code from the reason: it never holds the detail of the stream or what a gate printed.
-   What the gate printed stays in the log, and the command line shows it: `boros status` and `boros summary` after the detail of the stream, `boros history` under the refusal.
+   The end of what the gate printed stays in the log, with the name of its kind in place of each key that boros knows, and the command line shows it: `boros status` and `boros summary` after the detail of the stream, `boros history` under the refusal.
    Nothing answers it.
    boros asks nobody anything, so this is how its owner hears of the work.
 
@@ -523,11 +523,15 @@ When boros commits such a step, it asks the workspace which paths the step chang
 
 ## What a round of gates judges
 
+Before a round takes anything, boros reads the files that a replanting left marked: while one still holds a mark the step is refused for certain, told which lines, and no gate runs.
+None runs either when the workspace refuses to give a candidate: the step is refused in the words of the workspace.
+
 A round of gates judges one candidate.
 Before anything of the round runs, boros takes what the workspace of the stream holds, with what is new and without what is gone or ignored, as a commit on top of the last commit of the stream.
 That commit is part of no branch: the repository keeps it under a name of boros's own, one for each stream, and a new one takes the place of the one before.
 
 Everything that the round reads comes from that commit: the patch that the gates are told of, the copy of the files for a container, and the commit that goes to the checks at the remote.
+In the workspace the commands of the setup run before the gates, since what the run changed may need installing before it can be checked.
 Sealing the step commits that same candidate, and the branch goes to the new commit in one move.
 So what a gate or a setup command writes in the workspace while the round runs is in no commit behind the back of the gates.
 It is no part of the work, and sealing throws it away: after a seal the workspace holds the sealed commit and nothing else, besides what the project ignores, such as the packages that were installed there.
@@ -537,6 +541,9 @@ Once the candidate is taken, and before the setup, any gate of the project, the 
 The workspace answers those lines from the commit, as the patch has them, and the kernel looks in them for the formats of a fixed table of keys.
 A line that holds one, or a line too long to check, refuses the candidate for certain under the gate `keys`, and nothing of it is copied or offered.
 The refusal names the file, the line and the kind of key, and never the key; a file whose name could not be read is told as "a file whose name git could not write".
+In the detail of every refusal, whoever made it, of the project, of its remote or of boros, each key that the same table knows is replaced by `[a key: <kind>]`, and a line too long to check by a mark, before the detail is cut and reported.
+The same is done, before they are cut, to the reason of an effect that failed and to why the trunk could not be read after an entry, so what a command of the setup printed when it could not make the workspace ready for a run is in the log without the key too.
+Of a detail longer than a report holds the end is kept, where a failing check says what failed, and its first line when that is short, where a check at a forge says which check it is, how it ended and where it is seen.
 
 A round that is asked again after a crash gets the candidate it took before, whatever was written in the workspace since: the candidate names its round.
 A new round takes a new one.

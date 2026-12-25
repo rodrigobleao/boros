@@ -10,6 +10,7 @@ import {
   MAX_SUMMARY_CHARS,
   nextEffectTryAt,
   type Place,
+  replaceKeysInTextWithKinds,
   type StreamCommand,
   type TrunkOutcome,
 } from "@boros/kernel";
@@ -131,7 +132,7 @@ async function judgeTrunkAtCommit(
     if (outcome.kind === "passed") return outcome;
     return { kind: "refused", gate: outcome.gate, detail: outcome.detail };
   } catch (error) {
-    return { kind: "unread", why: saidBy(error).slice(0, MAX_SUMMARY_CHARS) };
+    return { kind: "unread", why: replaceKeysInTextWithKinds(saidBy(error)).slice(0, MAX_SUMMARY_CHARS) };
   }
 }
 
@@ -196,7 +197,7 @@ async function attempt(app: Application, pending: PendingEffect): Promise<Attemp
   try {
     return { kind: "done", answer: await perform(app, pending) };
   } catch (error) {
-    return { kind: "failed", why: saidBy(error) };
+    return { kind: "failed", why: replaceKeysInTextWithKinds(saidBy(error)) };
   }
 }
 

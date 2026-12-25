@@ -100,7 +100,7 @@ describe("the trunk after a change entered it", () => {
 
   it("is red when a check printed more than the log holds, with its first line and the end of what it printed", async () => {
     const heading = "The check verify at the remote ended as failure. https://forge.test/runs/7\n";
-    const detail = `${heading}${"x".repeat(6_000)}\nexpected 2, got 3`;
+    const detail = `${heading}${"x".repeat(3_000)}\nexpected 2, got 3`;
     const { app, troubles, history, read } = await workUntilTrunkIsRead([
       { kind: "failed", gate: "verify", detail },
     ]);
@@ -116,7 +116,7 @@ describe("the trunk after a change entered it", () => {
   });
 
   it("is unread with the start of why, when why is longer than the log holds", async () => {
-    const long = `${NOT_JUDGED}${"x".repeat(5_000)}`;
+    const long = `${NOT_JUDGED}${"x".repeat(3_000)}`;
     const { read } = await workUntilTrunkIsRead([new Error(long)]);
 
     expect(read).toEqual([{ type: "TrunkUnread", why: long.slice(0, MAX_SUMMARY_CHARS) }]);

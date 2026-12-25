@@ -67,7 +67,7 @@ describe("a run", () => {
 
   it("keeps only the end of what a failing check printed", async () => {
     const app = testApplication({ policy: PolicySchema.parse({ ...TEST_POLICY, maxAttemptsPerStep: 1 }) });
-    app.world.onGates = () => ({ kind: "failed", gate: "tests", detail: `${"x".repeat(5_000)}the end` });
+    app.world.onGates = () => ({ kind: "failed", gate: "tests", detail: `${"x".repeat(3_000)}the end` });
     await plan(app, stream, oneStep);
     await runUntilIdle(app);
 
